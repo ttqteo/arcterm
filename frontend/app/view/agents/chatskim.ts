@@ -189,6 +189,28 @@ export function skimStoreFiles(entries: readonly { name: string; size: number; i
         .map((e) => e.name);
 }
 
+/** The size and modification time (ms) a store file had in the listing it was read under. */
+export interface StoreStamp {
+    size: number;
+    modtime?: number;
+}
+
+/** Pure: which of the listed store files to read now: those not read before and those whose size or modtime is not what
+ *  it was when they were read, in listed order. The mod writes its store once per reply, while Chat asks each time a
+ *  transcript grows (up to once a second); an unchanged file is not read again, and its held text stands. A listing with
+ *  no modtime for a file cannot say it is unchanged, so that file is read. `read` is keyed by the same names. */
+export function skimFilesToRead(
+    listed: readonly ({ name: string } & StoreStamp)[],
+    read: ReadonlyMap<string, StoreStamp>
+): string[] {
+    return listed
+        .filter((f) => {
+            const was = read.get(f.name);
+            return was == null || !f.modtime || f.size !== was.size || f.modtime !== was.modtime;
+        })
+        .map((f) => f.name);
+}
+
 // the toggle's stored value: on unless it says false
 export function parseSkimOn(raw: string | null): boolean {
     return raw !== "false";

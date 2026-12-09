@@ -60,7 +60,7 @@ export function finishRunning(doc: Pick<Document, "getAnimations"> | undefined =
     }
 }
 
-type VisibilityDoc = Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
+export type VisibilityDoc = Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
 
 /**
  * Runs `start` while the page shows, and the stop it returns when the page hides: for a timer that only draws (a pulse,
@@ -86,6 +86,36 @@ export function whileShown(start: () => () => void, doc: VisibilityDoc = documen
         stop?.();
         stop = null;
     };
+}
+
+/**
+ * Calls `read` every `intervalMs` while the page shows, and once at once each time it shows again, for a poll whose
+ * answers only draw (the Diff list, the commit list, the rail's servers): each tick ran git or a process scan while the
+ * window was minimized. The caller makes its own first read. Never for a poll a signal reads (asks, runs landing,
+ * toasts, the tray): the hidden page must keep listening. Returns the dispose. With no document (a store's unit test
+ * under node) the page counts as shown, as pageHidden counts it.
+ */
+export function pollWhileShown(
+    read: () => void,
+    intervalMs: number,
+    doc: VisibilityDoc | undefined = globalThis.document
+): () => void {
+    if (doc == null) {
+        const timer = setInterval(read, intervalMs);
+        return () => clearInterval(timer);
+    }
+    // true only through the start whileShown makes as it is set up, which the caller's own first read covers
+    let settingUp = true;
+    const dispose = whileShown(() => {
+        if (!settingUp) {
+            // on screen again: what changed while it was hidden
+            read();
+        }
+        const timer = setInterval(read, intervalMs);
+        return () => clearInterval(timer);
+    }, doc);
+    settingUp = false;
+    return dispose;
 }
 
 let installed = false;

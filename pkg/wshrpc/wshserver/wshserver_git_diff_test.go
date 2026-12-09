@@ -96,6 +96,33 @@ func TestGitChangesCommandBoundedByEnd(t *testing.T) {
 	}
 }
 
+// The agent card's pill counts the files of B..H and nothing else: a counts-only read answers the same list and skips
+// the reads of the branch, HEAD and the upstream, so no git runs for them.
+func TestGitChangesCommandCountsOnlyAnswersTheListAlone(t *testing.T) {
+	dir, base, end, _ := diffTestRepo(t)
+	ws := &WshServer{}
+	ctx := context.Background()
+	full, err := ws.GitChangesCommand(ctx, wshrpc.CommandGitChangesData{Cwd: dir, Ref: base, End: end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts, err := ws.GitChangesCommand(ctx, wshrpc.CommandGitChangesData{Cwd: dir, Ref: base, End: end, CountsOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.StatusZ != full.StatusZ || counts.Numstat != full.Numstat || !counts.IsRepo || counts.Ref != base {
+		t.Errorf("counts-only list = %+v, want the full read's list %+v", counts, full)
+	}
+	if counts.Branch != "" || counts.Head != "" || counts.Upstream != "" {
+		t.Errorf("counts-only read the checkout: Branch/Head/Upstream = %q/%q/%q", counts.Branch, counts.Head, counts.Upstream)
+	}
+	// without an End there is no fixed range to count, and the flag changes nothing
+	open, err := ws.GitChangesCommand(ctx, wshrpc.CommandGitChangesData{Cwd: dir, Ref: base, CountsOnly: true})
+	if err != nil || open.Branch != "main" || !strings.Contains(open.StatusZ, "c.txt") {
+		t.Errorf("counts-only with no End: %+v, %v; want the read to the working tree", open, err)
+	}
+}
+
 func TestGitChangesCommandPassesNumstatErrorThrough(t *testing.T) {
 	dir, _, _, _ := diffTestRepo(t)
 	// the committed blob of the edited file goes missing: status still lists it, `diff --numstat` cannot

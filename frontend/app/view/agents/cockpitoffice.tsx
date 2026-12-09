@@ -12,6 +12,7 @@
 // flip their walking frame; only animated people read the frame clock; no clock runs while nothing moves.
 
 import { MOTION, springSheet } from "@/app/element/motiontokens";
+import { useOnScreen } from "@/app/element/onscreen";
 import { shapeTransition, usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import { closePeek } from "@/app/view/jarvis/peekstore";
@@ -2078,12 +2079,14 @@ export function CockpitOffice(props: CockpitOfficeProps) {
     useEffect(() => () => cheerTimers.current.forEach((t) => window.clearTimeout(t)), []);
 
     // the frame clock runs while some drawn person moves: the nod, a raised hand, a cheer, a stretch (a yawn is a
-    // working person's frame, so it rides on the nod)
+    // working person's frame, so it rides on the nod), and only while the office is on screen: the Agent surface stays
+    // mounted under display:none while another surface shows, where each tick re-rendered an office nobody saw
+    const officeOnScreen = useOnScreen(scrollRef);
     const animated =
         plan.desks.filter((d) => d.animated && !walkingIds.has(d.key)).length +
         plan.seats.filter((s) => s.animated).length +
         cheering.size;
-    useFrameClock(animated > 0 || stretching, animationOn);
+    useFrameClock(animated > 0 || stretching, animationOn && officeOnScreen);
 
     useEffect(() => {
         setOfficeRoot(rootRef.current);

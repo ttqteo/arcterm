@@ -121,10 +121,10 @@ export const activeRunIdAtom = atom<Record<string, string | undefined>>({}) as P
     Record<string, string | undefined>
 >;
 
-// The run the Stage is showing, resolved once. Both the Stage and the context rail need it — the Stage to
+// The id of the run the Stage is showing, resolved once. Both the Stage and the context rail need it — the Stage to
 // render the run body, the rail to derive its ambient section — and this used to be resolved inline in
 // stage.tsx twice with different guards, so the two could name different runs mid-channel-switch.
-export const stageRunAtom: Atom<Run | null> = atom((get) => {
+const stageRunIdAtom: Atom<string | null> = atom((get) => {
     const subject = get(activeSubjectAtom);
     if (subject == null || subject.kind !== "channel") {
         return null;
@@ -139,9 +139,20 @@ export const stageRunAtom: Atom<Run | null> = atom((get) => {
     if (get(composingRunAtom)[subject.id] ?? false) {
         return null;
     }
-    const runs = get(activeChannelRunsAtom);
-    const id = resolveActiveRunId(runs, get(activeRunIdAtom)[subject.id]);
-    return runs.find((r) => r.id === id) ?? null;
+    return resolveActiveRunId(get(activeChannelRunsAtom), get(activeRunIdAtom)[subject.id]) ?? null;
+});
+
+// The run the Stage is showing: the id above, as the run's own WOS object. The channel's run list is cut (a goal of 300
+// characters, no report, no evidence sections: channelsstore.ts), so a row of it is never what the Stage draws — it
+// would show a cut goal. The id resolves from the list; the run is read from its object, which this read starts
+// loading, as selectChannel loads the channel's. Until it lands there is no run, as there is none while the list is
+// still on its way, and the sheet draws what it draws then.
+export const stageRunAtom: Atom<Run | null> = atom((get) => {
+    const id = get(stageRunIdAtom);
+    if (id == null) {
+        return null;
+    }
+    return get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", id))) ?? null;
 });
 
 // A record's detail, keyed by dossier id — the ONLY cache of it. Both readers use this: the record

@@ -30,6 +30,16 @@ const AT_END = `(() => { const f = ${FEED}; return f != null && f.scrollHeight -
 const buttonIn = (root, text) =>
     `[...(${root}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
 
+// whether the strip's tab order puts Council after every other tab, Study aside: visibleTabs
+// (frontend/app/view/agents/agentrailtabs.ts) pushes Study after Council for an agent English study mode covers, so
+// Council is last among the tabs other than Study, and Study, when it shows, is the one tab after it
+export function councilTabOrderOk(tabs) {
+    const at = tabs.indexOf("council");
+    const others = tabs.filter((t) => t !== "study");
+    const after = at < 0 ? [] : tabs.slice(at + 1);
+    return others.at(-1) === "council" && after.join(",") === (tabs.includes("study") ? "study" : "");
+}
+
 export default function (kit) {
     const { waveService, polishWaitFor, polishNap, openRailTerminal, ahReload, waitForProjectInConfig, polishReload, TREE_RAIL_FIXTURE, UI_ROUTE } = kit;
     const fx = { waveService, openRailTerminal, waitForProjectInConfig, polishReload };
@@ -110,14 +120,14 @@ export default function (kit) {
                 return steps;
             }
             try {
-                // 1. the strip has a Council tab after the others, dotted green while the council runs
+                // 1. the strip has a Council tab after the others (Study aside), dotted green while the council runs
                 const tab1 = await polishWaitFor(h, `!!${TAB}`, 15000);
                 const tabs1 = await h.ev(`[...(${ASIDE}?.querySelectorAll('[role="tab"]') ?? [])].map((t) => t.dataset.railTab)`);
                 const label1 = await h.ev(`${TAB}?.getAttribute("aria-label") ?? ""`);
                 const dot1 = await h.ev(`!!${TAB}?.querySelector(".bg-working")`);
                 rec(
-                    "1. the strip shows a Council tab last, named for the council and its round, dotted green while it runs",
-                    tab1 && tabs1.at(-1) === "council" && label1.startsWith("Council: Rail apps · Round 2 of 2") && dot1,
+                    "1. the strip shows a Council tab after the others, Study aside, named for the council and its round, dotted green while it runs",
+                    tab1 && councilTabOrderOk(tabs1) && label1.startsWith("Council: Rail apps · Round 2 of 2") && dot1,
                     JSON.stringify({ tabs1, label1, dot1 })
                 );
 

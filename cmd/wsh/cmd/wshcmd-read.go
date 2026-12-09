@@ -35,6 +35,9 @@ const (
 	// a bare id shorter than this matches too much to mean one thing; a kind:id may be as short as readMinKindLen
 	readMinBareLen = 6
 	readMinKindLen = 4
+	// a run id this long is looked up as one run (wavesrv matches a prefix of 8 or more); a shorter one is matched
+	// against the list of every channel's cut runs, the only way to prefix-match it
+	readRunLookupLen = 8
 	// past conversations are scanned a page at a time, newest first, up to this many
 	readSessionPage = 200
 	readSessionMax  = 2000
@@ -215,6 +218,9 @@ func readCandidates(cmd *cobra.Command, kind, id string) ([]readHit, error) {
 		}
 		return out, nil
 	case readKindRun:
+		if len(id) >= readRunLookupLen {
+			return readRunCandidate(id)
+		}
 		chans, err := runsChannels()
 		if err != nil {
 			return nil, err
@@ -228,12 +234,13 @@ func readCandidates(cmd *cobra.Command, kind, id string) ([]readHit, error) {
 			for _, row := range rows {
 				out = append(out, readHit{Kind: readKindRun, Id: row.Run.ID,
 					Label: fmt.Sprintf("%s · %s · %s", ch.Name, row.Run.Status, runsClip(row.Run.Goal, 60)),
-					data:  readRunData{ch: ch, run: row.Run, rows: rows}})
+					data:  readRunData{ch: ch, run: row.Run}})
 			}
 		}
 		return out, nil
 	case readKindCouncil:
-		list, err := wshclient.CouncilListCommand(RpcClient, wshrpc.CommandCouncilListData{}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+		// a row of the match list is its id, state and feature: the council comes brief, without its discussion
+		list, err := wshclient.CouncilListCommand(RpcClient, wshrpc.CommandCouncilListData{Brief: true}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
 		if err != nil {
 			return nil, err
 		}
@@ -294,10 +301,24 @@ func readSessionCandidates(id string) ([]readHit, error) {
 	return out, nil
 }
 
+// readRunCandidate is the run an id of readRunLookupLen characters or more names, as a one-hit list, or none when
+// wavesrv knows no such run: wavesrv reads that one run (a prefix of 8 or more is matched there, and one that starts
+// several is its error), not every channel's list of cut runs, which is 6 MB to prefix-match one id.
+func readRunCandidate(id string) ([]readHit, error) {
+	ch, run, err := runsLookup(id)
+	if err != nil || run == nil {
+		return nil, err
+	}
+	return []readHit{{Kind: readKindRun, Id: run.ID,
+		Label: fmt.Sprintf("%s · %s · %s", ch.Name, run.Status, runsClip(run.Goal, 60)),
+		data:  readRunData{ch: ch, run: run, whole: true}}}, nil
+}
+
 type readRunData struct {
-	ch   *waveobj.Channel
-	run  *waveobj.Run
-	rows []runsRow
+	ch  *waveobj.Channel
+	run *waveobj.Run
+	// whole: run was read as one run, so it is the whole one; a run of a list came cut (goal, report, evidence sections)
+	whole bool
 }
 
 // readPairLabel tells one pair from another in a match list: its state, the working agent and the judges' short ids.
@@ -351,16 +372,16 @@ func readText(cmd *cobra.Command, h readHit, turns int) (string, error) {
 		return head + readTurnsText(s.Runtime, s.TranscriptPath, answer, turns), nil
 	case readKindRun:
 		d, _ := h.data.(readRunData)
-		// the candidates came cut (goal, report, evidence sections): the run shown is read whole
-		if _, whole, err := runsFind(cmd, d.run.ID); err == nil {
-			d.run = whole
-		}
-		runs := make([]*waveobj.Run, len(d.rows))
-		for i, row := range d.rows {
-			runs[i] = row.Run
-			if row.Run.ID == d.run.ID {
-				runs[i] = d.run
+		if !d.whole {
+			// the candidate came cut (goal, report, evidence sections): the run shown is read whole
+			if _, whole, err := runsFind(cmd, d.run.ID); err == nil {
+				d.run = whole
 			}
+		}
+		// a queued land's place in line is read from the runs in line, with this run, whole, among them
+		runs, err := runsLandLineRuns(d.ch, d.run)
+		if err != nil {
+			return "", err
 		}
 		lines := runsShowLines(d.ch, d.run, runsDigest(d.ch.OID, d.run), time.Now().UnixMilli(), runsAsks(d.ch.OID, d.run), runs)
 		return strings.Join(lines, "\n") + "\n", nil

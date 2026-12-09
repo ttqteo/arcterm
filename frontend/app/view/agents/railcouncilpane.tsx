@@ -33,10 +33,13 @@ const DOT: Record<RailCouncilDot, string> = { working: "bg-working", asking: "bg
 const NEAR_END_PX = 48;
 
 export function RailCouncilPane({ model, council }: { model: AgentsViewModel; council: Council }) {
-    // the list holds every council; its own atom is the one the Discussion reads, kept as fresh
-    const c = useCouncil(council.id) ?? council;
+    // the list holds every council as a brief row (no message text); the council's own atom is the whole one the
+    // Discussion reads, kept as fresh. Until it lands the row stands in for the head and the move row, and the feed is
+    // empty rather than a column of blank messages.
+    const whole = useCouncil(council.id);
+    const c = whole ?? council;
     const head = railCouncilHead(c);
-    const feed = useMemo(() => railCouncilFeed(c), [c]);
+    const feed = useMemo(() => (whole == null ? [] : railCouncilFeed(whole)), [whole]);
     const [shown, setShown] = useState(RAIL_FEED_STEP);
     const items = feedWindow(feed, shown);
     const chats = useLiveChats(model, c.project);

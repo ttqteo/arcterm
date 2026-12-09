@@ -36,6 +36,9 @@ and a picture given to a line that is not big.
 
 - On Windows, arcterm does much less work while its window is minimized or closed to the tray: it stops drawing until
   you bring it back. Agents' questions, landed runs, toasts, the tray icon and Sidecar still arrive as fast as before.
+- arcterm runs far fewer git processes while agents work: an agent card's change count re-reads only what changed, the
+  Diff and Commit lists stop refreshing while the window is minimized, and the agent panel's Servers list stops while
+  you are on another view. Each catches up the moment you look.
 - The memory lint card no longer shows in each agent's Chat. Memory problems are counted on the Setup badge, and the
   Memory tab's Fix all fixes them with headless Claude, with Undo.
 ### Added
@@ -112,6 +115,9 @@ and a picture given to a line that is not big.
   to them, or leaving the agent, reads them.
 - A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
   it opens again only when you open it.
+- arcterm lags less, most at launch and while agents work: it no longer reads every run and every council of your
+  projects in full, or Chat's highlights file, again and again to find one run, one council or one highlight. Nothing
+  you see changes.
 
 ## 1.17.0 — 2026-12-09
 
