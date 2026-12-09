@@ -1,0 +1,371 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package study_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	. "github.com/wavetermdev/waveterm/pkg/study"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+)
+
+func wordsOf(t *testing.T, v Vault) map[string]wshrpc.StudyWordEntry {
+	t.Helper()
+	out := map[string]wshrpc.StudyWordEntry{}
+	for _, e := range v.Words() {
+		out[e.Word] = e
+	}
+	return out
+}
+
+func TestWordsEmptyNotebookIsAnEmptyListNotNil(t *testing.T) {
+	v, _ := newTestVault(t)
+	if got := v.Words(); got == nil || len(got) != 0 {
+		t.Errorf("a fresh notebook = %#v, want an empty non-nil slice (it goes out as JSON [])", got)
+	}
+}
+
+func TestWordsAddWordsMakesNewDueCards(t *testing.T) {
+	v, clock := newTestVault(t)
+	err := v.AddWords([]wshrpc.StudyWord{
+		{Word: "flaky", Vi: "không ổn định", Pos: "adj", Ipa: "/ˈfleɪki/", Sentence: "This test is flaky.", Source: wshrpc.StudySource_Reply},
+		{Word: "rollback", Source: wshrpc.StudySource_Paste},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := wordsOf(t, v)
+	if len(got) != 2 {
+		t.Fatalf("notebook = %+v, want 2 words", got)
+	}
+	f := got["flaky"]
+	if f.Vi != "không ổn định" || f.Pos != "adj" || f.Ipa != "/ˈfleɪki/" || f.Sentence != "This test is flaky." || f.Source != wshrpc.StudySource_Reply {
+		t.Errorf("flaky lost fields: %+v", f)
+	}
+	now := clock.t.UnixMilli()
+	if f.Added != now || f.Due != now || f.Interval != 0 || f.Strength != 0 || f.Reps != 0 || f.Lapses != 0 {
+		t.Errorf("a new card should be added and due now, never reviewed: %+v", f)
+	}
+	if Stage(f) != StageNew {
+		t.Errorf("Stage = %s, want new", Stage(f))
+	}
+	if got["rollback"].Source != wshrpc.StudySource_Paste {
+		t.Errorf("rollback Source = %q", got["rollback"].Source)
+	}
+}
+
+func TestWordsSurviveAReload(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Sentence: "s"}}); err != nil {
+		t.Fatal(err)
+	}
+	again := Vault{Dir: v.Dir, Now: clock.Now}
+	if got := wordsOf(t, again); got["flaky"].Sentence != "s" {
+		t.Errorf("notebook after reload = %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(v.Dir, "words.json")); err != nil {
+		t.Errorf("the notebook is not at words.json: %v", err)
+	}
+}
+
+func TestWordsAddWordsSkipsBlanksAndDuplicates(t *testing.T) {
+	v, _ := newTestVault(t)
+	err := v.AddWords([]wshrpc.StudyWord{
+		{Word: "  "}, {Word: ""}, {Word: "Flaky", Vi: "a"}, {Word: "flaky", Vi: "b"}, {Word: " FLAKY ", Vi: "c"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := v.Words()
+	if len(words) != 1 {
+		t.Fatalf("notebook = %+v, want one flaky", words)
+	}
+	if words[0].Word != "Flaky" || words[0].Vi != "a" {
+		t.Errorf("the first spelling and meaning stay: %+v", words[0])
+	}
+}
+
+func TestWordsAnExistingWordOnlyGainsWhatItLacked(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Vi: "không ổn định", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = clock.t.Add(time.Hour)
+	err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Vi: "khác", Sentence: "The suite is flaky.", Source: wshrpc.StudySource_Paste}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := wordsOf(t, v)["flaky"]
+	if f.Sentence != "The suite is flaky." {
+		t.Errorf("Sentence = %q, want the newer sentence since it had none", f.Sentence)
+	}
+	if f.Vi != "không ổn định" || f.Source != wshrpc.StudySource_Reply {
+		t.Errorf("an existing meaning and source must stay: %+v", f)
+	}
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Sentence: "A third one."}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := wordsOf(t, v)["flaky"].Sentence; got != "The suite is flaky." {
+		t.Errorf("Sentence = %q, a sentence it already had must stay", got)
+	}
+}
+
+func TestWordsAddingAgainKeepsTheReviewState(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := v.Review("flaky", wshrpc.StudyGrade_Good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Sentence: "s"}}); err != nil {
+		t.Fatal(err)
+	}
+	after := wordsOf(t, v)["flaky"]
+	if after.Due != before.Due || after.Strength != before.Strength || after.Reps != before.Reps {
+		t.Errorf("adding a word again reset its review: before %+v, after %+v", before, after)
+	}
+}
+
+func TestWordsAddLookupTagsItLookedUp(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddLookup(wshrpc.StudyWord{Word: "trade-off", Vi: "sự đánh đổi"}); err != nil {
+		t.Fatal(err)
+	}
+	f := wordsOf(t, v)["trade-off"]
+	if f.Source != wshrpc.StudySource_Lookup {
+		t.Errorf("Source = %q, want lookup", f.Source)
+	}
+	if TagLookedUp != "looked up" || len(f.Tags) != 1 || f.Tags[0] != TagLookedUp {
+		t.Errorf("Tags = %v, want [looked up]", f.Tags)
+	}
+	if f.Vi != "sự đánh đổi" {
+		t.Errorf("Vi = %q", f.Vi)
+	}
+}
+
+func TestWordsAddLookupOnAWordFromAReplyTagsItAndFillsTheMeaning(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Sentence: "This test is flaky.", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.AddLookup(wshrpc.StudyWord{Word: "Flaky", Vi: "không ổn định"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.AddLookup(wshrpc.StudyWord{Word: "flaky", Vi: "không ổn định"}); err != nil {
+		t.Fatal(err)
+	}
+	words := v.Words()
+	if len(words) != 1 {
+		t.Fatalf("notebook = %+v, want one flaky", words)
+	}
+	f := words[0]
+	if f.Vi != "không ổn định" || f.Sentence != "This test is flaky." || f.Source != wshrpc.StudySource_Reply {
+		t.Errorf("flaky = %+v", f)
+	}
+	if len(f.Tags) != 1 || f.Tags[0] != TagLookedUp {
+		t.Errorf("Tags = %v, want looked up once", f.Tags)
+	}
+}
+
+func TestWordsReview(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := v.Review("FLAKY", wshrpc.StudyGrade_Good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDue := clock.t.Add(4 * oneDay).UnixMilli()
+	if got.Word != "flaky" || got.Due != wantDue || got.Strength != 1 || got.Reps != 1 {
+		t.Errorf("Review returned %+v, want flaky due in 4 days, strength 1, 1 rep", got)
+	}
+	if stored := wordsOf(t, v)["flaky"]; stored.Due != wantDue || stored.Reps != 1 {
+		t.Errorf("the review was not stored: %+v", stored)
+	}
+
+	clock.t = clock.t.Add(4 * oneDay)
+	got, err = v.Review("flaky", wshrpc.StudyGrade_Good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !near(got.Interval, 10) || got.Strength != 2 || got.Reps != 2 {
+		t.Errorf("second Good = %+v, want interval 10 days, strength 2, 2 reps", got)
+	}
+}
+
+func TestWordsReviewErrors(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Review("nothing", wshrpc.StudyGrade_Good); err == nil {
+		t.Error("Review of a word not in the notebook succeeded")
+	}
+	if _, err := v.Review("flaky", "perfect"); err == nil {
+		t.Error("Review with an unknown grade succeeded")
+	}
+	if got := wordsOf(t, v)["flaky"]; got.Reps != 0 {
+		t.Errorf("a refused review changed the card: %+v", got)
+	}
+}
+
+func TestWordsCorruptNotebookReadsAsEmptyAndTheNextWriteReplacesIt(t *testing.T) {
+	v, _ := newTestVault(t)
+	path := filepath.Join(v.Dir, "words.json")
+	if err := os.WriteFile(path, []byte("[{broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.Words(); len(got) != 0 {
+		t.Fatalf("a corrupt notebook read as %+v, want empty", got)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "[{broken" {
+		t.Fatal("reading a corrupt notebook rewrote it before any write")
+	}
+	if _, err := v.Review("flaky", wshrpc.StudyGrade_Good); err == nil {
+		t.Error("Review on a corrupt notebook should fail as the word is not found")
+	}
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.Words(); len(got) != 1 {
+		t.Errorf("the write after a corrupt notebook did not take: %+v", got)
+	}
+}
+
+func TestWordsCreditUseCountsAGoodReviewTaggedYouWroteIt(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "edge case"}, {Word: "rollback"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.CreditUse("The Flaky test hit an edge case, so I will keep going.", nil); err != nil {
+		t.Fatal(err)
+	}
+	got := wordsOf(t, v)
+	for _, w := range []string{"flaky", "edge case"} {
+		e := got[w]
+		if e.Reps != 1 || e.Strength != 1 || e.Due != clock.t.Add(4*oneDay).UnixMilli() {
+			t.Errorf("%s was not credited a Good review: %+v", w, e)
+		}
+		if TagYouWroteIt != "you wrote it" || len(e.Tags) != 1 || e.Tags[0] != TagYouWroteIt {
+			t.Errorf("%s Tags = %v, want [you wrote it]", w, e.Tags)
+		}
+	}
+	if e := got["rollback"]; e.Reps != 0 || len(e.Tags) != 0 {
+		t.Errorf("rollback was not written but changed: %+v", e)
+	}
+}
+
+func TestWordsCreditUseOncePerWordPerDay(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := v.CreditUse("flaky again", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := wordsOf(t, v)["flaky"]
+	if e.Reps != 1 {
+		t.Fatalf("three messages in one day gave %d reviews, want 1", e.Reps)
+	}
+	if len(e.Tags) != 1 {
+		t.Errorf("the tag was added more than once: %v", e.Tags)
+	}
+	clock.t = clock.t.Add(24 * time.Hour)
+	if err := v.CreditUse("flaky once more", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := wordsOf(t, v)["flaky"].Reps; got != 2 {
+		t.Errorf("the next day gave %d reviews in all, want 2", got)
+	}
+}
+
+func TestWordsCreditUseSkipsAWordAFixMarksWrong(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "regression"}}); err != nil {
+		t.Fatal(err)
+	}
+	fixes := []wshrpc.StudyFix{{Wrong: "is flaky", Right: "was flaky", Kind: "past tense"}}
+	if err := v.CreditUse("The build is flaky and I found a regression.", fixes); err != nil {
+		t.Fatal(err)
+	}
+	got := wordsOf(t, v)
+	if got["flaky"].Reps != 0 {
+		t.Errorf("flaky sits inside a FIX's wrong span but was credited: %+v", got["flaky"])
+	}
+	if got["regression"].Reps != 1 {
+		t.Errorf("regression was written right but not credited: %+v", got["regression"])
+	}
+}
+
+func TestWordsCreditUseMatchesWholeWordsOnly(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flak"}, {Word: "case"}, {Word: "edge case"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.CreditUse("It is flaky, and a suitcase is not a case study.", nil); err != nil {
+		t.Fatal(err)
+	}
+	got := wordsOf(t, v)
+	if got["flak"].Reps != 0 {
+		t.Errorf("flak was credited by flaky: %+v", got["flak"])
+	}
+	if got["case"].Reps != 1 {
+		t.Errorf("case was written as a whole word: %+v", got["case"])
+	}
+	if got["edge case"].Reps != 0 {
+		t.Errorf("edge case was never written: %+v", got["edge case"])
+	}
+}
+
+func TestWordsCreditedDayStaysInTheFileAndOutOfTheWireEntry(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.CreditUse("flaky", nil); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.ReadFile(filepath.Join(v.Dir, "words.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(file), "2026-12-09") {
+		t.Errorf("words.json does not remember the day a word was credited, so a restart would credit it twice:\n%s", file)
+	}
+	wire, err := json.Marshal(v.Words()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(wire), "2026-12-09") || strings.Contains(strings.ToLower(string(wire)), "credit") {
+		t.Errorf("the credited day leaked into the entry the RPC returns: %s", wire)
+	}
+	// a restart (a fresh Vault on the same dir) must not credit the same word again that day
+	again := Vault{Dir: v.Dir, Now: clock.Now}
+	if err := again.CreditUse("flaky", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Words()[0].Reps; got != 1 {
+		t.Errorf("Reps = %d after a reload on the same day, want 1", got)
+	}
+}
+
+func TestWordsCreditUseWithAnEmptyNotebookDoesNothing(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.CreditUse("anything at all", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(v.Dir, "words.json")); err == nil {
+		t.Error("crediting against no notebook wrote a words.json")
+	}
+}

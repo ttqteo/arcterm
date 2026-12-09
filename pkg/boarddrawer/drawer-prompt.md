@@ -87,12 +87,13 @@ that becomes another drawing, never a denser one.
 - `remove`: ids of the edited drawing's shapes to delete, or its frame's id alone to delete the whole drawing.
 - `move`: drawings to move whole, each `{"drawing":"<frame id>","x":...,"y":...}` (see above).
 - `graph`: boxes and arrows that Arc places for you (see "Graphs" below).
-- At most 200 entries across `add`, `update` and `remove` (a `chart` counts as one, and so does each node, edge and
-  group of a `graph`): Arc refuses an answer past that, unless the turn says otherwise. A drawing changes at least one shape.
+- At most 200 entries across `add`, `update` and `remove` (a `chart` or an `icon` counts as one, and so does each node,
+  edge and group of a `graph`): Arc refuses an answer past that, unless the turn says otherwise. A drawing changes at
+  least one shape.
 
 The `add` vocabulary:
 
-- `type` is one of `rectangle`, `ellipse`, `diamond`, `text`, `line`, `arrow`, `chart`.
+- `type` is one of `rectangle`, `ellipse`, `diamond`, `text`, `line`, `arrow`, `chart`, `icon` (see "Icons" below).
 - Every entry has a unique string `id`.
 - Every entry has `x` and `y` (numbers); shapes have `width` and `height`.
 - A `text` entry carries `text`.
@@ -116,6 +117,37 @@ character wide at the default size: keep a row of captions apart by more than th
 none runs into the next; Arc wraps a caption that would. The frame carries the title, so don't write one on the
 canvas.
 
+### Icons
+
+An icon is a small hand-drawn picture (a database, a person, a shield) that takes the place of a box: the box loses its
+outline and the icon sits above its label. Use icons on your own, without being asked, but only on a few main boxes of
+a drawing (usually 2 to 5), where the picture fits what the box means. Every other box stays a plain labelled box. Never
+give every box an icon, and never one that does not fit: a plain box is better. The names, to use exactly as written:
+
+[ICONS]
+
+- In `add`: `{"type":"icon","id":"db","name":"database","x":0,"y":0,"label":"Orders"}`. `x` and `y` are the top-left
+  corner of the icon together with its label (about 80 wide and 110 tall at the default size). `label`, `size` (32 to
+  160, 64 by default), `strokeColor`, `backgroundColor` (fills the icon's closed areas) and `link` are optional; `label`
+  is a plain string, not `{"text": "..."}`. An icon counts as one entry, and an arrow binds to its `id` as it does to a
+  box: leave room around it for the arrow.
+- In a `graph`: give a node `"icon": "<name>"`. Arc draws the node as the icon with its `label` under it, its
+  `strokeColor` and `backgroundColor` colouring the icon, and joins its arrows to it as to any node.
+- A name that is not in the list is drawn as a plain labelled box.
+
+The same two boxes, joined, for "where do orders live?", in `add`:
+
+{"title":"Where orders live","add":[{"type":"icon","id":"api","name":"api","x":0,"y":0,"label":"Orders API"},{"type":"icon","id":"db","name":"database","x":280,"y":0,"label":"Orders DB"},{"type":"arrow","id":"ab","x":126,"y":40,"start":{"id":"api"},"end":{"id":"db"},"label":{"text":"SQL"}}]}
+
+and as a graph, where a third box stays plain:
+
+{"title":"Where orders live","graph":{"direction":"LR","nodes":[{"id":"api","label":"Orders API","icon":"api"},{"id":"db","label":"Orders DB","icon":"database"},{"id":"audit","label":"audit log"}],"edges":[{"from":"api","to":"db","label":"SQL"},{"from":"api","to":"audit"}]}}
+
+An icon already on the board is one line (`"type":"icon"`, its name in `"icon"`, its `"label"`, the id of its label's
+text in `"text"`, and `"parts"`, the ids of its strokes). To change its words, `update` that label's `text`. To move it
+or restyle it, `remove` the icon's own id, its label's id and every id in `parts`, then `add` a new icon entry and the
+arrows that joined it again. Never `update` one of its strokes.
+
 ### Graphs
 
 For boxes and arrows (a flow, a lifecycle, a call path, an architecture), describe a `graph` instead of placing
@@ -124,7 +156,8 @@ no `x`, `y`, `width` or `height`.
 
 - `direction`: `TB` (the default), `LR`, `BT` or `RL`.
 - `nodes`: each has a unique `id` and a `label`; optionally `shape` (`rectangle`, the default, `ellipse` or
-  `diamond`), `group` (the id of an entry of `groups`), `strokeColor`, `backgroundColor` and `link` (as on a shape).
+  `diamond`), `group` (the id of an entry of `groups`), `icon` (a name from "Icons" below), `strokeColor`,
+  `backgroundColor` and `link` (as on a shape).
 - `edges`: each joins two nodes by `from` and `to` (never a node to itself) and may carry a `label`, `dashed`
   (true) and `strokeColor`. Two edges may join the same pair.
 - `groups`: optional boxes drawn around their member nodes, each with a unique `id` and a `label`.

@@ -4,7 +4,12 @@
 package boarddrawer
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"log"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -192,6 +197,167 @@ func TestPromptGraphExamples(t *testing.T) {
 	}
 	if edits == 0 || drawings == 0 {
 		t.Errorf("the prompt needs a graph example for a new drawing and for an edit, found %d and %d", drawings, edits)
+	}
+}
+
+// graphOf reads the graph an answer carries to the board
+func graphOf(t *testing.T, a Answer) (nodes []map[string]any, whole map[string]any) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(a.Graph), &whole); err != nil {
+		t.Fatalf("the answer's graph is not an object: %v\n%s", err, a.Graph)
+	}
+	raw, _ := json.Marshal(whole["nodes"])
+	if err := json.Unmarshal(raw, &nodes); err != nil {
+		t.Fatal(err)
+	}
+	return nodes, whole
+}
+
+// a node with a known icon travels with the icon's elements at the origin and its group; its other keys are untouched
+func TestGraphIconNodeCarriesElements(t *testing.T) {
+	const in = `{"direction":"LR","nodes":[{"id":"db","label":"Orders DB","icon":"database","strokeColor":"#e03131","link":"f2","group":"g1","future":{"k":[1,2]}},` +
+		`{"id":"plain","label":"Plain","shape":"ellipse","backgroundColor":"#a5d8ff"}],` +
+		`"edges":[{"from":"db","to":"plain","label":"SQL","dashed":true}],"groups":[{"id":"g1","label":"pool"}]}`
+	a, err := ParseAnswer(answerWith(`,"graph":`+in), checkScene, "", false)
+	if err != nil {
+		t.Fatalf("a graph with an icon node refused: %v", err)
+	}
+	if a.Added != 2+1+1 {
+		t.Errorf("each node, edge and group counts as one: %+v", a)
+	}
+	nodes, whole := graphOf(t, a)
+	db, plain := nodes[0], nodes[1]
+
+	def := iconTable()["database"]
+	els, _ := db["iconElements"].([]any)
+	if len(els) != len(def.Elements) {
+		t.Fatalf("%d iconElements, the table has %d", len(els), len(def.Elements))
+	}
+	for i, raw := range els {
+		e := raw.(map[string]any)
+		x0, y0, x1, y1 := shapeBounds(e)
+		if x0 < -0.02 || y0 < -0.02 || x1 > 64.02 || y1 > 64.02 {
+			t.Errorf("element %d leaves the 64 box: %v", i, e)
+		}
+		if e["strokeColor"] != "#e03131" || e["strokeWidth"] != 2.0 || e["roughness"] != 1.0 {
+			t.Errorf("element %d: the node's colour, stroke width 2 and roughness 1 must be applied: %v", i, e)
+		}
+		for _, k := range []string{"id", "groupIds"} {
+			if hasKey(e, k) {
+				t.Errorf("element %d carries %q, which the board makes: %v", i, k, e)
+			}
+		}
+		if !near(e["x"].(float64), def.Elements[i].X) || !near(e["y"].(float64), def.Elements[i].Y) {
+			t.Errorf("element %d is not at the table's origin-64 place: %v vs %v", i, e, def.Elements[i])
+		}
+	}
+	group, _ := db["iconGroup"].(string)
+	if !strings.HasPrefix(group, "db-") || len(group) <= len("db-") {
+		t.Errorf("iconGroup %q", group)
+	}
+	// every key the node had is kept, the icon's name too
+	for k, want := range map[string]any{"id": "db", "label": "Orders DB", "icon": "database", "strokeColor": "#e03131", "link": "f2", "group": "g1"} {
+		if db[k] != want {
+			t.Errorf("node key %q = %v, want %v", k, db[k], want)
+		}
+	}
+	if fut, _ := db["future"].(map[string]any); fut == nil || len(fut["k"].([]any)) != 2 {
+		t.Errorf("a key the rewrite does not know was lost: %v", db)
+	}
+	// the plain node, the edges, the groups and the direction are as they came
+	if hasKey(plain, "iconElements") || hasKey(plain, "iconGroup") || plain["shape"] != "ellipse" || plain["backgroundColor"] != "#a5d8ff" || len(plain) != 4 {
+		t.Errorf("a plain node must not change: %v", plain)
+	}
+	var want map[string]any
+	if err := json.Unmarshal([]byte(in), &want); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"direction", "edges", "groups"} {
+		if !reflect.DeepEqual(whole[k], want[k]) {
+			t.Errorf("graph key %q changed: %v, was %v", k, whole[k], want[k])
+		}
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(a.Graph)); err != nil || compact.String() != a.Graph {
+		t.Errorf("the graph is not compact JSON: %v\n%s", err, a.Graph)
+	}
+}
+
+func TestGraphIconColors(t *testing.T) {
+	const fill = "#a5d8ff"
+	a, err := ParseAnswer(answerWith(`,"graph":{"nodes":[{"id":"n","label":"N","icon":"bot","backgroundColor":"`+fill+`"},{"id":"m","label":"M","icon":"bot"}]}`), checkScene, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, _ := graphOf(t, a)
+	filled := 0
+	for _, raw := range nodes[0]["iconElements"].([]any) {
+		e := raw.(map[string]any)
+		if hasKey(e, "strokeColor") {
+			t.Errorf("no strokeColor was given, yet a part has %v", e["strokeColor"])
+		}
+		if e["backgroundColor"] == fill && e["fillStyle"] == "solid" {
+			filled++
+		}
+	}
+	if filled == 0 {
+		t.Errorf("the node's backgroundColor filled no part")
+	}
+	// the same icon with no colours keeps the board's defaults
+	for _, raw := range nodes[1]["iconElements"].([]any) {
+		if e := raw.(map[string]any); hasKey(e, "strokeColor") || hasKey(e, "backgroundColor") {
+			t.Errorf("a node with no colours must give plain parts: %v", e)
+		}
+	}
+	// two nodes with the same icon do not share a group
+	if nodes[0]["iconGroup"] == nodes[1]["iconGroup"] {
+		t.Errorf("two icon nodes share the group %v", nodes[0]["iconGroup"])
+	}
+}
+
+// a name not in the table loses its icon key: the node is drawn as a plain box and the answer is not refused
+func TestGraphIconUnknownNameIsDropped(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	for name, icon := range map[string]string{"an unknown name": `"no-such-icon"`, "an empty name": `""`, "a number": `3`, "null": `null`, "an object": `{"name":"bot"}`} {
+		a, err := ParseAnswer(answerWith(`,"graph":{"nodes":[{"id":"a","label":"A","icon":`+icon+`,"strokeColor":"#e03131"},{"id":"b","label":"B"}]}`), checkScene, "", false)
+		if err != nil {
+			t.Errorf("%s: the answer must not be refused: %v", name, err)
+			continue
+		}
+		nodes, _ := graphOf(t, a)
+		for _, k := range []string{"icon", "iconElements", "iconGroup"} {
+			if hasKey(nodes[0], k) {
+				t.Errorf("%s: the node keeps %q: %v", name, k, nodes[0])
+			}
+		}
+		if nodes[0]["strokeColor"] != "#e03131" || nodes[0]["label"] != "A" || a.Added != 2 {
+			t.Errorf("%s: the node's other keys must stay: %v", name, nodes[0])
+		}
+	}
+	if !strings.Contains(buf.String(), "no-such-icon") {
+		t.Errorf("the dropped name left no log line: %q", buf.String())
+	}
+}
+
+// a graph with no icon key reaches the board byte for byte as before, key order and all
+func TestGraphIconAbsentLeavesGraphUntouched(t *testing.T) {
+	const in = `{"nodes":[{"label":"Z","id":"z","shape":"diamond"},{"id":"a","label":"A","zzz":1,"aaa":2}],"direction":"BT","edges":[{"to":"a","from":"z"}]}`
+	a, err := ParseAnswer(answerWith(`,"graph":`+in), checkScene, "", false)
+	if err != nil || a.Graph != in {
+		t.Errorf("graph %q, want it untouched (%v)", a.Graph, err)
+	}
+}
+
+// icons ride along in an edit that draws the drawing again
+func TestGraphIconInAnEdit(t *testing.T) {
+	a, err := ParseAnswer(answerWith(`,"edit":true,"graph":{"nodes":[{"id":"a","label":"A","icon":"key"},{"id":"b","label":"B"}]}`), checkScene, "f1", false)
+	if err != nil || !a.Edit || a.Added != 2 || a.Removed != 4 {
+		t.Fatalf("an edit with an icon graph: %+v %v", a, err)
+	}
+	if nodes, _ := graphOf(t, a); !hasKey(nodes[0], "iconElements") {
+		t.Errorf("the edit's graph lost its icon: %s", a.Graph)
 	}
 }
 

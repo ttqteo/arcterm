@@ -59,6 +59,7 @@ var WaveEventDataTypes = map[string]reflect.Type{
 	wps.Event_PairJudgeRequest:    reflect.TypeOf(wshrpc.PairJudgeRequestData{}),
 	wps.Event_SessionIdeasChanged: nil,
 	wps.Event_SideChatUpdate:      reflect.TypeOf(wshrpc.SideChatUpdateData{}),
+	wps.Event_StudyChanged:        reflect.TypeOf(wshrpc.StudyChangedData{}),
 }
 
 func getWaveEventDataTSType(eventName string, tsTypesMap map[reflect.Type]string) string {

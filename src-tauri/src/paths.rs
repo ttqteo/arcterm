@@ -73,6 +73,50 @@ impl Os {
     }
 }
 
+// The identifier the Windows build had before tauri.windows.conf.json gave it its own. kaeltran16's Arc fork still
+// has it, so two apps with one identifier shared %LOCALAPPDATA%\dev.arc.app (one store, one wave.lock, one WebView2
+// profile) and the single-instance lock: installing arcterm beside that Arc migrated Arc's store past what Arc reads
+// (2026-12). An arcterm install that already keeps its data there goes on using it, so the update loses nothing.
+pub const LEGACY_IDENTIFIER: &str = "dev.arc.app";
+
+// "1" makes this launch a guest beside another Arc, "0" makes it the owner, unset lets other_arc_installed decide.
+pub const GUEST_ENV: &str = "ARCTERM_GUEST";
+
+// Arc (kaeltran16's fork) is installed for this user: its NSIS installer, per-user like ours, puts it in
+// %LOCALAPPDATA%\<productName> with an uninstall.exe beside it.
+pub fn other_arc_installed(local_app_data: &Path) -> bool {
+    local_app_data.join("Arc").join("uninstall.exe").is_file()
+}
+
+// A guest arcterm runs beside another Arc on the same machine and leaves everything that Arc owns alone: dev.arc.app,
+// and the global state both apps write (~/.arc/bin/wsh, the harnesses' hooks, skills and steering, the vault), as a
+// bench launch does. Its agents run without arcterm's hooks.
+pub fn guest_from(env: Option<&str>, other_installed: bool) -> bool {
+    match env {
+        Some("1") => true,
+        Some("0") => false,
+        _ => other_installed,
+    }
+}
+
+// The identifier whose local data dir this install uses: its own, or the legacy one an owner install already keeps
+// its data under (`legacy_exists`: data_base_for(<local>/dev.arc.app, is_dev) is there).
+pub fn data_dir_identifier<'a>(identifier: &'a str, guest: bool, legacy_exists: bool) -> &'a str {
+    if identifier != LEGACY_IDENTIFIER && !guest && legacy_exists {
+        LEGACY_IDENTIFIER
+    } else {
+        identifier
+    }
+}
+
+// The WEBVIEW2_USER_DATA_FOLDER that opens <local>/<data_id>/EBWebView, Tauri's own profile for that identifier.
+// WebView2 adds the EBWebView itself: 1.17.0 (ab5ec737e) passed <data_id>/EBWebView and opened a new, empty profile at
+// EBWebView/EBWebView, so every localStorage setting read as unset.
+#[cfg_attr(debug_assertions, allow(dead_code))]
+pub fn webview_user_data_folder(local_app_data: &Path, data_id: &str) -> PathBuf {
+    local_app_data.join(data_id)
+}
+
 // Tauri's app_local_data_dir for `identifier`, for code that runs before the app exists (main, before the
 // builder): %LOCALAPPDATA%\<identifier> on Windows, ~/Library/Application Support/<identifier> on macOS.
 pub fn app_local_data_dir_on(os: Os, identifier: &str, home: Option<&Path>, local_app_data: Option<&Path>) -> Option<PathBuf> {
@@ -102,6 +146,41 @@ pub fn dev_webview_data_dir(app_local_data_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guest_follows_the_env_then_the_other_install() {
+        assert!(guest_from(Some("1"), false));
+        assert!(!guest_from(Some("0"), true));
+        assert!(guest_from(None, true));
+        assert!(!guest_from(None, false));
+        assert!(guest_from(Some(""), true));
+    }
+
+    #[test]
+    fn an_owner_keeps_the_legacy_data_dir_and_a_guest_never_takes_it() {
+        assert_eq!(data_dir_identifier("dev.arcterm.app", false, true), LEGACY_IDENTIFIER);
+        assert_eq!(data_dir_identifier("dev.arcterm.app", true, true), "dev.arcterm.app");
+        assert_eq!(data_dir_identifier("dev.arcterm.app", false, false), "dev.arcterm.app");
+        assert_eq!(data_dir_identifier(LEGACY_IDENTIFIER, true, true), LEGACY_IDENTIFIER);
+    }
+
+    #[test]
+    fn the_webview_folder_is_the_app_dir_since_webview2_adds_ebwebview() {
+        let local = Path::new("C:/u/AppData/Local");
+        assert_eq!(webview_user_data_folder(local, LEGACY_IDENTIFIER), local.join("dev.arc.app"));
+        assert!(!webview_user_data_folder(local, LEGACY_IDENTIFIER).ends_with("EBWebView"));
+    }
+
+    #[test]
+    fn another_arc_is_seen_by_its_uninstaller() {
+        let local = std::env::temp_dir().join(format!("arc-paths-other-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&local);
+        std::fs::create_dir_all(local.join("Arc")).unwrap();
+        assert!(!other_arc_installed(&local));
+        std::fs::write(local.join("Arc").join("uninstall.exe"), b"").unwrap();
+        assert!(other_arc_installed(&local));
+        let _ = std::fs::remove_dir_all(&local);
+    }
 
     #[test]
     fn dev_uses_source_tree_dist() {
