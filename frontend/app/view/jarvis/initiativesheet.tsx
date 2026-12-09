@@ -307,7 +307,7 @@ export function InitiativeSheetHead({
                         title="Start a conductor agent on this initiative: it plans the kickoff with you, then runs the work on its own"
                         onClick={runAuto}
                         className={cn(
-                            "flex h-7 flex-none cursor-pointer items-center rounded-[6px] border border-edge-mid bg-surface-raised px-2.5 text-[12px] font-semibold text-ink-mid hover:border-edge-strong hover:bg-surface-hover hover:text-ink-hi",
+                            "flex h-7 flex-none cursor-pointer items-center rounded-[6px] border border-edge-mid bg-surface-raised px-2.5 text-[12px] font-semibold text-ink-hi hover:border-edge-strong hover:bg-surface-hover",
                             FOCUS
                         )}
                     >
