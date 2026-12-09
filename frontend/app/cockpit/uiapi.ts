@@ -237,3 +237,17 @@ export function brainstormCloseVerdict(
         message: `Closed the brainstorm ${attached.topic}. The file stays; writing it again reopens the pane.`,
     };
 }
+
+// how long the cockpit waits, after answering an agent that asked to close its own tab, before it closes the tab: the
+// answer has to reach the agent's wsh before the close ends its process
+export const CLOSE_SELF_DELAY_MS = 300;
+
+/** The toast for an agent whose own tab the cockpit closes (`wsh agents close --self`, or Claude's EndConversation
+ *  through its hook), and the line the agent reads back. `{…}` chords go through fillKeys when shown. Pure. */
+export function closeSelfText(name: string, via: string): { toast: string; reply: string } {
+    const toast =
+        via === "endconversation"
+            ? `${name} ended its conversation and closed · {Mod:Shift:t} reopens it`
+            : `${name} closed itself · {Mod:Shift:t} reopens it`;
+    return { toast, reply: "Closing this agent's tab; the conversation stays in Library." };
+}

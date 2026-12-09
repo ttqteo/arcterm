@@ -1033,6 +1033,7 @@ func ReplacePlanReviewProposal(ctx context.Context, dagID string, proposed *wave
 		wasFast := g.FastTrack
 		g.FastTrack = wasFast && len(proposed.Tasks) <= jarvis.FastTrackMaxTasks
 		if g.FastTrack && planReviewerFailed(pr.Reviewers) {
+			keepPicksOnKeptTasks(g, prior.Picks)
 			amendPastLightReview(ctx, g, pr, afterCommit)
 			out = g
 			return nil
@@ -1048,6 +1049,24 @@ func ReplacePlanReviewProposal(ctx context.Context, dagID string, proposed *wave
 		return nil
 	})
 	return out, err
+}
+
+// keepPicksOnKeptTasks puts the failed light round's picks back on the amended plan's tasks that the lead kept: the
+// same id and the same title, still with no Model line. The amendment dispatches with no further round, so without
+// them every task would run on the lead's model. A renamed or new task is not the one picked, and keeps that default.
+func keepPicksOnKeptTasks(g *waveobj.TaskGroup, picks []waveobj.PlanReviewPriorPick) {
+	if !g.ReviewerPicks {
+		return
+	}
+	var kept []wshrpc.DagModelPick
+	for _, p := range picks {
+		task := taskByID(g, p.TaskId)
+		if task == nil || task.Label != p.Title || task.ModelSource == waveobj.TaskModelSource_Plan {
+			continue
+		}
+		kept = append(kept, wshrpc.DagModelPick{TaskId: p.TaskId, Model: p.Model, Reason: p.Reason})
+	}
+	applyPicks(g, kept)
 }
 
 // planReviewerFailed reports a round in which a reviewer gave findings, as against one whose reviewers were lost.

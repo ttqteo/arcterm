@@ -12,7 +12,7 @@ import { leftPanelIn } from "@/app/element/motiontokens";
 import { Segmented } from "@/app/element/segmented";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
-import { ArrowLeftRight, Check, CircleAlert, ClipboardPaste, Copy, Star, Volume2, X } from "lucide-react";
+import { ArrowLeftRight, BookPlus, Check, CircleAlert, ClipboardPaste, Copy, Star, Volume2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentsViewModel } from "./agents";
@@ -22,16 +22,19 @@ import {
     entryKey,
     historyView,
     LANGUAGES,
+    notebookAddFor,
     rowPairLabel,
     speechCodeFor,
     swap,
     wordDetails,
     type HistoryFilter,
+    type NotebookAdd,
     type SwapState,
 } from "./translatemodel";
 import { cannotSpeak, speak, stopSpeaking, useSpeechVoices } from "./translatespeech";
 import {
     acceptClipSuggestion,
+    addLookupToNotebook,
     checkClipboard,
     clearTranslate,
     closeTranslate,
@@ -41,11 +44,13 @@ import {
     setTranslateText,
     swapTranslate,
     toggleHistoryStar,
+    translateAddAtom,
     translateClipAtom,
     translateClipBlockedAtom,
     translateErrorAtom,
     translateHistoryAtom,
     translateHistoryFilterAtom,
+    translateLookupAtom,
     translateOpenAtom,
     translatePairAtom,
     translateResultAtom,
@@ -179,13 +184,55 @@ function TranslateHistory() {
     );
 }
 
+/** English study mode: the button under the translation of an English word or phrase that puts it in the notebook, and
+ *  reads Added once it is there. A failure shows its line under the button, which stays to try again. aria-disabled, not
+ *  disabled: the button keeps the keyboard when it turns into Added, so Esc still reaches the panel. */
+function AddToNotebook({ add }: { add: NotebookAdd | null }) {
+    const added = add?.status === "added";
+    const busy = add?.status === "adding";
+    return (
+        <div className="flex min-w-0 flex-none flex-col items-start gap-1.5">
+            <button
+                type="button"
+                data-translate-add
+                data-added={added || undefined}
+                aria-disabled={added || busy}
+                aria-busy={busy || undefined}
+                title={added ? "This word is in your notebook" : "Add this word to your English notebook"}
+                onClick={() => void addLookupToNotebook()}
+                className="flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-edge-mid bg-surface-raised py-1 pl-2 pr-2.5 text-[12px] leading-[16px] text-secondary hover:border-edge-strong hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent aria-disabled:cursor-default aria-disabled:hover:border-edge-mid aria-disabled:hover:bg-surface-raised aria-disabled:hover:text-secondary"
+            >
+                {added ? (
+                    <Check size={13} strokeWidth={2} className="flex-none text-success" />
+                ) : (
+                    <BookPlus size={13} strokeWidth={1.8} className="flex-none text-muted" />
+                )}
+                <span aria-live="polite">{added ? "Added" : "Add to notebook"}</span>
+            </button>
+            {add?.status === "failed" ? (
+                <div
+                    role="status"
+                    data-translate-add-error
+                    className="flex items-start gap-2 px-1 text-[12px] leading-[17px] text-error-soft"
+                >
+                    <CircleAlert size={13} strokeWidth={2} className="mt-[2px] flex-none text-error" />
+                    <span>{add.error}</span>
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
 /** The column: language row, input, the paste suggestion (or the line saying macOS denies the clipboard), word details,
- *  translation (or the error line in its place, or the history while the box is empty). `onClose` runs on Esc. */
+ *  translation (or the error line in its place, or the history while the box is empty), and for an English word or
+ *  phrase Add to notebook. `onClose` runs on Esc. */
 export function TranslateBody({ onClose }: { onClose: () => void }) {
     const pair = useAtomValue(translatePairAtom);
     const text = useAtomValue(translateTextAtom);
     const result = useAtomValue(translateResultAtom);
     const error = useAtomValue(translateErrorAtom);
+    const lookup = useAtomValue(translateLookupAtom);
+    const notebookAdd = notebookAddFor(useAtomValue(translateAddAtom), lookup);
     const hasHistory = useAtomValue(translateHistoryAtom).length > 0;
     const clip = useAtomValue(translateClipAtom);
     const clipBlocked = useAtomValue(translateClipBlockedAtom);
@@ -418,6 +465,8 @@ export function TranslateBody({ onClose }: { onClose: () => void }) {
                     ) : null}
                 </div>
             )}
+            {/* the lookup is the answer on screen, so it is gone with the answer: a failure, a clear, an empty box */}
+            {lookup != null && error == null ? <AddToNotebook add={notebookAdd} /> : null}
         </div>
     );
 }

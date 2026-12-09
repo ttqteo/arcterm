@@ -147,6 +147,7 @@ import {
     buildJarvisTourBindings,
     buildLibraryBindings,
     buildListNavBindings,
+    buildStudyBindings,
     buildUsageBindings,
     closeTarget,
 } from "./bindings";
@@ -455,25 +456,38 @@ describe("surface switch [ / ]", () => {
         expect(globalStore.get(model.surfaceAtom)).toBe(RAIL_ORDER[RAIL_ORDER.length - 1]);
     });
 
-    it("steps through Library where the rail has it, fifth, not where its chord is, last", () => {
+    it("steps through Study and Library where the rail has them, fifth and sixth, not where their chords are, last", () => {
         const model = { surfaceAtom: atom<SurfaceKey>("usage") } as any;
         const bindings = buildGlobalBindings(model);
         const next = bindings.find((b) => b.id === "surface:next")!;
         const prev = bindings.find((b) => b.id === "surface:prev")!;
-        next.run(ctx("usage")); // Usage -> Library
+        next.run(ctx("usage")); // Usage -> Study
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
+        next.run(ctx("study")); // Study -> Library
         expect(globalStore.get(model.surfaceAtom)).toBe("library");
         next.run(ctx("library")); // Library -> Code
         expect(globalStore.get(model.surfaceAtom)).toBe("code");
         prev.run(ctx("code")); // Code -> Library
         expect(globalStore.get(model.surfaceAtom)).toBe("library");
-        prev.run(ctx("library")); // Library -> Usage
+        prev.run(ctx("library")); // Library -> Study
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
+        prev.run(ctx("study")); // Study -> Usage
         expect(globalStore.get(model.surfaceAtom)).toBe("usage");
     });
 
-    it("binds Mod+1..7 to SURFACE_ORDER, so Usage is Mod+4, Code Mod+5, Diff Mod+6 and Library Mod+7", () => {
+    it("binds Mod+1..8 to SURFACE_ORDER, so Usage is Mod+4, Code Mod+5, Diff Mod+6, Library Mod+7 and Study Mod+8", () => {
         const model = { surfaceAtom: atom<SurfaceKey>("cockpit") } as any;
         const chords = buildGlobalBindings(model).filter((b) => /^Mod:\d$/.test(b.keys) && b.id.startsWith("surface:"));
-        expect(chords.map((b) => b.keys)).toEqual(["Mod:1", "Mod:2", "Mod:3", "Mod:4", "Mod:5", "Mod:6", "Mod:7"]);
+        expect(chords.map((b) => b.keys)).toEqual([
+            "Mod:1",
+            "Mod:2",
+            "Mod:3",
+            "Mod:4",
+            "Mod:5",
+            "Mod:6",
+            "Mod:7",
+            "Mod:8",
+        ]);
         chords.find((b) => b.keys === "Mod:4")!.run(ctx());
         expect(globalStore.get(model.surfaceAtom)).toBe("usage");
         chords.find((b) => b.keys === "Mod:5")!.run(ctx());
@@ -482,6 +496,18 @@ describe("surface switch [ / ]", () => {
         expect(globalStore.get(model.surfaceAtom)).toBe("files");
         chords.find((b) => b.keys === "Mod:7")!.run(ctx());
         expect(globalStore.get(model.surfaceAtom)).toBe("library");
+        chords.find((b) => b.keys === "Mod:8")!.run(ctx());
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
+    });
+
+    it("opens Study with the leader `g e`, since `g s` is Conversation History", () => {
+        const model = { surfaceAtom: atom<SurfaceKey>("cockpit") } as any;
+        const bindings = buildGlobalBindings(model);
+        const study = bindings.find((b) => b.id === "go:study")!;
+        expect(study.keys).toBe("g e");
+        expect(bindings.filter((b) => b.keys === "g e")).toHaveLength(1);
+        study.run(ctx());
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
     });
 
     it("binds Alt+1..9 to the Active list's agents on the Agent surface, inside a terminal too", () => {
@@ -1649,6 +1675,81 @@ describe("usage surface bindings", () => {
             expect(b.when?.(ctx("code"))).toBe(false);
             expect(b.when?.({ ...usage, editable: true })).toBe(false);
             expect(b.when?.({ ...usage, modalOpen: true })).toBe(false);
+        }
+    });
+});
+
+describe("study surface bindings", () => {
+    const reveal = vi.fn(() => true);
+    const grade = vi.fn((_digit: 1 | 2 | 3 | 4) => true);
+    const bindings = () => buildStudyBindings({ reveal, grade });
+    const find = (id: string) => {
+        const b = bindings().find((x) => x.id === id);
+        if (b == null) {
+            throw new Error(`no binding ${id}`);
+        }
+        return b;
+    };
+    const study = ctx("study");
+
+    beforeEach(() => {
+        reveal.mockClear();
+        grade.mockClear();
+    });
+
+    it("binds Space to show the answer and 1-4 to grade, and nothing else", () => {
+        expect(bindings().map((b) => [b.id, b.keys])).toEqual([
+            ["study:reveal", "Space"],
+            ["study:grade-1", "1"],
+            ["study:grade-2", "2"],
+            ["study:grade-3", "3"],
+            ["study:grade-4", "4"],
+        ]);
+    });
+
+    it("runs the handlers, each digit grading by its own number", () => {
+        expect(find("study:reveal").run(study)).toBe(true);
+        expect(reveal).toHaveBeenCalledTimes(1);
+        for (const n of [1, 2, 3, 4] as const) {
+            expect(find(`study:grade-${n}`).run(study)).toBe(true);
+            expect(grade).toHaveBeenLastCalledWith(n);
+        }
+        expect(grade).toHaveBeenCalledTimes(4);
+    });
+
+    it("passes the key through when the handler did not apply, so a focused button keeps its Space", () => {
+        reveal.mockReturnValueOnce(false);
+        grade.mockReturnValueOnce(false);
+        expect(find("study:reveal").run(study)).toBe(false);
+        expect(find("study:grade-3").run(study)).toBe(false);
+    });
+
+    it("is live on the Study surface only, and not in a text field or over a modal", () => {
+        for (const b of bindings()) {
+            expect(b.when?.(study)).toBe(true);
+            expect(b.when?.(ctx("usage"))).toBe(false);
+            expect(b.when?.(ctx("library"))).toBe(false);
+            expect(b.when?.(ctx("agent"))).toBe(false);
+            expect(b.when?.({ ...study, editable: true })).toBe(false);
+            expect(b.when?.({ ...study, modalOpen: true })).toBe(false);
+        }
+    });
+
+    it("claims no key another binding holds on the Study surface", () => {
+        const model = { ...stubModel(), surfaceAtom: {}, paletteOpenAtom: {}, launcherAtom: {} };
+        globalStore.set(listNavAtom, null);
+        const all = [...buildGlobalBindings(model), ...buildListNavBindings(model), ...bindings()];
+        for (const editable of [false, true]) {
+            for (const modalOpen of [false, true]) {
+                for (const leader of [null, "g"] as const) {
+                    const c = { surface: "study", editable, modalOpen, leader } as KeyContext;
+                    const seen = new Map<string, string>();
+                    for (const b of all.filter((x) => x.keys !== "" && (x.when ? x.when(c) : true))) {
+                        expect(seen.get(b.keys), `${b.keys}: ${seen.get(b.keys)} and ${b.id}`).toBeUndefined();
+                        seen.set(b.keys, b.id);
+                    }
+                }
+            }
         }
     });
 });

@@ -100,18 +100,23 @@ describe("toggleOpen", () => {
 
 describe("windowToOpen", () => {
     it("is the focused agent when it is a bubble whose window is shut", () => {
-        expect(windowToOpen("a", ["a", "b"], new Set())).toBe("a");
-        expect(windowToOpen("b", ["a", "b"], new Set(["a"]))).toBe("b");
+        expect(windowToOpen("a", ["a", "b"], new Set(), new Set())).toBe("a");
+        expect(windowToOpen("b", ["a", "b"], new Set(["a"]), new Set())).toBe("b");
     });
 
     it("is nothing when its window is open already", () => {
-        expect(windowToOpen("a", ["a"], new Set(["a"]))).toBeUndefined();
+        expect(windowToOpen("a", ["a"], new Set(["a"]), new Set())).toBeUndefined();
+    });
+
+    it("is nothing for a window the person folded", () => {
+        expect(windowToOpen("a", ["a", "b"], new Set(), new Set(["a"]))).toBeUndefined();
+        expect(windowToOpen("b", ["a", "b"], new Set(), new Set(["a"]))).toBe("b");
     });
 
     it("is nothing for an agent that is no bubble, or with no focus", () => {
-        expect(windowToOpen("z", ["a"], new Set())).toBeUndefined();
-        expect(windowToOpen(undefined, ["a"], new Set())).toBeUndefined();
-        expect(windowToOpen("a", [], new Set())).toBeUndefined();
+        expect(windowToOpen("z", ["a"], new Set(), new Set())).toBeUndefined();
+        expect(windowToOpen(undefined, ["a"], new Set(), new Set())).toBeUndefined();
+        expect(windowToOpen("a", [], new Set(), new Set())).toBeUndefined();
     });
 });
 

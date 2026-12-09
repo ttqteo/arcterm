@@ -486,7 +486,9 @@ Nothing was built for these, so there is nothing to recover from git.
 **Resolved by `6eeab650`:** an OS file dropped on a terminal is copied to a temp file and that path is pasted, one
 paste per file (`CockpitFocusPane` → `ingestFiles` in `frontend/app/view/agents/uploadsingest.ts`), with
 `dragDropEnabled` still off. **Residual:** the pasted path is the copy's, not the original's; pasting the original
-path still needs the native route below.
+path still needs the native route below. **Windows resolved 2026-12-09:** the page posts the drop's handles with
+WebView2's `chrome.webview.postMessageWithAdditionalObjects` and `src-tauri/src/droppaths.rs` answers with their paths
+(`frontend/app/view/agents/droppaths.ts`), `dragDropEnabled` still off; the copy is now macOS's only.
 
 - **Deferred:** dropping a file onto a terminal to paste its quoted path. The Electron build read the path with
   `webUtils.getPathForFile`; the Tauri port stubbed that to return `""`, so the drop handler never pasted anything.

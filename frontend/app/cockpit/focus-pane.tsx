@@ -6,8 +6,8 @@
 // bootWaveCore connected the global client) and unregisters it in dispose(), so we recreate the
 // model on blockId change and dispose the previous one to avoid leaking FE block routes.
 //
-// It is also where things are dropped on a terminal. An OS file is copied to a temp file and its path pasted into
-// this block's terminal (uploadsingest.ts). Paths dragged from the Worktree files tree (pathdrop.ts) are already on
+// It is also where things are dropped on a terminal. An OS file or folder is typed by its own path (droppaths.ts; on
+// macOS, which gives no path, it is copied to a temp file and that path pasted, uploadsingest.ts). Paths dragged from the Worktree files tree (pathdrop.ts) are already on
 // disk: the drop types them at the prompt, `@`-mentioned for an agent, and copies nothing. An agent row being dragged
 // into the grid carries its own MIME and is left alone (isFileDrag, isAgentDrag).
 import { makeViewModel } from "@/app/block/blockregistry";
@@ -17,6 +17,7 @@ import { getTabModelByTabId, TabModelContext } from "@/app/store/tab-model";
 import * as WOS from "@/app/store/wos";
 import { resolveCwd } from "@/app/view/agents/agentcwdresolve";
 import { devRosterAtom } from "@/app/view/agents/devmock";
+import { readDropPaths } from "@/app/view/agents/droppaths";
 import { dropTargetFor } from "@/app/view/agents/droptarget";
 import { isAgentDrag } from "@/app/view/agents/griddrop";
 import { liveAgentsAtom } from "@/app/view/agents/liveagents";
@@ -68,6 +69,27 @@ async function insertDroppedPaths(blockId: string, data: string): Promise<void> 
         pushToast({ title: "Could not read the dragged paths", message: "", level: "warn" });
         return;
     }
+    await typePaths(blockId, paths);
+}
+
+// The files dropped from Explorer, typed by their own paths as insertDroppedPaths types the tree's.
+async function insertFilePaths(blockId: string, reading: Promise<string[]>): Promise<void> {
+    let paths: string[];
+    try {
+        paths = await reading;
+    } catch (err) {
+        console.error("file drop: reading the dropped files' paths failed", err);
+        pushToast({
+            title: "Could not read the dropped files' paths",
+            message: err instanceof Error ? err.message : String(err),
+            level: "error",
+        });
+        return;
+    }
+    await typePaths(blockId, paths);
+}
+
+async function typePaths(blockId: string, paths: string[]): Promise<void> {
     const { ok, refused } = splitDroppable(paths);
     if (refused.length > 0) {
         pushToast({
@@ -137,6 +159,11 @@ export function CockpitFocusPane({ blockId, tabId }: { blockId: string; tabId: s
         if (hint !== "file") {
             const data = e.dataTransfer.getData(RAIL_PATHS_MIME);
             fireAndForget(() => insertDroppedPaths(blockId, data));
+            return;
+        }
+        const reading = readDropPaths(e.dataTransfer);
+        if (reading != null) {
+            fireAndForget(() => insertFilePaths(blockId, reading));
             return;
         }
         const { files, rejected } = collectDroppedFiles(e.dataTransfer.items, e.dataTransfer.files);

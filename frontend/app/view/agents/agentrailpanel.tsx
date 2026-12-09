@@ -18,6 +18,7 @@ import {
     FolderTree,
     FoldVertical,
     GitBranch,
+    GraduationCap,
     LayoutList,
     LayoutTemplate,
     Lightbulb,
@@ -86,6 +87,7 @@ export function RailTabStrip({
     brainstormDot,
     initiativeDot,
     decidedDot,
+    studyDot,
 }: {
     agentId: string;
     panel: PanelState;
@@ -100,6 +102,8 @@ export function RailTabStrip({
     initiativeDot: string | null;
     // the Decided tab's dot: asking while the pair has an item waiting on the person's answer
     decidedDot: string | null;
+    // the Study tab's dot: today's practice is not done, or the nudge asks for English only back (accent, a reminder)
+    studyDot: string | null;
 }) {
     const keys = stripKeys(panel, has);
     const shown = shownTab(panel, has);
@@ -247,6 +251,15 @@ export function RailTabStrip({
             {panel.summary ? (
                 <RailSummaryTab agentId={agentId} on={current === "summary"} tabProps={tabProps("summary")} />
             ) : null}
+            {has.study ? (
+                <RailDotTab
+                    icon={GraduationCap}
+                    label="Study English"
+                    dot={studyDot}
+                    on={current === "study"}
+                    tabProps={tabProps("study")}
+                />
+            ) : null}
             {fileTabs.map((f) =>
                 f.current == null ? null : (
                     <RailFileTab
@@ -273,10 +286,11 @@ function railTabDotClass(on: boolean, color: string): string {
     );
 }
 
-// The Brainstorm, Initiative, Decided and Ask tabs: an icon, there only while the agent has the thing, and a dot while it
-// holds something the person must answer (Brainstorm: the agent asks through it; Initiative: a proposed plan; Decided: an
-// item of the pair waits on them; all asking) or has not seen (Brainstorm: a new board, accent), or is at work (Ask: a
-// question being answered, working). They fade in as the Council tab does.
+// The Brainstorm, Initiative, Decided, Ask and Study tabs: an icon, there only while the agent has the thing, and a dot
+// while it holds something the person must answer (Brainstorm: the agent asks through it; Initiative: a proposed plan;
+// Decided: an item of the pair waits on them; all asking) or has not seen (Brainstorm: a new board, accent), or is at work
+// (Ask: a question being answered, working), or is a practice left undone (Study: accent). They fade in as the Council tab
+// does.
 function RailDotTab({
     icon: Icon,
     label,

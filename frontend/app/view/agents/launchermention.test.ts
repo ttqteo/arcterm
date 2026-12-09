@@ -7,12 +7,16 @@ import {
     chatFilesRoot,
     fileMentionAt,
     fileMentionMatches,
+    folderPaths,
     insertBrowsePick,
     insertFileMention,
     mentionMatchMask,
     mentionRuns,
+    projectMentionMatches,
     recentMentionPaths,
     resolveBrowseDir,
+    wideMentionAt,
+    wideMentionMatches,
 } from "./launchermention";
 
 describe("fileMentionAt", () => {
@@ -466,5 +470,78 @@ describe("mentionRuns", () => {
             { text: ".ts", hit: false },
         ]);
         expect(mentionRuns("src/app.ts", mask, 0, 3)).toEqual([{ text: "src", hit: false }]);
+    });
+});
+
+describe("folderPaths", () => {
+    it("reads each folder off the file paths once, parents included", () => {
+        expect(folderPaths(["README.md", "src/a.ts", "src/app/b.ts", "src/app/c.ts", "docs/x.md"]).sort()).toEqual([
+            "docs",
+            "src",
+            "src/app",
+        ]);
+    });
+});
+
+describe("projectMentionMatches", () => {
+    const files = ["src/app/main.ts", "docs/reports/q1.md", "README.md"];
+    const folders = folderPaths(files);
+
+    it("lists a folder the query names beside the files", () => {
+        const got = projectMentionMatches("reports", files, folders);
+        expect(got[0]).toEqual({ path: "docs/reports", dir: true });
+        expect(got).toContainEqual({ path: "docs/reports/q1.md", dir: false });
+    });
+
+    it("lists files only for a bare @", () => {
+        expect(projectMentionMatches("", files, folders).every((m) => !m.dir)).toBe(true);
+    });
+});
+
+describe("wideMentionAt", () => {
+    it("reads a name that runs past a space", () => {
+        const text = "see @EBSI Web Sec";
+        expect(wideMentionAt(text, text.length)).toEqual({ start: 4, query: "EBSI Web Sec" });
+    });
+
+    it("leaves a name with no space to fileMentionAt, and a quoted one alone", () => {
+        expect(wideMentionAt("@EBSI", 5)).toBeNull();
+        expect(wideMentionAt('@"EBSI Web', 10)).toBeNull();
+    });
+
+    it("stops at a line break and does not read an email's @", () => {
+        expect(wideMentionAt("@EBSI Web\nnext line", 19)).toBeNull();
+        expect(wideMentionAt("me@host has it", 14)).toBeNull();
+    });
+});
+
+describe("wideMentionMatches", () => {
+    const files = ["reports/EBSI Web Security Monthly Report 2026-11.pdf", "src/a.ts", "src/web.ts"];
+    const folders = folderPaths(files);
+
+    it("finds a file named with spaces, word by word", () => {
+        expect(wideMentionMatches("EBSI Web Sec", files, folders)).toEqual([
+            { path: "reports/EBSI Web Security Monthly Report 2026-11.pdf", dir: false },
+        ]);
+        expect(wideMentionMatches("EBSI ", files, folders)).toHaveLength(1);
+    });
+
+    it("lists nothing for a sentence after an @: every word must be in the path as typed", () => {
+        expect(wideMentionMatches("ebsi please check", files, folders)).toEqual([]);
+    });
+
+    it("lists nothing once a whole file or folder was picked and text follows it", () => {
+        expect(wideMentionMatches("src/a.ts and then", files, folders)).toEqual([]);
+        expect(wideMentionMatches("src/ web", files, folders)).toEqual([]);
+    });
+
+    it("gives up on a name past eight words", () => {
+        expect(wideMentionMatches("a b c d e f g h i", files, folders)).toEqual([]);
+    });
+
+    it("writes the pick quoted, the whole typed name replaced", () => {
+        const text = "read @EBSI Web Sec";
+        const got = insertFileMention(text, 5, text.length, files[0]);
+        expect(got.text).toBe('read @"reports/EBSI Web Security Monthly Report 2026-11.pdf" ');
     });
 });

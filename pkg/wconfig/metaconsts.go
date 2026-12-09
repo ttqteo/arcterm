@@ -111,4 +111,6 @@ const (
 	ConfigKey_PowerKeepAwake = "power:keepawake"
 
 	ConfigKey_BugReportRepo = "bugreport:repo"
+
+	ConfigKey_StudyNotesDir = "study:notesdir"
 )

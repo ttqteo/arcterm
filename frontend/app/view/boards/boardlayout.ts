@@ -13,6 +13,16 @@ import { Graph } from "dagre-d3-es/src/graphlib/index.js";
 
 export type NodeShape = "rectangle" | "ellipse" | "diamond";
 
+/** One element of an icon as Go sends it for a graph node (pkg/boarddrawer/icon.go): an Excalidraw skeleton without an id
+ *  or a group, in the 64×64 box at the origin, its colors already applied. A line's x, y is its first point, and its
+ *  points run from there. */
+export interface IconElement {
+    type: string;
+    x: number;
+    y: number;
+    [key: string]: unknown;
+}
+
 export interface GraphNode {
     id: string;
     label: string;
@@ -21,6 +31,11 @@ export interface GraphNode {
     link?: string; // the drawer's raw link, as on an add entry (resolveLinks makes it a link)
     strokeColor?: string;
     backgroundColor?: string;
+    // an icon node (pkg/boarddrawer/icon.go): all three or none. It is drawn as a large icon with its label under it, with
+    // no outline: a transparent holder carries the node's id, so arrows bind to it
+    icon?: string; // the table's name, which the holder carries as customData.icon
+    iconElements?: IconElement[];
+    iconGroup?: string; // the one Excalidraw group of the holder, the icon's elements and the label
 }
 
 export interface GraphEdge {
@@ -49,7 +64,12 @@ export type MeasureLabel = (text: string) => { width: number; height: number };
 // Excalidraw wraps an arrow label at max(0.7 x the arrow's width, 220px); a vertical arrow is ~0 wide, so a line over
 // 220px would wrap again once landed and outgrow its slot
 export const LABEL_MAX_WIDTH = 220;
+// an icon node's label sits under a 64px icon, so it is broken narrower: a wider one would make the cell far wider than tall
+export const ICON_LABEL_MAX_WIDTH = 160;
 
+const ICON_SIZE = 64; // the box the table's icons are drawn in, and the size a graph node uses them at
+const ICON_PAD = 8; // between an icon node's holder and what it holds
+const ICON_LABEL_GAP = 8; // between the icon and its label
 const NODE_PADDING = 20; // between a node's label and the rectangle it would sit in
 const EDGE_LABEL_MARGIN = 10; // around an arrow label's slot
 const GROUP_PADDING = 16; // between a group's outline and its title
@@ -61,8 +81,37 @@ const MIX_GAP = 80; // between the graph and the drawer's own add shapes
 // the rectangle a label needs, scaled to the box whose inner area holds that rectangle
 const SHAPE_SCALE: Record<NodeShape, number> = { rectangle: 1, ellipse: Math.SQRT2, diamond: 2 };
 
+type IconNode = GraphNode & { icon: string; iconElements: IconElement[]; iconGroup: string };
+
+// a node is drawn as an icon when it holds all three icon keys; parseBoardGraph keeps them together or drops them
+function isIconNode(node: GraphNode): node is IconNode {
+    return node.icon != null && node.iconElements != null && node.iconGroup != null;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+    return v != null && typeof v === "object" && !Array.isArray(v);
+}
+
+// a node's icon keys, all three or none: an icon needs its elements to be drawn, its group to hold together and its name
+// for the holder's mark, and Go sends them together, so a malformed one is a node drawn plain, not a half icon
+function iconKeys(
+    icon: unknown,
+    elements: unknown,
+    group: unknown
+): Pick<GraphNode, "icon" | "iconElements" | "iconGroup"> {
+    if (typeof icon !== "string" || icon === "" || typeof group !== "string" || group === "") {
+        return {};
+    }
+    if (!Array.isArray(elements) || elements.length === 0) {
+        return {};
+    }
+    const placed = (e: unknown) =>
+        isRecord(e) && typeof e.type === "string" && Number.isFinite(e.x) && Number.isFinite(e.y);
+    return elements.every(placed) ? { icon, iconElements: elements as IconElement[], iconGroup: group } : {};
+}
+
 /** Pure: the graph an answer carries (Go checked its shape, not its style keys), with a style key of the wrong type
- *  dropped; null for none. */
+ *  dropped, and an icon node's three icon keys dropped together unless they are well formed; null for none. */
 export function parseBoardGraph(graph: string | undefined): BoardGraph | null {
     if (!graph) {
         return null;
@@ -71,11 +120,12 @@ export function parseBoardGraph(graph: string | undefined): BoardGraph | null {
     const str = (v: unknown) => (typeof v === "string" ? v : undefined);
     return {
         ...parsed,
-        nodes: parsed.nodes.map((n) => ({
+        nodes: parsed.nodes.map(({ icon, iconElements, iconGroup, ...n }) => ({
             ...n,
             link: str(n.link),
             strokeColor: str(n.strokeColor),
             backgroundColor: str(n.backgroundColor),
+            ...iconKeys(icon, iconElements, iconGroup),
         })),
         edges: parsed.edges?.map((e) => ({ ...e, strokeColor: str(e.strokeColor), dashed: e.dashed === true })),
     };
@@ -83,19 +133,19 @@ export function parseBoardGraph(graph: string | undefined): BoardGraph | null {
 
 // --- labels: Arc breaks the lines, so the measured box is the box that lands
 
-function fits(text: string, measure: MeasureLabel): boolean {
-    return measure(text).width <= LABEL_MAX_WIDTH;
+function fits(text: string, measure: MeasureLabel, maxWidth: number): boolean {
+    return measure(text).width <= maxWidth;
 }
 
 // a word too wide for one line breaks between characters, as Excalidraw's own wrap would
-function splitWord(word: string, measure: MeasureLabel): string[] {
-    if (fits(word, measure)) {
+function splitWord(word: string, measure: MeasureLabel, maxWidth: number): string[] {
+    if (fits(word, measure, maxWidth)) {
         return [word];
     }
     const pieces: string[] = [];
     let piece = "";
     for (const ch of Array.from(word)) {
-        if (piece !== "" && !fits(piece + ch, measure)) {
+        if (piece !== "" && !fits(piece + ch, measure, maxWidth)) {
             pieces.push(piece);
             piece = "";
         }
@@ -104,13 +154,13 @@ function splitWord(word: string, measure: MeasureLabel): string[] {
     return [...pieces, piece];
 }
 
-function breakLine(line: string, measure: MeasureLabel): string[] {
+function breakLine(line: string, measure: MeasureLabel, maxWidth: number): string[] {
     const lines: string[] = [];
     let current = "";
     const words = line.split(/\s+/).filter((w) => w !== "");
-    for (const word of words.flatMap((w) => splitWord(w, measure))) {
+    for (const word of words.flatMap((w) => splitWord(w, measure, maxWidth))) {
         const next = current === "" ? word : `${current} ${word}`;
-        if (current !== "" && !fits(next, measure)) {
+        if (current !== "" && !fits(next, measure, maxWidth)) {
             lines.push(current);
             current = word;
         } else {
@@ -126,10 +176,10 @@ interface Label {
     height: number;
 }
 
-function breakLabel(text: string, measure: MeasureLabel): Label {
+function breakLabel(text: string, measure: MeasureLabel, maxWidth: number = LABEL_MAX_WIDTH): Label {
     const broken = text
         .split("\n")
-        .flatMap((line) => breakLine(line, measure))
+        .flatMap((line) => breakLine(line, measure, maxWidth))
         .join("\n");
     return { text: broken, ...measure(broken) };
 }
@@ -235,6 +285,13 @@ interface Laid {
 }
 
 function nodeSize(node: GraphNode, label: Label): { width: number; height: number } {
+    if (isIconNode(node)) {
+        // the holder: the icon and its label under it, with padding all round
+        return {
+            width: Math.max(ICON_SIZE, label.width) + 2 * ICON_PAD,
+            height: ICON_SIZE + ICON_LABEL_GAP + label.height + 2 * ICON_PAD,
+        };
+    }
     const scale = SHAPE_SCALE[node.shape ?? "rectangle"];
     return { width: (label.width + 2 * NODE_PADDING) * scale, height: (label.height + 2 * NODE_PADDING) * scale };
 }
@@ -262,7 +319,7 @@ function runDagre(graph: BoardGraph, measure: MeasureLabel): Laid {
         g.setNode(group.id, hasMembers(group.id) ? {} : size);
     }
     const nodes = graph.nodes.map((node) => {
-        const label = breakLabel(node.label, measure);
+        const label = breakLabel(node.label, measure, isIconNode(node) ? ICON_LABEL_MAX_WIDTH : LABEL_MAX_WIDTH);
         g.setNode(node.id, nodeSize(node, label));
         if (node.group) {
             g.setParent(node.id, node.group);
@@ -350,6 +407,49 @@ function styled<T extends object>(props: T, style: Record<string, unknown>): T {
     return { ...props, ...Object.fromEntries(set) };
 }
 
+// An icon node: the transparent holder that is the dagre cell and keeps the node's id (arrows bind to it), the icon's
+// elements moved so its top centre sits ICON_PAD below the holder's top centre, and the label centred under it. All
+// share the node's icon group; the holder goes first, so the rest draw over it. A text skeleton's x is the anchor of its
+// alignment, not its left edge (Excalidraw's newTextElement sets x - width / 2 for "center"): the label's x is the
+// holder's centre.
+function iconSkeletons(
+    node: IconNode,
+    label: Label,
+    cell: { x: number; y: number; width: number; height: number },
+    fontFamily: number | undefined
+) {
+    const groupIds = [node.iconGroup];
+    const [dx, dy] = [cell.x + cell.width / 2 - ICON_SIZE / 2, cell.y + ICON_PAD];
+    const holder = styled(
+        {
+            type: "rectangle",
+            id: node.id,
+            x: cell.x,
+            y: cell.y,
+            width: cell.width,
+            height: cell.height,
+            strokeColor: "transparent",
+            backgroundColor: "transparent",
+            customData: { icon: node.icon },
+            groupIds,
+        },
+        { link: node.link }
+    );
+    const parts = node.iconElements.map((el) => ({ ...el, x: el.x + dx, y: el.y + dy, groupIds }));
+    const text = styled(
+        {
+            type: "text",
+            text: label.text,
+            x: cell.x + cell.width / 2,
+            y: cell.y + ICON_PAD + ICON_SIZE + ICON_LABEL_GAP,
+            textAlign: "center",
+            groupIds,
+        },
+        { fontFamily, strokeColor: node.strokeColor }
+    );
+    return [holder, ...parts, text];
+}
+
 function toSkeletons(laid: Laid, fontFamily: number | undefined): ExcalidrawElementSkeleton[] {
     const label = (text: string) => styled({ text }, { fontFamily });
     const groups = laid.groups.flatMap((g) => [
@@ -373,20 +473,26 @@ function toSkeletons(laid: Laid, fontFamily: number | undefined): ExcalidrawElem
             { fontFamily }
         ),
     ]);
-    const nodes = laid.nodes.map(({ node, label: l, at }) =>
-        styled(
-            {
-                type: node.shape ?? "rectangle",
-                id: node.id,
-                x: at.center.x - at.width / 2,
-                y: at.center.y - at.height / 2,
-                width: at.width,
-                height: at.height,
-                label: label(l.text),
-            },
-            { strokeColor: node.strokeColor, backgroundColor: node.backgroundColor, link: node.link }
-        )
-    );
+    const nodes = laid.nodes.flatMap(({ node, label: l, at }): object[] => {
+        const [x, y] = [at.center.x - at.width / 2, at.center.y - at.height / 2];
+        if (isIconNode(node)) {
+            return iconSkeletons(node, l, { x, y, width: at.width, height: at.height }, fontFamily);
+        }
+        return [
+            styled(
+                {
+                    type: node.shape ?? "rectangle",
+                    id: node.id,
+                    x,
+                    y,
+                    width: at.width,
+                    height: at.height,
+                    label: label(l.text),
+                },
+                { strokeColor: node.strokeColor, backgroundColor: node.backgroundColor, link: node.link }
+            ),
+        ];
+    });
     const arrows = laid.edges.map(({ edge, points, label: l }) => {
         const path = l ? centeredOn(points, l.center) : points;
         const [x0, y0] = [path[0].x, path[0].y];
