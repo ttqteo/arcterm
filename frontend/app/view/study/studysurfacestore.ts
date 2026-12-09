@@ -14,10 +14,14 @@ import { atom, type PrimitiveAtom } from "jotai";
 import { feed, studyWordsAtom } from "./studyrailstore";
 import type { Grade, WordFilter } from "./studywords";
 
-export type StudyTab = "overview" | "words";
+export type StudyTab = "overview" | "words" | "tips";
 
 /** The tab the surface is on. The router writes it before the surface mounts (openStudyTab). */
 export const studyTabAtom = atom<StudyTab>("overview") as PrimitiveAtom<StudyTab>;
+
+/** The tip (an id of studytips.ts) the Tips tab is asked to scroll to and ring, or null. Written with the tab by
+ *  openStudyTab, so a Tips tab that mounts on the switch finds it on its first frame; the tab clears it once it has used it. */
+export const studyTipFocusAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
 /** The Overview's range in weeks: 4, 12, or 0 for all. */
 export const studyRangeAtom = atom<number>(12) as PrimitiveAtom<number>;
@@ -89,14 +93,17 @@ export function setStudyRange(weeks: number): void {
     void loadStudyOverview();
 }
 
-/** Shows a tab. Words starts the plain queue of what is due: a round the Overview named ends when the person leaves it. */
-export function openStudyTab(tab: StudyTab): void {
+/** Shows a tab. Words starts the plain queue of what is due: a round the Overview named ends when the person leaves it.
+ *  `tip` is the tip Tips scrolls to and rings; only Tips has rows to land on, so a tip named for another tab is dropped,
+ *  and so is a focus an earlier open left unused: a visit to Tips that names no tip does not ring an old row. */
+export function openStudyTab(tab: StudyTab, tip?: string): void {
     if (tab === "words") {
         globalStore.set(studyReviewOnlyAtom, null);
         globalStore.set(studyReviewDoneAtom, []);
     }
     globalStore.set(studyRevealedAtom, null);
     globalStore.set(studyReviewErrorAtom, null);
+    globalStore.set(studyTipFocusAtom, tab === "tips" && tip ? tip : null);
     globalStore.set(studyTabAtom, tab);
 }
 

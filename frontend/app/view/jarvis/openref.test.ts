@@ -66,7 +66,13 @@ import {
 } from "../library/librarystore";
 import { dagModalStateAtom, dismissDagModal } from "../orchestrate/dagmodalstate";
 import { selectedTaskIdAtom } from "../orchestrate/dagstore";
-import { studyRevealedAtom, studyReviewDoneAtom, studyReviewOnlyAtom, studyTabAtom } from "../study/studysurfacestore";
+import {
+    studyRevealedAtom,
+    studyReviewDoneAtom,
+    studyReviewOnlyAtom,
+    studyTabAtom,
+    studyTipFocusAtom,
+} from "../study/studysurfacestore";
 import type { OpenTarget } from "./address";
 import { effortDetailAtom } from "./effortstore";
 import { initiativeSheetAtom } from "./initiativesheetstore";
@@ -874,6 +880,7 @@ describe("session ideas landing", () => {
 describe("study landing", () => {
     beforeEach(() => {
         globalStore.set(studyTabAtom, "overview");
+        globalStore.set(studyTipFocusAtom, null);
         globalStore.set(studyReviewOnlyAtom, null);
         globalStore.set(studyReviewDoneAtom, []);
         globalStore.set(studyRevealedAtom, null);
@@ -922,6 +929,57 @@ describe("study landing", () => {
     it("refuses a tab Study does not have, and stays where it was", async () => {
         const model = makeModel();
         const result = await openAddress(model, "study:nope");
+        expect(result.ok).toBe(false);
+        expect(globalStore.get(model.surfaceAtom)).toBe("cockpit");
+    });
+
+    it("opens the Tips tab, and writes the tip an address names as the focus before the surface switches", async () => {
+        const model = makeModel();
+        let atSwitch: unknown[] = [];
+        const unsub = globalStore.sub(model.surfaceAtom, () => {
+            atSwitch = [globalStore.get(studyTabAtom), globalStore.get(studyTipFocusAtom)];
+        });
+        expect(await openAddress(model, "study:tips#mistake-article")).toEqual({ ok: true });
+        unsub();
+        expect(atSwitch).toEqual(["tips", "mistake-article"]);
+        expect(globalStore.get(studyTabAtom)).toBe("tips");
+        expect(globalStore.get(studyTipFocusAtom)).toBe("mistake-article");
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
+    });
+
+    it("opens Tips with no tip in view when the address names none, dropping a focus nobody used", async () => {
+        const model = makeModel();
+        globalStore.set(studyTipFocusAtom, "read-skim");
+        expect(await openAddress(model, "study:tips")).toEqual({ ok: true });
+        expect(globalStore.get(studyTabAtom)).toBe("tips");
+        expect(globalStore.get(studyTipFocusAtom)).toBeNull();
+    });
+
+    it("lands a Tips target built in code, with its tip, while the Study surface is already showing", async () => {
+        const model = makeModel();
+        globalStore.set(model.surfaceAtom, "study");
+        globalStore.set(studyTabAtom, "words");
+        expect(await openTarget(model, { kind: "study", tab: "tips", tip: "words-own-sentence" })).toEqual({
+            ok: true,
+        });
+        expect(globalStore.get(studyTabAtom)).toBe("tips");
+        expect(globalStore.get(studyTipFocusAtom)).toBe("words-own-sentence");
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
+    });
+
+    it("keeps no tip focus on another tab, so a later visit to Tips does not ring an old row", async () => {
+        const model = makeModel();
+        globalStore.set(studyTipFocusAtom, "read-skim");
+        expect(await openAddress(model, "study:words")).toEqual({ ok: true });
+        expect(globalStore.get(studyTipFocusAtom)).toBeNull();
+        // a tip named for a tab that has no rows to land on is not kept either
+        expect(await openTarget(model, { kind: "study", tab: "overview", tip: "read-skim" })).toEqual({ ok: true });
+        expect(globalStore.get(studyTipFocusAtom)).toBeNull();
+    });
+
+    it("refuses a tip on a tab that has no tips", async () => {
+        const model = makeModel();
+        const result = await openAddress(model, "study:words#read-skim");
         expect(result.ok).toBe(false);
         expect(globalStore.get(model.surfaceAtom)).toBe("cockpit");
     });
