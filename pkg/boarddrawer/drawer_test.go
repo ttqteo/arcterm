@@ -2028,8 +2028,11 @@ func TestUndoHoldRefusesAskAndRetryAndQueuesRequests(t *testing.T) {
 	f.mu.Unlock()
 	d := New(f.deps())
 	snap, err := d.UndoBegin(bare)
-	if err != nil || snap.TurnId != "t1" || snap.Data != undoSnapshot {
-		t.Fatalf("begin: %+v %v", snap, err)
+	if err != nil || snap.TurnId != "t1" || snap.Data != undoSnapshot || snap.HoldId == "" {
+		t.Fatalf("begin: %+v %v, want the snapshot and its hold's id", snap, err)
+	}
+	if got := f.talk("b1").Undo; got == nil || got.HoldId != "" {
+		t.Errorf("the hold's id is the begin's to return, not the talk's to keep: %+v", got)
 	}
 	if _, err := d.UndoBegin(bare); err == nil || err.Error() != UndoingReason {
 		t.Errorf("a second begin: want %q, got %v", UndoingReason, err)
@@ -2061,7 +2064,7 @@ func TestUndoHoldRefusesAskAndRetryAndQueuesRequests(t *testing.T) {
 	}
 
 	// the undo ends: the request starts, with the folder its own ask gave (the undo's board has none)
-	if err := d.UndoDone(bare, "t1", ""); err != nil {
+	if err := d.UndoDone(bare, snap.HoldId, "t1", ""); err != nil {
 		t.Fatal(err)
 	}
 	land(t, f, d, board, queued.ID, "n1")
@@ -2089,10 +2092,11 @@ func TestUndoDoneDropsTheSnapshotStampsTheTurnAndReleases(t *testing.T) {
 	f := newFake(reply(drawAnswer))
 	f.withSnapshot()
 	d := New(f.deps())
-	if _, err := d.UndoBegin(bare); err != nil {
+	snap, err := d.UndoBegin(bare)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.UndoDone(bare, "t1", ""); err != nil {
+	if err := d.UndoDone(bare, snap.HoldId, "t1", ""); err != nil {
 		t.Fatal(err)
 	}
 	talk := f.talk("b1")
@@ -2109,7 +2113,7 @@ func TestUndoDoneDropsTheSnapshotStampsTheTurnAndReleases(t *testing.T) {
 		t.Errorf("the done must release the board")
 	}
 	// the snapshot is gone, so the same turn cannot be undone twice (and, with nothing held, nothing is released)
-	if err := d.UndoDone(bare, "t1", ""); err == nil || err.Error() != UndoLatestOnlyReason {
+	if err := d.UndoDone(bare, snap.HoldId, "t1", ""); err == nil || err.Error() != UndoLatestOnlyReason {
 		t.Errorf("a turn undone twice: want %q, got %v", UndoLatestOnlyReason, err)
 	}
 }
@@ -2118,12 +2122,13 @@ func TestUndoDoneWithAnErrorKeepsTheSnapshotAndReleases(t *testing.T) {
 	f := newFake(reply(drawAnswer))
 	f.withSnapshot()
 	d := New(f.deps())
-	if _, err := d.UndoBegin(bare); err != nil {
+	snap, err := d.UndoBegin(bare)
+	if err != nil {
 		t.Fatal(err)
 	}
 	before := len(f.published())
 	// the frontend could not undo: nothing changed, so the turn can be undone again
-	if err := d.UndoDone(bare, "t1", "the canvas is gone"); err != nil {
+	if err := d.UndoDone(bare, snap.HoldId, "t1", "the canvas is gone"); err != nil {
 		t.Fatal(err)
 	}
 	talk := f.talk("b1")
@@ -2156,10 +2161,11 @@ func TestUndoRefusedDoneStillReleases(t *testing.T) {
 			f := newFake(reply(drawAnswer))
 			f.withSnapshot()
 			d := New(f.deps())
-			if _, err := d.UndoBegin(bare); err != nil {
+			snap, err := d.UndoBegin(bare)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := d.UndoDone(bare, tc.turnId, ""); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if err := d.UndoDone(bare, snap.HoldId, tc.turnId, ""); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("done for %q: want a refusal with %q, got %v", tc.turnId, tc.want, err)
 			}
 			if held(d, bare) {
@@ -2183,7 +2189,7 @@ func TestUndoDoneThatFindsNoHoldReleasesNoTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the first run", func() bool { return len(f.callList()) == 1 })
-	if err := d.UndoDone(bare, "t1", ""); err != nil {
+	if err := d.UndoDone(bare, "a-hold-that-ran-out", "t1", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.talk("b1"); got.Undo != nil || got.Turns[1].UndoneTs == 0 {
@@ -2208,7 +2214,8 @@ func TestUndoHoldExpires(t *testing.T) {
 		t.Errorf("a hold the frontend never ends lasts a minute, got %v", d.UndoHoldMax)
 	}
 	d.UndoHoldMax = 30 * time.Millisecond
-	if _, err := d.UndoBegin(bare); err != nil {
+	snap, err := d.UndoBegin(bare)
+	if err != nil {
 		t.Fatal(err)
 	}
 	// the window reloaded mid-undo: no done comes, and the hold ends by itself
@@ -2223,7 +2230,7 @@ func TestUndoHoldExpires(t *testing.T) {
 	if got := f.talk("b1").Undo; got == nil || got.TurnId != "t1" {
 		t.Fatalf("an expired hold must keep the snapshot: %+v", got)
 	}
-	if err := d.UndoDone(bare, "t1", ""); err != nil {
+	if err := d.UndoDone(bare, snap.HoldId, "t1", ""); err != nil {
 		t.Errorf("a done after the expiry: %v", err)
 	}
 	if got := f.talk("b1").Undo; got != nil {
@@ -2253,11 +2260,12 @@ func TestUndoLateExpiryOfAnEndedHoldDoesNotReleaseANewerOne(t *testing.T) {
 	f := newFake(reply(drawAnswer))
 	f.withSnapshot()
 	d := New(f.deps())
-	if _, err := d.UndoBegin(bare); err != nil {
+	snap, err := d.UndoBegin(bare)
+	if err != nil {
 		t.Fatal(err)
 	}
 	old := holdOf(d, bare)
-	if err := d.UndoDone(bare, "t1", "the canvas is gone"); err != nil {
+	if err := d.UndoDone(bare, snap.HoldId, "t1", "the canvas is gone"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.UndoBegin(bare); err != nil {
@@ -2274,12 +2282,58 @@ func TestUndoLateExpiryOfAnEndedHoldDoesNotReleaseANewerOne(t *testing.T) {
 	}
 }
 
+// a done that arrives after its hold ran out, once another window's undo holds the board, is tied to its own hold by the
+// id its begin returned: it releases nothing, and the newer hold lasts until its own done
+func TestUndoLateDoneDoesNotReleaseANewerHold(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	first, err := d.UndoBegin(bare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the first window's undo outlived UndoHoldMax: its hold expired, and another window began an undo of its own
+	d.expireHold(bare, holdOf(d, bare))
+	second, err := d.UndoBegin(bare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.HoldId == "" || second.HoldId == first.HoldId {
+		t.Fatalf("hold ids %q then %q, want a fresh one per begin", first.HoldId, second.HoldId)
+	}
+	// the first window's done arrives late, and could not undo
+	if err := d.UndoDone(bare, first.HoldId, "t1", "the canvas is gone"); err != nil {
+		t.Fatal(err)
+	}
+	if !held(d, bare) {
+		t.Fatalf("a late done released the newer hold")
+	}
+	if _, err := d.Ask(board, asks("mine")); err == nil || err.Error() != UndoingReason {
+		t.Errorf("the person's ask while the newer undo holds: want %q, got %v", UndoingReason, err)
+	}
+	// nor does a done that names no hold, nor a board that can no longer be read releasing a stale one
+	if err := d.UndoDone(bare, "", "t1", "the canvas is gone"); err != nil {
+		t.Fatal(err)
+	}
+	d.ReleaseUndo(bare, first.HoldId)
+	if !held(d, bare) {
+		t.Fatalf("a done with no hold id, or a stale one, released the newer hold")
+	}
+	if err := d.UndoDone(bare, second.HoldId, "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if held(d, bare) {
+		t.Errorf("the newer hold's own done must release it")
+	}
+}
+
 func TestUndoLateExpiryDoesNotStopTheTurnTheHoldBecame(t *testing.T) {
 	release := make(chan struct{})
 	f := newFake(gated(release, drawAnswer))
 	f.withSnapshot()
 	d := New(f.deps())
-	if _, err := d.UndoBegin(bare); err != nil {
+	snap, err := d.UndoBegin(bare)
+	if err != nil {
 		t.Fatal(err)
 	}
 	old := holdOf(d, bare)
@@ -2287,7 +2341,7 @@ func TestUndoLateExpiryDoesNotStopTheTurnTheHoldBecame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.UndoDone(bare, "t1", ""); err != nil {
+	if err := d.UndoDone(bare, snap.HoldId, "t1", ""); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the request's run", func() bool { return len(f.callList()) == 1 })
