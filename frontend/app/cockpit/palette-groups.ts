@@ -118,6 +118,13 @@ export function groupByKind<T extends GroupableItem>(
         .filter((g) => g.items.length > 0);
 }
 
+// The Commands scope with text typed: its start rows, the verb rows the query's first word leads and its commands, ranked
+// together best-first. The kind holding the best match leads, as in All, since Enter runs the first row.
+const COMMAND_KIND_ORDER: GroupKind[] = ["start", "action", "command"];
+export function assembleCommandGroups<T extends GroupableItem>(ranked: T[]): PaletteGroup<T>[] {
+    return groupByKind(ranked, COMMAND_KIND_ORDER, ranked[0]?.kind);
+}
+
 export interface AllGroupsInput<T extends GroupableItem> {
     query: string;
     ranked: T[]; // every All kind, already ranked best-first; the floor is applied here

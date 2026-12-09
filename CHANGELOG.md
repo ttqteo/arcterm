@@ -69,6 +69,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In the palette's Commands scope, the best match now comes first, as in All, so Enter runs it. Typing
+  `c:resume brainstorm` used to pick Resume on an agent whose name held those words instead of Resume brainstorm….
 - On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a
   token it does not have: the sync fails and says so instead. Reading an account's token on Settings → GitHub accounts
   no longer can open it either.
