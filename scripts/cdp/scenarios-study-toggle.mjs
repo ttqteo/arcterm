@@ -252,7 +252,10 @@ export default function (kit) {
             const B = ctx.tabB.tabId;
             await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
 
-            // the toggle as drawn in an agent's Chat, with where it sits against the model chip and what the empty box says
+            // the toggle as drawn in an agent's Chat, with where it sits against the model chip and what the empty box says.
+            // The tip is read from `title` or, while the pointer is on the chip, from `data-arc-title`: TitleTipHost
+            // (titletiphost.tsx) lifts a hovered element's `title` into that attribute while its tip shows, so `title` alone reads
+            // empty under the pointer the step's own click leaves there, though the words are the app's
             const read = (id) =>
                 h.ev(`(() => {
                     const flat = ${FLAT};
@@ -272,7 +275,7 @@ export default function (kit) {
                         state: chip.getAttribute("data-chat-study"),
                         pressed: chip.getAttribute("aria-pressed"),
                         text: flat(chip.querySelector("[data-chat-study-text]")),
-                        title: chip.getAttribute("title") ?? "",
+                        title: chip.getAttribute("title") ?? chip.getAttribute("data-arc-title") ?? "",
                         level: level ? flat(level) : null,
                         inFooter: !!layer.querySelector("[data-chat-footer-group]")?.contains(chip),
                         leftOfModel: m != null && c.right <= m.left + 1,
