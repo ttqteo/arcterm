@@ -210,19 +210,52 @@ describe("parseAddress", () => {
         });
     });
 
-    // the Study surface's two tabs: the rail's Review N cards opens Words
+    // the Study surface's three tabs: the rail's Review N cards opens Words; Tips takes a tip id after a "#"
     describe("study:", () => {
-        it("reads the Overview and the Words tab", () => {
+        it("reads the Overview, the Words and the Tips tab", () => {
             expect(parseAddress("study:overview")).toEqual({ kind: "study", tab: "overview" });
             expect(parseAddress("study:words")).toEqual({ kind: "study", tab: "words" });
+            expect(parseAddress("study:tips")).toEqual({ kind: "study", tab: "tips" });
         });
 
-        it.each(["study:", "study", "study:nope", "study:Words", "study:words:1", "study: words"])(
-            "refuses %s",
-            (address) => {
-                expect(parseAddress(address)).toEqual({ kind: "unsupported", message: CANNOT_OPEN });
-            }
-        );
+        // the tip id round-trips: the id in the address is the id in the target, and the router writes it as the focus
+        it("reads the tip a Tips address names", () => {
+            expect(parseAddress("study:tips#mistake-article")).toEqual({
+                kind: "study",
+                tab: "tips",
+                tip: "mistake-article",
+            });
+            expect(parseAddress("study:tips#read-long-sentence")).toEqual({
+                kind: "study",
+                tab: "tips",
+                tip: "read-long-sentence",
+            });
+            expect(parseAddress("study:tips#routine-20min")).toEqual({
+                kind: "study",
+                tab: "tips",
+                tip: "routine-20min",
+            });
+        });
+
+        it.each([
+            "study:",
+            "study",
+            "study:nope",
+            "study:Words",
+            "study:words:1",
+            "study: words",
+            "study:tips:1",
+            "study:tips#",
+            "study:tips#a#b",
+            "study:tips#Read Skim",
+            "study:tips# read-skim",
+            "study:tips#../x",
+            // only Tips has rows to land on
+            "study:words#read-skim",
+            "study:overview#read-skim",
+        ])("refuses %s", (address) => {
+            expect(parseAddress(address)).toEqual({ kind: "unsupported", message: CANNOT_OPEN });
+        });
     });
 
     describe("board:", () => {
