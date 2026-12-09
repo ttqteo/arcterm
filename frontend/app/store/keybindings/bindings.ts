@@ -1380,13 +1380,16 @@ export function buildUsageBindings(handlers: {
 }
 
 // The Study surface's Words tab (StudyWordsView activates them while it is mounted): Space shows the answer of the card
-// on top, 1 2 3 4 grade it Again / Hard / Good / Easy. Each handler says whether it applied: Space with the answer
-// already showing, and a digit before it shows (or with no card left), pass, so a focused button still gets its Space.
-// Not in a text field, so the search box takes its digits and spaces.
+// on top, or, while the card's use-it step shows (after a Good or an Easy), skips the step and goes on to the next card;
+// 1 2 3 4 grade it Again / Hard / Good / Easy; W puts the cursor in the use-it box. Each handler says whether it applied:
+// Space with the answer already showing and no step, a digit before the answer shows (or with no card left), and W with
+// no box to write in, pass, so a focused button still gets its Space. Not in a text field, so the search box takes its
+// digits and spaces and the use-it box its own W and Space (it handles Enter and Esc itself).
 const STUDY_GRADE_LABEL = ["Again", "Hard", "Good", "Easy"] as const;
 export function buildStudyBindings(handlers: {
     reveal: () => boolean;
     grade: (digit: 1 | 2 | 3 | 4) => boolean;
+    write: () => boolean;
 }): Binding[] {
     const on = (ctx: KeyContext) => navigate(ctx) && ctx.surface === "study";
     return [
@@ -1394,7 +1397,7 @@ export function buildStudyBindings(handlers: {
             id: "study:reveal",
             keys: "Space",
             group: "Study",
-            label: "Show the answer",
+            label: "Show the answer, or go on past the sentence box",
             when: on,
             paletteHidden: true,
             run: () => handlers.reveal(),
@@ -1410,6 +1413,15 @@ export function buildStudyBindings(handlers: {
                 run: () => handlers.grade(digit),
             })
         ),
+        {
+            id: "study:write",
+            keys: "w",
+            group: "Study",
+            label: "Write a sentence with the word you just graded",
+            when: on,
+            paletteHidden: true,
+            run: () => handlers.write(),
+        },
     ];
 }
 

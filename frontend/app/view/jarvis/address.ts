@@ -37,8 +37,9 @@ export type OpenTarget =
     | { kind: "sessionideas" }
     // the Clean Slate in force: its report dialog (openref.ts); no id, like the ideas region, since only one is ever in force
     | { kind: "cleanslate" }
-    // the Study surface on one of its two tabs (openref.ts); the rail's Review N cards opens Words
-    | { kind: "study"; tab: "overview" | "words" };
+    // the Study surface on one of its three tabs (openref.ts); the rail's Review N cards opens Words. `tip` is a tip of the
+    // Tips tab (an id of studytips.ts) it scrolls to and rings; only Tips takes one
+    | { kind: "study"; tab: "overview" | "words" | "tips"; tip?: string };
 
 export type Unsupported = { kind: "unsupported"; message: string };
 
@@ -113,12 +114,28 @@ export function parseAddress(address: string, hint?: AddressHint): OpenTarget | 
         case "session":
             return { kind: "session", sessionId: id };
         case "study":
-            return id === "overview" || id === "words"
-                ? { kind: "study", tab: id }
-                : { kind: "unsupported", message: CANNOT_OPEN };
+            return parseStudy(id);
         default:
             return { kind: "unsupported", message: CANNOT_OPEN };
     }
+}
+
+// a tip id is a slug of the catalogue (studytips.ts): lower-case words and digits joined by "-"
+const TIP_ID = /^[a-z][a-z0-9-]*$/;
+
+// study:<tab>[#<tipId>]: only Tips has rows to land on, so only it takes a tip
+function parseStudy(id: string): OpenTarget | Unsupported {
+    const [tab, tip, ...rest] = id.split("#");
+    if (rest.length > 0 || (tip != null && (tab !== "tips" || !TIP_ID.test(tip)))) {
+        return { kind: "unsupported", message: CANNOT_OPEN };
+    }
+    if (tab === "overview" || tab === "words") {
+        return { kind: "study", tab };
+    }
+    if (tab === "tips") {
+        return tip != null ? { kind: "study", tab, tip } : { kind: "study", tab };
+    }
+    return { kind: "unsupported", message: CANNOT_OPEN };
 }
 
 function parseBoard(rest: string): OpenTarget | Unsupported {

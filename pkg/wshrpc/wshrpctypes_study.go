@@ -34,6 +34,8 @@ type StudyCommands interface {
 	StudyTodayCheckCommand(ctx context.Context, data CommandStudyTodayCheckData) (*StudyToday, error)
 	// the Study surface's Overview
 	StudyOverviewCommand(ctx context.Context, data CommandStudyOverviewData) (*StudyOverview, error)
+	// a sentence about the person's own work with a word of the notebook, corrected by the Chat correction (one haiku call)
+	StudyUseItCommand(ctx context.Context, data CommandStudyUseItData) (*CommandStudyUseItRtnData, error)
 }
 
 // the levels (StudyState.Level), easiest first
@@ -67,11 +69,28 @@ const (
 	StudyVerdict_Vi   = "vi"
 )
 
-// the sources of a word (StudyWord.Source)
+// the sources of a word (StudyWord.Source): say is the English a SAY line gave for a Vietnamese phrase the person put into
+// an English sentence, list a word of the built-in word lists that filled a day's list
 const (
 	StudySource_Reply  = "reply"
 	StudySource_Paste  = "paste"
 	StudySource_Lookup = "lookup"
+	StudySource_Say    = "say"
+	StudySource_List   = "list"
+)
+
+// the fixed kinds of a mistake (StudyFix.Kind, StudyMistakeCount.Kind): pkg/study CategorizeKind maps whatever the model
+// wrote, and every old log row, to one of these. Other has no tip. The Study surface's tips catalogue
+// (frontend/app/view/study/studytips.ts) keys its mistake tips by the same ids.
+const (
+	StudyMistakeKind_Article     = "article"
+	StudyMistakeKind_Plural      = "plural"
+	StudyMistakeKind_ThirdS      = "third-s"
+	StudyMistakeKind_Tense       = "tense"
+	StudyMistakeKind_Literal     = "literal"
+	StudyMistakeKind_Preposition = "preposition"
+	StudyMistakeKind_WordOrder   = "word-order"
+	StudyMistakeKind_Other       = "other"
 )
 
 // the events of CommandStudyCountData
@@ -107,18 +126,36 @@ type StudyChangedData struct {
 
 // StudyState is the toggle and where the person stands. OffDays is whole days since the toggle went off (0 while on or
 // when never on); Nudge says to invite them back (off for more than 3 days and not snoozed). TodayDone counts the done
-// items of today's practice (0-3); Due is the notebook words due now; Words is the notebook's size. NotesDir is the
-// per-machine interview notes folder ("" when not picked).
+// items of today's practice (0-3); Due is the notebook words due now (a New word that is not in today's list is not due);
+// Words is the notebook's size. NotesDir is the per-machine interview notes folder ("" when not picked).
+//
+// The English hours (the per-machine setting study:hours): Hours is the setting as resolved (the default spelled out when
+// the setting is empty, "off" when the schedule is off), Until is the end of the hours ("18:00") while the toggle is on
+// inside them, OffToday says the person turned it off inside the hours and the schedule will not turn it on again before
+// the next working day. Daily is today's list of new words, with the ones already graded marked done; it is empty until
+// the day's list exists.
 type StudyState struct {
-	EnglishOnly bool   `json:"englishonly"`
-	Level       string `json:"level"` // StudyLevel_*
-	LevelSince  int64  `json:"levelsince"`
-	OffDays     int    `json:"offdays"`
-	Nudge       bool   `json:"nudge"`
-	TodayDone   int    `json:"todaydone"`
-	Due         int    `json:"due"`
-	Words       int    `json:"words"`
-	NotesDir    string `json:"notesdir"`
+	EnglishOnly bool             `json:"englishonly"`
+	Level       string           `json:"level"` // StudyLevel_*
+	LevelSince  int64            `json:"levelsince"`
+	OffDays     int              `json:"offdays"`
+	Nudge       bool             `json:"nudge"`
+	TodayDone   int              `json:"todaydone"`
+	Due         int              `json:"due"`
+	Words       int              `json:"words"`
+	NotesDir    string           `json:"notesdir"`
+	Until       string           `json:"until,omitempty"`
+	OffToday    bool             `json:"offtoday,omitempty"`
+	Hours       string           `json:"hours,omitempty"`
+	Daily       []StudyDailyWord `json:"daily,omitempty"`
+}
+
+// StudyDailyWord is one of the day's new words to learn: the word, its Vietnamese meaning, and whether it has been graded
+// once (left New), which is what done means for the day.
+type StudyDailyWord struct {
+	Word string `json:"word,omitempty"`
+	Vi   string `json:"vi,omitempty"`
+	Done bool   `json:"done,omitempty"`
 }
 
 // CommandStudySetData changes the toggle (EnglishOnly), the level (Level, a manual Keep / Change level) or snoozes the
@@ -165,13 +202,16 @@ type CommandStudyHookEndData struct {
 	Failed bool   `json:"failed,omitempty"`
 }
 
-// StudyFix is one mistake in a message: the wrong span, the right one, a short reason in Vietnamese and a short English
-// label of the mistake pattern ("past tense in stories", "is + verb") that the mistake log groups by.
+// StudyFix is one mistake in a message: the wrong span, the right one, a short reason in Vietnamese and the kind of the
+// mistake (StudyMistakeKind_*, or the free text the model wrote before the fixed list) that the mistake log groups by.
+// Tip is how the tip of the kind shows under the fix: "full" (a line under the fix), "chip" (a small tip button beside the
+// kind) or empty (no tip: the kind is other, or the note is older than tips). It is decided once, when the note is stored.
 type StudyFix struct {
 	Wrong string `json:"wrong"`
 	Right string `json:"right"`
 	Why   string `json:"why,omitempty"`
 	Kind  string `json:"kind,omitempty"`
+	Tip   string `json:"tip,omitempty"`
 }
 
 // StudyWord is a word worth learning with the sentence it came from. Source is StudySource_*.
@@ -185,29 +225,49 @@ type StudyWord struct {
 	Source   string `json:"source,omitempty"`
 }
 
+// StudySay is one Vietnamese phrase the person put into an English sentence and the English the correction used for it
+// (Vi as written, En as it stands in Better).
+type StudySay struct {
+	Vi string `json:"vi,omitempty"`
+	En string `json:"en,omitempty"`
+}
+
+// StudyReadTip is the reading tip a reading note carries: Id is the tip ("read-skim" for a text of several paragraphs,
+// "read-long-sentence" for a long sentence), and for read-long-sentence Sentence is the long sentence copied from the
+// paste with its Subject and its main Verb. The tip's text itself is in the frontend's catalogue.
+type StudyReadTip struct {
+	Id       string `json:"id,omitempty"`
+	Sentence string `json:"sentence,omitempty"`
+	Subject  string `json:"subject,omitempty"`
+	Verb     string `json:"verb,omitempty"`
+}
+
 // StudyNote is what study made of one message or reply, kept on this machine under (Session, Key, Kind). Kind is
-// StudyKind_*, State StudyNoteState_*. A user note has a Verdict (fix: Better + Fixes + Also; good: Good + Also; vi: InEN
-// + Also); a reading note has Own (the typed part corrected), Words, Short and Vi; a reply note has Short, Vi and Words.
-// Mark is the toggle line riding on the message: "on:<Level>" on the first study message after the toggle went on (or
-// the level changed), "off" on the first message sent while off in a session that had study messages (a note of kind
-// mark, with no correction), "" otherwise.
+// StudyKind_*, State StudyNoteState_*. A user note has a Verdict (fix: Better + Fixes + Says + Also; good: Good + Also;
+// vi: InEN + Also); a reading note has Own (the typed part corrected), Words, Short, Vi and Tip; a reply note has Short, Vi
+// and Words. Says are the Vietnamese phrases of a mostly English message with the English used for each: a note with any
+// is a fix even when it has no Fixes. Mark is the toggle line riding on the message: "on:<Level>" on the first study
+// message after the toggle went on (or the level changed), "off" on the first message sent while off in a session that
+// had study messages (a note of kind mark, with no correction), "" otherwise.
 type StudyNote struct {
-	Session string      `json:"session"`
-	Key     string      `json:"key"`
-	Kind    string      `json:"kind"`
-	Ts      int64       `json:"ts"`
-	Mark    string      `json:"mark,omitempty"`
-	State   string      `json:"state"`
-	Verdict string      `json:"verdict,omitempty"`
-	Better  string      `json:"better,omitempty"`
-	Good    string      `json:"good,omitempty"`
-	InEN    string      `json:"inen,omitempty"`
-	Also    string      `json:"also,omitempty"`
-	Own     string      `json:"own,omitempty"`
-	Short   string      `json:"short,omitempty"`
-	Vi      string      `json:"vi,omitempty"`
-	Fixes   []StudyFix  `json:"fixes,omitempty"`
-	Words   []StudyWord `json:"words,omitempty"`
+	Session string        `json:"session"`
+	Key     string        `json:"key"`
+	Kind    string        `json:"kind"`
+	Ts      int64         `json:"ts"`
+	Mark    string        `json:"mark,omitempty"`
+	State   string        `json:"state"`
+	Verdict string        `json:"verdict,omitempty"`
+	Better  string        `json:"better,omitempty"`
+	Good    string        `json:"good,omitempty"`
+	InEN    string        `json:"inen,omitempty"`
+	Also    string        `json:"also,omitempty"`
+	Own     string        `json:"own,omitempty"`
+	Short   string        `json:"short,omitempty"`
+	Vi      string        `json:"vi,omitempty"`
+	Fixes   []StudyFix    `json:"fixes,omitempty"`
+	Words   []StudyWord   `json:"words,omitempty"`
+	Says    []StudySay    `json:"says,omitempty"`
+	Tip     *StudyReadTip `json:"tip,omitempty"`
 }
 
 // CommandStudyNotesData asks for one session's notes.
@@ -240,7 +300,9 @@ type CommandStudyCountData struct {
 
 // StudyWordEntry is a notebook word with its review state: when it was added, when it is next due (Unix ms), the interval
 // in days, its strength (0 New/never reviewed, 1-2 Learning, 3 Known), the reviews and the lapses, and its tags
-// ("looked up", "you wrote it").
+// ("looked up", "you wrote it", "word list"). Seen is how often the word came again after it was added. Waiting marks a
+// New word that is not in today's list: it is not due, not counted in Due and not in the review queue until a day's list
+// takes it.
 type StudyWordEntry struct {
 	StudyWord
 	Added    int64    `json:"added"`
@@ -250,14 +312,20 @@ type StudyWordEntry struct {
 	Reps     int      `json:"reps"`
 	Lapses   int      `json:"lapses"`
 	Tags     []string `json:"tags,omitempty"`
+	Seen     int      `json:"seen,omitempty"`
+	Waiting  bool     `json:"waiting,omitempty"`
 }
 
-// StudyMistakeCount is one mistake pattern: its label, an example, how often last week and in all.
+// StudyMistakeCount is one mistake pattern: its kind (StudyMistakeKind_*; the Tips table shows its label), an example,
+// how often last week and in all. Wrong and Right are the newest real example split into the person's own span and the
+// right one, for the Tips table; Example is the same pair as "wrong → right".
 type StudyMistakeCount struct {
 	Kind    string `json:"kind"`
 	Example string `json:"example,omitempty"`
 	Week    int    `json:"week"`
 	Total   int    `json:"total"`
+	Wrong   string `json:"wrong,omitempty"`
+	Right   string `json:"right,omitempty"`
 }
 
 // CommandStudyWordsRtnData is the notebook and the repeated mistakes the Notebook tab lists.
@@ -350,4 +418,20 @@ type StudyOverview struct {
 // CommandStudyOverviewData picks the range of the Overview's charts and lists: 4 or 12 weeks, 0 for all.
 type CommandStudyOverviewData struct {
 	Weeks int `json:"weeks"`
+}
+
+// CommandStudyUseItData is a sentence the person wrote with Word, a word of their notebook, about their own work.
+type CommandStudyUseItData struct {
+	Word     string `json:"word"`
+	Sentence string `json:"sentence"`
+}
+
+// CommandStudyUseItRtnData is the correction of that sentence as a user note's fields (Verdict is StudyVerdict_*), and
+// whether it counts as the person using the word right (Used): then the word gained the tag "you wrote it".
+type CommandStudyUseItRtnData struct {
+	Verdict string     `json:"verdict,omitempty"`
+	Better  string     `json:"better,omitempty"`
+	Good    string     `json:"good,omitempty"`
+	Fixes   []StudyFix `json:"fixes,omitempty"`
+	Used    bool       `json:"used,omitempty"`
 }

@@ -195,6 +195,62 @@ func TestBuildCallForAReading(t *testing.T) {
 	}
 }
 
+func TestBuildCallTheFixPromptsListEveryKindID(t *testing.T) {
+	user, _ := BuildCall("user", "can you check why the build is fail", "Easy")
+	for name, system := range map[string]string{"userSystem": user, "checkSystem": checkSystem} {
+		for _, id := range KindIDs() {
+			if !strings.Contains(system, "\n- "+id+": ") {
+				t.Errorf("%s does not list the kind id %q as a line of the list", name, id)
+			}
+		}
+		// the ids are asked for, in place of the free-text label the model wrote before the fixed list
+		if strings.Contains(system, "past tense in stories") || !strings.Contains(system, "exactly one of these") {
+			t.Errorf("%s still asks for a free-text kind: %q", name, system)
+		}
+	}
+	if len(KindIDs()) != 8 || KindIDs()[7] != "other" {
+		t.Errorf("KindIDs = %v, want the eight ids with other last", KindIDs())
+	}
+}
+
+func TestBuildCallForAUserMessageHasTheMixedShapeAndKeepsTheInenShape(t *testing.T) {
+	system, _ := BuildCall("user", "please clean up this function, ý là gộp 2 hàm lại", "Easy")
+	for _, want := range []string{
+		"mostly English with a Vietnamese phrase", "SAY: the Vietnamese phrase exactly as written => the English",
+		"one SAY line per Vietnamese phrase", "only for mistakes in the English part", "all in English",
+	} {
+		if !strings.Contains(system, want) {
+			t.Errorf("the user system prompt lacks %q", want)
+		}
+	}
+	// the Vietnamese branch is the one it was: a message that is mostly Vietnamese still answers INEN
+	inen := "If the message is Vietnamese, or mostly Vietnamese:\nINEN: the message said in natural English\nALSO: another way to say it, more casual or shorter"
+	if !strings.Contains(system, inen) {
+		t.Errorf("the INEN branch changed: %q", system)
+	}
+	// a mixed message is told from a Vietnamese one by which language is the larger part
+	if strings.Index(system, "mostly English with a Vietnamese phrase") > strings.Index(system, inen) {
+		t.Error("the mixed shape comes after the Vietnamese one")
+	}
+}
+
+func TestBuildCallForAReadingAsksForOneTipLine(t *testing.T) {
+	system, _ := BuildCall("reading", "read this\n\n"+promptPaste("Cache invalidation is hard. "+promptWords(90)), "Easy")
+	for _, want := range []string{
+		"\nTIP: ", "TIP: skim", "TIP: long-sentence | ", "several paragraphs", "its subject", "its main verb", "copied from the paste",
+	} {
+		if !strings.Contains(system, want) {
+			t.Errorf("the reading system prompt lacks %q", want)
+		}
+	}
+	// the reply and the user calls do not ask for a tip
+	for _, kind := range []string{"user", "reply"} {
+		if s, _ := BuildCall(kind, "can you check why the build is fail", "Easy"); strings.Contains(s, "TIP:") {
+			t.Errorf("the %s system prompt asks for a TIP line", kind)
+		}
+	}
+}
+
 func TestBuildCallForAReply(t *testing.T) {
 	reply := "The build is flaky on Windows. Do you want me to roll back the change?"
 	system, prompt := BuildCall("reply", reply, "Hard")

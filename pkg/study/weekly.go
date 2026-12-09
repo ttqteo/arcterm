@@ -213,11 +213,12 @@ func (v Vault) Overview(weeks int) wshrpc.StudyOverview {
 	}
 
 	nowMs := now.UnixMilli()
+	waits := v.waiting() // a New word that is not on today's list of new words is not due yet
 	for _, w := range v.readWords() {
 		if Stage(w.StudyWordEntry) == StageKnown {
 			ov.Learned++
 		}
-		if w.Due <= nowMs {
+		if w.Due <= nowMs && !waits(w.StudyWordEntry) {
 			ov.Due++
 		}
 	}

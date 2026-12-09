@@ -4,13 +4,158 @@
 // The rail's Study tab (board Study.dc.html; docs/superpowers/specs/2026-12-09-english-study-mode-design.md): what its
 // Today and Notebook sub-tabs show, as plain functions of what wavesrv sent. Pure: no React, no Wave runtime.
 
+import { mistakeLabel } from "./studytips";
+
 /** The items of a day's practice: the dot on the tab goes when all of them are done. */
 export const TODAY_TOTAL = 3;
 
-/** The dot on the Study tab: today's practice is not finished, or the nudge asks for the toggle back. Nothing until the
- *  state has been read, so a tab that loads before wavesrv answers does not flash one. */
+/** The dot on the Study tab (spec 2026-12-09-study-tips-design.md, decision 20): today's practice is not finished, or
+ *  words of the day are left, or the nudge asks for the toggle back. Nothing until the state has been read, so a tab that
+ *  loads before wavesrv answers does not flash one. */
 export function studyTabDot(state: StudyState | null): boolean {
-    return state != null && (state.todaydone < TODAY_TOTAL || state.nudge);
+    return (
+        state != null && (state.todaydone < TODAY_TOTAL || dailyWords(state.daily).some((w) => !w.done) || state.nudge)
+    );
+}
+
+// ---- Words of the day ----
+
+export interface DailyRow {
+    word: string;
+    /** The Vietnamese meaning; "" when the entry has none. */
+    vi: string;
+    done: boolean;
+}
+
+/** The day's list as the rail draws it: each word with its meaning and whether it has been graded. Every field of the
+ *  wire entry is optional, so an entry with no word is dropped. */
+export function dailyWords(daily: StudyDailyWord[] | undefined): DailyRow[] {
+    return (daily ?? [])
+        .filter((w): w is StudyDailyWord & { word: string } => !!w.word)
+        .map((w) => ({ word: w.word, vi: w.vi ?? "", done: w.done === true }));
+}
+
+/** `Words of the day 3/10`: the words graded over the words in the list. */
+export function dailyHeading(rows: DailyRow[]): string {
+    return `Words of the day ${rows.filter((w) => w.done).length}/${rows.length}`;
+}
+
+// ---- English hours ----
+//
+// The setting study:hours (decision 14) is one string: `<day>-<day> HH:MM-HH:MM` or `off`; empty is the default. wavesrv
+// reads one it cannot parse as the default too (pkg/study/schedule.go, ParseHours), so these read it the same way. Times
+// are minutes after midnight.
+
+export const DEFAULT_HOURS = "mon-fri 09:00-18:00";
+
+const DAY_IDS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/** The day ranges the editor offers. */
+export const HOURS_DAYS: readonly { id: string; label: string }[] = [
+    { id: "mon-fri", label: "Mon–Fri" },
+    { id: "mon-sat", label: "Mon–Sat" },
+    { id: "mon-sun", label: "Every day" },
+];
+
+export interface HoursParts {
+    off: boolean;
+    /** `mon-fri`: the first and the last working day. */
+    days: string;
+    from: number;
+    to: number;
+}
+
+const HOURS_RE = /^([a-z]{3})-([a-z]{3}) (\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/;
+
+function clockMinutes(hh: string, mm: string, isEnd: boolean): number | null {
+    const h = Number(hh);
+    const m = Number(mm);
+    if (m > 59 || h > 24 || (h === 24 && (m !== 0 || !isEnd))) {
+        return null;
+    }
+    return h * 60 + m;
+}
+
+/** The setting as the editor's parts. Empty, missing or unreadable is the default hours; `off` keeps the default's days
+ *  and times so that switching Off away has hours to show. */
+export function parseHours(hours: string | undefined): HoursParts {
+    const dflt: HoursParts = { off: false, days: "mon-fri", from: 9 * 60, to: 18 * 60 };
+    const s = (hours ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (s === "off") {
+        return { ...dflt, off: true };
+    }
+    const m = HOURS_RE.exec(s);
+    if (m == null || !DAY_IDS.includes(m[1]) || !DAY_IDS.includes(m[2])) {
+        return dflt;
+    }
+    const from = clockMinutes(m[3], m[4], false);
+    const to = clockMinutes(m[5], m[6], true);
+    if (from == null || to == null || to <= from) {
+        return dflt;
+    }
+    return { off: false, days: `${m[1]}-${m[2]}`, from, to };
+}
+
+function pad(n: number): string {
+    return String(n).padStart(2, "0");
+}
+
+/** The setting for the editor's choices: `mon-sat 08:30-17:30`, or `off`. */
+export function hoursValue(days: string, from: number, to: number, off: boolean): string {
+    if (off) {
+        return "off";
+    }
+    return `${days} ${pad(Math.floor(from / 60))}:${pad(from % 60)}-${pad(Math.floor(to / 60))}:${pad(to % 60)}`;
+}
+
+/** Whether the editor's choices can be saved: Off, or hours that end after they start (wavesrv would read anything else as
+ *  the default, not as what was meant). */
+export function hoursValid(from: number, to: number, off: boolean): boolean {
+    return off || to > from;
+}
+
+/** A time as the row and the editor show it: `8:30`, `18:00`, `24:00`. */
+export function timeLabel(minutes: number): string {
+    return `${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
+}
+
+function daysLabel(days: string): string {
+    const known = HOURS_DAYS.find((d) => d.id === days);
+    if (known != null) {
+        return known.label;
+    }
+    return days
+        .split("-")
+        .map((d) => d.charAt(0).toUpperCase() + d.slice(1))
+        .join("–");
+}
+
+/** The hours as the row words them, `Mon–Fri 9:00–18:00` or `Off`. */
+export function hoursLabel(hours: string | undefined): string {
+    const p = parseHours(hours);
+    return p.off ? "Off" : `${daysLabel(p.days)} ${timeLabel(p.from)}–${timeLabel(p.to)}`;
+}
+
+/** The day ranges in the editor: the three it offers, and the setting's own when it was set by hand to another. */
+export function dayOptions(current: string): { id: string; label: string }[] {
+    return HOURS_DAYS.some((d) => d.id === current)
+        ? [...HOURS_DAYS]
+        : [...HOURS_DAYS, { id: current, label: daysLabel(current) }];
+}
+
+/** The times the editor offers, in half hours: a start from 0:00 to 23:30, an end from 0:30 to 24:00. A time that is not
+ *  on a half hour (a setting set by hand) stays in the list, in its place. */
+export function timeOptions(kind: "from" | "to", current: number): number[] {
+    const first = kind === "from" ? 0 : 30;
+    const list: number[] = [];
+    for (let m = first; m < first + 48 * 30; m += 30) {
+        list.push(m);
+    }
+    if (!list.includes(current)) {
+        list.push(current);
+        list.sort((a, b) => a - b);
+    }
+    return list;
 }
 
 const LABEL: Record<string, string> = {
@@ -104,8 +249,9 @@ function topSlip(items: StudyTodayItem[]): string | null {
     return top;
 }
 
-/** The line that closes the day, or null while an item is left. wavesrv writes it (StudyToday.summary); a day it left
- *  empty gets the same line from the fixes already in hand. */
+/** The line that closes the day, or null while an item is left. wavesrv writes it (StudyToday.summary, with the kind's label);
+ *  a day it left empty gets the same line from the fixes already in hand, the kind named by its label (`article` reads
+ *  `Articles (a/the)`; text that is not a kind id reads as written). */
 export function doneSummary(items: StudyTodayItem[], summary: string | undefined): string | null {
     if (items.length === 0 || items.some((it) => !it.done)) {
         return null;
@@ -114,7 +260,7 @@ export function doneSummary(items: StudyTodayItem[], summary: string | undefined
         return summary;
     }
     const slip = topSlip(items);
-    return slip == null ? "Done for today." : `Done for today. Most common slip: ${slip}.`;
+    return slip == null ? "Done for today." : `Done for today. Most common slip: ${mistakeLabel(slip)}.`;
 }
 
 /** Whether Check can be pressed: an answer is typed and no other check is on its way. */
