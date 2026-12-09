@@ -55,6 +55,17 @@ func TestDecksWellFormed(t *testing.T) {
 	}
 }
 
+// TestDecksSizes keeps each list at "about 150 words" (spec D21): a list that drifts under 140 is too thin to fill the
+// days from, one over 160 is more than the person is meant to carry.
+func TestDecksSizes(t *testing.T) {
+	const minWords, maxWords = 140, 160
+	for _, d := range Decks() {
+		if n := len(d.Words); n < minWords || n > maxWords {
+			t.Errorf("list %q has %d words, want %d to %d", d.Name, n, minWords, maxWords)
+		}
+	}
+}
+
 func TestDecksReturnsTheSameListsEachCall(t *testing.T) {
 	a, b := Decks(), Decks()
 	if len(a) != len(b) || a[0].Words[0] != b[0].Words[0] {

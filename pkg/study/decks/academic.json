@@ -18,14 +18,14 @@
         },
         {
             "word": "area",
-            "vi": "khu vực, vùng",
+            "vi": "khu vực, diện tích",
             "pos": "noun",
             "ipa": "/ˈeriə/",
             "sentence": "The survey covered a single rural area in the north of the country."
         },
         {
             "word": "assess",
-            "vi": "đánh giá",
+            "vi": "đánh giá, ước định (mức độ, tác động)",
             "pos": "verb",
             "ipa": "/əˈses/",
             "sentence": "The study aims to assess the impact of remote work on productivity."
@@ -235,7 +235,7 @@
         },
         {
             "word": "involve",
-            "vi": "bao gồm, liên quan đến",
+            "vi": "liên quan đến, có sự tham gia của",
             "pos": "verb",
             "ipa": "/ɪnˈvɑːlv/",
             "sentence": "The trial did not involve any children under the age of ten."
@@ -592,7 +592,7 @@
         },
         {
             "word": "evaluate",
-            "vi": "đánh giá",
+            "vi": "thẩm định, đánh giá giá trị hoặc chất lượng",
             "pos": "verb",
             "ipa": "/ɪˈvæljueɪt/",
             "sentence": "The panel will evaluate each proposal against the same criteria."
@@ -676,7 +676,7 @@
         },
         {
             "word": "obtain",
-            "vi": "thu được, đạt được",
+            "vi": "có được, thu được",
             "pos": "verb",
             "ipa": "/əbˈteɪn/",
             "sentence": "Researchers must obtain permission before collecting personal information."
@@ -739,7 +739,7 @@
         },
         {
             "word": "region",
-            "vi": "vùng, khu vực",
+            "vi": "vùng, miền",
             "pos": "noun",
             "ipa": "/ˈriːdʒən/",
             "sentence": "The coastal region has a much milder climate than the interior."
@@ -774,7 +774,7 @@
         },
         {
             "word": "restrict",
-            "vi": "hạn chế",
+            "vi": "hạn chế, giới hạn",
             "pos": "verb",
             "ipa": "/rɪˈstrɪkt/",
             "sentence": "The new law will restrict the sale of tobacco to adults."
@@ -900,7 +900,7 @@
         },
         {
             "word": "constrain",
-            "vi": "hạn chế, ràng buộc",
+            "vi": "kìm hãm, ràng buộc",
             "pos": "verb",
             "ipa": "/kənˈstreɪn/",
             "sentence": "Limited funding will constrain what the team can achieve."
