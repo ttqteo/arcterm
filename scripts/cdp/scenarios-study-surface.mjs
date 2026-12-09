@@ -1209,6 +1209,13 @@ export default function (kit) {
                 await clearMockCalls(h);
                 await setMockFlag(h, "failUseIt", false);
                 await polishNap(300);
+                // Step 2 ends on flaky with its answer showing (a grade that failed keeps it), and the reset above turns that
+                // card face down. The answer block leaves through an exit spring that runs about 600 ms and stays in the DOM
+                // until it ends, so read the top card once it is the face-down flaky: no answer block left.
+                await until(
+                    `${SURF}?.querySelector("[data-study-card]")?.getAttribute("data-study-card") === "flaky" && !${SURF}?.querySelector("[data-study-answer]")`,
+                    WAIT_MS
+                );
                 const own = await tipInfo(h, "words-own-sentence");
                 const top = await read();
                 // Easy: the graded card stays with the box, not focused
@@ -1229,7 +1236,12 @@ export default function (kit) {
                 // sent again, it is corrected
                 await setMockFlag(h, "failUseIt", false);
                 await pressEnter(h);
-                await until(`!!${SURF}?.querySelector("[data-study-useit-result]")`, WAIT_MS);
+                // the failure's line folds away as the correction opens, and stays in the DOM until its exit ends: wait for the
+                // correction with no error line left, which is what the read below expects
+                await until(
+                    `!!${SURF}?.querySelector("[data-study-useit-result]") && !${SURF}?.querySelector("[data-study-useit-error]")`,
+                    WAIT_MS
+                );
                 await polishNap(400);
                 const answered = await read();
                 await shot(h, "study-surface-words", "3-use-it-answer");
@@ -1323,7 +1335,25 @@ export default function (kit) {
                         use[2].word === "strip" &&
                         use[2].sentence === "Please strip the symbols from the log." &&
                         JSON.stringify(review) === JSON.stringify([{ word: "flaky", grade: "easy" }, { word: "strip", grade: "good" }]),
-                    { top: top?.card?.word, easy: { card: easy?.card?.word, caption: easy?.caption, left: easy?.left, useit: easy?.useit, keys: easy?.keys }, focused: focused?.useit?.input, errored: errored?.useit, answered: answered?.useit, chip: chipOpen?.useit?.fixes, next: next?.card?.word, round1, second: second?.useit?.input, left: left?.useit?.input, tabAfterEsc, answered2: answered2?.useit?.state, after: { card: after?.card?.word, left: after?.left }, use, review }
+                    {
+                        own,
+                        top: { card: top?.card?.word, answer: top?.card?.answer },
+                        easy: { card: easy?.card?.word, caption: easy?.caption, left: easy?.left, useit: easy?.useit, keys: easy?.keys },
+                        focused: focused?.useit?.input,
+                        errored: errored?.useit,
+                        answered: answered?.useit,
+                        chipClicked,
+                        chip: chipOpen?.useit?.fixes,
+                        next: { card: next?.card?.word, answer: next?.card?.answer, useit: next?.useit ?? null },
+                        round1,
+                        second: { card: second?.card?.word, input: second?.useit?.input },
+                        left: { state: left?.useit?.state, input: left?.useit?.input },
+                        tabAfterEsc,
+                        answered2: { state: answered2?.useit?.state, used: answered2?.useit?.used },
+                        after: { card: after?.card?.word, left: after?.left, useit: after?.useit ?? null },
+                        use,
+                        review,
+                    }
                 );
             });
 
