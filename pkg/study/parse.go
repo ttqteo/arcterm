@@ -1,0 +1,262 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package study
+
+// The reader of the tagged lines haiku answers with (prompts.go says what it is asked for). It is tolerant: a tag may
+// be in any case, in a bullet, a numbered line or bold; prose around the tagged lines is ignored; a tag with nothing
+// after it takes the next line. What it cannot make a note of is "not ok", and the note is not stored.
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+)
+
+const (
+	// the FIX lines a message's note keeps (the box under a bubble has room for the main mistakes), and a practice
+	// answer's, which is longer
+	noteMaxFixes     = 3
+	noteMaxTodayFix  = 5
+	noteMaxPasteWord = 10
+	noteMaxReplyWord = 5
+	// a word is a word or a short phrase, and its sentence is cut so a note stays small
+	noteWordRunes     = 40
+	noteWordMaxTokens = 4
+	noteSentenceRunes = 240
+)
+
+var (
+	// "- ", "* ", "1. " and the bold or code marks before a tag
+	noteLeadRe = regexp.MustCompile("^(?:(?:[-*•>#]+|\\d+[.)])\\s+)*[*_`]*")
+	// TAG: value, with the marks haiku wraps a tag in ("**BETTER:**", "`FIX`:") and a two-word tag ("IN EN")
+	noteTagRe = regexp.MustCompile("^([A-Za-z]+(?:[ _-][A-Za-z]+)?)[*_`]*\\s*:[*_`]*\\s*(.*)$")
+	// the arrow between the wrong span and the right one of a FIX line
+	noteArrowRe = regexp.MustCompile(`\s*(?:=>|->|→|⇒|➔)\s*`)
+)
+
+type taggedLine struct {
+	tag string // upper case, no separators
+	val string
+}
+
+func normTag(tag string) string {
+	return strings.ToUpper(strings.NewReplacer(" ", "", "_", "", "-", "").Replace(tag))
+}
+
+// stripWrap takes one pair of marks off the ends of v when they wrap it as a whole ("**x**", "`x`", a quoted sentence),
+// and not when the same mark is inside too (`"Roll back" is the verb, not "rollback"` is no quote).
+func stripWrap(v string) string {
+	pairs := [][2]string{{"**", "**"}, {"__", "__"}, {"*", "*"}, {"`", "`"}, {`"`, `"`}, {"“", "”"}, {"'", "'"}}
+	for pass := 0; pass < 2; pass++ {
+		v = strings.TrimSpace(v)
+		changed := false
+		for _, p := range pairs {
+			if len(v) > len(p[0])+len(p[1]) && strings.HasPrefix(v, p[0]) && strings.HasSuffix(v, p[1]) {
+				inner := v[len(p[0]) : len(v)-len(p[1])]
+				if !strings.Contains(inner, p[0]) && !strings.Contains(inner, p[1]) {
+					v, changed = inner, true
+					break
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return strings.TrimSpace(v)
+}
+
+// scanTagged is the lines of answer that start with one of the known tags, in order. A tag line with no value takes the
+// next line that is not a tag line; every other line is prose and is dropped.
+func scanTagged(answer string, known map[string]bool) []taggedLine {
+	var out []taggedLine
+	open := -1 // the tag line still waiting for its value
+	for _, raw := range strings.Split(strings.ReplaceAll(answer, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		body := noteLeadRe.ReplaceAllString(line, "")
+		if m := noteTagRe.FindStringSubmatch(body); m != nil && known[normTag(m[1])] {
+			out = append(out, taggedLine{tag: normTag(m[1]), val: stripWrap(m[2])})
+			open = -1
+			if out[len(out)-1].val == "" {
+				open = len(out) - 1
+			}
+			continue
+		}
+		if open >= 0 {
+			out[open].val = stripWrap(body)
+			open = -1
+		}
+	}
+	return out
+}
+
+func tagSet(tags ...string) map[string]bool {
+	m := make(map[string]bool, len(tags))
+	for _, t := range tags {
+		m[t] = true
+	}
+	return m
+}
+
+// firstTagged is the value of the first line tagged tag that has one, "" when there is none.
+func firstTagged(lines []taggedLine, tag string) string {
+	for _, l := range lines {
+		if l.tag == tag && l.val != "" {
+			return l.val
+		}
+	}
+	return ""
+}
+
+// parseFixLine reads `wrong => right | why | kind`. A line with no arrow, or with nothing on one side of it, or whose two
+// sides are the same, names no mistake. The why and the kind may be missing; with more than three `|` parts the last is
+// the kind and the ones between are the why.
+func parseFixLine(val string) (wshrpc.StudyFix, bool) {
+	loc := noteArrowRe.FindStringIndex(val)
+	if loc == nil {
+		return wshrpc.StudyFix{}, false
+	}
+	wrong := stripWrap(val[:loc[0]])
+	parts := strings.Split(val[loc[1]:], "|")
+	right := stripWrap(parts[0])
+	fix := wshrpc.StudyFix{Wrong: wrong, Right: right}
+	switch {
+	case len(parts) == 2:
+		fix.Why = strings.TrimSpace(parts[1])
+	case len(parts) >= 3:
+		fix.Why = strings.TrimSpace(strings.Join(parts[1:len(parts)-1], "|"))
+		fix.Kind = strings.TrimSpace(parts[len(parts)-1])
+	}
+	if wrong == "" || right == "" || strings.EqualFold(wrong, right) {
+		return wshrpc.StudyFix{}, false
+	}
+	return fix, true
+}
+
+// parseFixes is the FIX lines of a scan, at most max.
+func parseFixes(lines []taggedLine, max int) []wshrpc.StudyFix {
+	var fixes []wshrpc.StudyFix
+	for _, l := range lines {
+		if l.tag != "FIX" || len(fixes) == max {
+			continue
+		}
+		if fix, ok := parseFixLine(l.val); ok {
+			fixes = append(fixes, fix)
+		}
+	}
+	return fixes
+}
+
+// looksLikeIPA says a field is a pronunciation: between slashes or brackets.
+func looksLikeIPA(s string) bool {
+	return len(s) >= 3 && ((s[0] == '/' && s[len(s)-1] == '/') || (s[0] == '[' && s[len(s)-1] == ']'))
+}
+
+// parseWordLine reads `word | vi | pos | ipa | sentence`. The sentence may hold a `|`. A line of four fields is
+// word, vi, pos and a sentence unless the last reads as a pronunciation. A word that is empty, long, or a sentence
+// itself is no word.
+func parseWordLine(val, source string) (wshrpc.StudyWord, bool) {
+	parts := strings.Split(val, "|")
+	w := wshrpc.StudyWord{Word: stripWrap(parts[0]), Source: source}
+	if w.Word == "" || len([]rune(w.Word)) > noteWordRunes || len(strings.Fields(w.Word)) > noteWordMaxTokens {
+		return wshrpc.StudyWord{}, false
+	}
+	if len(parts) > 1 {
+		w.Vi = strings.TrimSpace(parts[1])
+	}
+	if len(parts) > 2 {
+		w.Pos = strings.TrimSpace(parts[2])
+	}
+	switch {
+	case len(parts) == 4 && !looksLikeIPA(strings.TrimSpace(parts[3])):
+		w.Sentence = strings.TrimSpace(parts[3])
+	case len(parts) >= 4:
+		w.Ipa = strings.TrimSpace(parts[3])
+		if len(parts) > 4 {
+			w.Sentence = strings.TrimSpace(strings.Join(parts[4:], "|"))
+		}
+	}
+	w.Sentence = clipRunes(stripWrap(w.Sentence), noteSentenceRunes)
+	return w, true
+}
+
+// parseWords is the WORD lines of a scan, at most max, a word once however often (and in whatever case) it comes.
+func parseWords(lines []taggedLine, source string, max int) []wshrpc.StudyWord {
+	var words []wshrpc.StudyWord
+	seen := map[string]bool{}
+	for _, l := range lines {
+		if l.tag != "WORD" || len(words) == max {
+			continue
+		}
+		w, ok := parseWordLine(l.val, source)
+		if !ok || seen[strings.ToLower(w.Word)] {
+			continue
+		}
+		seen[strings.ToLower(w.Word)] = true
+		words = append(words, w)
+	}
+	return words
+}
+
+// ParseNote reads the model's answer to a call of this kind (StudyKind_User, _Reading or _Reply) as the note it makes,
+// in state done; the session, key and time are the caller's. ok is false when the answer holds nothing to draw (the
+// model broke the format, or the kind is none of the three), so no note is stored.
+//
+//   - user: INEN is the Vietnamese shape (verdict vi). Else any FIX line makes verdict fix, with BETTER if it came.
+//     With no FIX line, BETTER and a GOOD line make verdict good (Good and Also), and BETTER alone is verdict fix.
+//     A GOOD line alone is verdict good.
+//   - reading: Own is the OWN line, or the INEN line when they typed Vietnamese; Words (source paste, 10 at most), Short
+//     and Vi. Ok when any of the four came.
+//   - reply: Short, Vi and Words (source reply, 5 at most; none is fine). Ok when Short or Vi came: the words of an
+//     answer with neither would fill the notebook with a summary nobody can open.
+func ParseNote(kind, answer string) (wshrpc.StudyNote, bool) {
+	note := wshrpc.StudyNote{Kind: kind, State: wshrpc.StudyNoteState_Done}
+	switch kind {
+	case wshrpc.StudyKind_User:
+		lines := scanTagged(answer, tagSet("BETTER", "FIX", "GOOD", "INEN", "ALSO"))
+		note.Also = firstTagged(lines, "ALSO")
+		inEN, better, good := firstTagged(lines, "INEN"), firstTagged(lines, "BETTER"), firstTagged(lines, "GOOD")
+		fixes := parseFixes(lines, noteMaxFixes)
+		switch {
+		case inEN != "":
+			note.Verdict, note.InEN = wshrpc.StudyVerdict_Vi, inEN
+		case len(fixes) > 0:
+			note.Verdict, note.Better, note.Fixes = wshrpc.StudyVerdict_Fix, better, fixes
+		case better != "" && good != "":
+			note.Verdict, note.Good = wshrpc.StudyVerdict_Good, good
+		case better != "":
+			note.Verdict, note.Better = wshrpc.StudyVerdict_Fix, better
+		case good != "":
+			note.Verdict, note.Good = wshrpc.StudyVerdict_Good, good
+		default:
+			return wshrpc.StudyNote{}, false
+		}
+		return note, true
+	case wshrpc.StudyKind_Reading:
+		lines := scanTagged(answer, tagSet("OWN", "INEN", "WORD", "SHORT", "VI"))
+		note.Own = firstTagged(lines, "OWN")
+		if note.Own == "" {
+			note.Own = firstTagged(lines, "INEN")
+		}
+		note.Short, note.Vi = firstTagged(lines, "SHORT"), firstTagged(lines, "VI")
+		note.Words = parseWords(lines, wshrpc.StudySource_Paste, noteMaxPasteWord)
+		if note.Own == "" && note.Short == "" && note.Vi == "" && len(note.Words) == 0 {
+			return wshrpc.StudyNote{}, false
+		}
+		return note, true
+	case wshrpc.StudyKind_Reply:
+		lines := scanTagged(answer, tagSet("SHORT", "VI", "WORD"))
+		note.Short, note.Vi = firstTagged(lines, "SHORT"), firstTagged(lines, "VI")
+		note.Words = parseWords(lines, wshrpc.StudySource_Reply, noteMaxReplyWord)
+		if note.Short == "" && note.Vi == "" {
+			return wshrpc.StudyNote{}, false
+		}
+		return note, true
+	}
+	return wshrpc.StudyNote{}, false
+}

@@ -125,6 +125,10 @@ import laterSheetScenarios from "./scenarios-later-sheet.mjs";
 import chatVerdictHandoffScenarios from "./scenarios-chat-verdict-handoff.mjs";
 import chatCouncilScenarios from "./scenarios-chat-council.mjs";
 import chatSuggestCardScenarios from "./scenarios-chat-suggest-card.mjs";
+import studyToggleScenarios from "./scenarios-study-toggle.mjs";
+import studyChatScenarios from "./scenarios-study-chat.mjs";
+import studyRailScenarios from "./scenarios-study-rail.mjs";
+import studySurfaceScenarios from "./scenarios-study-surface.mjs";
 import agentAccountScenarios from "./scenarios-agent-account.mjs";
 import gitAccountsScenarios from "./scenarios-git-accounts.mjs";
 import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
@@ -79473,6 +79477,10 @@ export const SCENARIOS = [
     ...chatVerdictHandoffScenarios(CBR_KIT),
     ...chatCouncilScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),
+    ...studyToggleScenarios(CR_KIT),
+    ...studyChatScenarios(CR_KIT),
+    ...studyRailScenarios(CR_KIT),
+    ...studySurfaceScenarios(CR_KIT),
     ...laterCardScenarios(CR_KIT),
     ...agentAccountScenarios(CR_KIT),
     ...gitAccountsScenarios(CR_KIT),

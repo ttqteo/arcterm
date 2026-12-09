@@ -21,6 +21,7 @@ import {
     followFile,
     goBack,
     goForward,
+    hasStudyTab,
     nextTab,
     openFile,
     openSummary,
@@ -52,6 +53,7 @@ const has = (o: Partial<RailHas> = {}): RailHas => ({
     brainstorm: false,
     initiative: false,
     decided: false,
+    study: false,
     ...o,
 });
 // the three booleans the older tests pass: a worktree, a transcript, a council
@@ -757,6 +759,72 @@ describe("the Decided tab", () => {
         expect(selectKey(p, "decided", all).tab).toBe("decided");
         expect(selectKey(p, "decided", has({ transcript: true }))).toBe(p);
         expect(nextTab(stripKeys(p, all), "changes", "ArrowRight")).toBe("decided");
+    });
+});
+
+describe("the Study tab", () => {
+    const p = panelFor({}, "a", "overview");
+    const all = has({
+        tree: true,
+        transcript: true,
+        ask: true,
+        council: true,
+        brainstorm: true,
+        initiative: true,
+        decided: true,
+        study: true,
+    });
+    it("is the last of the panel's own tabs, and only a Claude agent has it", () => {
+        expect(visibleTabs(p, has())).toEqual(["overview", "changes"]);
+        expect(visibleTabs(p, has({ study: true }))).toEqual(["overview", "changes", "study"]);
+        expect(visibleTabs(openSummary(p), all)).toEqual([
+            "overview",
+            "tree",
+            "changes",
+            "decided",
+            "transcript",
+            "ask",
+            "council",
+            "brainstorm",
+            "initiative",
+            "summary",
+            "study",
+        ]);
+    });
+    it("comes before an open file's tabs, which follow every icon tab", () => {
+        const f = openFile(p, a);
+        expect(visibleTabs(f, has({ study: true }))).toEqual(["overview", "changes", "study", "file"]);
+        expect(stripKeys(f, has({ study: true }))).toEqual([
+            "overview",
+            "changes",
+            "study",
+            ...f.files.map((x) => fileKey(x.id)),
+        ]);
+    });
+    it("is selected from any tab, remembering the one before it, and falls back to Overview without it", () => {
+        const on = selectTab(selectTab(p, "changes", has({ study: true })), "study", has({ study: true }));
+        expect(on).toMatchObject({ tab: "study", prevTab: "changes" });
+        expect(shownTab(on, has({ study: true }))).toBe("study");
+        expect(shownTab(on, has())).toBe("overview");
+        expect(on.tab).toBe("study");
+        expect(shownKey(on, has({ study: true }))).toBe("study");
+        expect(selectTab(p, "study", has())).toBe(p);
+        expect(selectKey(p, "study", has({ study: true })).tab).toBe("study");
+        expect(nextTab(stripKeys(p, has({ study: true })), "changes", "ArrowRight")).toBe("study");
+        expect(nextTab(stripKeys(p, has({ study: true })), "study", "ArrowRight")).toBe("overview");
+    });
+    it("is never an unseen agent's first tab", () => {
+        expect(panelFor({}, "a", "study").tab).toBe("overview");
+    });
+    it("keeps Overview's fixed 300px: it takes no dragged width", () => {
+        expect(wideTabOf("study")).toBeNull();
+    });
+    it("shows for an agent that runs Claude, with the harness unset meaning Claude, and not for another harness or a plain terminal", () => {
+        expect(hasStudyTab({ agent: "claude" })).toBe(true);
+        expect(hasStudyTab({})).toBe(true);
+        expect(hasStudyTab({ agent: "" })).toBe(true);
+        expect(hasStudyTab({ agent: "codex" })).toBe(false);
+        expect(hasStudyTab({ agent: "claude", kind: "terminal" })).toBe(false);
     });
 });
 

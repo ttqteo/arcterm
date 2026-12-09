@@ -4,9 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/store/wshclientapi", () => ({
-    RpcApi: { TranslateCommand: vi.fn() },
+    RpcApi: { TranslateCommand: vi.fn(), StudyCountCommand: vi.fn(), StudyWordAddCommand: vi.fn() },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
+// the key's digest is the real crypto's, which answers off the fake clock; studykey.test.ts pins the key itself
+vi.mock("@/app/view/study/studykey", () => ({ studyKey: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./floatstore", async () => {
     const { atom } = await import("jotai");
@@ -15,6 +17,7 @@ vi.mock("./floatstore", async () => {
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
+import { studyKey } from "@/app/view/study/studykey";
 import { invoke } from "@tauri-apps/api/core";
 import { floatModeAtom } from "./floatstore";
 import {
@@ -30,6 +33,7 @@ import {
 } from "./translatemodel";
 import {
     acceptClipSuggestion,
+    addLookupToNotebook,
     checkClipboard,
     clearTranslate,
     closeTranslate,
@@ -43,10 +47,12 @@ import {
     swapTranslate,
     toggleHistoryStar,
     toggleTranslate,
+    translateAddAtom,
     translateClipAtom,
     translateClipBlockedAtom,
     translateErrorAtom,
     translateHistoryAtom,
+    translateLookupAtom,
     translateOpenAtom,
     translatePairAtom,
     translateResultAtom,
@@ -54,6 +60,8 @@ import {
 } from "./translatestore";
 
 const rpc = vi.mocked(RpcApi.TranslateCommand);
+const countRpc = vi.mocked(RpcApi.StudyCountCommand);
+const addRpc = vi.mocked(RpcApi.StudyWordAddCommand);
 
 const answer = (translation: string, source = "en"): TranslateResult => ({ translation, source });
 
@@ -82,7 +90,9 @@ beforeEach(() => {
     globalStore.set(floatModeAtom, false);
     globalStore.set(translatePairAtom, { ...DEFAULT_PAIR });
     globalStore.set(translateHistoryAtom, []);
+    globalStore.set(translateAddAtom, null);
     rpc.mockImplementation(async (_c, req) => answer(`vi:${req.text}`));
+    vi.mocked(studyKey).mockImplementation(async (t) => `key:${t}`);
 });
 
 afterEach(() => {
@@ -600,5 +610,193 @@ describe("the paste suggestion", () => {
         await checkClipboard();
         expect(clip()).toBeNull();
         warn.mockRestore();
+    });
+});
+
+describe("English study lookups", () => {
+    const lookup = () => globalStore.get(translateLookupAtom);
+    const add = () => globalStore.get(translateAddAtom);
+    // types a text and lets its answer, and the count that follows it, arrive
+    async function translateText(t: string) {
+        setTranslateText(t);
+        await vi.advanceTimersByTimeAsync(TRANSLATE_DEBOUNCE_MS);
+        await vi.advanceTimersByTimeAsync(0);
+    }
+
+    describe("counting", () => {
+        it("counts one lookup for an English word, keyed by the word", async () => {
+            await translateText("  Flaky ");
+            expect(studyKey).toHaveBeenCalledWith("Flaky");
+            expect(countRpc).toHaveBeenCalledTimes(1);
+            expect(countRpc).toHaveBeenCalledWith({}, { event: "lookup", key: "key:Flaky" });
+        });
+        it("counts a phrase of up to four words, and nothing longer", async () => {
+            await translateText("out of scope");
+            expect(countRpc).toHaveBeenCalledTimes(1);
+            await translateText("at the end of the day");
+            expect(countRpc).toHaveBeenCalledTimes(1);
+        });
+        it("counts every answer, so a word looked up twice counts twice", async () => {
+            await translateText("flaky");
+            await translateText("flaky ");
+            expect(countRpc).toHaveBeenCalledTimes(2);
+            expect(countRpc).toHaveBeenLastCalledWith({}, { event: "lookup", key: "key:flaky" });
+        });
+        it("counts a word from a row of the history as well", async () => {
+            await translateText("flaky");
+            closeTranslate();
+            const [entry] = globalStore.get(translateHistoryAtom);
+            clearTranslate();
+            reuseHistoryEntry(entry);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(countRpc).toHaveBeenCalledTimes(2);
+        });
+        it("counts nothing for text that is not English", async () => {
+            setPair({ source: "fr", target: "vi" });
+            await translateText("bonjour");
+            expect(countRpc).not.toHaveBeenCalled();
+            expect(lookup()).toBeNull();
+        });
+        it("counts nothing for a blank box, a failure or a number", async () => {
+            await translateText("   ");
+            rpc.mockRejectedValueOnce(new Error("offline"));
+            await translateText("flaky");
+            await translateText("42");
+            expect(countRpc).not.toHaveBeenCalled();
+        });
+        it("counts nothing for an answer that was dropped as stale", async () => {
+            const first = deferred();
+            const second = deferred();
+            rpc.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+            setTranslateText("one");
+            await vi.advanceTimersByTimeAsync(TRANSLATE_DEBOUNCE_MS);
+            setTranslateText("two");
+            await vi.advanceTimersByTimeAsync(TRANSLATE_DEBOUNCE_MS);
+            second.resolve(answer("hai"));
+            await vi.advanceTimersByTimeAsync(0);
+            first.resolve(answer("mot"));
+            await vi.advanceTimersByTimeAsync(0);
+            expect(countRpc).toHaveBeenCalledTimes(1);
+            expect(countRpc).toHaveBeenCalledWith({}, { event: "lookup", key: "key:two" });
+        });
+        it("under Detect language counts what was found to be English, and nothing else", async () => {
+            setPair({ source: "auto", target: "vi" });
+            rpc.mockResolvedValueOnce(answer("xin chao", "fr"));
+            await translateText("bonjour");
+            expect(countRpc).not.toHaveBeenCalled();
+            await translateText("hello");
+            expect(countRpc).toHaveBeenCalledTimes(1);
+            expect(countRpc).toHaveBeenCalledWith({}, { event: "lookup", key: "key:hello" });
+        });
+        it("counts a lookup into another language too, and keeps its translation out of the Vietnamese", async () => {
+            setPair({ source: "en", target: "fr" });
+            await translateText("flaky");
+            expect(countRpc).toHaveBeenCalledTimes(1);
+            expect(lookup()).toEqual({ word: "flaky", source: "lookup" });
+        });
+        it("logs a count that failed and leaves the answer as it was", async () => {
+            const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+            countRpc.mockRejectedValueOnce(new Error("wavesrv is down"));
+            await translateText("flaky");
+            expect(result()).toEqual(answer("vi:flaky"));
+            expect(error()).toBeNull();
+            expect(warn).toHaveBeenCalled();
+            warn.mockRestore();
+        });
+        it("does not wait for the count to show the answer", async () => {
+            countRpc.mockReturnValueOnce(new Promise<void>(() => {}));
+            await translateText("flaky");
+            expect(result()).toEqual(answer("vi:flaky"));
+        });
+    });
+
+    describe("the lookup on screen", () => {
+        it("is what Add to notebook sends: the word, its Vietnamese and the lookup source", async () => {
+            await translateText("flaky");
+            expect(lookup()).toEqual({ word: "flaky", vi: "vi:flaky", source: "lookup" });
+        });
+        it("goes with the answer: a clear, a failure, a swap and a longer text drop it", async () => {
+            await translateText("flaky");
+            clearTranslate();
+            expect(lookup()).toBeNull();
+            await translateText("flaky");
+            rpc.mockRejectedValueOnce(new Error("offline"));
+            await translateText("flaky!");
+            expect(lookup()).toBeNull();
+            await translateText("flaky");
+            swapTranslate();
+            expect(lookup()).toBeNull();
+            setPair({ ...DEFAULT_PAIR });
+            await translateText("one two three four five");
+            expect(lookup()).toBeNull();
+        });
+    });
+
+    describe("Add to notebook", () => {
+        const entry = { word: "flaky", vi: "vi:flaky", source: "lookup" };
+
+        it("sends the word and turns into Added", async () => {
+            await translateText("flaky");
+            const done = addLookupToNotebook();
+            expect(add()).toEqual({ word: "flaky", status: "adding" });
+            await done;
+            expect(addRpc).toHaveBeenCalledTimes(1);
+            expect(addRpc).toHaveBeenCalledWith({}, entry);
+            expect(add()).toEqual({ word: "flaky", status: "added" });
+        });
+        it("sends nothing a second time while it is out or once it landed", async () => {
+            await translateText("flaky");
+            const first = addLookupToNotebook();
+            await addLookupToNotebook();
+            await first;
+            await addLookupToNotebook();
+            expect(addRpc).toHaveBeenCalledTimes(1);
+        });
+        it("shows a failure inline and tries again on the next press", async () => {
+            addRpc.mockRejectedValueOnce(new Error("vault is read-only"));
+            await translateText("flaky");
+            await addLookupToNotebook();
+            expect(add()).toEqual({
+                word: "flaky",
+                status: "failed",
+                error: "Couldn't add to the notebook: vault is read-only. Try again.",
+            });
+            await addLookupToNotebook();
+            expect(addRpc).toHaveBeenCalledTimes(2);
+            expect(add()).toEqual({ word: "flaky", status: "added" });
+        });
+        it("does nothing with no lookup on screen", async () => {
+            await addLookupToNotebook();
+            setPair({ source: "fr", target: "vi" });
+            await translateText("bonjour");
+            await addLookupToNotebook();
+            expect(addRpc).not.toHaveBeenCalled();
+            expect(add()).toBeNull();
+        });
+        it("stays Added for the same word typed again, and goes with a different one", async () => {
+            await translateText("flaky");
+            await addLookupToNotebook();
+            await translateText("flaky ");
+            expect(add()).toEqual({ word: "flaky", status: "added" });
+            await translateText("robust");
+            expect(add()).toBeNull();
+        });
+        it("drops a failure at the next answer, so the line is not left under another lookup", async () => {
+            addRpc.mockRejectedValueOnce(new Error("offline"));
+            await translateText("flaky");
+            await addLookupToNotebook();
+            await translateText("flaky ");
+            expect(add()).toBeNull();
+        });
+        it("does not mark a word the person moved on from while it was out", async () => {
+            const out = deferred();
+            addRpc.mockReturnValueOnce(out.promise as never);
+            await translateText("flaky");
+            const done = addLookupToNotebook();
+            await translateText("robust");
+            out.resolve(answer("") as never);
+            await done;
+            expect(add()).toBeNull();
+        });
     });
 });

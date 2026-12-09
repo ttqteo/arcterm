@@ -32,12 +32,17 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
-### Changed
-
-- In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
-  in small text, then a thin line to the edge.
 ### Added
 
+- **English study mode**: an English only switch under the chat box (one switch for every Claude agent you chat with;
+  `English: off` when it is off) makes your agents write at your level, Easy first and then Medium, Hard and Native,
+  from your next message. Each message you send gets a correction under its bubble (a better version, the one to three
+  mistakes with a short reason in Vietnamese, and another way to say it; a Vietnamese message gets its English), each
+  reply has In short and Tóm tắt tiếng Việt rows folded under it, and the words worth learning land in a notebook for
+  spaced review, with the English words you look up in Quick translate through its new Add to notebook button. A Study
+  tab, last in the Agent rail, gives you a typed interview question each day (from your own notes folder once you pick
+  one) and your notebook; the Study surface, after Usage, shows your progress, your words and the Monday recap that moves
+  your level up or down. `/study` teaches a text you paste. <!-- big --> <!-- shot: none -->
 - The `@` picker lists folders as well as files, and a name with spaces can be typed as it reads
   (`@EBSI Web Security Monthly…`): the list stays open while a file still holds every word.
 - An agent you tell to close can close its own tab: `wsh agents close --self`. A Claude agent that ends the
@@ -47,6 +52,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
+  in small text, then a thin line to the edge.
 - On Windows a file or folder dragged from Explorer onto the chat box, the New agent's Task box or a terminal goes in by
   its own path, at any size, instead of being copied (which refused files over 3.5 MB and folders).
 - On Windows, arcterm can be installed on a machine that already has Arc (the kaeltran16 fork) without touching it:
