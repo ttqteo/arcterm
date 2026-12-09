@@ -6,6 +6,7 @@ package memhygiene
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -58,6 +59,101 @@ func entryTestRead(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// entryTestLintReview registers p with a.md and b.md and a named loose.md the index doesn't list, and runs a
+// check, which raises a lint Review of loose.md.
+func entryTestLintReview(t *testing.T) (env *checkTestEnv, folder string, review wshrpc.MemChange) {
+	t.Helper()
+	env = checkTestSetup(t)
+	folder = checkTestSimple(t, env, "p")
+	writeFile(t, filepath.Join(folder, "loose.md"), "---\nname: loose\n---\nnot linked\n")
+	checkTestRun(t, env, "p")
+	st := checkTestLoad(t, "p")
+	pending := checkTestPendingLint(st)
+	if len(pending) != 1 || pending[0].Op.Memories[0] != "loose.md" {
+		t.Fatalf("want one lint Review, of loose.md: %+v", st.Changes)
+	}
+	return env, folder, pending[0]
+}
+
+func TestDecideLintStillTrueHoldsTheFindingsUntilTheFileChanges(t *testing.T) {
+	env, folder, review := entryTestLintReview(t)
+	path := filepath.Join(folder, "loose.md")
+
+	p := checkTestDecide(t, "p", review.Id, wshrpc.MemVerdict_Apply)
+	if got, ok := entryTestByID(t, p.Changes, review.Id); !ok || got.Status != checkStatusApplied {
+		t.Fatalf("Still true didn't apply the Review: %+v", got)
+	}
+	st := checkTestLoad(t, "p")
+	hash, err := HashFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, ok := st.LintKept[lintKeepKey(path)]
+	if !ok || keep.Sha256 != hash || !slices.Equal(keep.Warns, []string{wshrpc.MemRule_Unindexed + "\x00"}) {
+		t.Fatalf("Still true recorded %+v (found %v), want the hash after the apply %s and its one warning: %+v", keep, ok, hash, st.LintKept)
+	}
+
+	checkTestRun(t, env, "p")
+	if got := checkTestPendingLint(checkTestLoad(t, "p")); len(got) != 0 {
+		t.Fatalf("the findings came back although the file is as Still true left it: %+v", got)
+	}
+
+	writeFile(t, path, "---\nname: loose\n---\nnot linked, edited\n")
+	checkTestRun(t, env, "p")
+	again := checkTestPendingLint(checkTestLoad(t, "p"))
+	if len(again) != 1 || again[0].Id == review.Id {
+		t.Fatalf("an edited file didn't raise the findings again as a new Review: %+v", again)
+	}
+}
+
+func TestDecideLintStillTrueWritesIntoAnOldStatesNilRecord(t *testing.T) {
+	_, folder, review := entryTestLintReview(t)
+	// a state file from before this field loads it nil
+	if _, err := Update("p", func(st *State) error {
+		st.LintKept = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkTestDecide(t, "p", review.Id, wshrpc.MemVerdict_Apply)
+	if st := checkTestLoad(t, "p"); len(st.LintKept) != 1 {
+		t.Fatalf("lint kept = %+v for %s, want one entry", st.LintKept, folder)
+	}
+}
+
+func TestDecideLintUndoClearsTheRecord(t *testing.T) {
+	env, folder, review := entryTestLintReview(t)
+	path := filepath.Join(folder, "loose.md")
+	before := entryTestRead(t, path)
+	checkTestDecide(t, "p", review.Id, wshrpc.MemVerdict_Apply)
+
+	p := checkTestDecide(t, "p", review.Id, wshrpc.MemVerdict_Undo)
+	if got, ok := entryTestByID(t, p.Changes, review.Id); !ok || got.Status != splitStatusOpen {
+		t.Fatalf("undo didn't reopen the Review: %+v", got)
+	}
+	if st := checkTestLoad(t, "p"); len(st.LintKept) != 0 {
+		t.Fatalf("undo left the Still true record: %+v", st.LintKept)
+	}
+	if entryTestRead(t, path) != before {
+		t.Fatal("undo didn't restore the file")
+	}
+	checkTestRun(t, env, "p")
+	if got := checkTestPendingLint(checkTestLoad(t, "p")); len(got) != 1 {
+		t.Fatalf("after undo the findings aren't back: %+v", got)
+	}
+}
+
+func TestDecideAReviewNoLintRuleRaisedRecordsNothing(t *testing.T) {
+	_, _, review := entryTestReview(t)
+	if review.Lint {
+		t.Fatalf("a stale Review of a clean memory is marked lint: %+v", review)
+	}
+	checkTestDecide(t, "p", review.Id, wshrpc.MemVerdict_Apply)
+	if st := checkTestLoad(t, "p"); len(st.LintKept) != 0 {
+		t.Fatalf("Still true on an age Review recorded a lint hold: %+v", st.LintKept)
+	}
 }
 
 func TestDecideDelete_appliesWithBackup(t *testing.T) {
