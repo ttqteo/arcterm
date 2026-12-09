@@ -166,8 +166,8 @@ câu đặt ở thẻ ôn là một lượt haiku mới, và chỉ chạy khi ng
 
 ## Builder decisions
 
-Made by the lead of an autonomous run (nobody was asked). Each says what and why; the plan
-(`docs/superpowers/plans/2026-12-09-study-tips.md`) builds against these.
+Made by the lead of an autonomous run (nobody was asked). Each says what and why; the plan built against these
+(shipped and deleted, run e0dd0e5c).
 
 ### Wire and storage
 
