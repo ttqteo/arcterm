@@ -24,6 +24,9 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **Run autonomously no longer looks disabled** (`initiativesheet.tsx`, the button's text is now
+  `text-ink-hi`; never seen in the dev app). Open an initiative with a project and no conductor: Run autonomously reads
+  as white as Work on, with a dimmer border, and hover still lifts its border and background.
 - [ ] (arcterm) **A board's + opens a draft, and sending it starts the agent in its place** (`chatbubbledraftview.tsx`,
   `chatbubblestore.ts` sendDraft, `agentsurface.tsx` windowMotion; unit tests and the `boards-chat` 7k scenario, never
   watched moving). On a board in front, press the + under its bubbles: a window rises from the corner where a bubble's
