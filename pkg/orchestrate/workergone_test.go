@@ -282,3 +282,19 @@ func TestRetryStampTriesAgainAfterAFailedWrite(t *testing.T) {
 		t.Fatalf("a spawn whose context ended stops after the first try, got %d calls", calls)
 	}
 }
+
+// a gone tab or an oref that names no tab cannot heal, and each retry held the spawn 500 ms: 457 stamps in one run of
+// this package's tests, about a quarter of its summed time (2026-12-10)
+func TestRetryStampStopsOnAStampThatCannotHeal(t *testing.T) {
+	ctx := context.Background()
+	for _, worker := range []string{waveobj.MakeORef(waveobj.OType_Tab, uuid.NewString()).String(), "tab:worker"} {
+		calls := 0
+		stamp := func(ctx context.Context, w, r, c string) error {
+			calls++
+			return wstore.StampWorkerOwner(ctx, w, r, c)
+		}
+		if err := retryStamp(ctx, stamp, worker, "run:r", "channel:c"); err == nil || calls != 1 {
+			t.Fatalf("%s: want the error after one try, got err %v after %d calls", worker, err, calls)
+		}
+	}
+}

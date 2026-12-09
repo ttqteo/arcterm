@@ -5,6 +5,7 @@ package wstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -605,13 +606,17 @@ const MetaKey_Archived = "archived"
 const MetaKey_JarvisRunORef = "jarvis:runoref"
 const MetaKey_JarvisChannelORef = "jarvis:channeloref"
 
+// ErrBadWorkerORef is a worker oref that does not name a tab: no retry of the same oref can succeed.
+var ErrBadWorkerORef = errors.New("bad worker oref")
+
 // StampWorkerOwner records the owning run/channel oref on a worker tab's meta (only the non-empty ones —
-// concierge workers pass runORef=="" and get channeloref only). Best-effort: a non-tab oref or a gone
-// tab returns an error for the caller to log-and-continue; never mutates unrelated state.
+// concierge workers pass runORef=="" and get channeloref only). Best-effort: a non-tab oref
+// (ErrBadWorkerORef) or a gone tab (ErrNotFound) returns an error for the caller to log-and-continue; never
+// mutates unrelated state.
 func StampWorkerOwner(ctx context.Context, workerTabORef, runORef, channelORef string) error {
 	oref, err := waveobj.ParseORef(workerTabORef)
 	if err != nil || oref.OType != waveobj.OType_Tab {
-		return fmt.Errorf("bad worker oref %q: %w", workerTabORef, err)
+		return fmt.Errorf("%w %q: %v", ErrBadWorkerORef, workerTabORef, err)
 	}
 	meta := waveobj.MetaMapType{}
 	if runORef != "" {
