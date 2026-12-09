@@ -325,8 +325,12 @@ describe("undoing a turn", () => {
         added: [{ id: "new", version: 1 }],
         changed: [{ before: rect("moved", 2), deleted: false, prev: "new", version: 3 }],
     });
-    // what BoardUndoBeginCommand returns: the snapshot wavesrv read as it took the board
-    const snapshotOf = (undo: TurnUndo, turnid = "t-1"): BoardUndo => ({ turnid, data: JSON.stringify(undo) });
+    // what BoardUndoBeginCommand returns: the snapshot wavesrv read as it took the board, and that hold's id
+    const snapshotOf = (undo: TurnUndo, turnid = "t-1"): BoardUndo => ({
+        turnid,
+        data: JSON.stringify(undo),
+        holdid: "hold-1",
+    });
     const fileOf = (rev: string, elements: ExcalidrawElement[]): BoardReadRtnData => ({
         ...readRtn(rev),
         data: JSON.stringify({ arc: { name: "Startup", createdts: 1 }, elements, appState: {}, files: {} }),
@@ -353,11 +357,12 @@ describe("undoing a turn", () => {
         expect(savedElements()[0]).toMatchObject({ x: 0 });
         expect(order).toEqual(["begin", "save", "done"]);
         expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
-        // a done for an undo that went through carries no error
+        // a done for an undo that went through carries no error, and names the hold its begin took
         expect(rpc.BoardUndoDoneCommand.mock.calls[0][1]).toStrictEqual({
             project: "arcterm",
             boardid: BOARD,
             turnid: "t-1",
+            holdid: "hold-1",
         });
         expect(pushToast).toHaveBeenCalledOnce();
         expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Undid the turn", level: "info" });
@@ -402,6 +407,7 @@ describe("undoing a turn", () => {
             project: "arcterm",
             boardid: BOARD,
             turnid: "t-1",
+            holdid: "hold-1",
             error: "the board changed under 3 saves in a row",
         });
         expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
@@ -422,7 +428,7 @@ describe("undoing a turn", () => {
             expect(rpc.BoardSaveCommand).not.toHaveBeenCalled();
             expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledWith(
                 {},
-                { project: "arcterm", boardid: BOARD, turnid: "t-1" }
+                { project: "arcterm", boardid: BOARD, turnid: "t-1", holdid: "hold-1" }
             );
             expect(pushToast.mock.calls[0][0].title).toBe("Undid the turn; kept 2 shapes you edited");
         } finally {
