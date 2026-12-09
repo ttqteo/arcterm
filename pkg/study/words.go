@@ -87,7 +87,8 @@ func fill(dst *wshrpc.StudyWord, src wshrpc.StudyWord) bool {
 }
 
 // AddWords puts words into the notebook as new cards, due at once. A blank word is skipped; a word the notebook already
-// has only gains what it lacked (the newer sentence, say), keeps its review state and counts as seen once more (Seen).
+// has only gains what it lacked (the newer sentence, say), keeps its review state and counts as seen once more (Seen),
+// however many times the call names it.
 func (v Vault) AddWords(words []wshrpc.StudyWord) error {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
@@ -110,6 +111,7 @@ func (v Vault) addWords(words []wshrpc.StudyWord, lookup bool) error {
 		at[normWord(r.Word)] = i
 		had[normWord(r.Word)] = true
 	}
+	counted := make(map[string]bool) // the words already counted seen in this call: a repeat in one call counts once
 	nowMs := v.now().UnixMilli()
 	changed := false
 	for _, w := range words {
@@ -139,8 +141,9 @@ func (v Vault) addWords(words []wshrpc.StudyWord, lookup bool) error {
 			recs[i].Tags = append(recs[i].Tags, TagLookedUp)
 			changed = true
 		}
-		if had[key] { // it came again (the same word twice in one call is one message, not two)
+		if had[key] && !counted[key] { // it came again (the same word twice in one call is one message, not two)
 			recs[i].Seen++
+			counted[key] = true
 			changed = true
 		}
 	}
