@@ -279,6 +279,29 @@ func TestJobPeaksOnDoneRecordsNothingForACompound(t *testing.T) {
 	}
 }
 
+// the meter samples only a command whose peak recordJobPeak could keep: the ones memgate.Pattern gives a pattern
+func TestJobMeterConfigWantsOnlyPatternedCommands(t *testing.T) {
+	wants := JobMeterConfig().Wants
+	if wants == nil {
+		t.Fatal("JobMeterConfig sets no Wants: the meter would sample every command, including the ones recordJobPeak throws away")
+	}
+	for _, command := range []string{"task check:ts", "make build", "cd web && task check:ts", "gradle build"} {
+		if !wants(command) {
+			t.Errorf("Wants(%q) = false, want true: its peak is recorded", command)
+		}
+	}
+	for _, command := range []string{
+		"make build && gradle test", // two working steps: the tree's peak cannot be split
+		"go test -run X",            // a program memgate rules light
+		"wsh protect -- make build", // wsh holds the slot for it
+		"echo hi",                   // no working step
+	} {
+		if wants(command) {
+			t.Errorf("Wants(%q) = true, want false: recordJobPeak records nothing for it", command)
+		}
+	}
+}
+
 // no store (tests, a wavesrv that has not opened one yet) means no measurement, and no panic
 func TestJobPeaksOnDoneWithoutAStore(t *testing.T) {
 	saved := jobpeaks.Default

@@ -1193,7 +1193,9 @@ func GatherAttentionFromLedger(ctx context.Context, chans []*waveobj.Channel, ru
 	}
 	// initiatives: unreadable means no due rows, logged rather than failing the list, same posture as the
 	// non-loadable dag above, since a queue missing one kind is still worth showing
-	if efforts, eerr := effortstore.GetAll(ctx); eerr != nil {
+	// The efforts are the store's cached objects, shared: BuildAttention only reads them (chunkDueItems, planReviewItems
+	// and initiativeItems copy strings and numbers out and write nothing), and nothing here keeps or changes one.
+	if efforts, eerr := effortstore.GetAllShared(ctx); eerr != nil {
 		log.Printf("jarvis attention: efforts unreadable, due rows omitted: %v", eerr)
 	} else {
 		in.Efforts = efforts
@@ -1247,30 +1249,35 @@ func GatherAttentionFromLedger(ctx context.Context, chans []*waveobj.Channel, ru
 
 // gatherOrphanWorkers reads the workers whose parent ended before their answer was read: the tabs whose agent block (the
 // first) carries agent:orphants. It goes by the mark alone, not by agent:parenttab, so what the mark says is the whole
-// derivation: Acknowledge clears the marks and the row is gone, and so is it when its tab closes. Tabs and the blocks
-// are the Shared reads the roster makes, so a poll decodes only what changed since the last.
+// derivation: Acknowledge clears the marks and the row is gone, and so is it when its tab closes. It starts from the
+// blocks that carry the mark (an indexed query: they are few, and a walk of every tab and its first block read 7.5 GB of
+// allocations in the 2026-12-10 profile), then loads the tab each names in its ParentORef and keeps the block only when
+// the tab exists and lists it first. Blocks and tabs are the Shared reads the roster makes, so a poll decodes only what
+// changed since the last. The rows come in the index's order, which does not matter: BuildAttention sorts them by when
+// they began waiting and then by key, and the key holds the tab id.
 func gatherOrphanWorkers(ctx context.Context) ([]OrphanWorker, error) {
-	tabs, err := wstore.DBGetAllObjsByTypeShared[*waveobj.Tab](ctx, waveobj.OType_Tab)
+	marked, err := wstore.GetOrphanMarkedBlocksShared(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("loading tabs: %w", err)
+		return nil, fmt.Errorf("loading the marked blocks: %w", err)
 	}
-	blockIds := make([]string, 0, len(tabs))
-	for _, tab := range tabs {
-		if len(tab.BlockIds) > 0 {
-			blockIds = append(blockIds, tab.BlockIds[0])
+	if len(marked) == 0 {
+		return nil, nil
+	}
+	tabIds := make([]string, 0, len(marked))
+	for _, block := range marked {
+		if tabId, ok := strings.CutPrefix(block.ParentORef, waveobj.OType_Tab+":"); ok {
+			tabIds = append(tabIds, tabId)
 		}
 	}
-	blocks, err := wstore.DBGetObjsShared[*waveobj.Block](ctx, blockIds)
+	tabs, err := wstore.DBGetObjsShared[*waveobj.Tab](ctx, tabIds)
 	if err != nil {
-		return nil, fmt.Errorf("loading the agent blocks: %w", err)
+		return nil, fmt.Errorf("loading the tabs of the marked blocks: %w", err)
 	}
 	var out []OrphanWorker
-	for _, tab := range tabs {
-		if len(tab.BlockIds) == 0 {
-			continue
-		}
-		block := blocks[tab.BlockIds[0]]
-		if block == nil {
+	for _, block := range marked {
+		tabId, _ := strings.CutPrefix(block.ParentORef, waveobj.OType_Tab+":")
+		tab := tabs[tabId]
+		if tab == nil || len(tab.BlockIds) == 0 || tab.BlockIds[0] != block.OID {
 			continue
 		}
 		since := metaMillis(block.Meta, waveobj.MetaKey_AgentOrphanTs)
