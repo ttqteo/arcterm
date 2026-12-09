@@ -17,6 +17,8 @@ import {
     defaultMemoryView,
     doneCard,
     fileLabel,
+    fixAllState,
+    fixBatch,
     indexCards,
     isPending,
     judgedByText,
@@ -24,6 +26,7 @@ import {
     kindTone,
     LIMIT_BYTES,
     LIMIT_LINES,
+    lintCount,
     memoryCard,
     memoryQueue,
     nextOpenInQueue,
@@ -1313,6 +1316,243 @@ describe("judgedByText", () => {
             "judged by claude (OpenRouter has no key)"
         );
         expect(judgedByText(project())).toBe("");
+    });
+});
+
+// ---- Fix all ----
+
+const lintReview = (id: string, name: string, over: Partial<MemChange> = {}) =>
+    review(id, name, {
+        lint: true,
+        effect: "1 finding",
+        note: "Still true hides these findings until the file changes.",
+        evidence: [{ tone: "warn", text: "Has no name: in its frontmatter", code: "", rule: "no-name" }],
+        ...over,
+    });
+
+const fixFiles = (n: number): MemFileRef[] =>
+    Array.from({ length: n }, (_, i) => ({ path: `${FOLDER}/m${i}.md`, sha256: `h${i}` }));
+
+// the change a Fix all applied: one change of kind fix, listing every file it wrote or removed
+const fixChange = (id: string, n = 3, over: Partial<MemChange> = {}) =>
+    change(id, {
+        kind: "fix",
+        title: "Fix all",
+        applylabel: "",
+        effect: `${n} files`,
+        status: "applied",
+        decidedat: AT(17, 0),
+        backupuntil: new Date(2026, 10, 13, 17, 0).getTime(),
+        applyid: `ap-${id}`,
+        files: fixFiles(n),
+        op: op({ folder: FOLDER, memories: ["m0.md", "m1.md"], writes: [{ name: "m0.md", body: "x" }] }),
+        ...over,
+    });
+
+const fixBatchOf = (id: string, changeids: string[], over: Partial<MemBatch> = {}) =>
+    batch({
+        id,
+        kind: "fix",
+        at: AT(17, 0),
+        changeids,
+        indexbefore: { exists: true, lines: 92, bytes: 13000 },
+        indexafter: { exists: true, lines: 90, bytes: 12700 },
+        ...over,
+    });
+
+describe("lintCount", () => {
+    it("counts the open Reviews a lint rule raised, and no other change", () => {
+        const p = project({
+            changes: [
+                lintReview("l1", "a.md"),
+                lintReview("l2", "b.md", { status: "" }),
+                lintReview("l3", "c.md", { status: "kept" }),
+                lintReview("l4", "d.md", { status: "applied" }),
+                review("r1", "e.md"),
+                change("t1", { lint: true }),
+            ],
+        });
+        // t1 is open and carries the flag, but only a Review counts
+        expect(lintCount(p)).toBe(2);
+        expect(lintCount(project())).toBe(0);
+    });
+});
+
+describe("fixAllState", () => {
+    const withLint = (over: Partial<MemHygieneProject> = {}) =>
+        project({ changes: [lintReview("l1", "a.md"), lintReview("l2", "b.md")], ...over });
+
+    it("is hidden with no lint Review, and in a project that shares its folder", () => {
+        expect(fixAllState(project({ changes: [review("r1", "a.md")] }), NOW).state).toBe("hidden");
+        expect(fixAllState(project(), NOW).state).toBe("hidden");
+        const shared = splitProject([lintReview("l1", "a.md")]);
+        expect(fixAllState(shared, NOW).state).toBe("hidden");
+        // a running fix does not bring the button back into a project that shares
+        expect(fixAllState({ ...shared, fixing: { changeid: "", startedat: NOW, runtime: "claude" } }, NOW).state).toBe(
+            "hidden"
+        );
+    });
+
+    it("is offered again once the switch-over gave the project its own folder", () => {
+        const switchedOver = splitProject([settings("applied"), lintReview("l1", "a.md")]);
+        expect(fixAllState(switchedOver, NOW)).toMatchObject({ state: "ready", label: "Fix all · 1" });
+        // still sharing: the switch-over is open
+        expect(fixAllState(splitProject([settings("open"), lintReview("l1", "a.md")]), NOW).state).toBe("hidden");
+    });
+
+    it("is ready with the number of lint Reviews in its label", () => {
+        expect(fixAllState(withLint(), NOW)).toEqual({
+            state: "ready",
+            label: "Fix all · 2",
+            disabled: false,
+            title: "",
+        });
+    });
+
+    it("reads Fixing… and is disabled while the fix runs", () => {
+        const p = withLint({ fixing: { changeid: "", startedat: NOW - 5_000, runtime: "claude" } });
+        expect(fixAllState(p, NOW)).toEqual({ state: "fixing", label: "Fixing…", disabled: true, title: "" });
+        // the running fix stays drawn though a decision emptied the lint count under it
+        expect(fixAllState({ ...p, changes: [] }, NOW).state).toBe("fixing");
+    });
+
+    it("waits while a check or a live ask runs, and says what for", () => {
+        expect(fixAllState(withLint({ checking: true }), NOW)).toMatchObject({
+            state: "ready",
+            label: "Fix all · 2",
+            disabled: true,
+            title: "Waiting for the check",
+        });
+        const asking = withLint({ asking: { changeid: "l1", startedat: NOW - 60_000, runtime: "claude" } });
+        expect(fixAllState(asking, NOW)).toMatchObject({ disabled: true, title: "Waiting for Ask an agent" });
+        // an ask marker past the timeout belongs to a dead ask
+        const dead = withLint({ asking: { changeid: "l1", startedat: NOW - 31 * 60_000, runtime: "claude" } });
+        expect(fixAllState(dead, NOW)).toMatchObject({ disabled: false, title: "" });
+    });
+});
+
+describe("a fix batch beside the routine one", () => {
+    // a check applied three routine changes, then Fix all applied one change of three files
+    const both = () =>
+        project({
+            changes: [applied("1"), applied("2"), applied("3"), fixChange("f1", 3)],
+            batches: [fixBatchOf("bf", ["f1"]), batch()],
+        });
+
+    it("keeps the fix batch out of the routine strip and out of the check result", () => {
+        const p = both();
+        expect(autoBatch(p)?.id).toBe("b1");
+        expect(checkResult(p)).toEqual({ text: "Checked · Arc applied 3 · nothing to review", tone: "ok" });
+        // a fix batch alone is not what Arc applied after the check
+        const alone = project({ changes: [fixChange("f1")], batches: [fixBatchOf("bf", ["f1"])] });
+        expect(autoBatch(alone)).toBeNull();
+        expect(checkResult(alone)).toEqual({ text: "Checked · nothing to review", tone: "ok" });
+    });
+
+    it("finds the newest fix batch that still has its change applied", () => {
+        const p = both();
+        expect(fixBatch(p)?.id).toBe("bf");
+        const older = fixBatchOf("bf0", ["f0"], { at: AT(9, 0) });
+        const withOlder = project({
+            changes: [fixChange("f0"), fixChange("f1")],
+            batches: [older, fixBatchOf("bf", ["f1"])],
+        });
+        expect(fixBatch(withOlder)?.id).toBe("bf");
+        // the newest one's change is gone (an undo): the older one that is still applied shows
+        expect(fixBatch({ ...withOlder, changes: [fixChange("f0")] })?.id).toBe("bf0");
+        expect(fixBatch({ ...withOlder, changes: [fixChange("f0", 3, { status: "kept" })] })).toBeNull();
+        expect(fixBatch(project({ batches: [batch()], changes: [applied("1")] }))).toBeNull();
+        expect(fixBatch(project({ batches: null as unknown as MemBatch[] }))).toBeNull();
+    });
+
+    it("reads the fix batch as the files Fix all changed, with Undo", () => {
+        const p = both();
+        expect(batchLine(p, fixBatchOf("bf", ["f1"]))).toEqual({
+            id: "bf",
+            text: "Fix all changed 3 files",
+            index: "MEMORY.md 92 → 90 lines",
+            left: "",
+            undo: "Undo",
+        });
+        const one = project({ changes: [fixChange("f1", 1)], batches: [fixBatchOf("bf", ["f1"])] });
+        expect(
+            batchLine(one, fixBatchOf("bf", ["f1"], { indexafter: { exists: true, lines: 92, bytes: 13000 } }))
+        ).toMatchObject({
+            text: "Fix all changed 1 file",
+            index: "",
+        });
+    });
+
+    it("still reads the routine batch as before beside it", () => {
+        expect(batchLine(both(), batch())).toMatchObject({
+            text: "Arc applied 3 routine changes after the check",
+            undo: "Undo all 3",
+        });
+    });
+});
+
+describe("a fix change", () => {
+    it("is labelled Fix all, and an applied one is never pending", () => {
+        const p = project();
+        const f = fixChange("f1");
+        expect(kindLabel(p, f)).toBe("Fix all");
+        expect(isPending(f)).toBe(false);
+        expect(projectsToReview([project({ changes: [f] })])).toBe(0);
+        expect(statusOf(f)).toEqual({ text: "Applied", tone: "ok" });
+    });
+
+    it("counts in the Setup badge through the lint Reviews it fixes, and stops once they are gone", () => {
+        const open = project({ changes: [lintReview("l1", "a.md")] });
+        expect(projectsToReview([open])).toBe(1);
+        expect(projectsToReview([project({ changes: [fixChange("f1")] })])).toBe(0);
+    });
+
+    it("says Fix all applied it, not Arc after the check", () => {
+        const f = fixChange("f1", 3, { decidedat: new Date(2026, 9, 14, 17, 42).getTime() });
+        const p = project({ changes: [f], batches: [fixBatchOf("bf", ["f1"])] });
+        expect(closedText(p, f, NOW)).toBe(
+            "Applied by Fix all at 17:42. Arc kept a copy of the old files until Nov 13."
+        );
+    });
+
+    it("draws on its card the diffs of every file it changed, with Undo", () => {
+        const diffs: MemDiff[] = [
+            { path: `${FOLDER}/m0.md`, note: "frontmatter", lines: [{ sign: "+", text: "name: m0" }] },
+            { path: `${FOLDER}/m1.md`, note: "deleted", lines: [] },
+            { path: `${FOLDER}/MEMORY.md`, note: "+1 line", lines: [{ sign: "+", text: "- [M0](m0.md)" }] },
+        ];
+        const f = fixChange("f1", 3, { diffs });
+        const p = project({ folder: FOLDER, changes: [f], batches: [fixBatchOf("bf", ["f1"])] });
+        const card = memoryCard(p, f, NOW);
+        expect(card).toMatchObject({
+            kind: "change",
+            decided: true,
+            chip: "Fix all",
+            title: "Fix all",
+            fileLine: "m0.md + m1.md",
+            body: { kind: "diff", diffs },
+        });
+        expect(card.buttons.map((b) => [b.action, b.label])).toEqual([["undo", "Undo"]]);
+        expect(card.status?.text).toMatch(/^Applied by Fix all at /);
+    });
+
+    it("lists the applied fix in the queue as a decided row", () => {
+        const f = fixChange("f1", 3, { decidedat: AT(17, 0) });
+        const p = project({ checkedat: AT(9, 12), changes: [f] });
+        expect(memoryQueue(p, NOW)).toEqual([
+            { id: "f1", title: "Fix all", status: "Applied · Undo", tone: "none", decided: true },
+        ]);
+    });
+});
+
+describe("a lint Review's card", () => {
+    it("explains Still true in the Review's own note, and keeps the generic hint for any other Review", () => {
+        const p = project({ folder: FOLDER, changes: [lintReview("l1", "a.md"), review("r1", "b.md")] });
+        expect(memoryCard(p, p.changes[0], NOW).hint).toBe("Still true hides these findings until the file changes.");
+        expect(memoryCard(p, p.changes[1], NOW).hint).toMatch(/^Ask an agent proposes one change/);
+        // a lint Review with no note falls back to the generic hint
+        const bare = project({ folder: FOLDER, changes: [lintReview("l1", "a.md", { note: "" })] });
+        expect(memoryCard(bare, bare.changes[0], NOW).hint).toMatch(/^Ask an agent proposes one change/);
     });
 });
 

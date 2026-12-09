@@ -238,3 +238,13 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `jobpeaks.RAMShare`, branch `fix/jobqueue-idle-head`). With a command whose kept peaks × 1.2 pass a quarter of the
   RAM queued (record one with a big peak, or wait for one), its row reads "<quarter of RAM> capped", the tag sits
   where "measured" did without widening the row, and the tooltip names the cap and the uncapped figure.
+- [ ] (arcterm) **Memory: Fix all against a real model, and the motion no scenario samples** (`FixAllButton` and
+  `FixBatchLine` in `frontend/app/view/agents/setupmemory.tsx`). The `setup-memory-lint` scenario samples the button's
+  Fixing… fade and the fix strip's fold on Undo, and presses Fix all only on a project the backend refuses, so
+  nothing watches these. In a registered project whose memory has a lint finding (a memory with no `name:`, one MEMORY.md
+  does not link): the Setup badge counts it, and Fix all · N fades in beside Check now (140 ms, no jump of the
+  header). Press it: the label crossfades to Fixing… with a spinner, Check now and Fix all stay disabled, and a
+  second press does nothing. When the model answers, the button fades out, a "Fix all changed N files" strip grows in
+  under the header beside the routine one (if there is one) with the files rewritten on disk and MEMORY.md moved, and
+  the badge drops. Its row in the queue opens a card with a diff per file. Undo folds the strip away and puts every
+  file back.
