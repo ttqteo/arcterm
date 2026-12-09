@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +46,8 @@ type fake struct {
 	ctxTokens      int // the context size every run reports
 	ack            func(a wshrpc.BoardAnswer)
 	run            func(ctx context.Context, c Call) (string, error)
+	inbox          int   // the answers waiting in the board's inbox
+	inboxErr       error // what reading the inbox fails with
 }
 
 func newFake(run func(ctx context.Context, c Call) (string, error)) *fake {
@@ -118,6 +122,11 @@ func (f *fake) deps() Deps {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.pubs = append(f.pubs, u)
+		},
+		Inbox: func(b Board) (int, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.inbox, f.inboxErr
 		},
 		Run: func(ctx context.Context, cwd string, c Call) (Reply, error) {
 			f.mu.Lock()
@@ -1090,6 +1099,54 @@ func TestAnswerMarksTheModelFrameOnlyOnABoardWithNone(t *testing.T) {
 	}
 }
 
+// The first --model request is drawn under model rules, through the drawer: its prompt says it starts the model and carries
+// the assembly rule, and an answer of 201 entries lands and marks the model frame. The same answer to a request made
+// without --model is refused at the 200-entry limit.
+func TestAnswerOfAFirstModelRequestIsDrawnAsTheModel(t *testing.T) {
+	big := answerWith(`,"add":` + manyAdds(MaxShapes+1))
+	for name, file := range map[string]string{"an empty board": emptyBoard, "a board of drawings": framedSceneFile} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(reply(big))
+			f.files["b1"] = file
+			d := New(f.deps())
+			f.landsAnswers(d, board)
+			in := requests("Draw the whole method.", "facts")
+			in.Model = true
+			if _, err := d.Ask(board, in); err != nil {
+				t.Fatal(err)
+			}
+			got := settled(t, f, d).Turns[0]
+			if got.State != StateAnswered || got.Added != MaxShapes+1 || len(f.delivered) != 1 || !f.delivered[0].Model {
+				t.Fatalf("201 entries of the turn that starts the model must land and mark the model: %+v, delivered %+v", got, f.delivered)
+			}
+			calls := f.callList()
+			if len(calls) != 1 {
+				t.Fatalf("one run, no second go: %+v", calls)
+			}
+			p := calls[0].Prompt
+			if !strings.Contains(p, modelStartLine) || !strings.Contains(p, modelAssemblyRule) || strings.Contains(p, requestDrawingLine) ||
+				strings.Contains(p, modelBoardHead) {
+				t.Errorf("the first prompt must say the request starts the model, with the assembly rule:\n%s", p)
+			}
+
+			// without --model it is an ordinary request: the same answer is over the limit, and its prompt says nothing of a model
+			g := newFake(reply(big))
+			g.files["b1"] = file
+			e := New(g.deps())
+			g.landsAnswers(e, board)
+			if _, err := e.Ask(board, requests("Draw the whole method.", "facts")); err != nil {
+				t.Fatal(err)
+			}
+			if plain := settled(t, g, e).Turns[0]; plain.State != StateFailed || !strings.Contains(plain.Reason, "201 entries") || g.deliveredCount() != 0 {
+				t.Errorf("an ordinary request of 201 entries is refused: %+v", plain)
+			}
+			if p := g.callList()[0].Prompt; !strings.Contains(p, requestDrawingLine) || strings.Contains(p, modelStartLine) || strings.Contains(p, modelAssemblyRule) {
+				t.Errorf("an ordinary request keeps requestDrawingLine and no model text:\n%s", p)
+			}
+		})
+	}
+}
+
 // a line the drawer flags, or one it answers with nothing at all, goes to the agent: a question is never dropped
 func TestForwardQuestionOnAsk(t *testing.T) {
 	for name, answer := range map[string]string{
@@ -1821,5 +1878,446 @@ func TestReadAgentCursorNoAgentReadsNothing(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.reads) != 0 {
 		t.Errorf("a board with no agent reads no transcript: %v", f.readAgents)
+	}
+}
+
+const undoSnapshot = `{"added":[{"id":"n1","version":2}]}`
+
+// bare is the board as wshserver names it for an undo: no folder for its drawer, which only a turn's own caller knows.
+var bare = Board{Project: board.Project, BoardId: board.BoardId, Name: board.Name}
+
+// withSnapshot gives board b1 two drawn turns and the undo snapshot of the second, as the ack of its drawing leaves them.
+func (f *fake) withSnapshot() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.talks["b1"] = wshrpc.BoardTalk{
+		Project: "waveterm", BoardId: "b1",
+		Turns: []wshrpc.BoardTurn{
+			{ID: "t0", Kind: KindAsk, State: StateAnswered},
+			{ID: "t1", Kind: KindAsk, State: StateAnswered},
+		},
+		Undo: &wshrpc.BoardUndo{TurnId: "t1", Data: undoSnapshot},
+	}
+}
+
+// held is whether an undo holds b.
+func held(d *Drawer, b Board) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	run := d.boards[keyOf(b)]
+	return run != nil && run.hold
+}
+
+func holdOf(d *Drawer, b Board) *boardRun {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.boards[keyOf(b)]
+}
+
+// syncBuf is a log sink the drawer's timers may write to while a test reads it.
+type syncBuf struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
+}
+
+func TestUndoBeginRefusedWhileATurnRunsOrWaits(t *testing.T) {
+	release := make(chan struct{})
+	f := newFake(gated(release, drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	first, err := d.Ask(board, asks("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the first run", func() bool { return len(f.callList()) == 1 })
+	if _, err := d.UndoBegin(bare); err == nil || err.Error() != UndoBusyReason {
+		t.Fatalf("begin while a turn runs: want %q, got %v", UndoBusyReason, err)
+	}
+	queued, err := d.Ask(board, requests("Draw the store.", "facts"))
+	if err != nil || queued.State != StateWaiting {
+		t.Fatalf("a request must queue: %+v %v", queued, err)
+	}
+	if _, err := d.UndoBegin(bare); err == nil || err.Error() != UndoBusyReason {
+		t.Fatalf("begin while a turn waits: want %q, got %v", UndoBusyReason, err)
+	}
+	if held(d, bare) {
+		t.Fatalf("a refused begin must hold nothing")
+	}
+
+	// once the turns have landed the board is free, and the begin that follows reads the snapshot the landing left
+	close(release)
+	land(t, f, d, board, first.ID, "n1")
+	waitFor(t, "the request's answer", func() bool { return f.hasPublished(UpdateAnswer, queued.ID) })
+	if err := d.Answered(board, queued.ID, []string{"n2"}, undoSnapshot); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, f, d)
+	snap, err := d.UndoBegin(bare)
+	if err != nil || snap.TurnId != queued.ID || snap.Data != undoSnapshot {
+		t.Fatalf("begin on a free board: %+v %v", snap, err)
+	}
+}
+
+func TestUndoBeginWithNoSnapshotIsRefusedAndHoldsNothing(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	d := New(f.deps())
+	if _, err := d.UndoBegin(bare); err == nil || err.Error() != NoUndoReason {
+		t.Fatalf("begin with no snapshot: want %q, got %v", NoUndoReason, err)
+	}
+	if held(d, bare) || d.Busy(bare) {
+		t.Fatalf("a refused begin must hold nothing")
+	}
+	// the person's ask is not refused as undoing
+	f.landsAnswers(d, board)
+	if _, err := d.Ask(board, asks("draw it")); err != nil {
+		t.Errorf("a board nothing holds takes the ask: %v", err)
+	}
+	settled(t, f, d)
+}
+
+func TestUndoBeginRefusedWhileTheInboxHoldsAnAnswer(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	f.mu.Lock()
+	f.inbox = 1
+	f.mu.Unlock()
+	if _, err := d.UndoBegin(bare); err == nil || err.Error() != UndoInboxReason {
+		t.Fatalf("begin with an answer waiting: want %q, got %v", UndoInboxReason, err)
+	}
+	if held(d, bare) {
+		t.Fatalf("a refused begin must hold nothing")
+	}
+	// an inbox that cannot be read is no proof that it is empty
+	f.mu.Lock()
+	f.inbox, f.inboxErr = 0, errors.New("the inbox is unreadable")
+	f.mu.Unlock()
+	if _, err := d.UndoBegin(bare); err == nil || !strings.Contains(err.Error(), "the inbox is unreadable") {
+		t.Fatalf("begin with an unreadable inbox: %v", err)
+	}
+	if held(d, bare) {
+		t.Fatalf("a refused begin must hold nothing")
+	}
+	f.mu.Lock()
+	f.inboxErr = nil
+	f.mu.Unlock()
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatalf("begin with an empty inbox: %v", err)
+	}
+}
+
+func TestUndoHoldRefusesAskAndRetryAndQueuesRequests(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	f.mu.Lock()
+	talk := f.talks["b1"]
+	talk.Turns = append(talk.Turns, wshrpc.BoardTurn{ID: "t2", Kind: KindAsk, State: StateFailed, Reason: "boom"})
+	f.talks["b1"] = talk
+	f.mu.Unlock()
+	d := New(f.deps())
+	snap, err := d.UndoBegin(bare)
+	if err != nil || snap.TurnId != "t1" || snap.Data != undoSnapshot {
+		t.Fatalf("begin: %+v %v", snap, err)
+	}
+	if _, err := d.UndoBegin(bare); err == nil || err.Error() != UndoingReason {
+		t.Errorf("a second begin: want %q, got %v", UndoingReason, err)
+	}
+	if _, err := d.Ask(board, asks("mine")); err == nil || err.Error() != UndoingReason {
+		t.Errorf("the person's ask: want %q, got %v", UndoingReason, err)
+	}
+	if err := d.Retry(board, "t2"); err == nil || err.Error() != UndoingReason {
+		t.Errorf("Retry: want %q, got %v", UndoingReason, err)
+	}
+	if err := d.Stop(bare); err == nil || err.Error() != "the drawer is not answering on this board" {
+		t.Errorf("Stop on a hold alone: %v", err)
+	}
+	if got := f.talk("b1").Turns; len(got) != 3 || got[2].State != StateFailed {
+		t.Errorf("a refused ask or Retry must change nothing: %+v", got)
+	}
+
+	// the agent's request waits, as behind a running turn: it is saved waiting, and nothing runs for it
+	queued, err := d.Ask(board, requests("Draw the store.", "facts"))
+	if err != nil || queued.State != StateWaiting || queued.StartedTs != 0 {
+		t.Fatalf("a request must queue behind the hold: %+v %v", queued, err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(f.callList()); n != 0 {
+		t.Fatalf("a request must not run while an undo holds the board, %d calls", n)
+	}
+	if got := f.talk("b1").Turns[3]; got.State != StateWaiting {
+		t.Errorf("the queued request is saved as %+v", got)
+	}
+
+	// the undo ends: the request starts, with the folder its own ask gave (the undo's board has none)
+	if err := d.UndoDone(bare, "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	land(t, f, d, board, queued.ID, "n1")
+	talk = settled(t, f, d)
+	if got := talk.Turns[3]; got.State != StateAnswered || got.StartedTs != 1000 {
+		t.Errorf("the request must run once the undo is done: %+v", got)
+	}
+	var states []string
+	for _, u := range f.published() {
+		if u.TurnId == queued.ID && u.What == UpdateTalk {
+			states = append(states, u.State)
+		}
+	}
+	if !slices.Equal(states, []string{StateWaiting, StateAnswering, StateAnswered}) {
+		t.Errorf("request states published: %v", states)
+	}
+	f.landsAnswers(d, board)
+	if _, err := d.Ask(board, asks("after")); err != nil {
+		t.Errorf("a board the undo released takes the ask: %v", err)
+	}
+	settled(t, f, d)
+}
+
+func TestUndoDoneDropsTheSnapshotStampsTheTurnAndReleases(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UndoDone(bare, "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	talk := f.talk("b1")
+	if talk.Undo != nil {
+		t.Errorf("a used snapshot must be dropped: %+v", talk.Undo)
+	}
+	if talk.Turns[1].UndoneTs != 1000 || talk.Turns[0].UndoneTs != 0 {
+		t.Errorf("the undone turn alone carries UndoneTs: %+v", talk.Turns)
+	}
+	if !f.hasPublished(UpdateTalk, "t1") {
+		t.Errorf("the undone turn must be published, so History and the Chat card learn of it")
+	}
+	if held(d, bare) || d.Busy(bare) {
+		t.Errorf("the done must release the board")
+	}
+	// the snapshot is gone, so the same turn cannot be undone twice (and, with nothing held, nothing is released)
+	if err := d.UndoDone(bare, "t1", ""); err == nil || err.Error() != UndoLatestOnlyReason {
+		t.Errorf("a turn undone twice: want %q, got %v", UndoLatestOnlyReason, err)
+	}
+}
+
+func TestUndoDoneWithAnErrorKeepsTheSnapshotAndReleases(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.published())
+	// the frontend could not undo: nothing changed, so the turn can be undone again
+	if err := d.UndoDone(bare, "t1", "the canvas is gone"); err != nil {
+		t.Fatal(err)
+	}
+	talk := f.talk("b1")
+	if talk.Undo == nil || talk.Undo.TurnId != "t1" || talk.Undo.Data != undoSnapshot {
+		t.Errorf("a failed undo must keep the snapshot: %+v", talk.Undo)
+	}
+	if talk.Turns[1].UndoneTs != 0 {
+		t.Errorf("a failed undo must not stamp the turn: %+v", talk.Turns[1])
+	}
+	if n := len(f.published()); n != before {
+		t.Errorf("a failed undo changed no turn, yet %d updates were published", n-before)
+	}
+	if held(d, bare) || d.Busy(bare) {
+		t.Errorf("a done with an error must release the board")
+	}
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Errorf("the turn can be undone again: %v", err)
+	}
+}
+
+func TestUndoRefusedDoneStillReleases(t *testing.T) {
+	for _, tc := range []struct {
+		name, turnId, want string
+	}{
+		{"an unknown turn", "nope", errNoTurn.Error()},
+		{"a turn that is not the snapshot's", "t0", UndoLatestOnlyReason},
+		{"no turn", "", "turnid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(reply(drawAnswer))
+			f.withSnapshot()
+			d := New(f.deps())
+			if _, err := d.UndoBegin(bare); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.UndoDone(bare, tc.turnId, ""); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("done for %q: want a refusal with %q, got %v", tc.turnId, tc.want, err)
+			}
+			if held(d, bare) {
+				t.Errorf("a refused done must still release the board")
+			}
+			if got := f.talk("b1").Undo; got == nil || got.TurnId != "t1" {
+				t.Errorf("a refused done must keep the snapshot: %+v", got)
+			}
+		})
+	}
+}
+
+func TestUndoDoneThatFindsNoHoldReleasesNoTurn(t *testing.T) {
+	release := make(chan struct{})
+	f := newFake(gated(release, drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	// the hold ran out and a turn took the board; the late done still runs the snapshot check but must not free it
+	first, err := d.Ask(board, asks("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the first run", func() bool { return len(f.callList()) == 1 })
+	if err := d.UndoDone(bare, "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.talk("b1"); got.Undo != nil || got.Turns[1].UndoneTs == 0 {
+		t.Errorf("a done after the expiry still runs today's snapshot check: %+v", got)
+	}
+	if !d.Busy(board) {
+		t.Fatalf("a done with no hold released a running turn")
+	}
+	close(release)
+	land(t, f, d, board, first.ID, "n1")
+	settled(t, f, d)
+}
+
+func TestUndoHoldExpires(t *testing.T) {
+	var logged syncBuf
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	if d.UndoHoldMax != time.Minute {
+		t.Errorf("a hold the frontend never ends lasts a minute, got %v", d.UndoHoldMax)
+	}
+	d.UndoHoldMax = 30 * time.Millisecond
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatal(err)
+	}
+	// the window reloaded mid-undo: no done comes, and the hold ends by itself
+	waitFor(t, "the hold to expire", func() bool { return !held(d, bare) })
+	if !strings.Contains(logged.String(), "undo hold") {
+		t.Errorf("an expired hold must leave a log line, got %q", logged.String())
+	}
+	if d.Busy(bare) {
+		t.Errorf("an expired hold must free the board")
+	}
+	// the snapshot was kept, and a done that arrives now still runs today's check
+	if got := f.talk("b1").Undo; got == nil || got.TurnId != "t1" {
+		t.Fatalf("an expired hold must keep the snapshot: %+v", got)
+	}
+	if err := d.UndoDone(bare, "t1", ""); err != nil {
+		t.Errorf("a done after the expiry: %v", err)
+	}
+	if got := f.talk("b1").Undo; got != nil {
+		t.Errorf("that done drops the snapshot: %+v", got)
+	}
+}
+
+func TestUndoHoldExpiryStartsTheRequestThatWaited(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	d.UndoHoldMax = 30 * time.Millisecond
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := d.Ask(board, requests("Draw the store.", "facts"))
+	if err != nil || queued.State != StateWaiting {
+		t.Fatalf("a request must queue behind the hold: %+v %v", queued, err)
+	}
+	land(t, f, d, board, queued.ID, "n1")
+	if talk := settled(t, f, d); talk.Turns[2].State != StateAnswered {
+		t.Errorf("the request must run once the hold expires: %+v", talk.Turns)
+	}
+}
+
+func TestUndoLateExpiryOfAnEndedHoldDoesNotReleaseANewerOne(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatal(err)
+	}
+	old := holdOf(d, bare)
+	if err := d.UndoDone(bare, "t1", "the canvas is gone"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatal(err)
+	}
+	// the first hold's timer had already fired when the done ended it, and only now gets the lock
+	d.expireHold(bare, old)
+	if !held(d, bare) {
+		t.Fatalf("a late expiry of an ended hold released a newer one")
+	}
+	d.expireHold(bare, holdOf(d, bare))
+	if held(d, bare) {
+		t.Errorf("a hold's own expiry must release it")
+	}
+}
+
+func TestUndoLateExpiryDoesNotStopTheTurnTheHoldBecame(t *testing.T) {
+	release := make(chan struct{})
+	f := newFake(gated(release, drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatal(err)
+	}
+	old := holdOf(d, bare)
+	queued, err := d.Ask(board, requests("Draw the store.", "facts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UndoDone(bare, "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the request's run", func() bool { return len(f.callList()) == 1 })
+	// the request took the board over: the first hold's late timer must leave it alone
+	d.expireHold(bare, old)
+	if !d.Busy(board) {
+		t.Fatalf("a late expiry released the board of the turn that followed the hold")
+	}
+	close(release)
+	land(t, f, d, board, queued.ID, "n1")
+	if talk := settled(t, f, d); talk.Turns[2].State != StateAnswered {
+		t.Errorf("the request must go on to land: %+v", talk.Turns)
+	}
+}
+
+func TestUndoBusyIsFalseForAHoldAlone(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	f.withSnapshot()
+	d := New(f.deps())
+	if _, err := d.UndoBegin(bare); err != nil {
+		t.Fatal(err)
+	}
+	if d.Busy(bare) {
+		t.Errorf("Busy reports running turns: a hold alone is not one")
+	}
+	// a request waiting for the hold is a turn the board is busy on
+	if _, err := d.Ask(board, requests("Draw the store.", "facts")); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Busy(bare) {
+		t.Errorf("a board with a request waiting is busy")
 	}
 }

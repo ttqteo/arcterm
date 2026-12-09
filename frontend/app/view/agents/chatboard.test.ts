@@ -6,10 +6,11 @@ import {
     boardDrawName,
     boardsDrawn,
     forwardChip,
+    newestBoardCards,
     wordsOf,
     type BoardDrawAnchor,
 } from "./chatboard";
-import type { AgentPart } from "./chatmodel";
+import type { AgentPart, ChatItem } from "./chatmodel";
 
 describe("boardDrawName", () => {
     it("reads the board of a wsh board draw call, bare or quoted", () => {
@@ -135,6 +136,42 @@ describe("boardsDrawn", () => {
     });
 });
 
+describe("newestBoardCards", () => {
+    const draw = (board: string, n: number): AgentPart => ({ kind: "boarddraw", key: `boarddraw:${n}`, board });
+    const agent = (key: string, ...boards: string[]): ChatItem => ({
+        kind: "agent",
+        key,
+        parts: boards.map((board, n) => draw(board, n)),
+    });
+    const you = (key: string) => ({ kind: "you", key, text: "hi" }) as unknown as ChatItem;
+
+    it("names the last agent item that drew on each board", () => {
+        const items = [agent("a1", "startup"), you("y1"), agent("a2", "startup"), you("y2")];
+        expect([...newestBoardCards(items)]).toEqual([["startup", "a2"]]);
+    });
+
+    it("counts a name by the board find-by-name would find, in any case and spacing", () => {
+        const items = [agent("a1", "Auth Flow"), you("y1"), agent("a2", " auth flow ")];
+        expect([...newestBoardCards(items)]).toEqual([["auth flow", "a2"]]);
+    });
+
+    it("keeps each board's own newest item when a later turn drew on another board only", () => {
+        const items = [agent("a1", "startup", "auth"), you("y1"), agent("a2", "auth"), you("y2"), agent("a3", "login")];
+        const newest = newestBoardCards(items);
+        expect(newest.get("startup")).toBe("a1");
+        expect(newest.get("auth")).toBe("a2");
+        expect(newest.get("login")).toBe("a3");
+        expect(newest.size).toBe(3);
+    });
+
+    it("holds a board drawn in an older turn only, and nothing for items that draw on none", () => {
+        const items = [agent("a1", "startup"), you("y1"), agent("a2"), you("y2")];
+        expect([...newestBoardCards(items)]).toEqual([["startup", "a1"]]);
+        expect(newestBoardCards([you("y1"), agent("a1")]).size).toBe(0);
+        expect(newestBoardCards([]).size).toBe(0);
+    });
+});
+
 describe("boardCardView", () => {
     const info = (over: Partial<BoardInfo> = {}): BoardInfo => ({
         id: "b1",
@@ -157,7 +194,7 @@ describe("boardCardView", () => {
     const NOW = 1_000_000;
 
     it("says the board's name and its shape count", () => {
-        expect(boardCardView(info(), talk(turn()), NOW)).toEqual({
+        expect(boardCardView(info(), talk(turn()), NOW, true)).toEqual({
             name: "wavesrv-startup",
             boardId: "b1",
             project: "arcterm",
@@ -165,24 +202,43 @@ describe("boardCardView", () => {
             drawing: false,
             undoable: false,
         });
-        expect(boardCardView(info({ shapes: 1 }), null, NOW)?.facts).toBe("1 shape");
+        expect(boardCardView(info({ shapes: 1 }), null, NOW, true)?.facts).toBe("1 shape");
     });
 
     it("offers Undo only while the board's latest drawn turn can be taken back", () => {
         const undo = (turnid: string): BoardUndo => ({ turnid, data: "{}" });
         // the snapshot is the latest drawn turn's: answered and not undone
-        expect(boardCardView(info(), { ...talk(turn({ id: "r2" })), undo: undo("r2") }, NOW)?.undoable).toBe(true);
+        expect(boardCardView(info(), { ...talk(turn({ id: "r2" })), undo: undo("r2") }, NOW, true)?.undoable).toBe(
+            true
+        );
         // no snapshot (undone, never drawn, or a landing that sent none), and no talk read yet
-        expect(boardCardView(info(), talk(turn()), NOW)?.undoable).toBe(false);
-        expect(boardCardView(info(), null, NOW)?.undoable).toBe(false);
+        expect(boardCardView(info(), talk(turn()), NOW, true)?.undoable).toBe(false);
+        expect(boardCardView(info(), null, NOW, true)?.undoable).toBe(false);
         // the turn was undone: its snapshot is gone, and a stale one for it would not offer a second undo
         expect(
-            boardCardView(info(), { ...talk(turn({ id: "r2", undonets: 5 })), undo: undo("r2") }, NOW)?.undoable
+            boardCardView(info(), { ...talk(turn({ id: "r2", undonets: 5 })), undo: undo("r2") }, NOW, true)?.undoable
         ).toBe(false);
         // a snapshot for a turn that is not the board's latest drawn one is not a turn the card can take back
         expect(
-            boardCardView(info(), { ...talk(turn({ id: "r1" }), turn({ id: "r2" })), undo: undo("r0") }, NOW)?.undoable
+            boardCardView(info(), { ...talk(turn({ id: "r1" }), turn({ id: "r2" })), undo: undo("r0") }, NOW, true)
+                ?.undoable
         ).toBe(false);
+    });
+
+    it("offers Undo on the newest card of the board only, an older card keeps its name, facts and Open", () => {
+        const withUndo: BoardTalk = { ...talk(turn({ id: "r2" })), undo: { turnid: "r2", data: "{}" } };
+        // the same talk, the same board: the newest card can take the turn back, an older one cannot
+        expect(boardCardView(info(), withUndo, NOW, true)?.undoable).toBe(true);
+        expect(boardCardView(info(), withUndo, NOW, false)).toEqual({
+            name: "wavesrv-startup",
+            boardId: "b1",
+            project: "arcterm",
+            facts: "9 shapes",
+            drawing: false,
+            undoable: false,
+        });
+        // newest alone is not enough: nothing to take back is nothing to offer
+        expect(boardCardView(info(), talk(turn()), NOW, true)?.undoable).toBe(false);
     });
 
     it("takes Undo away while the drawer is on the agent's next request, so a landing and an Undo never cross", () => {
@@ -192,49 +248,54 @@ describe("boardCardView", () => {
                 ...talk(turn({ id: "r1" }), turn({ id: "r2", state: "answering" })),
                 undo: { turnid: "r1", data: "{}" },
             },
-            NOW
+            NOW,
+            true
         );
         expect(view).toMatchObject({ drawing: true, undoable: false });
     });
 
     it("reads drawing… while the board's last request is waiting or answering", () => {
         for (const state of ["waiting", "answering"]) {
-            const view = boardCardView(info(), talk(turn({ state })), NOW);
+            const view = boardCardView(info(), talk(turn({ state })), NOW, true);
             expect(view).toMatchObject({ drawing: true, facts: "9 shapes · drawing…" });
         }
         // a request past the slow mark is still the drawer working
-        expect(boardCardView(info(), talk(turn({ state: "answering", startedts: NOW - 60_000 })), NOW)?.drawing).toBe(
-            true
-        );
+        expect(
+            boardCardView(info(), talk(turn({ state: "answering", startedts: NOW - 60_000 })), NOW, true)?.drawing
+        ).toBe(true);
     });
 
     it("reads the last request, not a later ask of yours", () => {
         const view = boardCardView(
             info(),
             talk(turn({ id: "r", state: "answered" }), turn({ id: "a", kind: "ask", state: "answering" })),
-            NOW
+            NOW,
+            true
         );
         expect(view?.drawing).toBe(false);
         const running = boardCardView(
             info(),
             talk(turn({ id: "r", state: "answering" }), turn({ id: "a", kind: "ask", state: "answered" })),
-            NOW
+            NOW,
+            true
         );
         expect(running?.drawing).toBe(true);
     });
 
     it("is not drawing once the last request failed or was stopped", () => {
-        expect(boardCardView(info(), talk(turn({ state: "failed" })), NOW)?.drawing).toBe(false);
-        expect(boardCardView(info(), talk(turn({ state: "stopped" })), NOW)?.drawing).toBe(false);
+        expect(boardCardView(info(), talk(turn({ state: "failed" })), NOW, true)?.drawing).toBe(false);
+        expect(boardCardView(info(), talk(turn({ state: "stopped" })), NOW, true)?.drawing).toBe(false);
     });
 
     it("says only drawing… for a board with nothing on it yet", () => {
-        expect(boardCardView(info({ shapes: 0 }), talk(turn({ state: "answering" })), NOW)?.facts).toBe("drawing…");
-        expect(boardCardView(info({ shapes: undefined }), null, NOW)?.facts).toBe("0 shapes");
+        expect(boardCardView(info({ shapes: 0 }), talk(turn({ state: "answering" })), NOW, true)?.facts).toBe(
+            "drawing…"
+        );
+        expect(boardCardView(info({ shapes: undefined }), null, NOW, true)?.facts).toBe("0 shapes");
     });
 
     it("has no card for a board the list does not hold", () => {
-        expect(boardCardView(undefined, talk(turn()), NOW)).toBeNull();
+        expect(boardCardView(undefined, talk(turn()), NOW, true)).toBeNull();
     });
 });
 
