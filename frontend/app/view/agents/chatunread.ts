@@ -16,7 +16,7 @@ import { readTurns, releaseUnreadHold, unreadHoldAtom, unreadMarkedAtom } from "
 import {
     chatTurns,
     countAfterRead,
-    isScrollKey,
+    scrollsDown,
     sinceYourLast,
     turnsRead,
     unreadTurns,
@@ -61,9 +61,11 @@ export function useUnreadReading(
     const agentId = unread?.agentId;
     const turns = useUnreadChatTurns(items, agentId);
     const count = unread?.count ?? 0;
-    // marked unread from a turn: nothing is read until the person scrolls this Chat or the agent has left the screen
-    // (unreadagentsstore.ts). Only a wheel, a touch, a drag on the scrollbar or a scrolling key ends it: Chat's own
-    // scrolls (following a reply as it streams, a resize) are no reading
+    // marked unread from a turn: nothing is read until the person scrolls this Chat down or the agent has left the screen
+    // (unreadagentsstore.ts). Only a wheel, a touch, a drag on the scrollbar or a scrolling key that goes down ends it:
+    // scrolling up moves away from the marked turns, and reading what is in view then would read the very turn just
+    // marked (or every turn, the view still at the end). A view at the end has nothing below to scroll down to. Chat's
+    // own scrolls (following a reply as it streams, a resize) are no reading
     const held = useAtomValue(unreadHoldAtom).has(agentId ?? "");
     const canRead = unread?.canRead === true && !held;
     useEffect(() => {
@@ -72,25 +74,60 @@ export function useUnreadReading(
             return;
         }
         const release = () => releaseUnreadHold(agentId);
-        const onPointer = (e: PointerEvent) => {
-            // the scrollbar is the scroller's own box; a press on the conversation inside it is no scroll
+        const canGoDown = () => !isNearBottom(scroller);
+        const onWheel = (e: WheelEvent) => {
+            if (e.deltaY > 0 && canGoDown()) {
+                release();
+            }
+        };
+        // a finger moving up the screen scrolls the conversation down
+        let touchY: number | null = null;
+        const onTouchStart = (e: TouchEvent) => {
+            touchY = e.touches[0]?.clientY ?? null;
+        };
+        const onTouchMove = (e: TouchEvent) => {
+            const y = e.touches[0]?.clientY;
+            if (touchY != null && y != null && y < touchY && canGoDown()) {
+                release();
+            }
+        };
+        // a press on the scrollbar (the scroller's own box; one on the conversation inside it is no scroll) ends the
+        // hold once the drag or the track's page step has taken the view down
+        let dragTop: number | null = null;
+        const onPointerDown = (e: PointerEvent) => {
             if (e.target === scroller) {
+                dragTop = scroller.scrollTop;
+            }
+        };
+        const onPointerUp = () => {
+            dragTop = null;
+        };
+        const onScroll = () => {
+            if (dragTop != null && scroller.scrollTop > dragTop) {
                 release();
             }
         };
         const onKey = (e: KeyboardEvent) => {
-            if (isScrollKey(e.key)) {
+            if (scrollsDown(e.key, e.shiftKey) && canGoDown()) {
                 release();
             }
         };
-        scroller.addEventListener("wheel", release, { passive: true });
-        scroller.addEventListener("touchmove", release, { passive: true });
-        scroller.addEventListener("pointerdown", onPointer);
+        scroller.addEventListener("wheel", onWheel, { passive: true });
+        scroller.addEventListener("touchstart", onTouchStart, { passive: true });
+        scroller.addEventListener("touchmove", onTouchMove, { passive: true });
+        scroller.addEventListener("pointerdown", onPointerDown);
+        window.addEventListener("pointerup", onPointerUp);
+        window.addEventListener("pointercancel", onPointerUp);
+        scroller.addEventListener("scroll", onScroll, { passive: true });
         scroller.addEventListener("keydown", onKey);
         return () => {
-            scroller.removeEventListener("wheel", release);
-            scroller.removeEventListener("touchmove", release);
-            scroller.removeEventListener("pointerdown", onPointer);
+            scroller.removeEventListener("wheel", onWheel);
+            scroller.removeEventListener("touchstart", onTouchStart);
+            scroller.removeEventListener("touchmove", onTouchMove);
+            scroller.removeEventListener("pointerdown", onPointerDown);
+            window.removeEventListener("pointerup", onPointerUp);
+            window.removeEventListener("pointercancel", onPointerUp);
+            scroller.removeEventListener("scroll", onScroll);
             scroller.removeEventListener("keydown", onKey);
         };
     }, [rootRef, held, agentId]);

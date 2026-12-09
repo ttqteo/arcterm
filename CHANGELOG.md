@@ -59,6 +59,8 @@ and a picture given to a line that is not big.
 - On Windows, the settings kept in the window (drafts, layouts, rail and Chat preferences) that read as reset after the
   last update are back: that build opened a new, empty window profile instead of the one they live in. An update
   started from one of arcterm's own terminals no longer carries that profile over into the reopened app.
+- After Mark unread from here, scrolling the Chat up no longer marks those turns read again: only scrolling back down
+  to them, or leaving the agent, reads them.
 
 ## 1.17.0 — 2026-12-09
 

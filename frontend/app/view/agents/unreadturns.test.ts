@@ -6,8 +6,8 @@ import type { ChatItem } from "./chatmodel";
 import {
     chatTurns,
     countAfterRead,
-    isScrollKey,
     LAST_LINE_PX,
+    scrollsDown,
     sinceYourLast,
     turnsFromItem,
     turnsRead,
@@ -185,13 +185,18 @@ describe("turnsFromItem", () => {
     });
 });
 
-describe("isScrollKey", () => {
-    it("takes the keys that scroll and nothing else", () => {
-        for (const key of ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "]) {
-            expect(isScrollKey(key)).toBe(true);
+describe("scrollsDown", () => {
+    it("takes the keys that scroll down and nothing else", () => {
+        for (const key of ["ArrowDown", "PageDown", "End", " "]) {
+            expect(scrollsDown(key, false)).toBe(true);
         }
-        for (const key of ["q", "Enter", "ArrowLeft", "Escape"]) {
-            expect(isScrollKey(key)).toBe(false);
+        for (const key of ["ArrowUp", "PageUp", "Home", "q", "Enter", "ArrowLeft", "Escape"]) {
+            expect(scrollsDown(key, false)).toBe(false);
         }
+    });
+
+    it("reads Shift+Space as a scroll up", () => {
+        expect(scrollsDown(" ", true)).toBe(false);
+        expect(scrollsDown("PageDown", true)).toBe(true);
     });
 });
