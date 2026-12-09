@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
 // a Claude the portfolio service's page ran (ARC_SERVICE set by pkg/services) inherits the service block's id: it must
@@ -879,5 +881,146 @@ func TestEffortOf(t *testing.T) {
 		if got := effortOf(ev); got != c.want {
 			t.Errorf("effortOf(%s) = %q, want %q", c.raw, got, c.want)
 		}
+	}
+}
+
+// the line study adds to a turn: one JSON object on stdout, hookEventName first as Claude Code's docs show it
+func TestStudyContextOutput(t *testing.T) {
+	if got := studyContextOutput(""); got != "" {
+		t.Fatalf("an empty context must print nothing, got %q", got)
+	}
+	got := studyContextOutput("The person is practicing English (level Easy).")
+	want := `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"The person is practicing English (level Easy)."}}`
+	if got != want {
+		t.Fatalf("studyContextOutput =\n%s\nwant\n%s", got, want)
+	}
+	if strings.Contains(got, "\n") {
+		t.Fatalf("the output is one line, got %q", got)
+	}
+}
+
+// quotes, newlines, angle brackets and non-ASCII text come back out of Claude Code's parse unchanged
+func TestStudyContextOutputRoundTrips(t *testing.T) {
+	ctx := "Reply in \"plain\" English <short> & clear.\nKeep terms: flaky → ổn định."
+	var parsed struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(studyContextOutput(ctx)), &parsed); err != nil {
+		t.Fatalf("output is not JSON: %v", err)
+	}
+	if parsed.HookSpecificOutput.HookEventName != "UserPromptSubmit" {
+		t.Errorf("hookEventName = %q, want UserPromptSubmit", parsed.HookSpecificOutput.HookEventName)
+	}
+	if parsed.HookSpecificOutput.AdditionalContext != ctx {
+		t.Errorf("additionalContext = %q, want %q", parsed.HookSpecificOutput.AdditionalContext, ctx)
+	}
+}
+
+// studyHookEnvOK is an eligible agent: a claude in an arcterm block, not nested, not a run's
+func studyHookEnvOK() studyHookEnv {
+	return studyHookEnv{Agent: "claude", BlockId: "blk-1"}
+}
+
+// asker counts the StudyPrompt calls a hook makes and answers with a fixed context
+func studyAsker(context string, err error) (func(wshrpc.CommandStudyPromptData) (string, error), *[]wshrpc.CommandStudyPromptData) {
+	var calls []wshrpc.CommandStudyPromptData
+	return func(d wshrpc.CommandStudyPromptData) (string, error) {
+		calls = append(calls, d)
+		return context, err
+	}, &calls
+}
+
+func TestAgentHookStudyAsksWithTheSessionAndPrompt(t *testing.T) {
+	ask, calls := studyAsker("LINE", nil)
+	ev := ccHookEvent{HookEventName: "UserPromptSubmit", SessionID: "sess-1", Prompt: "can you check why the build is fail"}
+	out, err := studyPromptOutput(ev, studyHookEnvOK(), ask)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out != studyContextOutput("LINE") {
+		t.Fatalf("output = %q, want %q", out, studyContextOutput("LINE"))
+	}
+	want := wshrpc.CommandStudyPromptData{BlockId: "blk-1", Session: "sess-1", Prompt: "can you check why the build is fail"}
+	if len(*calls) != 1 || (*calls)[0] != want {
+		t.Fatalf("StudyPrompt calls = %+v, want exactly [%+v]", *calls, want)
+	}
+}
+
+func TestAgentHookStudyEmptyContextPrintsNothing(t *testing.T) {
+	ask, calls := studyAsker("", nil)
+	ev := ccHookEvent{HookEventName: "UserPromptSubmit", SessionID: "s", Prompt: "hello there friend"}
+	out, err := studyPromptOutput(ev, studyHookEnvOK(), ask)
+	if out != "" || err != nil {
+		t.Fatalf("study off: got (%q, %v), want nothing", out, err)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("the hook asks wavesrv once even when the answer is empty, got %d calls", len(*calls))
+	}
+}
+
+// any error, a timeout above all, leaves the turn as it was: no output, the error for the debug log
+func TestAgentHookStudyErrorPrintsNothing(t *testing.T) {
+	ask, _ := studyAsker("LINE", errors.New("rpc timeout"))
+	ev := ccHookEvent{HookEventName: "UserPromptSubmit", SessionID: "s", Prompt: "hello there friend"}
+	out, err := studyPromptOutput(ev, studyHookEnvOK(), ask)
+	if out != "" {
+		t.Fatalf("a failed ask must print nothing, got %q", out)
+	}
+	if err == nil || !strings.Contains(err.Error(), "rpc timeout") {
+		t.Fatalf("the error must reach the caller for hookDebugLine, got %v", err)
+	}
+}
+
+// the agents study leaves alone make no RPC at all: a run's agent, a nested claude, a service, opencode, no block,
+// and every event but the person's prompt
+func TestAgentHookStudyMakesNoRpcWhenNotEligible(t *testing.T) {
+	prompt := ccHookEvent{HookEventName: "UserPromptSubmit", SessionID: "s", Prompt: "hello there friend"}
+	cases := []struct {
+		name string
+		ev   ccHookEvent
+		env  studyHookEnv
+	}{
+		{"a run agent", prompt, studyHookEnv{Agent: "claude", BlockId: "blk-1", RunAgent: true}},
+		{"a nested claude", prompt, studyHookEnv{Agent: "claude", BlockId: "blk-1", Nested: true}},
+		{"a service's claude", prompt, studyHookEnv{Agent: "claude", BlockId: "blk-svc", Service: "portfolio"}},
+		{"no block", prompt, studyHookEnv{Agent: "claude"}},
+		{"opencode", prompt, studyHookEnv{Agent: "opencode", BlockId: "blk-1"}},
+		{"a shadow transcript", prompt, studyHookEnv{Agent: "claude", BlockId: "blk-1", Shadow: "/tmp/ses_x.jsonl"}},
+		{"Stop", ccHookEvent{HookEventName: "Stop", SessionID: "s"}, studyHookEnvOK()},
+		{"PostToolUse", ccHookEvent{HookEventName: "PostToolUse", SessionID: "s", ToolName: "Bash"}, studyHookEnvOK()},
+		{"SessionStart", ccHookEvent{HookEventName: "SessionStart", SessionID: "s"}, studyHookEnvOK()},
+	}
+	for _, c := range cases {
+		ask, calls := studyAsker("LINE", nil)
+		out, err := studyPromptOutput(c.ev, c.env, ask)
+		if out != "" || err != nil {
+			t.Errorf("%s: got (%q, %v), want nothing", c.name, out, err)
+		}
+		if len(*calls) != 0 {
+			t.Errorf("%s: made %d StudyPrompt calls, want none", c.name, len(*calls))
+		}
+	}
+}
+
+// a prompt of any length goes whole: wavesrv classifies it (a long paste is its call, not the hook's)
+func TestAgentHookStudyPassesThePromptWhole(t *testing.T) {
+	long := strings.Repeat("word ", 5000)
+	ask, calls := studyAsker("LINE", nil)
+	ev := ccHookEvent{HookEventName: "UserPromptSubmit", SessionID: "s", Prompt: long}
+	if _, err := studyPromptOutput(ev, studyHookEnvOK(), ask); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*calls)[0].Prompt; got != long {
+		t.Fatalf("prompt was cut: %d bytes sent, want %d", len(got), len(long))
+	}
+}
+
+// the hook has 10 s in all and the person is waiting on the turn: the ask gets 2
+func TestAgentHookStudyAskTimeout(t *testing.T) {
+	if studyPromptTimeoutMs != 2000 {
+		t.Fatalf("studyPromptTimeoutMs = %d, want 2000", studyPromptTimeoutMs)
 	}
 }

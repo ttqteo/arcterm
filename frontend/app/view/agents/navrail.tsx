@@ -12,6 +12,7 @@ import { cn } from "@/util/util";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
     AppWindow,
+    BookText,
     Bot,
     FileCode2,
     FileCog,
@@ -53,6 +54,7 @@ const ICON: Record<SurfaceKey, LucideIcon> = {
     agent: Bot,
     files: GitCompare,
     usage: Gauge,
+    study: BookText,
     library: Library,
     code: FileCode2,
     setup: FileCog,
@@ -60,13 +62,15 @@ const ICON: Record<SurfaceKey, LucideIcon> = {
     app: AppWindow,
 };
 
-// the surfaces used all day, then the tools reached for now and then: the rail's visual order (RAIL_ORDER). Ctrl+1..7
-// follow SURFACE_ORDER instead, which moves Library, fifth here, to the last chord, so the rail's digit hint reads that
+// the surfaces used all day, then the tools reached for now and then: the rail's visual order (RAIL_ORDER). Ctrl+1..8
+// follow SURFACE_ORDER instead, which moves Study and Library, fifth and sixth here, to the last two chords, so the
+// rail's digit hint reads that
 export const CORE_ITEMS: { key: SurfaceKey; label: string }[] = [
     { key: "cockpit", label: "Cockpit" },
     { key: "jarvis", label: "Jarvis" },
     { key: "agent", label: "Agent" },
     { key: "usage", label: "Usage" },
+    { key: "study", label: "Study" },
     { key: "library", label: "Library" },
 ];
 
@@ -200,8 +204,8 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
         globalStore.set(focusSubagentAtom, null);
         showTerminal();
     };
-    // while Ctrl is held each surface shows the digit Ctrl+1..7 jumps to: its place in SURFACE_ORDER, not on the rail,
-    // which differ for Library, Code and Diff (digithints.ts)
+    // while Ctrl is held each surface shows the digit Ctrl+1..8 jumps to: its place in SURFACE_ORDER, not on the rail,
+    // which differ for Study, Library, Code and Diff (digithints.ts)
     const ctrlHeld = useAtomValue(digitHintAtom) === "ctrl";
     // the apps pinned under Diff: the pins that still name a held service, at most three (railapps.ts)
     const services = useAtomValue(servicesAtom);

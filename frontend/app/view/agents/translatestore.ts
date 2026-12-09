@@ -8,8 +8,15 @@
 // localStorage). The pure parts are
 // translatemodel.ts; the engine is translateengine.ts. Float shows the same panel on its own, and the lines at the end
 // keep the two variants from showing together.
+//
+// English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md, Lookups) listens here: an answer
+// for an English word or phrase counts one lookup toward the Monday numbers and offers Add to notebook. wavesrv's
+// pkg/study owns both facts; this only sends them.
 
 import { globalStore } from "@/app/store/jotaiStore";
+import { RpcApi } from "@/app/store/wshclientapi";
+import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { studyKey } from "@/app/view/study/studykey";
 import { invoke } from "@tauri-apps/api/core";
 import { atom, type PrimitiveAtom } from "jotai";
 import { floatModeAtom } from "./floatstore";
@@ -19,6 +26,10 @@ import {
     HISTORY_SETTLE_MS,
     historyEntryFor,
     isCurrent,
+    LOOKUP_EVENT,
+    notebookAddFor,
+    notebookEntryFor,
+    notebookErrorLine,
     PAIR_KEY,
     parseHistory,
     parsePair,
@@ -32,6 +43,7 @@ import {
     translateErrorLine,
     type HistoryEntry,
     type HistoryFilter,
+    type NotebookAdd,
     type Pair,
     type SwapState,
     type TranslateResult,
@@ -54,6 +66,13 @@ export const translateTextAtom = atom("") as PrimitiveAtom<string>;
 export const translateResultAtom = atom<TranslateResult | null>(null) as PrimitiveAtom<TranslateResult | null>;
 // the line shown in the translation's place after a failed request; the next answer clears it
 export const translateErrorAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+// what Add to notebook would send for the answer on screen, from the text that was asked (not the box, which may have
+// moved on); null when the answer is not an English lookup
+export const translateLookupAtom = atom<CommandStudyWordAddData | null>(
+    null
+) as PrimitiveAtom<CommandStudyWordAddData | null>;
+// what Add to notebook last did with a word; the panel reads it for the word on screen (translatemodel.notebookAddFor)
+export const translateAddAtom = atom<NotebookAdd | null>(null) as PrimitiveAtom<NotebookAdd | null>;
 
 const pairBaseAtom = atom<Pair>(readStoredPair());
 
@@ -162,32 +181,87 @@ function stopTimer(): void {
     }
 }
 
+// Puts an answer on screen with the lookup it is (null for none). Add to notebook's state stays for the word it was
+// pressed on, typed again; a failure and another word's state go, so a line never sits under a different lookup.
+function setAnswer(result: TranslateResult | null, lookup: CommandStudyWordAddData | null): void {
+    globalStore.set(translateResultAtom, result);
+    globalStore.set(translateLookupAtom, lookup);
+    const held = globalStore.get(translateAddAtom);
+    const kept = notebookAddFor(held, lookup);
+    const next = kept?.status === "failed" ? null : kept;
+    if (next !== held) {
+        globalStore.set(translateAddAtom, next);
+    }
+}
+
+// Counts one lookup toward the Monday numbers (wavesrv counts every call, so a word looked up twice counts twice). Never
+// waited for and never shown: a failed count is logged and the answer stays as it is.
+async function countLookup(word: string): Promise<void> {
+    try {
+        await RpcApi.StudyCountCommand(TabRpcClient, { event: LOOKUP_EVENT, key: await studyKey(word) });
+    } catch (err) {
+        console.warn("counting the lookup failed", err);
+    }
+}
+
 // Translates the text as it stands now. A blank text sends nothing and drops every reply still out.
 function send(): void {
     stopTimer();
     const seq = ++latest;
     const req = requestFor(globalStore.get(translateTextAtom), globalStore.get(translatePairAtom));
     if (req == null) {
-        globalStore.set(translateResultAtom, null);
+        setAnswer(null, null);
         globalStore.set(translateErrorAtom, null);
         return;
     }
     translate(req).then(
         (result) => {
             if (isCurrent(seq, latest)) {
-                globalStore.set(translateResultAtom, result);
+                const pair = { source: req.source, target: req.target };
+                // the answer shown is the one counted, once: a reply dropped as stale never reaches this line
+                const lookup = notebookEntryFor(req.text, pair, result);
+                setAnswer(result, lookup);
                 globalStore.set(translateErrorAtom, null);
-                holdForHistory(req.text, { source: req.source, target: req.target }, result);
+                holdForHistory(req.text, pair, result);
+                if (lookup != null) {
+                    void countLookup(lookup.word);
+                }
             }
         },
         (err) => {
             if (isCurrent(seq, latest)) {
                 // the text stays; the answer for it is gone, so a swap never moves an older one into the input
-                globalStore.set(translateResultAtom, null);
+                setAnswer(null, null);
                 globalStore.set(translateErrorAtom, translateErrorLine(err));
             }
         }
     );
+}
+
+/** The Add to notebook button: sends the word on screen (a lookup) to the notebook. Nothing happens with no lookup on
+ *  screen, while the word is being added or once it was; after a failure the next press tries again. */
+export async function addLookupToNotebook(): Promise<void> {
+    const lookup = globalStore.get(translateLookupAtom);
+    if (lookup == null) {
+        return;
+    }
+    const held = notebookAddFor(globalStore.get(translateAddAtom), lookup);
+    if (held != null && held.status !== "failed") {
+        return;
+    }
+    // the person may move on to another word while the call is out: then its result is no longer theirs to see
+    const finish = (next: NotebookAdd) => {
+        if (globalStore.get(translateAddAtom)?.word === lookup.word) {
+            globalStore.set(translateAddAtom, next);
+        }
+    };
+    globalStore.set(translateAddAtom, { word: lookup.word, status: "adding" });
+    try {
+        await RpcApi.StudyWordAddCommand(TabRpcClient, lookup);
+        finish({ word: lookup.word, status: "added" });
+    } catch (err) {
+        finish({ word: lookup.word, status: "failed", error: notebookErrorLine(err) });
+    }
 }
 
 /** A keystroke in the input: shows at once and translates TRANSLATE_DEBOUNCE_MS after the last one; blank text clears. */
@@ -234,7 +308,7 @@ export function swapTranslate(): void {
     flushPending();
     globalStore.set(translatePairAtom, after.pair);
     globalStore.set(translateTextAtom, after.input);
-    globalStore.set(translateResultAtom, after.result);
+    setAnswer(after.result, null);
     send();
 }
 

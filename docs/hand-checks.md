@@ -24,6 +24,68 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **Study surface: how it moves, and the read that fails** (`studywordsview.tsx`, `studyoverview.tsx`,
+  `studycharts.tsx`; the scenarios `study-surface-overview` and `study-surface-words` check end states only, never the
+  motion). On Study → Words: press Space on a card: the answer and the four grades open under the sentence and the card
+  grows with them (a spring, no jump, nothing clipped); press 3: the next card fades in face down in about 140 ms and
+  `N left` drops by one; grade the last card: "No cards left" fades in. With wavesrv stopped, press Space then 1: the
+  error line folds in under the card and the card stays. On Overview: move the pointer over each chart: a hairline, a
+  ringed point and a tip naming the week follow it with no lag and leave with it; press a Past recaps row: its reason
+  folds open, press again: it folds shut. Switch Overview ↔ Words: the new tab fades in once, with no flash of the old
+  one. Press 4 weeks / 12 weeks / All quickly: the charts end on the last one pressed. With the OS set to reduce motion
+  every one of these happens at once. Then open Overview with wavesrv down before anything was read: "Could not read
+  your progress: …" and Try again, which reads it when wavesrv is back. On a window narrower than 1024 px the Words tab
+  is one column that scrolls as a whole, the card below the list.
+- [ ] (arcterm) **A live agent writes at your level, and the context line reaches the turn** (`pkg/study` `StudyPrompt`,
+  `studyPromptOutput` in `cmd/wsh/cmd/wshcmd-agenthook.go`, `e69541f6a` and `169cc44f6`; the glue that fills the hook's
+  environment is covered by no test, and no real turn was watched). In a Claude agent of a real tab (not an engine run's
+  agent), turn English only on (Easy) and send `why does the build fail`: the reply is in short English sentences (under
+  about 15 words), common words, no idioms, technical terms as they are. Send `ok merge vào main đi`: the reply is still
+  English. Turn English only off: the next reply is in the language you write, and the hook adds nothing (no study line in
+  the hook's debug log).
+- [ ] (arcterm) **A real correction lands 1-2 s after the message** (`studyCall` in `claude/arc-mod/hooks/register.ts`,
+  `pkg/study` Hooks, `6ff7f63f1`; unit tests and stubbed scenarios only, no live haiku call). With English only on, send
+  `can you check why the build is fail`: it goes at once, `Checking your English` shows under it, and 1-2 s later the
+  box has `Better`, `Fix` (`is fail` → `is failing`, with a Vietnamese reason) and `Also`. `ok merge vào main đi` gets
+  `In EN` and `Also`; a fine English sentence gets `Good` and `Also`; a message under 3 words or a `/command` gets
+  nothing. Each reply gets In short and Tóm tắt tiếng Việt, folded. Where the agent has no arc mod, or its hook is
+  skipped, the same box comes after about 6 s plus 3-5 s (Chat's ask, then headless claude on haiku): watch one `claude`
+  child come and go in the RAM popup.
+- [ ] (arcterm) **`Checking your English` fades out as the correction opens, and the folds move** (`chatstudyview.tsx`,
+  `98c72fdb6`; the `study-chat` scenario reads end states only). Send a message: the dim line fades out as the box fades
+  in over 150 ms, and the bubbles below do not jump. Press In short and then Tóm tắt tiếng Việt, each twice fast: the text
+  closes and opens with no stuck height. Open a conversation whose note is pending and leave it: the dim line closes by
+  itself at 60 s. With the OS's reduced motion on, corrections and folds appear and leave at once. In a narrow Chat (the
+  rail's width) the box and the Reading card stay inside the column. The copy button that hangs under a bubble on hover
+  overlaps the top of the box under it by 8 px, as it does the judge line: say if it bothers you.
+- [ ] (arcterm) **The English only switch under the chat box** (`studytogglechip.tsx`, `chatfooter.tsx`, `bbd9059fb`; the
+  `study-toggle` scenario reads end states). The switch folds in once when the first state read lands (not again on
+  later Chat mounts); clicking it fades the colour of the pill and of the plain `English: off` text; in a
+  bubble's narrow window the footer group wraps and the pill still reads right. With a suggested-reply chip showing, the
+  box shows the Tab hint, not the `Write to … in English` line.
+- [ ] (arcterm) **Listen speaks** (`Listen` in `studytodayview.tsx`, `translatespeech.ts` `speak(text, "en")`, `e377af442`;
+  the scenario checks the button, never the sound). In the Study tab's Today, check an answer and press Listen under Read
+  this aloud: the shorter version is spoken in English, in Quick translate's voice. On a machine with no English voice the
+  button stays but says so (its title) and does nothing.
+- [ ] (arcterm) **The Study tab's dot and its fades** (`agentrailtabs.ts`, `studyrail.tsx`, `studytodayview.tsx`,
+  `e377af442`). The Study tab shows a dot on the strip, and on the folded rail's icon, while today's practice is not done
+  or the nudge shows, and loses it when the third item is checked. A result, the Notebook and the done box fade in over
+  150 ms. `Review N cards` opens the Study surface on Words.
+- [ ] (arcterm) **The notes folder picker** (`pickNotesDir` in `studyrailstore.ts`, a Tauri dialog, `e377af442`; never
+  opened). With no folder set, Today shows `Pick your interview notes folder`. Press it: the folder dialog titled the same
+  opens; cancelling changes nothing. Pick a folder holding `.md` notes: Today shows its loading state (the first day can
+  take 10 s or more: up to three tag calls and the question call), the link goes, and the STAR and technical questions
+  say `from <file>`. The folder is in this machine's settings only: the vault's `config/` layer has no `study:notesdir`.
+- [ ] (arcterm) **The Monday run** (`RunWeekly` in `pkg/study/weekly.go`, run by `StudyState`, `169cc44f6`; no test ran on a
+  real Monday). On the first open on or after a Monday, with 10 or more English study messages last week, Overview's
+  recap shows the old and new level with a Vietnamese reason that names the numbers that moved, and
+  `<vault>/study/recaps/YYYY-Www.json` exists. With fewer than 10 messages the level stays and the reason says too few
+  messages. Opening arcterm again, or on a second machine after the vault syncs, moves nothing more.
+- [ ] (arcterm) **The changelog picture and its Try it** (`CHANGELOG.md`, the English study mode line, which is big with
+  `<!-- shot: none -->` because a run's worker cannot take a picture). With the dev app on the Study surface, run
+  `node scripts/whatsnew-shot.mjs study-mode` (`CDP_PORT` for a worktree app), swap the line's `<!-- shot: none -->` for
+  the comment it prints, and add `<!-- try: go:study -->` to the line (the id exists once the Study surface is in); then
+  `npx vitest run frontend/app/cockpit/whatsnew.test.ts` passes.
 - [ ] (arcterm) **Vault sync asks for no password** (`syncGitEnv` in `pkg/wavevault/git.go`, `noPromptEnv` in
   `pkg/gitaccount/gitconfig.go`, 5e654c277; unit tests only). Install the build. Point the vault at a remote git has no
   token for (or take the vault folder off its account in Settings → GitHub accounts), then end an agent turn: no "Git for

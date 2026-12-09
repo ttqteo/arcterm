@@ -210,6 +210,21 @@ describe("parseAddress", () => {
         });
     });
 
+    // the Study surface's two tabs: the rail's Review N cards opens Words
+    describe("study:", () => {
+        it("reads the Overview and the Words tab", () => {
+            expect(parseAddress("study:overview")).toEqual({ kind: "study", tab: "overview" });
+            expect(parseAddress("study:words")).toEqual({ kind: "study", tab: "words" });
+        });
+
+        it.each(["study:", "study", "study:nope", "study:Words", "study:words:1", "study: words"])(
+            "refuses %s",
+            (address) => {
+                expect(parseAddress(address)).toEqual({ kind: "unsupported", message: CANNOT_OPEN });
+            }
+        );
+    });
+
     describe("board:", () => {
         it("reads a project and a board id", () => {
             expect(parseAddress("board:arcterm/b0a5b001")).toEqual({

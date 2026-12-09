@@ -10,10 +10,15 @@ import {
     historyEntryFor,
     historyView,
     isCurrent,
+    isEnglishLookup,
     langName,
     LANGUAGES,
     looksTranslatable,
+    lookupWord,
     MAX_CHARS,
+    notebookAddFor,
+    notebookEntryFor,
+    notebookErrorLine,
     PAIR_KEY,
     parseHistory,
     parsePair,
@@ -31,6 +36,8 @@ import {
     translateErrorLine,
     wordDetails,
     type HistoryEntry,
+    type NotebookAdd,
+    type Pair,
     type TranslateResult,
 } from "./translatemodel";
 
@@ -463,5 +470,114 @@ describe("pasteSuggestion", () => {
         expect(pasteSuggestion("At a glance", " At a glance ", "")).toBeNull();
         expect(pasteSuggestion("Trong nháy mắt", "At a glance", "Trong nháy mắt")).toBeNull();
         expect(pasteSuggestion("serendipity", "At a glance", "Trong nháy mắt")).toBe("serendipity");
+    });
+});
+
+describe("isEnglishLookup", () => {
+    const en: Pair = { source: "en", target: "vi" };
+
+    it("is a word or a phrase of one to four words read as English", () => {
+        expect(isEnglishLookup("flaky", en)).toBe(true);
+        expect(isEnglishLookup("  trade-off ", en)).toBe(true);
+        expect(isEnglishLookup("out of scope", en)).toBe(true);
+        expect(isEnglishLookup("at the end of", en)).toBe(true);
+        expect(isEnglishLookup("one\ttwo\nthree four", en)).toBe(true);
+    });
+
+    it("is not a text of five words or more, or a blank one", () => {
+        expect(isEnglishLookup("at the end of the day", en)).toBe(false);
+        expect(isEnglishLookup("a b c d e", en)).toBe(false);
+        expect(isEnglishLookup("", en)).toBe(false);
+        expect(isEnglishLookup("   \n ", en)).toBe(false);
+    });
+
+    it("is not a text read as another language", () => {
+        expect(isEnglishLookup("bonjour", { source: "fr", target: "vi" })).toBe(false);
+        expect(isEnglishLookup("xin chào", { source: "vi", target: "en" })).toBe(false);
+        // the target does not matter: a lookup into French is still an English lookup
+        expect(isEnglishLookup("flaky", { source: "en", target: "fr" })).toBe(true);
+    });
+
+    it("reads the language Detect language found, and nothing before it found one", () => {
+        const auto: Pair = { source: DETECT, target: "vi" };
+        expect(isEnglishLookup("flaky", auto)).toBe(false);
+        expect(isEnglishLookup("flaky", auto, null)).toBe(false);
+        expect(isEnglishLookup("flaky", auto, result({ source: "en" }))).toBe(true);
+        expect(isEnglishLookup("bonjour", auto, result({ source: "fr" }))).toBe(false);
+        // a pair that names its source is not second-guessed by the result
+        expect(isEnglishLookup("flaky", en, result({ source: "fr" }))).toBe(true);
+    });
+
+    it("is not a number, a symbol or a punctuation mark", () => {
+        expect(isEnglishLookup("42", en)).toBe(false);
+        expect(isEnglishLookup("3.14 - 1", en)).toBe(false);
+        expect(isEnglishLookup("?!", en)).toBe(false);
+        expect(isEnglishLookup("route 66", en)).toBe(true);
+    });
+});
+
+describe("lookupWord", () => {
+    it("is the text trimmed, its spacing folded to one space, its case kept", () => {
+        expect(lookupWord("  Flaky ")).toBe("Flaky");
+        expect(lookupWord("out\n of   scope")).toBe("out of scope");
+    });
+});
+
+describe("notebookEntryFor", () => {
+    const en: Pair = { source: "en", target: "vi" };
+
+    it("names the word, the Vietnamese it got and the lookup source", () => {
+        expect(notebookEntryFor(" flaky ", en, result({ translation: " không ổn định " }))).toEqual({
+            word: "flaky",
+            vi: "không ổn định",
+            source: "lookup",
+        });
+    });
+
+    it("keeps another language out of the Vietnamese field", () => {
+        expect(notebookEntryFor("flaky", { source: "en", target: "fr" }, result({ translation: "instable" }))).toEqual({
+            word: "flaky",
+            source: "lookup",
+        });
+    });
+
+    it("leaves the Vietnamese out when the engine gave none", () => {
+        expect(notebookEntryFor("flaky", en, result({ translation: "  " }))).toEqual({
+            word: "flaky",
+            source: "lookup",
+        });
+    });
+
+    it("is null for anything that is not an English lookup", () => {
+        expect(notebookEntryFor("at the end of the day", en, result())).toBeNull();
+        expect(notebookEntryFor("bonjour", { source: "fr", target: "vi" }, result({ source: "fr" }))).toBeNull();
+        expect(notebookEntryFor("flaky", { source: DETECT, target: "vi" }, result({ source: "de" }))).toBeNull();
+        expect(notebookEntryFor("flaky", { source: DETECT, target: "vi" }, result({ source: "en" }))).toEqual({
+            word: "flaky",
+            vi: "xin chào",
+            source: "lookup",
+        });
+    });
+});
+
+describe("notebookAddFor", () => {
+    const flaky = { word: "flaky", source: "lookup" };
+    const adding: NotebookAdd = { word: "flaky", status: "adding" };
+
+    it("is the add of the word on screen, and nothing for another word or no lookup", () => {
+        expect(notebookAddFor(adding, flaky)).toBe(adding);
+        expect(notebookAddFor(adding, { word: "robust", source: "lookup" })).toBeNull();
+        expect(notebookAddFor(adding, null)).toBeNull();
+        expect(notebookAddFor(null, flaky)).toBeNull();
+    });
+});
+
+describe("notebookErrorLine", () => {
+    it("says what failed and keeps the button to try again", () => {
+        expect(notebookErrorLine(new Error("Error: vault is read-only."))).toBe(
+            "Couldn't add to the notebook: vault is read-only. Try again."
+        );
+        expect(notebookErrorLine("offline")).toBe("Couldn't add to the notebook: offline. Try again.");
+        expect(notebookErrorLine(new Error(""))).toBe("Couldn't add to the notebook. Try again.");
     });
 });
