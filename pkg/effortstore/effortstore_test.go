@@ -8,8 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -484,6 +486,223 @@ func TestUpdateWaitingOnSyncKeepsItsMerge(t *testing.T) {
 	}
 	if !slices.Contains(texts, "from the other machine") || !slices.Contains(texts, "local") {
 		t.Fatalf("want the merged note and the local note, got %v", texts)
+	}
+}
+
+// sharedFixture makes n efforts with distinct update times and some weight (chunks, notes, events, meta, a
+// conductor), so a clone has something to copy and the order has something to sort.
+func sharedFixture(tb testing.TB, n int) []*waveobj.Effort {
+	tb.Helper()
+	out := make([]*waveobj.Effort, 0, n)
+	for i := 0; i < n; i++ {
+		e := &waveobj.Effort{Title: fmt.Sprintf("initiative %d", i), Status: "active",
+			Notes:  []waveobj.EffortNote{{Ts: 1, Text: "kickoff"}},
+			Events: []waveobj.EffortEvent{{Ts: 1, Kind: "effort-created"}, {Ts: 2, Kind: "chunk-added"}},
+			Meta:   waveobj.MetaMapType{"nested": map[string]any{"k": "v", "list": []any{"x", "y"}}},
+			Conductor: &waveobj.EffortConductor{Branch: "wave/x", Planned: []string{"a", "b"},
+				Pending: []string{"p"}}}
+		for c := 0; c < 8; c++ {
+			e.Chunks = append(e.Chunks, waveobj.EffortChunk{Label: fmt.Sprintf("chunk %d", c), Status: "pending",
+				Notes:    []waveobj.EffortNote{{Ts: 1, Text: "n"}, {Ts: 2, Text: "m"}},
+				WorkRefs: []waveobj.ChunkWorkRef{{Kind: "run", ORef: "run:x"}}})
+		}
+		if err := Create(context.Background(), e); err != nil {
+			tb.Fatal(err)
+		}
+		out = append(out, e)
+		time.Sleep(2 * time.Millisecond) // CreatedTs and UpdatedTs are millisecond clocks: keep the order strict
+	}
+	return out
+}
+
+// GetAllShared lists what GetAll lists, in the same order: only the clone differs.
+func TestGetAllSharedMatchesGetAll(t *testing.T) {
+	root := useTempRoot(t)
+	made := sharedFixture(t, 6)
+	// one with a later update, so the order is not the creation order
+	if err := Update(context.Background(), made[1].OID, func(e *waveobj.Effort) error { e.Title = "touched"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	if err := os.WriteFile(effortFile(root, "broken"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	want, err := GetAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := GetAllShared(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != len(made) || len(got) != len(want) {
+		t.Fatalf("want %d efforts from both, GetAll %d, GetAllShared %d", len(made), len(want), len(got))
+	}
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("GetAllShared differs from GetAll:\nGetAll       %+v\nGetAllShared %+v", want, got)
+	}
+	if got[0].OID != made[1].OID {
+		t.Fatalf("want the touched effort first (newest-updated), got %s", got[0].Title)
+	}
+	for _, e := range got {
+		if e.OID == "broken" {
+			t.Fatal("the malformed file was listed")
+		}
+	}
+	if n := strings.Count(logs.String(), "effortstore: skipping"); n < 2 || !strings.Contains(logs.String(), "broken.json") {
+		t.Fatalf("want each of the two reads to log the malformed file, got %d lines:\n%s", n, logs.String())
+	}
+
+	// a file removed since the listing is skipped without a log line, and a vault with no efforts dir is empty
+	if err := os.Remove(effortFile(root, made[0].OID)); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := GetAllShared(context.Background()); len(after) != len(made)-1 {
+		t.Fatalf("a removed file is still listed: %d efforts", len(after))
+	}
+	t.Cleanup(UseRootForTest(t.TempDir()))
+	if none, err := GetAllShared(context.Background()); err != nil || len(none) != 0 {
+		t.Fatalf("want an empty list for an empty vault, got %v %v", none, err)
+	}
+}
+
+// GetAllShared hands out the cached objects: the same pointers while the files are unchanged, a new one for a file
+// that changed, a new slice on every call (so a caller may sort it), and GetAll still hands out copies.
+func TestGetAllSharedReturnsTheCachedEfforts(t *testing.T) {
+	root := useTempRoot(t)
+	made := sharedFixture(t, 4)
+	first, err := GetAllShared(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := GetAllShared(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 4 || len(again) != 4 {
+		t.Fatalf("want 4 efforts twice, got %d and %d", len(first), len(again))
+	}
+	if &first[0] == &again[0] {
+		t.Fatal("the two calls share a backing array: a caller sorting the result would reorder the other's")
+	}
+	for i := range first {
+		if first[i] != again[i] {
+			t.Errorf("effort %d: a second call with the files unchanged returned another pointer", i)
+		}
+	}
+	// GetAll copies what GetAllShared shares
+	copies, err := GetAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range copies {
+		if copies[i] == first[i] {
+			t.Errorf("effort %d: GetAll returned the cached pointer, not a copy", i)
+		}
+	}
+	// sorting one call's slice leaves the next call's order alone
+	slices.SortFunc(first, func(a, b *waveobj.Effort) int { return strings.Compare(a.OID, b.OID) })
+	third, _ := GetAllShared(context.Background())
+	for i := range third {
+		if third[i] != again[i] {
+			t.Errorf("effort %d: sorting a returned slice reordered a later call", i)
+		}
+	}
+
+	// one file changed by hand: that effort is a new object, the others are the ones held
+	changed := made[2]
+	changed.Title = "edited by hand"
+	b, _ := wavevault.MarshalEffort(changed)
+	path := effortFile(root, changed.OID)
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	after, err := GetAllShared(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := map[string]*waveobj.Effort{}
+	for _, e := range again {
+		held[e.OID] = e
+	}
+	for _, e := range after {
+		if e.OID == changed.OID {
+			if e == held[e.OID] || e.Title != "edited by hand" {
+				t.Errorf("the changed file was not re-read into a new effort: %+v", e)
+			}
+			continue
+		}
+		if e != held[e.OID] {
+			t.Errorf("%s: an unchanged file returned a new object", e.Title)
+		}
+	}
+}
+
+// What the store caches is never an object a caller holds. An Update callback is handed an effort and may keep it;
+// if the cache stored that same object, GetAllShared's readers would see it change.
+func TestUpdateCachesACopyNotWhatTheCallbackSaw(t *testing.T) {
+	useTempRoot(t)
+	e := mustCreate(t, &waveobj.Effort{Title: "orig", Chunks: []waveobj.EffortChunk{{Label: "a", Status: "pending"}}})
+	var kept *waveobj.Effort
+	if err := Update(context.Background(), e.OID, func(s *waveobj.Effort) error {
+		kept = s
+		s.Title = "updated"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := GetAllShared(context.Background())
+	if err != nil || len(shared) != 1 {
+		t.Fatalf("want the one effort, got %v %v", shared, err)
+	}
+	kept.Title = "changed after the update returned"
+	kept.Chunks[0].Status = "done"
+	if shared[0].Title != "updated" || shared[0].Chunks[0].Status != "pending" {
+		t.Fatalf("a callback that kept its effort changed the cached one: %+v", shared[0])
+	}
+	// and Create caches a copy of the caller's effort
+	mine := mustCreate(t, &waveobj.Effort{Title: "created", Chunks: []waveobj.EffortChunk{{Label: "a", Status: "pending"}}})
+	list, _ := GetAllShared(context.Background())
+	mine.Title = "changed after the create returned"
+	mine.Chunks[0].Status = "done"
+	for _, c := range list {
+		if c.OID == mine.OID && (c.Title != "created" || c.Chunks[0].Status != "pending") {
+			t.Fatalf("the caller's effort changed the cached one: %+v", c)
+		}
+	}
+}
+
+// Before and after for the attention gather: the profile charged GetAll's clone of every effort on every poll.
+func BenchmarkGetAll(b *testing.B) {
+	benchEfforts(b, GetAll)
+}
+
+func BenchmarkGetAllShared(b *testing.B) {
+	benchEfforts(b, GetAllShared)
+}
+
+func benchEfforts(b *testing.B, read func(context.Context) ([]*waveobj.Effort, error)) {
+	restore := UseRootForTest(b.TempDir())
+	defer restore()
+	sharedFixture(b, 30)
+	ctx := context.Background()
+	if _, err := read(ctx); err != nil { // warm the cache: a poll finds it warm
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		all, err := read(ctx)
+		if err != nil || len(all) != 30 {
+			b.Fatalf("want 30 efforts, got %d %v", len(all), err)
+		}
 	}
 }
 
