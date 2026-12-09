@@ -1,39 +1,69 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Study tab's Today sub-tab (board Study.dc.html): the nudge to turn English only back on, the day's three steps, the
-// question being asked with its box and Check, and after a check the fixes, the shorter version to read aloud and Next.
-// The rules (which item is current, what the summary says) are studytoday.ts; the reads and the Check call are
-// studyrailstore.ts.
+// The Study tab's Today sub-tab (board Study.dc.html): the nudge to turn English only back on, the tip of the day, the
+// day's three steps, the question being asked with its box and Check, and after a check the fixes, the shorter version to
+// read aloud and Next; then the day's ten new words and the English hours (docs/superpowers/specs/2026-12-09-study-tips-design.md,
+// decisions 11, 14 and 20). The rules (which item is current, what the summary says, how the hours read) are studytoday.ts;
+// the reads, the Check call and the hours write are studyrailstore.ts.
 
 import { MOTION } from "@/app/element/motiontokens";
 import { globalStore } from "@/app/store/jotaiStore";
+import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { cannotSpeak, speak, stopSpeaking, useSpeechVoices } from "@/app/view/agents/translatespeech";
+import { openAddress, openTarget } from "@/app/view/jarvis/openref";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Check, Volume2 } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import {
     checkStudyToday,
     leaveCheckedItem,
     pickStudyNotesDir,
+    saveStudyHours,
     startTodayFeed,
+    startWordsFeed,
     studyTodayAtom,
     studyTodayBusyAtom,
     studyTodayDraftsAtom,
     studyTodayErrorAtom,
     studyTodayPickAtom,
+    studyWordsAtom,
 } from "./studyrailstore";
 import { setEnglishOnly, snoozeStudyNudge, studyStateAtom } from "./studystore";
-import { canCheck, doneSummary, draftKey, nextButtonLabel, nudgeLine, steps, todayView, type Step } from "./studytoday";
+import { dailyTip, type Tip } from "./studytips";
+import {
+    canCheck,
+    dailyHeading,
+    dailyWords,
+    dayOptions,
+    doneSummary,
+    draftKey,
+    hoursLabel,
+    hoursValid,
+    hoursValue,
+    nextButtonLabel,
+    nudgeLine,
+    parseHours,
+    steps,
+    timeLabel,
+    timeOptions,
+    todayView,
+    type DailyRow,
+    type Step,
+} from "./studytoday";
 
 const PRIMARY =
     "flex h-[28px] shrink-0 cursor-pointer items-center rounded-[8px] border-0 bg-accent px-[12px] text-[12.5px] text-background outline-none hover:bg-accenthover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-accent";
 const GHOST =
     "flex h-[26px] shrink-0 cursor-pointer items-center gap-[6px] rounded-full border border-edge-mid bg-transparent px-[10px] text-[12px] text-secondary outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent";
 const LABEL = "text-[11px] text-muted";
+const SELECT =
+    "min-w-0 cursor-pointer rounded-[7px] border border-edge-mid bg-surface px-[6px] py-[3px] text-[12px] text-secondary outline-none hover:border-edge-strong focus-visible:ring-2 focus-visible:ring-accent";
+const LINK =
+    "cursor-pointer rounded-[4px] border-0 bg-transparent p-0 text-[12px] text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent";
 
 // a block that arrives (the first read, a result in place of the box) fades in on the micro tween: it is a swap in one
 // place, not a change of shape, so no spring
@@ -43,17 +73,31 @@ const FADE = {
     transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
 } as const;
 
-export function StudyTodayView() {
+export function StudyTodayView({ model }: { model: AgentsViewModel }) {
     useEffect(() => startTodayFeed(), []);
+    // the tip of the day prefers the kind of slip repeated most this week, which the notebook's mistakes count
+    useEffect(() => startWordsFeed(), []);
     const today = useAtomValue(studyTodayAtom);
+    const notebook = useAtomValue(studyWordsAtom);
     const state = useAtomValue(studyStateAtom);
     const pick = useAtomValue(studyTodayPickAtom);
     const items = today?.items ?? [];
     const view = todayView(items, today != null && pick?.date === today.date ? pick.index : null);
     const notesDir = today?.notesdir || state?.notesdir || "";
+    // drawn once both reads are in, so a tip for the person's own slip does not replace the catalogue's after a frame
+    const tip = today != null && notebook != null ? dailyTip(today.date, notebook.mistakes) : null;
+    const daily = dailyWords(state?.daily);
     return (
         <div data-study-today className="flex flex-col gap-[14px]">
             {state?.nudge ? <Nudge offDays={state.offdays} /> : null}
+            {tip != null ? (
+                <motion.div key={tip.id} {...FADE}>
+                    <TipLine
+                        tip={tip}
+                        onOpen={() => void openTarget(model, { kind: "study", tab: "tips", tip: tip.id })}
+                    />
+                </motion.div>
+            ) : null}
             {today == null ? (
                 <div data-study-loading className="text-[12px] text-muted">
                     Reading today's questions…
@@ -84,17 +128,273 @@ export function StudyTodayView() {
                     )}
                 </>
             )}
+            {daily.length > 0 ? (
+                <motion.div key="daily" {...FADE}>
+                    <WordsOfDay rows={daily} onLearn={() => void openAddress(model, "study:words")} />
+                </motion.div>
+            ) : null}
             {today != null && notesDir === "" ? (
                 <button
                     type="button"
                     data-study-pick-notes
                     onClick={() => void pickStudyNotesDir()}
                     title="Questions for the STAR and technical items come from the notes in this folder"
-                    className="cursor-pointer self-start rounded-[4px] border-0 bg-transparent p-0 text-[12px] text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+                    className={cn(LINK, "self-start")}
                 >
                     Pick your interview notes folder
                 </button>
             ) : null}
+            {state != null ? <EnglishHours hours={state.hours} /> : null}
+        </div>
+    );
+}
+
+// The tip of the day (decision 11): one line above the questions, and a click opens that tip on the Study surface's Tips tab
+function TipLine({ tip, onOpen }: { tip: Tip; onOpen: () => void }) {
+    return (
+        <button
+            type="button"
+            data-study-tip={tip.id}
+            title="Open this tip on the Study surface"
+            onClick={onOpen}
+            className="group flex w-full cursor-pointer flex-col gap-[2px] rounded-[8px] border-0 bg-transparent p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
+        >
+            <span data-study-tip-title className={LABEL}>
+                Tip of the day · {tip.title}
+            </span>
+            <span
+                data-study-tip-text
+                className="break-words text-[12.5px] leading-[1.45] text-secondary group-hover:text-primary"
+            >
+                {tip.summary}
+            </span>
+        </button>
+    );
+}
+
+// The day's ten new words (decision 20), each with its meaning and a check once graded; Learn them opens the Words review
+function WordsOfDay({ rows, onLearn }: { rows: DailyRow[]; onLearn: () => void }) {
+    const left = rows.some((w) => !w.done);
+    return (
+        <section data-study-daily aria-label="Words of the day" className="flex flex-col gap-[8px]">
+            <div data-study-daily-heading className="text-[11.5px] text-muted">
+                {dailyHeading(rows)}
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-[6px] p-0">
+                {rows.map((w) => (
+                    <li
+                        key={w.word}
+                        data-study-daily-word={w.word}
+                        data-study-daily-done={w.done ? "true" : "false"}
+                        className="flex items-start gap-[8px] text-[12.5px] leading-[1.4]"
+                    >
+                        {w.done ? (
+                            <Check
+                                size={13}
+                                strokeWidth={2.4}
+                                aria-label="Done"
+                                className="mt-[2px] shrink-0 text-success"
+                            />
+                        ) : (
+                            <span
+                                aria-hidden
+                                className="mt-[2px] box-border h-[13px] w-[13px] shrink-0 rounded-full border-[1.5px] border-edge-strong"
+                            />
+                        )}
+                        <span className={cn("min-w-0 break-words", w.done ? "text-secondary" : "text-primary")}>
+                            {w.word}
+                            {w.vi !== "" ? <span className="text-muted"> · {w.vi}</span> : null}
+                        </span>
+                    </li>
+                ))}
+            </ul>
+            {left ? (
+                <button
+                    type="button"
+                    data-study-learn
+                    title="Review the words on the Study surface"
+                    onClick={onLearn}
+                    className={cn(PRIMARY, "self-start")}
+                >
+                    Learn them
+                </button>
+            ) : null}
+        </section>
+    );
+}
+
+// The hours English only turns on and off by itself (decision 14), beside the notes folder: a row, and Change opens the editor
+function EnglishHours({ hours }: { hours: string | undefined }) {
+    const [editing, setEditing] = useState(false);
+    const back = () => {
+        setEditing(false);
+        // the editor's controls are gone: the keyboard lands on the button that opened it
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-study-hours-change]")?.focus());
+    };
+    return editing ? (
+        <motion.div key="hours-editor" {...FADE}>
+            <HoursEditor hours={hours} onDone={back} />
+        </motion.div>
+    ) : (
+        <motion.div key="hours-row" {...FADE}>
+            <div
+                data-study-hours
+                title="English only turns on and off by itself on these days and between these times"
+                className="flex flex-wrap items-baseline gap-x-[6px] text-[12px]"
+            >
+                <span className="text-muted">English hours:</span>
+                <span data-study-hours-value className="text-secondary">
+                    {hoursLabel(hours)}
+                </span>
+                <span aria-hidden className="text-muted">
+                    ·
+                </span>
+                <button type="button" data-study-hours-change onClick={() => setEditing(true)} className={LINK}>
+                    Change
+                </button>
+            </div>
+        </motion.div>
+    );
+}
+
+function HoursEditor({ hours, onDone }: { hours: string | undefined; onDone: () => void }) {
+    // the options come from the setting as it was opened, so one set by hand stays on offer while it is edited
+    const [initial] = useState(() => parseHours(hours));
+    const [days, setDays] = useState(initial.days);
+    const [from, setFrom] = useState(initial.from);
+    const [to, setTo] = useState(initial.to);
+    const [off, setOff] = useState(initial.off);
+    const [saving, setSaving] = useState(false);
+    const valid = hoursValid(from, to, off);
+    const save = async () => {
+        if (!valid || saving) {
+            return;
+        }
+        setSaving(true);
+        const saved = await saveStudyHours(hoursValue(days, from, to, off));
+        setSaving(false);
+        if (saved) {
+            onDone();
+        }
+    };
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+        if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            onDone();
+        }
+    };
+    return (
+        // data-owns-keys: a letter or an arrow typed in a select is the select's, not a surface's
+        <div
+            data-study-hours-editor
+            data-owns-keys
+            role="group"
+            aria-label="English hours"
+            onKeyDown={onKeyDown}
+            className="flex flex-col gap-[8px] rounded-[10px] border border-edge-mid bg-surface-raised p-[10px]"
+        >
+            <div className="text-[12px] text-secondary">English only turns on and off by itself in these hours.</div>
+            <div className={cn("flex flex-col gap-[6px]", off && "opacity-50")}>
+                <select
+                    data-study-hours-days
+                    aria-label="Days"
+                    value={days}
+                    disabled={off}
+                    autoFocus
+                    onChange={(e) => setDays(e.target.value)}
+                    className={SELECT}
+                >
+                    {dayOptions(initial.days).map((d) => (
+                        <option key={d.id} value={d.id}>
+                            {d.label}
+                        </option>
+                    ))}
+                </select>
+                <div className="flex items-center gap-[6px]">
+                    <select
+                        data-study-hours-from
+                        aria-label="From"
+                        value={from}
+                        disabled={off}
+                        onChange={(e) => setFrom(Number(e.target.value))}
+                        className={cn(SELECT, "flex-1")}
+                    >
+                        {timeOptions("from", initial.from).map((m) => (
+                            <option key={m} value={m}>
+                                {timeLabel(m)}
+                            </option>
+                        ))}
+                    </select>
+                    <span aria-hidden className="text-muted">
+                        –
+                    </span>
+                    <select
+                        data-study-hours-to
+                        aria-label="To"
+                        value={to}
+                        disabled={off}
+                        onChange={(e) => setTo(Number(e.target.value))}
+                        className={cn(SELECT, "flex-1")}
+                    >
+                        {timeOptions("to", initial.to).map((m) => (
+                            <option key={m} value={m}>
+                                {timeLabel(m)}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+            <div className="flex items-center justify-between text-[12px] text-secondary">
+                Off
+                {/* the switch of the Settings page, drawn here: settingsui builds a table from navrail's items as it loads, and
+                    the rail is imported from deeper in the same graph */}
+                <button
+                    type="button"
+                    role="switch"
+                    data-study-hours-off
+                    aria-checked={off}
+                    aria-label="Turn the English hours off"
+                    onClick={() => setOff((v) => !v)}
+                    className={cn(
+                        "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full border-0 p-0 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent",
+                        off ? "bg-accent" : "bg-edge-strong"
+                    )}
+                >
+                    <span
+                        aria-hidden
+                        className={cn(
+                            "absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all",
+                            off ? "left-4 bg-background" : "left-0.5 bg-ink-mid"
+                        )}
+                    />
+                </button>
+            </div>
+            {!valid ? (
+                <div data-study-hours-error role="alert" className="text-[11.5px] text-error-soft">
+                    The hours have to end after they start.
+                </div>
+            ) : null}
+            <div className="flex gap-[6px]">
+                <button
+                    type="button"
+                    data-study-hours-save
+                    aria-disabled={!valid || saving}
+                    aria-busy={saving}
+                    onClick={() => void save()}
+                    className={PRIMARY}
+                >
+                    {saving ? "Saving…" : "Save"}
+                </button>
+                <button
+                    type="button"
+                    data-study-hours-cancel
+                    onClick={onDone}
+                    className={cn(GHOST, "h-[28px] rounded-[8px]")}
+                >
+                    Cancel
+                </button>
+            </div>
         </div>
     );
 }

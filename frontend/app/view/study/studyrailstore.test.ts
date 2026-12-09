@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +9,7 @@ import {
     leaveCheckedItem,
     loadStudyToday,
     loadStudyWords,
+    saveStudyHours,
     startTodayFeed,
     startWordsFeed,
     studyTodayAtom,
@@ -20,11 +22,12 @@ import {
 import { studyStateAtom } from "./studystore";
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; data?: any };
-const pending: Record<"state" | "today" | "words" | "check", Pending[]> = {
+const pending: Record<"state" | "today" | "words" | "check" | "config", Pending[]> = {
     state: [],
     today: [],
     words: [],
     check: [],
+    config: [],
 };
 const defer = (name: keyof typeof pending) => (_client: unknown, data?: unknown) =>
     new Promise<any>((resolve, reject) => pending[name].push({ resolve, reject, data }));
@@ -39,6 +42,7 @@ vi.mock("@/app/store/wshclientapi", () => ({
         StudyTodayCommand: (c: unknown) => defer("today")(c),
         StudyWordsCommand: (c: unknown) => defer("words")(c),
         StudyTodayCheckCommand: (c: unknown, data: unknown) => defer("check")(c, data),
+        SetConfigCommand: (c: unknown, data: unknown) => defer("config")(c, data),
     },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
@@ -185,6 +189,45 @@ describe("checkStudyToday", () => {
         globalStore.set(studyTodayPickAtom, { date: "2026-12-09", index: 1 });
         leaveCheckedItem();
         expect(globalStore.get(studyTodayPickAtom)).toBeNull();
+    });
+});
+
+describe("saveStudyHours", () => {
+    it("writes the setting study:hours alone, then reads the state again for the row", async () => {
+        const save = saveStudyHours("mon-sat 08:30-17:30");
+        expect(pending.config).toHaveLength(1);
+        expect(pending.config[0].data).toEqual({ "study:hours": "mon-sat 08:30-17:30" });
+        expect(pending.state).toHaveLength(0);
+        pending.config[0].resolve(undefined);
+        await flush();
+        // the row reads StudyState.hours, which the setting moved
+        expect(pending.state).toHaveLength(1);
+        pending.state[0].resolve({ hours: "mon-sat 08:30-17:30" });
+        await expect(save).resolves.toBe(true);
+        expect(globalStore.get(studyStateAtom)).toEqual({ hours: "mon-sat 08:30-17:30" });
+    });
+
+    it("writes `off` as it is", async () => {
+        const save = saveStudyHours("off");
+        expect(pending.config[0].data).toEqual({ "study:hours": "off" });
+        pending.config[0].resolve(undefined);
+        await flush();
+        pending.state[0].resolve({ hours: "off" });
+        await expect(save).resolves.toBe(true);
+    });
+
+    it("says it could not save, keeps the state and reads nothing again", async () => {
+        globalStore.set(studyStateAtom, { hours: "mon-fri 09:00-18:00" } as StudyState);
+        const save = saveStudyHours("off");
+        pending.config[0].reject(new Error("config is read-only"));
+        await expect(save).resolves.toBe(false);
+        expect(pending.state).toHaveLength(0);
+        expect(globalStore.get(studyStateAtom)).toEqual({ hours: "mon-fri 09:00-18:00" });
+        expect(pushToast).toHaveBeenCalledWith({
+            title: "Could not save the English hours",
+            message: "config is read-only",
+            level: "error",
+        });
     });
 });
 
