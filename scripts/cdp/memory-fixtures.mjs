@@ -1,8 +1,8 @@
-// Fixtures for the setup-memory CDP scenario. Everything lives under one mkdtemp root: the git repos the
-// fixture projects are registered on, their Claude Code memory folders, and the instruction doc a change
-// moves a memory into. Nothing touches ~/.claude. The state files follow pkg/memhygiene's shape (types.go
+// Fixtures for the setup-memory and setup-memory-lint CDP scenarios. Everything lives under one mkdtemp root: the
+// git repos the fixture projects are registered on, their Claude Code memory folders, and the instruction doc a
+// change moves a memory into. Nothing touches ~/.claude. The state files follow pkg/memhygiene's shape (types.go
 // State, wshrpctypes_memhygiene.go) with real sha256s, so the backend lists and applies them exactly like a
-// checked project's.
+// checked project's. buildMemoryFixture is setup-memory's; buildMemoryLintFixture is setup-memory-lint's.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,9 +17,17 @@ export const MEMORY_PROJECTS = {
     checking: "verify-mem-checking",
     done: "verify-mem-done",
     auto: "verify-mem-auto",
+    // setup-memory-lint's: open lint Reviews, the same on a path that is gone, and a project Fix all already fixed
+    lint: "verify-mem-lint",
+    lintGone: "verify-mem-lint-gone",
+    fixed: "verify-mem-fixed",
 };
 
 export const MEMORY_FAILED_ERROR = "judge returned malformed JSON";
+
+// what Fix all leaves in LastError when a memory changed on disk while the model ran (pkg/memhygiene decision 9)
+export const MEMORY_FIX_CONFLICT_ERROR =
+    "Fix all wrote nothing: no-name.md changed while the model ran; press Fix all again";
 
 // what the pane header names after the claude fallback (pkg/memhygiene JudgedBy), and the runtime an ask ran on
 export const MEMORY_JUDGED_BY = "claude (OpenRouter has no key)";
@@ -192,9 +200,9 @@ function gitInit(dir) {
     execFileSync("git", ["-C", dir, "init", "-q", "--initial-branch=main"], { stdio: "pipe" });
 }
 
-// buildMemoryFixture writes the repos, memory folders and doc under root and returns the projects to
-// register, the state each checked one starts from, and what the scenario's steps compare against.
-export function buildMemoryFixture(root, now = Date.now()) {
+// the writers both builders share: every file written is listed, a repo is a real git repo under root, and a
+// project's Claude Code memory folder sits under root/claude, never under ~/.claude
+function makeIo(root) {
     const written = [];
     const write = (path, text) => {
         mkdirSync(dirname(path), { recursive: true });
@@ -209,6 +217,13 @@ export function buildMemoryFixture(root, now = Date.now()) {
         return dir;
     };
     const claudeFolder = (path) => join(root, "claude", "projects", slugifyPath(path), "memory");
+    return { written, write, repo, claudeFolder };
+}
+
+// buildMemoryFixture writes the repos, memory folders and doc under root and returns the projects to
+// register, the state each checked one starts from, and what the scenario's steps compare against.
+export function buildMemoryFixture(root, now = Date.now()) {
+    const { written, write, repo, claudeFolder } = makeIo(root);
     const checkedAt = now - HOUR_MS;
     const checked = { checkedat: checkedAt, nextcheckat: checkedAt + CHECK_INTERVAL_MS };
 
@@ -892,6 +907,295 @@ export function buildMemoryFixture(root, now = Date.now()) {
             ownA,
         },
         trim: { old: trimOld, new: trimNew },
+    };
+}
+
+// the Note pkg/memhygiene gives a Review a lint rule raised: what Still true does with it
+export const MEMORY_LINT_NOTE = "Still true hides these findings until the file changes.";
+
+// buildMemoryLintFixture is setup-memory-lint's: three projects, each as the backend leaves one.
+//   lint      a checked project with three open lint Reviews (a memory with no name:, one the index does not link,
+//             one naming a task its Taskfile.yml no longer has): the Setup badge counts it and Fix all is offered.
+//   lintGone  one open lint Review, and a repo the scenario deletes after registering the project (createproject
+//             refuses a missing path), so discovery skips it and the backend refuses its Fix all before any model call.
+//   fixed     a project Fix all already fixed, beside a routine change Arc applied after the check: one `fix` change
+//             of three files (a memory given its name:, a duplicate deleted, MEMORY.md rewritten) in a batch of kind
+//             "fix", and a routine trim in a routine batch. Both have the backup pkg/memhygiene/apply.go writes
+//             (manifest.json and files/<n>), so Undo restores the files for real.
+// The state files hold no Fixing and no LastError; the scenario rewrites them to reach those states.
+export function buildMemoryLintFixture(root, now = Date.now()) {
+    const { written, write, repo, claudeFolder } = makeIo(root);
+    const checkedAt = now - HOUR_MS;
+    const checked = { checkedat: checkedAt, nextcheckat: checkedAt + CHECK_INTERVAL_MS };
+    const indexText = (lines) => ["# Memory index", "", ...lines, ""].join("\n");
+    const unnamed = (description, body) => ["---", `description: ${description}`, "---", "", body, ""].join("\n");
+
+    // a Review a lint rule raised: the memory's text on the card, its one warning as the evidence
+    const lintReview = (folder, name, title, text, body, warn) => {
+        const path = write(join(folder, name), text);
+        return change("review", {
+            paths: [[path]],
+            title,
+            note: MEMORY_LINT_NOTE,
+            applylabel: "Still true",
+            effect: "1 finding",
+            evidence: [warn],
+            op: { folder, memories: [name] },
+            body,
+            lint: true,
+        });
+    };
+    const noName = { tone: "warn", text: "Has no name: in its frontmatter", code: "", rule: "no-name" };
+
+    // ---- lint ----
+    const lintRepo = repo("lint-repo");
+    write(join(lintRepo, "Taskfile.yml"), 'version: "3"\n\ntasks:\n    build:\n        cmds:\n            - go build ./...\n');
+    const lintFolder = claudeFolder(lintRepo);
+    const lline = {
+        dev: "- [Dev loop](dev-loop.md) — task build, then the focused tests",
+        noName: "- [No name](no-name.md) — a memory with no name: in its frontmatter",
+        task: "- [Old build task](old-build.md) — builds with task build:old",
+    };
+    const lintIndex = write(join(lintFolder, INDEX), indexText([lline.dev, lline.noName, lline.task]));
+    write(
+        join(lintFolder, "dev-loop.md"),
+        memoryFile("Dev loop", "task build, then the focused tests", "Run `task build`, then the focused tests.")
+    );
+    const noNameBody = "Run the focused tests before the whole suite.";
+    const unindexedBody = "The dev server listens on `:5174`.";
+    const oldBuildBody = "Build with `task build:old`, then run the focused tests.";
+    const lintReviews = [
+        lintReview(
+            lintFolder,
+            "no-name.md",
+            "A memory with no name",
+            unnamed("a memory with no name in its frontmatter", noNameBody),
+            noNameBody,
+            noName
+        ),
+        lintReview(
+            lintFolder,
+            "unindexed.md",
+            "A memory the index doesn't link",
+            memoryFile("Dev port", "the dev server port", unindexedBody),
+            unindexedBody,
+            { tone: "warn", text: "No index line links ", code: "unindexed.md", rule: "unindexed" }
+        ),
+        lintReview(
+            lintFolder,
+            "old-build.md",
+            "A memory naming a task that is gone",
+            memoryFile("Old build task", "builds with task build:old", oldBuildBody),
+            oldBuildBody,
+            { tone: "warn", text: "Names a task Taskfile.yml no longer has: ", code: "task build:old", rule: "task-gone" }
+        ),
+    ];
+
+    // ---- lintGone ----
+    const goneRepo = repo("lint-gone-repo");
+    const goneFolder = claudeFolder(goneRepo);
+    write(join(goneFolder, INDEX), indexText(["- [Gone note](gone-note.md) — a memory with no name: in its frontmatter"]));
+    const goneReview = lintReview(
+        goneFolder,
+        "gone-note.md",
+        "A memory with no name",
+        unnamed("a memory with no name in its frontmatter", noNameBody),
+        noNameBody,
+        noName
+    );
+
+    // ---- fixed ----
+    const fixedRepo = repo("fixed-repo");
+    const fixedFolder = claudeFolder(fixedRepo);
+    const fixedIndex = join(fixedFolder, INDEX);
+    const fline = {
+        test: "- [Test command](test-command.md) — npx vitest run <file> for one file",
+        port: "- [Dev port](dev-port.md) — the dev server listens on 5174",
+        dup: "- [Test command again](fixed-dup.md) — vitest runs one file",
+        dead: "- [Old runner](old-runner.md) — the runner that was removed",
+        noname: "- [Fixed no name](fixed-noname.md) — a memory that had no name",
+    };
+    const indexPre = indexText([fline.test, fline.port, fline.dup, fline.dead]);
+    const indexPost = indexText([fline.test, fline.port, fline.noname]);
+    write(fixedIndex, indexPre);
+    write(join(fixedFolder, "test-command.md"), memoryFile("Test command", "vitest one file", "npx vitest run <file>"));
+    const portOld = "The dev server listens on 5174. Checked on 2026-08-03 against main.";
+    const portNew = "The dev server listens on 5174.";
+    const portPre = memoryFile("Dev port", "the dev server port", portOld);
+    const portPost = memoryFile("Dev port", "the dev server port", portNew);
+    const portPath = write(join(fixedFolder, "dev-port.md"), portPre);
+    const namelessBody = "Lint with `npx eslint` on paths.";
+    const namePre = unnamed("a memory that had no name", namelessBody);
+    const namePost = ["---", "name: fixed-noname", "description: a memory that had no name", "---", "", namelessBody, ""].join("\n");
+    const namePath = write(join(fixedFolder, "fixed-noname.md"), namePre);
+    const dupPre = memoryFile("Test command again", "vitest runs one file", "npx vitest run <file>");
+    const dupPath = write(join(fixedFolder, "fixed-dup.md"), dupPre);
+    const indexBefore = indexStats(fixedIndex);
+
+    // both changes are built while the files are as the check read them, then applied
+    const routine = change("trim", {
+        paths: [[portPath]],
+        title: "Drop a past check from the dev port note",
+        note: "The index line stays as it is.",
+        applylabel: "Apply trim",
+        effect: `Body ${signedBytes(portNew.length - portOld.length)}`,
+        evidence: [{ tone: "none", text: "Records one past check (2026-08-03), not a rule", code: "" }],
+        diffs: [{ path: "dev-port.md", note: "body", lines: [...diffLines("-", portOld), ...diffLines("+", portNew)] }],
+        op: { folder: fixedFolder, memories: ["dev-port.md"], old: portOld, new: portNew },
+    });
+    const fix = change("fix", {
+        paths: [[namePath], [dupPath], [fixedIndex]],
+        title: "Fix all",
+        effect: "3 files",
+        diffs: [
+            { path: "fixed-noname.md", note: "frontmatter", lines: diffLines("+", "name: fixed-noname") },
+            { path: "fixed-dup.md", note: "deleted", lines: [] },
+            {
+                path: INDEX,
+                note: "6 → 5 lines",
+                lines: [
+                    ...diffLines("-", `${fline.dup}\n${fline.dead}`),
+                    ...diffLines("+", fline.noname),
+                ],
+            },
+        ],
+        op: {
+            folder: fixedFolder,
+            memories: ["fixed-noname.md", "fixed-dup.md"],
+            writes: [
+                { name: "fixed-noname.md", body: namePost },
+                { name: "fixed-dup.md", body: "", remove: true },
+                { name: INDEX, body: indexPost },
+            ],
+        },
+    });
+    writeFileSync(portPath, portPost);
+    writeFileSync(namePath, namePost);
+    rmSync(dupPath);
+    writeFileSync(fixedIndex, indexPost);
+    const indexAfter = indexStats(fixedIndex);
+
+    const fixedAt = checkedAt + 20 * 60 * 1000;
+    const routineApplyId = `fixture-${randomBytes(4).toString("hex")}`;
+    const fixApplyId = `fixture-${randomBytes(4).toString("hex")}`;
+    const manifestFile = (path, preText, backup) => ({
+        path,
+        pre: sha256(preText),
+        // "" for the deleted duplicate: the file is gone
+        post: sha256File(path),
+        backup,
+    });
+    const backups = [
+        {
+            applyId: routineApplyId,
+            files: { "files/0": portPre },
+            manifest: {
+                applyid: routineApplyId,
+                kind: "trim",
+                title: routine.title,
+                createdat: checkedAt,
+                files: [manifestFile(portPath, portPre, "files/0")],
+            },
+        },
+        {
+            applyId: fixApplyId,
+            files: { "files/0": namePre, "files/1": dupPre, "files/2": indexPre },
+            manifest: {
+                applyid: fixApplyId,
+                kind: "fix",
+                title: fix.title,
+                createdat: fixedAt,
+                files: [
+                    manifestFile(namePath, namePre, "files/0"),
+                    manifestFile(dupPath, dupPre, "files/1"),
+                    manifestFile(fixedIndex, indexPre, "files/2"),
+                ],
+            },
+        },
+    ];
+    const appliedRoutine = {
+        ...routine,
+        status: "applied",
+        applyid: routineApplyId,
+        decidedat: checkedAt,
+        backupuntil: checkedAt + 30 * DAY_MS,
+    };
+    const appliedFix = {
+        ...fix,
+        status: "applied",
+        applyid: fixApplyId,
+        decidedat: fixedAt,
+        backupuntil: fixedAt + 30 * DAY_MS,
+    };
+    const routineBatch = {
+        id: `fixture-batch-${randomBytes(4).toString("hex")}`,
+        at: checkedAt,
+        changeids: [routine.id],
+        skipped: [],
+        indexbefore: indexBefore,
+        indexafter: indexBefore,
+    };
+    const fixBatch = {
+        id: `fixture-batch-${randomBytes(4).toString("hex")}`,
+        kind: "fix",
+        at: fixedAt,
+        changeids: [fix.id],
+        skipped: [],
+        indexbefore: indexBefore,
+        indexafter: indexAfter,
+    };
+
+    const states = {
+        [MEMORY_PROJECTS.lint]: project(MEMORY_PROJECTS.lint, lintRepo, {
+            ...checked,
+            memories: 4,
+            sessions: 7,
+            folder: lintFolder,
+            index: indexStats(lintIndex),
+            changes: lintReviews,
+        }),
+        [MEMORY_PROJECTS.lintGone]: project(MEMORY_PROJECTS.lintGone, goneRepo, {
+            ...checked,
+            memories: 1,
+            sessions: 3,
+            folder: goneFolder,
+            index: indexStats(join(goneFolder, INDEX)),
+            changes: [goneReview],
+        }),
+        [MEMORY_PROJECTS.fixed]: project(MEMORY_PROJECTS.fixed, fixedRepo, {
+            ...checked,
+            memories: 3,
+            sessions: 6,
+            folder: fixedFolder,
+            index: indexAfter,
+            changes: [appliedRoutine, appliedFix],
+            // newest first, as the backend lists them
+            batches: [fixBatch, routineBatch],
+        }),
+    };
+
+    return {
+        root,
+        written,
+        // lintGone's repo is real here, for createproject; the scenario deletes it once the project is registered
+        projects: [
+            { name: MEMORY_PROJECTS.lint, path: lintRepo },
+            { name: MEMORY_PROJECTS.lintGone, path: goneRepo },
+            { name: MEMORY_PROJECTS.fixed, path: fixedRepo },
+        ],
+        states,
+        lint: { reviews: lintReviews, index: lintIndex, folder: lintFolder },
+        gone: { review: goneReview, repo: goneRepo },
+        fixed: {
+            routine: appliedRoutine,
+            fix: appliedFix,
+            routineBatch,
+            fixBatch,
+            backups,
+            // the files Undo of the Fix all brings back, as they were when it read them
+            restored: { [namePath]: namePre, [dupPath]: dupPre, [fixedIndex]: indexPre },
+            paths: { folder: fixedFolder, name: namePath, dup: dupPath, index: fixedIndex, port: portPath },
+        },
     };
 }
 

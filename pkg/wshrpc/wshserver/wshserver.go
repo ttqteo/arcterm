@@ -16,6 +16,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/memhygiene"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/runroute"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
@@ -281,7 +282,18 @@ func publishEvent(ctx context.Context, data wps.WaveEvent) {
 		noteUsageLimit(ctx, &data)
 		// a turn whose Stop never reported still ends in its transcript (wshserver_turnend.go)
 		noteTurnEndWatch(&data)
+		noteMemorySessionStart(&data)
 	}
+}
+
+// noteMemorySessionStart tells memhygiene an agent session started in a folder, so a registered project's memory
+// lint is brought up to date. NoteSessionStart returns at once: its git call and its window run in its own goroutine.
+func noteMemorySessionStart(ev *wps.WaveEvent) {
+	var data baseds.AgentStatusData
+	if utilfn.ReUnmarshal(&data, ev.Data) != nil || data.Hook != baseds.AgentHook_SessionStart || data.Cwd == "" {
+		return
+	}
+	memhygiene.NoteSessionStart(data.Cwd)
 }
 
 func (ws *WshServer) EventSubCommand(ctx context.Context, data wps.SubscriptionRequest) error {

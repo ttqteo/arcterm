@@ -546,7 +546,7 @@ export function openChat(root, tab, ui) {
         const mode = tailMode(items, state);
         st.live = liveAction(items, mode);
         // what each item draws: the tail's mode is the last item's (a live stretch, the permission card's call left
-        // out), and an item with nothing left to draw (the memory lint card, a call the permission card holds) is out
+        // out), and an item with nothing left to draw (a call the permission card holds) is out
         const shown = [];
         items.forEach((item, i) => {
             const m = i === items.length - 1 ? mode : "";
