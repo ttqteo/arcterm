@@ -1262,9 +1262,10 @@ func TestRunsFindInReadsTheRunThenItsChannelCut(t *testing.T) {
 	if len(reqs) != 2 || reqs[0].Command != "getrun" {
 		t.Fatalf("requests = %v, want getrun then one getchannelruns", reqs)
 	}
-	// only the channel the run is in, each goal cut: not every channel's whole list
-	if len(asked) != 1 || asked[0] != (wshrpc.CommandGetChannelRunsData{ChannelId: "ch-2", GoalMax: runsListGoalMax}) {
-		t.Errorf("getchannelruns asked %+v, want ch-2 with goals cut to %d", asked, runsListGoalMax)
+	// only the runs in line of the channel the run is in, each goal cut: not every channel's whole list, not even the
+	// whole of this one
+	if len(asked) != 1 || asked[0] != (wshrpc.CommandGetChannelRunsData{ChannelId: "ch-2", GoalMax: runsListGoalMax, LandLine: true}) {
+		t.Errorf("getchannelruns asked %+v, want ch-2 with goals cut to %d and only the runs in line", asked, runsListGoalMax)
 	}
 	if ch.OID != "ch-2" || run.Goal != "the whole goal" {
 		t.Errorf("found %s / %q, want r-3 whole in ch-2", ch.OID, run.Goal)
@@ -1272,6 +1273,53 @@ func TestRunsFindInReadsTheRunThenItsChannelCut(t *testing.T) {
 	// the list holds the found run itself, so a land written onto it is the one its place in line is read with
 	if len(runs) != 2 || runs[1] != run || runs[0].ID != "r-0" {
 		t.Errorf("runs = %+v, want r-0 and the found run in its place", runs)
+	}
+}
+
+// the line holds only queued and pending lands, so a run that is not in line (a land about to be asked) is not in the
+// list wavesrv answers: runsFindIn appends it, so LandPlace sees it
+func TestRunsFindInAppendsTheRunTheLineLeftOut(t *testing.T) {
+	serve := func(req wshutil.RpcMessage) (any, string) {
+		switch req.Command {
+		case "getrun":
+			return wshrpc.CommandGetRunRtnData{
+				Run:     &waveobj.Run{ID: "r-3", Goal: "the whole goal"},
+				Channel: &waveobj.Channel{OID: "ch-2", Name: "other"},
+			}, ""
+		case "getchannelruns":
+			return wshrpc.CommandGetChannelRunsRtnData{Runs: []*waveobj.Run{{ID: "r-0", Goal: "cut", Land: &waveobj.RunLand{State: "queued"}}}}, ""
+		}
+		return nil, "unexpected command " + req.Command
+	}
+	var run *waveobj.Run
+	var runs []*waveobj.Run
+	cmd, _ := runsActionCmd(t, "ch-1")
+	if _, err := fakeRunsServer(t, func() error {
+		var err error
+		_, run, runs, err = runsFindIn(cmd, "r-3")
+		return err
+	}, serve); err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 || runs[0].ID != "r-0" || runs[1] != run || run.Goal != "the whole goal" {
+		t.Errorf("runs = %+v, want r-0 then the found run, whole, appended", runs)
+	}
+	// and an empty line is a list of the run alone
+	serveEmpty := func(req wshutil.RpcMessage) (any, string) {
+		if req.Command == "getchannelruns" {
+			return wshrpc.CommandGetChannelRunsRtnData{}, ""
+		}
+		return serve(req)
+	}
+	if _, err := fakeRunsServer(t, func() error {
+		var err error
+		_, run, runs, err = runsFindIn(cmd, "r-3")
+		return err
+	}, serveEmpty); err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0] != run {
+		t.Errorf("runs = %+v, want the found run alone", runs)
 	}
 }
 

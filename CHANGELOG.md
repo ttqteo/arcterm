@@ -88,6 +88,9 @@ and a picture given to a line that is not big.
   to them, or leaving the agent, reads them.
 - A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
   it opens again only when you open it.
+- arcterm lags less, most at launch and while agents work: it no longer reads every run and every council of your
+  projects in full, or Chat's highlights file, again and again to find one run, one council or one highlight. Nothing
+  you see changes.
 
 ## 1.17.0 — 2026-12-09
 
