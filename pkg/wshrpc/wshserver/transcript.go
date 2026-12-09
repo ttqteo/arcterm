@@ -237,97 +237,12 @@ func readTranscriptLastLines(path string, n int) ([]string, error) {
 // full-history read Pi alone requests, since its parent-linked active branch can't be reconstructed from a bounded
 // tail — except for a head read, where it means the default as it always has.
 // It returns the window, the index of its first line, how many lines the file holds, the offset past its last
-// newline-terminated line, and whether the window's last line is an unterminated last line. The file is read once,
-// line by line, and only the window is kept: reading it whole held a transcript of tens of MB to answer 20 lines,
-// and the cockpit reads many at launch.
+// newline-terminated line, and whether the window's last line is an unterminated last line. The lines are numbered from
+// a per-path index of where each begins (transcriptindex.go), extended by the bytes appended since the last read, and
+// only the window's own bytes are read: reading a transcript of tens of MB through to answer 20 lines was the cost, and
+// the cockpit reads many at launch, several times each.
 func readTranscriptSlice(path string, maxLines, before int, fromStart bool) (*wshrpc.CommandGetAgentTranscriptRtnData, error) {
 	return readTranscriptTurns(path, maxLines, before, fromStart, 0, nil)
-}
-
-// readTranscriptTurns is readTranscriptSlice whose window, when turns > 0 and startsTurn is given (a tail or earlier
-// read), also starts no earlier than the turns-th last line startsTurn picks, so it holds that many turns at most:
-// fewer when they run past maxLines lines or the file starts first.
-func readTranscriptTurns(path string, maxLines, before int, fromStart bool, turns int, startsTurn func(string) bool) (*wshrpc.CommandGetAgentTranscriptRtnData, error) {
-	f, _, err := openTranscript(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if maxLines == 0 || (fromStart && maxLines < 0) {
-		maxLines = defaultTranscriptTailLines
-	}
-	// a Reader, not a Scanner: a transcript line can run to MBs, past any Scanner buffer
-	r := bufio.NewReaderSize(f, tailBlockSize)
-	var window []string
-	var starts []int    // where in window the turns it holds start, oldest first: only with turns and startsTurn
-	var total, upTo int // upTo: the lines a tail window is taken from (those before before)
-	var read, end int64
-	partial := false
-	for {
-		ln, rerr := r.ReadString('\n')
-		read += int64(len(ln))
-		text, terminated := strings.CutSuffix(ln, "\n")
-		if terminated {
-			end = read
-		}
-		if strings.TrimSpace(text) != "" {
-			idx := total
-			total++
-			partial = !terminated
-			switch {
-			case fromStart:
-				if idx < maxLines {
-					window = append(window, text)
-				}
-			case before > 0 && idx >= before:
-				// past the window: counted, not kept
-			default:
-				upTo++
-				window = append(window, text)
-				drop := 0
-				if maxLines > 0 && len(window) > maxLines {
-					drop = 1
-				}
-				if turns > 0 && startsTurn != nil && startsTurn(text) {
-					starts = append(starts, len(window)-1)
-					if len(starts) > turns {
-						drop = max(drop, starts[len(starts)-turns])
-					}
-				}
-				if drop > 0 {
-					window = window[drop:]
-					kept := starts[:0]
-					for _, at := range starts {
-						if at >= drop {
-							kept = append(kept, at-drop)
-						}
-					}
-					starts = kept
-				}
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			return nil, fmt.Errorf("read transcript: %w", rerr)
-		}
-	}
-	start := 0
-	if !fromStart {
-		start = upTo - len(window)
-	}
-	// the window holds raw lines, so only the ones it returns are formatted, each once
-	for i, ln := range window {
-		window[i] = formatOutgoing(ln)
-	}
-	return &wshrpc.CommandGetAgentTranscriptRtnData{
-		Lines:   window,
-		Start:   start,
-		Total:   total,
-		End:     end,
-		Partial: partial && start+len(window) == total,
-	}, nil
 }
 
 // readTranscriptFrom answers an append read: only the bytes of the transcript at path from fromByte on, never the ones
@@ -561,7 +476,8 @@ func briefResultText(raw json.RawMessage) string {
 // maxLines == 0 keeps the default tail size; a negative maxLines returns every line (the
 // full-history read Pi alone requests — its parent-linked active branch can't be reconstructed
 // from a bounded tail). A bounded tail reads only the end of the file, not the whole of it (readTail); the line-indexed
-// read of readTranscriptSlice, which numbers lines from the file's start, still reads it to the end.
+// read of readTranscriptSlice, which numbers lines from the file's start, reads the bytes appended since its index
+// last saw the file, and the whole file only the first time.
 func readTranscriptTail(path string, maxLines int) ([]string, error) {
 	if maxLines < 0 {
 		rtn, err := readTranscriptSlice(path, maxLines, 0, false)
