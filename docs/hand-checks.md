@@ -24,6 +24,12 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **Windows: arcterm beside Kael's Arc** (`tauri.windows.conf.json` identifier `dev.arcterm.app`,
+  `paths::guest_from` / `data_dir_identifier` in `src-tauri/src/paths.rs`; packaged build only). On this machine:
+  install over 1.17, open it: same agents, drafts and layout as before, data still in `%LOCALAPPDATA%\dev.arc.app`.
+  On Kael's machine (Arc in `%LOCALAPPDATA%\Arc`): install, open it beside Arc: both windows open, arcterm's data
+  lands in `%LOCALAPPDATA%\dev.arcterm.app`, its log says "a guest beside another Arc", and `~/.arc/bin/wsh` and
+  `~/.claude/settings.json` keep Arc's timestamps.
 - [ ] (arcterm) **Run autonomously no longer looks disabled** (`initiativesheet.tsx`, the button's text is now
   `text-ink-hi`; never seen in the dev app). Open an initiative with a project and no conductor: Run autonomously reads
   as white as Work on, with a dimmer border, and hover still lifts its border and background.
