@@ -1118,6 +1118,12 @@ func FindProjectFoldersCommand(w *wshutil.WshRpc, data wshrpc.CommandFindProject
 	return resp, err
 }
 
+// command "fixmemorylint", wshserver.FixMemoryLintCommand
+func FixMemoryLintCommand(w *wshutil.WshRpc, data wshrpc.CommandFixMemoryLintData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "fixmemorylint", data, opts)
+	return err
+}
+
 // command "forkagentsession", wshserver.ForkAgentSessionCommand
 func ForkAgentSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandForkAgentSessionData, opts *wshrpc.RpcOpts) (*wshrpc.CommandForkAgentSessionRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandForkAgentSessionRtnData](w, "forkagentsession", data, opts)
