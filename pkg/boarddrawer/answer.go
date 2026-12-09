@@ -15,9 +15,9 @@ import (
 )
 
 // MaxShapes is the most entries one answer may carry across add, update and remove, and the most drawings a move names.
-// It binds an ordinary board only: a model board (Scene.Model set) has no cap, since the person wants one model assembled
-// turn by turn, however much a turn draws. A text or label has no word cap: the prompt asks for few words, and a count
-// by spaces read a Vietnamese label's syllables as words.
+// It binds an ordinary board only: a model board (Scene.ModelBoard: a model frame, or the turn that starts it) has no cap,
+// since the person wants one model assembled turn by turn, however much a turn draws. A text or label has no word cap:
+// the prompt asks for few words, and a count by spaces read a Vietnamese label's syllables as words.
 const MaxShapes = 200
 
 const (
@@ -147,7 +147,7 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if graph != nil && a.Edit && a.Changed+a.Removed > 0 {
 		return Answer{}, unusable("an edit with a graph draws the drawing again from it, so it cannot also update or remove shapes")
 	}
-	if n := a.Added + a.Changed + a.Removed; n > MaxShapes && scene.Model == "" {
+	if n := a.Added + a.Changed + a.Removed; n > MaxShapes && !scene.ModelBoard() {
 		return Answer{}, unusable("it has %d entries across add, update, remove and graph, more than %d", n, MaxShapes)
 	}
 	if a.Question && a.HasDrawing() {
@@ -415,7 +415,7 @@ func moveDrawings(a Answer, entries []json.RawMessage, scene Scene) (Answer, err
 	if a.Added+a.Changed+a.Removed > 0 {
 		return Answer{}, unusable("it moves drawings and also adds, updates or removes shapes: a move is an answer of its own")
 	}
-	if len(entries) > MaxShapes && scene.Model == "" {
+	if len(entries) > MaxShapes && !scene.ModelBoard() {
 		return Answer{}, unusable("it moves %d drawings, more than %d", len(entries), MaxShapes)
 	}
 	moves := make([]drawingMove, len(entries))

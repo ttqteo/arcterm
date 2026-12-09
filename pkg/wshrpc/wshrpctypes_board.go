@@ -19,7 +19,8 @@ type BoardCommands interface {
 	BoardRerouteCommand(ctx context.Context, data CommandBoardTurnData) error
 	BoardAnswerInboxCommand(ctx context.Context, data CommandBoardRefData) ([]BoardAnswer, error)
 	BoardAnswerAckCommand(ctx context.Context, data CommandBoardAnswerAckData) error
-	BoardUndoDoneCommand(ctx context.Context, data CommandBoardTurnData) error
+	BoardUndoBeginCommand(ctx context.Context, data CommandBoardRefData) (*BoardUndo, error)
+	BoardUndoDoneCommand(ctx context.Context, data CommandBoardUndoDoneData) error
 	BoardAgentDrawCommand(ctx context.Context, data CommandBoardAgentDrawData) (*BoardAgentDrawRtnData, error)
 	BoardTakeOverCommand(ctx context.Context, data CommandBoardTakeOverData) (*BoardInfo, error)
 	BoardUntieCommand(ctx context.Context, data CommandBoardTakeOverData) error
@@ -67,6 +68,15 @@ type CommandBoardTurnData struct {
 	Project string `json:"project"`
 	BoardId string `json:"boardid"`
 	TurnId  string `json:"turnid"`
+}
+
+// CommandBoardUndoDoneData ends an Undo (BoardUndoDoneCommand): TurnId is the turn whose drawing the frontend took back.
+// Error says why it could not (the board was left as it was), so the snapshot stays; the board is released either way.
+type CommandBoardUndoDoneData struct {
+	Project string `json:"project"`
+	BoardId string `json:"boardid"`
+	TurnId  string `json:"turnid"`
+	Error   string `json:"error,omitempty"`
 }
 
 type BoardReadRtnData struct {
@@ -191,7 +201,8 @@ type BoardTalk struct {
 }
 
 // BoardUndo is the undo snapshot of one drawn turn. Data is JSON text that only the frontend reads (what the landing
-// added, and a copy of what it changed or removed, as it was); Go keeps it opaque.
+// added, and a copy of what it changed or removed, as it was); Go keeps it opaque. BoardUndoBeginCommand returns it,
+// read as the board is taken for the undo.
 type BoardUndo struct {
 	TurnId string `json:"turnid"`
 	Data   string `json:"data"`
