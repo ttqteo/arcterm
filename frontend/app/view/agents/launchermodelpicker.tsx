@@ -6,6 +6,10 @@
 // open, Alt+M steps through them shut), then Effort and More models as submenus opening to its left. A pick is for this
 // launch only (launchermodel.ts) and never changes the default in ~/.claude/settings.json.
 //
+// A board's draft chat window (chatbubbledraftview.tsx) has it too, on the row under its composer: it passes its own
+// pick and handlers (the draft's pick is the draft's, never the dialog's) and opens the menu upward, from the window's
+// foot.
+//
 // The dialog clips what overflows it (ModalShell's overflow-hidden), and a short one would cut the menu off, so the
 // panels are portaled to the body, fixed under the button (ModalShell lets a popover portaled out of its panel take its
 // own Escape, and closes only on a press on its scrim). A panel taller than the window's room below scrolls. The main
@@ -44,6 +48,7 @@ function ModelRow({
     on,
     digit,
     onHover,
+    onPick,
 }: {
     id: LaunchModel;
     label: string;
@@ -51,6 +56,7 @@ function ModelRow({
     on: boolean;
     digit?: number;
     onHover?: () => void;
+    onPick: (id: LaunchModel) => void;
 }) {
     return (
         <button
@@ -60,7 +66,7 @@ function ModelRow({
             tabIndex={-1}
             data-launcher-model-item={id}
             onPointerEnter={onHover}
-            onClick={() => pickLaunchModel(id)}
+            onClick={() => onPick(id)}
             className={menuRow(on)}
         >
             <span className="min-w-0 flex-1 truncate text-left">{label}</span>
@@ -106,21 +112,36 @@ function SubmenuRow({
     );
 }
 
+// the New agent dialog's own: its pick and its menu are the launcher's atoms
+const setDialogMenu = (v: boolean) => globalStore.set(launcherModelMenuAtom, v);
+const setDialogEffort = (level: LaunchEffort) => globalStore.set(launcherEffortAtom, level);
+
 export function LaunchModelPicker({
     current,
     effort,
     chord,
     open,
+    onModel = pickLaunchModel,
+    onEffort = setDialogEffort,
+    onOpenChange = setDialogMenu,
+    above = false,
 }: {
     current: LaunchModel;
     effort: LaunchEffort;
-    chord: string;
+    // the key that steps the pick, drawn in the button; left out, none is drawn
+    chord?: string;
     open: boolean;
+    // a model picked (it closes the menu itself), an effort picked, the menu opened or shut
+    onModel?: (id: LaunchModel) => void;
+    onEffort?: (level: LaunchEffort) => void;
+    onOpenChange?: (open: boolean) => void;
+    // the menu opens over the button instead of under it, for a button at the foot of a window
+    above?: boolean;
 }) {
-    const setOpen = (v: boolean) => globalStore.set(launcherModelMenuAtom, v);
+    const setOpen = onOpenChange;
     const [sub, setSub] = useState<Sub | null>(null);
-    // where the box stands: under the button, right edges level, and the room below it
-    const [at, setAt] = useState<{ top: number; right: number; room: number } | null>(null);
+    // where the box stands: under the button (over it, `above`), right edges level, and the room on that side
+    const [at, setAt] = useState<{ top?: number; bottom?: number; right: number; room: number } | null>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const box = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -132,16 +153,29 @@ export function LaunchModelPicker({
         if (r == null) {
             return;
         }
+        const right = window.innerWidth - r.right;
+        if (above) {
+            const bottom = window.innerHeight - r.top + GAP;
+            setAt({ bottom, right, room: Math.max(0, r.top - GAP - WINDOW_PAD) });
+            return;
+        }
         const top = r.bottom + GAP;
-        setAt({ top, right: window.innerWidth - r.right, room: Math.max(0, window.innerHeight - top - WINDOW_PAD) });
-    }, [open]);
+        setAt({ top, right, room: Math.max(0, window.innerHeight - top - WINDOW_PAD) });
+    }, [open, above]);
     const fit: CSSProperties | undefined = at == null ? undefined : { maxHeight: at.room };
     const more = MORE_MODEL_CHOICES.find((c) => c.id === current);
     const effortLabel = launchEffortLabel(effort);
     const pickEffort = (level: LaunchEffort | "auto") => {
-        globalStore.set(launcherEffortAtom, level === "auto" ? "default" : level);
+        onEffort(level === "auto" ? "default" : level);
         setOpen(false);
     };
+    const pickModel = (id: LaunchModel) => {
+        onModel(id);
+        setOpen(false);
+    };
+    // the submenus stand beside the main panel, tops level (bottoms level when the menu opens upward)
+    const submenu = above ? cn(SUBMENU, "bottom-0 top-auto") : SUBMENU;
+    const origin = above ? "bottom right" : "top right";
     return (
         <div
             className="relative shrink-0"
@@ -161,7 +195,7 @@ export function LaunchModelPicker({
                 data-launcher-effort={effort}
                 aria-haspopup="menu"
                 aria-expanded={open}
-                title={`Run this agent on another model or effort, this launch only (${chord})`}
+                title={`Run this agent on another model or effort, this launch only${chord ? ` (${chord})` : ""}`}
                 onClick={() => setOpen(!open)}
                 className={cn(
                     "flex cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px]",
@@ -170,7 +204,7 @@ export function LaunchModelPicker({
             >
                 <span>Model: {launchModelLabel(current)}</span>
                 {effortLabel !== "" ? <span className="text-ink-faint">{effortLabel}</span> : null}
-                <span className="font-mono text-[10px] text-ink-faint">{chord}</span>
+                {chord ? <span className="font-mono text-[10px] text-ink-faint">{chord}</span> : null}
                 <ChevronDown size={12} strokeWidth={2} className="shrink-0" />
             </button>
             {/* it reveals from the button's corner (DESIGN.md Motion); Alt+M changes the pick without it */}
@@ -179,9 +213,9 @@ export function LaunchModelPicker({
                     ref={box}
                     data-launcher-model-box
                     className="fixed z-[80] w-[248px]"
-                    style={at == null ? { visibility: "hidden" } : { top: at.top, right: at.right }}
+                    style={at == null ? { visibility: "hidden" } : { top: at.top, bottom: at.bottom, right: at.right }}
                 >
-                    <PopoverReveal open={open} origin="top right" className={PANEL} style={fit}>
+                    <PopoverReveal open={open} origin={origin} className={PANEL} style={fit}>
                         <div role="menu" aria-label="Model" data-launcher-model-menu>
                             <div className={MENU_CAPTION}>Model</div>
                             <ModelRow
@@ -190,6 +224,7 @@ export function LaunchModelPicker({
                                 note="Claude Code decides"
                                 on={current === "default"}
                                 onHover={() => setSub(null)}
+                                onPick={pickModel}
                             />
                             {MODEL_CHOICES.map((c, i) => (
                                 <ModelRow
@@ -199,6 +234,7 @@ export function LaunchModelPicker({
                                     on={c.id === current}
                                     digit={i + 1}
                                     onHover={() => setSub(null)}
+                                    onPick={pickModel}
                                 />
                             ))}
                             <div className="mx-2 my-[5px] h-px bg-edge-mid" />
@@ -214,8 +250,8 @@ export function LaunchModelPicker({
                     </PopoverReveal>
                     <PopoverReveal
                         open={open && sub === "effort"}
-                        origin="top right"
-                        className={cn(SUBMENU, "w-[260px]")}
+                        origin={origin}
+                        className={cn(submenu, "w-[260px]")}
                         style={fit}
                     >
                         <div role="menu" aria-label="Effort" data-launcher-submenu="effort">
@@ -229,14 +265,20 @@ export function LaunchModelPicker({
                     </PopoverReveal>
                     <PopoverReveal
                         open={open && sub === "more"}
-                        origin="top right"
-                        className={cn(SUBMENU, "w-[200px]")}
+                        origin={origin}
+                        className={cn(submenu, "w-[200px]")}
                         style={fit}
                     >
                         <div role="menu" aria-label="More models" data-launcher-submenu="more">
                             <div className={MENU_CAPTION}>More models</div>
                             {MORE_MODEL_CHOICES.map((c) => (
-                                <ModelRow key={c.id} id={c.id} label={c.label} on={c.id === current} />
+                                <ModelRow
+                                    key={c.id}
+                                    id={c.id}
+                                    label={c.label}
+                                    on={c.id === current}
+                                    onPick={pickModel}
+                                />
                             ))}
                         </div>
                     </PopoverReveal>

@@ -84,10 +84,14 @@ import { canvasStateAtom } from "./canvasstore";
 import { cellInputOf } from "./cellinput";
 import { nextCellOrder } from "./cellorder";
 import { bubbleIds, cellLook, windowToOpen } from "./chatbubble";
+import { draftWindowId } from "./chatbubbledraft";
+import { BubbleDraft } from "./chatbubbledraftview";
 import {
     bubbleFoldingAtom,
+    bubbleHandoffAtom,
     bubbleOpenAtom,
     bubbleSplitAtom,
+    draftSentAtom,
     foldBubble,
     foldBubbleMoving,
     toggleBubble,
@@ -481,11 +485,25 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const bubbleSplit = useAtomValue(bubbleSplitAtom);
     // the open window shrinking back into its bubble (chatbubblestore.ts foldBubbleMoving)
     const bubbleFolding = useAtomValue(bubbleFoldingAtom);
-    // the agent whose window is open as a split column
-    const columnId = bubbleSplit ? bubbles.find((id) => bubbleOpen.has(id)) : undefined;
+    // the agent whose window took the place of the draft that started it: drawn with no entrance (chatbubblestore.ts)
+    const bubbleHandoff = useAtomValue(bubbleHandoffAtom);
+    // the board's draft window (chatbubbledraft.ts), which the + opens: it stands where an agent's window stands
+    const draftId = stageShown && stageKey != null ? draftWindowId(stageKey) : null;
+    const draftOpen = draftId != null && bubbleOpen.has(draftId);
+    const sentBoard = useAtomValue(draftSentAtom)?.board;
+    // the window open as a split column: an agent's, or the draft's
+    const columnId = bubbleSplit
+        ? (bubbles.find((id) => bubbleOpen.has(id)) ?? (draftOpen ? draftId! : undefined))
+        : undefined;
     // a window stays open only while its agent is a bubble on the stage: the board leaving it, the agent docked or ended or
-    // another board in front folds it, so the next time the board shows it starts from the bubbles
-    const bubbleKey = bubbles.join("\n");
+    // another board in front folds it, so the next time the board shows it starts from the bubbles. The same for the
+    // board's draft window (its text is kept), save while its message is being sent: the launch moves the focus to the
+    // new tab, and the window must still stand there when the agent's own takes its place.
+    const bubbleKey = [
+        ...bubbles,
+        ...(draftId != null ? [draftId] : []),
+        ...(sentBoard != null ? [draftWindowId(sentBoard)] : []),
+    ].join("\n");
     useEffect(() => {
         const now = bubbleKey === "" ? [] : bubbleKey.split("\n");
         for (const id of bubbleOpen) {
@@ -509,6 +527,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const foldToBubble = (id: string) => {
         foldBubbleMoving(id);
         gridRef.current?.querySelector<HTMLElement>(`[data-chat-bubble="${CSS.escape(id)}"]`)?.focus();
+    };
+    // the draft window's Fold: the same motion, and the keyboard goes to the + that opened it
+    const foldDraft = (id: string) => {
+        foldBubbleMoving(id);
+        gridRef.current?.querySelector<HTMLElement>("[data-bubble-new]")?.focus();
     };
     const endFoldMotion = (id: string, e: React.AnimationEvent<HTMLDivElement>) => {
         if (e.target === e.currentTarget && FOLD_MOTIONS.has(e.animationName)) {
@@ -1177,17 +1200,16 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     (multi ? "border-edge-mid" : "border-t border-border"),
                                                 stripped && !tiled && "p-[6px]",
                                                 // last, so it wins over the tiled cell's radius and border colours above
-                                                // (bubble-window-in: the entrance, bubble-window-out: the fold,
-                                                // tailwindsetup.css). 400×600, no taller than the stage less 32px: the
-                                                // conversation gets room over the one-row box (it was 360×470, which left
-                                                // it a third of the window)
-                                                floats &&
-                                                    "absolute bottom-[16px] right-[72px] z-[30] flex h-[600px] w-[400px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised",
-                                                floats && (folding ? "bubble-window-out" : "bubble-window-in"),
-                                                look === "column" &&
-                                                    "z-[30] overflow-hidden rounded-[8px] border border-edge-mid bg-surface-raised",
-                                                look === "column" &&
-                                                    (folding ? "bubble-column-out" : "bubble-column-in")
+                                                floats && WINDOW_LOOK,
+                                                look === "column" && COLUMN_LOOK,
+                                                // the motion in: none for the window that takes a draft window's
+                                                // place, which stood there already
+                                                windowed &&
+                                                    windowMotion(
+                                                        floats ? "window" : "column",
+                                                        folding,
+                                                        bubbleHandoff === a.id
+                                                    )
                                             )}
                                         >
                                             {stripped ? (
@@ -1332,7 +1354,47 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                     dropGrid={seeded ? onScreen : null}
                                 />
                             ) : null}
-                            {/* its bubbles, and the + that starts a new agent on it: on every stage, a board with no bubble too */}
+                            {/* the board's draft window, which its + opens (chatbubbledraft.ts): where an agent's window
+                                stands, over the board or as its split column, and no agent behind it until it is sent */}
+                            {draftOpen && stageBoard != null ? (
+                                <div
+                                    key={draftId}
+                                    role="group"
+                                    aria-label="New agent (draft)"
+                                    data-bubble-draft={stageKey}
+                                    data-cell-look={bubbleSplit ? "column" : "window"}
+                                    style={
+                                        bubbleSplit && cells[0] != null
+                                            ? {
+                                                  ...placementStyle(cells[0].placement),
+                                                  justifySelf: "end",
+                                                  width: `${SPLIT_COLUMN_PX}px`,
+                                              }
+                                            : { gridArea: "auto" }
+                                    }
+                                    onAnimationEnd={
+                                        bubbleFolding === draftId ? (e) => endFoldMotion(draftId!, e) : undefined
+                                    }
+                                    className={cn(
+                                        "isolate flex min-h-0 min-w-0 flex-col",
+                                        bubbleSplit ? COLUMN_LOOK : WINDOW_LOOK,
+                                        windowMotion(
+                                            bubbleSplit ? "column" : "window",
+                                            bubbleFolding === draftId,
+                                            false
+                                        )
+                                    )}
+                                >
+                                    <BubbleDraft
+                                        model={model}
+                                        board={stageBoard}
+                                        split={bubbleSplit}
+                                        onSplit={toggleBubbleSplit}
+                                        onFold={() => foldDraft(draftId!)}
+                                    />
+                                </div>
+                            ) : null}
+                            {/* its bubbles, and the + that opens a new agent's draft on it: on every stage, a board with no bubble too */}
                             {stageShown && stageBoard != null ? (
                                 <BubbleStack
                                     model={model}
@@ -1468,6 +1530,26 @@ const SPLIT_GAP_PX = 6;
 
 // the keyframes a bubble's window folds on (tailwindsetup.css): its fold waits for one of them to end
 const FOLD_MOTIONS = new Set(["bubbleWindowOut", "bubbleColumnOut"]);
+
+// A chat window over the board (an agent's, or a board's draft): 400×600, no taller than the stage less 32px, so the
+// conversation gets room over the one-row box (it was 360×470, which left it a third of the window). Last in the cell's
+// classes, so it wins over the tiled cell's radius and border colours.
+const WINDOW_LOOK =
+    "absolute bottom-[16px] right-[72px] z-[30] flex h-[600px] w-[400px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised";
+// the same window as a split column beside the board
+const COLUMN_LOOK = "z-[30] overflow-hidden rounded-[8px] border border-edge-mid bg-surface-raised";
+
+// a window's motion (tailwindsetup.css): bubble-window-in its entrance, bubble-window-out its fold, the column's own pair
+// in split mode; no entrance for one that takes the place of a window standing there already
+function windowMotion(look: "window" | "column", folding: boolean, inPlace: boolean): string | undefined {
+    if (folding) {
+        return look === "column" ? "bubble-column-out" : "bubble-window-out";
+    }
+    if (inPlace) {
+        return undefined;
+    }
+    return look === "column" ? "bubble-column-in" : "bubble-window-in";
+}
 
 // The details rail's place while the agent shows its brainstorm: an empty column the brainstorm's rail is portaled into
 // (brainstormRailSlotAtom). A flex row, so the rail fills its height as the details rail does
