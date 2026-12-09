@@ -7,6 +7,7 @@ const rpc = vi.hoisted(() => ({
     BoardSaveCommand: vi.fn(),
     BoardListCommand: vi.fn(),
     BoardTalkCommand: vi.fn(),
+    BoardUndoBeginCommand: vi.fn(),
     BoardUndoDoneCommand: vi.fn(),
 }));
 const pushToast = vi.hoisted(() => vi.fn());
@@ -324,12 +325,8 @@ describe("undoing a turn", () => {
         added: [{ id: "new", version: 1 }],
         changed: [{ before: rect("moved", 2), deleted: false, prev: "new", version: 3 }],
     });
-    const talkWith = (undo: TurnUndo | null, turnid = "t-1"): BoardTalk => ({
-        project: "arcterm",
-        boardid: BOARD,
-        turns: [{ id: turnid, ts: 1, kind: "ask", state: "answered" }],
-        ...(undo != null ? { undo: { turnid, data: JSON.stringify(undo) } } : {}),
-    });
+    // what BoardUndoBeginCommand returns: the snapshot wavesrv read as it took the board
+    const snapshotOf = (undo: TurnUndo, turnid = "t-1"): BoardUndo => ({ turnid, data: JSON.stringify(undo) });
     const fileOf = (rev: string, elements: ExcalidrawElement[]): BoardReadRtnData => ({
         ...readRtn(rev),
         data: JSON.stringify({ arc: { name: "Startup", createdts: 1 }, elements, appState: {}, files: {} }),
@@ -337,25 +334,31 @@ describe("undoing a turn", () => {
     const savedElements = (call = 0) => parseBoardFile(rpc.BoardSaveCommand.mock.calls[call][1].data).elements;
 
     beforeEach(() => {
-        rpc.BoardTalkCommand.mockResolvedValue(talkWith(turnUndo()));
+        rpc.BoardUndoBeginCommand.mockResolvedValue(snapshotOf(turnUndo()));
         rpc.BoardReadCommand.mockResolvedValue(fileOf("rev-1", [rect("new", 1), rect("moved", 3, { x: 500 })]));
     });
 
-    it("on a closed board reads the file, takes the turn back, saves under the rev it read, then tells wavesrv", async () => {
+    it("on a closed board begins, reads the file, takes the turn back from the begin's snapshot, saves under the rev it read, then dones", async () => {
         const order: string[] = [];
+        rpc.BoardUndoBeginCommand.mockImplementation(async () => (order.push("begin"), snapshotOf(turnUndo())));
         rpc.BoardSaveCommand.mockImplementation(async () => (order.push("save"), { rev: "rev-2" }));
         rpc.BoardUndoDoneCommand.mockImplementation(async () => void order.push("done"));
         await undoBoardTurn("arcterm", BOARD);
-        expect(rpc.BoardTalkCommand).toHaveBeenCalledWith({}, { project: "arcterm", boardid: BOARD });
+        expect(rpc.BoardUndoBeginCommand).toHaveBeenCalledWith({}, { project: "arcterm", boardid: BOARD });
+        // the snapshot is the begin's, read under the hold: never a talk read before it
+        expect(rpc.BoardTalkCommand).not.toHaveBeenCalled();
         expect(rpc.BoardSaveCommand.mock.calls[0][1]).toMatchObject({ boardid: BOARD, baserev: "rev-1" });
         // the add is gone from the file, the moved shape is back where it was
         expect(savedElements().map((e) => e.id)).toEqual(["moved"]);
         expect(savedElements()[0]).toMatchObject({ x: 0 });
-        expect(order).toEqual(["save", "done"]);
-        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledWith(
-            {},
-            { project: "arcterm", boardid: BOARD, turnid: "t-1" }
-        );
+        expect(order).toEqual(["begin", "save", "done"]);
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
+        // a done for an undo that went through carries no error
+        expect(rpc.BoardUndoDoneCommand.mock.calls[0][1]).toStrictEqual({
+            project: "arcterm",
+            boardid: BOARD,
+            turnid: "t-1",
+        });
         expect(pushToast).toHaveBeenCalledOnce();
         expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Undid the turn", level: "info" });
     });
@@ -388,12 +391,19 @@ describe("undoing a turn", () => {
         expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
     });
 
-    it("fails, and leaves the snapshot, after three saves in a row lose to another writer", async () => {
+    it("fails after three saves in a row lose to another writer, and sends done with the error so the snapshot stays", async () => {
         vi.spyOn(console, "warn").mockImplementation(() => {});
         rpc.BoardSaveCommand.mockResolvedValue({ conflict: true });
         await undoBoardTurn("arcterm", BOARD);
         expect(rpc.BoardSaveCommand).toHaveBeenCalledTimes(3);
-        expect(rpc.BoardUndoDoneCommand).not.toHaveBeenCalled();
+        // the board is as it was: wavesrv gets the board back with the error, which keeps the snapshot
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
+        expect(rpc.BoardUndoDoneCommand.mock.calls[0][1]).toMatchObject({
+            project: "arcterm",
+            boardid: BOARD,
+            turnid: "t-1",
+            error: "the board changed under 3 saves in a row",
+        });
         expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
         expect(pushToast.mock.calls[0][0].message).toMatch(/changed under 3 saves/);
     });
@@ -420,14 +430,17 @@ describe("undoing a turn", () => {
         }
     });
 
-    it("leaves the snapshot and says why when the file won't open, the board can't be read or the canvas fails", async () => {
+    it("sends done with the error, and toasts it, when the file won't open, the board can't be read or the canvas fails", async () => {
         vi.spyOn(console, "warn").mockImplementation(() => {});
+        const doneError = (call: number) => rpc.BoardUndoDoneCommand.mock.calls[call][1].error;
         rpc.BoardReadCommand.mockResolvedValueOnce(readRtn("rev-1", { loaderror: "not valid JSON at line 3" }));
         await undoBoardTurn("arcterm", BOARD);
         expect(pushToast.mock.calls[0][0].message).toMatch(/won't open: not valid JSON at line 3/);
+        expect(doneError(0)).toMatch(/won't open: not valid JSON at line 3/);
         rpc.BoardReadCommand.mockRejectedValueOnce(new Error("no such board"));
         await undoBoardTurn("arcterm", BOARD);
         expect(pushToast.mock.calls[1][0].message).toBe("no such board");
+        expect(doneError(1)).toBe("no such board");
         const unregister = registerLiveBoard(
             "arcterm",
             BOARD,
@@ -445,8 +458,33 @@ describe("undoing a turn", () => {
         }
         expect(pushToast.mock.calls[2][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
         expect(pushToast.mock.calls[2][0].message).toBe("the board is not open");
+        expect(doneError(2)).toBe("the board is not open");
         expect(rpc.BoardSaveCommand).not.toHaveBeenCalled();
-        expect(rpc.BoardUndoDoneCommand).not.toHaveBeenCalled();
+        // every one handed the board back: three begins, three dones
+        expect(rpc.BoardUndoBeginCommand).toHaveBeenCalledTimes(3);
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledTimes(3);
+    });
+
+    it("hands the board back with the error when the snapshot is unreadable", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        rpc.BoardUndoBeginCommand.mockResolvedValue({ turnid: "t-1", data: "not json" });
+        await undoBoardTurn("arcterm", BOARD);
+        expect(rpc.BoardReadCommand).not.toHaveBeenCalled();
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
+        expect(rpc.BoardUndoDoneCommand.mock.calls[0][1]).toMatchObject({ turnid: "t-1" });
+        expect(rpc.BoardUndoDoneCommand.mock.calls[0][1].error).toBeTruthy();
+        expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
+    });
+
+    it("toasts the first error when the undo failed and ending it failed too", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        rpc.BoardSaveCommand.mockResolvedValue({ conflict: true });
+        rpc.BoardUndoDoneCommand.mockRejectedValue(new Error("wavesrv is gone"));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(pushToast).toHaveBeenCalledOnce();
+        expect(pushToast.mock.calls[0][0].message).toMatch(/changed under 3 saves/);
+        // the done's own failure is logged, not shown
+        expect(warn.mock.calls.some((c) => String(c[0]).includes("ending the undo failed"))).toBe(true);
     });
 
     it("says so when wavesrv refuses the done, since the board is already as it was", async () => {
@@ -458,13 +496,38 @@ describe("undoing a turn", () => {
         expect(pushToast.mock.calls[0][0].message).toMatch(/only the latest drawn turn/);
     });
 
-    it("has nothing to take back when the talk holds no snapshot, and touches nothing", async () => {
+    it("changes nothing and calls no done when wavesrv refuses the begin, and toasts why", async () => {
         vi.spyOn(console, "warn").mockImplementation(() => {});
-        rpc.BoardTalkCommand.mockResolvedValue(talkWith(null));
-        await undoBoardTurn("arcterm", BOARD);
+        rpc.BoardUndoBeginCommand.mockRejectedValue(
+            new Error("a turn is drawing on this board: undo once its drawing has landed")
+        );
+        const unregister = registerLiveBoard(
+            "arcterm",
+            BOARD,
+            live(
+                async () => ({ shapeIds: [], undo: turnUndo() }),
+                async () => {
+                    throw new Error("the canvas must not be touched");
+                }
+            )
+        );
+        try {
+            await undoBoardTurn("arcterm", BOARD);
+        } finally {
+            unregister();
+        }
         expect(rpc.BoardReadCommand).not.toHaveBeenCalled();
+        expect(rpc.BoardSaveCommand).not.toHaveBeenCalled();
         expect(rpc.BoardUndoDoneCommand).not.toHaveBeenCalled();
+        expect(pushToast).toHaveBeenCalledOnce();
         expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
+        expect(pushToast.mock.calls[0][0].message).toBe(
+            "a turn is drawing on this board: undo once its drawing has landed"
+        );
+        // and nothing was held: the next press begins again
+        rpc.BoardUndoBeginCommand.mockResolvedValue(snapshotOf(turnUndo()));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
     });
 
     it("takes one press at a time per board: a second while the first runs does nothing", async () => {
@@ -480,6 +543,7 @@ describe("undoing a turn", () => {
         await undoBoardTurn("arcterm", BOARD);
         release();
         await first;
+        expect(rpc.BoardUndoBeginCommand).toHaveBeenCalledOnce();
         expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
         expect(pushToast).toHaveBeenCalledOnce();
         // and once it is over the board takes another

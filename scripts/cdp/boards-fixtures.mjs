@@ -21,9 +21,11 @@
 // The stubs behave as wavesrv does where a scenario needs it: BoardAnswerAckCommand marks the turn answered (or failed,
 // with the error) and publishes talk and list updates; BoardAskStopCommand stops the answering turn and
 // BoardAskRetryCommand runs a turn again (the status line's Stop and Retry). BoardSaveCommand is rev-guarded. The ack also
-// keeps the undo it carries on the talk (`talk.undo`, replacing the one before, as Drawer.Answered does), and
-// BoardUndoDoneCommand drops it and stamps the turn `undonets`, refusing a turn that is not the snapshot's. The
-// commands the old ask box and turn rows called (ask, reroute) are not stubbed: nothing in the page calls them any more.
+// keeps the undo it carries on the talk (`talk.undo`, replacing the one before, as Drawer.Answered does).
+// BoardUndoBeginCommand holds the board and returns the snapshot, or refuses (a turn waits or answers, another undo
+// holds the board, no snapshot); BoardUndoDoneCommand releases it, then drops the snapshot and stamps the turn
+// `undonets`, refusing a turn that is not the snapshot's, or with an `error` keeps the snapshot. The commands the old ask
+// box and turn rows called (ask, reroute) are not stubbed: nothing in the page calls them any more.
 
 import { readFileSync } from "node:fs";
 import { agentPage } from "./agent-page-fixtures.mjs";
@@ -40,6 +42,7 @@ export const BOARD_COMMANDS = [
     "BoardTakeOverCommand",
     "BoardDeleteCommand",
     "BoardRenameCommand",
+    "BoardUndoBeginCommand",
     "BoardUndoDoneCommand",
 ];
 
@@ -146,9 +149,24 @@ export const installBoardStubs = (h) =>
             }
             await talkChanged(d.boardid, turn);
         };
-        // the snapshot goes once used, and the turn is stamped undone; a turn that is not the snapshot's is refused
+        // an Undo begins as wavesrv's does: the board is held for the undo and the snapshot comes back; refused (and
+        // nothing held) while a turn waits or answers, while another undo holds the board, or when there is no snapshot
+        RpcApi.BoardUndoBeginCommand = async (_c, d) => {
+            record("BoardUndoBeginCommand", d);
+            const talk = fx.talks[d.boardid];
+            if (talk == null) throw new Error("no such board " + d.boardid);
+            if (talk.turns.some((t) => t.state === "answering" || t.state === "waiting")) throw new Error("a turn is drawing on this board: undo once its drawing has landed");
+            if ((fx.held ??= {})[d.boardid]) throw new Error("an undo is taking the board's latest turn back: try again in a moment");
+            if (talk.undo == null) throw new Error("this board has no turn to undo");
+            fx.held[d.boardid] = true;
+            return structuredClone(talk.undo);
+        };
+        // the board is handed back whatever the done says; with an Error the undo changed nothing and the snapshot stays,
+        // else the snapshot goes once used and the turn is stamped undone, and a turn that is not the snapshot's is refused
         RpcApi.BoardUndoDoneCommand = async (_c, d) => {
             record("BoardUndoDoneCommand", d);
+            delete (fx.held ??= {})[d.boardid];
+            if (d.error) return;
             const talk = fx.talks[d.boardid];
             if (talk?.undo?.turnid !== d.turnid) throw new Error("only the latest drawn turn can be undone");
             delete talk.undo;
@@ -367,6 +385,7 @@ export const putBoard = (h, { id, name, project, agent, turns = [], elements = [
                 elements: ${q(elements)}, appState: {}, files: {} }),
         };
         fx.inbox[${q(id)}] = [];
+        delete (fx.held ??= {})[${q(id)}];
         await feed({ project: ${q(project)}, boardid: ${q(id)}, what: "list" });
         return true;`
     );

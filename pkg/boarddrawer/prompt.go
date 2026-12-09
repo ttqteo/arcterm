@@ -21,6 +21,16 @@ const (
 	requestDrawingLine = "The agent's request is a new drawing, unless it asks to fix, change or delete a drawing " +
 		"already on the board: then it edits that one. Set `\"edit\": true` and `\"drawing\"` to its frame's id, and " +
 		"change only its shapes (marked `\"frame\":\"<that id>\"`)."
+	// modelStartLine stands in for requestDrawingLine on the turn that starts the board's model (--model, no model frame
+	// yet): the drawing it lands in becomes the model frame. It keeps requestDrawingLine's way to name an edit's drawing.
+	modelStartLine = "This request starts the board's model: the drawing it lands in, new or the one it edits, becomes the " +
+		"model frame every later turn assembles into. Draw it as a new drawing, unless it asks to fix, change or delete a " +
+		"drawing already on the board: then it edits that one. Set `\"edit\": true` and `\"drawing\"` to its frame's id, " +
+		"and change only its shapes (marked `\"frame\":\"<that id>\"`)."
+	// modelRequestLine replaces agentRequestLine on a board that has a model: the model section above it already names
+	// the frame, and "a new drawing or an edit" would pull the drawer toward a new drawing there
+	modelRequestLine = "This is the agent's own request: draw it into the model, as an edit of the model frame, unless it " +
+		"asks for a separate drawing (a detail of one of its boxes, say). Never flag it as a question."
 	// modelBoardHead opens the line naming the board's model frame, on a model board only
 	modelBoardHead = "This board has a model: "
 	// modelAssemblyRule stands in, on a model board, for the rule that keeps an ordinary board's drawings short
@@ -127,7 +137,9 @@ func turnPrompt(t turnInput) string {
 // drawingLines says which drawing the turn edits. On an ordinary board that is the drawing in view, or none (a new
 // drawing), and the agent's request has none in view. A model board says every turn assembles into its model frame, so
 // the person's ask and the agent's request need name nothing; another live drawing in view is named besides, and then an
-// edit of the model names it with the drawing key (without one the edit is the detail's: ParseAnswer).
+// edit of the model names it with the drawing key (without one the edit is the detail's: ParseAnswer). The turn that
+// starts the model (ModelTurn: --model on a board with none yet) says so, with the assembly rule, since the checks lift
+// its caps too.
 func drawingLines(b *strings.Builder, t turnInput) {
 	model := t.Scene.Model
 	title, inView := t.Scene.Frames[t.DrawingId]
@@ -140,6 +152,8 @@ func drawingLines(b *strings.Builder, t turnInput) {
 				"`\"drawing\": \"%s\"` to name the model.\n",
 				drawingInViewHead, title, t.DrawingId, t.DrawingId, model)
 		}
+	case t.Scene.ModelTurn:
+		b.WriteString("\n" + modelStartLine + "\n\n" + modelAssemblyRule + "\n")
 	case t.Request:
 		b.WriteString("\n" + requestDrawingLine + "\n")
 	case inView:
@@ -164,7 +178,9 @@ func modelSection(b *strings.Builder, t turnInput) {
 	b.WriteString("\n\n" + modelAssemblyRule + "\n")
 }
 
-// requestSection is the agent's request: a briefing with its ask, or, on a board it already briefed, one line.
+// requestSection is the agent's request: a briefing with its ask, or, on a board it already briefed, one line, then the
+// request line: a board that has a model edits it, any other board (and the turn that starts the model, whose start line
+// above says "a new drawing or an edit" too) draws a new drawing or an edit.
 func requestSection(b *strings.Builder, t turnInput) {
 	ask := strings.TrimSpace(t.Question)
 	if ask == "" {
@@ -175,5 +191,9 @@ func requestSection(b *strings.Builder, t turnInput) {
 	} else {
 		fmt.Fprintf(b, "%s sent a briefing:\n\n<briefing>\n%s\n</briefing>\n\nIts ask: %s\n", agentLabel(t), t.Context, ask)
 	}
-	b.WriteString("\n" + agentRequestLine + "\n")
+	line := agentRequestLine
+	if t.Scene.Model != "" {
+		line = modelRequestLine
+	}
+	b.WriteString("\n" + line + "\n")
 }

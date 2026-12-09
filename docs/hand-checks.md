@@ -24,6 +24,16 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **An older Chat card's Undo leaves when a later turn draws** (`chatboardcard.tsx`, its Undo under
+  `AnimatePresence` with `microFade`; the scenarios `boards-chat` and `board-model-frame` check the end state only, never
+  the exit). In an agent's Chat, have it draw on a board (its card offers Undo), then have it draw on the same board
+  again: the older card's Undo fades out in about 140 ms, and the older card's row (name, facts, Open) does not jump or
+  shift sideways as it goes. With the OS set to reduce motion it just disappears.
+- [ ] (arcterm) **An Undo holds the board on the real drawer** (`Drawer.UndoBegin` / `UndoDone`, `undoBoardTurn`; the
+  scenarios `boards-chat` 6b and `board-model-frame` 3 and 5 run it against stubs, never a live wavesrv). On a board
+  whose agent drew a turn: press Undo in History: the drawing goes, the row reads undone and the toast says "Undid the
+  turn". Right after, ask the drawer for another drawing: it runs (the board was handed back) and lands. In
+  `waveapp.log` no line `no one ended its undo hold` appears.
 - [ ] (arcterm) **Minimized, the page stops drawing but keeps listening** (`src-tauri/src/pagevisible.rs`,
   `whileShown` in `frontend/app/element/pagehidden.ts`; Windows, needs a build). With a few claude agents working,
   minimize arcterm: waveapp.log has `[tauri] main page hidden (window minimized or hidden)`, and Task Manager shows the
