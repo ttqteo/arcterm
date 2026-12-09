@@ -38,7 +38,7 @@ type LedgerProducer struct {
 func NewLedgerProducer() *LedgerProducer {
 	return &LedgerProducer{
 		loadChannel:     liveChannel,
-		getRuns:         wstore.GetChannelRuns,
+		getRuns:         wstore.GetChannelRunsShared, // the ledger only reads the runs (jarvisstate.Shipped, an id set)
 		gatherAttention: jarvis.GatherAttention,
 		now:             func() int64 { return time.Now().UnixMilli() },
 	}

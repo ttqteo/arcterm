@@ -13,10 +13,15 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
+// channelRuns is taskStartBase's read of a channel's runs, a seam so a test can see that it takes the shared list: it
+// runs at every task start and skip, and a full decode of a channel of thousands of runs each time is the cost the
+// shared read avoids. taskStartBase only reads the runs.
+var channelRuns = wstore.GetChannelRunsShared
+
 // taskStartBase is the commit a task's first attempt started from, read from its oldest worker run in a tree: the
 // task's RunID moves on at every retry. Empty when no attempt of it ran in one.
 func taskStartBase(ctx context.Context, g *waveobj.TaskGroup, taskID string) (string, error) {
-	runs, err := wstore.GetChannelRuns(ctx, g.ChannelId)
+	runs, err := channelRuns(ctx, g.ChannelId)
 	if err != nil {
 		return "", fmt.Errorf("loading task %s's runs: %w", taskID, err)
 	}

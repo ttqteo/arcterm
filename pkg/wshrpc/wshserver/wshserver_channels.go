@@ -73,7 +73,8 @@ func (ws *WshServer) GetChannelsCommand(ctx context.Context) (*wshrpc.CommandGet
 }
 
 func (ws *WshServer) GetChannelRunsCommand(ctx context.Context, data wshrpc.CommandGetChannelRunsData) (*wshrpc.CommandGetChannelRunsRtnData, error) {
-	runs, err := wstore.GetChannelRuns(ctx, data.ChannelId)
+	// the shared list: a view polls this, and the runs are only read, serialized whole or cut into copies by listedRuns
+	runs, err := wstore.GetChannelRunsShared(ctx, data.ChannelId)
 	if err != nil {
 		return nil, fmt.Errorf("getting channel runs: %w", err)
 	}
