@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **An Undo holds the board on the real drawer** (`Drawer.UndoBegin` / `UndoDone`, `undoBoardTurn`; the
+  scenarios `boards-chat` 6b and `board-model-frame` 3 and 5 run it against stubs, never a live wavesrv). On a board
+  whose agent drew a turn: press Undo in History: the drawing goes, the row reads undone and the toast says "Undid the
+  turn". Right after, ask the drawer for another drawing: it runs (the board was handed back) and lands. In
+  `waveapp.log` no line `no one ended its undo hold` appears.
 - [ ] (arcterm) **Study surface: how it moves, and the read that fails** (`studywordsview.tsx`, `studyoverview.tsx`,
   `studycharts.tsx`; the scenarios `study-surface-overview` and `study-surface-words` check end states only, never the
   motion). On Study → Words: press Space on a card: the answer and the four grades open under the sentence and the card

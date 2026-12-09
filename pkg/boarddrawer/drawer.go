@@ -22,6 +22,16 @@ const (
 	BusyReason        = "the drawer is answering; ask once this answer lands"
 	StopTooLateReason = "the answer is already on its way to the board"
 
+	// why an Undo is refused (UndoBegin), or the board is, while one holds it
+	UndoBusyReason       = "a turn is drawing on this board: undo once its drawing has landed"
+	UndoingReason        = "an undo is taking the board's latest turn back: try again in a moment"
+	UndoInboxReason      = "a drawing is waiting to land on this board: undo once it has"
+	NoUndoReason         = "this board has no turn to undo"
+	UndoLatestOnlyReason = "only the latest drawn turn can be undone"
+
+	// the start value of Drawer.UndoHoldMax
+	defaultUndoHoldMax = time.Minute
+
 	// MaxResumeTokens is the drawer session's context past which the next turn starts a new session instead of
 	// resuming. Boards used for a day reached 224k after 10-13 drawings (2026-11-27), each turn re-reading all of it.
 	MaxResumeTokens = 100_000
@@ -71,7 +81,9 @@ type Deps struct {
 	// session and the cursor to read from next time. An agent that cannot be read costs the turn nothing.
 	ReadAgent func(ctx context.Context, agent wshrpc.BoardAgent, sinceTs int64) (text, sessionId string, cursorTs int64, err error)
 	Deliver   func(a wshrpc.BoardAnswer) error
-	Publish   func(u wshrpc.BoardUpdateData)
+	// Inbox is how many answers wait in the board's inbox, delivered and not yet acked; nil: none
+	Inbox   func(b Board) (int, error)
+	Publish func(u wshrpc.BoardUpdateData)
 	// Forward is called, outside any talk update, once a turn is saved as forwarded
 	Forward func(b Board, turnId string)
 	Run     func(ctx context.Context, cwd string, c Call) (Reply, error) // nil: RunModel
@@ -83,6 +95,9 @@ type boardKey struct{ project, boardId string }
 
 // boardRun is a board the drawer is busy on: the turn it runs and the requests waiting behind it. The board stays busy
 // until the running turn is over, which for a drawing is until it has landed on the board.
+//
+// An Undo holds a board the same way, as a boardRun with no turn (hold): nothing runs, so nothing can land and replace
+// the snapshot the undo reads, and what the agent asks meanwhile queues as behind a turn.
 type boardRun struct {
 	turnId    string
 	ctx       context.Context
@@ -90,6 +105,10 @@ type boardRun struct {
 	queue     []string      // waiting turn ids, oldest first
 	delivered bool          // the turn's answer is in the inbox: a Stop is too late to keep it off the board
 	landed    chan struct{} // closed once the turn's drawing is acked or fails to land
+
+	hold  bool        // an Undo holds the board: no turn runs, and turnId, ctx, cancel and landed are unset
+	timer *time.Timer // a hold's expiry
+	board Board       // a hold: the board of the request that queued behind it, which carries its drawer's folder
 }
 
 // begin makes turnId the running turn, with the context Stop cancels. Called under d.mu as the turn is made current,
@@ -114,6 +133,9 @@ type Drawer struct {
 	mu      sync.Mutex
 	boards  map[boardKey]*boardRun
 	changed map[boardKey]chan struct{} // closed, and dropped, when a board's turn changes: what Wait wakes on
+	// UndoHoldMax is how long an Undo's hold lasts when nothing ends it: the window reloaded mid-undo. This is not what
+	// keeps a landing from racing an undo (an undo takes well under a second), only the net under a hold nobody ends.
+	UndoHoldMax time.Duration
 }
 
 func New(d Deps) *Drawer {
@@ -126,22 +148,27 @@ func New(d Deps) *Drawer {
 	if d.NewId == nil {
 		d.NewId = uuid.NewString
 	}
-	return &Drawer{d: d, boards: map[boardKey]*boardRun{}, changed: map[boardKey]chan struct{}{}}
+	return &Drawer{d: d, boards: map[boardKey]*boardRun{}, changed: map[boardKey]chan struct{}{}, UndoHoldMax: defaultUndoHoldMax}
 }
 
 func keyOf(b Board) boardKey { return boardKey{b.Project, b.BoardId} }
 
+// Busy is whether a turn runs on the board, or waits for one to: what list state and delete look at. An Undo's hold
+// alone is not busy, since it is over in well under a second and only the drawer's own board is held; requests
+// that queued behind it are, since they are turns that will run.
 func (d *Drawer) Busy(b Board) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.boards[keyOf(b)] != nil
+	run := d.boards[keyOf(b)]
+	return run != nil && (!run.hold || len(run.queue) > 0)
 }
 
 // Ask adds in to the board's talk and runs it. in names its Kind (ask or request) and carries what the caller means to
 // say: Question, On, SelectedIds, DrawingId (the drawing in view when the line was asked), Context (a request's
 // briefing), From (the turn a send-the-other-way redoes) and Model (a request made with --model). Every other field is
 // the drawer's to set. While a turn runs, an ask is refused with BusyReason, and a request waits behind
-// it instead. An ask with From set is the person's line sent to be drawn: it may not be flagged as a question.
+// it instead, and so does it while an Undo holds the board (an ask is then refused with UndoingReason). An ask with
+// From set is the person's line sent to be drawn: it may not be flagged as a question.
 func (d *Drawer) Ask(b Board, in wshrpc.BoardTurn) (wshrpc.BoardTurn, error) {
 	if in.Kind != KindAsk && in.Kind != KindRequest {
 		return wshrpc.BoardTurn{}, fmt.Errorf("a turn is an %s or a %s, not %q", KindAsk, KindRequest, in.Kind)
@@ -156,7 +183,7 @@ func (d *Drawer) Ask(b Board, in wshrpc.BoardTurn) (wshrpc.BoardTurn, error) {
 	run := d.boards[keyOf(b)]
 	if run != nil && t.Kind == KindAsk {
 		d.mu.Unlock()
-		return wshrpc.BoardTurn{}, errors.New(BusyReason)
+		return wshrpc.BoardTurn{}, errors.New(busyReasonOf(run))
 	}
 	if run != nil {
 		t.State, t.StartedTs = StateWaiting, 0
@@ -171,6 +198,10 @@ func (d *Drawer) Ask(b Board, in wshrpc.BoardTurn) (wshrpc.BoardTurn, error) {
 	}
 	if run != nil {
 		run.queue = append(run.queue, t.ID)
+		if run.hold {
+			// the request starts when the hold ends, and the undo's board knows no folder for its drawer
+			run.board = b
+		}
 	} else {
 		d.boards[keyOf(b)] = newRun(t.ID)
 	}
@@ -182,13 +213,21 @@ func (d *Drawer) Ask(b Board, in wshrpc.BoardTurn) (wshrpc.BoardTurn, error) {
 	return t, nil
 }
 
+// busyReasonOf is why the person's ask, or a Retry, finds the board taken: a turn runs on it, or an Undo holds it.
+func busyReasonOf(run *boardRun) string {
+	if run.hold {
+		return UndoingReason
+	}
+	return BusyReason
+}
+
 // Stop cancels the running turn only: it ends stopped, with nothing delivered; waiting requests still run. Once the
 // turn's drawing is in the inbox it is too late: the drawing will land.
 func (d *Drawer) Stop(b Board) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	run := d.boards[keyOf(b)]
-	if run == nil {
+	if run == nil || run.hold {
 		return errors.New("the drawer is not answering on this board")
 	}
 	if run.delivered {
@@ -218,9 +257,9 @@ func (d *Drawer) Retry(b Board, turnId string) error {
 // startOwn runs the turn fn readies in the talk, refusing while the board is busy: Retry is the person's ask.
 func (d *Drawer) startOwn(b Board, fn func(*wshrpc.BoardTalk) (*wshrpc.BoardTurn, error)) error {
 	d.mu.Lock()
-	if d.boards[keyOf(b)] != nil {
+	if run := d.boards[keyOf(b)]; run != nil {
 		d.mu.Unlock()
-		return errors.New(BusyReason)
+		return errors.New(busyReasonOf(run))
 	}
 	var turn wshrpc.BoardTurn
 	_, err := d.d.UpdateTalk(b, func(talk *wshrpc.BoardTalk) error {
@@ -309,6 +348,121 @@ func (d *Drawer) LandFailed(b Board, turnId, reason string) error {
 	return nil
 }
 
+// UndoBegin takes the board from the drawer for an Undo and returns the snapshot it will undo from, read under that
+// hold: from here no turn runs, so none can deliver or land and replace the snapshot before UndoDone says the undo is
+// over. It is refused (and holds nothing) while a turn runs or waits on the board or another undo holds it, while a
+// drawing waits in the board's inbox (after a restart it could still land, and Answered takes a turn the restart failed,
+// which would replace the snapshot mid-undo), and when the talk has no snapshot. The person's ask and Retry are
+// refused while it holds, and the agent's request waits for it, as behind a running turn.
+func (d *Drawer) UndoBegin(b Board) (wshrpc.BoardUndo, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if run := d.boards[keyOf(b)]; run != nil {
+		if run.hold {
+			return wshrpc.BoardUndo{}, errors.New(UndoingReason)
+		}
+		return wshrpc.BoardUndo{}, errors.New(UndoBusyReason)
+	}
+	if d.d.Inbox != nil {
+		waiting, err := d.d.Inbox(b)
+		if err != nil {
+			return wshrpc.BoardUndo{}, fmt.Errorf("reading the board's inbox: %w", err)
+		}
+		if waiting > 0 {
+			return wshrpc.BoardUndo{}, errors.New(UndoInboxReason)
+		}
+	}
+	talk, err := d.d.LoadTalk(b)
+	if err != nil {
+		return wshrpc.BoardUndo{}, err
+	}
+	if talk.Undo == nil {
+		return wshrpc.BoardUndo{}, errors.New(NoUndoReason)
+	}
+	run := &boardRun{hold: true}
+	if d.UndoHoldMax > 0 {
+		run.timer = time.AfterFunc(d.UndoHoldMax, func() { d.expireHold(b, run) })
+	}
+	d.boards[keyOf(b)] = run
+	return *talk.Undo, nil
+}
+
+// UndoDone ends an Undo. failed is why the frontend could not take the turn back, "" when it did. A failed undo changed
+// nothing, so the snapshot stays; one that went through drops the snapshot and stamps the turn UndoneTs, if turnId is
+// the turn the snapshot belongs to (the board's latest drawn one), else it is refused. The hold ends either way, even
+// when the done is refused: a board is never held by a done that did not come out right. A done that finds no hold
+// (it arrived after the hold ran out) still runs the snapshot check and releases nothing.
+func (d *Drawer) UndoDone(b Board, turnId, failed string) error {
+	defer d.ReleaseUndo(b)
+	if turnId == "" {
+		return errors.New("turnid is required")
+	}
+	if failed != "" {
+		return nil
+	}
+	var turn wshrpc.BoardTurn
+	now := d.d.Now()
+	_, err := d.d.UpdateTalk(b, func(talk *wshrpc.BoardTalk) error {
+		i := slices.IndexFunc(talk.Turns, func(t wshrpc.BoardTurn) bool { return t.ID == turnId })
+		switch {
+		case i < 0:
+			return errNoTurn
+		case talk.Undo == nil || talk.Undo.TurnId != turnId:
+			return errors.New(UndoLatestOnlyReason)
+		}
+		talk.Undo = nil
+		talk.Turns[i].UndoneTs = now
+		turn = talk.Turns[i]
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	d.publishTurn(b, turn)
+	return nil
+}
+
+// ReleaseUndo ends the Undo's hold on the board, if it has one, and starts the first request that waited for it. A turn
+// that runs on the board is not a hold and stays. UndoDone calls it; so does a done for a board that can no longer be
+// read, which has no talk to update.
+func (d *Drawer) ReleaseUndo(b Board) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if run := d.boards[keyOf(b)]; run != nil && run.hold {
+		d.release(run, b)
+	}
+}
+
+// expireHold ends run's hold when nothing did, with a log line. A timer that fires late belongs to its own hold: once
+// that ended, the board is free, held by another undo (another run) or running the request that followed (run is no
+// longer a hold), and none of these is its to release.
+func (d *Drawer) expireHold(b Board, run *boardRun) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.boards[keyOf(b)] != run || !run.hold {
+		return
+	}
+	log.Printf("boarddrawer: board %s: no one ended its undo hold in %s; releasing it", b.BoardId, d.UndoHoldMax)
+	d.release(run, b)
+}
+
+// release ends the hold run, the board's run. With requests waiting the first one takes the board over, as the next turn
+// of a drawer loop does: run becomes its turn. Called under d.mu.
+func (d *Drawer) release(run *boardRun, b Board) {
+	if run.timer != nil {
+		run.timer.Stop()
+	}
+	if len(run.queue) == 0 {
+		delete(d.boards, keyOf(b))
+		return
+	}
+	var turnId string
+	turnId, run.queue = run.queue[0], run.queue[1:]
+	run.hold = false
+	run.begin(turnId)
+	go d.loop(run.board, turnId)
+}
+
 // Wait returns the turn once it is answered, failed, stopped or forwarded, or as it is when ctx ends (still waiting or
 // answering): a caller that gives up on the wait finds out from the state, not an error.
 func (d *Drawer) Wait(ctx context.Context, b Board, turnId string) (wshrpc.BoardTurn, error) {
@@ -353,7 +507,10 @@ func (d *Drawer) failStale(b Board) (wshrpc.BoardTalk, []wshrpc.BoardTurn, error
 	defer d.mu.Unlock()
 	var live []string
 	if run := d.boards[keyOf(b)]; run != nil {
-		live = append([]string{run.turnId}, run.queue...)
+		live = slices.Clone(run.queue)
+		if !run.hold {
+			live = append([]string{run.turnId}, live...)
+		}
 	}
 	stale := func(t wshrpc.BoardTurn) bool {
 		return (t.State == StateAnswering || t.State == StateWaiting) && !slices.Contains(live, t.ID)
@@ -496,6 +653,9 @@ func (d *Drawer) answer(ctx context.Context, b Board, talk wshrpc.BoardTalk, tur
 	if err != nil {
 		return Answer{}, errors.New(wontOpenHead + err.Error())
 	}
+	// a --model request on a board with no model frame yet starts the model: its prompt and its checks are the model
+	// board's, though the board has no model frame to show for it until this turn lands
+	scene.ModelTurn = turn.Model && scene.Model == ""
 	// on a model board, a person's ask with no live drawing in view edits the model frame: the prompt and the checks both
 	// see it as the drawing in view. The turn saved on the talk keeps what was really in view, for Retry.
 	if _, live := scene.Frames[turn.DrawingId]; turn.Kind != KindRequest && scene.Model != "" && !live {
