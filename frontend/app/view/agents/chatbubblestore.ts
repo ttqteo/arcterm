@@ -45,6 +45,25 @@ import { projectsAtom } from "./projectsstore";
 // the open windows: an agent's id, or a board's draft window (chatbubbledraft.ts draftWindowId); one at a time
 export const bubbleOpenAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
+// the windows the person folded (the Fold button, a click on the open window's bubble): the focus coming back to such a
+// bubble (another agent picked, then this one again) leaves it folded (chatbubble.ts windowToOpen) until the person opens
+// it. In memory only, like the open set
+export const bubbleFoldedAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
+
+function markFolded(id: string, folded: boolean): void {
+    const now = globalStore.get(bubbleFoldedAtom);
+    if (now.has(id) === folded) {
+        return;
+    }
+    const next = new Set(now);
+    if (folded) {
+        next.add(id);
+    } else {
+        next.delete(id);
+    }
+    globalStore.set(bubbleFoldedAtom, next);
+}
+
 // each board's draft (its text and its Model/Effort pick), by board key, kept while its window is folded. In memory only:
 // an app restart drops it
 export const boardDraftsAtom = atom<BoardDrafts>(new Map()) as PrimitiveAtom<BoardDrafts>;
@@ -73,6 +92,7 @@ export function toggleBubble(id: string): void {
     const open = globalStore.get(bubbleOpenAtom);
     if (open.has(id) && globalStore.get(bubbleFoldingAtom) === id) {
         stopFoldMotion();
+        markFolded(id, false);
         return;
     }
     if (open.has(id)) {
@@ -80,6 +100,7 @@ export function toggleBubble(id: string): void {
         return;
     }
     stopFoldMotion();
+    markFolded(id, false);
     // an agent's window opening over the draft being sent is that draft's agent going live (or, rarely, another bubble
     // pressed meanwhile): it takes the draft window's place as it stands, without an entrance
     const sent = globalStore.get(draftSentAtom);
@@ -133,6 +154,7 @@ export function foldBubbleMoving(id: string): void {
     if (!globalStore.get(bubbleOpenAtom).has(id) || globalStore.get(bubbleFoldingAtom) === id) {
         return;
     }
+    markFolded(id, true);
     if (reducedMotion()) {
         foldBubble(id);
         return;
@@ -161,6 +183,8 @@ export function foldBubble(id: string): void {
  *  Agent surface, which opens the focused bubble's window as the board comes to the front (windowToOpen). */
 export function showBoardBesideChat(agentId: string): void {
     globalStore.set(bubbleSplitAtom, true);
+    // asked for the chat beside the board: a fold the person did earlier does not keep its window shut
+    markFolded(agentId, false);
     if (globalStore.get(bubbleAloneAtom) === agentId) {
         globalStore.set(bubbleAloneAtom, null);
     }

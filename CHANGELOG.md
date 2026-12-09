@@ -63,6 +63,8 @@ and a picture given to a line that is not big.
   started from one of arcterm's own terminals no longer carries that profile over into the reopened app.
 - After Mark unread from here, scrolling the Chat up no longer marks those turns read again: only scrolling back down
   to them, or leaving the agent, reads them.
+- A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
+  it opens again only when you open it.
 
 ## 1.17.0 — 2026-12-09
 
