@@ -1,0 +1,427 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+//
+// What English study mode draws in Chat (docs/superpowers/specs/2026-12-09-english-study-mode-design.md, board
+// Chat.dc.html items 1-7 and Toggle.dc.html's thin line). Each is a row of its own beside the item it belongs to, as the
+// judge's line is (chatjudgeline.tsx), never inside the item's cached element: the toggle line over a message, the
+// correction box or the Reading card under a message of yours (right-aligned to its bubble), the two folded summaries
+// under a reply. What each draws is chatstudy.ts's noteDraw; the notes and the asks are chatstudystore.ts's.
+//
+// Motion: a row that arrives while Chat is open opens its height on the spring and fades in on the micro ease; one read
+// back with the session (a remount, a reopened app) is drawn at once. `Checking your English` and the box that replaces
+// it cross-fade, the row's height riding the spring between them (CardSlot), and a note that ends up drawing nothing
+// closes the row the same way. Under reduced motion it all mounts at its end state.
+// Markers for the scenarios: [data-chat-study-mark] (the item it stands over), [data-chat-study-you] with data-state
+// (checking, box or reading), [data-chat-study-checking], [data-chat-study-box], [data-chat-study-row] by label,
+// [data-chat-study-reading], [data-chat-study-word], [data-chat-study-summary] (the item it is under) and
+// [data-chat-study-fold] (short or vi) with [data-chat-study-fold-text] once open.
+
+import { MOTION, springReveal, turnTransition } from "@/app/element/motiontokens";
+import { pageHidden } from "@/app/element/pagehidden";
+import { usePartMotion } from "@/app/element/springbatch";
+import { cn } from "@/util/util";
+import { Check, ChevronRight, Loader2 } from "lucide-react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { memo, useRef, useState, type ReactNode, type Ref } from "react";
+import { CardSlot, FOCUS_RING } from "../agents/chatbrainstormparts";
+import type { BoxRow, StudyDraw } from "./chatstudy";
+import { countStudyOpen, type ChatStudyDraw, type SummaryDraw } from "./chatstudystore";
+
+/** how far under its message a row sits, whatever gap the column keeps between its rows */
+const UNDER_MESSAGE = 8;
+
+const LABEL = "flex-none pt-px text-[11.5px] text-muted";
+
+/** The toggle line over the message it stands over (`English only on · Easy`), and the rows that go under a message of
+ *  yours or a reply, for one item: arrays of rows for chatconversation.tsx to place before and after the item's own. `gap` is
+ *  the gap of the column they sit in, which a row takes back to sit where it belongs. */
+export function chatStudyBefore(study: ChatStudyDraw | null, itemKey: string, gap: number): ReactNode[] {
+    const mark = study?.marks.get(itemKey);
+    return mark == null
+        ? []
+        : [
+              <StudyMark
+                  key={`study-mark:${itemKey}`}
+                  itemKey={itemKey}
+                  label={mark.label}
+                  fresh={mark.fresh}
+                  gap={gap}
+              />,
+          ];
+}
+
+export function chatStudyAfter(study: ChatStudyDraw | null, itemKey: string, gap: number): ReactNode[] {
+    if (study == null) {
+        return [];
+    }
+    const you = study.you.get(itemKey);
+    if (you != null) {
+        return [
+            <StudyYou key={`study-you:${itemKey}`} itemKey={itemKey} draw={you.draw} fresh={you.fresh} gap={gap} />,
+        ];
+    }
+    const reply = study.reply.get(itemKey);
+    return reply != null
+        ? [
+              <StudyReply
+                  key={`study-reply:${itemKey}`}
+                  itemKey={itemKey}
+                  session={study.session}
+                  noteKey={reply.key}
+                  draw={reply.draw}
+                  fresh={reply.fresh}
+                  gap={gap}
+              />,
+          ]
+        : [];
+}
+
+/** One row's shell: it opens under its message on the spring and closes the same way, clipped only while it moves, so a
+ *  copy button hanging under the bubble is never cut at rest. `margin` is where it sits relative to the column's gap. */
+function StudyShell({
+    opens,
+    gap,
+    margin,
+    reduce,
+    attrs,
+    children,
+}: {
+    opens: boolean;
+    gap: number;
+    margin: number;
+    reduce: boolean;
+    attrs: Record<string, string>;
+    children: ReactNode;
+}) {
+    const present = useIsPresent();
+    const [settled, setSettled] = useState(!opens);
+    const closed = { opacity: 0, height: 0, marginTop: -gap };
+    const spring = reduce
+        ? { duration: 0 }
+        : {
+              height: MOTION.spring,
+              marginTop: MOTION.spring,
+              opacity: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
+          };
+    return (
+        <motion.div
+            initial={opens ? closed : false}
+            animate={{ opacity: 1, height: "auto", marginTop: margin, transition: spring }}
+            exit={{ ...closed, transition: spring }}
+            onAnimationComplete={() => setSettled(true)}
+            className={cn("min-w-0", settled && present ? undefined : "overflow-hidden")}
+            {...attrs}
+        >
+            {children}
+        </motion.div>
+    );
+}
+
+/** one state's fade in and out, on the micro ease (at once under reduced motion) */
+function stateFade(reduce: boolean) {
+    const fade = reduce ? { duration: 0 } : { duration: MOTION.durMicro, ease: MOTION.easeFluid };
+    return {
+        initial: reduce ? false : { opacity: 0 },
+        animate: { opacity: 1, transition: fade },
+        exit: { opacity: 0, transition: fade },
+    } as const;
+}
+
+// the thin line that marks where the toggle went on or off: a rule each side of the words
+function StudyMark({ itemKey, label, fresh, gap }: { itemKey: string; label: string; fresh: boolean; gap: number }) {
+    const reduce = useReducedMotion();
+    return (
+        <StudyShell
+            opens={fresh && !pageHidden()}
+            gap={gap}
+            margin={0}
+            reduce={!!reduce}
+            attrs={{ "data-chat-study-mark": itemKey }}
+        >
+            <div className="flex items-center gap-[10px] text-[11.5px] text-muted">
+                <span className="h-px flex-1 bg-edge-faint" />
+                {label}
+                <span className="h-px flex-1 bg-edge-faint" />
+            </div>
+        </StudyShell>
+    );
+}
+
+// the note under a message of yours: `Checking your English` while it is made, then the box or the Reading card
+const StudyYou = memo(function StudyYou({
+    itemKey,
+    draw,
+    fresh,
+    gap,
+}: {
+    itemKey: string;
+    draw: StudyDraw | null;
+    fresh: boolean;
+    gap: number;
+}) {
+    const reduce = useReducedMotion() ?? false;
+    // a row that was not there (a note that drew nothing yet) and now is opens as an arriving one does
+    const wasAbsent = useRef(false);
+    if (draw == null) {
+        wasAbsent.current = true;
+    }
+    return (
+        <AnimatePresence>
+            {draw != null && draw.kind !== "summary" ? (
+                <StudyShell
+                    key="row"
+                    opens={(fresh || wasAbsent.current) && !pageHidden()}
+                    gap={gap}
+                    margin={UNDER_MESSAGE - gap}
+                    reduce={reduce}
+                    attrs={{ "data-chat-study-you": itemKey, "data-state": draw.kind }}
+                >
+                    <CardSlot swap={draw.kind}>
+                        <div className="relative flex flex-col items-end">
+                            <AnimatePresence mode="popLayout" initial={false}>
+                                {draw.kind === "checking" ? (
+                                    <Checking key="checking" reduce={reduce} />
+                                ) : draw.kind === "box" ? (
+                                    <CorrectionBox key="box" rows={draw.rows} reduce={reduce} />
+                                ) : (
+                                    <ReadingCard key="reading" draw={draw} reduce={reduce} />
+                                )}
+                            </AnimatePresence>
+                        </div>
+                    </CardSlot>
+                </StudyShell>
+            ) : null}
+        </AnimatePresence>
+    );
+});
+
+// `ref` is the element AnimatePresence pops out of flow while the state leaves, so it goes on the motion element
+function Checking({ reduce, ref }: { reduce: boolean; ref?: Ref<HTMLDivElement> }) {
+    const present = useIsPresent();
+    return (
+        <motion.div
+            ref={ref}
+            data-chat-study-checking=""
+            {...stateFade(reduce)}
+            aria-hidden={present ? undefined : true}
+            className="flex items-center gap-[6px] pr-1 text-[12px] text-muted"
+        >
+            <Loader2
+                size={12}
+                strokeWidth={2}
+                aria-hidden
+                className="flex-none animate-spin motion-reduce:animate-none"
+            />
+            Checking your English
+        </motion.div>
+    );
+}
+
+// the frame of the box and the Reading card: right-aligned to the bubble, as wide as the board's 520px allows
+const BOX =
+    "flex w-[520px] max-w-[75%] flex-col gap-2 rounded-[12px] border border-edge-mid px-3 py-[10px] text-[13px] leading-[1.5]";
+
+function CorrectionBox({ rows, reduce, ref }: { rows: BoxRow[]; reduce: boolean; ref?: Ref<HTMLDivElement> }) {
+    const present = useIsPresent();
+    return (
+        <motion.div
+            ref={ref}
+            data-chat-study-box=""
+            {...stateFade(reduce)}
+            aria-hidden={present ? undefined : true}
+            className={cn(BOX, !present && "pointer-events-none")}
+        >
+            {rows.map((row) => (
+                <div key={row.label} data-chat-study-row={row.label} className="flex gap-[10px]">
+                    {row.label === "Good" ? (
+                        <span className="flex w-[46px] flex-none items-center gap-1 pt-px text-[11.5px] text-success">
+                            <Check size={12} strokeWidth={2.4} aria-hidden />
+                            Good
+                        </span>
+                    ) : (
+                        <span className={cn(LABEL, "w-[46px]")}>{row.label}</span>
+                    )}
+                    {row.label === "Fix" ? (
+                        <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
+                            {row.fixes.map((fix, i) => (
+                                <div key={i} data-chat-study-fix="" className="[overflow-wrap:anywhere]">
+                                    <span className="text-error line-through">{fix.wrong}</span>{" "}
+                                    <span className="text-muted">→</span>{" "}
+                                    <span className="text-success">{fix.right}</span>
+                                    {fix.why != null ? <div className="text-[12px] text-ink-mid">{fix.why}</div> : null}
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <span
+                            className={cn(
+                                "min-w-0 flex-1 [overflow-wrap:anywhere]",
+                                row.label === "Also" ? "text-secondary" : "text-primary"
+                            )}
+                        >
+                            {row.text}
+                        </span>
+                    )}
+                </div>
+            ))}
+        </motion.div>
+    );
+}
+
+// the card under a message that holds a long paste: what you typed around it, corrected; the words the paste taught, which
+// the notebook already holds; and the paste's two summaries, folded
+function ReadingCard({
+    draw,
+    reduce,
+    ref,
+}: {
+    draw: Extract<StudyDraw, { kind: "reading" }>;
+    reduce: boolean;
+    ref?: Ref<HTMLDivElement>;
+}) {
+    const present = useIsPresent();
+    return (
+        <motion.div
+            ref={ref}
+            data-chat-study-reading=""
+            {...stateFade(reduce)}
+            aria-hidden={present ? undefined : true}
+            className={cn(BOX, !present && "pointer-events-none")}
+        >
+            {draw.own != null ? (
+                <div className="flex gap-[10px]">
+                    <span className={cn(LABEL, "w-[56px]")}>Reading</span>
+                    <span className="min-w-0 flex-1 text-secondary [overflow-wrap:anywhere]">
+                        Your message: <span className="text-primary">{draw.own}</span>
+                    </span>
+                </div>
+            ) : null}
+            {draw.words.length > 0 ? (
+                <div className="flex gap-[10px]">
+                    <span className={cn(LABEL, "w-[56px]")}>Words</span>
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px]">
+                        {draw.words.map((word) => (
+                            <span
+                                key={word}
+                                data-chat-study-word=""
+                                title={word}
+                                className="max-w-full truncate rounded-full border border-edge-mid px-2 py-px text-[12px] text-secondary"
+                            >
+                                {word}
+                            </span>
+                        ))}
+                        <span className="text-[12px] text-muted">added to Notebook</span>
+                    </span>
+                </div>
+            ) : null}
+            {draw.short != null ? <SummaryFold id="short" label="In short" text={draw.short} /> : null}
+            {draw.vi != null ? <SummaryFold id="vi" label="Tóm tắt tiếng Việt" text={draw.vi} /> : null}
+        </motion.div>
+    );
+}
+
+// the two rows under a study reply, folded until pressed
+const StudyReply = memo(function StudyReply({
+    itemKey,
+    session,
+    noteKey,
+    draw,
+    fresh,
+    gap,
+}: {
+    itemKey: string;
+    session: string;
+    noteKey: string;
+    draw: SummaryDraw | null;
+    fresh: boolean;
+    gap: number;
+}) {
+    const reduce = useReducedMotion() ?? false;
+    const wasAbsent = useRef(false);
+    if (draw == null) {
+        wasAbsent.current = true;
+    }
+    return (
+        <AnimatePresence>
+            {draw != null ? (
+                <StudyShell
+                    key="row"
+                    opens={(fresh || wasAbsent.current) && !pageHidden()}
+                    gap={gap}
+                    margin={UNDER_MESSAGE - gap}
+                    reduce={reduce}
+                    attrs={{ "data-chat-study-summary": itemKey }}
+                >
+                    <div className="flex max-w-[640px] flex-col gap-[2px] border-t border-edge-faint pt-2">
+                        {draw.short != null ? (
+                            <SummaryFold
+                                id="short"
+                                label="In short"
+                                text={draw.short}
+                                onOpen={() => countStudyOpen(session, noteKey, "short-opened")}
+                            />
+                        ) : null}
+                        {draw.vi != null ? (
+                            <SummaryFold
+                                id="vi"
+                                label="Tóm tắt tiếng Việt"
+                                text={draw.vi}
+                                onOpen={() => countStudyOpen(session, noteKey, "vi-opened")}
+                            />
+                        ) : null}
+                    </div>
+                </StudyShell>
+            ) : null}
+        </AnimatePresence>
+    );
+});
+
+/** A `›` row that opens in place into its text on the spring; closed by default, and its open state local, since a fold is
+ *  a glance. The brainstorm cards' Fold (chatbrainstormparts.tsx) draws a list of ✓ rows, so this is its twin for a
+ *  paragraph. `onOpen` is called as it opens, not as it closes. */
+function SummaryFold({ id, label, text, onOpen }: { id: string; label: string; text: string; onOpen?: () => void }) {
+    const [open, setOpen] = useState(false);
+    // reduced motion skips the spring: the text is there or gone at once
+    const part = usePartMotion(springReveal);
+    return (
+        <div className="flex min-w-0 flex-col">
+            <button
+                type="button"
+                data-chat-study-fold={id}
+                aria-expanded={open}
+                onClick={() => {
+                    if (!open) {
+                        onOpen?.();
+                    }
+                    setOpen(!open);
+                }}
+                className={cn(
+                    "flex h-[26px] w-fit cursor-pointer items-center gap-[6px] rounded-[4px] border-0 bg-transparent p-0 text-[12.5px] transition-colors duration-[140ms] hover:text-secondary motion-reduce:transition-none",
+                    open ? "text-secondary" : "text-muted",
+                    FOCUS_RING
+                )}
+            >
+                <ChevronRight
+                    size={12}
+                    strokeWidth={2}
+                    aria-hidden
+                    style={turnTransition}
+                    className={cn("flex-none transition-transform motion-reduce:transition-none", open && "rotate-90")}
+                />
+                {label}
+            </button>
+            <AnimatePresence initial={false}>
+                {open ? (
+                    <motion.div key="text" {...part} className="overflow-hidden">
+                        <div
+                            data-chat-study-fold-text={id}
+                            className="pb-1 pl-[18px] pt-[2px] text-[13px] leading-[1.55] text-secondary [overflow-wrap:anywhere]"
+                        >
+                            {text}
+                        </div>
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
+        </div>
+    );
+}

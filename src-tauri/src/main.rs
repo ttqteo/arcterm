@@ -15,6 +15,7 @@ mod launchmarks;
 mod macwindow;
 mod commands;
 mod notify;
+mod droppaths;
 mod pagekeys;
 mod paths;
 mod shellenv;
@@ -74,6 +75,13 @@ fn wsh_suffix() -> String {
 // The frontend names platforms as Node's process.platform does (isMacOS / isWindows in platformutil.ts).
 const FE_PLATFORM: &str = if cfg!(windows) { "win32" } else { BIN_OS };
 
+// This launch runs as a guest beside another Arc (paths::guest_from), decided once in main before anything reads it.
+static GUEST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+fn is_guest() -> bool {
+    GUEST.get().copied().unwrap_or(false)
+}
+
 fn host_name() -> String {
     if cfg!(windows) {
         return std::env::var("COMPUTERNAME").unwrap_or_default();
@@ -103,6 +111,8 @@ fn spawn_wavesrv(
     if let Some(path) = child_path {
         cmd.env("PATH", path);
     }
+    // the app's own WebView2 profile is not its terminals': a dev app or `task install` started from one would take it
+    cmd.env_remove("WEBVIEW2_USER_DATA_FOLDER");
     cmd.env("WAVETERM_AUTH_KEY", &auth_key)
         .env("WAVETERM_APP_PATH", &app_path)
         .env("WAVETERM_DATA_HOME", &data_home)
@@ -122,7 +132,8 @@ fn spawn_wavesrv(
     }
     // a bench launch's wavesrv leaves the person's global state alone too: the ~/.arc/bin/wsh copy, the harnesses'
     // steering and skills, the vault (pkg/wavebase NoGlobalInstall)
-    if bench::home().is_some() {
+    // and so does a guest's, beside another Arc that owns them
+    if bench::home().is_some() || is_guest() {
         cmd.env(paths::DEV_NO_GLOBAL_INSTALL_ENV, "1");
     }
     // wavesrv is a console-subsystem exe. A GUI (no-console) parent spawning it without this
@@ -214,6 +225,8 @@ fn start_backend(
     }
     if bench::home().is_some() {
         applog::log_line("[tauri] a bench launch; skipping the agent-hooks install");
+    } else if is_guest() {
+        applog::log_line("[tauri] a guest beside another Arc; skipping the agent-hooks install and every global write");
     } else if is_dev && std::env::var_os(paths::DEV_NO_GLOBAL_INSTALL_ENV).is_some() {
         applog::log_line("[tauri] ARC_DEV_NO_GLOBAL_INSTALL is set; skipping the agent-hooks install");
     } else {
@@ -526,6 +539,24 @@ fn open_debug_port_at_launch(identifier: &str) -> Option<String> {
     ))
 }
 
+// Drops a `--remote-debugging-port` the packaged app inherited from whoever opened it (debugport::without_port), so
+// the port opens only from the marker file. Every launch, a bench one too. Returns the line to log.
+#[cfg(all(windows, not(debug_assertions)))]
+fn drop_inherited_debug_port() -> Option<String> {
+    const ARGS_ENV: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+    let existing = std::env::var(ARGS_ENV).ok()?;
+    let kept = debugport::without_port(&existing)?;
+    if kept.is_empty() {
+        std::env::remove_var(ARGS_ENV);
+    } else {
+        std::env::set_var(ARGS_ENV, &kept);
+    }
+    Some(format!(
+        "[tauri] dropped an inherited DevTools port from {ARGS_ENV} ({existing}): only the data dir's {} file opens one",
+        debugport::MARKER_NAME
+    ))
+}
+
 // WKWebView underlines every word its English checker does not know, so every Vietnamese word typed in the app. Turning
 // that off in a box (spellcheck=false) also turns off macOS Text Replacement there (System Settings → Keyboard → Text
 // Replacements, such as sv → sinh viên), which WebKit runs only where spellcheck is on. So on a Mac the webview's own
@@ -548,22 +579,58 @@ fn main() {
     let path_probe = shellenv::PathProbe::start();
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
+    // Windows only: the identifier there is arcterm's own (tauri.windows.conf.json), and a guest is decided from
+    // %LOCALAPPDATA%. data_id names the local data dir every path below is built from: the legacy dev.arc.app for an
+    // install that already keeps its data there, else the identifier.
+    let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let guest = cfg!(windows)
+        && bench::home().is_none()
+        && paths::guest_from(
+            std::env::var(paths::GUEST_ENV).ok().as_deref(),
+            local_app_data.as_deref().is_some_and(paths::other_arc_installed),
+        );
+    let _ = GUEST.set(guest);
+    let identifier = context.config().identifier.clone();
+    let data_id = match &local_app_data {
+        Some(local) if cfg!(windows) => {
+            let legacy = paths::data_base_for(&local.join(paths::LEGACY_IDENTIFIER), cfg!(debug_assertions));
+            paths::data_dir_identifier(&identifier, guest, legacy.is_dir()).to_string()
+        }
+        _ => identifier.clone(),
+    };
     // a bench launch leaves the person's webview cache alone, whatever Settings → Storage marked
     let cache_note = if bench::home().is_some() {
         None
     } else {
-        clear_webview_cache_at_launch(&context.config().identifier)
+        clear_webview_cache_at_launch(&data_id)
     };
+    // the WebView2 profile (localStorage: drafts, layouts, prefs) stays beside the data it was kept with; Tauri's
+    // default is <LOCALAPPDATA>/<identifier>/EBWebView. The dev block below sets its own.
+    // An inherited folder is never this app's: it is whoever opened it, such as `task install` run in one of arcterm's
+    // own terminals, which carried 1.17.0's wrong EBWebView/EBWebView into the reopened app.
+    #[cfg(not(debug_assertions))]
+    let inherited_webview_note = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").map(|v| {
+        std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER");
+        format!("[tauri] dropped an inherited WEBVIEW2_USER_DATA_FOLDER ({}): the app picks its own profile", v.to_string_lossy())
+    });
+    #[cfg(not(debug_assertions))]
+    if data_id != identifier && bench::home().is_none() {
+        if let Some(local) = &local_app_data {
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", paths::webview_user_data_folder(local, &data_id));
+        }
+    }
     // before the dev block below, which then keeps it: WebView2 reads it when the first webview is created
     if let Some(home) = bench::home() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", bench::webview_dir(home));
     }
+    #[cfg(all(windows, not(debug_assertions)))]
+    let inherited_port_note = drop_inherited_debug_port();
     // a bench launch opens no port: it runs beside the person's arcterm, which may hold it
     #[cfg(all(windows, not(debug_assertions)))]
     let debug_port_note = if bench::home().is_some() {
         None
     } else {
-        open_debug_port_at_launch(&context.config().identifier)
+        open_debug_port_at_launch(&data_id)
     };
     // WebView2 reads these env vars before the webview is created, so they must be set here in
     // main (before the Tauri builder), not in the setup hook. Dev-only: compiled out of packaged.
@@ -590,7 +657,7 @@ fn main() {
         // app's window+wavesrv. See paths::dev_webview_data_dir.
         if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
             if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-                let app_local_data = PathBuf::from(local).join(&context.config().identifier);
+                let app_local_data = PathBuf::from(local).join(&data_id);
                 std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", paths::dev_webview_data_dir(&app_local_data));
             }
         }
@@ -662,7 +729,7 @@ fn main() {
             let data_base = match bench::home() {
                 Some(home) => bench::data_base(home),
                 None => paths::dev_data_base(
-                    paths::data_base_for(&app.path().app_local_data_dir()?, is_dev),
+                    paths::data_base_for(&app.path().app_local_data_dir()?.with_file_name(&data_id), is_dev),
                     is_dev,
                     std::env::var_os(paths::DEV_DATA_DIR_ENV),
                 ),
@@ -703,6 +770,7 @@ fn main() {
                 framestorage::keep_frame_storage(&w);
                 winframe::restore_and_track(&w);
                 pagekeys::watch(&w);
+                droppaths::watch(&w);
                 #[cfg(windows)]
                 foreground::watch_taskbar(&w);
             }
@@ -729,6 +797,14 @@ fn main() {
             }
             #[cfg(all(windows, not(debug_assertions)))]
             if let Some(note) = &app_id_note {
+                applog::log_line(note);
+            }
+            #[cfg(all(windows, not(debug_assertions)))]
+            if let Some(note) = &inherited_port_note {
+                applog::log_line(note);
+            }
+            #[cfg(not(debug_assertions))]
+            if let Some(note) = &inherited_webview_note {
                 applog::log_line(note);
             }
             #[cfg(all(windows, not(debug_assertions)))]

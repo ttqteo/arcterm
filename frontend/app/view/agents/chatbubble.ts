@@ -46,13 +46,17 @@ export function toggleOpen(open: ReadonlySet<string>, id: string): ReadonlySet<s
 }
 
 /** Pure: the window that opens when the focus moves to `focusId`: its own, when it is a bubble on the stage and not open
- *  already; undefined when nothing opens (not a bubble, or already open). Opening it folds any other, as a click does. */
+ *  already; undefined when nothing opens (not a bubble, already open, or a window the person folded, `folded`, which stays
+ *  folded until they open it again). Opening it folds any other, as a click does. */
 export function windowToOpen(
     focusId: string | undefined,
     bubbles: readonly string[],
-    open: ReadonlySet<string>
+    open: ReadonlySet<string>,
+    folded: ReadonlySet<string>
 ): string | undefined {
-    return focusId != null && bubbles.includes(focusId) && !open.has(focusId) ? focusId : undefined;
+    return focusId != null && bubbles.includes(focusId) && !open.has(focusId) && !folded.has(focusId)
+        ? focusId
+        : undefined;
 }
 
 /** Pure: the badge a bubble wears. An asking agent shows "?" whatever its unread count (a bubble is one agent, so

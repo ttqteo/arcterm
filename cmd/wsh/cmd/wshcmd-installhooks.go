@@ -50,6 +50,9 @@ var managedHooks = []managedHook{
 	// hook's decision, so it cannot ride on the per-tool report above
 	{Event: "PreToolUse", Matcher: "Agent|Task", Args: "agent-hook --gate", Timeout: 10},
 	{Event: "PreToolUse", Matcher: "AskUserQuestion", Args: "ask", Timeout: 3600},
+	// Claude's EndConversation ends the chat but leaves its tab open: this closes the tab as the person's close would.
+	// Synchronous, so the close is asked before the tool returns and the session goes
+	{Event: "PreToolUse", Matcher: "EndConversation", Args: "agent-hook --end-conversation", Timeout: 10},
 	{Event: "PostToolUse", Args: "agent-hook", Timeout: 10, Async: true},
 	{Event: "PostToolUse", Matcher: "AskUserQuestion", Args: "ask --clear", Timeout: 10},
 	// synchronous: its output is the turn's added context, which a background hook's never reaches
@@ -131,7 +134,7 @@ func isManagedCommand(command string) bool {
 	switch strings.TrimSpace(rest) {
 	// the agent-memory-* entries name removed subcommands and stay listed so a reinstall still
 	// recognizes — and therefore strips — a hook an older arcterm wrote
-	case "agent-hook", "agent-hook --gate", "agent-hook --skill-context", "ask", "ask --clear", "jarvis dag rules --inject", "effort reground --inject", "pair context --inject",
+	case "agent-hook", "agent-hook --gate", "agent-hook --skill-context", "agent-hook --end-conversation", "ask", "ask --clear", "jarvis dag rules --inject", "effort reground --inject", "pair context --inject",
 		"agent-memory-hook", "agent-memory-project", "agent-memory-project --inject":
 		return true
 	}

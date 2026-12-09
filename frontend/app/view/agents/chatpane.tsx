@@ -27,6 +27,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { loadEffortDetail } from "@/app/view/jarvis/effortstore";
+import { useEnglishOnly } from "@/app/view/study/studytogglechip";
 import { setTermCovered } from "@/app/view/term/termcover";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget, stringToBase64 } from "@/util/util";
@@ -1328,6 +1329,8 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     const wakingShown = wakingBubbleUp(pending);
     // a wake under way, from this box or anywhere else: the empty box says so rather than offering to wake it
     const wakingNow = useWaking(agent.id);
+    // English study mode's toggle is on and reaches this agent: the empty box asks for English
+    const englishOnly = useEnglishOnly(agent);
 
     // The replies the box suggests once the turn ends (chatsuggest.ts): the rules' at once, from the header's git read of
     // the repo; the model's when its call answers. Only the agent in focus on the Agent surface makes the call, so an
@@ -1849,7 +1852,8 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                                     (asleep && !wakingNow && agent.sleeping?.asking === true && boxAnswersAsk(agent.ask)
                                         ? answerWhileAsleepPlaceholder(agent.name)
                                         : null),
-                                wakingNow
+                                wakingNow,
+                                englishOnly
                             )}
                             dataAttrs={asleep ? { "data-sleeping-composer": agent.id } : undefined}
                         />

@@ -369,6 +369,78 @@ func TestAmendedResubmitAfterALightFailDispatches(t *testing.T) {
 	}
 }
 
+// The amendment dispatches with no further round, so the failed light round's picks are all the tasks get: a task the
+// lead kept (same id and title) keeps its pick, and a renamed, new or Model-line task does not.
+func TestAnAmendedResubmitKeepsTheLightPicksOfTheTasksItKept(t *testing.T) {
+	ctx, dag := seedLightDag(t)
+	if err := wstore.UpdateDag(ctx, dag.OID, func(g *waveobj.TaskGroup) error {
+		g.ReviewerPicks = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	captureSpawns(t)
+	newFakeLead(t)
+	schedule(t, ctx, dag.OID)
+	picks := []wshrpc.DagModelPick{
+		{TaskId: "t-1", Model: PickModel_Sonnet, Reason: "a field threaded through"},
+		{TaskId: "t-2", Model: PickModel_Sonnet, Reason: "one line at checkout"},
+	}
+	if err := RecordPlanReviewVerdict(ctx, dag.OID, lightReviewer(t, ctx, dag.OID).RunID, ReviewVerdict_Fail, "Task 2 names no scenario step", picks); err != nil {
+		t.Fatal(err)
+	}
+	kept := loadDag(t, ctx, dag.OID).Tasks
+	proposed := &waveobj.TaskGroup{Title: "revised", Parallelism: 1, PlanPath: "docs/superpowers/plans/p.md", Tasks: []waveobj.TaskNode{
+		{ID: "t-1", Label: kept[0].Label, State: TaskState_Pending},
+		{ID: "t-2", Label: "the checkout banner", State: TaskState_Pending},
+		{ID: "t-3", Label: "a new task", State: TaskState_Pending},
+	}}
+	g, err := ReplacePlanReviewProposal(ctx, dag.OID, proposed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.PlanReview.Amended {
+		t.Fatalf("want the resubmit to dispatch as amended, got %+v", g.PlanReview)
+	}
+	t1 := taskByID(g, "t-1")
+	if t1.ModelSource != waveobj.TaskModelSource_Reviewer || t1.RunSpec.Runtime != LightPickRoute.Runtime || t1.RunSpec.Model != LightPickRoute.Model || t1.PickReason != "a field threaded through" {
+		t.Fatalf("the kept task keeps its light pick, got %+v", t1)
+	}
+	for _, id := range []string{"t-2", "t-3"} {
+		if task := taskByID(g, id); task.ModelSource == waveobj.TaskModelSource_Reviewer || task.RunSpec.Model != "" {
+			t.Fatalf("%s was renamed or is new, so it takes no pick, got %+v", id, task)
+		}
+	}
+}
+
+func TestAnAmendedResubmitLeavesAModelLineAlone(t *testing.T) {
+	ctx, dag := seedLightDag(t)
+	if err := wstore.UpdateDag(ctx, dag.OID, func(g *waveobj.TaskGroup) error {
+		g.ReviewerPicks = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	captureSpawns(t)
+	newFakeLead(t)
+	schedule(t, ctx, dag.OID)
+	picks := []wshrpc.DagModelPick{{TaskId: "t-1", Model: PickModel_Sonnet, Reason: "a field threaded through"}}
+	if err := RecordPlanReviewVerdict(ctx, dag.OID, lightReviewer(t, ctx, dag.OID).RunID, ReviewVerdict_Fail, "Task 2 names no scenario step", picks); err != nil {
+		t.Fatal(err)
+	}
+	kept := loadDag(t, ctx, dag.OID).Tasks
+	proposed := &waveobj.TaskGroup{Title: "revised", Parallelism: 1, PlanPath: "docs/superpowers/plans/p.md", Tasks: []waveobj.TaskNode{
+		{ID: "t-1", Label: kept[0].Label, State: TaskState_Pending, RunSpec: waveobj.RunSpec{Model: "opus"}, ModelSource: waveobj.TaskModelSource_Plan},
+	}}
+	g, err := ReplacePlanReviewProposal(ctx, dag.OID, proposed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t1 := taskByID(g, "t-1"); t1.ModelSource != waveobj.TaskModelSource_Plan || t1.RunSpec.Model != "opus" {
+		t.Fatalf("the lead's Model line stands over the light pick, got %+v", t1)
+	}
+}
+
 func TestAcceptAfterALightFailIsNotAnAmendment(t *testing.T) {
 	ctx, dag := seedLightDag(t)
 	captureSpawns(t)

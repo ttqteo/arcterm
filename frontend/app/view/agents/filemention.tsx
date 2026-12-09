@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The `@` file picker of a text box: the New launcher's Task box and the chat box. An `@` typed lists the folder's files
-// above the box, the files the agent touched first and what the query matched marked, and a pick puts `@<path>` in the
-// text (launchermention.ts holds the pure rules). A path that starts at a root (`@../`, `@./`, `@~/`, `@D:/`, `@/`) is a
+// and the folders they sit in above the box, the files the agent touched first and what the query matched marked, and a
+// pick puts `@<path>` in the text (`@<folder>/` for a folder; launchermention.ts holds the pure rules). A name typed with
+// spaces (`@EBSI Web Sec`) keeps the list open while some file still holds every word (wideMentionMatches). A path that starts at a root (`@../`, `@./`, `@~/`, `@D:/`, `@/`) is a
 // walk instead: the picker lists that folder's entries, read off the disk, and a folder pick steps into it.
 
 import { FileIcon } from "@/app/element/fileicon";
@@ -12,18 +13,21 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { reloadFileIndex } from "@/app/view/code/codestore";
 import { makeConnRoute } from "@/util/util";
 import { Bot, File as FileGlyph, Flag, Folder, History, Monitor, MonitorDot, Play, Shapes, Users } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { EditorLike, KeyLike } from "./chateditor";
 import {
     browseMatches,
     browseQuery,
     fileMentionAt,
-    fileMentionMatches,
+    folderPaths,
     insertBrowsePick,
     insertFileMention,
     mentionMatchMask,
     mentionRuns,
+    projectMentionMatches,
     resolveBrowseDir,
+    wideMentionAt,
+    wideMentionMatches,
     type BrowseEntry,
 } from "./launchermention";
 import { menuGhost } from "./menughost";
@@ -44,16 +48,18 @@ export interface FileMentionState {
     onCaret: (el: EditorLike) => void;
 }
 
-// a row of the list: a path of the project's own ranking, an entry of the folder being walked (`key` is the text a
+// a row of the list: a file or folder of the project's own ranking (`dir`: a folder, its path without the slash), an entry of the folder being walked (`key` is the text a
 // pick writes for it: `../src/`, `../a.ts`), or an agent, run or council the text refers to (refmention.ts)
 type MentionRow =
-    | { kind: "path"; path: string }
+    | { kind: "path"; path: string; dir: boolean }
     | { kind: "entry"; key: string; name: string; isdir: boolean }
     | { kind: "ref"; item: RefItem };
 
 const rowKey = (row: MentionRow) =>
     row.kind === "path"
-        ? row.path
+        ? row.dir
+            ? `${row.path}/`
+            : row.path
         : row.kind === "entry"
           ? row.key
           : `ref:${row.item.kind}:${row.item.machine ?? ""}:${row.item.id}`;
@@ -139,9 +145,16 @@ export function useFileMention({
     // counts the closings: a folder still being read when the list closed must not land in the next opening's cache
     const opening = useRef(0);
     const base = filesRoot || cwd || "";
-    const mention = base === "" || onPill ? null : fileMentionAt(task, caret);
+    const own = listing?.root === filesRoot ? listing : null;
+    const folders = useMemo(() => (own?.paths == null ? [] : folderPaths(own.paths)), [own?.paths]);
+    // a name with spaces is a mention only while the project's files, already read, hold one it names
+    const narrow = base === "" || onPill ? null : fileMentionAt(task, caret);
+    const wide = narrow != null || onPill || own?.paths == null ? null : wideMentionAt(task, caret);
+    const wideRows =
+        wide == null || own?.paths == null ? [] : wideMentionMatches(wide.query, own.paths, folders, undefined, recent);
+    const mention = narrow ?? (wideRows.length > 0 ? wide : null);
     const open = mention != null && mention.start !== dismissed;
-    const browse = open ? browseQuery(mention.query) : null;
+    const browse = open && narrow != null ? browseQuery(mention.query) : null;
     const browseDir = browse?.dir ?? null;
     const projectOpen = open && browse == null && filesRoot !== "";
     useEffect(() => {
@@ -178,7 +191,6 @@ export function useFileMention({
             () => settle({ error: true })
         );
     }, [dirKey, browseDir, base, dirListing]);
-    const own = listing?.root === filesRoot ? listing : null;
     let rows: MentionRow[] = [];
     let note: string | null = null;
     if (browse != null) {
@@ -194,10 +206,9 @@ export function useFileMention({
         }
     } else if (projectOpen) {
         if (own?.paths != null) {
-            rows = fileMentionMatches(mention.query, own.paths, undefined, recent).map((path) => ({
-                kind: "path" as const,
-                path,
-            }));
+            const found =
+                narrow != null ? projectMentionMatches(mention.query, own.paths, folders, undefined, recent) : wideRows;
+            rows = found.map((m) => ({ kind: "path" as const, path: m.path, dir: m.dir }));
         } else {
             note = own?.error ? "Could not list the project's files" : "Listing files…";
         }
@@ -220,7 +231,7 @@ export function useFileMention({
     const choose = (row: MentionRow) => {
         const next =
             row.kind === "path"
-                ? insertFileMention(task, mention.start, caret, row.path)
+                ? insertFileMention(task, mention.start, caret, row.dir ? `${row.path}/` : row.path)
                 : row.kind === "ref"
                   ? insertRef(task, mention.start, caret, row.item)
                   : insertBrowsePick(task, mention.start, caret, browse.dir, row);
@@ -270,7 +281,10 @@ export function useFileMention({
             setCaret(el.selectionStart);
             setPick(0);
         }
-        if (atPill || fileMentionAt(el.value, el.selectionStart) == null) {
+        if (
+            atPill ||
+            (fileMentionAt(el.value, el.selectionStart) == null && wideMentionAt(el.value, el.selectionStart) == null)
+        ) {
             setDismissed(-1);
         }
     };
@@ -332,9 +346,14 @@ export function useFileMention({
                 const mask = mentionMatchMask(mention?.query ?? "", path);
                 return (
                     <>
-                        <FileIcon path={path} size={14} />
+                        {row.dir ? (
+                            <Folder size={14} className="shrink-0 text-muted" aria-hidden />
+                        ) : (
+                            <FileIcon path={path} size={14} />
+                        )}
                         <span className="shrink-0 text-[12px] text-primary">
                             <MatchRuns path={path} mask={mask} start={slash + 1} end={path.length} />
+                            {row.dir ? "/" : ""}
                         </span>
                         <span className="min-w-0 truncate text-[11px] text-muted">
                             {slash === -1 ? "" : <MatchRuns path={path} mask={mask} start={0} end={slash} />}
@@ -354,7 +373,7 @@ export function useFileMention({
             : menuGhost(
                   typed,
                   row.kind === "path"
-                      ? [row.path, row.path.slice(row.path.lastIndexOf("/") + 1)]
+                      ? [rowKey(row), rowKey(row).slice(row.path.lastIndexOf("/") + 1)]
                       : row.kind === "entry"
                         ? [row.name]
                         : [row.item.label]

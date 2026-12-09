@@ -26,6 +26,7 @@ export type PeekTarget = Exclude<
     | { kind: "board" }
     | { kind: "sessionideas" }
     | { kind: "cleanslate" }
+    | { kind: "study" }
 >;
 
 export type PeekItem = { target: PeekTarget; status: "loading" | "ready" };

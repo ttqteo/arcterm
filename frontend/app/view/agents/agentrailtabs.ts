@@ -23,6 +23,8 @@ import { AGENT_TREE_WIDE_PX } from "./rowfields";
 // "ask" is the side chat (Ask privately, railaskpane.tsx): questions about a passage of Chat that the agent is never sent,
 // there only while the agent's block has a thread or a passage waiting to be asked about
 // (docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md). Like Council it keeps the rail's own 300px.
+// "study" is English study mode's Today and Notebook (docs/superpowers/specs/2026-12-09-english-study-mode-design.md):
+// there for every Claude agent, last of the icon tabs (the open files' tabs follow it), fixed at the rail's 300px.
 export type RailTab =
     | "overview"
     | "tree"
@@ -34,10 +36,12 @@ export type RailTab =
     | "brainstorm"
     | "initiative"
     | "file"
-    | "summary";
+    | "summary"
+    | "study";
 
 /** What the agent has that a conditional tab needs: a worktree to list (and no subagent interior open), its own
- *  transcript, a side chat, a council it started, an attached brainstorm, a linked initiative, a pair it is in. */
+ *  transcript, a side chat, a council it started, an attached brainstorm, a linked initiative, a pair it is in, and
+ *  whether it is an agent English study mode covers (hasStudyTab). */
 export type RailHas = {
     tree: boolean;
     transcript: boolean;
@@ -46,6 +50,7 @@ export type RailHas = {
     brainstorm: boolean;
     initiative: boolean;
     decided: boolean;
+    study: boolean;
 };
 
 export const RAIL_HAS_NONE: RailHas = {
@@ -56,7 +61,14 @@ export const RAIL_HAS_NONE: RailHas = {
     brainstorm: false,
     initiative: false,
     decided: false,
+    study: false,
 };
+
+/** Whether the Study tab shows for an agent: every Claude agent (the harness unset means Claude, as everywhere in the
+ *  rail), not a plain terminal. The tab is the toggle's own readout, so it does not wait on the toggle being on. */
+export function hasStudyTab(agent: { agent?: string | null; kind?: string | null }): boolean {
+    return (agent.agent || "claude") === "claude" && agent.kind !== "terminal";
+}
 
 // a file opened into the panel: its absolute path, the directory it was resolved against, and the line to show
 export interface FileRef {
@@ -141,7 +153,7 @@ export function panelFor(panels: Record<string, PanelState>, agentId: string, de
     // File, Files, Transcript, Ask, Council, Brainstorm, Initiative and Decided are never the stored default: an unseen
     // agent has no file open, Files needs a cwd it may not have, Transcript a transcript, Ask a side chat, Council a
     // council, Brainstorm a brainstorm, Initiative an initiative and Decided a pair. An unseen agent that has a
-    // brainstorm, a pair or an initiative opens on it through contextPanel
+    // brainstorm, a pair or an initiative opens on it through contextPanel. Nor is Study: an agent opens on Overview
     return (
         panels[agentId] ?? {
             tab:
@@ -153,7 +165,8 @@ export function panelFor(panels: Record<string, PanelState>, agentId: string, de
                 defaultTab === "brainstorm" ||
                 defaultTab === "initiative" ||
                 defaultTab === "decided" ||
-                defaultTab === "summary"
+                defaultTab === "summary" ||
+                defaultTab === "study"
                     ? "overview"
                     : defaultTab,
             prevTab: "overview",
@@ -200,7 +213,8 @@ export function activeFile(p: PanelState): FileTab | null {
 // has.tree: the agent has a cwd to list and is not showing a subagent's interior. has.transcript: the agent itself has a
 // transcript file (its own, so it stays true while a subagent's interior is open). has.ask: the agent's block has a side
 // chat, or a passage waiting to be asked about. has.council: the agent started a council. has.brainstorm: a brainstorm is
-// attached. has.initiative: the agent is linked to an initiative. has.decided: the agent is in a pair
+// attached. has.initiative: the agent is linked to an initiative. has.decided: the agent is in a pair. has.study: a
+// Claude agent, whose Study tab comes last of the icon tabs, before the open files'
 export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
     const tabs: RailTab[] = ["overview"];
     if (has.tree) {
@@ -228,6 +242,9 @@ export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
     if (p.summary) {
         tabs.push("summary");
     }
+    if (has.study) {
+        tabs.push("study");
+    }
     if (p.files.length > 0) {
         tabs.push("file");
     }
@@ -237,7 +254,7 @@ export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
 // the tab a panel draws: Files with no worktree to list (the cwd is not resolved yet, or a subagent's interior is open)
 // falls back to Overview, while the stored tab stays Files for when the worktree is back; Transcript does the same
 // with no transcript, Ask with no side chat, Council with no council, Brainstorm with no brainstorm, Initiative with no
-// linked initiative and Decided with no pair
+// linked initiative, Decided with no pair and Study on an agent English study mode does not cover
 export function shownTab(p: PanelState, has: RailHas): RailTab {
     return (p.tab === "tree" && !has.tree) ||
         (p.tab === "transcript" && !has.transcript) ||
@@ -246,6 +263,7 @@ export function shownTab(p: PanelState, has: RailHas): RailTab {
         (p.tab === "brainstorm" && !has.brainstorm) ||
         (p.tab === "initiative" && !has.initiative) ||
         (p.tab === "decided" && !has.decided) ||
+        (p.tab === "study" && !has.study) ||
         (p.tab === "summary" && !p.summary)
         ? "overview"
         : p.tab;
@@ -427,8 +445,8 @@ export const RAIL_WIDTHS: Record<ResizableTab, { min: number; def: number }> = {
     transcript: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
 };
 
-// the dragged width a shown tab takes, or null for one fixed at Overview's width (Brainstorm, Initiative and Decided
-// included).
+// the dragged width a shown tab takes, or null for one fixed at Overview's width (Brainstorm, Initiative, Decided and
+// Study included).
 // Council and Ask (chats), Summary (a long page) and Changes (every file's diff) read long, so they widen with File's
 // grip and width
 export function wideTabOf(tab: RailTab): ResizableTab | null {

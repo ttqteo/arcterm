@@ -121,3 +121,72 @@ Frontend structure:
 - Remaining `frontend/app/view/` entries: `orchestrate` (run and DAG UI), `code` (the Code surface), `codeeditor`, `term`.
 - **`frontend/app/waveenv/`** — the DI seam: `WaveEnv` bundles rpc/atoms/wos/services so models can be constructed against a mock in tests.
 - `frontend/app/element` (UI primitives), `frontend/app/modals` (the modal host).
+
+### English study mode (`pkg/study`)
+
+Spec `docs/superpowers/specs/2026-12-09-english-study-mode-design.md`; its "Builder decisions" section is binding. An
+English only switch makes every Claude agent the person chats with write at their level, corrects each message they send,
+folds a summary under each reply, fills a notebook of words for spaced review, and sets a daily typed interview practice.
+
+**One owner: `pkg/study` in wavesrv holds every study fact** (toggle, level, notes, notebook, counters, recaps). The hook,
+the mod and the cockpit only ask it, through the `StudyCommands` RPCs (`pkg/wshrpc/wshrpctypes_study.go`; the glue is
+`wshserver/wshserver_study.go`, over one `study.Service` per wavesrv). wavesrv publishes `study:changed {part, session?}`
+(parts `notes` with the session, `words`, `state`, `today`, `overview`) and the cockpit's feed re-reads on it. Nothing
+reads a study file but wavesrv.
+
+**The flow of one message:**
+
+1. **The context line.** The synchronous `UserPromptSubmit` agent hook (`cmd/wsh/cmd/wshcmd-agenthook.go`, its last act,
+   2 s timeout) asks `StudyPrompt`. wavesrv records the toggle mark and a pending note, and answers the level's context
+   line, which the hook prints as `hookSpecificOutput.additionalContext`; `""` when study is off or the agent is not
+   eligible, so the hook prints nothing. It works with no arc mod, or when another plugin skips the mod's hooks.
+2. **The model call, in the agent's own claude.** The arc mod (`claude/arc-mod/hooks/study-core.ts`, `studyCall` in
+   `register.ts`, begun from `prompt.submit` and `turn.complete` beside `suggestReplies`, never awaited) runs
+   `wsh study begin` (hidden; stdin `{kind: user|reply, session, text}`, stdout one `{key, system, prompt}` line or
+   nothing), runs the completion on haiku at low effort with a 5 s cut (`$.model.complete`), then runs
+   `wsh study end --key <key>` with the answer on stdin, or `--failed`. The key is opaque: `StudyHookBegin` makes it, so
+   it names the call (session, message, kind), not the text. `pkg/study/hooks.go` is the `pkg/chatsuggest` Begin/End/Await pattern.
+   A reply's call is begun for every answer and wavesrv answers it with nothing unless the session's last prompt was a
+   study message. What the mod makes never enters the agent's context.
+3. **The note is stored** by `StudyHookEnd`: `parse.go` reads haiku's tagged lines (`BETTER/FIX/ALSO`, `GOOD`, `INEN`,
+   `SHORT/VI/WORD`, never JSON), the note goes to the machine, words go to the notebook, `FIX` lines to the mistake log
+   and the counters to the vault, and `study:changed notes` goes out. An empty or failed answer stores `state: failed`.
+4. **Chat draws it** (`frontend/app/view/study/chatstudy*.ts(x)`): the correction box under the bubble, the Reading card
+   for a long paste, the In short / Tóm tắt tiếng Việt rows under a reply, and the toggle lines. It reads
+   `StudyNotes{session}` on mount, on reconnect and on `study:changed notes`. A note still pending 6 s after Chat drew
+   its message is asked for with `StudyNoteAsk`: wavesrv waits for the mod (2 s to begin, 10 s to end), else runs a
+   **headless claude** (`headless.go`: haiku, no tools, MCP servers or settings, an empty working folder; ~470 MB and 3-5 s
+   a call, at most 2 at once) and stores the outcome. **Chat's text must equal the hook's text**: a note is keyed by
+   `study.Key(text)` (= `chatsuggest.ReplyKey`, TS twin `studykey.ts`, same test vectors), so Chat sends the whole
+   `item.text` for a message and the reply's last prose, or wavesrv makes a second note and a second call.
+5. **The daily practice and the Monday rule** run in wavesrv with no agent: `StudyToday` and `StudyTodayCheck` call
+   haiku headless (`practice.go`; the notes folder is cut into units by heading and tagged by `interview.go`), and the
+   Monday re-evaluation (`weekly.go` `RunWeekly`) is a rule over the counters, no model, run by the first `StudyState`
+   on or after Monday whose week has no recap.
+
+**Who is eligible** (context line, notes, counts): a Claude agent in an arcterm block (`WAVETERM_BLOCKID` set), not
+nested, not a run's agent (`ARC_RUN_AGENT`; `isEngineTree` in the mod). Council seats, Jarvis jobs and the Background lane
+run outside a block and so are out. The composer's switch shows on every Claude agent's Chat but a run agent's
+(`studyAppliesTo` in `studytoggle.ts`, the one cockpit-side rule).
+
+**Switch off** costs nothing: the hook adds nothing, `StudyHookBegin` answers an empty key fast, and Chat draws nothing.
+
+**Where files live:**
+
+- **Vault** (`<vault>/study/`, syncs between machines): `state.json`, `words.json` (the notebook), `mistakes/YYYY-MM.jsonl`,
+  `days/YYYY-MM-DD.json` (the day's counters), `recaps/YYYY-Www.json`, `today/YYYY-MM-DD.json` (the day's three
+  questions and answers). Whole-file writes, temp then rename.
+- **This machine** (`<wave data dir>/study/`, never the vault): `notes/<session>.json` (each message's correction and each
+  reply's summary), `interview-index.json`, `counted.json` (the counts already made). The notes folder is the
+  per-machine setting `study:notesdir`, in `machineLocalKeys` (`pkg/wconfig/vaultlayer.go`).
+- **`pkg/study`**: `service.go` (the Service), `hooks.go`, `headless.go`, `prompts.go` and `parse.go` (the calls),
+  `notes.go`, `state.go`, `words.go` and `srs.go` (notebook and spaced review), `days.go`, `mistakes.go`, `weekly.go`,
+  `levels.go`, `todaystore.go`, `practice.go` and `interview.go`.
+- **`frontend/app/view/study/`**: `studystore.ts` (the ref-counted state feed, `startStudyFeed()`), `studytoggle.ts` and
+  `studytogglechip.tsx` (the composer switch), `chatstudy*` (Chat), `studyrail*`, `studytoday*` and `studynotebookview.tsx`
+  (the rail's Study tab, in `view/agents/agentrailtabs.ts`), and the Study surface's Overview and Words views. Quick
+  translate (`view/agents/translatestore.ts`) counts English lookups and adds words to the notebook.
+- **The mod and the skill:** `claude/arc-mod/hooks/study-core.ts`, `skills/study/SKILL.md` (`/study`, listed as `arc:study`
+  in Claude).
+- **Scenarios** (`scripts/cdp/`): `study-toggle`, `study-chat`, `study-rail` and `study-surface-*`, with the study RPCs
+  stubbed in the page; no real agent runs and no model is called.
