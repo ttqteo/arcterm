@@ -150,6 +150,8 @@ func (e *svcEnv) service() *Service {
 		VaultDir:   e.vaultDir,
 		MachineDir: e.machineDir,
 		NotesDir:   func() string { return e.notesDir },
+		// no word lists, so a test of the notebook never finds the lists' words in it; a test that wants lists passes its own
+		Decks:      func() []Deck { return nil },
 		Run:        e.run.run,
 		Publish:    e.events.add,
 		Now:        e.clock.Now,
@@ -362,8 +364,9 @@ func TestServiceBeginAndEndStoreTheNoteTheMistakesAndTheCounters(t *testing.T) {
 		t.Errorf("counters = %+v, want 1 English message and 2 mistakes", d)
 	}
 	log, err := os.ReadFile(filepath.Join(e.vaultDir, "mistakes", "2026-12.jsonl"))
-	if err != nil || strings.Count(string(log), "\n") != 2 || !strings.Contains(string(log), "is + verb") {
-		t.Errorf("the mistake log = %q, %v, want one line per FIX", log, err)
+	// the kinds the model wrote are logged as the fixed ids: "is + verb" is literal, "modal verbs" belongs to none
+	if err != nil || strings.Count(string(log), "\n") != 2 || !strings.Contains(string(log), `"kind":"literal"`) || !strings.Contains(string(log), `"kind":"other"`) {
+		t.Errorf("the mistake log = %q, %v, want one line per FIX, with the fixed kinds", log, err)
 	}
 	if got := e.svc.Words().Mistakes; len(got) != 2 || got[0].Total != 1 {
 		t.Errorf("Words().Mistakes = %+v, want the two patterns from the log", got)
@@ -959,6 +962,26 @@ func TestServiceStateDoesNotRecapAWeekBeforeTheFirstUse(t *testing.T) {
 	}
 }
 
+// Set answers the state the way State does, from the one view: the cockpit keeps Set's answer in the atom State's goes in.
+func TestServiceSetAnswersWhatStateAnswers(t *testing.T) {
+	e := newSvcEnv(t)
+	ctx := context.Background()
+	yes := true
+	set, err := e.svc.Set(ctx, wshrpc.CommandStudySetData{EnglishOnly: &yes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := e.svc.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(set)
+	b, _ := json.Marshal(state)
+	if string(a) != string(b) || !set.EnglishOnly {
+		t.Errorf("Set answered %s, State answers %s, want one view with the toggle on", a, b)
+	}
+}
+
 func TestServiceSetChangesTheToggleTheLevelAndTheSnooze(t *testing.T) {
 	e := newSvcEnv(t)
 	ctx := context.Background()
@@ -1242,7 +1265,7 @@ func TestServiceTodayCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last.Summary != "Done for today. Most common slip: is + verb." {
+	if last.Summary != "Done for today. Most common slip: literal." { // the id: the label is the summary's own work
 		t.Errorf("Summary = %q", last.Summary)
 	}
 	if got := e.day().Practice; got != 3 {

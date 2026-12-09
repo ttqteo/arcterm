@@ -9,6 +9,7 @@ package study_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func TestStateDefaultsToEasyAndOff(t *testing.T) {
 	}
 	view := v.StateView("/notes")
 	want := wshrpc.StudyState{Level: wshrpc.StudyLevel_Easy, NotesDir: "/notes"}
-	if view != want {
+	if !reflect.DeepEqual(view, want) {
 		t.Fatalf("a fresh StateView = %+v, want %+v", view, want)
 	}
 }

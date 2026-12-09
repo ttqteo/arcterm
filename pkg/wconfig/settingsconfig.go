@@ -158,6 +158,12 @@ type SettingsType struct {
 	// (pkg/study) reads `.md` and `.tex` files from to make the day's questions. A path into this machine's filesystem,
 	// so it is machine-local (never written to the vault layer); unset means the built-in questions.
 	StudyNotesDir string `json:"study:notesdir,omitempty"`
+
+	// StudyHours is the hours English study mode turns English only on by itself: "" for the default (mon-fri 09:00-18:00),
+	// "off" for no schedule, otherwise `<day>-<day> HH:MM-HH:MM` (days mon…sun, for example "mon-sat 08:30-17:30"). Each
+	// machine keeps its own hours (never written to the vault layer), while the toggle they turn stays one for every
+	// machine. A string that does not parse reads as the default.
+	StudyHours string `json:"study:hours,omitempty"`
 }
 
 type ConfigError struct {

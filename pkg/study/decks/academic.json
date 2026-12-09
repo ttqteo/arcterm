@@ -1,0 +1,27 @@
+{
+  "name": "academic",
+  "title": "Academic (IELTS)",
+  "words": [
+    {
+      "word": "assess",
+      "vi": "đánh giá",
+      "pos": "verb",
+      "ipa": "/əˈses/",
+      "sentence": "The study aims to assess the impact of remote work."
+    },
+    {
+      "word": "consistent",
+      "vi": "nhất quán",
+      "pos": "adjective",
+      "ipa": "/kənˈsɪstənt/",
+      "sentence": "The results were consistent across all three groups."
+    },
+    {
+      "word": "significant",
+      "vi": "đáng kể",
+      "pos": "adjective",
+      "ipa": "/sɪɡˈnɪfɪkənt/",
+      "sentence": "There was a significant increase in sales last year."
+    }
+  ]
+}
