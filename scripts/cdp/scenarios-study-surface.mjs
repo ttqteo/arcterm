@@ -179,6 +179,9 @@ const MISTAKES = [
 
 const SURF = `document.querySelector("[data-study-surface]")`;
 const FLAT = `((el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim())`;
+// a card made of blocks (a title over a body): textContent runs one block into the next with no space, so read each block
+// child through FLAT, drop the empty ones and join them with one space
+const FLAT_BLOCKS = `((el) => [...(el?.children ?? [])].map(${FLAT}).filter(Boolean).join(" "))`;
 
 // the surface's header, tabs and range as drawn: null while the surface is not on screen
 const HEAD_READ = `(() => {
@@ -196,6 +199,7 @@ const HEAD_READ = `(() => {
 // the Overview as drawn
 const OVERVIEW_READ = `(() => {
     const flat = ${FLAT};
+    const flatBlocks = ${FLAT_BLOCKS};
     const s = ${SURF};
     if (!s) return null;
     const q = (sel) => s.querySelector(sel);
@@ -204,7 +208,7 @@ const OVERVIEW_READ = `(() => {
     return {
         loading: !!q("[data-study-loading]"),
         drawn: !!q("[data-study-overview]"),
-        empty: text("[data-study-overview-empty]"),
+        empty: q("[data-study-overview-empty]") ? flatBlocks(q("[data-study-overview-empty]")) : null,
         turnOn: text("[data-study-turn-on]"),
         recap: recap
             ? {
@@ -258,6 +262,7 @@ const chartRead = (id) => `(() => {
 // the Words tab as drawn
 const WORDS_READ = `(() => {
     const flat = ${FLAT};
+    const flatBlocks = ${FLAT_BLOCKS};
     const s = ${SURF};
     if (!s) return null;
     const q = (sel) => s.querySelector(sel);
@@ -301,7 +306,7 @@ const WORDS_READ = `(() => {
                   grades: [...s.querySelectorAll("[data-study-grade]")].map((g) => ({ grade: g.getAttribute("data-study-grade"), text: flat(g), interval: flat(g.querySelector("[data-study-grade-interval]")), disabled: g.disabled })),
               }
             : null,
-        done: done ? flat(done) : null,
+        done: done ? flatBlocks(done) : null,
         error: text("[data-study-review-error]"),
     };
 })()`;

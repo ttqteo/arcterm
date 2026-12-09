@@ -124,13 +124,27 @@ const U4_DONE = {
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const FLAT = `((el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim())`;
 
+// the reply the summary steps read and press under
+const REPLY = "The Windows build fails because zig";
+
+// the row of the item whose text holds `needle`, or null when it is not drawn. Rows are direct children of the
+// conversation column, so a row's neighbours are its siblings.
+const rowOfExpr = (agentId, needle) => `((layer) => {
+    const rows = [...(layer?.querySelectorAll("[data-chat-conversation] > [data-chat-item]") ?? [])];
+    return rows.find((el) => el.textContent.includes(${JSON.stringify(needle)})) ?? null;
+})(${layerOf(agentId)})`;
+
+// the summary row drawn right after the row of `needle`, or null
+const summaryOfExpr = (agentId, needle) => `((row) => {
+    const next = row?.nextElementSibling;
+    return next?.hasAttribute("data-chat-study-summary") ? next : null;
+})(${rowOfExpr(agentId, needle)})`;
+
 // the row of the item whose text holds `needle`, and what is drawn right before and after it, as one object (null when the
-// item is not drawn). Rows are direct children of the conversation column, so a row's neighbours are its siblings.
+// item is not drawn).
 const readExpr = (agentId, needle) => `(() => {
     const flat = ${FLAT};
-    const layer = ${layerOf(agentId)};
-    const rows = [...(layer?.querySelectorAll("[data-chat-conversation] > [data-chat-item]") ?? [])];
-    const row = rows.find((el) => el.textContent.includes(${JSON.stringify(needle)}));
+    const row = ${rowOfExpr(agentId, needle)};
     if (!row) return null;
     const next = row.nextElementSibling;
     const prev = row.previousElementSibling;
@@ -172,15 +186,27 @@ export default function (kit) {
 
     // --- input and helpers -------------------------------------------------------------------------------------------
 
-    // A mouse click at the middle of the element `expr` evaluates to; false when none is drawn. A row that is still
-    // springing into place is clicked where it settles.
+    // A mouse click at the middle of the element `expr` evaluates to, scrolled into view first; false when none is drawn
+    // or when something else covers its middle (a sticky bar), so a press that would miss fails here and not silently.
+    // A row that is still springing into place is clicked where it settles.
     async function click(h, expr) {
+        const shown = await h.ev(`(() => {
+            const el = ${expr};
+            if (!el) return false;
+            el.scrollIntoView({ block: "center" });
+            return true;
+        })()`);
+        if (!shown) return false;
         const measure = () =>
             h.ev(`(() => {
                 const el = ${expr};
                 if (!el) return null;
                 const r = el.getBoundingClientRect();
-                return r.width > 0 && r.height > 0 ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null;
+                if (!(r.width > 0 && r.height > 0)) return null;
+                const x = Math.round(r.x + r.width / 2);
+                const y = Math.round(r.y + r.height / 2);
+                const hit = document.elementFromPoint(x, y);
+                return { x, y, hit: !!hit && el.contains(hit) };
             })()`);
         let box = await measure();
         for (let i = 0; i < 8 && box != null; i++) {
@@ -190,7 +216,7 @@ export default function (kit) {
             box = again;
             if (steady) break;
         }
-        if (box == null) return false;
+        if (box == null || !box.hit) return false;
         await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
         for (const type of ["mousePressed", "mouseReleased"]) {
             await h.cdp("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
@@ -466,7 +492,7 @@ export default function (kit) {
 
             // 6. a reply with its summaries: two rows, closed
             await run("6. reply folded", async (name) => {
-                const got = await read("The Windows build fails because zig");
+                const got = await read(REPLY);
                 await shot(h, "6-reply-folded");
                 rec(
                     `${name}: under the reply, [data-chat-study-summary] has the rows In short and Tóm tắt tiếng Việt, both aria-expanded=false, and no text of either is drawn`,
@@ -479,9 +505,9 @@ export default function (kit) {
 
             // 7. Tóm tắt tiếng Việt opened: its text, and the open is counted
             await run("7. vi open", async (name) => {
-                const clicked = await click(h, `${layerOf(A)}?.querySelector('[data-chat-study-summary] [data-chat-study-fold="vi"]')`);
+                const clicked = await click(h, `${summaryOfExpr(A, REPLY)}?.querySelector('[data-chat-study-fold="vi"]')`);
                 await polishNap(500);
-                const got = await read("The Windows build fails because zig");
+                const got = await read(REPLY);
                 await shot(h, "7-vi-open");
                 const key = await AC.agentPage(h, `const fx = window.${MOCK_KEY}; return await fx.studyKey(${JSON.stringify(A1)});`);
                 const counts = await stubCalls(h, "studycount");
@@ -521,9 +547,9 @@ export default function (kit) {
 
             // 10. In short opened: its English text, and the open is counted
             await run("10. short open", async (name) => {
-                const clicked = await click(h, `${layerOf(A)}?.querySelector('[data-chat-study-summary] [data-chat-study-fold="short"]')`);
+                const clicked = await click(h, `${summaryOfExpr(A, REPLY)}?.querySelector('[data-chat-study-fold="short"]')`);
                 await polishNap(500);
-                const got = await read("The Windows build fails because zig");
+                const got = await read(REPLY);
                 await shot(h, "10-short-open");
                 const key = await AC.agentPage(h, `const fx = window.${MOCK_KEY}; return await fx.studyKey(${JSON.stringify(A1)});`);
                 const counts = (await stubCalls(h, "studycount")).filter((c) => c.event === "short-opened");
