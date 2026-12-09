@@ -249,7 +249,7 @@
         },
         {
             "word": "at your earliest convenience",
-            "vi": "khi nào bạn tiện sớm nhất",
+            "vi": "vào lúc sớm nhất mà bạn thấy thuận tiện",
             "pos": "phrase",
             "ipa": "/æt jɔːr ˈɜːrliəst kənˈviːniəns/",
             "sentence": "Please send me the updated spec at your earliest convenience."
@@ -284,7 +284,7 @@
         },
         {
             "word": "bus factor",
-            "vi": "số người mà nếu nghỉ thì dự án đổ vỡ",
+            "vi": "số người tối thiểu mà nếu họ cùng nghỉ thì dự án đình trệ",
             "pos": "noun phrase",
             "ipa": "/ˈbʌs ˌfæktər/",
             "sentence": "Our bus factor is one, because only Hung understands the billing code."
@@ -305,7 +305,7 @@
         },
         {
             "word": "nitpick",
-            "vi": "điểm góp ý vụn vặt; soi lỗi nhỏ",
+            "vi": "góp ý vụn vặt, chuyện soi lỗi nhỏ",
             "pos": "noun",
             "ipa": "/ˈnɪtpɪk/",
             "sentence": "This is just a nitpick, but the variable name is misleading."
@@ -333,7 +333,7 @@
         },
         {
             "word": "rebase",
-            "vi": "đặt lại nền của nhánh theo nhánh khác",
+            "vi": "chuyển các commit của một nhánh lên đầu nhánh khác",
             "pos": "verb",
             "ipa": "/ˌriːˈbeɪs/",
             "sentence": "Rebase your branch on main before you ask for a review."
@@ -493,11 +493,11 @@
             "sentence": "Add a line to the changelog for every user-facing fix."
         },
         {
-            "word": "walk through",
-            "vi": "đi qua và giải thích từng bước",
-            "pos": "phrasal verb",
-            "ipa": "/wɔːk θruː/",
-            "sentence": "I'll walk through the deployment steps during the demo."
+            "word": "test coverage",
+            "vi": "độ phủ của test, tỉ lệ code được test kiểm tra",
+            "pos": "noun phrase",
+            "ipa": "/ˈtest ˌkʌvərɪdʒ/",
+            "sentence": "Test coverage on the payment module is below sixty percent."
         },
         {
             "word": "sanity check",
@@ -599,7 +599,7 @@
         },
         {
             "word": "cache",
-            "vi": "bộ nhớ đệm; lưu tạm",
+            "vi": "bộ nhớ đệm",
             "pos": "noun",
             "ipa": "/kæʃ/",
             "sentence": "Clear the cache and reload the page."

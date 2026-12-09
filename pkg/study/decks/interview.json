@@ -6,14 +6,14 @@
             "word": "tell me about yourself",
             "vi": "hãy giới thiệu về bản thân",
             "pos": "phrase",
-            "ipa": "/tel mi əˈbaʊt jɔːrˈself/",
+            "ipa": "/tel miː əˈbaʊt jɔːrˈself/",
             "sentence": "Let's start with a classic: tell me about yourself."
         },
         {
             "word": "walk me through",
             "vi": "trình bày cho tôi từng bước",
             "pos": "phrase",
-            "ipa": "/ˈwɔːk mi ˈθruː/",
+            "ipa": "/ˈwɔːk miː ˈθruː/",
             "sentence": "Could you walk me through your last project from start to finish?"
         },
         {
@@ -580,7 +580,7 @@
             "word": "give an example",
             "vi": "đưa ra một ví dụ",
             "pos": "phrase",
-            "ipa": "/ˈɡɪv ən ɪɡˈzæmpl/",
+            "ipa": "/ɡɪv ən ɪɡˈzæmpl/",
             "sentence": "Can you give an example of how you handled a tight schedule?"
         },
         {
@@ -952,14 +952,14 @@
             "vi": "sự thăng chức",
             "pos": "noun",
             "ipa": "/prəˈmoʊʃn/",
-            "sentence": "I earned a promotion after leading the migration."
+            "sentence": "Leading the migration helped me win a promotion to senior engineer."
         },
         {
             "word": "performance review",
             "vi": "buổi đánh giá hiệu quả làm việc",
             "pos": "noun phrase",
             "ipa": "/pərˈfɔːrməns rɪˌvjuː/",
-            "sentence": "How often do you hold a performance review?"
+            "sentence": "How often is a performance review held, and who gives the feedback?"
         },
         {
             "word": "job offer",
