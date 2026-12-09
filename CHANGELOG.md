@@ -32,6 +32,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
+  in small text, then a thin line to the edge.
+
 ## 1.17.0 — 2026-12-09
 
 ### Added
