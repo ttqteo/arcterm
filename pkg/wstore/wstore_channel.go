@@ -492,27 +492,41 @@ func AddSleepToRuns(ctx context.Context, from, to int64) (int, error) {
 	return changed, nil
 }
 
+// The run polls' SQL. Each filters on a json field that migration 000030 indexes by that same expression (SQLite
+// matches an expression index by its text), so a change to a WHERE here must change the index too:
+// TestRunPollQueriesUseIndexes plans exactly these strings.
+const (
+	runsByLandStateSQL = `SELECT oid, version, data FROM db_run WHERE json_extract(data, '$.land.state') = ?`
+
+	runsAwaitingOriginNoticeSQL = `SELECT oid, version, data FROM db_run
+		WHERE json_extract(data, '$.originnotify') = 1 AND COALESCE(json_extract(data, '$.originnotifiedts'), 0) = 0
+		ORDER BY json_extract(data, '$.createdts') ASC`
+)
+
+// runsWhereInSQL is the SQL that selects the runs whose top-level json field is any of n values.
+func runsWhereInSQL(field string, n int) string {
+	marks := strings.TrimSuffix(strings.Repeat("?,", n), ",")
+	return `SELECT oid, version, data FROM db_run WHERE json_extract(data, '$.` + field + `') IN (` + marks + `)`
+}
+
 // GetRunsByLandState returns the runs whose land (Run.Land.State) is state, across channels. Pure read (read pool).
 func GetRunsByLandState(ctx context.Context, state string) ([]*waveobj.Run, error) {
-	return selectRuns(ctx, `SELECT oid, version, data FROM db_run WHERE json_extract(data, '$.land.state') = ?`, state)
+	return selectRuns(ctx, runsByLandStateSQL, state)
 }
 
 // GetRunsAwaitingOriginNotice returns, oldest first, the runs whose origin session is to be told how they ended
 // (originnotify) and has not been (no originnotifiedts), across channels. Pure read (read pool).
 func GetRunsAwaitingOriginNotice(ctx context.Context) ([]*waveobj.Run, error) {
-	return selectRuns(ctx, `SELECT oid, version, data FROM db_run
-		WHERE json_extract(data, '$.originnotify') = 1 AND COALESCE(json_extract(data, '$.originnotifiedts'), 0) = 0
-		ORDER BY json_extract(data, '$.createdts') ASC`)
+	return selectRuns(ctx, runsAwaitingOriginNoticeSQL)
 }
 
 // selectRunsWhereIn selects the runs whose top-level json field is any of values.
 func selectRunsWhereIn(ctx context.Context, field string, values []string) ([]*waveobj.Run, error) {
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
 	args := make([]any, len(values))
 	for i, v := range values {
 		args[i] = v
 	}
-	return selectRuns(ctx, `SELECT oid, version, data FROM db_run WHERE json_extract(data, '$.`+field+`') IN (`+marks+`)`, args...)
+	return selectRuns(ctx, runsWhereInSQL(field, len(values)), args...)
 }
 
 // DefaultChannelMessageLimit bounds a message-window fetch. Generous default per the design (true

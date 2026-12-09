@@ -68,6 +68,10 @@ func outgoingLine(ln string) string {
 	return string(utilfn.StripBase64Data([]byte(ln)))
 }
 
+// formatOutgoing is what readTranscriptTurns formats the lines it returns with, once each and only those; a test counts
+// the calls through it.
+var formatOutgoing = outgoingLine
+
 // slimFieldMax is the longest top-level value, as JSON, that a slimmed record keeps.
 const slimFieldMax = 256
 
@@ -273,13 +277,13 @@ func readTranscriptTurns(path string, maxLines, before int, fromStart bool, turn
 			switch {
 			case fromStart:
 				if idx < maxLines {
-					window = append(window, outgoingLine(text))
+					window = append(window, text)
 				}
 			case before > 0 && idx >= before:
 				// past the window: counted, not kept
 			default:
 				upTo++
-				window = append(window, outgoingLine(text))
+				window = append(window, text)
 				drop := 0
 				if maxLines > 0 && len(window) > maxLines {
 					drop = 1
@@ -312,6 +316,10 @@ func readTranscriptTurns(path string, maxLines, before int, fromStart bool, turn
 	start := 0
 	if !fromStart {
 		start = upTo - len(window)
+	}
+	// the window holds raw lines, so only the ones it returns are formatted, each once
+	for i, ln := range window {
+		window[i] = formatOutgoing(ln)
 	}
 	return &wshrpc.CommandGetAgentTranscriptRtnData{
 		Lines:   window,
