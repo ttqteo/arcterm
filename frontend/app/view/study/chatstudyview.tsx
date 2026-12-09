@@ -11,21 +11,35 @@
 // back with the session (a remount, a reopened app) is drawn at once. `Checking your English` and the box that replaces
 // it cross-fade, the row's height riding the spring between them (CardSlot), and a note that ends up drawing nothing
 // closes the row the same way. Under reduced motion it all mounts at its end state.
+// Study tips (docs/superpowers/specs/2026-12-09-study-tips-design.md, decisions 7 and 9) sit in the same rows: a Say row
+// under Better, a tip line under a fix (a whole line, or a `tip` chip that unfolds it) and the Reading card's tip. `More`
+// opens the Study surface's Tips tab at the tip through the router (openref.ts openTarget); with no cockpit model to land
+// with (a Chat with no live agent) there is no `More`.
 // Markers for the scenarios: [data-chat-study-mark] (the item it stands over), [data-chat-study-you] with data-state
 // (checking, box or reading), [data-chat-study-checking], [data-chat-study-box], [data-chat-study-row] by label,
-// [data-chat-study-reading], [data-chat-study-word], [data-chat-study-summary] (the item it is under) and
-// [data-chat-study-fold] (short or vi) with [data-chat-study-fold-text] once open.
+// [data-chat-study-say] (one phrase), [data-chat-study-fix] with [data-chat-study-tip] (data-mode full or chip, data-tip the
+// tip id), [data-chat-study-tip-chip] (aria-expanded), [data-chat-study-tip-text] and [data-chat-study-more] (data-tip),
+// [data-chat-study-reading], [data-chat-study-word], [data-chat-study-read-tip] with [data-chat-study-read-sentence] and
+// [data-chat-study-bold], [data-chat-study-summary] (the item it is under) and [data-chat-study-fold] (short or vi) with
+// [data-chat-study-fold-text] once open.
 
 import { MOTION, springReveal, turnTransition } from "@/app/element/motiontokens";
 import { pageHidden } from "@/app/element/pagehidden";
 import { usePartMotion } from "@/app/element/springbatch";
-import { cn } from "@/util/util";
+import { openTarget } from "@/app/view/jarvis/openref";
+import { cn, fireAndForget } from "@/util/util";
 import { Check, ChevronRight, Loader2 } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { memo, useRef, useState, type ReactNode, type Ref } from "react";
+import type { AgentsViewModel } from "../agents/agents";
 import { CardSlot, FOCUS_RING } from "../agents/chatbrainstormparts";
-import type { BoxRow, StudyDraw } from "./chatstudy";
+import type { BoxRow, FixTip, ReadTipDraw, StudyDraw } from "./chatstudy";
 import { countStudyOpen, type ChatStudyDraw, type SummaryDraw } from "./chatstudystore";
+
+// `More` on a tip: Tips, scrolled to and ringed at that tip, through the one router
+function openTip(model: AgentsViewModel, tip: string): void {
+    fireAndForget(() => openTarget(model, { kind: "study", tab: "tips", tip }));
+}
 
 /** how far under its message a row sits, whatever gap the column keeps between its rows */
 const UNDER_MESSAGE = 8;
@@ -50,14 +64,26 @@ export function chatStudyBefore(study: ChatStudyDraw | null, itemKey: string, ga
           ];
 }
 
-export function chatStudyAfter(study: ChatStudyDraw | null, itemKey: string, gap: number): ReactNode[] {
+export function chatStudyAfter(
+    study: ChatStudyDraw | null,
+    itemKey: string,
+    gap: number,
+    model?: AgentsViewModel
+): ReactNode[] {
     if (study == null) {
         return [];
     }
     const you = study.you.get(itemKey);
     if (you != null) {
         return [
-            <StudyYou key={`study-you:${itemKey}`} itemKey={itemKey} draw={you.draw} fresh={you.fresh} gap={gap} />,
+            <StudyYou
+                key={`study-you:${itemKey}`}
+                itemKey={itemKey}
+                draw={you.draw}
+                fresh={you.fresh}
+                gap={gap}
+                model={model}
+            />,
         ];
     }
     const reply = study.reply.get(itemKey);
@@ -153,13 +179,17 @@ const StudyYou = memo(function StudyYou({
     draw,
     fresh,
     gap,
+    model,
 }: {
     itemKey: string;
     draw: StudyDraw | null;
     fresh: boolean;
     gap: number;
+    model?: AgentsViewModel;
 }) {
     const reduce = useReducedMotion() ?? false;
+    // what `More` does; none without a model to land with
+    const onMore = model != null ? (tip: string) => openTip(model, tip) : null;
     // a row that was not there (a note that drew nothing yet) and now is opens as an arriving one does
     const wasAbsent = useRef(false);
     if (draw == null) {
@@ -182,9 +212,9 @@ const StudyYou = memo(function StudyYou({
                                 {draw.kind === "checking" ? (
                                     <Checking key="checking" reduce={reduce} />
                                 ) : draw.kind === "box" ? (
-                                    <CorrectionBox key="box" rows={draw.rows} reduce={reduce} />
+                                    <CorrectionBox key="box" rows={draw.rows} reduce={reduce} onMore={onMore} />
                                 ) : (
-                                    <ReadingCard key="reading" draw={draw} reduce={reduce} />
+                                    <ReadingCard key="reading" draw={draw} reduce={reduce} onMore={onMore} />
                                 )}
                             </AnimatePresence>
                         </div>
@@ -221,7 +251,96 @@ function Checking({ reduce, ref }: { reduce: boolean; ref?: Ref<HTMLDivElement> 
 const BOX =
     "flex w-[520px] max-w-[75%] flex-col gap-2 rounded-[12px] border border-edge-mid px-3 py-[10px] text-[13px] leading-[1.5]";
 
-function CorrectionBox({ rows, reduce, ref }: { rows: BoxRow[]; reduce: boolean; ref?: Ref<HTMLDivElement> }) {
+/** `More`, the link at the end of a tip's line: Tips at that tip. */
+function MoreLink({ tip, onMore }: { tip: string; onMore: (tip: string) => void }) {
+    return (
+        <button
+            type="button"
+            data-chat-study-more=""
+            data-tip={tip}
+            onClick={() => onMore(tip)}
+            className={cn(
+                "inline-block cursor-pointer rounded-[4px] border-0 bg-transparent p-0 text-[12px] text-accent-soft hover:underline",
+                FOCUS_RING
+            )}
+        >
+            More
+        </button>
+    );
+}
+
+// the tip under a fix: the kind and the tip's one sentence as a line of its own, or, once the kind's tip has shown three
+// times, the kind with a small `tip` chip that unfolds the same line in place. The unfold is local state, since it is a glance
+function FixTipLine({ tip, onMore }: { tip: FixTip; onMore: ((tip: string) => void) | null }) {
+    const [open, setOpen] = useState(false);
+    const part = usePartMotion(springReveal);
+    const kind = <span className="flex-none text-[11.5px] text-muted">{tip.kind}</span>;
+    const text = (
+        <span data-chat-study-tip-text="" className="min-w-0 text-[12px] leading-[1.5] text-ink-mid">
+            {tip.summary}
+            {onMore != null ? (
+                <>
+                    {" "}
+                    <MoreLink tip={tip.id} onMore={onMore} />
+                </>
+            ) : null}
+        </span>
+    );
+    if (!tip.chip) {
+        return (
+            <div
+                data-chat-study-tip=""
+                data-mode="full"
+                data-tip={tip.id}
+                className="mt-[2px] flex flex-wrap items-baseline gap-x-[8px]"
+            >
+                {kind}
+                {text}
+            </div>
+        );
+    }
+    return (
+        <div data-chat-study-tip="" data-mode="chip" data-tip={tip.id} className="mt-[2px] flex min-w-0 flex-col">
+            <div className="flex items-center gap-[8px]">
+                {kind}
+                <button
+                    type="button"
+                    data-chat-study-tip-chip=""
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                    className={cn(
+                        "cursor-pointer rounded-full border px-2 py-px text-[11px] transition-colors duration-[140ms] motion-reduce:transition-none",
+                        open
+                            ? "border-edge-strong text-secondary"
+                            : "border-edge-mid text-muted hover:border-edge-strong hover:text-secondary",
+                        FOCUS_RING
+                    )}
+                >
+                    tip
+                </button>
+            </div>
+            <AnimatePresence initial={false}>
+                {open ? (
+                    <motion.div key="text" {...part} className="overflow-hidden">
+                        <div className="pt-[2px]">{text}</div>
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
+        </div>
+    );
+}
+
+function CorrectionBox({
+    rows,
+    reduce,
+    onMore,
+    ref,
+}: {
+    rows: BoxRow[];
+    reduce: boolean;
+    onMore: ((tip: string) => void) | null;
+    ref?: Ref<HTMLDivElement>;
+}) {
     const present = useIsPresent();
     return (
         <motion.div
@@ -249,6 +368,17 @@ function CorrectionBox({ rows, reduce, ref }: { rows: BoxRow[]; reduce: boolean;
                                     <span className="text-muted">→</span>{" "}
                                     <span className="text-success">{fix.right}</span>
                                     {fix.why != null ? <div className="text-[12px] text-ink-mid">{fix.why}</div> : null}
+                                    {fix.tip != null ? <FixTipLine tip={fix.tip} onMore={onMore} /> : null}
+                                </div>
+                            ))}
+                        </div>
+                    ) : row.label === "Say" ? (
+                        <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+                            {row.says.map((say, i) => (
+                                <div key={i} data-chat-study-say="" className="[overflow-wrap:anywhere]">
+                                    <span className="text-secondary">“{say.vi}”</span>{" "}
+                                    <span className="text-muted">→</span>{" "}
+                                    <span className="text-primary">“{say.en}”</span>
                                 </div>
                             ))}
                         </div>
@@ -273,10 +403,12 @@ function CorrectionBox({ rows, reduce, ref }: { rows: BoxRow[]; reduce: boolean;
 function ReadingCard({
     draw,
     reduce,
+    onMore,
     ref,
 }: {
     draw: Extract<StudyDraw, { kind: "reading" }>;
     reduce: boolean;
+    onMore: ((tip: string) => void) | null;
     ref?: Ref<HTMLDivElement>;
 }) {
     const present = useIsPresent();
@@ -314,9 +446,47 @@ function ReadingCard({
                     </span>
                 </div>
             ) : null}
+            {draw.tip != null ? <ReadingTip tip={draw.tip} onMore={onMore} /> : null}
             {draw.short != null ? <SummaryFold id="short" label="In short" text={draw.short} /> : null}
             {draw.vi != null ? <SummaryFold id="vi" label="Tóm tắt tiếng Việt" text={draw.vi} /> : null}
         </motion.div>
+    );
+}
+
+// the Reading card's tip: the tip's one sentence and, for the long-sentence tip, the sentence of the paste it was found in
+// with its subject and main verb in bold, so the tip is shown on the text just read
+function ReadingTip({ tip, onMore }: { tip: ReadTipDraw; onMore: ((tip: string) => void) | null }) {
+    return (
+        <div data-chat-study-read-tip="" data-tip={tip.id} className="flex gap-[10px]">
+            <span className={cn(LABEL, "w-[56px]")}>Tip</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
+                <span className="text-[12px] leading-[1.5] text-ink-mid [overflow-wrap:anywhere]">
+                    {tip.summary}
+                    {onMore != null ? (
+                        <>
+                            {" "}
+                            <MoreLink tip={tip.id} onMore={onMore} />
+                        </>
+                    ) : null}
+                </span>
+                {tip.sentence != null ? (
+                    <span
+                        data-chat-study-read-sentence=""
+                        className="border-l-2 border-edge-mid pl-2 text-secondary [overflow-wrap:anywhere]"
+                    >
+                        {tip.sentence.map((part, i) =>
+                            part.bold ? (
+                                <strong key={i} data-chat-study-bold="" className="font-semibold text-primary">
+                                    {part.text}
+                                </strong>
+                            ) : (
+                                <span key={i}>{part.text}</span>
+                            )
+                        )}
+                    </span>
+                ) : null}
+            </div>
+        </div>
     );
 }
 
