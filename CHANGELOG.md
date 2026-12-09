@@ -57,7 +57,8 @@ and a picture given to a line that is not big.
 - arcterm updated from one of its own terminals no longer leaves a DevTools port open that any program on the machine
   could use to drive it: only the data folder's `debug-port` file opens one now.
 - On Windows, the settings kept in the window (drafts, layouts, rail and Chat preferences) that read as reset after the
-  last update are back: that build opened a new, empty window profile instead of the one they live in.
+  last update are back: that build opened a new, empty window profile instead of the one they live in. An update
+  started from one of arcterm's own terminals no longer carries that profile over into the reopened app.
 
 ## 1.17.0 — 2026-12-09
 

@@ -111,6 +111,8 @@ fn spawn_wavesrv(
     if let Some(path) = child_path {
         cmd.env("PATH", path);
     }
+    // the app's own WebView2 profile is not its terminals': a dev app or `task install` started from one would take it
+    cmd.env_remove("WEBVIEW2_USER_DATA_FOLDER");
     cmd.env("WAVETERM_AUTH_KEY", &auth_key)
         .env("WAVETERM_APP_PATH", &app_path)
         .env("WAVETERM_DATA_HOME", &data_home)
@@ -604,8 +606,15 @@ fn main() {
     };
     // the WebView2 profile (localStorage: drafts, layouts, prefs) stays beside the data it was kept with; Tauri's
     // default is <LOCALAPPDATA>/<identifier>/EBWebView. The dev block below sets its own.
+    // An inherited folder is never this app's: it is whoever opened it, such as `task install` run in one of arcterm's
+    // own terminals, which carried 1.17.0's wrong EBWebView/EBWebView into the reopened app.
     #[cfg(not(debug_assertions))]
-    if data_id != identifier && bench::home().is_none() && std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+    let inherited_webview_note = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").map(|v| {
+        std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER");
+        format!("[tauri] dropped an inherited WEBVIEW2_USER_DATA_FOLDER ({}): the app picks its own profile", v.to_string_lossy())
+    });
+    #[cfg(not(debug_assertions))]
+    if data_id != identifier && bench::home().is_none() {
         if let Some(local) = &local_app_data {
             std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", paths::webview_user_data_folder(local, &data_id));
         }
@@ -792,6 +801,10 @@ fn main() {
             }
             #[cfg(all(windows, not(debug_assertions)))]
             if let Some(note) = &inherited_port_note {
+                applog::log_line(note);
+            }
+            #[cfg(not(debug_assertions))]
+            if let Some(note) = &inherited_webview_note {
                 applog::log_line(note);
             }
             #[cfg(all(windows, not(debug_assertions)))]
