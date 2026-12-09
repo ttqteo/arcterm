@@ -1,27 +1,1056 @@
 {
-  "name": "interview",
-  "title": "Interviews",
-  "words": [
-    {
-      "word": "collaborate",
-      "vi": "hợp tác",
-      "pos": "verb",
-      "ipa": "/kəˈlæbəreɪt/",
-      "sentence": "I like to collaborate with the design team early."
-    },
-    {
-      "word": "initiative",
-      "vi": "sáng kiến, tính chủ động",
-      "pos": "noun",
-      "ipa": "/ɪˈnɪʃətɪv/",
-      "sentence": "I took the initiative to write the missing documentation."
-    },
-    {
-      "word": "resilient",
-      "vi": "kiên cường, bền bỉ",
-      "pos": "adjective",
-      "ipa": "/rɪˈzɪliənt/",
-      "sentence": "I stay resilient under pressure and learn from every setback."
-    }
-  ]
+    "name": "interview",
+    "title": "Interviews",
+    "words": [
+        {
+            "word": "tell me about yourself",
+            "vi": "hãy giới thiệu về bản thân",
+            "pos": "phrase",
+            "ipa": "/tel mi əˈbaʊt jɔːrˈself/",
+            "sentence": "Let's start with a classic: tell me about yourself."
+        },
+        {
+            "word": "walk me through",
+            "vi": "trình bày cho tôi từng bước",
+            "pos": "phrase",
+            "ipa": "/ˈwɔːk mi ˈθruː/",
+            "sentence": "Could you walk me through your last project from start to finish?"
+        },
+        {
+            "word": "background",
+            "vi": "nền tảng học vấn và kinh nghiệm",
+            "pos": "noun",
+            "ipa": "/ˈbækɡraʊnd/",
+            "sentence": "I have a background in backend engineering and cloud infrastructure."
+        },
+        {
+            "word": "résumé",
+            "vi": "sơ yếu lý lịch",
+            "pos": "noun",
+            "ipa": "/ˈrezəmeɪ/",
+            "sentence": "I updated my résumé the night before the interview."
+        },
+        {
+            "word": "cover letter",
+            "vi": "thư xin việc",
+            "pos": "noun phrase",
+            "ipa": "/ˈkʌvər ˌletər/",
+            "sentence": "My cover letter explains why I want to move into product work."
+        },
+        {
+            "word": "job description",
+            "vi": "bản mô tả công việc",
+            "pos": "noun phrase",
+            "ipa": "/ˈdʒɑːb dɪˌskrɪpʃn/",
+            "sentence": "The job description mentions experience with distributed systems."
+        },
+        {
+            "word": "hiring manager",
+            "vi": "người quản lý tuyển dụng",
+            "pos": "noun phrase",
+            "ipa": "/ˈhaɪərɪŋ ˌmænɪdʒər/",
+            "sentence": "The hiring manager asked me how I handle disagreements."
+        },
+        {
+            "word": "recruiter",
+            "vi": "chuyên viên tuyển dụng",
+            "pos": "noun",
+            "ipa": "/rɪˈkruːtər/",
+            "sentence": "A recruiter called me on Monday to set up a first conversation."
+        },
+        {
+            "word": "referral",
+            "vi": "sự giới thiệu từ người quen",
+            "pos": "noun",
+            "ipa": "/rɪˈfɜːrəl/",
+            "sentence": "I got this interview through a referral from a former teammate."
+        },
+        {
+            "word": "candidate",
+            "vi": "ứng viên",
+            "pos": "noun",
+            "ipa": "/ˈkændɪdət/",
+            "sentence": "The strongest candidate gave a clear example for every answer."
+        },
+        {
+            "word": "shortlist",
+            "vi": "danh sách rút gọn những ứng viên được chọn",
+            "pos": "noun",
+            "ipa": "/ˈʃɔːrtlɪst/",
+            "sentence": "I heard that I made the shortlist for the final round."
+        },
+        {
+            "word": "panel interview",
+            "vi": "buổi phỏng vấn với nhiều người cùng lúc",
+            "pos": "noun phrase",
+            "ipa": "/ˈpænl ˌɪntərvjuː/",
+            "sentence": "I had a panel interview with four people from three different teams."
+        },
+        {
+            "word": "mock interview",
+            "vi": "buổi phỏng vấn thử",
+            "pos": "noun phrase",
+            "ipa": "/ˈmɑːk ˌɪntərvjuː/",
+            "sentence": "A mock interview with a friend showed me which answers were too long."
+        },
+        {
+            "word": "elevator pitch",
+            "vi": "phần tự giới thiệu ngắn trong khoảng 30 giây",
+            "pos": "noun phrase",
+            "ipa": "/ˈelɪveɪtər ˌpɪtʃ/",
+            "sentence": "Prepare an elevator pitch that fits into thirty seconds."
+        },
+        {
+            "word": "rehearse",
+            "vi": "tập dượt",
+            "pos": "verb",
+            "ipa": "/rɪˈhɜːrs/",
+            "sentence": "I rehearse my answers out loud so I don't ramble."
+        },
+        {
+            "word": "rapport",
+            "vi": "sự hòa hợp, mối quan hệ tốt",
+            "pos": "noun",
+            "ipa": "/ræˈpɔːr/",
+            "sentence": "I tried to build rapport with the interviewers in the first five minutes."
+        },
+        {
+            "word": "first impression",
+            "vi": "ấn tượng đầu tiên",
+            "pos": "noun phrase",
+            "ipa": "/ˌfɜːrst ɪmˈpreʃn/",
+            "sentence": "You only get one chance to make a good first impression."
+        },
+        {
+            "word": "punctual",
+            "vi": "đúng giờ",
+            "pos": "adjective",
+            "ipa": "/ˈpʌŋktʃuəl/",
+            "sentence": "Being punctual shows that you respect the interviewer's time."
+        },
+        {
+            "word": "dress code",
+            "vi": "quy định về trang phục",
+            "pos": "noun phrase",
+            "ipa": "/ˈdres ˌkoʊd/",
+            "sentence": "I asked the recruiter whether there was a dress code for the interview."
+        },
+        {
+            "word": "eye contact",
+            "vi": "giao tiếp bằng mắt",
+            "pos": "noun phrase",
+            "ipa": "/ˈaɪ ˌkɑːntækt/",
+            "sentence": "Keep eye contact when you answer, and don't stare at your notes."
+        },
+        {
+            "word": "body language",
+            "vi": "ngôn ngữ cơ thể",
+            "pos": "noun phrase",
+            "ipa": "/ˈbɑːdi ˌlæŋɡwɪdʒ/",
+            "sentence": "Open body language makes you look calm and friendly."
+        },
+        {
+            "word": "nervous",
+            "vi": "lo lắng, hồi hộp",
+            "pos": "adjective",
+            "ipa": "/ˈnɜːrvəs/",
+            "sentence": "It is normal to feel nervous before an interview."
+        },
+        {
+            "word": "confident",
+            "vi": "tự tin",
+            "pos": "adjective",
+            "ipa": "/ˈkɑːnfɪdənt/",
+            "sentence": "After weeks of practice, I felt confident about the technical round."
+        },
+        {
+            "word": "reschedule",
+            "vi": "dời lịch",
+            "pos": "verb",
+            "ipa": "/ˌriːˈskedʒuːl/",
+            "sentence": "Could we reschedule the interview to Thursday afternoon?"
+        },
+        {
+            "word": "portfolio",
+            "vi": "bộ hồ sơ các sản phẩm đã làm",
+            "pos": "noun",
+            "ipa": "/pɔːrtˈfoʊlioʊ/",
+            "sentence": "I brought a portfolio with three of my best projects."
+        },
+        {
+            "word": "reference",
+            "vi": "người giới thiệu, thư giới thiệu",
+            "pos": "noun",
+            "ipa": "/ˈrefrəns/",
+            "sentence": "I can give you a reference from my previous manager."
+        },
+        {
+            "word": "hands-on",
+            "vi": "thực tế, trực tiếp làm",
+            "pos": "adjective",
+            "ipa": "/ˌhændz ˈɑːn/",
+            "sentence": "I have hands-on experience running services on Kubernetes."
+        },
+        {
+            "word": "end-to-end",
+            "vi": "toàn trình, từ đầu đến cuối",
+            "pos": "adjective",
+            "ipa": "/ˌend tuː ˈend/",
+            "sentence": "I owned the feature end-to-end, from the first sketch to the release."
+        },
+        {
+            "word": "from scratch",
+            "vi": "từ con số không",
+            "pos": "phrase",
+            "ipa": "/frʌm ˈskrætʃ/",
+            "sentence": "My team built the whole billing system from scratch in six months."
+        },
+        {
+            "word": "spearhead",
+            "vi": "đi đầu, dẫn dắt",
+            "pos": "verb",
+            "ipa": "/ˈspɪrhed/",
+            "sentence": "I volunteered to spearhead the move to a new payment provider."
+        },
+        {
+            "word": "lead a team",
+            "vi": "dẫn dắt một nhóm",
+            "pos": "phrase",
+            "ipa": "/ˈliːd ə ˈtiːm/",
+            "sentence": "In my last job, I got to lead a team of five engineers."
+        },
+        {
+            "word": "cross-functional",
+            "vi": "liên phòng ban",
+            "pos": "adjective",
+            "ipa": "/ˌkrɔːs ˈfʌŋkʃənl/",
+            "sentence": "I worked with a cross-functional group of designers, testers and analysts."
+        },
+        {
+            "word": "track record",
+            "vi": "thành tích đã đạt được",
+            "pos": "noun phrase",
+            "ipa": "/ˈtræk ˌrekərd/",
+            "sentence": "I have a solid track record of delivering projects on time."
+        },
+        {
+            "word": "responsibility",
+            "vi": "trách nhiệm, phần việc phụ trách",
+            "pos": "noun",
+            "ipa": "/rɪˌspɑːnsəˈbɪləti/",
+            "sentence": "My main responsibility was keeping the checkout service reliable."
+        },
+        {
+            "word": "contribution",
+            "vi": "đóng góp",
+            "pos": "noun",
+            "ipa": "/ˌkɑːntrɪˈbjuːʃn/",
+            "sentence": "My biggest contribution was cutting the build time in half."
+        },
+        {
+            "word": "accomplishment",
+            "vi": "thành tựu",
+            "pos": "noun",
+            "ipa": "/əˈkɑːmplɪʃmənt/",
+            "sentence": "My proudest accomplishment is helping two interns become full-time engineers."
+        },
+        {
+            "word": "measurable",
+            "vi": "đo lường được",
+            "pos": "adjective",
+            "ipa": "/ˈmeʒərəbl/",
+            "sentence": "I like to show measurable results, such as a thirty percent faster page load."
+        },
+        {
+            "word": "streamline",
+            "vi": "tinh gọn (quy trình)",
+            "pos": "verb",
+            "ipa": "/ˈstriːmlaɪn/",
+            "sentence": "I wanted to streamline our release process, so I automated the manual steps."
+        },
+        {
+            "word": "pivot",
+            "vi": "chuyển hướng",
+            "pos": "verb",
+            "ipa": "/ˈpɪvət/",
+            "sentence": "When the market changed, we had to pivot quickly."
+        },
+        {
+            "word": "scale up",
+            "vi": "mở rộng quy mô",
+            "pos": "phrasal verb",
+            "ipa": "/ˌskeɪl ˈʌp/",
+            "sentence": "My team had to scale up the service for ten times more users."
+        },
+        {
+            "word": "launch",
+            "vi": "ra mắt",
+            "pos": "verb",
+            "ipa": "/ˈlɔːntʃ/",
+            "sentence": "I helped launch the mobile app in three countries."
+        },
+        {
+            "word": "turn around",
+            "vi": "xoay chuyển tình thế",
+            "pos": "phrasal verb",
+            "ipa": "/ˌtɜːrn əˈraʊnd/",
+            "sentence": "I helped turn around a project that was three months behind."
+        },
+        {
+            "word": "move the needle",
+            "vi": "tạo ra thay đổi đáng kể",
+            "pos": "idiom",
+            "ipa": "/ˌmuːv ðə ˈniːdl/",
+            "sentence": "I want a role where I can really move the needle on product quality."
+        },
+        {
+            "word": "day-to-day",
+            "vi": "hằng ngày",
+            "pos": "adjective",
+            "ipa": "/ˌdeɪ tə ˈdeɪ/",
+            "sentence": "Could you describe the day-to-day work of this role?"
+        },
+        {
+            "word": "proficient",
+            "vi": "thành thạo",
+            "pos": "adjective",
+            "ipa": "/prəˈfɪʃnt/",
+            "sentence": "I'm proficient in Go and TypeScript, and I'm learning Rust."
+        },
+        {
+            "word": "familiar with",
+            "vi": "quen thuộc với",
+            "pos": "phrase",
+            "ipa": "/fəˈmɪljər wɪð/",
+            "sentence": "I'm familiar with agile methods from my last two jobs."
+        },
+        {
+            "word": "exposure",
+            "vi": "sự tiếp xúc, trải nghiệm bước đầu",
+            "pos": "noun",
+            "ipa": "/ɪkˈspoʊʒər/",
+            "sentence": "I had some exposure to machine learning during my internship."
+        },
+        {
+            "word": "internship",
+            "vi": "kỳ thực tập",
+            "pos": "noun",
+            "ipa": "/ˈɪntɜːrnʃɪp/",
+            "sentence": "My internship at a small startup taught me how a real team works."
+        },
+        {
+            "word": "freelance",
+            "vi": "làm việc tự do",
+            "pos": "adjective",
+            "ipa": "/ˈfriːlæns/",
+            "sentence": "I did freelance web design for two years before joining a company."
+        },
+        {
+            "word": "fresh graduate",
+            "vi": "sinh viên mới tốt nghiệp",
+            "pos": "noun phrase",
+            "ipa": "/ˌfreʃ ˈɡrædʒuət/",
+            "sentence": "As a fresh graduate, I'm eager to learn from senior engineers."
+        },
+        {
+            "word": "entry-level",
+            "vi": "cấp mới vào nghề",
+            "pos": "adjective",
+            "ipa": "/ˈentri ˌlevl/",
+            "sentence": "This is an entry-level role, so we don't expect you to know everything yet."
+        },
+        {
+            "word": "career change",
+            "vi": "chuyển đổi nghề nghiệp",
+            "pos": "noun phrase",
+            "ipa": "/kəˈrɪr ˌtʃeɪndʒ/",
+            "sentence": "My career change from teaching to software started with an evening course."
+        },
+        {
+            "word": "employment gap",
+            "vi": "khoảng thời gian không đi làm",
+            "pos": "noun phrase",
+            "ipa": "/ɪmˈplɔɪmənt ˌɡæp/",
+            "sentence": "I'm happy to explain the employment gap on my résumé."
+        },
+        {
+            "word": "strength",
+            "vi": "điểm mạnh",
+            "pos": "noun",
+            "ipa": "/streŋkθ/",
+            "sentence": "My greatest strength is breaking a big problem into small steps."
+        },
+        {
+            "word": "weakness",
+            "vi": "điểm yếu",
+            "pos": "noun",
+            "ipa": "/ˈwiːknəs/",
+            "sentence": "My biggest weakness used to be saying yes to every request."
+        },
+        {
+            "word": "collaborate",
+            "vi": "hợp tác",
+            "pos": "verb",
+            "ipa": "/kəˈlæbəreɪt/",
+            "sentence": "I like to collaborate with the design team early."
+        },
+        {
+            "word": "initiative",
+            "vi": "sáng kiến, tính chủ động",
+            "pos": "noun",
+            "ipa": "/ɪˈnɪʃətɪv/",
+            "sentence": "I took the initiative to write the missing documentation."
+        },
+        {
+            "word": "resilient",
+            "vi": "kiên cường, bền bỉ",
+            "pos": "adjective",
+            "ipa": "/rɪˈzɪliənt/",
+            "sentence": "I stay resilient under pressure and learn from every setback."
+        },
+        {
+            "word": "proactive",
+            "vi": "chủ động",
+            "pos": "adjective",
+            "ipa": "/proʊˈæktɪv/",
+            "sentence": "I'm proactive about raising risks before they become problems."
+        },
+        {
+            "word": "self-motivated",
+            "vi": "tự có động lực",
+            "pos": "adjective",
+            "ipa": "/ˌself ˈmoʊtɪveɪtɪd/",
+            "sentence": "I'm self-motivated, so I don't need close supervision."
+        },
+        {
+            "word": "self-starter",
+            "vi": "người tự giác bắt tay vào việc",
+            "pos": "noun",
+            "ipa": "/ˌself ˈstɑːrtər/",
+            "sentence": "As a self-starter, I don't wait for someone to hand me tasks."
+        },
+        {
+            "word": "detail-oriented",
+            "vi": "tỉ mỉ, chú ý đến chi tiết",
+            "pos": "adjective",
+            "ipa": "/ˌdiːteɪl ˈɔːrientɪd/",
+            "sentence": "I'm detail-oriented, which helps me catch bugs before users do."
+        },
+        {
+            "word": "meticulous",
+            "vi": "kỹ lưỡng, cẩn thận từng chi tiết",
+            "pos": "adjective",
+            "ipa": "/məˈtɪkjələs/",
+            "sentence": "I'm meticulous about checking my work twice before I share it."
+        },
+        {
+            "word": "adaptable",
+            "vi": "dễ thích nghi",
+            "pos": "adjective",
+            "ipa": "/əˈdæptəbl/",
+            "sentence": "I'm adaptable, so I pick up new tools quickly."
+        },
+        {
+            "word": "reliable",
+            "vi": "đáng tin cậy",
+            "pos": "adjective",
+            "ipa": "/rɪˈlaɪəbl/",
+            "sentence": "My teammates describe me as calm and reliable."
+        },
+        {
+            "word": "accountable",
+            "vi": "sẵn sàng chịu trách nhiệm",
+            "pos": "adjective",
+            "ipa": "/əˈkaʊntəbl/",
+            "sentence": "I hold myself accountable for the quality of my work."
+        },
+        {
+            "word": "resourceful",
+            "vi": "tháo vát, biết tìm cách giải quyết",
+            "pos": "adjective",
+            "ipa": "/rɪˈsɔːrsfl/",
+            "sentence": "When the vendor went silent, I was resourceful and found another way."
+        },
+        {
+            "word": "team player",
+            "vi": "người biết làm việc nhóm",
+            "pos": "noun phrase",
+            "ipa": "/ˈtiːm ˌpleɪər/",
+            "sentence": "I'm a team player who shares credit and welcomes feedback."
+        },
+        {
+            "word": "quick learner",
+            "vi": "người học nhanh",
+            "pos": "noun phrase",
+            "ipa": "/ˌkwɪk ˈlɜːrnər/",
+            "sentence": "I'm a quick learner, and I picked up a new language in one month."
+        },
+        {
+            "word": "fast-paced",
+            "vi": "nhịp độ nhanh",
+            "pos": "adjective",
+            "ipa": "/ˌfæst ˈpeɪst/",
+            "sentence": "I enjoy a fast-paced environment where priorities change often."
+        },
+        {
+            "word": "thrive",
+            "vi": "phát triển tốt, làm việc hiệu quả",
+            "pos": "verb",
+            "ipa": "/θraɪv/",
+            "sentence": "I thrive in small teams where everyone helps everyone."
+        },
+        {
+            "word": "wear many hats",
+            "vi": "đảm nhận nhiều vai trò",
+            "pos": "idiom",
+            "ipa": "/wer ˈmeni ˈhæts/",
+            "sentence": "At an early-stage startup, you often wear many hats."
+        },
+        {
+            "word": "ambitious",
+            "vi": "có hoài bão, tham vọng",
+            "pos": "adjective",
+            "ipa": "/æmˈbɪʃəs/",
+            "sentence": "I'm ambitious, but I know I still have a lot to learn from others."
+        },
+        {
+            "word": "passionate",
+            "vi": "đam mê",
+            "pos": "adjective",
+            "ipa": "/ˈpæʃənət/",
+            "sentence": "I'm passionate about building tools that developers enjoy using."
+        },
+        {
+            "word": "curious",
+            "vi": "ham tìm hiểu",
+            "pos": "adjective",
+            "ipa": "/ˈkjʊriəs/",
+            "sentence": "I'm curious by nature, and I always ask why a system works the way it does."
+        },
+        {
+            "word": "empathy",
+            "vi": "sự đồng cảm",
+            "pos": "noun",
+            "ipa": "/ˈempəθi/",
+            "sentence": "Empathy helps me understand what users really need."
+        },
+        {
+            "word": "perfectionist",
+            "vi": "người cầu toàn",
+            "pos": "noun",
+            "ipa": "/pərˈfekʃənɪst/",
+            "sentence": "I used to be a perfectionist, but now I focus on what matters most."
+        },
+        {
+            "word": "soft skills",
+            "vi": "kỹ năng mềm",
+            "pos": "noun phrase",
+            "ipa": "/ˈsɔːft ˌskɪlz/",
+            "sentence": "Technical skills matter, but soft skills decide how well a team works."
+        },
+        {
+            "word": "transferable skills",
+            "vi": "kỹ năng có thể dùng ở công việc khác",
+            "pos": "noun phrase",
+            "ipa": "/trænsˈfɜːrəbl ˌskɪlz/",
+            "sentence": "My teaching years gave me transferable skills in communication and planning."
+        },
+        {
+            "word": "behavioral question",
+            "vi": "câu hỏi hành vi (hỏi về tình huống đã xảy ra)",
+            "pos": "noun phrase",
+            "ipa": "/bɪˈheɪvjərəl ˌkwestʃən/",
+            "sentence": "Almost every interview includes at least one behavioral question."
+        },
+        {
+            "word": "STAR method",
+            "vi": "phương pháp STAR: tình huống, nhiệm vụ, hành động, kết quả",
+            "pos": "noun phrase",
+            "ipa": "/ˈstɑːr ˌmeθəd/",
+            "sentence": "I use the STAR method to keep my stories short and clear."
+        },
+        {
+            "word": "describe a time",
+            "vi": "hãy kể về một lần mà...",
+            "pos": "phrase",
+            "ipa": "/dɪˈskraɪb ə ˈtaɪm/",
+            "sentence": "Describe a time when you disagreed with a teammate."
+        },
+        {
+            "word": "give an example",
+            "vi": "đưa ra một ví dụ",
+            "pos": "phrase",
+            "ipa": "/ˈɡɪv ən ɪɡˈzæmpl/",
+            "sentence": "Can you give an example of how you handled a tight schedule?"
+        },
+        {
+            "word": "conflict",
+            "vi": "xung đột, mâu thuẫn",
+            "pos": "noun",
+            "ipa": "/ˈkɑːnflɪkt/",
+            "sentence": "I once had a conflict with a teammate over how to design the API."
+        },
+        {
+            "word": "disagreement",
+            "vi": "sự bất đồng ý kiến",
+            "pos": "noun",
+            "ipa": "/ˌdɪsəˈɡriːmənt/",
+            "sentence": "We had a disagreement about priorities, so we talked it through."
+        },
+        {
+            "word": "common ground",
+            "vi": "tiếng nói chung",
+            "pos": "noun phrase",
+            "ipa": "/ˌkɑːmən ˈɡraʊnd/",
+            "sentence": "We found common ground and agreed on a smaller first version."
+        },
+        {
+            "word": "compromise",
+            "vi": "sự thỏa hiệp",
+            "pos": "noun",
+            "ipa": "/ˈkɑːmprəmaɪz/",
+            "sentence": "We reached a compromise that protected both the deadline and the quality."
+        },
+        {
+            "word": "constructive criticism",
+            "vi": "góp ý mang tính xây dựng",
+            "pos": "noun phrase",
+            "ipa": "/kənˌstrʌktɪv ˈkrɪtɪsɪzəm/",
+            "sentence": "I welcome constructive criticism because it helps me improve."
+        },
+        {
+            "word": "setback",
+            "vi": "trở ngại, thất bại tạm thời",
+            "pos": "noun",
+            "ipa": "/ˈsetbæk/",
+            "sentence": "A failed launch was a setback, but we learned a lot from it."
+        },
+        {
+            "word": "lesson learned",
+            "vi": "bài học rút ra",
+            "pos": "noun phrase",
+            "ipa": "/ˌlesn ˈlɜːrnd/",
+            "sentence": "The main lesson learned was to ask for help sooner."
+        },
+        {
+            "word": "hindsight",
+            "vi": "sự nhìn lại sau khi sự việc đã xảy ra",
+            "pos": "noun",
+            "ipa": "/ˈhaɪndsaɪt/",
+            "sentence": "In hindsight, I should have raised the risk earlier."
+        },
+        {
+            "word": "own up to",
+            "vi": "thừa nhận (lỗi), nhận trách nhiệm",
+            "pos": "phrasal verb",
+            "ipa": "/ˌoʊn ˈʌp tuː/",
+            "sentence": "I own up to my mistakes and fix them quickly."
+        },
+        {
+            "word": "learn from my mistakes",
+            "vi": "rút kinh nghiệm từ sai lầm của mình",
+            "pos": "phrase",
+            "ipa": "/lɜːrn frʌm maɪ mɪˈsteɪks/",
+            "sentence": "I learn from my mistakes and write down what I would change."
+        },
+        {
+            "word": "go the extra mile",
+            "vi": "nỗ lực nhiều hơn mức được yêu cầu",
+            "pos": "idiom",
+            "ipa": "/ˌɡoʊ ði ˈekstrə ˈmaɪl/",
+            "sentence": "I like to go the extra mile when a customer is stuck."
+        },
+        {
+            "word": "take ownership",
+            "vi": "nhận trách nhiệm làm chủ vấn đề",
+            "pos": "phrase",
+            "ipa": "/ˌteɪk ˈoʊnərʃɪp/",
+            "sentence": "I like to take ownership of a problem instead of waiting to be told."
+        },
+        {
+            "word": "take the lead",
+            "vi": "đứng ra dẫn dắt",
+            "pos": "idiom",
+            "ipa": "/ˌteɪk ðə ˈliːd/",
+            "sentence": "When nobody else volunteered, I decided to take the lead."
+        },
+        {
+            "word": "step up",
+            "vi": "đứng ra đảm nhận",
+            "pos": "phrasal verb",
+            "ipa": "/ˌstep ˈʌp/",
+            "sentence": "When our lead left, I had to step up and run the daily meetings."
+        },
+        {
+            "word": "bring to the table",
+            "vi": "mang lại giá trị, đóng góp",
+            "pos": "idiom",
+            "ipa": "/ˈbrɪŋ tə ðə ˈteɪbl/",
+            "sentence": "I'd like to explain what I can bring to the table."
+        },
+        {
+            "word": "tight deadline",
+            "vi": "hạn chót gấp",
+            "pos": "noun phrase",
+            "ipa": "/ˌtaɪt ˈdedlaɪn/",
+            "sentence": "We finished the migration on a tight deadline without losing any data."
+        },
+        {
+            "word": "meet a deadline",
+            "vi": "kịp hạn chót",
+            "pos": "phrase",
+            "ipa": "/ˌmiːt ə ˈdedlaɪn/",
+            "sentence": "I always try to meet a deadline, and I tell the team early if I can't."
+        },
+        {
+            "word": "juggle",
+            "vi": "xoay xở nhiều việc cùng lúc",
+            "pos": "verb",
+            "ipa": "/ˈdʒʌɡl/",
+            "sentence": "At that time I had to juggle three projects at once."
+        },
+        {
+            "word": "prioritize",
+            "vi": "sắp xếp thứ tự ưu tiên",
+            "pos": "verb",
+            "ipa": "/praɪˈɔːrətaɪz/",
+            "sentence": "I prioritize tasks by urgency and by what the customer needs most."
+        },
+        {
+            "word": "under pressure",
+            "vi": "dưới áp lực",
+            "pos": "phrase",
+            "ipa": "/ˌʌndər ˈpreʃər/",
+            "sentence": "I stay calm under pressure and focus on one thing at a time."
+        },
+        {
+            "word": "burnout",
+            "vi": "tình trạng kiệt sức vì công việc",
+            "pos": "noun",
+            "ipa": "/ˈbɜːrnaʊt/",
+            "sentence": "After a year of burnout, I learned to set healthier limits."
+        },
+        {
+            "word": "work-life balance",
+            "vi": "cân bằng giữa công việc và cuộc sống",
+            "pos": "noun phrase",
+            "ipa": "/ˌwɜːrk ˈlaɪf ˌbæləns/",
+            "sentence": "Work-life balance is important to me, and it keeps me productive."
+        },
+        {
+            "word": "challenge",
+            "vi": "thử thách",
+            "pos": "noun",
+            "ipa": "/ˈtʃælɪndʒ/",
+            "sentence": "I'm ready for a new challenge after four years at my last company."
+        },
+        {
+            "word": "mission",
+            "vi": "sứ mệnh",
+            "pos": "noun",
+            "ipa": "/ˈmɪʃn/",
+            "sentence": "I'm excited by your mission to make healthcare simpler."
+        },
+        {
+            "word": "core values",
+            "vi": "giá trị cốt lõi",
+            "pos": "noun phrase",
+            "ipa": "/ˌkɔːr ˈvæljuːz/",
+            "sentence": "Your core values of openness and respect match how I like to work."
+        },
+        {
+            "word": "company culture",
+            "vi": "văn hóa công ty",
+            "pos": "noun phrase",
+            "ipa": "/ˈkʌmpəni ˌkʌltʃər/",
+            "sentence": "How would you describe the company culture here?"
+        },
+        {
+            "word": "good fit",
+            "vi": "người hoặc vị trí phù hợp",
+            "pos": "noun phrase",
+            "ipa": "/ˌɡʊd ˈfɪt/",
+            "sentence": "I believe I'd be a good fit for this team."
+        },
+        {
+            "word": "align with",
+            "vi": "phù hợp, trùng khớp với",
+            "pos": "phrasal verb",
+            "ipa": "/əˈlaɪn wɪð/",
+            "sentence": "My goals align with where the product is heading."
+        },
+        {
+            "word": "career path",
+            "vi": "lộ trình sự nghiệp",
+            "pos": "noun phrase",
+            "ipa": "/kəˈrɪr ˌpæθ/",
+            "sentence": "I'd like to hear about the career path for this role."
+        },
+        {
+            "word": "room for growth",
+            "vi": "chỗ để phát triển",
+            "pos": "noun phrase",
+            "ipa": "/ˌruːm fər ˈɡroʊθ/",
+            "sentence": "I'm looking for a role with room for growth."
+        },
+        {
+            "word": "long-term goals",
+            "vi": "mục tiêu dài hạn",
+            "pos": "noun phrase",
+            "ipa": "/ˌlɔːŋ tɜːrm ˈɡoʊlz/",
+            "sentence": "My long-term goals include becoming a technical lead."
+        },
+        {
+            "word": "relocate",
+            "vi": "chuyển nơi ở hoặc nơi làm việc",
+            "pos": "verb",
+            "ipa": "/ˌriːˈloʊkeɪt/",
+            "sentence": "I'm willing to relocate for the right opportunity."
+        },
+        {
+            "word": "on-site",
+            "vi": "làm việc tại văn phòng",
+            "pos": "adjective",
+            "ipa": "/ˌɑːn ˈsaɪt/",
+            "sentence": "Is the role on-site, hybrid or fully remote?"
+        },
+        {
+            "word": "hybrid",
+            "vi": "kết hợp văn phòng và làm từ xa",
+            "pos": "adjective",
+            "ipa": "/ˈhaɪbrɪd/",
+            "sentence": "We follow a hybrid schedule with three days in the office."
+        },
+        {
+            "word": "fully remote",
+            "vi": "làm việc từ xa hoàn toàn",
+            "pos": "adjective",
+            "ipa": "/ˌfʊli rɪˈmoʊt/",
+            "sentence": "I've worked fully remote for three years, and I'm comfortable with it."
+        },
+        {
+            "word": "flexible hours",
+            "vi": "giờ giấc linh hoạt",
+            "pos": "noun phrase",
+            "ipa": "/ˌfleksəbl ˈaʊərz/",
+            "sentence": "Does the team offer flexible hours?"
+        },
+        {
+            "word": "commute",
+            "vi": "quãng đường đi làm hằng ngày",
+            "pos": "noun",
+            "ipa": "/kəˈmjuːt/",
+            "sentence": "My commute would be only twenty minutes by bus."
+        },
+        {
+            "word": "overtime",
+            "vi": "làm thêm giờ",
+            "pos": "noun",
+            "ipa": "/ˈoʊvərtaɪm/",
+            "sentence": "How often is overtime expected around a big release?"
+        },
+        {
+            "word": "salary",
+            "vi": "lương",
+            "pos": "noun",
+            "ipa": "/ˈsæləri/",
+            "sentence": "What is the salary range for this position?"
+        },
+        {
+            "word": "salary expectations",
+            "vi": "mức lương mong muốn",
+            "pos": "noun phrase",
+            "ipa": "/ˈsæləri ˌekspekˈteɪʃnz/",
+            "sentence": "My salary expectations are close to the market for this level."
+        },
+        {
+            "word": "base salary",
+            "vi": "lương cơ bản",
+            "pos": "noun phrase",
+            "ipa": "/ˌbeɪs ˈsæləri/",
+            "sentence": "The base salary is fixed, and the rest depends on performance."
+        },
+        {
+            "word": "market rate",
+            "vi": "mức lương thị trường",
+            "pos": "noun phrase",
+            "ipa": "/ˈmɑːrkɪt ˌreɪt/",
+            "sentence": "From my research, the market rate for this role is a bit higher."
+        },
+        {
+            "word": "compensation package",
+            "vi": "gói đãi ngộ",
+            "pos": "noun phrase",
+            "ipa": "/ˌkɑːmpenˈseɪʃn ˌpækɪdʒ/",
+            "sentence": "I look at the whole compensation package, not only the base."
+        },
+        {
+            "word": "benefits package",
+            "vi": "gói phúc lợi",
+            "pos": "noun phrase",
+            "ipa": "/ˈbenɪfɪts ˌpækɪdʒ/",
+            "sentence": "The benefits package includes health insurance and paid leave."
+        },
+        {
+            "word": "health insurance",
+            "vi": "bảo hiểm y tế",
+            "pos": "noun phrase",
+            "ipa": "/ˈhelθ ɪnˌʃʊrəns/",
+            "sentence": "Does the company cover health insurance for my family?"
+        },
+        {
+            "word": "paid leave",
+            "vi": "nghỉ phép có lương",
+            "pos": "noun phrase",
+            "ipa": "/ˌpeɪd ˈliːv/",
+            "sentence": "The offer includes twenty days of paid leave per year."
+        },
+        {
+            "word": "bonus",
+            "vi": "tiền thưởng",
+            "pos": "noun",
+            "ipa": "/ˈboʊnəs/",
+            "sentence": "Is there a yearly bonus tied to team performance?"
+        },
+        {
+            "word": "signing bonus",
+            "vi": "tiền thưởng khi nhận việc",
+            "pos": "noun phrase",
+            "ipa": "/ˈsaɪnɪŋ ˌboʊnəs/",
+            "sentence": "They offered a signing bonus to make up for what I would lose by leaving."
+        },
+        {
+            "word": "stock options",
+            "vi": "quyền chọn mua cổ phiếu",
+            "pos": "noun phrase",
+            "ipa": "/ˈstɑːk ˌɑːpʃnz/",
+            "sentence": "The offer also includes stock options for early employees."
+        },
+        {
+            "word": "equity",
+            "vi": "cổ phần trong công ty",
+            "pos": "noun",
+            "ipa": "/ˈekwəti/",
+            "sentence": "At an early-stage startup, I would accept less cash for more equity."
+        },
+        {
+            "word": "vest",
+            "vi": "được trao quyền sở hữu dần theo thời gian",
+            "pos": "verb",
+            "ipa": "/vest/",
+            "sentence": "The shares vest in equal parts over four years."
+        },
+        {
+            "word": "raise",
+            "vi": "việc tăng lương",
+            "pos": "noun",
+            "ipa": "/reɪz/",
+            "sentence": "I earned a ten percent raise after leading the launch."
+        },
+        {
+            "word": "promotion",
+            "vi": "sự thăng chức",
+            "pos": "noun",
+            "ipa": "/prəˈmoʊʃn/",
+            "sentence": "I earned a promotion after leading the migration."
+        },
+        {
+            "word": "performance review",
+            "vi": "buổi đánh giá hiệu quả làm việc",
+            "pos": "noun phrase",
+            "ipa": "/pərˈfɔːrməns rɪˌvjuː/",
+            "sentence": "How often do you hold a performance review?"
+        },
+        {
+            "word": "job offer",
+            "vi": "lời mời nhận việc",
+            "pos": "noun phrase",
+            "ipa": "/ˈdʒɑːb ˌɔːfər/",
+            "sentence": "I was thrilled to receive the job offer on Friday."
+        },
+        {
+            "word": "offer letter",
+            "vi": "thư mời nhận việc",
+            "pos": "noun phrase",
+            "ipa": "/ˈɔːfər ˌletər/",
+            "sentence": "Could you send the offer letter so I can read the details?"
+        },
+        {
+            "word": "counteroffer",
+            "vi": "đề nghị đáp lại khi thương lượng",
+            "pos": "noun",
+            "ipa": "/ˈkaʊntərˌɔːfər/",
+            "sentence": "I'd like to make a counteroffer with a slightly higher base."
+        },
+        {
+            "word": "negotiate",
+            "vi": "thương lượng",
+            "pos": "verb",
+            "ipa": "/nɪˈɡoʊʃieɪt/",
+            "sentence": "I'd like to negotiate the start date and the salary."
+        },
+        {
+            "word": "notice period",
+            "vi": "thời gian báo trước khi nghỉ việc",
+            "pos": "noun phrase",
+            "ipa": "/ˈnoʊtɪs ˌpɪriəd/",
+            "sentence": "My notice period is one month, so I could start in early March."
+        },
+        {
+            "word": "probation period",
+            "vi": "thời gian thử việc",
+            "pos": "noun phrase",
+            "ipa": "/proʊˈbeɪʃn ˌpɪriəd/",
+            "sentence": "The probation period is two months, and then the contract becomes permanent."
+        },
+        {
+            "word": "accept the offer",
+            "vi": "nhận lời mời làm việc",
+            "pos": "phrase",
+            "ipa": "/əkˈsept ði ˈɔːfər/",
+            "sentence": "I'm delighted to accept the offer, and I can start in two weeks."
+        },
+        {
+            "word": "sleep on it",
+            "vi": "suy nghĩ qua đêm rồi mới trả lời",
+            "pos": "idiom",
+            "ipa": "/ˈsliːp ɑːn ɪt/",
+            "sentence": "Thank you for the offer. Could I sleep on it and reply tomorrow?"
+        },
+        {
+            "word": "next steps",
+            "vi": "các bước tiếp theo",
+            "pos": "noun phrase",
+            "ipa": "/ˈnekst ˌsteps/",
+            "sentence": "Could you tell me what the next steps in the process are?"
+        },
+        {
+            "word": "hiring process",
+            "vi": "quy trình tuyển dụng",
+            "pos": "noun phrase",
+            "ipa": "/ˈhaɪərɪŋ ˌprɑːses/",
+            "sentence": "How long does the hiring process usually take?"
+        },
+        {
+            "word": "coding challenge",
+            "vi": "bài kiểm tra lập trình",
+            "pos": "noun phrase",
+            "ipa": "/ˈkoʊdɪŋ ˌtʃælɪndʒ/",
+            "sentence": "I finished the coding challenge in about two hours."
+        },
+        {
+            "word": "thank-you note",
+            "vi": "thư cảm ơn sau buổi phỏng vấn",
+            "pos": "noun phrase",
+            "ipa": "/ˈθæŋk juː ˌnoʊt/",
+            "sentence": "I sent a thank-you note to each interviewer the same day."
+        },
+        {
+            "word": "look forward to",
+            "vi": "mong chờ",
+            "pos": "phrase",
+            "ipa": "/lʊk ˈfɔːrwərd tuː/",
+            "sentence": "I look forward to hearing from you soon."
+        }
+    ]
 }
