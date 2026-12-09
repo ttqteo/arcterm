@@ -1053,32 +1053,62 @@ func runsListLines(rows []runsRow, withChannel bool, now int64) []string {
 // runsFind locates a run by its id, or the start of it `wsh runs` prints, in whatever project holds it. wavesrv reads
 // the one run: walking every channel's run list for it pulled 30 MB a call from a store of a few thousand runs.
 func runsFind(_ *cobra.Command, runId string) (*waveobj.Channel, *waveobj.Run, error) {
+	ch, run, err := runsLookup(runId)
+	if err != nil {
+		return nil, nil, err
+	}
+	if run == nil {
+		return nil, nil, fmt.Errorf("no run %s in any project (ids come from 'wsh runs list')", runId)
+	}
+	return ch, run, nil
+}
+
+// runsLookup is runsFind for a caller that takes no run for an answer: nil, nil, nil when wavesrv finds none (or finds a
+// brainstorm session's, which is not a run the person started). An id that starts several runs is the error wavesrv gives.
+func runsLookup(runId string) (*waveobj.Channel, *waveobj.Run, error) {
 	rtn, err := wshclient.GetRunCommand(RpcClient, wshrpc.CommandGetRunData{RunId: runId}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
 	if err != nil {
 		return nil, nil, fmt.Errorf("finding run %s: %w", runId, err)
 	}
 	if rtn.Run == nil || rtn.Channel == nil {
-		return nil, nil, fmt.Errorf("no run %s in any project (ids come from 'wsh runs list')", runId)
+		return nil, nil, nil
 	}
 	return rtn.Channel, rtn.Run, nil
 }
 
-// runsFindIn is runsFind plus the runs of the channel it found the run in, which a land's place in line is read from.
-// Those name a run by its goal's first line, so each goal comes cut; the found run is the whole one, in their place.
+// runsLandLineRuns is the runs of run's channel that a land's place in line is read from (orchestrate.LandPlace): the
+// ones in line, whose land is queued or pending (landline), not the thousands a long-lived project holds. Each goal
+// comes cut, since they name a run by its goal's first line; the found run is the whole one, in its place, or appended
+// when the line left it out (a run not in line yet), so a land written onto it is the one its place is read with.
+func runsLandLineRuns(ch *waveobj.Channel, run *waveobj.Run) ([]*waveobj.Run, error) {
+	rtn, err := wshclient.GetChannelRunsCommand(RpcClient, wshrpc.CommandGetChannelRunsData{ChannelId: ch.OID, GoalMax: runsListGoalMax, LandLine: true}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	if err != nil {
+		return nil, fmt.Errorf("listing runs of %s: %w", ch.Name, err)
+	}
+	runs := rtn.Runs
+	placed := false
+	for i, r := range runs {
+		if r != nil && r.ID == run.ID {
+			runs[i] = run
+			placed = true
+		}
+	}
+	if !placed {
+		runs = append(runs, run)
+	}
+	return runs, nil
+}
+
+// runsFindIn is runsFind plus the runs a land's place in line is read from (runsLandLineRuns), with the found run, whole,
+// among them.
 func runsFindIn(cmd *cobra.Command, runId string) (*waveobj.Channel, *waveobj.Run, []*waveobj.Run, error) {
 	ch, run, err := runsFind(cmd, runId)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	rtn, err := wshclient.GetChannelRunsCommand(RpcClient, wshrpc.CommandGetChannelRunsData{ChannelId: ch.OID, GoalMax: runsListGoalMax}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	runs, err := runsLandLineRuns(ch, run)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("listing runs of %s: %w", ch.Name, err)
-	}
-	runs := rtn.Runs
-	for i, r := range runs {
-		if r != nil && r.ID == run.ID {
-			runs[i] = run
-		}
+		return nil, nil, nil, err
 	}
 	return ch, run, runs, nil
 }

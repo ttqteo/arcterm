@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/storage"
+	"github.com/wavetermdev/waveterm/pkg/wshutil"
 )
 
 func storageTestReport() *storage.StorageReport {
@@ -185,24 +186,110 @@ func TestStorageSizeWaitPollsUntilSizingIsNil(t *testing.T) {
 		nil,
 	}
 	calls := 0
-	next := func() (*storage.StorageReport, error) {
-		r := &storage.StorageReport{ScannedTs: 1, Sizing: steps[min(calls, len(steps)-1)]}
+	next := func() (*storage.StorageState, error) {
+		s := &storage.StorageState{ScannedTs: 1, Sizing: steps[min(calls, len(steps)-1)]}
 		calls++
-		return r, nil
+		return s, nil
 	}
-	r, err := storageWaitSizing(next, time.Millisecond, time.Minute)
-	if err != nil || r.Sizing != nil || calls != len(steps) {
-		t.Fatalf("calls %d, sizing %+v, err %v", calls, r.Sizing, err)
+	if err := storageWaitSizing(next, time.Millisecond, time.Minute); err != nil || calls != len(steps) {
+		t.Fatalf("calls %d, err %v, want %d calls and no error", calls, err, len(steps))
 	}
 }
 
 func TestStorageSizeWaitGivesUpWithTheProgress(t *testing.T) {
-	next := func() (*storage.StorageReport, error) {
-		return &storage.StorageReport{Sizing: &storage.StorageSizing{Walking: "C:/a", Done: 3, Total: 12}}, nil
+	next := func() (*storage.StorageState, error) {
+		return &storage.StorageState{Sizing: &storage.StorageSizing{Walking: "C:/a", Done: 3, Total: 12}}, nil
 	}
-	_, err := storageWaitSizing(next, time.Millisecond, 5*time.Millisecond)
+	err := storageWaitSizing(next, time.Millisecond, 5*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "3 of 12") {
 		t.Fatalf("want an error with the progress, got %v", err)
+	}
+}
+
+func TestStorageScanWaitPollsUntilANewerScanEnds(t *testing.T) {
+	steps := []*storage.StorageState{
+		{ScannedTs: 5, Scanning: true}, // the scan has started: the old time, running
+		{ScannedTs: 5},                 // not yet: the time is not newer than the one before the scan
+		{ScannedTs: 9, Scanning: true}, // a newer time but a scan is still running
+		{ScannedTs: 9},
+	}
+	calls := 0
+	next := func() (*storage.StorageState, error) {
+		s := steps[min(calls, len(steps)-1)]
+		calls++
+		return s, nil
+	}
+	if err := storageWaitScan(next, 5, time.Millisecond, time.Minute); err != nil || calls != len(steps) {
+		t.Fatalf("calls %d, err %v, want %d calls and no error", calls, err, len(steps))
+	}
+	stuck := func() (*storage.StorageState, error) { return &storage.StorageState{ScannedTs: 5, Scanning: true}, nil }
+	if err := storageWaitScan(stuck, 5, time.Millisecond, 5*time.Millisecond); err == nil || !strings.Contains(err.Error(), "still running") {
+		t.Fatalf("want a give-up error, got %v", err)
+	}
+}
+
+// storageStateServer answers the storage commands a wsh storage command sends and counts each: the state from states,
+// one after another (the last repeats), the whole report from report.
+func storageStateServer(counts map[string]int, states []*storage.StorageState, report *storage.StorageReport) func(req wshutil.RpcMessage) (any, string) {
+	return func(req wshutil.RpcMessage) (any, string) {
+		n := counts[req.Command]
+		counts[req.Command]++
+		switch req.Command {
+		case "getstoragestate":
+			return states[min(n, len(states)-1)], ""
+		case "getstorage":
+			return report, ""
+		case "rescanstorage", "sizebuildoutput":
+			return nil, ""
+		}
+		return nil, "unexpected command " + req.Command
+	}
+}
+
+// the wait loops of scan and size poll the small state (GetStorageStateCommand); the whole report, which carries every
+// category's items, is read once before where it is needed (size) and once at the end
+func TestStorageWaitPollsState(t *testing.T) {
+	prevPoll, prevWait, prevForce := storageWaitPoll, storageWait, storageForce
+	storageWaitPoll, storageForce = time.Millisecond, false
+	t.Cleanup(func() { storageWaitPoll, storageWait, storageForce = prevPoll, prevWait, prevForce })
+	cmd, _ := runsActionCmd(t, "")
+	report := storageBuildReport()
+
+	// scan --wait: the state before, then each poll, and the report once, to print it
+	storageWait = true
+	counts := map[string]int{}
+	states := []*storage.StorageState{{ScannedTs: 5}, {ScannedTs: 5, Scanning: true}, {ScannedTs: 5, Scanning: true}, {ScannedTs: 9}}
+	if _, err := fakeRunsServer(t, func() error { return storageScanRun(cmd, nil) }, storageStateServer(counts, states, report)); err != nil {
+		t.Fatalf("scan --wait: %v", err)
+	}
+	if counts["getstoragestate"] != len(states) || counts["getstorage"] != 1 || counts["rescanstorage"] != 1 {
+		t.Errorf("scan --wait sent %v, want %d getstoragestate (before and each poll), 1 getstorage and 1 rescanstorage", counts, len(states))
+	}
+
+	// scan without --wait reads no report at all
+	storageWait = false
+	counts = map[string]int{}
+	if _, err := fakeRunsServer(t, func() error { return storageScanRun(cmd, nil) }, storageStateServer(counts, states[:1], report)); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if counts["getstorage"] != 0 || counts["getstoragestate"] != 1 || counts["rescanstorage"] != 1 {
+		t.Errorf("scan sent %v, want 1 getstoragestate, 1 rescanstorage and no getstorage", counts)
+	}
+
+	// size --wait: the report before (it names the projects to size) and at the end (it prints their sizes), the state
+	// between
+	storageWait = true
+	counts = map[string]int{}
+	sizing := []*storage.StorageState{
+		{ScannedTs: 1, Sizing: &storage.StorageSizing{Walking: "C:/a", Total: 3}},
+		{ScannedTs: 1, Sizing: &storage.StorageSizing{Queued: []string{"C:/c"}, Done: 1, Total: 3}},
+		{ScannedTs: 1},
+	}
+	if _, err := fakeRunsServer(t, func() error { return storageSizeRun(cmd, nil) }, storageStateServer(counts, sizing, report)); err != nil {
+		t.Fatalf("size --wait: %v", err)
+	}
+	if counts["getstoragestate"] != len(sizing) || counts["getstorage"] != 2 || counts["sizebuildoutput"] != 1 {
+		t.Errorf("size --wait sent %v, want %d getstoragestate, 2 getstorage and 1 sizebuildoutput", counts, len(sizing))
 	}
 }
 

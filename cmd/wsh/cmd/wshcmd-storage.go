@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	storageWaitPoll = time.Second
 	// a scan walks every project's trees, sessions and caches
 	storageWaitLimit  = 30 * time.Minute
 	storageTimeLayout = "2006-01-02 15:04"
@@ -35,6 +34,9 @@ var (
 	storageAsJSON bool
 	storageForce  bool
 )
+
+// storageWaitPoll is how often a --wait loop asks the app for its state: a var so a test can poll fast
+var storageWaitPoll = time.Second
 
 var storageCmd = &cobra.Command{
 	Use:   "storage",
@@ -99,12 +101,24 @@ func storageCategoryNames() []string {
 	}
 }
 
+// storageReport is the whole report, about 3 MB with its categories: read it only where a caller prints or needs the
+// items. A caller that waits on a scan or a sizing asks storageState.
 func storageReport() (*storage.StorageReport, error) {
 	r, err := wshclient.GetStorageCommand(RpcClient, nil)
 	if err != nil {
 		return nil, fmt.Errorf("reading the storage report: %w", err)
 	}
 	return r, nil
+}
+
+// storageState is the report without its categories (GetStorageStateCommand): when the last scan ended, whether one is
+// running and the build output being sized, which is all a --wait loop reads.
+func storageState() (*storage.StorageState, error) {
+	s, err := wshclient.GetStorageStateCommand(RpcClient, nil)
+	if err != nil {
+		return nil, fmt.Errorf("reading the storage state: %w", err)
+	}
+	return s, nil
 }
 
 func storageReportRun(cmd *cobra.Command, args []string) error {
@@ -119,8 +133,10 @@ func storageReportRun(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// storageScanRun starts a scan. It reads the small state before (the time of the last scan is all it needs) and, with
+// --wait, the whole report once, at the end, to print it.
 func storageScanRun(cmd *cobra.Command, args []string) error {
-	before, err := storageReport()
+	before, err := storageState()
 	if err != nil {
 		return err
 	}
@@ -131,7 +147,10 @@ func storageScanRun(cmd *cobra.Command, args []string) error {
 		WriteStdout("scanning; see `wsh storage report`, or pass --wait\n")
 		return nil
 	}
-	r, err := storageWaitScan(before.ScannedTs)
+	if err := storageWaitScan(storageState, before.ScannedTs, storageWaitPoll, storageWaitLimit); err != nil {
+		return err
+	}
+	r, err := storageReport()
 	if err != nil {
 		return err
 	}
@@ -163,7 +182,11 @@ func storageSizeRun(cmd *cobra.Command, args []string) error {
 		WriteStdout("%s", formatStorageSizeQueued(len(targets), storageForce))
 		return askErr
 	}
-	done, err := storageWaitSizing(storageReport, storageWaitPoll, storageSizeWaitLimit)
+	if err := storageWaitSizing(storageState, storageWaitPoll, storageSizeWaitLimit); err != nil {
+		return err
+	}
+	// the sizes are printed from the whole report: read it once, now that the queue is done
+	done, err := storageReport()
 	if err != nil {
 		return err
 	}
@@ -171,40 +194,40 @@ func storageSizeRun(cmd *cobra.Command, args []string) error {
 	return askErr
 }
 
-// storageWaitSizing polls until the sizing queue is done and returns that report. A report's Sizing is nil when
-// nothing is queued or walking: not Walking == "", which is empty for a moment between two projects of a queue.
-func storageWaitSizing(next func() (*storage.StorageReport, error), poll, limit time.Duration) (*storage.StorageReport, error) {
+// storageWaitSizing polls the state until the sizing queue is done. A state's Sizing is nil when nothing is queued or
+// walking: not Walking == "", which is empty for a moment between two projects of a queue.
+func storageWaitSizing(next func() (*storage.StorageState, error), poll, limit time.Duration) error {
 	deadline := time.Now().Add(limit)
 	for {
-		r, err := next()
+		s, err := next()
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if r.Sizing == nil {
-			return r, nil
+		if s.Sizing == nil {
+			return nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("sizing is still running after %s (%d of %d projects); see `wsh storage report` later", limit, r.Sizing.Done, r.Sizing.Total)
+			return fmt.Errorf("sizing is still running after %s (%d of %d projects); see `wsh storage report` later", limit, s.Sizing.Done, s.Sizing.Total)
 		}
 		time.Sleep(poll)
 	}
 }
 
-// storageWaitScan polls until a scan newer than since has finished
-func storageWaitScan(since int64) (*storage.StorageReport, error) {
-	deadline := time.Now().Add(storageWaitLimit)
+// storageWaitScan polls the state until a scan newer than since has finished
+func storageWaitScan(next func() (*storage.StorageState, error), since int64, poll, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
 	for {
-		r, err := storageReport()
+		s, err := next()
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if !r.Scanning && r.ScannedTs > since {
-			return r, nil
+		if !s.Scanning && s.ScannedTs > since {
+			return nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("the scan is still running after %s; see `wsh storage report` later", storageWaitLimit)
+			return fmt.Errorf("the scan is still running after %s; see `wsh storage report` later", limit)
 		}
-		time.Sleep(storageWaitPoll)
+		time.Sleep(poll)
 	}
 }
 
