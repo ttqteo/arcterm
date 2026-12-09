@@ -3150,7 +3150,9 @@ function openFolderMenu(model: AgentsViewModel, project: string, e: React.MouseE
     ContextMenuModel.getInstance().showContextMenu(items, e);
 }
 
-// A project's folder row: the chevron and the folder say whether it is open, then the project's name
+// A project's folder row, drawn as a block's divider in By work is (BlockDivider): a thin row, a 10px chevron and folder,
+// the name at 11px in medium `secondary`, then a 1px rule to the right edge. The chevron and the folder say whether it is
+// open, then the project's name
 // (`label` where the folder's key reads otherwise: Home) and, at the far end, `trailing`, which a folded folder keeps
 // (what in it wants you, how much it holds); a click opens its Overview in the centre, which then fills it, and the
 // chevron and the folder icon fold it (Home, which has no Overview, folds from anywhere on the row); a right-click
@@ -3202,7 +3204,7 @@ function FolderRow({
             data-agent-folder-section="active"
             data-project-folder={project}
             className={cn(
-                "flex w-full cursor-pointer items-center gap-[7px] overflow-hidden rounded-[6px] px-[8px] py-[6px] text-left outline-none focus-visible:ring-1 focus-visible:ring-accent",
+                "group/folder flex w-full cursor-pointer items-center gap-[6px] overflow-hidden rounded-[6px] px-[10px] py-[3px] text-left outline-none focus-visible:ring-1 focus-visible:ring-accent",
                 selected ? "bg-surface-selected" : "hover:bg-surface-hover",
                 lit && "relative isolate"
             )}
@@ -3217,21 +3219,29 @@ function FolderRow({
                     e.stopPropagation();
                     onToggle();
                 }}
-                className="group/fold -m-[3px] flex shrink-0 cursor-pointer items-center gap-[7px] rounded-[4px] p-[3px] text-ink-faint outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
+                className="group/fold -m-[2px] flex shrink-0 cursor-pointer items-center gap-[6px] rounded-[4px] p-[2px] text-ink-faint outline-none hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
             >
-                <ChevronRight size={12} aria-hidden className={cn("transition-transform", open && "rotate-90")} />
+                <ChevronRight
+                    size={10}
+                    strokeWidth={2}
+                    aria-hidden
+                    className={cn(
+                        "flex-none transition-transform duration-[140ms] motion-reduce:transition-none",
+                        open && "rotate-90"
+                    )}
+                />
                 <span className="relative flex shrink-0">
                     {open ? (
-                        <FolderOpen size={14} aria-hidden className="text-muted group-hover/fold:text-secondary" />
+                        <FolderOpen size={10} strokeWidth={2} aria-hidden className="flex-none" />
                     ) : (
-                        <Folder size={14} aria-hidden className="text-muted group-hover/fold:text-secondary" />
+                        <Folder size={10} strokeWidth={2} aria-hidden className="flex-none" />
                     )}
                     {jarvis > 0 ? (
                         <span
                             data-folder-jarvis={jarvis}
                             title={`${jarvis} waiting on you in Jarvis`}
                             aria-label={`${jarvis} waiting on you in Jarvis`}
-                            className="absolute -right-[7px] -top-[6px] flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-asking px-[3px] text-[8px] font-bold tabular-nums text-background ring-2 ring-surface"
+                            className="absolute -right-[8px] -top-[7px] flex h-[12px] min-w-[12px] items-center justify-center rounded-full bg-asking px-[3px] text-[8px] font-bold tabular-nums text-background ring-2 ring-surface"
                         >
                             {unreadLabel(jarvis)}
                         </span>
@@ -3240,17 +3250,24 @@ function FolderRow({
             </button>
             {/* the name keeps a few letters however much the far end holds */}
             <span
+                title={label ?? project}
                 className={cn(
-                    "min-w-[40px] flex-1 truncate text-[13px] transition-colors",
-                    selected ? "text-primary" : empty ? "text-ink-faint" : "text-secondary"
+                    "min-w-[40px] truncate text-[11px] font-medium transition-colors",
+                    selected
+                        ? "text-primary"
+                        : empty
+                          ? "text-ink-faint"
+                          : "text-secondary group-hover/folder:text-primary"
                 )}
             >
                 {label ?? project}
             </span>
             {trailing}
+            {/* a 1px rule to the right edge, as a block's divider in By work draws (BlockDivider) */}
+            <span aria-hidden data-folder-rule className="h-px min-w-[8px] flex-1 bg-border" />
             {pinned ? (
                 <Pin
-                    size={11}
+                    size={10}
                     strokeWidth={1.8}
                     data-folder-pinned={project}
                     aria-label="Pinned"
@@ -5321,11 +5338,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         switch (r.kind) {
             case "group": {
                 return (
-                    <motion.div
-                        key={`g-${r.project}`}
-                        layout="position"
-                        className={cn("relative", i > 0 && "mt-[4px]")}
-                    >
+                    <motion.div key={`g-${r.project}`} layout="position" className="relative mt-[5px]">
                         {gaps(i)}
                         <FolderRow
                             model={model}
