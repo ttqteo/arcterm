@@ -3,7 +3,8 @@
 //
 // The council whose chat the Agent panel's Council tab shows (railcouncil.ts), read from the list of every council that
 // councilstore.ts keeps current on `council:changed`. The tab and its key `c` (bindings.ts) read it here, so the two
-// always agree on which council that is.
+// always agree on which council that is. The list's row is brief (no message text): enough to pick the council and
+// draw the tab's dot; the pane reads the whole council by its id (railcouncilpane.tsx).
 
 import { globalStore } from "@/app/store/jotaiStore";
 import type { AgentVM } from "./agentsviewmodel";

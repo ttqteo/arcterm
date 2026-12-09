@@ -32,6 +32,19 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 - [ ] (arcterm) **An Undo's done hands back its own hold** (`BoardUndo.HoldId`, `Drawer.ReleaseUndo`). On a live
   wavesrv, press Undo on a drawn turn, then at once ask the drawer for another drawing: it runs and lands (the done named
   the hold, so the board was handed back at once, not a minute later by `no one ended its undo hold`).
+- [ ] (arcterm) **Off-screen draw loops stop while the window shows** (`onscreen.ts`, `hologramview.tsx`,
+  `petview.tsx` walker, `cockpitoffice.tsx` frame clock; unit counters only, no CDP in the run). Form = hologram: fold to
+  Sprout and back; the corner hologram is moving the moment the window unfolds, with no blank or frozen frame. Sprout as
+  the pet: fold and unfold; he walks on from where he stood. Office view with someone nodding: switch to Jarvis and back;
+  the nod is running at once. The startup loader's assembling hologram plays as before. In a CDP trace while folded,
+  the hologram rAF loop (was 323 frames / 25 s) is gone.
+- [ ] (arcterm) **Fewer git processes, and nothing stale when you look** (`cardgitstore.ts`, `agentchanges.ts`
+  `readAgentCounts`, `pollWhileShown` in `pagehidden.ts`, `devserversstore.ts`, `pkg/gitinfo/rangecache.go`; unit tests
+  only, needs a build). With a few claude agents editing: their cards' `+N −M` pills still move as they edit. Minimize
+  arcterm for a few minutes while they work, then restore: the pills, the open Diff list and the Commit tab show the new
+  edits within a second or two of the window coming back. With Sidecar open on another screen and arcterm minimized,
+  Sidecar's tiles keep their change counts current. Switch from the Agent view to another and back: the panel's Servers
+  list refreshes at once. Count: the git.exe children of wavesrv over 3 minutes with 6 agents fell from ~200 (2026-12-10).
 
 ## 2026-12-09
 - [ ] (arcterm) **An older Chat card's Undo leaves when a later turn draws** (`chatboardcard.tsx`, its Undo under

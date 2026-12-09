@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
+	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/runroute"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wconfig"
@@ -79,7 +80,25 @@ func (ws *WshServer) GetChannelRunsCommand(ctx context.Context, data wshrpc.Comm
 		return nil, fmt.Errorf("getting channel runs: %w", err)
 	}
 	runs, _ = withoutBrainstormSessions(runs)
+	if data.LandLine {
+		runs = runsInLandLine(runs)
+	}
 	return &wshrpc.CommandGetChannelRunsRtnData{Runs: listedRuns(runs, data.OriginOnly, data.GoalMax)}, nil
+}
+
+// runsInLandLine is the runs whose land is queued or pending: the project's line, which is all orchestrate.LandPlace
+// reads of a run besides the one it places. A new slice of the same runs; runs is not changed.
+func runsInLandLine(runs []*waveobj.Run) []*waveobj.Run {
+	out := make([]*waveobj.Run, 0)
+	for _, r := range runs {
+		if r == nil || r.Land == nil {
+			continue
+		}
+		if r.Land.State == orchestrate.LandState_Queued || r.Land.State == orchestrate.LandState_Pending {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // GetRunCommand reads one run and its channel. A brainstorm session's run is not found, as no run list holds it.
@@ -152,7 +171,8 @@ func (ws *WshServer) GetChannelRunChangesCommand(ctx context.Context, data wshrp
 	if len(dropped) > 0 {
 		ids = slices.DeleteFunc(ids, func(id string) bool { return dropped[id] })
 	}
-	return &wshrpc.CommandGetChannelRunChangesRtnData{RunIds: ids, Runs: runs}, nil
+	// a cut run is a copy that keeps its version, so the caller's Known map still matches it
+	return &wshrpc.CommandGetChannelRunChangesRtnData{RunIds: ids, Runs: listedRuns(runs, false, data.GoalMax)}, nil
 }
 
 // withoutBrainstormSessions drops the brainstorm sessions' runs (builder check, approach judge), which no run list

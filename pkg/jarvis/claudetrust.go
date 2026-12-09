@@ -136,6 +136,15 @@ type mainCheckoutEntry struct {
 	at   time.Time
 }
 
+// mainCheckoutMax bounds the cache. A bound, not an eviction policy, so it sits well above what the roster asks: it
+// asks for every tab's folder, parked runs' workers included (753 folders on 2026-12-10, 730 of them removed trees).
+// At 512 the cache emptied itself on every roster read and each read stat'ed every folder again (~90 ms a read, read
+// by the dev servers' 5 s poll, the job meter and the sleep loop).
+const mainCheckoutMax = 8192
+
+// readMainCheckout is what MainCheckoutCached reads on a miss. A var so a test can count the reads.
+var readMainCheckout = MainCheckout
+
 var mainCheckoutCache = struct {
 	sync.Mutex
 	m map[string]mainCheckoutEntry
@@ -160,10 +169,10 @@ func MainCheckoutCached(dir string) string {
 	if fresh {
 		return e.main
 	}
-	main := MainCheckout(dir)
+	main := readMainCheckout(dir)
 	mainCheckoutCache.Lock()
-	if len(mainCheckoutCache.m) >= 512 {
-		clear(mainCheckoutCache.m) // a bound, not an eviction policy: the roster holds a few dozen folders
+	if len(mainCheckoutCache.m) >= mainCheckoutMax {
+		clear(mainCheckoutCache.m)
 	}
 	mainCheckoutCache.m[dir] = mainCheckoutEntry{main: main, at: now}
 	mainCheckoutCache.Unlock()

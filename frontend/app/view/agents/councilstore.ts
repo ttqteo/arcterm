@@ -1,8 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Councils (pkg/council), as the Agent tree and the council centre mode read them. One atom per council id and one
-// list atom per project, loaded over wshrpc on the first read; when wavesrv says a council changed (`council:changed`,
+// The Councils (pkg/council), as the Agent tree and the council centre mode read them. One atom per council id (the whole
+// council) and one list atom per project (brief rows: the bodies are cut, council.Brief), loaded over wshrpc on the first
+// read; when wavesrv says a council changed (`council:changed`,
 // which every save of a running council, `wsh council` and the UI's own actions publish) the one council it names is
 // read again and put in its atom and in every list loaded (councillists.ts), not every list read whole. After the
 // load/event plumbing come the actions, one per wshrpc command, and the UI state that outlives a view: which council is
@@ -35,7 +36,9 @@ const sameProject = (a: string, b: string) => councilProjectKey(a) === councilPr
 // cast because a null initial value picks jotai's read-only overload under the non-strict tsconfig
 
 /** A project's councils, newest save first, or null before the first load. The empty project is every council. Two
- *  spellings of one path (`D:\x`, `d:/x`) share an atom. */
+ *  spellings of one path (`D:\x`, `d:/x`) share an atom. A row is brief (the bodies cut: no proposal or reply text, no
+ *  timeline or figures, the summary's text cut to 1,000 characters) unless a change event just put the whole council in
+ *  it: a view that draws a council's messages reads `councilAtom`. */
 export const councilListAtom = atomFamily(
     (_project: string) => atom<Council[] | null>(null) as PrimitiveAtom<Council[] | null>,
     sameProject
@@ -167,8 +170,10 @@ export async function loadCouncil(id: string): Promise<void> {
 // reloadChanged) never joins one, so a change is not answered by a read that began before it.
 const listReads = new Map<string, { seq: number; promise: Promise<void> }>();
 
-/** Reads a project's councils into its list atom (and each one into its own, so a row and its view agree), or joins the
- *  read of them already under way. A failure leaves the list as it was and logs. */
+/** Reads a project's councils into its list atom, or joins the read of them already under way. The rows are brief
+ *  (`brief: true`: the bodies are cut, council.Brief), so a view that draws a council's messages reads it whole
+ *  (`useCouncil`); a row never replaces the whole council held in its atom, except by reading it again when the row is
+ *  newer (refreshHeld). A failure leaves the list as it was and logs. */
 export function loadCouncils(project: string): Promise<void> {
     const key = councilProjectKey(project);
     const cur = listReads.get(key);
@@ -176,6 +181,23 @@ export function loadCouncils(project: string): Promise<void> {
         return cur.promise;
     }
     return readCouncils(project);
+}
+
+// the ids whose whole council a list read is reading again: lists that show the same newer row read it once
+const refreshing = new Set<string>();
+
+// A brief row is no stand-in for a whole council, so a list read leaves councilAtom alone. But a row whose `updated` is
+// newer than the whole council held means that council's change event was missed: read it whole, as an event would.
+// Only a council a view loaded (known) and that has landed: one still on its way is read already, and one nobody read
+// has no atom to keep current.
+function refreshHeld(rows: readonly Council[]): void {
+    for (const row of rows) {
+        const held = knownCouncils.has(row.id) ? globalStore.get(councilAtom(row.id)) : null;
+        if (held != null && row.updated > held.updated && !refreshing.has(row.id)) {
+            refreshing.add(row.id);
+            void loadCouncil(row.id).finally(() => refreshing.delete(row.id));
+        }
+    }
 }
 
 // a fresh read of the project's councils, which a later read or a change supersedes
@@ -189,15 +211,11 @@ function readCouncils(project: string): Promise<void> {
     listSeq.set(key, seq);
     const promise = (async () => {
         try {
-            const councils = (await RpcApi.CouncilListCommand(TabRpcClient, { project })) ?? [];
+            const councils = (await RpcApi.CouncilListCommand(TabRpcClient, { project, brief: true })) ?? [];
             if (listSeq.get(key) === seq) {
                 staleLists.delete(key);
                 globalStore.set(councilListAtom(project), councils);
-                for (const c of councils) {
-                    if (knownCouncils.has(c.id)) {
-                        globalStore.set(councilAtom(c.id), c);
-                    }
-                }
+                refreshHeld(councils);
             }
         } catch (err) {
             console.error(`loading the councils of ${project || "every project"} failed`, err);
@@ -251,7 +269,8 @@ export function useCouncil(id: string | null): Council | null {
     return council;
 }
 
-/** Reads a project's councils and keeps them loaded while the caller shows; a null project reads nothing, "" every one. */
+/** Reads a project's councils (brief rows, see councilListAtom) and keeps them loaded while the caller shows; a null
+ *  project reads nothing, "" every one. */
 export function useCouncils(project: string | null): Council[] | null {
     const councils = useAtomValue(project != null ? councilListAtom(project) : noCouncils);
     useEffect(() => {

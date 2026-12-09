@@ -149,6 +149,69 @@ func TestCouncilListHidesBenchCouncils(t *testing.T) {
 	}
 }
 
+// With brief the list answers each council through council.Brief (the bodies cut); without it, the whole councils as
+// before; a bench council stays out of both, and CouncilGet still loads a whole one.
+func TestCouncilListBrief(t *testing.T) {
+	useCouncilStore(t)
+	ws := &WshServer{}
+	ctx := context.Background()
+	p := t.TempDir()
+	text := strings.Repeat("a long body of text. ", 200)
+	saveCouncil(t, &council.Council{
+		Id: "real", Project: p, Feature: "Idle sleep", State: council.StateDone, Round: 3, Created: 1, Updated: 5,
+		Experts:   []council.CouncilExpert{{Id: "ux", Name: "UX"}},
+		Proposals: []council.CouncilProposal{{Id: "P1", Author: "ux", Title: "Idea", Argument: text, Ts: 7}},
+		Replies:   []council.CouncilReply{{Id: "r1", ProposalId: "P1", Author: "ux", Text: text, Ts: 9, Round: 2}},
+		Summary:   &council.CouncilSummary{Text: text, Answer: "Do it.", At: 11},
+		Timeline:  map[string][]council.CouncilStep{"ux": {{Ts: 1, Kind: council.StepRead, Target: text}}},
+	})
+	saveCouncil(t, &council.Council{Id: "bench", Project: p, Feature: "Idle sleep", State: council.StateDone, Bench: true,
+		Proposals: []council.CouncilProposal{{Id: "P1", Argument: text}}})
+	stored, err := council.Load("real") // Save stamps Updated: the brief carries the stored value
+	if err != nil {
+		t.Fatalf("load the saved council: %v", err)
+	}
+
+	for _, project := range []string{p, ""} {
+		briefList, err := ws.CouncilListCommand(ctx, wshrpc.CommandCouncilListData{Project: project, Brief: true})
+		if err != nil {
+			t.Fatalf("CouncilListCommand(%q, brief): %v", project, err)
+		}
+		if ids := councilIds(briefList); !reflect.DeepEqual(ids, []string{"real"}) {
+			t.Fatalf("brief list(%q) = %v, want only the council the person started", project, ids)
+		}
+		b := briefList[0]
+		if b.Feature != "Idle sleep" || b.State != council.StateDone || b.Updated != stored.Updated || len(b.Experts) != 1 ||
+			b.Summary == nil || b.Summary.Answer != "Do it." || b.Summary.At != 11 || b.Proposals[0].Ts != 7 || b.Replies[0].Ts != 9 {
+			t.Fatalf("brief row(%q): feature %q, state %q, updated %d (stored %d), %d experts, summary %v: want the list fields kept",
+				project, b.Feature, b.State, b.Updated, stored.Updated, len(b.Experts), b.Summary)
+		}
+		if b.Proposals[0].Argument != "" || b.Replies[0].Text != "" || len(b.Summary.Text) >= len(text) || len(b.Timeline) != 0 {
+			t.Errorf("brief row(%q) still holds bodies: argument %d bytes, reply %d, summary %d, timeline %d",
+				project, len(b.Proposals[0].Argument), len(b.Replies[0].Text), len(b.Summary.Text), len(b.Timeline))
+		}
+		raw, _ := json.Marshal(briefList)
+		if len(raw) > 4*1024 {
+			t.Errorf("the brief list(%q) is %d bytes, want a few KB for a council with %d bytes of text", project, len(raw), 3*len(text))
+		}
+
+		wholeList, err := ws.CouncilListCommand(ctx, wshrpc.CommandCouncilListData{Project: project})
+		if err != nil {
+			t.Fatalf("CouncilListCommand(%q): %v", project, err)
+		}
+		if len(wholeList) != 1 || wholeList[0].Proposals[0].Argument != text || wholeList[0].Replies[0].Text != text ||
+			wholeList[0].Summary.Text != text || len(wholeList[0].Timeline) != 1 {
+			t.Errorf("list(%q) with no brief holds %d councils, want one whole council (every body, the timeline)", project, len(wholeList))
+		}
+	}
+
+	// asking brief leaves the stored council whole: the next whole read still carries every body
+	got, err := ws.CouncilGetCommand(ctx, wshrpc.CommandCouncilIdData{Id: "real"})
+	if err != nil || got.Proposals[0].Argument != text || got.Summary.Text != text {
+		t.Errorf("CouncilGetCommand after a brief list: error %v, want the whole council", err)
+	}
+}
+
 func TestCouncilEstimateWholeCouncil(t *testing.T) {
 	useCouncilStore(t)
 	ws := &WshServer{}

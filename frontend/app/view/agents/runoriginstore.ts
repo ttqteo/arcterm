@@ -16,6 +16,7 @@ import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { useEffect, useMemo } from "react";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
+import { RUN_GOAL_MAX } from "./channelruns";
 import { channelsAtom, loadChannels } from "./channelsstore";
 import { conversationRuns } from "./chatruncards";
 import { runFocusAgent, type RunInfo } from "./runlineage";
@@ -85,8 +86,8 @@ export function openRunOrigin(model: AgentsViewModel, origin: RunOrigin): void {
 
 // every run a session started, by id, as its channel listed it: what the session's header finds its runs among. Only
 // the origin is read from these copies, which never changes; a run's status is its live object's.
-// how much of a run's goal the lists here keep: they name a run by its goal's first line
-export const RUN_GOAL_MAX = 300;
+// how much of a run's goal the lists here keep: they name a run by its goal's first line (channelruns.ts holds it)
+export { RUN_GOAL_MAX };
 
 // read by the run-origin hover too (runoriginlitstore.ts), which watches it with watchOriginRuns
 export const originRunsAtom = atom<Record<string, Run>>({}) as PrimitiveAtom<Record<string, Run>>;

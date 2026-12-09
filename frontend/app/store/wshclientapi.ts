@@ -1338,6 +1338,12 @@ export class RpcApiType {
         return client.wshRpcCall("getstorage", null, opts);
     }
 
+    // command "getstoragestate" [call]
+    GetStorageStateCommand(client: WshClient, opts?: RpcOpts): Promise<StorageState> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getstoragestate", null, opts);
+        return client.wshRpcCall("getstoragestate", null, opts);
+    }
+
     // command "getsubagentcosts" [call]
     GetSubagentCostsCommand(client: WshClient, opts?: RpcOpts): Promise<CommandGetSubagentCostsRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getsubagentcosts", null, opts);
