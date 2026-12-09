@@ -69,6 +69,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- arcterm holds less memory after hours of agent work: each terminal's output, and each call that never got an answer,
+  left something behind that only a restart cleared.
 - On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a
   token it does not have: the sync fails and says so instead. Reading an account's token on Settings → GitHub accounts
   no longer can open it either.
