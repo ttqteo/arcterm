@@ -14,6 +14,7 @@ import { motion } from "motion/react";
 import { useEffect } from "react";
 import { startWordsFeed, studyWordsAtom } from "./studyrailstore";
 import { studyStateAtom } from "./studystore";
+import { mistakeLabel } from "./studytips";
 import { lookedUp, notebookEmptyLine, notebookRows, repeatedMistakes, reviewLabel, wordMeta } from "./studytoday";
 
 // the rail's window: past this the notebook is read on the Study surface
@@ -119,7 +120,7 @@ export function StudyNotebookView({ model }: { model: AgentsViewModel }) {
                                 className="flex justify-between gap-[8px] text-[12.5px]"
                             >
                                 <span className="min-w-0 break-words text-secondary">
-                                    {m.kind}
+                                    {mistakeLabel(m.kind)}
                                     {m.example ? (
                                         <span className="block text-[11.5px] text-muted">{m.example}</span>
                                     ) : null}

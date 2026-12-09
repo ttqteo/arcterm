@@ -117,6 +117,7 @@ var snapshotBootSkips = []string{
 	"wshserver.StartPairManager",
 	"wshserver.StartRunQueue",
 	"wshserver.SyncHarnessAtBoot",
+	"wshserver.StartStudySchedule",
 	"wshserver.StartDumeLoop",
 	"remotemode.Restore",
 	"peer.Restore",
@@ -838,6 +839,12 @@ func main() {
 		memhygiene.StartSweep(context.Background())
 	}
 	boot.mark("memhygiene")
+	// English study mode's hours: every minute the newest start or end of study:hours is applied to the shared English only
+	// toggle, so it changes on time with Chat closed; after the config watcher, which holds the setting
+	if !snapshotSkips("wshserver.StartStudySchedule") { // it writes the toggle in the vault, which a copied store's settings may point at the real one
+		wshserver.StartStudySchedule(context.Background())
+	}
+	boot.mark("studyschedule")
 	err = wcore.InitBadgeStore()
 	if err != nil {
 		log.Printf("error initializing badge store: %v\n", err)

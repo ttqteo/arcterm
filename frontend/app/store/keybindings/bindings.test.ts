@@ -1682,7 +1682,8 @@ describe("usage surface bindings", () => {
 describe("study surface bindings", () => {
     const reveal = vi.fn(() => true);
     const grade = vi.fn((_digit: 1 | 2 | 3 | 4) => true);
-    const bindings = () => buildStudyBindings({ reveal, grade });
+    const write = vi.fn(() => true);
+    const bindings = () => buildStudyBindings({ reveal, grade, write });
     const find = (id: string) => {
         const b = bindings().find((x) => x.id === id);
         if (b == null) {
@@ -1695,15 +1696,17 @@ describe("study surface bindings", () => {
     beforeEach(() => {
         reveal.mockClear();
         grade.mockClear();
+        write.mockClear();
     });
 
-    it("binds Space to show the answer and 1-4 to grade, and nothing else", () => {
+    it("binds Space to show the answer (or skip the sentence box), 1-4 to grade and W to write, and nothing else", () => {
         expect(bindings().map((b) => [b.id, b.keys])).toEqual([
             ["study:reveal", "Space"],
             ["study:grade-1", "1"],
             ["study:grade-2", "2"],
             ["study:grade-3", "3"],
             ["study:grade-4", "4"],
+            ["study:write", "w"],
         ]);
     });
 
@@ -1715,13 +1718,17 @@ describe("study surface bindings", () => {
             expect(grade).toHaveBeenLastCalledWith(n);
         }
         expect(grade).toHaveBeenCalledTimes(4);
+        expect(find("study:write").run(study)).toBe(true);
+        expect(write).toHaveBeenCalledTimes(1);
     });
 
     it("passes the key through when the handler did not apply, so a focused button keeps its Space", () => {
         reveal.mockReturnValueOnce(false);
         grade.mockReturnValueOnce(false);
+        write.mockReturnValueOnce(false);
         expect(find("study:reveal").run(study)).toBe(false);
         expect(find("study:grade-3").run(study)).toBe(false);
+        expect(find("study:write").run(study)).toBe(false);
     });
 
     it("is live on the Study surface only, and not in a text field or over a modal", () => {

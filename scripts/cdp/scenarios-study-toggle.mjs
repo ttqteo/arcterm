@@ -5,7 +5,10 @@
 //   "English: off" (data-chat-study="off", aria-pressed false) and the empty box says "Reply to <agent>, …"; a click sends
 //   StudySet{englishonly: true}, and it becomes the pill "English only · all agents" with the level "Easy" beside it
 //   (data-chat-study="on"), the box saying "Write to <agent> in English. Stuck? Vietnamese is fine."; the second fixture
-//   agent shows the same pill (one flag for every agent); a click there turns it off for both.
+//   agent shows the same pill (one flag for every agent); a click there turns it off for both. Then the English hours
+//   (docs/superpowers/specs/2026-12-09-study-tips-design.md, decision 17), the stub's clock now inside them: a click on
+//   turns it on as "English only · all agents · until 18:00" (the state's until), a click on that turns it off as
+//   "English: off for today" (offtoday), for both agents, and a click on that turns it on again (englishonly true).
 //
 // The study RPCs are stubbed in the page, as scenarios-chat-suggest-card.mjs mocks wavesrv: no real agent, no model call, and
 // the person's real study state is never read or written. The stub answers studystate with its own state and applies studyset
@@ -24,6 +27,8 @@ const MOCK_KEY = "__studyToggleMock";
 
 const OFF_TEXT = "English: off";
 const ON_TEXT = "English only · all agents";
+const ON_UNTIL_TEXT = "English only · all agents · until 18:00";
+const OFF_TODAY_TEXT = "English: off for today";
 const OFF_PLACEHOLDER = /^Reply to .+, @ to mention, \/ for commands$/;
 const ON_PLACEHOLDER = /^Write to .+ in English\. Stuck\? Vietnamese is fine\.$/;
 
@@ -85,6 +90,11 @@ export default function (kit) {
 
     // Answers the two study calls the toggle makes from a state of its own, off at Easy, and records every studyset in
     // window.<MOCK_KEY>.calls. Any other command goes on to the client installed before (or wavesrv).
+    //
+    // It also plays the schedule's part of the state (decision 17) the way pkg/study/schedule.go does: `hours` is the
+    // resolved setting; `inHours` says whether now is inside them (off at first, so steps 1-4 see the plain labels). A
+    // turn-on carries `until` (the end of the hours) while inside them; a turn-off inside them writes the off-until day,
+    // which shows as `offtoday` while it is off; a turn-on clears it.
     async function installStub(h) {
         const got = await AC.agentPage(
             h,
@@ -96,18 +106,31 @@ export default function (kit) {
                 api,
                 prev,
                 calls: [],
+                hours: "mon-fri 09:00-18:00",
+                inHours: false,
+                offUntil: false,
                 state: { englishonly: false, level: "Easy", levelsince: 0, offdays: 0, nudge: false, todaydone: 0, due: 0, words: 0, notesdir: "" },
+                view() {
+                    const v = { ...m.state, hours: m.hours };
+                    if (v.englishonly && m.inHours) v.until = "18:00";
+                    if (!v.englishonly && m.offUntil) v.offtoday = true;
+                    return v;
+                },
             };
             api.setMockRpcClient({
                 mockWshRpcCall(client, command, data, opts) {
                     if (command === "studystate") {
-                        return Promise.resolve({ ...m.state });
+                        return Promise.resolve(m.view());
                     }
                     if (command === "studyset") {
                         m.calls.push({ command, data });
-                        if (data?.englishonly != null) m.state.englishonly = data.englishonly;
+                        if (data?.englishonly != null) {
+                            m.state.englishonly = data.englishonly;
+                            if (data.englishonly) m.offUntil = false;
+                            else if (m.inHours) m.offUntil = true;
+                        }
                         if (data?.level) m.state.level = data.level;
-                        return Promise.resolve({ ...m.state });
+                        return Promise.resolve(m.view());
                     }
                     return prev ? prev.mockWshRpcCall(client, command, data, opts) : client.wshRpcCall(command, data, opts);
                 },
@@ -137,6 +160,8 @@ export default function (kit) {
         );
     const setCalls = (h) => h.ev(`(window.${MOCK_KEY}?.calls ?? []).filter((c) => c.command === "studyset")`);
     const clearCalls = (h) => h.ev(`(() => { if (window.${MOCK_KEY}) window.${MOCK_KEY}.calls.length = 0; return true; })()`);
+    // moves the stub's clock inside or outside the English hours; the next studyset answers with it
+    const setInHours = (h, inside) => h.ev(`(() => { if (window.${MOCK_KEY}) window.${MOCK_KEY}.inHours = ${inside ? "true" : "false"}; return true; })()`);
 
     // a step that throws is a failed step, not the end of the run: the ones after it read what they need themselves
     function stepRunner(steps) {
@@ -227,7 +252,10 @@ export default function (kit) {
             const B = ctx.tabB.tabId;
             await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
 
-            // the toggle as drawn in an agent's Chat, with where it sits against the model chip and what the empty box says
+            // the toggle as drawn in an agent's Chat, with where it sits against the model chip and what the empty box says.
+            // The tip is read from `title` or, while the pointer is on the chip, from `data-arc-title`: TitleTipHost
+            // (titletiphost.tsx) lifts a hovered element's `title` into that attribute while its tip shows, so `title` alone reads
+            // empty under the pointer the step's own click leaves there, though the words are the app's
             const read = (id) =>
                 h.ev(`(() => {
                     const flat = ${FLAT};
@@ -247,6 +275,7 @@ export default function (kit) {
                         state: chip.getAttribute("data-chat-study"),
                         pressed: chip.getAttribute("aria-pressed"),
                         text: flat(chip.querySelector("[data-chat-study-text]")),
+                        title: chip.getAttribute("title") ?? chip.getAttribute("data-arc-title") ?? "",
                         level: level ? flat(level) : null,
                         inFooter: !!layer.querySelector("[data-chat-footer-group]")?.contains(chip),
                         leftOfModel: m != null && c.right <= m.left + 1,
@@ -351,6 +380,93 @@ export default function (kit) {
                         gotA.text === OFF_TEXT &&
                         OFF_PLACEHOLDER.test(gotA.placeholder ?? ""),
                     { clicked, sent, up, calls, gotB, upA, gotA }
+                );
+            });
+
+            // 5. inside the English hours the stub answers with until: "18:00": the pill names when they end
+            await run("5. on inside the hours", async (name) => {
+                await setInHours(h, true);
+                await clearCalls(h);
+                const clicked = await click(h, chipOf(A));
+                const sent = await until(async () => (await setCalls(h)).length > 0, WAIT_MS);
+                const up = await drawn(A, "on");
+                await polishNap(400);
+                const calls = await setCalls(h);
+                const got = await read(A);
+                await shot(h, "5-on-inside-hours");
+                rec(
+                    `${name}: a click sends one studyset with englishonly true, then the pill reads "${ON_UNTIL_TEXT}" (the state's until "18:00") with the level "Easy" beside it, and its tip names 18:00`,
+                    clicked &&
+                        sent &&
+                        up &&
+                        calls.length === 1 &&
+                        calls[0].data?.englishonly === true &&
+                        got.text === ON_UNTIL_TEXT &&
+                        got.pressed === "true" &&
+                        got.level === "Easy" &&
+                        got.title.includes("18:00") &&
+                        ON_PLACEHOLDER.test(got.placeholder ?? ""),
+                    { clicked, sent, up, calls, got }
+                );
+            });
+
+            // 6. a turn-off inside the hours is off for today, for every agent: the stub answers with offtoday: true
+            await run("6. off for today", async (name) => {
+                await clearCalls(h);
+                const clicked = await click(h, chipOf(A));
+                const sent = await until(async () => (await setCalls(h)).length > 0, WAIT_MS);
+                const up = await drawn(A, "off");
+                await polishNap(400);
+                const calls = await setCalls(h);
+                const gotA = await read(A);
+                await shot(h, "6-off-for-today");
+                await AC.focusAgent(h, B);
+                const upB = await drawn(B, "off");
+                await polishNap(400);
+                const gotB = await read(B);
+                rec(
+                    `${name}: a click on the pill sends one studyset with englishonly false, then it reads "${OFF_TODAY_TEXT}" (the state's offtoday true) with aria-pressed false, no level, a tip that says when it turns back on (09:00), the usual "Reply to <agent>, …" line, and the second agent's chip reads the same`,
+                    clicked &&
+                        sent &&
+                        up &&
+                        calls.length === 1 &&
+                        calls[0].data?.englishonly === false &&
+                        gotA.text === OFF_TODAY_TEXT &&
+                        gotA.pressed === "false" &&
+                        gotA.level === null &&
+                        /turns back on/i.test(gotA.title) &&
+                        gotA.title.includes("09:00") &&
+                        OFF_PLACEHOLDER.test(gotA.placeholder ?? "") &&
+                        upB &&
+                        gotB.text === OFF_TODAY_TEXT &&
+                        OFF_PLACEHOLDER.test(gotB.placeholder ?? ""),
+                    { clicked, sent, up, calls, gotA, upB, gotB }
+                );
+            });
+
+            // 7. a click while it is off for today turns it on again, now: studyset englishonly true, and the pill is back
+            await run("7. click while off for today", async (name) => {
+                const before = await read(B);
+                await clearCalls(h);
+                const clicked = await click(h, chipOf(B));
+                const sent = await until(async () => (await setCalls(h)).length > 0, WAIT_MS);
+                const up = await drawn(B, "on");
+                await polishNap(400);
+                const calls = await setCalls(h);
+                const got = await read(B);
+                await shot(h, "7-click-off-for-today");
+                rec(
+                    `${name}: the pill reads "${OFF_TODAY_TEXT}" before the click, which sends one studyset with englishonly true, and then it reads "${ON_UNTIL_TEXT}" again with the English line in the box`,
+                    before.text === OFF_TODAY_TEXT &&
+                        clicked &&
+                        sent &&
+                        up &&
+                        calls.length === 1 &&
+                        calls[0].data?.englishonly === true &&
+                        got.text === ON_UNTIL_TEXT &&
+                        got.pressed === "true" &&
+                        ON_PLACEHOLDER.test(got.placeholder ?? ""),
+                    { before, clicked, sent, up, calls, got }
                 );
             });
 

@@ -162,6 +162,20 @@ export function leaveCheckedItem(): void {
     globalStore.set(studyTodayPickAtom, null);
 }
 
+/** `Change` → Save on the English hours row: writes `study:hours` (a per-machine setting, which the config keeps out of the
+ *  vault; the value is studytoday.ts's hoursValue), then reads the state again, since the row shows StudyState.hours as
+ *  wavesrv resolved it. True once it is saved; a failure says so in a toast, leaves the state and answers false. */
+export async function saveStudyHours(value: string): Promise<boolean> {
+    try {
+        await RpcApi.SetConfigCommand(TabRpcClient, { "study:hours": value });
+    } catch (e) {
+        pushToast({ title: "Could not save the English hours", message: errText(e), level: "error" });
+        return false;
+    }
+    await loadStudyState();
+    return true;
+}
+
 let picking = false;
 
 /** `Pick your interview notes folder`: the native folder dialog, then `study:notesdir` (a per-machine setting, which the

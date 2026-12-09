@@ -162,6 +162,40 @@ func TestStudyNotesDirIsMachineLocal(t *testing.T) {
 	}
 }
 
+// the English hours are this machine's own working hours: they must never reach the vault layer, which syncs, and a value
+// another machine left there must read as unset (the machine then runs the default hours)
+func TestStudyHoursIsMachineLocal(t *testing.T) {
+	if !IsMachineLocalKey(ConfigKey_StudyHours) {
+		t.Fatalf("IsMachineLocalKey(%q) = false, want true", ConfigKey_StudyHours)
+	}
+
+	configDir, vaultDir := setupLayers(t, nil)
+	calls := countVaultWrites(t)
+	if err := SetBaseConfigValue(waveobj.MetaMapType{ConfigKey_StudyHours: "mon-sat 08:30-17:30"}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	local := readJSONFile(t, filepath.Join(configDir, SettingsFile))
+	if local[ConfigKey_StudyHours] != "mon-sat 08:30-17:30" {
+		t.Errorf("local file = %v, want study:hours", local)
+	}
+	if vault := readJSONFile(t, vaultSettingsIn(vaultDir)); vault != nil {
+		t.Errorf("vault layer written for study:hours: %v", vault)
+	}
+	if *calls != 0 {
+		t.Errorf("OnVaultLayerWrite called %d times, want 0", *calls)
+	}
+	if got := ReadFullConfig().Settings.StudyHours; got != "mon-sat 08:30-17:30" {
+		t.Errorf("read back study:hours = %q, want the local value", got)
+	}
+
+	// a value another machine left in the vault layer is ignored
+	_, vaultDir = setupLayers(t, nil)
+	writeJSONFile(t, vaultSettingsIn(vaultDir), map[string]any{ConfigKey_StudyHours: "off"})
+	if got := ReadFullConfig().Settings.StudyHours; got != "" {
+		t.Errorf("study:hours leaked from the vault layer: %q", got)
+	}
+}
+
 func TestSetBaseConfigValueRoutesMachineLocalToLocal(t *testing.T) {
 	configDir, vaultDir := setupLayers(t, nil)
 	calls := countVaultWrites(t)
