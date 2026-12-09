@@ -6,6 +6,7 @@
 // module-level atoms written by an async loader via globalStore. cwd is read from the agent's
 // transcript (zero git); branch + changes + per-file diff come from the git RPCs.
 
+import { pollWhileShown, type VisibilityDoc } from "@/app/element/pagehidden";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -237,12 +238,12 @@ export async function reloadChanges(cwd: string | null): Promise<void> {
 // touched — there is no git file-watch event to subscribe to. Polling is the mechanism: while the
 // surface is on screen, re-fetch on a fixed cadence. Reads the cwd fresh on every tick rather than
 // closing over it, so a source/range switch mid-interval polls the new subject; reloadChanges no-ops
-// until something has loaded, so a tick before the first load is harmless.
+// until something has loaded, so a tick before the first load is harmless. The surface stays mounted under a minimized
+// window, where each tick ran git for a list nobody sees: it stops while the window is hidden and reads once it shows.
 export const FILES_POLL_MS = 10_000;
 
-export function startChangesPoll(intervalMs: number = FILES_POLL_MS): () => void {
-    const t = setInterval(() => void reloadChanges(globalStore.get(filesStateAtom)?.cwd ?? null), intervalMs);
-    return () => clearInterval(t);
+export function startChangesPoll(intervalMs: number = FILES_POLL_MS, doc?: VisibilityDoc): () => void {
+    return pollWhileShown(() => void reloadChanges(globalStore.get(filesStateAtom)?.cwd ?? null), intervalMs, doc);
 }
 
 function beginLoad(token: string): void {

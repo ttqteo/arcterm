@@ -64,6 +64,23 @@ describe("formatWiring", () => {
             "[census] wiring: events 4 (handlers 9), file subjects 2, open rpcs 4 (streamagenttranscript 3, consult 1), routed rpcs 4, routes 5"
         );
     });
+
+    // routed rpcs grew 14 -> 62 while the open ones stayed 9-18 (2026-12-09): the router's calls name theirs too
+    it("names the commands of the calls the router still routes", () => {
+        const lines = formatWiring(13, {
+            events: 4,
+            handlers: 9,
+            files: 2,
+            openRpcs: 1,
+            routedRpcs: 3,
+            routes: 5,
+            openCommands: ["consult"],
+            routedCommands: ["getrtinfo", "consult", "getrtinfo"],
+        });
+        expect(lines[1]).toBe(
+            "[census] wiring: events 4 (handlers 9), file subjects 2, open rpcs 1 (consult 1), routed rpcs 3 (getrtinfo 2, consult 1), routes 5"
+        );
+    });
 });
 
 const MB = 1 << 20;

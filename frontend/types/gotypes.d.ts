@@ -2520,6 +2520,7 @@ declare global {
         sessionstartts?: number;
         branchbase?: boolean;
         end?: string;
+        countsonly?: boolean;
     };
 
     // wshrpc.CommandGitChangesRtnData

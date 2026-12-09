@@ -9,6 +9,7 @@
 // about them (defaults, pruning, the button, Amend's enablement) are commitselection.ts's.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
+import { pollWhileShown, type VisibilityDoc } from "@/app/element/pagehidden";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -190,11 +191,11 @@ export async function loadCommitList(cwd: string): Promise<void> {
     }
 }
 
-// Reads the list now and then on the change poll's cadence, for as long as the tab is on screen.
-export function startCommitPoll(cwd: string, intervalMs: number = FILES_POLL_MS): () => void {
+// Reads the list now and then on the change poll's cadence, for as long as the tab is on screen and the window shows
+// (pollWhileShown: none while minimized, and a read once it shows again).
+export function startCommitPoll(cwd: string, intervalMs: number = FILES_POLL_MS, doc?: VisibilityDoc): () => void {
     void loadCommitList(cwd);
-    const t = setInterval(() => void loadCommitList(cwd), intervalMs);
-    return () => clearInterval(t);
+    return pollWhileShown(() => void loadCommitList(cwd), intervalMs, doc);
 }
 
 export function toggleTick(cwd: string, change: GitChange, on: boolean): void {
