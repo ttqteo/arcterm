@@ -1,0 +1,68 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+//
+// English study mode's toggle in the row under the composer, beside the model and the permission mode (board
+// Toggle.dc.html): plain words `English: off`, or an accent pill `English only · all agents` with the level. A click flips
+// it for every agent at once (wavesrv holds the one flag), in force from the next message. ChatFooter draws the chip inside
+// its own Fold, so this file does not import the footer back. It is not `studytoggle.tsx` because that name beside
+// studytoggle.ts (the pure label logic) would shadow the .tsx in every extensionless import.
+//
+// The Chat that shows it is on the always-mounted Agent surface, so it is the one that keeps the study feed running; the
+// composer's placeholder reads the same atom through useEnglishOnly.
+
+import { cn, fireAndForget } from "@/util/util";
+import { useAtomValue } from "jotai";
+import { useEffect } from "react";
+import { setEnglishOnly, startStudyFeed, studyStateAtom } from "./studystore";
+import {
+    englishOnlyFor,
+    studyAppliesTo,
+    studyToggleView,
+    type StudyAgentFacts,
+    type StudyToggleView,
+} from "./studytoggle";
+
+// the state wavesrv holds, kept current for as long as an agent the mode reaches is shown
+function useStudyState(agent: StudyAgentFacts): StudyState | null {
+    const applies = studyAppliesTo(agent);
+    useEffect(() => (applies ? startStudyFeed() : undefined), [applies]);
+    return useAtomValue(studyStateAtom);
+}
+
+/** What the toggle draws for this agent; null for an agent the mode does not reach, and until the state is read. */
+export function useStudyToggleView(agent: StudyAgentFacts): StudyToggleView | null {
+    const state = useStudyState(agent);
+    return studyAppliesTo(agent) ? studyToggleView(state) : null;
+}
+
+/** Whether the composer asks for English: the toggle is on and this agent is one it reaches. */
+export function useEnglishOnly(agent: StudyAgentFacts): boolean {
+    return englishOnlyFor(agent, useStudyState(agent));
+}
+
+// plain text while off, as the model and mode chips are; the pill's accent tint is the only color in the row
+const OFF = "rounded-[6px] px-1 text-muted hover:bg-surface-hover";
+const ON = "rounded-full bg-accentbg px-[9px] text-accent";
+
+export function StudyToggleChip({ view }: { view: StudyToggleView }) {
+    return (
+        <button
+            type="button"
+            data-chat-study={view.on ? "on" : "off"}
+            aria-pressed={view.on}
+            title={view.title}
+            onClick={() => fireAndForget(() => setEnglishOnly(!view.on))}
+            className={cn(
+                "flex h-[22px] flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
+                view.on ? ON : OFF
+            )}
+        >
+            <span data-chat-study-text>{view.text}</span>
+            {view.level != null ? (
+                <span data-chat-study-level className="text-muted">
+                    {view.level}
+                </span>
+            ) : null}
+        </button>
+    );
+}

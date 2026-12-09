@@ -265,6 +265,9 @@
         },
         "bugreport:repo": {
           "type": "string"
+        },
+        "study:notesdir": {
+          "type": "string"
         }
       },
       "additionalProperties": false,

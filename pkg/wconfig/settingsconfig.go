@@ -153,6 +153,11 @@ type SettingsType struct {
 	// BugReportRepo is arcterm's own checkout, where the Jarvis agent that handles bug reports works. Unset means found
 	// among the registered projects (pkg/bugreport); a path that no longer exists reads as not found.
 	BugReportRepo string `json:"bugreport:repo,omitempty"`
+
+	// StudyNotesDir is the folder of the person's interview notes (CV, STAR stories, SIEM cards) that English study mode
+	// (pkg/study) reads `.md` and `.tex` files from to make the day's questions. A path into this machine's filesystem,
+	// so it is machine-local (never written to the vault layer); unset means the built-in questions.
+	StudyNotesDir string `json:"study:notesdir,omitempty"`
 }
 
 type ConfigError struct {

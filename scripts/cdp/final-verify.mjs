@@ -449,7 +449,14 @@ async function main() {
     let devCwd = process.cwd();
     if (mode === "browser") {
         devCmd = process.env.ARC_FINAL_DEV_CMD || "task dev:browser";
-        devEnv = { ARC_BROWSER_CDP_PORT: String(port), ARC_BROWSER_VITE_PORT: String(vitePort) };
+        devEnv = {
+            ARC_BROWSER_CDP_PORT: String(port),
+            ARC_BROWSER_VITE_PORT: String(vitePort),
+            // an installed arcterm sets its own WebView2 profile in its env, which every shell it starts inherits:
+            // the stand-in must not point at the person's profile or DevTools port (spawn drops undefined entries)
+            WEBVIEW2_USER_DATA_FOLDER: undefined,
+            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: undefined,
+        };
     } else {
         // the slot's cargo cache stays warm for the one path every stage on it builds through
         const linked = linkTree(slotPath("tree", slot), process.cwd());

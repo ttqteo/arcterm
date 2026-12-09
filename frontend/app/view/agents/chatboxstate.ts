@@ -46,8 +46,16 @@ export function boxState(i: BoxStateInput): BoxState {
  *  editor, so the editor is empty after a bare `!`. `override` (a null or empty one is not given) wins in every other
  *  state: a waiting brainstorm question asks for its answer here. Asleep with a wake under way (`waking`), it says the
  *  agent is coming back: the box takes nothing until then. The states that put a list or a drop zone over the box fall
- *  back to the idle line, which is never seen under them. */
-export function boxPlaceholder(state: BoxState, agentName: string, override?: string | null, waking = false): string {
+ *  back to the idle line, which is never seen under them. With English only on (`englishOnly`, from studytoggle.ts
+ *  englishOnlyFor) the idle line and the running line ask for English; the lines about waking, bash and an override are
+ *  about something else and keep their words. */
+export function boxPlaceholder(
+    state: BoxState,
+    agentName: string,
+    override?: string | null,
+    waking = false,
+    englishOnly = false
+): string {
     if (state === "bash") {
         return "a command for the agent's shell; Backspace leaves bash mode";
     }
@@ -61,9 +69,13 @@ export function boxPlaceholder(state: BoxState, agentName: string, override?: st
         return `message ${agentName} to wake it… (Enter)`;
     }
     if (state === "running") {
-        return `Reply to ${agentName}; it waits for the turn to end`;
+        return englishOnly
+            ? `Write to ${agentName} in English; it waits for the turn to end`
+            : `Reply to ${agentName}; it waits for the turn to end`;
     }
-    return `Reply to ${agentName}, @ to mention, / for commands`;
+    return englishOnly
+        ? `Write to ${agentName} in English. Stuck? Vietnamese is fine.`
+        : `Reply to ${agentName}, @ to mention, / for commands`;
 }
 
 /** A piece of a hint line: plain text, or a key drawn as a keycap. */

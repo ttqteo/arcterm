@@ -50,6 +50,19 @@ import {
     sessionSkills,
 } from "./session-core";
 import { idleArgs, TurnStatus } from "./status-core";
+import type { StudyCallKind } from "./study-core";
+import {
+    STUDY_EFFORT,
+    STUDY_MAX_TOKENS,
+    STUDY_MODEL,
+    STUDY_TIMEOUT_MS,
+    beginArgs as studyBeginArgs,
+    beginPayload as studyBeginPayload,
+    endArgs as studyEndArgs,
+    parseBegin as studyParseBegin,
+    wantsStudy,
+    wantsStudyReply,
+} from "./study-core";
 import {
     beginArgs,
     beginPayload,
@@ -489,6 +502,72 @@ async function suggestReplies($: EngineInterface, answer: string) {
         }
     } catch (err) {
         $.ui.log(`arc: suggesting replies failed: ${String(err)}`, { to: "debug" });
+    }
+}
+
+// works out English study mode's note for the person's message or the agent's reply (study-core.ts): wavesrv hands back
+// the completion, or nothing when study mode is off or the text is not worth a call, it runs here on haiku, and the
+// answer goes back for Chat to draw under the message. never throws, never appends to the session (the note must not
+// reach the agent's context), and nothing waits on it: anything that goes wrong leaves the note failed, or Chat to ask
+// wavesrv for its own call
+async function studyCall($: EngineInterface, kind: StudyCallKind, text: string) {
+    try {
+        const begun = await $.process.run([WSH, ...studyBeginArgs()], {
+            stdin: studyBeginPayload(kind, await $.session.id(), text),
+            timeoutMs: 25_000,
+        });
+        if (begun.exitCode !== 0) {
+            $.ui.log(`arc: wsh study begin exited ${begun.exitCode}: ${begun.stderr.trim()}`, { to: "debug" });
+            return;
+        }
+        const call = studyParseBegin(begun.stdout);
+        if (call == null) {
+            return;
+        }
+        // a completion that throws still ends the call, as failed, so the note is marked and Chat draws nothing instead
+        // of waiting out wavesrv's 10 s for an end that never comes
+        let answer: string | null = null;
+        try {
+            const r = await $.model.complete({
+                model: STUDY_MODEL,
+                system: call.system,
+                prompt: call.prompt,
+                effort: STUDY_EFFORT,
+                maxTokens: STUDY_MAX_TOKENS,
+                timeoutMs: STUDY_TIMEOUT_MS,
+            });
+            answer = r.isAnswered ? r.text : null;
+        } catch (err) {
+            $.ui.log(`arc: the study completion failed: ${String(err)}`, { to: "debug" });
+        }
+        const ended = await $.process.run([WSH, ...studyEndArgs(call.key, answer == null)], {
+            stdin: answer ?? "",
+            timeoutMs: 10_000,
+        });
+        if (ended.exitCode !== 0) {
+            $.ui.log(`arc: wsh study end exited ${ended.exitCode}: ${ended.stderr.trim()}`, { to: "debug" });
+        }
+    } catch (err) {
+        $.ui.log(`arc: the study call failed: ${String(err)}`, { to: "debug" });
+    }
+}
+
+// the person's own prompt, handed to study mode (study-core.ts wantsStudy). started from prompt.submit and not awaited:
+// the check of the working directory and the call must not hold the prompt on its way to the model
+async function studyOwnPrompt(
+    $: EngineInterface,
+    inArc: boolean,
+    originKind: string,
+    isCommand: boolean,
+    text: string
+) {
+    try {
+        const engineTree = inArc && isEngineTree(await $.session.cwd());
+        if (wantsStudy({ inArc, engineTree, originKind, isCommand })) {
+            await studyCall($, "user", text);
+        }
+    } catch (err) {
+        $.ui.log(`arc: the study check failed: ${String(err)}`, { to: "debug" });
     }
 }
 
@@ -1102,6 +1181,8 @@ export const register: Register = (on) => {
             await promptStarted($, e.origin.kind);
             // a skill or an MCP server added since the last prompt shows on the next `/`; not awaited
             void publishCommands($);
+            // English study mode's correction of what the person typed; not awaited, and wavesrv says whether it is on
+            void studyOwnPrompt($, active, e.origin.kind, !!e.command, e.text);
             // where the system prompt never took Chat's math section, the first prompt carries it
             const math = mathContext({
                 isActive: active,
@@ -1280,8 +1361,16 @@ export const register: Register = (on) => {
         }
         // Chat's replies for this turn, worked out here. not awaited: the completion takes seconds and must not hold the
         // turn's end; its begin can reach wavesrv after Chat's ask, which waits a moment for it (pkg/chatsuggest Hooks)
-        if (active && !e.agentId && wantsSuggest(e, active, isEngineTree(await $.session.cwd()))) {
-            void suggestReplies($, e.answer);
+        // English study mode's summary of this reply is begun beside them, when the prompt it answers was a study message
+        // (wavesrv says); not awaited either
+        if (active && !e.agentId) {
+            const engineTree = isEngineTree(await $.session.cwd());
+            if (wantsSuggest(e, active, engineTree)) {
+                void suggestReplies($, e.answer);
+            }
+            if (wantsStudyReply(e, active, engineTree)) {
+                void studyCall($, "reply", e.answer);
+            }
         }
         for (const text of e.agentId ? [] : endTurn(turn)) {
             void $.prompt
