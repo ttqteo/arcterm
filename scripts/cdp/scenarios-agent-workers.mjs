@@ -8,10 +8,11 @@
 // its live agent), carrying the two marks, with the tab's session:label naming it. The roster goes in the page's dev mock
 // roster under the real tab's id, so the worker is one the tree can open. The tab names no parent (agent:parenttab), so
 // nothing in wavesrv treats it as a worker to sleep, notify or close: the item is derived from the marks alone.
-//   1. the Brief's Waiting strip shows the worker-orphan item: the worker's name, that its parent ended, the first line of
-//      its answer, and Acknowledge as its one button
-//   2. Acknowledge clears it on the server (the item is off the attention list and both marks are off the block) and the item
-//      leaves the Brief, saying "Acknowledged"
+//   1. the Brief's Waiting strip shows the worker-orphan item: the worker's name (once: the item's source, drawn beside the
+//      text in a row, is the worker's short tab "Worker <8 characters>"), that its parent ended, the first line of its
+//      answer, and Acknowledge as its one button
+//   2. Acknowledge clears it on the server (the item is off the attention list, both marks are off the block, and
+//      agent:orphanack is stamped for the orphan's hour close) and the item leaves the Brief, saying "Acknowledged"
 //   3. the item raised again, its open goes to the worker's tab: the Agent surface, focused on it
 //
 // DOM contract: the Waiting strip is [data-jarvis-waiting-strip] (waitingstrip.tsx), and it draws the item in one of two
@@ -146,20 +147,24 @@ export default function (kit) {
                 await briefViewport(h, 1600, 1000);
                 await h.goto("jarvis");
 
-                // 1. the item is in the Brief's Waiting strip with the worker, its parent's end, its line and Acknowledge
-                await attention(h);
+                // 1. the item is in the Brief's Waiting strip with the worker, its parent's end, its line and Acknowledge.
+                // The name is drawn once: the text holds it, and the source beside it (a row's sub line) is the worker's
+                // short tab, not the name again (pkg/jarvis/attention.go workerOrphanItems)
+                const listed = ours(await attention(h), tabId)[0] ?? null;
                 const found = await findOurs(h);
                 await briefNap(400);
                 const row = found ? await h.ev(READ_OURS) : null;
                 await h.shot(`cdp-shots/${NAME}-1-row.png`);
+                const nameCount = row != null ? row.text.split(WORKER_NAME).length - 1 : 0;
                 rec(
-                    "1. the Brief's Waiting strip shows the worker's orphan item: its name, that its parent ended, the first line of its answer, and Acknowledge as its one button",
+                    "1. the Brief's Waiting strip shows the worker's orphan item: its name once, that its parent ended, the first line of its answer, and Acknowledge as its one button; its source is the worker's short tab",
                     row != null &&
-                        row.text.includes(WORKER_NAME) &&
+                        nameCount === 1 &&
                         /parent ended/i.test(row.text) &&
                         row.text.includes(LINE) &&
-                        row.acts.join("|") === ACK_ACT,
-                    row ?? { found }
+                        row.acts.join("|") === ACK_ACT &&
+                        listed?.source === `Worker ${tabId.slice(0, 8)}`,
+                    row != null ? { ...row, nameCount, source: listed?.source ?? null } : { found, source: listed?.source ?? null }
                 );
 
                 // 2. Acknowledge: the server drops the item and both marks, and the item leaves the Brief
@@ -170,14 +175,24 @@ export default function (kit) {
                 await h.shot(`cdp-shots/${NAME}-2-acknowledged.png`);
                 const items = await attention(h);
                 const meta = await blockMeta(h, blockId);
+                // the Acknowledge is stamped (agent:orphanack): the orphan's hour close counts from it
                 rec(
-                    "2. Acknowledge clears the item on the server (off the attention list, both marks off the block) and the item leaves the Brief, saying Acknowledged",
+                    "2. Acknowledge clears the item on the server (off the attention list, both marks off the block, the Acknowledge stamped) and the item leaves the Brief, saying Acknowledged",
                     toasted &&
                         gone &&
                         ours(items, tabId).length === 0 &&
                         !meta["agent:orphants"] &&
-                        !meta["agent:orphanline"],
-                    { toasted, toast, gone, items: ours(items, tabId), orphants: meta["agent:orphants"] ?? null, orphanline: meta["agent:orphanline"] ?? null }
+                        !meta["agent:orphanline"] &&
+                        meta["agent:orphanack"] > 0,
+                    {
+                        toasted,
+                        toast,
+                        gone,
+                        items: ours(items, tabId),
+                        orphants: meta["agent:orphants"] ?? null,
+                        orphanline: meta["agent:orphanline"] ?? null,
+                        orphanack: meta["agent:orphanack"] ?? null,
+                    }
                 );
 
                 // 3. raised again, the item's open (its title, not its button) goes to the worker's tab

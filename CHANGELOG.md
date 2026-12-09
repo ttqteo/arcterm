@@ -77,6 +77,11 @@ and a picture given to a line that is not big.
   to them, or leaving the agent, reads them.
 - A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
   it opens again only when you open it.
+- Agent workers: a worker whose parent ended now closes an hour after you Acknowledge its answer, instead of staying
+  asleep until you close it. Its item names the worker once (the line beside it is the worker's tab) and stays under
+  its project's filter after its tab sleeps. A `/compact` typed into a pi worker no longer tells its parent the turn
+  ended, a worker killed mid-turn tells its parent it stopped instead of that it is idle, a pi agent can start a worker
+  that skips permissions as it does itself, and `wsh agents start --effort` refuses a level claude does not take.
 
 ## 1.17.0 — 2026-12-09
 

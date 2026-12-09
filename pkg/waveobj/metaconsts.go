@@ -120,6 +120,7 @@ const (
 	MetaKey_AgentTurnEnd        = "agent:turnend"
 	MetaKey_AgentOrphanTs       = "agent:orphants"
 	MetaKey_AgentOrphanLine     = "agent:orphanline"
+	MetaKey_AgentOrphanAck      = "agent:orphanack"
 
 	MetaKey_Count = "count"
 )

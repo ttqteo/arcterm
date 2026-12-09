@@ -330,6 +330,12 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
   every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
   the box and the row folds back to the last used.
+- [ ] (arcterm) **Agent worker follow-ups (Kael sync chunks 26-33), not tried in the app.** Run `node
+  scripts/cdp/final-verify.mjs agent-workers` (steps 1-2: the orphan item draws the worker's name once, its sub line
+  reads `Worker <8 characters>`, Acknowledge stamps `agent:orphanack`). By hand: an orphan you Acknowledge closes about
+  an hour later on its own; a `/compact` typed into a pi worker whose parent handed it a turn sends the parent no
+  notice; killing a worker mid-turn (close its process) tells its parent "stopped before the turn you gave it ended";
+  under a project filter, an orphan whose tab slept still shows in the Needs you strip.
 - [ ] (arcterm) **Jobs popover: a capped RAM figure says "capped"** (`sizeLabel` in `frontend/app/cockpit/jobqueue.ts`,
   `jobpeaks.RAMShare`, branch `fix/jobqueue-idle-head`). With a command whose kept peaks × 1.2 pass a quarter of the
   RAM queued (record one with a big peak, or wait for one), its row reads "<quarter of RAM> capped", the tag sits
