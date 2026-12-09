@@ -761,12 +761,10 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
             entries.push({ kind: "command", name: "/btw", args: question, btw: answer });
             continue;
         }
-        // the memory lint notice the arc mod writes inside arcterm, stored the same way: a system row the model never reads,
-        // which Chat draws as the memory lint card. Only a system record is read: the outside-arcterm lint row is a user one
-        const memlint =
-            rec.type === "system" && typeof rec.content === "string" ? parseMemlintNotice(rec.content) : null;
-        if (memlint != null) {
-            entries.push({ kind: "memlint", ...memlint });
+        // the memory lint notice an older arc mod wrote inside arcterm, stored the same way: a system row the model never
+        // read. Chat drew it as a card and no longer does (Setup's Memory tab holds the lint now), so it is left out.
+        // Only a system record is skipped: the outside-arcterm lint row is a user one
+        if (rec.type === "system" && typeof rec.content === "string" && parseMemlintNotice(rec.content) != null) {
             continue;
         }
         // a prompt a hook dropped before it reached the model (an arc @mention that went nowhere, another plugin's
