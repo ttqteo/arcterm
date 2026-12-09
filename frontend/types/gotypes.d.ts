@@ -3589,6 +3589,103 @@ declare global {
         error?: string;
     };
 
+    // wshrpc.CommandStudyCountData
+    type CommandStudyCountData = {
+        event: string;
+        session?: string;
+        key?: string;
+    };
+
+    // wshrpc.CommandStudyHookBeginData
+    type CommandStudyHookBeginData = {
+        blockid: string;
+        session: string;
+        kind: string;
+        text: string;
+    };
+
+    // wshrpc.CommandStudyHookBeginRtnData
+    type CommandStudyHookBeginRtnData = {
+        key: string;
+        system: string;
+        prompt: string;
+    };
+
+    // wshrpc.CommandStudyHookEndData
+    type CommandStudyHookEndData = {
+        key: string;
+        text?: string;
+        failed?: boolean;
+    };
+
+    // wshrpc.CommandStudyNoteAskData
+    type CommandStudyNoteAskData = {
+        blockid: string;
+        session: string;
+        kind: string;
+        text: string;
+    };
+
+    // wshrpc.CommandStudyNotesData
+    type CommandStudyNotesData = {
+        session: string;
+    };
+
+    // wshrpc.CommandStudyNotesRtnData
+    type CommandStudyNotesRtnData = {
+        notes: StudyNote[];
+    };
+
+    // wshrpc.CommandStudyOverviewData
+    type CommandStudyOverviewData = {
+        weeks: number;
+    };
+
+    // wshrpc.CommandStudyPromptData
+    type CommandStudyPromptData = {
+        blockid: string;
+        session: string;
+        prompt: string;
+    };
+
+    // wshrpc.CommandStudyPromptRtnData
+    type CommandStudyPromptRtnData = {
+        context: string;
+    };
+
+    // wshrpc.CommandStudyReviewData
+    type CommandStudyReviewData = {
+        word: string;
+        grade: string;
+    };
+
+    // wshrpc.CommandStudySetData
+    type CommandStudySetData = {
+        englishonly?: boolean;
+        level?: string;
+        snooze?: boolean;
+    };
+
+    // wshrpc.CommandStudyTodayCheckData
+    type CommandStudyTodayCheckData = {
+        index: number;
+        answer: string;
+    };
+
+    // wshrpc.CommandStudyWordAddData
+    type CommandStudyWordAddData = {
+        word: string;
+        vi?: string;
+        sentence?: string;
+        source?: string;
+    };
+
+    // wshrpc.CommandStudyWordsRtnData
+    type CommandStudyWordsRtnData = {
+        words: StudyWordEntry[];
+        mistakes: StudyMistakeCount[];
+    };
+
     // wshrpc.CommandTermGetScrollbackLinesData
     type CommandTermGetScrollbackLinesData = {
         linestart: number;
@@ -6626,6 +6723,7 @@ declare global {
         "power:*"?: boolean;
         "power:keepawake"?: boolean;
         "bugreport:repo"?: string;
+        "study:notesdir"?: string;
     };
 
     // wshrpc.ShellRunResult
@@ -6807,6 +6905,146 @@ declare global {
         rwnd: number;
         readerrouteid: string;
         writerrouteid: string;
+    };
+
+    // wshrpc.StudyChangedData
+    type StudyChangedData = {
+        part: string;
+        session?: string;
+    };
+
+    // wshrpc.StudyFix
+    type StudyFix = {
+        wrong: string;
+        right: string;
+        why?: string;
+        kind?: string;
+    };
+
+    // wshrpc.StudyMistakeCount
+    type StudyMistakeCount = {
+        kind: string;
+        example?: string;
+        week: number;
+        total: number;
+    };
+
+    // wshrpc.StudyNote
+    type StudyNote = {
+        session: string;
+        key: string;
+        kind: string;
+        ts: number;
+        mark?: string;
+        state: string;
+        verdict?: string;
+        better?: string;
+        good?: string;
+        inen?: string;
+        also?: string;
+        own?: string;
+        short?: string;
+        vi?: string;
+        fixes?: StudyFix[];
+        words?: StudyWord[];
+    };
+
+    // wshrpc.StudyOverview
+    type StudyOverview = {
+        recap?: StudyRecap;
+        englishpct: number;
+        englishpctlast: number;
+        mistakespermsg: number;
+        mistakespermsglast: number;
+        viopened: number;
+        replies: number;
+        practicedays: number;
+        weeks: StudyWeekPoint[];
+        mistakes: StudyMistakeCount[];
+        recaps: StudyRecap[];
+        learned: number;
+        due: number;
+    };
+
+    // wshrpc.StudyRecap
+    type StudyRecap = {
+        week: string;
+        from: string;
+        to: string;
+        oldlevel: string;
+        newlevel: string;
+        reason: string;
+        top?: StudyMistakeCount[];
+        words?: string[];
+    };
+
+    // wshrpc.StudyState
+    type StudyState = {
+        englishonly: boolean;
+        level: string;
+        levelsince: number;
+        offdays: number;
+        nudge: boolean;
+        todaydone: number;
+        due: number;
+        words: number;
+        notesdir: string;
+    };
+
+    // wshrpc.StudyToday
+    type StudyToday = {
+        date: string;
+        items: StudyTodayItem[];
+        summary?: string;
+        notesdir?: string;
+    };
+
+    // wshrpc.StudyTodayItem
+    type StudyTodayItem = {
+        kind: string;
+        question: string;
+        file?: string;
+        heading?: string;
+        answer?: string;
+        readaloud?: string;
+        fixes?: StudyFix[];
+        done: boolean;
+    };
+
+    // wshrpc.StudyWeekPoint
+    type StudyWeekPoint = {
+        week: string;
+        mistakespermsg: number;
+        level: string;
+    };
+
+    // wshrpc.StudyWord
+    type StudyWord = {
+        word: string;
+        vi?: string;
+        pos?: string;
+        ipa?: string;
+        also?: string;
+        sentence?: string;
+        source?: string;
+    };
+
+    // wshrpc.StudyWordEntry
+    type StudyWordEntry = {
+        word: string;
+        vi?: string;
+        pos?: string;
+        ipa?: string;
+        also?: string;
+        sentence?: string;
+        source?: string;
+        added: number;
+        due: number;
+        interval: number;
+        strength: number;
+        reps: number;
+        lapses: number;
+        tags?: string[];
     };
 
     // wshrpc.SubagentCostData

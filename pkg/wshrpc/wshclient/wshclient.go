@@ -2440,6 +2440,90 @@ func StreamDataAckCommand(w *wshutil.WshRpc, data wshrpc.CommandStreamAckData, o
 	return err
 }
 
+// command "studycount", wshserver.StudyCountCommand
+func StudyCountCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyCountData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "studycount", data, opts)
+	return err
+}
+
+// command "studyhookbegin", wshserver.StudyHookBeginCommand
+func StudyHookBeginCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyHookBeginData, opts *wshrpc.RpcOpts) (*wshrpc.CommandStudyHookBeginRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandStudyHookBeginRtnData](w, "studyhookbegin", data, opts)
+	return resp, err
+}
+
+// command "studyhookend", wshserver.StudyHookEndCommand
+func StudyHookEndCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyHookEndData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "studyhookend", data, opts)
+	return err
+}
+
+// command "studynoteask", wshserver.StudyNoteAskCommand
+func StudyNoteAskCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyNoteAskData, opts *wshrpc.RpcOpts) (*wshrpc.StudyNote, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyNote](w, "studynoteask", data, opts)
+	return resp, err
+}
+
+// command "studynotes", wshserver.StudyNotesCommand
+func StudyNotesCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyNotesData, opts *wshrpc.RpcOpts) (*wshrpc.CommandStudyNotesRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandStudyNotesRtnData](w, "studynotes", data, opts)
+	return resp, err
+}
+
+// command "studyoverview", wshserver.StudyOverviewCommand
+func StudyOverviewCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyOverviewData, opts *wshrpc.RpcOpts) (*wshrpc.StudyOverview, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyOverview](w, "studyoverview", data, opts)
+	return resp, err
+}
+
+// command "studyprompt", wshserver.StudyPromptCommand
+func StudyPromptCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyPromptData, opts *wshrpc.RpcOpts) (*wshrpc.CommandStudyPromptRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandStudyPromptRtnData](w, "studyprompt", data, opts)
+	return resp, err
+}
+
+// command "studyreview", wshserver.StudyReviewCommand
+func StudyReviewCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyReviewData, opts *wshrpc.RpcOpts) (*wshrpc.StudyWordEntry, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyWordEntry](w, "studyreview", data, opts)
+	return resp, err
+}
+
+// command "studyset", wshserver.StudySetCommand
+func StudySetCommand(w *wshutil.WshRpc, data wshrpc.CommandStudySetData, opts *wshrpc.RpcOpts) (*wshrpc.StudyState, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyState](w, "studyset", data, opts)
+	return resp, err
+}
+
+// command "studystate", wshserver.StudyStateCommand
+func StudyStateCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudyState, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyState](w, "studystate", nil, opts)
+	return resp, err
+}
+
+// command "studytoday", wshserver.StudyTodayCommand
+func StudyTodayCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudyToday, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyToday](w, "studytoday", nil, opts)
+	return resp, err
+}
+
+// command "studytodaycheck", wshserver.StudyTodayCheckCommand
+func StudyTodayCheckCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyTodayCheckData, opts *wshrpc.RpcOpts) (*wshrpc.StudyToday, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyToday](w, "studytodaycheck", data, opts)
+	return resp, err
+}
+
+// command "studywordadd", wshserver.StudyWordAddCommand
+func StudyWordAddCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyWordAddData, opts *wshrpc.RpcOpts) (*wshrpc.StudyWordEntry, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyWordEntry](w, "studywordadd", data, opts)
+	return resp, err
+}
+
+// command "studywords", wshserver.StudyWordsCommand
+func StudyWordsCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandStudyWordsRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandStudyWordsRtnData](w, "studywords", nil, opts)
+	return resp, err
+}
+
 // command "telegrampair", wshserver.TelegramPairCommand
 func TelegramPairCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (wshrpc.TelegramPairData, error) {
 	resp, err := sendRpcRequestCallHelper[wshrpc.TelegramPairData](w, "telegrampair", nil, opts)

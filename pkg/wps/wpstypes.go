@@ -75,6 +75,10 @@ const (
 
 	// the side chat on Chat's right rail (pkg/sidechat): one question's state change or stream step, with the whole answer so far
 	Event_SideChatUpdate = "sidechat:update" // type: wshrpc.SideChatUpdateData
+
+	// English study mode (pkg/study): a part of the study facts changed (state, notes of a session, words, today, overview);
+	// the reader re-reads that part with its StudyCommands command
+	Event_StudyChanged = "study:changed" // type: wshrpc.StudyChangedData
 )
 
 var AllEvents []string = []string{
@@ -116,6 +120,7 @@ var AllEvents []string = []string{
 	Event_PairJudgeRequest,
 	Event_SessionIdeasChanged,
 	Event_SideChatUpdate,
+	Event_StudyChanged,
 }
 
 type WaveEvent struct {

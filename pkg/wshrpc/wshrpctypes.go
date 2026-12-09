@@ -81,6 +81,7 @@ type WshRpcInterface interface {
 	WorkflowScanCommands
 	TranslateCommands
 	ChatSuggestCommands
+	StudyCommands
 	SideChatCommands
 	BugReportCommands
 	BoardCommands
