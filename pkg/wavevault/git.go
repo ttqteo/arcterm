@@ -30,8 +30,11 @@ var gitWaitDelay = 5 * time.Second
 // command started.
 const lockMtimeSlack = 2 * time.Second
 
-// syncGitEnv keeps a background sync from ever opening a credential prompt or dialog.
-var syncGitEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"}
+// syncGitEnv keeps a background sync from ever opening a credential prompt or dialog. GIT_TERMINAL_PROMPT=0 alone
+// does not: git still runs an askpass program first, and Git for Windows sets SSH_ASKPASS to its own password dialog,
+// which popped up after every turn for a vault whose token had gone. An empty GIT_ASKPASS is set, so git skips
+// core.askPass and SSH_ASKPASS and fails instead; an empty SSH_ASKPASS does the same for ssh remotes.
+var syncGitEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS=", "SSH_ASKPASS="}
 
 // gitCommand builds `git -C dir args...`. WaitDelay: a timeout kills git only, and a helper it started
 // (ssh, git-remote-https) can hold the output pipe open long past it, so without it the pipe, not the
