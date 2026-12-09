@@ -40,6 +40,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   In a project holding a file `EBSI Web Security Monthly Report.pdf`, type `@EBSI Web Sec`: the list stays open past
   the spaces with that file first, and Enter writes `@"…/EBSI Web Security Monthly Report.pdf" `. Type `@ebsi please
   check`: the list closes at `please`, and Enter sends.
+- [ ] (arcterm) **Scrolling up after Mark unread keeps the turns unread** (`chatunread.ts`, only a downward wheel,
+  touch, scrollbar drag or key ends the hold; unit tests only, never scrolled in the dev app). In a live agent's Chat
+  at the end, press Mark unread from here under the last reply: the row's badge shows 1. Wheel up a few notches: the
+  badge stays. Wheel back down to the end: it clears. Same with PageUp then PageDown, and with a scrollbar drag.
 - [ ] (arcterm) **Windows: arcterm beside Kael's Arc** (`tauri.windows.conf.json` identifier `dev.arcterm.app`,
   `paths::guest_from` / `data_dir_identifier` in `src-tauri/src/paths.rs`; packaged build only). On this machine:
   install over 1.17, open it: same agents, drafts and layout as before, data still in `%LOCALAPPDATA%\dev.arc.app`.
