@@ -6,6 +6,7 @@ import {
     ALL_KIND_ORDER,
     KIND_LABELS,
     assembleAllGroups,
+    assembleCommandGroups,
     assembleDrillGroup,
     assembleScopeGroups,
     capGroups,
@@ -13,7 +14,7 @@ import {
     type AllGroupsInput,
     type GroupableItem,
 } from "./palette-groups";
-import { fuzzyScore } from "./palette-match";
+import { fuzzyScore, rankPaletteItems } from "./palette-match";
 
 const item = (key: string, kind: GroupableItem["kind"], search: string): GroupableItem => ({ key, kind, search });
 
@@ -187,6 +188,28 @@ describe("assembleScopeGroups", () => {
         const [g] = assembleScopeGroups({ ...base, rows: [], query: "" });
         expect(g.emptyText).toBe("No runs yet.");
         expect(g.items).toEqual([]);
+    });
+});
+
+describe("assembleCommandGroups", () => {
+    // what c:resume brainstorm met on a machine with live sessions: their Resume verb rows hold the typed words too
+    const rows = [
+        item("start:run", "start", "New run…"),
+        item("action:session:resume:a", "action", "Resume Palette brainstorm-resume CDP scenario"),
+        item("action:session:resume:b", "action", "Resume Sleep drops brainstorm check results"),
+        item("cmd:resume-brainstorm", "command", "Resume brainstorm…"),
+    ];
+    const firstRow = (query: string) => assembleCommandGroups(rankPaletteItems(rows, query))[0]?.items[0]?.key;
+
+    it("leads with the command the words name, not a verb row on a session whose title holds them", () => {
+        expect(firstRow("resume brainstorm")).toBe("cmd:resume-brainstorm");
+    });
+    it("leads with a verb row when it is the best match", () => {
+        expect(firstRow("resume palette brainstorm")).toBe("action:session:resume:a");
+    });
+    it("keeps the other kinds in their order below the lead", () => {
+        const groups = assembleCommandGroups(rankPaletteItems(rows, "resume brainstorm"));
+        expect(groups.map((g) => g.key)).toEqual(["command", "action"]);
     });
 });
 
