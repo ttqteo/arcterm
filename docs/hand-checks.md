@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **An agent closes its own tab** (`wsh agents close --self`, the `agent-hook --end-conversation` hook on
+  EndConversation, `uiclient.ts` handle_uiagentcloseself; unit tests only, never run in the app). Install the build (the
+  hook is written at launch). Tell an agent "close yourself" and let it run `wsh agents close --self`: it prints
+  "Closing this agent's tab…", a toast says it closed itself with Ctrl+Shift+T, and the tab goes; Ctrl+Shift+T brings it
+  back asleep. Tell another to end the conversation with EndConversation: same, the toast saying it ended its conversation.
 - [ ] (arcterm) **A drop from Explorer goes in by its own path** (`droppaths.ts`, `src-tauri/src/droppaths.rs`; needs a
   Rust build, never tried in the app). Drag a PDF over 3.5 MB from Explorer onto New agent's Task box: a chip with its
   name appears at once with no size and no error, and the launched agent's prompt lists the original `D:\…` path (no
