@@ -18645,7 +18645,8 @@ async function ahReload(h) {
 // ended solo sessions ah-1 (newest) .. ah-<AH_SEEDS> under AH_PROJECT, more than one page of the Conversations list; ah-live is the live
 // fixture agent's own transcript (matched by normalized path, so it must not list as ended); ah-run was launched by run ah-run-1, filed
 // under the ghost's project, and lists as that run's one entry after ah-g1; ah-g1 belongs to a project with no live agent, and moved
-// after ah-1, so it heads the list
+// after ah-1, so it heads the list. The ghost's two ran in the folder arrange registers the ghost project at, which is how the app
+// bar's switcher files them under it in Conversation History.
 function ahSessions(cwd, livePath, now) {
     const base = {
         runtime: "claude",
@@ -18682,7 +18683,7 @@ function ahSessions(cwd, livePath, now) {
             ...base,
             id: "ah-run",
             projectname: AH_GHOST,
-            projectpath: "C:/ah/ghost",
+            projectpath: join(cwd, "ghost"),
             task: "ah run worker",
             lastactivets: now - 180_000,
             resumecommand: "claude --resume ah-run",
@@ -18696,7 +18697,7 @@ function ahSessions(cwd, livePath, now) {
             ...base,
             id: "ah-g1",
             projectname: AH_GHOST,
-            projectpath: "C:/ah/ghost",
+            projectpath: join(cwd, "ghost"),
             task: "ghost prompt",
             lastactivets: now - 120_000,
             resumecommand: "claude --resume ah-g1",
@@ -19053,8 +19054,7 @@ const agentHistory = {
             );
 
             // the app bar's switcher narrows the whole sidebar to its project, flat (one project needs no folder), and names the
-            // project plainly; Active says how many live agents it hides, and that line widens the sidebar again. Library lists
-            // every project whatever the switcher says: a conversation from any folder is found there
+            // project plainly; Active says how many live agents it hides, and that line widens the sidebar again
             const picked = await setBarProject(h, AH_GHOST);
             await ahNap(400);
             const narrowedMarks = await h.ev(`(() => ({
@@ -19078,6 +19078,42 @@ const agentHistory = {
                     widened === true &&
                     widenedLabel === "All projects",
                 JSON.stringify({ picked, ...narrowedMarks, widened, widenedLabel })
+            );
+
+            // the switcher narrows Library's Conversation History the same way: the ghost's sessions and not the other
+            // project's; and New, opened from there, starts on the ghost project rather than the focused agent's
+            const listText = `(document.querySelector("[data-history-list]")?.textContent ?? "").replace(/\\s+/g, " ")`;
+            const pickedGhost = await setBarProject(h, AH_GHOST);
+            await ahNap(400);
+            await openLibraryTab(h, "conversations");
+            const narrowedList = await ahWait(
+                h,
+                `${listText}.includes("ghost prompt") && !${listText}.includes("history seed 1")`,
+                6000
+            );
+            const scopedList = await h.ev(`(() => ({
+                ghost: ${listText}.includes("ghost prompt"),
+                other: ${listText}.includes("history seed 1"),
+            }))()`);
+            await h.shot("cdp-shots/agent-history-project-scope.png");
+            await h.ev(`${NEW_BUTTON}?.click()`);
+            await ahWait(h, `document.querySelector('[data-project-row][aria-checked="true"]') != null`, 4000);
+            const launchPick = await h.ev(
+                `document.querySelector('[data-project-row][aria-checked="true"]')?.getAttribute("data-project-row") ?? null`
+            );
+            await ahKey(h, "Escape", "Escape");
+            await ahWait(h, `document.querySelector("[data-project-row]") == null`, 3000);
+            const widenedAgain = await setBarProject(h, "all");
+            await ahNap(400);
+            rec(
+                "6b. the app bar's project narrows Conversation History to its sessions, and New starts on that project",
+                pickedGhost === true &&
+                    narrowedList === true &&
+                    scopedList.ghost &&
+                    !scopedList.other &&
+                    launchPick === AH_GHOST &&
+                    widenedAgain === true,
+                JSON.stringify({ pickedGhost, narrowedList, ...scopedList, launchPick, widenedAgain })
             );
 
             // a session's card reads its transcript in place, beside the list: Resume, and the answer the transcript holds. Library

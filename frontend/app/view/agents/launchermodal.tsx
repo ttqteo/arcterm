@@ -49,6 +49,7 @@ import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { centerModeAtom, overviewProjectAtom, showCouncilSetup } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
+import { ALL_PROJECTS } from "./agentsidebarmodel";
 import { channelsAtom, primeChannels } from "./channelsstore";
 import type { EditorLike } from "./chateditor";
 import { MODEL_CHOICES } from "./chatfootermodel";
@@ -747,10 +748,11 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
         }
     }, [open, rows, prefill]);
 
-    // Opened without a project of its own, the dialog starts on the project the Agent surface shows: the one whose
-    // Overview or council (its Setup too) is in the centre, else that of the agent or terminal in focus. A prefill names its own, an open given a project (a project's Overview) names it too, and a kept
-    // draft keeps the project it was written for. Once per open, when the project list is there (it may arrive after the
-    // open, with the prefill's effect above).
+    // Opened without a project of its own, the dialog starts on the project the cockpit shows: on the Agent surface the
+    // one whose Overview or council (its Setup too) is in the centre, else the one the app bar's project switcher picked
+    // (on every surface), else that of the agent or terminal in focus. A prefill names its own, an open given a project
+    // (a project's Overview) names it too, and a kept draft keeps the project it was written for. Once per open, when the
+    // project list is there (it may arrive after the open, with the prefill's effect above).
     const focusPickRef = useRef(false);
     useEffect(() => {
         focusPickRef.current = open;
@@ -760,32 +762,33 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             return;
         }
         focusPickRef.current = false;
-        if (
-            prefill != null ||
-            restored ||
-            globalStore.get(launcherOwnProjectAtom) != null ||
-            globalStore.get(model.surfaceAtom) !== "agent"
-        ) {
+        if (prefill != null || restored || globalStore.get(launcherOwnProjectAtom) != null) {
             return;
         }
-        const id = globalStore.get(model.focusIdAtom);
-        const agents = globalStore.get(model.agentsAtom);
-        const focused = [...agents, ...globalStore.get(model.terminalsAtom)].find((a) => a.id === id);
-        const name = focused ? agentProject(globalStore.get(model.lineageAtom), agents, focused) : "";
-        const center = globalStore.get(centerModeAtom);
-        const overview =
-            center === "project"
-                ? globalStore.get(overviewProjectAtom)
-                : center === "council"
-                  ? councilCentreProject(
-                        globalStore.get(councilViewAtom),
-                        globalStore.get(councilSetupProjectAtom),
-                        shownCouncilProject(),
-                        rows
-                    )
-                  : "";
+        const projectFilter = globalStore.get(model.projectFilterAtom);
+        const filterProject = projectFilter === ALL_PROJECTS ? "" : projectFilter;
+        let name = "";
+        let overview = "";
+        if (globalStore.get(model.surfaceAtom) === "agent") {
+            const id = globalStore.get(model.focusIdAtom);
+            const agents = globalStore.get(model.agentsAtom);
+            const focused = [...agents, ...globalStore.get(model.terminalsAtom)].find((a) => a.id === id);
+            name = focused ? agentProject(globalStore.get(model.lineageAtom), agents, focused) : "";
+            const center = globalStore.get(centerModeAtom);
+            overview =
+                center === "project"
+                    ? globalStore.get(overviewProjectAtom)
+                    : center === "council"
+                      ? councilCentreProject(
+                            globalStore.get(councilViewAtom),
+                            globalStore.get(councilSetupProjectAtom),
+                            shownCouncilProject(),
+                            rows
+                        )
+                      : "";
+        }
         const names = rows.map((r) => r.name);
-        const pick = focusLaunchProject(name, names, overview);
+        const pick = focusLaunchProject(name, names, overview, filterProject);
         if (pick != null) {
             pickLauncherProject(pick, globalStore.get(launcherProjectAtom));
         }

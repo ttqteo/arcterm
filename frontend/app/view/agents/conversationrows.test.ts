@@ -7,7 +7,10 @@ import {
     flatRows,
     navIds,
     nestedRows,
+    pathInScope,
+    projectScope,
     searchRows,
+    sessionInScope,
     type ConversationRow,
     type EntryRow,
     type SessionEntry,
@@ -369,5 +372,42 @@ describe("councilSources", () => {
 
     it("has none for a list not loaded yet", () => {
         expect(councilSources(null, [])).toEqual([]);
+    });
+});
+
+describe("project scope", () => {
+    const roots = new Map([
+        ["arcterm", "D:\\work\\arcterm"],
+        ["notes", "D:/work/notes/"],
+    ]);
+    const arcterm = projectScope("arcterm", roots);
+    it("takes the registered root of the app bar's project", () => {
+        expect(arcterm).toEqual({ name: "arcterm", root: "D:\\work\\arcterm" });
+        expect(projectScope("gone", roots)).toEqual({ name: "gone", root: "" });
+    });
+    it("keeps a session run in the project's root or a folder under it", () => {
+        expect(sessionInScope(sess({ projectpath: "d:/work/arcterm" }), arcterm)).toBe(true);
+        expect(sessionInScope(sess({ projectpath: "D:\\work\\arcterm\\.worktrees\\fix" }), arcterm)).toBe(true);
+    });
+    it("drops a session of another project, one whose folder only starts with the root's name too", () => {
+        expect(sessionInScope(sess({ projectpath: "D:\\work\\notes" }), arcterm)).toBe(false);
+        expect(sessionInScope(sess({ projectpath: "D:\\work\\arcterm-old" }), arcterm)).toBe(false);
+    });
+    it("files a run's session in an engine tree under the run's project", () => {
+        const s = sess({ projectpath: "C:\\Users\\u\\.arc\\trees\\ab12", projectroot: "D:\\work\\arcterm" });
+        expect(sessionInScope(s, arcterm)).toBe(true);
+    });
+    it("matches by folder name a project the registry has no root for", () => {
+        const gone = projectScope("gone", roots);
+        expect(sessionInScope(sess({ projectpath: "E:\\x\\gone", projectname: "gone" }), gone)).toBe(true);
+        expect(sessionInScope(sess({ projectpath: "E:\\x\\other", projectname: "other" }), gone)).toBe(false);
+        expect(pathInScope("E:\\x\\gone\\", gone)).toBe(true);
+    });
+    it("keeps everything with no scope (All projects)", () => {
+        expect(sessionInScope(sess({ projectpath: "E:\\anything" }), null)).toBe(true);
+        expect(pathInScope("", null)).toBe(true);
+    });
+    it("never keeps an empty path under a scope", () => {
+        expect(pathInScope("", arcterm)).toBe(false);
     });
 });

@@ -100,6 +100,10 @@ and a picture given to a line that is not big.
   skipped ones, so an initiative that finished with its follow-ups deferred reads full.
 
 ### Fixed
+- New starts on the project the app bar has picked, on any surface, instead of the focused agent's project or the last
+  one used.
+- Library's Conversation History follows the app bar's project: the list, the search results, councils and pairs show
+  only that project's, and an empty list offers Show every project.
 - A board's labels no longer stay cut off at the end ("Nhánh mới (đa" for "Nhánh mới (đang") when the board opens before its font has loaded: it measures them again once the font is in, instead of leaving them cut off until you open the board again.
 - Clicking a board in Library → Boards that was copied into its folder by hand (from another machine) opens its overview: it used to do nothing until arcterm restarted. Reload also reads the open board's project again.
 - An agent a Monitor or a background job wakes again and again no longer piles up unread turns: wakes that follow each other count as one, and its Chat opens at the first of them instead of many turns up.
