@@ -9,13 +9,16 @@
 //   `English only has been off for 4 days.` with its two buttons, Turn it back on and Not this week each reaching
 //   StudySet (6). Notebook (7-9): Review N cards, the newest words first with their sentences and the `you looked up` tag,
 //   and the mistakes met more than once with their counts (7); the empty first week, with and without English only on
-//   (8); Review N cards opening the Study surface (9, which needs the Words route of the Study surface task).
+//   (8). Quick translate (9): an English word shows Add to notebook and counts one lookup, the button sends the word with
+//   source lookup and reads Added, and a sentence of more than four words shows no button and counts nothing. Review N
+//   cards opening the Study surface (10, which needs the Words route of the Study surface task).
 //
 // The study RPCs are stubbed in the page, as scenarios-chat-suggest-card.mjs mocks wavesrv: window.__studyRailMock answers
-// studystate, studyset, studytoday, studytodaycheck and studywords from its own data and records the calls it was given;
-// no real agent runs and no model is called. Every other call goes on to whatever client was installed before. The
-// scenario changes the data between steps and has the stores read it again (a stand-in for a `study:changed` event).
-// Keys, typing and clicks are real CDP input events.
+// studystate, studyset, studytoday, studytodaycheck, studywords, studycount and studywordadd from its own data and records
+// the calls it was given; no real agent runs and no model is called. Quick translate's engine is stubbed the way
+// rail-translate does it (window.__arcTranslateStub), so Google is never asked. Every other call goes on to whatever client
+// was installed before. The scenario changes the data between steps and has the stores read it again (a stand-in for a
+// `study:changed` event). Keys, typing and clicks are real CDP input events.
 //
 // A fixture Claude agent over a real tab and the page's dev mock roster, as scenarios-rail-ask.mjs makes them.
 
@@ -29,7 +32,15 @@ const SHORT_MS = 5000;
 const PROJECT = "verify-study-rail";
 const NAME = "study rail";
 const MOCK_KEY = "__studyRailMock";
-const KEYS_TO_KEEP = ["agent.chatmode", "agent.rail.visible", "agent.rail.tab", "cockpit.rail.sections"];
+// translate.pair and translate.history: step 9 types into Quick translate, which keeps its pair and its history there
+const KEYS_TO_KEEP = [
+    "agent.chatmode",
+    "agent.rail.visible",
+    "agent.rail.tab",
+    "cockpit.rail.sections",
+    "translate.pair",
+    "translate.history",
+];
 // how long the stubbed Check takes, long enough to read its busy state
 const CHECK_MS = 1500;
 
@@ -107,6 +118,11 @@ const EMPTY_OFF =
     "Words worth learning from the replies you read land here, each with the sentence it came from. Turn on English only in any chat to start.";
 const EMPTY_ON = "Words worth learning from the replies you read land here, each with the sentence it came from.";
 
+// Quick translate (step 9): an English word, the Vietnamese the stub gives it, and a sentence too long to be a lookup
+const LOOKUP_WORD = "regression";
+const LOOKUP_VI = "lỗi tái phát";
+const LOOKUP_SENTENCE = "The regression test is flaky on Windows today";
+
 // --- page expressions -------------------------------------------------------------------------------------------------
 
 const ASIDE = `document.querySelector('aside[aria-label="Agent details"]')`;
@@ -174,6 +190,44 @@ const NOTEBOOK_READ = `(() => {
     };
 })()`;
 
+// Quick translate's panel, its box and Add to notebook button as drawn (null while the button is not there)
+const TRANSLATE_NAV = `document.querySelector("[data-nav-translate]")`;
+const TRANSLATE_PANEL = `document.querySelector("[data-translate-panel]")`;
+const TRANSLATE_INPUT = `document.querySelector("[data-translate-input]")`;
+const TRANSLATE_OUTPUT = `(document.querySelector("[data-translate-output]")?.textContent ?? "")`;
+const ADD_BUTTON = `document.querySelector("[data-translate-add]")`;
+const ADD_READ = `(() => {
+    const flat = ${FLAT};
+    const b = ${ADD_BUTTON};
+    return b
+        ? {
+              text: flat(b),
+              added: b.hasAttribute("data-added"),
+              ariaDisabled: b.getAttribute("aria-disabled"),
+              error: document.querySelector("[data-translate-add-error]") ? flat(document.querySelector("[data-translate-add-error]")) : null,
+          }
+        : null;
+})()`;
+// the stub of Quick translate's engine, as rail-translate has it: the word has a Vietnamese answer, anything else is
+// echoed behind its target; every request lands in window.__studyRailTranslateSeen
+const TRANSLATE_STUB = `(() => {
+    const vi = ${JSON.stringify({ [LOOKUP_WORD]: LOOKUP_VI })};
+    window.__studyRailTranslateSeen = [];
+    window.__arcTranslateStub = (req) => {
+        window.__studyRailTranslateSeen.push(req);
+        return {
+            translation: (req.target === "vi" && vi[req.text]) || "[" + req.target + "] " + req.text,
+            source: req.source === "auto" ? "en" : req.source,
+        };
+    };
+    return true;
+})()`;
+const TRANSLATE_CLEANUP = `(() => {
+    delete window.__arcTranslateStub;
+    delete window.__studyRailTranslateSeen;
+    return true;
+})()`;
+
 // the icon tabs in the strip's order, so the last one can be named
 const STRIP = `(() => {
     const strip = ${ASIDE}?.querySelector('[role="tablist"][aria-label="Agent panel"]');
@@ -239,6 +293,29 @@ export default function (kit) {
         await polishNap(200);
     }
 
+    // what the person does in a box that already holds text: select it all and type over it
+    async function retype(h, expr, text) {
+        await h.ev(`(() => { const i = ${expr}; i.focus(); i.select(); return true; })()`);
+        await h.cdp("Input.insertText", { text });
+        await polishNap(200);
+    }
+
+    // Quick translate's language pair through its selects, the setter React does not wrap and then the change event it
+    // listens for (as rail-translate does); true once both read as asked
+    const setTranslatePair = (h, source, target) =>
+        h.ev(`(() => {
+            const set = (which, value) => {
+                const sel = document.querySelector("[data-translate-" + which + "]");
+                if (!sel) return false;
+                if (sel.value !== value) {
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(sel, value);
+                    sel.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+                return sel.value === value;
+            };
+            return set("source", ${JSON.stringify(source)}) && set("target", ${JSON.stringify(target)});
+        })()`);
+
     async function shot(h, name) {
         try {
             await h.shot(`cdp-shots/study-rail-${name}.png`);
@@ -296,6 +373,23 @@ export default function (kit) {
                             if (data?.snooze) s.nudge = false;
                             return Promise.resolve(copy(s));
                         }
+                        // Quick translate's two calls (step 9): a lookup is counted, a word is added to the notebook
+                        case "studycount":
+                            m.calls.push({ command, data });
+                            return Promise.resolve(null);
+                        case "studywordadd":
+                            m.calls.push({ command, data });
+                            return Promise.resolve({
+                                word: data.word,
+                                vi: data.vi,
+                                source: data.source,
+                                added: Date.now(),
+                                due: Date.now(),
+                                interval: 0,
+                                strength: 0,
+                                reps: 0,
+                                lapses: 0,
+                            });
                         case "studytodaycheck": {
                             m.calls.push({ command, data });
                             return new Promise((resolve, reject) => {
@@ -673,8 +767,79 @@ export default function (kit) {
                 );
             });
 
-            // 9. Review N cards is the way to the cards: the Study surface's Words
-            await run("9. review opens words", async (name) => {
+            // 9. Quick translate: an English word is a lookup (counted, and it can go into the notebook); a sentence is not.
+            // Before step 10, which leaves the Agent surface for the Study surface.
+            await run("9. lookup", async (name) => {
+                await h.ev(TRANSLATE_STUB);
+                await clearMockCalls(h);
+                // the rail's Translate button toggles the panel, so press it only when the panel is not up already
+                const opened = (await h.ev(`!!${TRANSLATE_PANEL}`)) || (await click(h, TRANSLATE_NAV));
+                const up = await until(`!!${TRANSLATE_PANEL}`, WAIT_MS);
+                const paired = await setTranslatePair(h, "en", "vi");
+                await retype(h, TRANSLATE_INPUT, LOOKUP_WORD);
+                const shown = await until(`!!${ADD_BUTTON}`, WAIT_MS);
+                await until(`(window.${MOCK_KEY}?.calls ?? []).some((c) => c.command === "studycount")`, WAIT_MS);
+                const output = await h.ev(TRANSLATE_OUTPUT);
+                const before = await h.ev(ADD_READ);
+                const counts = await mockCalls(h, "studycount");
+                // the key wavesrv gets is the word's study key, the same twin Chat uses
+                const key = await AC.agentPage(h, `return (await mod("app/view/study/studykey.ts")).studyKey(${JSON.stringify(LOOKUP_WORD)});`);
+                await shot(h, "9-lookup");
+
+                const pressed = await click(h, ADD_BUTTON);
+                const added = await until(`!!document.querySelector("[data-translate-add][data-added]")`, WAIT_MS);
+                const after = await h.ev(ADD_READ);
+                const adds = await mockCalls(h, "studywordadd");
+                await shot(h, "9-added");
+
+                // a sentence of seven words is no lookup: no button, no count
+                await retype(h, TRANSLATE_INPUT, LOOKUP_SENTENCE);
+                const answered = await until(`${TRANSLATE_OUTPUT}.startsWith("[vi] ")`, WAIT_MS);
+                await polishNap(300);
+                const sentenceButton = await h.ev(ADD_READ);
+                const countsAfter = await mockCalls(h, "studycount");
+
+                // leave the store and the rail as they were: the box emptied, the panel closed
+                await h.ev(`document.querySelector("[data-translate-clear]")?.click() ?? false`);
+                await click(h, TRANSLATE_NAV);
+                const closed = await until(`!${TRANSLATE_PANEL}`, WAIT_MS);
+                await h.ev(TRANSLATE_CLEANUP);
+                rec(
+                    `${name}: in Quick translate (en to vi) the word "${LOOKUP_WORD}" is answered "${LOOKUP_VI}", shows "Add to notebook" (not yet added) and has sent one StudyCount{event lookup, key = the word's study key}; pressing it sends one StudyWordAdd{word, vi "${LOOKUP_VI}", source lookup} and the button reads "Added" with no error; a seven-word sentence shows no button and counts nothing more; the panel closes`,
+                    opened &&
+                        up &&
+                        paired &&
+                        shown &&
+                        output === LOOKUP_VI &&
+                        before?.text === "Add to notebook" &&
+                        before.added === false &&
+                        before.ariaDisabled !== "true" &&
+                        before.error == null &&
+                        counts.length === 1 &&
+                        counts[0].data.event === "lookup" &&
+                        typeof key === "string" &&
+                        key !== "" &&
+                        counts[0].data.key === key &&
+                        pressed &&
+                        added &&
+                        adds.length === 1 &&
+                        adds[0].data.word === LOOKUP_WORD &&
+                        adds[0].data.vi === LOOKUP_VI &&
+                        adds[0].data.source === "lookup" &&
+                        after?.text === "Added" &&
+                        after.added === true &&
+                        after.ariaDisabled === "true" &&
+                        after.error == null &&
+                        answered &&
+                        sentenceButton == null &&
+                        countsAfter.length === 1 &&
+                        closed,
+                    { opened, up, paired, shown, output, before, counts, key, pressed, added, after, adds, answered, sentenceButton, countsAfter, closed }
+                );
+            });
+
+            // 10. Review N cards is the way to the cards: the Study surface's Words
+            await run("10. review opens words", async (name) => {
                 await setData(h, { state: STATE({ todaydone: 3 }), words: WORDS });
                 await until(`!!${PANE}?.querySelector("[data-study-review]")`, WAIT_MS);
                 const clicked = await click(h, `${PANE}?.querySelector("[data-study-review]")`);
@@ -684,7 +849,7 @@ export default function (kit) {
                     const ok = await until(() => globalStore.get(model.surfaceAtom) === "study", 5000);
                     return { ok, surface: globalStore.get(model.surfaceAtom) };`
                 );
-                await shot(h, "9-review-words");
+                await shot(h, "10-review-words");
                 rec(
                     `${name}: Review 12 cards opens the Study surface (the router's study:words address, which the Study surface task adds)`,
                     clicked && surface.ok === true,
