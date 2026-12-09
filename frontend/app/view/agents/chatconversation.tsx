@@ -98,7 +98,7 @@ import type { BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
 import { arrivalFrom, tailArrivals } from "./chatarrival";
 import { ChatAskCard } from "./chataskcard";
-import { boardsDrawn, wordsOf } from "./chatboard";
+import { boardsDrawn, nameKey, newestBoardCards, wordsOf } from "./chatboard";
 import { ChatBoardCard, ChatBoardChip } from "./chatboardcard";
 import { pairAnswers, type ChatCard, type PairedAnswer, type SentAnswer } from "./chatbrainstorm";
 import {
@@ -1085,6 +1085,9 @@ interface DrawnItem {
     cards: string;
     // a relayed prompt's newest reply card, open by default (judgefold.ts newestReplyCard): its place, -1 for none
     newest: number;
+    // the boards this item's card is the newest of (chatboard.ts newestBoardCards), as their name keys in one string, ""
+    // for none: only that card offers Undo, so a later turn drawing on the board draws this item again
+    boards: string;
     element: ReactNode;
 }
 
@@ -1363,6 +1366,17 @@ export function ChatConversation({
     // the folds of the judge's part (judgefold.ts): the newest relayed reply card is open by default, every older one
     // folded; a round the person folded under its ⚖ line hides the rows its bar covers
     const newestCard = useMemo(() => newestReplyCard(items), [items]);
+    // The newest Chat card of each board (chatboard.ts newestBoardCards): only it offers Undo, as every card of a board reads
+    // the same talk and Undo takes the board's latest drawn turn. `newestBoards` is by board, `boardsByItem` the same by the
+    // item whose card it is (the board keys, one string, in the item's keep: DrawnItem.boards)
+    const newestBoards = useMemo(() => newestBoardCards(items), [items]);
+    const boardsByItem = useMemo(() => {
+        const byItem = new Map<string, string>();
+        for (const [board, itemKey] of newestBoards) {
+            byItem.set(itemKey, `${byItem.get(itemKey) ?? ""}${board}\n`);
+        }
+        return byItem;
+    }, [newestBoards]);
     const foldedRounds = useFoldedRounds();
     const roundFold = useMemo(
         () =>
@@ -2619,6 +2633,7 @@ export function ChatConversation({
                                           board={board}
                                           project={boardsOf.project}
                                           model={boardsOf.model}
+                                          newest={newestBoards.get(nameKey(board)) === item.key}
                                       />
                                   </Arriving>
                               ))
@@ -2670,8 +2685,9 @@ export function ChatConversation({
     // (sameChatItem), whether it is the last, whether the session is live, the folds opened inside it, whether there is
     // a terminal to open, whether it can fork (the transcript path arrives after the first rows are drawn), whether it
     // offers Add to initiative…, which of its parts carry ⚖ Judge this reply and with what `from` (DrawnItem.judge; that
-    // the agent is paired reaches the buttons through JudgeReplyContext), the brainstorm answer it stands for, if any, and
-    // what its cards draw from (cardsOf, below).
+    // the agent is paired reaches the buttons through JudgeReplyContext), the brainstorm answer it stands for, if any, the
+    // boards its card is the newest of (DrawnItem.boards: a later turn drawing on the board takes the Undo from this card),
+    // and what its cards draw from (cardsOf, below).
     // Everything else it draws from is state of
     // its own components or read through a ref. The initiative cards the person opened from messages are rows of their
     // own after the row of the item they were opened after (InitiativeMessageCards: no data-chat-item, so the place kept
@@ -2745,6 +2761,7 @@ export function ChatConversation({
         const answer = answerKey(paired, endedOf(paired));
         const cards = cardsOf(item, ctx);
         const newest = newestCard?.key === item.key ? newestCard.index : -1;
+        const boards = boardsByItem.get(item.key) ?? "";
         const kept = drawnItems.current.get(item.key);
         // everything an item's element is kept by but the item itself, as one string: what a part's element is kept by
         const from = [
@@ -2759,6 +2776,7 @@ export function ChatConversation({
             answer,
             cards,
             newest,
+            boards,
         ].join("\u0001");
         const reuse =
             kept != null &&
@@ -2773,6 +2791,7 @@ export function ChatConversation({
             kept.answer === answer &&
             kept.cards === cards &&
             kept.newest === newest &&
+            kept.boards === boards &&
             sameChatItem(kept.item, item);
         const drawn: DrawnItem = reuse
             ? kept
@@ -2789,6 +2808,7 @@ export function ChatConversation({
                   answer,
                   cards,
                   newest,
+                  boards,
                   element: drawItem(item, last, ctx, from),
               };
         drawnNow.set(item.key, drawn);

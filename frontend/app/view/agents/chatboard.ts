@@ -9,7 +9,7 @@
 import { parseBoardForward, type BoardForward } from "../boards/boardforwardmarker";
 import { KIND_REQUEST, turnView, undoableTurn } from "../boards/boardtalkmodel";
 import type { AgentActionEntry } from "./agentsviewmodel";
-import type { AgentPart } from "./chatmodel";
+import type { AgentPart, ChatItem } from "./chatmodel";
 
 /** What a `wsh board draw` call names: the board it draws on, as the command spells it. */
 export interface BoardDrawAnchor {
@@ -140,8 +140,8 @@ export function boardDrawAnchor(action: AgentActionEntry): BoardDrawAnchor | nul
 
 // ---- the card ----
 
-// how a board is told apart when a name is looked up (findBoardByName): trimmed, any case
-const nameKey = (name: string): string => name.trim().toLowerCase();
+/** How a board is told apart when a name is looked up (findBoardByName): trimmed, any case. */
+export const nameKey = (name: string): string => name.trim().toLowerCase();
 
 /** Pure: the boards a turn drew on, each once, in the order its first call drew on it, as the first call spelled it. One
  *  card per board per turn. */
@@ -157,9 +157,27 @@ export function boardsDrawn(parts: readonly AgentPart[]): string[] {
     return boards;
 }
 
+/** Pure: for each board the conversation drew on, by name key (`nameKey`), the key of the last agent item that drew on it.
+ *  Its card is the board's newest: the only one that offers Undo, since Undo takes the board's latest drawn turn and every
+ *  card of the board reads the same talk. A board drawn in an older turn only keeps that turn's card as its newest. */
+export function newestBoardCards(items: readonly ChatItem[]): Map<string, string> {
+    const newest = new Map<string, string>();
+    for (const item of items) {
+        if (item.kind !== "agent") {
+            continue;
+        }
+        for (const board of boardsDrawn(item.parts)) {
+            // a later item sets the key again, so the last one stands
+            newest.set(nameKey(board), item.key);
+        }
+    }
+    return newest;
+}
+
 /** What the card says of a board. `facts` is the shape count, then `drawing…` while the drawer works on the agent's last
- *  request (only `drawing…` for a board nothing is on yet). `undoable`: the board's latest drawn turn can be taken back
- *  (boardtalkmodel.ts undoableTurn), which the card's Undo does. */
+ *  request (only `drawing…` for a board nothing is on yet). `undoable`: this is the board's newest card
+ *  (newestBoardCards) and its latest drawn turn can be taken back (boardtalkmodel.ts undoableTurn), which the card's
+ *  Undo does. */
 export interface BoardCardView {
     name: string;
     boardId: string;
@@ -182,11 +200,14 @@ function drawingNow(talk: BoardTalk | null | undefined, now: number): boolean {
 }
 
 /** Pure: the card of a board the list holds (null for a board it does not, which has nothing to open), with `talk` the
- *  board's talk once it is read. It is your own asks that do not count as drawing: only the agent's request does. */
+ *  board's talk once it is read and `newest` whether this is the board's newest card in the conversation (an older card
+ *  keeps the name, the facts and Open, but never Undo). It is your own asks that do not count as drawing: only the agent's
+ *  request does. */
 export function boardCardView(
     info: BoardInfo | undefined,
     talk: BoardTalk | null | undefined,
-    now: number
+    now: number,
+    newest: boolean
 ): BoardCardView | null {
     if (info == null) {
         return null;
@@ -203,7 +224,7 @@ export function boardCardView(
         project: info.project,
         facts: facts.join(" · "),
         drawing,
-        undoable: undoableTurn(talk) != null,
+        undoable: newest && undoableTurn(talk) != null,
     };
 }
 
