@@ -17,6 +17,7 @@ mod commands;
 mod notify;
 mod droppaths;
 mod pagekeys;
+mod pagevisible;
 mod paths;
 mod shellenv;
 mod sidecar;
@@ -113,6 +114,9 @@ fn spawn_wavesrv(
     }
     // the app's own WebView2 profile is not its terminals': a dev app or `task install` started from one would take it
     cmd.env_remove("WEBVIEW2_USER_DATA_FOLDER");
+    // nor are its webview's arguments (pagevisible::browser_args): a WebView2 app or a dev arcterm started from a terminal
+    // would take them over its own
+    cmd.env_remove(pagevisible::ARGS_ENV);
     cmd.env("WAVETERM_AUTH_KEY", &auth_key)
         .env("WAVETERM_APP_PATH", &app_path)
         .env("WAVETERM_DATA_HOME", &data_home)
@@ -662,6 +666,13 @@ fn main() {
             }
         }
     }
+    // after the dev block, which sets its port only when nothing is set: a hidden page keeps its timers' pace
+    // (pagevisible.rs). Every webview of the app reads the same, as WebView2 asks of webviews sharing a profile.
+    #[cfg(windows)]
+    std::env::set_var(
+        pagevisible::ARGS_ENV,
+        pagevisible::browser_args(std::env::var(pagevisible::ARGS_ENV).ok().as_deref()),
+    );
     let auth_key = Uuid::new_v4().to_string();
     let builder = tauri::Builder::default();
     // First, so a second arcterm exits before it builds a window, opens Sidecar or spawns a wavesrv. Opening arcterm
@@ -771,6 +782,7 @@ fn main() {
                 winframe::restore_and_track(&w);
                 pagekeys::watch(&w);
                 droppaths::watch(&w);
+                pagevisible::follow_window(&w);
                 #[cfg(windows)]
                 foreground::watch_taskbar(&w);
             }

@@ -10,6 +10,7 @@
 // stops pulsing gets its own opacity back and restarts from the top if it pulses again.
 
 import { useEffect } from "react";
+import { whileShown } from "./pagehidden";
 import { PULSES, pulseStart, pulseValue, type PulseSpec } from "./pulse";
 
 const PULSE_FRAME_MS = 1_000 / 12;
@@ -83,9 +84,15 @@ export function PulseDriver() {
             active = next;
         };
 
-        const timer = setInterval(tick, PULSE_FRAME_MS);
+        // a hidden page (the window minimized or hidden) draws no dot: no tick until it shows, where each dot picks up
+        // its curve at the time it has reached
+        const stop = whileShown(() => {
+            tick();
+            const timer = setInterval(tick, PULSE_FRAME_MS);
+            return () => clearInterval(timer);
+        });
         return () => {
-            clearInterval(timer);
+            stop();
             active.forEach(release);
         };
     }, []);
