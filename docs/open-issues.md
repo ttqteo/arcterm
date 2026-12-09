@@ -210,9 +210,9 @@ Cockpit and surfaces:
   are reached almost only through the Agent panel's "Open in…" buttons, the palette and `g b` / `g f`.
 - **Markdown comments in the Agent panel: re-measure ~2026-10-20** (2026-10-06) — count the sends; near
   zero removes the comment gestures and the tray, keeping the Preview.
-- **Terminal file drop → the original file's path** (2026-09-30; a drop pastes a temp copy's path since
-  2026-10-06, `6eeab650`) — the original path needs Tauri's `dragDropEnabled`, which disables HTML5 drag
-  app-wide.
+- **(arcterm) Finder file drop → the original file's path** (2026-09-30; Windows resolved 2026-12-09 through WebView2's
+  `postMessageWithAdditionalObjects`, `src-tauri/src/droppaths.rs`) — macOS still copies a dropped file: WKWebView has
+  no such route, and Tauri's `dragDropEnabled` disables HTML5 drag app-wide.
 - **Work on an initiative — "Save place and close"** (2026-09-29) — revive when losing a session's place
   recurs.
 - **Run recovery after a restart — New Agent sessions** (2026-09-30) — revive when a session is seen
