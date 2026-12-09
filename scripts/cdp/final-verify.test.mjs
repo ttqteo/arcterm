@@ -382,9 +382,13 @@ fs.writeFileSync(path.join(data, "waveapp.log"), "boot log");
             ARC_FINAL_DEV_CMD: `node "${fakeDev}"`,
             ARC_FINAL_VITE_PORT: String(vitePort),
             ARC_FINAL_BROWSER: "1",
+            // what an installed arcterm leaves in every shell it starts
+            WEBVIEW2_USER_DATA_FOLDER: join(dir, "inherited-profile"),
+            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333",
         });
         expect(r.code).toBe(EXIT_UNVERIFIED);
         const env = JSON.parse(readFileSync(envFile, "utf8"));
+        expect(env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBeUndefined();
         expect(Number(env.ARC_BROWSER_CDP_PORT)).toBeGreaterThan(0);
         expect(Number(env.ARC_BROWSER_VITE_PORT)).toBeGreaterThanOrEqual(vitePort);
         expect(dirname(env.ARC_DEV_DATA_DIR)).toBe(join(dir, "localappdata", "arc-final", "stores"));
