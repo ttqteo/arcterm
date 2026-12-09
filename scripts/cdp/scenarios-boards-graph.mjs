@@ -9,6 +9,11 @@
 //      the new layout (a retry state added) lands in it with no overlap, and the ack carried no error
 //   3. a graph in Vietnamese lands in Nunito (the board's face for letters the hand-drawn fonts lack), measured in it:
 //      every text of the drawing is Nunito and textOverlaps finds nothing
+//   4. a graph with icon nodes (pkg/boarddrawer/icons.json: 3 icons, one in red, among 2 plain boxes) and an add icon with
+//      the box that an add arrow joins to it land: each icon is a transparent holder that keeps customData.icon through the
+//      conversion, with its strokes and its label in one group and the label below the strokes, every arrow that touches an
+//      icon is bound to its holder, the red icon's strokes and label carry the red and the others do not, and textOverlaps
+//      finds nothing
 //
 // One fixture claude agent over a real tab (no controller, so nothing runs) and a mock roster for it. The board commands
 // are stubbed in the page (boards-fixtures.mjs): no real drawer runs. An answer is left in the fixture inbox and announced
@@ -16,10 +21,12 @@
 
 import * as AC from "./agent-page-fixtures.mjs";
 import {
+    addIconSkeletons,
     boardCalls,
     boardFile,
     boxElements,
     feedBoardUpdate,
+    iconElements,
     installBoardStubs,
     putAnswer,
     putBoard,
@@ -27,6 +34,7 @@ import {
     rectElement,
     removeBoardStubs,
 } from "./boards-fixtures.mjs";
+import { checks } from "./checks.mjs";
 
 const NAME = "board-graph-layout";
 const PROJECT = "board-graph-fx";
@@ -69,6 +77,33 @@ const lifecycle = (extra = { nodes: [], edges: [] }) => ({
     groups: [{ id: "pool", label: "worker pool" }],
 });
 const RETRY = { nodes: [{ id: "retrying", label: "retrying", shape: "ellipse" }], edges: [["failed", "retrying", "back off"], ["retrying", "admitted", "again"]] };
+// step 4: the drawer's answer as Go sends it. A graph of 3 icon nodes (iconElements and iconGroup as pkg/boarddrawer/icon.go
+// writes them, the red one with its strokeColor on its elements and on the node) and 2 plain ones; an add block beside it
+// of a box, an add icon (Go's expansion of {"type":"icon"}) and the add arrow joining them. The ids the arrows bind are
+// the nodes' own; a built answer, since the table is read when the step runs.
+const RED = "#e03131";
+const DEFAULT_STROKE = "#1e1e1e";
+const iconGraph = () => ({
+    direction: "TB",
+    nodes: [
+        { id: "api", label: "API gateway" },
+        { id: "queue", label: "Job queue" },
+        { id: "bot", label: "Worker agent", icon: "bot", iconElements: iconElements("bot"), iconGroup: "bot-5e1f0c2a" },
+        { id: "db", label: "Orders database", icon: "database", iconElements: iconElements("database", { strokeColor: RED }), iconGroup: "db-7b3d9a41", strokeColor: RED },
+        { id: "guard", label: "Policy check", icon: "shield-check", iconElements: iconElements("shield-check"), iconGroup: "guard-c40e18d6" },
+    ],
+    edges: [
+        { from: "api", to: "queue", label: "enqueue" },
+        { from: "queue", to: "bot", label: "pull" },
+        { from: "bot", to: "db", label: "write" },
+        { from: "bot", to: "guard" },
+    ],
+});
+const iconAdd = () => [
+    { type: "rectangle", id: "note", x: 0, y: 44, width: 140, height: 56, label: { text: "access log" } },
+    ...addIconSkeletons({ id: "audit", name: "server", x: 230, y: 0, size: 96, label: "Log server" }),
+    { type: "arrow", id: "note-to-audit", x: 140, y: 72, width: 90, height: 0, points: [[0, 0], [90, 0]], start: { id: "note" }, end: { id: "audit" } },
+];
 const VIET = {
     direction: "LR",
     nodes: [
@@ -142,7 +177,16 @@ export default function (kit) {
 
         async assert(h, ctx) {
             const steps = [];
-            const rec = (step, ok, detail) => steps.push({ step, ok: !!ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+            // ok is a boolean, or a checks() list (checks.mjs): its verdict, and its named conditions for the report
+            const rec = (step, ok, detail) => {
+                const c = typeof ok === "object" && ok != null ? ok : null;
+                steps.push({
+                    step,
+                    ok: c ? c.ok : !!ok,
+                    detail: typeof detail === "string" ? detail : JSON.stringify(detail),
+                    ...(c ? { checks: c.list } : {}),
+                });
+            };
             if (ctx.arrangeError != null) {
                 rec("0. the fixture agent and the stubbed board", false, ctx.arrangeError);
                 return steps;
@@ -310,6 +354,87 @@ export default function (kit) {
                         overlaps.length === 0,
                     { acked, error: ack?.error, landed, faces, shape, overlaps }
                 );
+            });
+
+            await run("4. a graph with icon nodes and an add icon lands: the holders keep customData.icon and are transparent, each icon's strokes and label share its group, the label is below the strokes, every arrow touching an icon is bound to its holder, the red icon is red, and no text is on another", async (name) => {
+                const { acked, ack } = await land({ title: "Icon nodes", graph: JSON.stringify(iconGraph()), add: JSON.stringify(iconAdd()) });
+                const landed = await until(async () => frameNamed(await fileElements(), "Icon nodes") != null);
+                const els = await fileElements();
+                const frame = frameNamed(els, "Icon nodes");
+                const drawing = frame == null ? [] : drawingOf(els, frame.id);
+                const overlaps = await overlapsOf(drawing);
+                const shown = frame != null && (await showDrawing(frame.id));
+                await shot("icons");
+
+                // a line's x, y is its first point: where it lies comes from its points, any other shape's from its box
+                const boundsOf = (e) => {
+                    const pts = e.type === "line" || e.type === "arrow" ? e.points : [[0, 0], [e.width, e.height]];
+                    const xs = pts.map(([px]) => e.x + px);
+                    const ys = pts.map(([, py]) => e.y + py);
+                    return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+                };
+                const holders = drawing.filter((e) => e.customData?.icon != null);
+                const holderOf = (icon) => holders.find((e) => e.customData.icon === icon);
+                // what a landed icon is: its holder, and the live elements that share the holder's own group
+                const iconOf = (icon) => {
+                    const holder = holderOf(icon);
+                    if (holder == null) return null;
+                    const group = holder.groupIds?.[0];
+                    const members = drawing.filter((e) => e.id !== holder.id && e.groupIds?.includes(group));
+                    const strokes = members.filter((e) => e.type !== "text");
+                    const labels = members.filter((e) => e.type === "text");
+                    const h = boundsOf(holder);
+                    const inHolder = (b) => b.minX >= h.minX && b.maxX <= h.maxX && b.minY >= h.minY && b.maxY <= h.maxY;
+                    return {
+                        holder,
+                        group,
+                        strokes,
+                        labels,
+                        arrows: (holder.boundElements ?? []).filter((b) => b.type === "arrow").length,
+                        groupedAlone: holder.groupIds?.length === 1,
+                        inHolder: strokes.every((s) => inHolder(boundsOf(s))) && labels.every((t) => inHolder(boundsOf(t))),
+                        labelBelow: labels.length === 1 && strokes.every((s) => boundsOf(s).maxY <= labels[0].y),
+                        strokeColors: [...new Set(strokes.map((s) => s.strokeColor))],
+                        labelColor: labels[0]?.strokeColor,
+                        labelText: labels[0] == null ? null : (labels[0].originalText ?? labels[0].text).replace(/\s+/g, " ").trim(),
+                    };
+                };
+                const nameOf = (id) => {
+                    const e = drawing.find((d) => d.id === id);
+                    return e?.customData?.icon ?? (e == null ? null : labelOf(drawing, id));
+                };
+                // an overlap's pair by what each is: an icon's name, a text's words, else its type
+                const describe = (id) => {
+                    const e = drawing.find((d) => d.id === id);
+                    return e == null ? id : e.customData?.icon != null ? `holder:${e.customData.icon}` : e.type === "text" ? `text:${(e.originalText ?? e.text).replace(/\s+/g, " ").trim()}` : e.type;
+                };
+                const arrows = drawing.filter((e) => e.type === "arrow");
+                const bound = arrows.map((a) => [nameOf(a.startBinding?.elementId), nameOf(a.endBinding?.elementId)]).sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)));
+                const icons = Object.fromEntries(["bot", "database", "shield-check", "server"].map((n) => [n, iconOf(n)]));
+                const tableSize = (n) => iconElements(n).length;
+
+                const c = checks();
+                c.is("the drawing landed and was acked with no error", acked && ack?.error == null && landed && shown, { acked, error: ack?.error, landed, shown });
+                c.eq("4 holders, each with its icon name", holders.map((e) => e.customData.icon).sort(), ["bot", "database", "server", "shield-check"]);
+                for (const [n, icon] of Object.entries(icons)) {
+                    if (icon == null) {
+                        c.is(`${n}: the holder landed`, false);
+                        continue;
+                    }
+                    c.eq(`${n}: the holder is a transparent rectangle`, [icon.holder.type, icon.holder.strokeColor, icon.holder.backgroundColor], ["rectangle", "transparent", "transparent"]);
+                    c.eq(`${n}: one group, the holder's only`, icon.groupedAlone && icon.group != null, true);
+                    c.eq(`${n}: the strokes and the one label share the group`, [icon.strokes.length, icon.labels.length], [tableSize(n), 1]);
+                    c.is(`${n}: the strokes and the label lie inside the holder`, icon.inHolder);
+                    c.is(`${n}: the label is below every stroke`, icon.labelBelow);
+                }
+                c.eq("the groups are four different ones", new Set(Object.values(icons).map((i) => i?.group)).size, 4);
+                c.eq("the labels as written", Object.fromEntries(Object.entries(icons).map(([n, i]) => [n, i?.labelText])), { bot: "Worker agent", database: "Orders database", "shield-check": "Policy check", server: "Log server" });
+                c.eq("5 arrows, each bound at both ends to a box or a holder", bound, [["API gateway", "Job queue"], ["Job queue", "bot"], ["access log", "server"], ["bot", "database"], ["bot", "shield-check"]].sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))));
+                c.eq("the holders hold their arrows (bot 3, database 1, shield-check 1, server 1)", Object.fromEntries(Object.entries(icons).map(([n, i]) => [n, i?.arrows])), { bot: 3, database: 1, "shield-check": 1, server: 1 });
+                c.eq("the red icon's strokes and label are red", [icons.database?.strokeColors, icons.database?.labelColor], [[RED], RED]);
+                c.eq("the others' strokes and labels keep the default stroke", ["bot", "shield-check", "server"].map((n) => [icons[n]?.strokeColors, icons[n]?.labelColor]), [[[DEFAULT_STROKE], DEFAULT_STROKE], [[DEFAULT_STROKE], DEFAULT_STROKE], [[DEFAULT_STROKE], DEFAULT_STROKE]]);
+                c.eq("no text on another text or across an outline", overlaps.map(([a, b]) => [describe(a), describe(b)]), []);
+                rec(name, c, { acked, error: ack?.error, landed, shown, icons: Object.fromEntries(Object.entries(icons).map(([n, i]) => [n, i == null ? null : { group: i.group, strokes: i.strokes.length, labels: i.labels.length, arrows: i.arrows, strokeColors: i.strokeColors, labelColor: i.labelColor, inHolder: i.inHolder, labelBelow: i.labelBelow }])), bound, overlaps: overlaps.map(([a, b]) => [describe(a), describe(b)]) });
             });
 
             return steps;

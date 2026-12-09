@@ -15,6 +15,8 @@
 //   boardFile     a board's fixture file as the page holds it: its rev and its parsed elements
 //   boardPage     a page-side function body with the app's modules and the fixture state (see below)
 //   rectElement   an Excalidraw rectangle element for a fixture drawing
+//   iconElements  an icon of pkg/boarddrawer/icons.json as Go sends it for a graph node's `iconElements`
+//   addIconSkeletons  an `add` icon entry as Go expands it: holder, strokes and label in one group
 //
 // The stubs behave as wavesrv does where a scenario needs it: BoardAnswerAckCommand marks the turn answered (or failed,
 // with the error) and publishes talk and list updates; BoardAskStopCommand stops the answering turn and
@@ -23,6 +25,7 @@
 // BoardUndoDoneCommand drops it and stamps the turn `undonets`, refusing a turn that is not the snapshot's. The
 // commands the old ask box and turn rows called (ask, reroute) are not stubbed: nothing in the page calls them any more.
 
+import { readFileSync } from "node:fs";
 import { agentPage } from "./agent-page-fixtures.mjs";
 
 export const BOARD_COMMANDS = [
@@ -287,6 +290,69 @@ export function textElement(id, x, y, text, fontFamily = 5) {
         autoResize: true,
         lineHeight: 1.25,
     };
+}
+
+// --- icons. Go is the table's only reader in the app (pkg/boarddrawer/icon.go); a fixture has no Go, so these read the
+// same file and write what the spec says Go writes: the table's elements scaled to the icon's size, with strokeWidth 2 and
+// roughness 1 stamped, strokeColor only when one is given (the board's default stroke otherwise) and the table's fills
+// kept. A fixture that gives a backgroundColor is not supported: none needs one.
+
+let iconTable = null;
+const iconsOf = () => (iconTable ??= JSON.parse(readFileSync(new URL("../../pkg/boarddrawer/icons.json", import.meta.url), "utf8")));
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/** The elements of the table's icon `name`, in the box of `size` (64 is the table's own) at the origin, as Go sends them in
+ *  a graph node's `iconElements` (no ids, no groups). A line's x, y is its first point and its points run from there. */
+export function iconElements(name, { size = 64, strokeColor } = {}) {
+    const icon = iconsOf()[name];
+    if (icon == null) throw new Error(`no icon "${name}" in pkg/boarddrawer/icons.json`);
+    const k = size / 64;
+    return icon.elements.map((el) => {
+        const out = { ...el, x: round2(el.x * k), y: round2(el.y * k), width: round2(el.width * k), height: round2(el.height * k) };
+        if (el.points) out.points = el.points.map(([px, py]) => [round2(px * k), round2(py * k)]);
+        return { ...out, strokeWidth: 2, roughness: 1, ...(strokeColor ? { strokeColor } : {}) };
+    });
+}
+
+// words to lines of at most `max` characters, a word longer than that on a line of its own
+function wrapWords(text, max) {
+    const lines = [];
+    for (const word of text.split(/\s+/).filter((w) => w !== "")) {
+        const last = lines.length - 1;
+        if (last >= 0 && [...lines[last]].length + 1 + [...word].length <= max) lines[last] += ` ${word}`;
+        else lines.push(word);
+    }
+    return lines;
+}
+
+/** An `add` icon entry as Go expands it (spec "An add icon entry"): the transparent holder that keeps `id` (x, y its
+ *  top-left corner, wide enough for the label and tall enough for icon and label, with 8 of padding), the icon's strokes
+ *  `<id>-icon-<n>`, and the label `<id>-label` wrapped at 16 characters, 8 under the icon and centred on it, in one group.
+ *  The holder's width is Go's guess of the label's (11 per character at 20px), as the canvas measures it for real; the
+ *  label's x is the holder's middle, since Excalidraw anchors a centered text skeleton by its middle. */
+export function addIconSkeletons({ id, name, x, y, size = 64, label = name, group = `${id}-1a2b3c4d`, strokeColor }) {
+    const lines = wrapWords(label, 16);
+    const labelW = Math.max(...lines.map((l) => [...l].length)) * 20 * 0.55;
+    const labelH = lines.length * 25;
+    const width = round2(Math.max(size, labelW) + 16);
+    const height = size + 8 + labelH + 16;
+    const [ox, oy] = [x + (width - size) / 2, y + 8];
+    const groupIds = [group];
+    return [
+        { type: "rectangle", id, x, y, width, height, strokeColor: "transparent", backgroundColor: "transparent", customData: { icon: name }, groupIds },
+        ...iconElements(name, { size, strokeColor }).map((el, i) => ({ ...el, id: `${id}-icon-${i + 1}`, x: round2(el.x + ox), y: round2(el.y + oy), groupIds })),
+        {
+            type: "text",
+            id: `${id}-label`,
+            x: round2(x + width / 2), // the label's middle: a centered text skeleton's x is its anchor, as Excalidraw lays it out
+            y: y + 8 + size + 8,
+            text: lines.join("\n"),
+            fontSize: 20,
+            textAlign: "center",
+            groupIds,
+            ...(strokeColor ? { strokeColor } : {}),
+        },
+    ];
 }
 
 // One fixture board. `agent` is the tab the board is tied to ({ tabid, title }), `turns` its talk, `elements` its drawing.
