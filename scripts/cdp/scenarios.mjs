@@ -53158,6 +53158,26 @@ const CRB_DONE_EFFORT_ID = "d0e5b3a1-4c27-49f8-b6d1-8a3e7c5f2b90";
 const CRB_DONE_NAME = "Ref badges done";
 // the real initiative the arrange creates (two chunks, none done)
 const CRB_EFFORT_TITLE = "Ref badges initiative";
+// step 10's two real runs, one in the fixture project's channel and one in a channel of another project (chatreflookup.ts)
+const CRB_LOOKUP_NAME = "Look the run up by its id";
+const CRB_LOOKUP_GOAL = `${CRB_LOOKUP_NAME}\nnot by the project's run list`;
+const CRB_OTHER_GOAL = "A run of another project\nthis chat must not name";
+
+// Two real runs made without starting an agent (createrun with deferstart persists a run in planning and spawns no worker): the
+// first in the channel bound to the fixture project (createproject made it), the second in a channel of a folder of its own, a
+// different project. The ids are kept on ctx as they are made, for the teardown (deleting a channel deletes its runs).
+async function crbMakeLookupRuns(h, ctx) {
+    const norm = (s) => (s || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const workspaceid = (await h.rpc("workspacelist", null))[0].workspacedata.oid;
+    const channels = (await h.rpc("getchannels", null))?.channels ?? [];
+    const mine = channels.find((c) => norm(c.projectpath) === norm(ctx.dir)) ?? (await h.rpc("createchannel", { name: "verify-ref-badges", projectpath: ctx.dir }));
+    ctx.otherDir = mkdtempSync(join(tmpdir(), "verify-chat-ref-badges-other-"));
+    const other = await h.rpc("createchannel", { name: "verify-ref-badges-other", projectpath: ctx.otherDir });
+    ctx.otherChannelId = other.oid;
+    const make = async (channelid, goal) =>
+        (await h.rpc("createrun", { channelid, workspaceid, goal, runtime: "claude", mode: "orchestrator", deferstart: true })).run.id;
+    return { mine: await make(mine.oid, CRB_LOOKUP_GOAL), other: await make(other.oid, CRB_OTHER_GOAL) };
+}
 
 function crbRoster(ctx) {
     const now = Date.now();
@@ -53825,6 +53845,91 @@ const chatRefBadges = {
                     away?.filter === "none" && away.hovered === false,
                 { runAt, hoverAt, rest, hover, away }
             );
+
+            // 10. A token of 8 characters the project's run list was never read for names its run through `getrun`, not through the
+            // list (`getchannelruns`: 5 MB for a project like arcterm's; chatreflookup.ts). The steps above seed projectRunsAtom, so none
+            // reached it: here the list is put back to unread, two real runs are made (crbMakeLookupRuns: one of this project, one of
+            // another), and a message naming both is appended to A's transcript. The page's RPC client records what it sends. The
+            // project's run resolves to its goal's first line, the other project's stays a dashed token, each was asked for once, and no
+            // read of a project's run list was sent (the origin runs a run-created event reads, `originonly`, are another read).
+            let lookup = null;
+            try {
+                lookup = await crbMakeLookupRuns(h, ctx);
+            } catch (e) {
+                rec("10. two real runs, one of the fixture project and one of another, were made", false, String(e?.message ?? e));
+            }
+            if (lookup != null) {
+                const mine8 = lookup.mine.slice(0, 8);
+                const other8 = lookup.other.slice(0, 8);
+                // the two runs' created events read the origin runs of their channels: let those settle, so what is recorded below is the badges'
+                await polishNap(1500);
+                const path10 = await AC.agentPage(
+                    h,
+                    `const P = await mod("app/view/agents/projectsstore.ts");
+                    const H = await mod("app/view/agents/projecthistorystore.ts");
+                    const L = await mod("app/view/agents/chatreflookup.ts");
+                    const path = globalStore.get(P.projectsAtom)[${JSON.stringify(ctx.project)}]?.path;
+                    if (!path) throw new Error("the page's config has no path for the project");
+                    globalStore.set(H.projectRunsAtom(path), { runs: null, error: null });
+                    globalStore.set(L.lookedUpRunsAtom(path), []);
+                    const client = window.TabRpcClient;
+                    if (!client.__crbWrapped) {
+                        client.__crbWrapped = client.wshRpcCall;
+                        client.wshRpcCall = function (command, data, opts) {
+                            (window.__crbCalls ??= []).push(command + " " + JSON.stringify(data ?? null));
+                            return client.__crbWrapped.call(this, command, data, opts);
+                        };
+                    }
+                    window.__crbCalls = [];
+                    return path;`
+                );
+                acAppend(
+                    ctx.transcript,
+                    AC.userText(`Xem run:${mine8} và run:${other8} nữa.`, { cwd: ctx.dir, ts: new Date().toISOString(), uuid: "u-lookup" })
+                );
+                const asked10 = await polishWaitFor(
+                    h,
+                    `(window.__crbCalls ?? []).some((c) => c.startsWith("getrun ") && c.includes("${mine8}")) && (window.__crbCalls ?? []).some((c) => c.startsWith("getrun ") && c.includes("${other8}"))`,
+                    15000
+                );
+                // the answers are in once the (remembered) asks have settled; the badges follow
+                await AC.agentPage(
+                    h,
+                    `const L = await mod("app/view/agents/chatreflookup.ts");
+                    await Promise.all([L.lookUpRun(${JSON.stringify(path10)}, ${JSON.stringify(mine8)}), L.lookUpRun(${JSON.stringify(path10)}, ${JSON.stringify(other8)})]);
+                    return true;`
+                );
+                const mineToken = `run:${mine8}`;
+                const otherToken = `run:${other8}`;
+                const drawn10 = await polishWaitFor(
+                    h,
+                    `${inBubble(mineToken)}?.getAttribute("data-ref-state") === "resolved" && !!${inBubble(otherToken)}`,
+                    8000
+                );
+                await polishNap(400);
+                const mineBadge = await crbReadBadge(h, inBubble(mineToken));
+                const otherBadge = await crbReadBadge(h, inBubble(otherToken));
+                const calls10 = await h.ev(`window.__crbCalls ?? []`);
+                const held10 = await AC.agentPage(
+                    h,
+                    `const H = await mod("app/view/agents/projecthistorystore.ts");
+                    const L = await mod("app/view/agents/chatreflookup.ts");
+                    return { listed: globalStore.get(H.projectRunsAtom(${JSON.stringify(path10)})).runs, looked: globalStore.get(L.lookedUpRunsAtom(${JSON.stringify(path10)})).map((r) => r.oid) };`
+                );
+                await h.ev(`${inBubble(mineToken)}?.scrollIntoView({ block: "center" })`);
+                await polishNap(300);
+                await h.shot("cdp-shots/chat-ref-badges-lookup.png");
+                const asks = (id) => calls10.filter((c) => c.startsWith("getrun ") && c.includes(`"${id}"`)).length;
+                const listReads = calls10.filter((c) => c.startsWith("getchannelruns ") && !c.includes('"originonly":true'));
+                rec(
+                    "10. with the project's run list unread, a real run of the fixture project named by run:<id> resolves to its goal's first line through getrun, a real run of another project stays a dashed unresolved token, each was asked for once, and no run list was read",
+                    asked10 && drawn10 && mineBadge?.state === "resolved" && mineBadge.mark === "run" && mineBadge.name === CRB_LOOKUP_NAME &&
+                        mineBadge.parentRole === "button" && otherBadge?.state === "unresolved" && otherBadge.borderStyle === "dashed" &&
+                        otherBadge.title === `No run ${other8} in this project` && asks(mine8) === 1 && asks(other8) === 1 &&
+                        listReads.length === 0 && held10.listed === null && held10.looked.includes(lookup.mine) && !held10.looked.includes(lookup.other),
+                    { asked10, drawn10, mineBadge, otherBadge, mineAsks: asks(mine8), otherAsks: asks(other8), listReads, held10, calls: calls10.length }
+                );
+            }
         } catch (e) {
             rec("the scenario threw", false, String(e?.stack ?? e));
         }
@@ -53838,6 +53943,13 @@ const chatRefBadges = {
                 console.error(`chat-ref-badges teardown: ${what} failed: ${e?.message ?? e}`);
             }
         };
+        // step 10's second channel and its run (a channel takes its runs with it; the fixture project's own channel goes below)
+        if (ctx.otherChannelId) {
+            await step("delete the other project's channel", () => h.rpc("deletechannel", { channelid: ctx.otherChannelId }));
+        }
+        if (ctx.otherDir) {
+            await step("remove the other project's folder", () => rmSync(ctx.otherDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }));
+        }
         await step("clear the drafts", () =>
             AC.agentPage(
                 h,
@@ -76297,6 +76409,12 @@ async function lookOpenRun(h, ctx) {
 }
 
 const LOOK_RUN_GOAL = "Raise the retry budget and add Submit";
+// run-sheet-done's run: a goal whose first line runs past the 300 characters a run list keeps (RUN_GOAL_MAX: the channel's list
+// comes cut, with no report or evidence sections), and a second paragraph behind Show more. The sheet draws the run's own object, so
+// the whole of both is there on its first read, and no frame shows a cut copy.
+const LOOK_RUN_GOAL_TAIL = "and nothing past this word is dropped";
+const LOOK_RUN_GOAL_REST = "Second paragraph, shown by Show more: the cap is read from the policy file and a test pins it.";
+const LOOK_RUN_GOAL_LONG = `${LOOK_RUN_GOAL}: ${"each retry waits a little longer than the one before it, ".repeat(6)}${LOOK_RUN_GOAL_TAIL}`;
 const LOOK_RUN_VERIFS = [
     { cmd: "go test ./src/retry/...", result: "pass" },
     { cmd: "go vet ./src/retry/...", result: "pass" },
@@ -76320,7 +76438,7 @@ const runSheetDoneLook = {
             const created = await h.rpc("createrun", {
                 channelid: ctx.channelId,
                 workspaceid: wslist[0].workspacedata.oid,
-                goal: LOOK_RUN_GOAL,
+                goal: `${LOOK_RUN_GOAL_LONG}\n\n${LOOK_RUN_GOAL_REST}`,
                 runtime: "claude",
                 mode: "orchestrator",
                 deferstart: true,
@@ -76355,7 +76473,22 @@ const runSheetDoneLook = {
     },
     async assert(h, ctx) {
         if (ctx.arrangeError != null) return [{ step: "0. arrange", ok: false, detail: ctx.arrangeError }];
-        const opened = await lookOpenRun(h, ctx);
+        await lookOpen(h, "jarvis");
+        // The sheet's text is kept from before the address opens, after every batch of changes to the page: the browser paints
+        // between tasks and the observer runs before it, so each entry is a state that was painted, and a cut goal drawn for a
+        // frame and then replaced would be among them. The channel's run list is cut (a goal of 300 characters, no report or
+        // evidence sections); the sheet draws the run's own object, so none is.
+        const opened = await lookEval(h, `
+            await until(() => typeof window.__openAddress === "function", 5000);
+            window.__sheetReads = [];
+            window.__sheetWatch = new MutationObserver(() => {
+                const sheet = document.querySelector("[data-run-sheet]");
+                if (sheet != null) window.__sheetReads.push(flat(sheet));
+            });
+            window.__sheetWatch.observe(document.body, { subtree: true, childList: true, characterData: true });
+            await window.__openAddress(${JSON.stringify(`run:${ctx.runId}`)});
+            return until(() => document.querySelector("[data-jarvis-brief-sheet]") != null, 8000);
+        `);
         const s = await lookEval(h, `
             const sheet = () => document.querySelector('[data-run-sheet="done"]');
             await until(() => /Sealed evidence/i.test(flat(sheet())), 8000);
@@ -76370,11 +76503,36 @@ const runSheetDoneLook = {
             };
         `);
         await h.shot(lookShot("run-sheet-done"));
+        const reads = await h.ev(`(() => { window.__sheetWatch?.disconnect(); return window.__sheetReads ?? []; })()`);
+        const first = reads[0] ?? "";
+        // the second paragraph is behind Show more, which reads the same whole goal
+        const more = await lookEval(h, `
+            const toggle = document.querySelector("[data-run-goal-toggle]");
+            if (toggle == null) return { toggle: false, rest: false };
+            if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+            const rest = await until(() => flat(document.querySelector("[data-run-sheet]")).includes(${JSON.stringify(LOOK_RUN_GOAL_REST)}), 3000);
+            return { toggle: true, rest };
+        `);
+        // a read that has the goal's head and not its tail is a cut copy (a read with no goal yet is a sheet still loading)
+        const cut = reads.filter((t) => t.includes(LOOK_RUN_GOAL) && !t.includes(LOOK_RUN_GOAL_TAIL)).length;
         return [
             {
                 step: "a done run with sealed evidence shows its goal, every landed file, the check tally and the diff link",
                 ok: opened === true && s.done && s.goal && s.files.length === 0 && s.checks && s.diffLink,
                 detail: JSON.stringify({ opened, ...s }),
+            },
+            {
+                step: "on its first read the sheet draws the whole goal (its first line runs past 300 characters) and the evidence sections, no read of it shows a cut goal, and Show more reads the rest",
+                ok:
+                    first !== "" &&
+                    first.includes(LOOK_RUN_GOAL_TAIL) &&
+                    /Sealed evidence/i.test(first) &&
+                    LOOK_RUN_FILES.every((f) => first.includes(f.path)) &&
+                    /2 passed, 1 failed/.test(first) &&
+                    cut === 0 &&
+                    more.toggle === true &&
+                    more.rest === true,
+                detail: JSON.stringify({ reads: reads.length, cut, first: first.slice(0, 700), more }),
             },
         ];
     },
