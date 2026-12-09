@@ -3,7 +3,7 @@
 
 import { toastsAtom } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const gitChanges = vi.fn();
 const gitCommit = vi.fn();
@@ -40,6 +40,7 @@ import {
     setAmend,
     setDraft,
     splitChanges,
+    startCommitPoll,
     toggleTick,
     workingAgents,
 } from "./commitstore";
@@ -282,5 +283,44 @@ describe("workingAgents", () => {
         } finally {
             vi.unstubAllGlobals();
         }
+    });
+});
+
+/** a document stand-in whose visibility a case sets, firing visibilitychange as a browser would */
+function visibilityDoc() {
+    const listeners = new Set<() => void>();
+    const doc = {
+        visibilityState: "visible" as DocumentVisibilityState,
+        addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+        set(state: DocumentVisibilityState) {
+            doc.visibilityState = state;
+            listeners.forEach((fn) => fn());
+        },
+    };
+    return doc;
+}
+
+describe("startCommitPoll", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("reads at once and on the cadence, none while the window is hidden, and once when it shows again", async () => {
+        gitChanges.mockResolvedValue(read());
+        const doc = visibilityDoc();
+        const stop = startCommitPoll(CWD, 10_000, doc as unknown as Document);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(gitChanges).toHaveBeenCalledTimes(2);
+
+        doc.set("hidden");
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        expect(gitChanges).toHaveBeenCalledTimes(2);
+
+        doc.set("visible");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(gitChanges).toHaveBeenCalledTimes(3);
+        stop();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gitChanges).toHaveBeenCalledTimes(3);
     });
 });
