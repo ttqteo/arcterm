@@ -3,22 +3,28 @@
 
 // Chat bubble's two views (chatbubble.ts decides what they show). The bubble stack: one 48 px round button per agent
 // attached to the board on the stage, in the board's bottom-right corner, each with the provider's mark, a state dot and a
-// badge (unread, or "?" while the agent asks), and last a + that starts a new agent on the board. The window bar: the 36 px
+// badge (unread, or "?" while the agent asks), and last a + that opens the board's draft for a new agent
+// (chatbubbledraftview.tsx), wearing a dot while the board keeps one. The window bar: the 36 px
 // bar the agent's cell wears while its chat window is open over the board (agentsurface.tsx restyles the cell in place; this
 // bar stands where the grid's cell bar would).
 
+import { springPop } from "@/app/element/motiontokens";
+import { usePartMotion } from "@/app/element/springbatch";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { Minus, PanelRight, PictureInPicture2, Plus, SquareArrowOutUpRight } from "lucide-react";
-import { useMemo, useState } from "react";
-import type { BoardSplit } from "../boards/boardentries";
+import { AnimatePresence, motion } from "motion/react";
+import { useMemo } from "react";
+import { boardKey, type BoardSplit } from "../boards/boardentries";
 import { STATE_COLOR, STATE_LABEL } from "./agentheader";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState, type ShownState } from "./bgactivity";
 import { bubbleBadge } from "./chatbubble";
-import { bubbleOpenAtom, newBubbleAgent, toggleBubble } from "./chatbubblestore";
+import { draftAttachKey, draftHasContent, draftWindowId } from "./chatbubbledraft";
+import { boardDraftsAtom, bubbleOpenAtom, draftSentAtom, toggleBubble } from "./chatbubblestore";
+import { attachmentDraftsAtom } from "./composerattachments";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { RuntimeMark } from "./runtimemark";
 import { StatusDot } from "./statusdot";
@@ -26,7 +32,7 @@ import { backgroundTasksByIdAtom } from "./subagentsstore";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
-const BAR_BUTTON = `flex h-[22px] w-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-muted hover:bg-surface-hover hover:text-primary ${FOCUS_RING}`;
+export const BAR_BUTTON = `flex h-[22px] w-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-muted hover:bg-surface-hover hover:text-primary ${FOCUS_RING}`;
 
 // The state the agent header draws (agentheader.tsx): an idle agent that still has background work reads as that work, and
 // one that failed to start reads idle.
@@ -159,39 +165,53 @@ function BubbleButton({ agent, open, unread }: { agent: AgentVM; open: boolean; 
     );
 }
 
-// The last item of the stack: a new Claude agent on this board (newBubbleAgent), which is born as its bubble with its chat
-// window open. Shown whether or not the board has a bubble. One launch at a time: a second press while one is starting is
-// ignored, since the button has no other sign that it was pressed until the new bubble arrives.
-function NewBubbleButton({ model, board }: { model: AgentsViewModel; board: BoardSplit }) {
-    const [starting, setStarting] = useState(false);
-    const press = () => {
-        if (starting) {
-            return;
-        }
-        setStarting(true);
-        void newBubbleAgent(model, board).finally(() => setStarting(false));
-    };
+// The last item of the stack: the board's draft for a new Claude agent (chatbubbledraft.ts). A press opens its window, or
+// folds it when it is open, as a bubble's press does; nothing starts until the draft is sent. Shown whether or not the
+// board has a bubble. While the board keeps a draft (typed text or a file, or one being sent) it wears a dot that says so.
+function NewBubbleButton({ board }: { board: BoardSplit }) {
+    const key = boardKey(board);
+    const id = draftWindowId(key);
+    const open = useAtomValue(bubbleOpenAtom).has(id);
+    const draft = useAtomValue(boardDraftsAtom).get(key);
+    const files = useAtomValue(attachmentDraftsAtom).get(draftAttachKey(key))?.length ?? 0;
+    const sending = useAtomValue(draftSentAtom)?.board === key;
+    const kept = sending || draftHasContent(draft, files);
+    const words = kept ? "New agent on this board (a draft is kept)" : "New agent on this board";
+    const dotMotion = usePartMotion(springPop);
     return (
         <button
             type="button"
             data-bubble-new
-            aria-label="New agent on this board"
-            title="New agent on this board"
-            aria-busy={starting}
-            onClick={press}
+            data-bubble-new-draft={kept ? "" : undefined}
+            aria-pressed={open}
+            aria-label={words}
+            title={words}
+            onClick={() => toggleBubble(id)}
             className={cn(
-                "relative flex h-[48px] w-[48px] flex-none cursor-pointer items-center justify-center rounded-full border border-dashed border-edge-strong bg-surface-raised text-muted hover:bg-surface-hover hover:text-primary",
-                starting && "opacity-60",
+                "relative flex h-[48px] w-[48px] flex-none cursor-pointer items-center justify-center rounded-full bg-surface-raised hover:bg-surface-hover hover:text-primary",
+                open ? "border-2 border-accent text-primary" : "border border-dashed border-edge-strong text-muted",
                 FOCUS_RING
             )}
         >
             <Plus size={20} aria-hidden />
+            {/* the dot pops in as the draft is kept and out as it goes (sent, or its text cleared and folded) */}
+            <AnimatePresence initial={false}>
+                {kept ? (
+                    <motion.span
+                        key="draft"
+                        {...dotMotion}
+                        aria-hidden
+                        data-bubble-draft-dot
+                        className="absolute right-[1px] top-[1px] h-[11px] w-[11px] rounded-full border-2 border-surface-raised bg-accent"
+                    />
+                ) : null}
+            </AnimatePresence>
         </button>
     );
 }
 
 /** The bubbles of the board on the stage, a column in the board's bottom-right corner, over the board (the grid parent is
- *  `relative`), then the + that starts a new agent on it. A click on a bubble toggles its chat window. Drawn on every stage:
+ *  `relative`), then the + that opens the board's draft for a new agent. A click on a bubble toggles its chat window. Drawn on every stage:
  *  a board with no bubble has the + alone. `right` is its distance from the grid's right edge: more while a split column
  *  stands beside the board, so the stack stays in the board's corner. */
 export function BubbleStack({
@@ -210,7 +230,7 @@ export function BubbleStack({
             {ids.map((id) => (
                 <Bubble key={id} model={model} id={id} />
             ))}
-            <NewBubbleButton model={model} board={board} />
+            <NewBubbleButton board={board} />
         </div>
     );
 }

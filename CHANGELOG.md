@@ -63,6 +63,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The + under a board's bubbles opens a chat window to type in first, with a Model/Effort pick for this agent only;
+  Claude starts when you send the first message. Folding it keeps what you typed, and the + wears a dot until you send.
 - Hovering an agent that is on a board lights that board's row in the Agent list, so you can see which board it
   belongs to even when it is pinned or sits far from its board.
 - A sleeping agent keeps its row where it was in the Agent list, dimmed with its moon, instead of moving into an
