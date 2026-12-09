@@ -60,6 +60,34 @@ export function finishRunning(doc: Pick<Document, "getAnimations"> | undefined =
     }
 }
 
+type VisibilityDoc = Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
+
+/**
+ * Runs `start` while the page shows, and the stop it returns when the page hides: for a timer that only draws (a pulse,
+ * a layout check), which a hidden page has no use for. Chromium keeps a hidden page's timers at full pace in arcterm
+ * (src-tauri/src/pagevisible.rs), so such a timer would otherwise run on while the window is minimized. Never for one
+ * that keeps state a signal reads (a poll, a flush, a toast's coalescing): the hidden page must keep listening.
+ * Returns the dispose, which stops it too.
+ */
+export function whileShown(start: () => () => void, doc: VisibilityDoc = document): () => void {
+    let stop: (() => void) | null = null;
+    const sync = () => {
+        if (pageHidden(doc)) {
+            stop?.();
+            stop = null;
+        } else if (stop == null) {
+            stop = start();
+        }
+    };
+    sync();
+    doc.addEventListener("visibilitychange", sync);
+    return () => {
+        doc.removeEventListener("visibilitychange", sync);
+        stop?.();
+        stop = null;
+    };
+}
+
 let installed = false;
 
 /** Installs the guards once, for the window's whole life. */

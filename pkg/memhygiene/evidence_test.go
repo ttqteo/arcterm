@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
 // evidenceTestMemory writes one memory with body into a temp folder and gathers its evidence against
@@ -245,6 +247,107 @@ func TestEvidenceUnlinkedAndDeadLink(t *testing.T) {
 	}
 	if !evidenceTestFind(inv.Memories[1], "warn", "Not in the index, so no session loads it", "") {
 		t.Fatalf("loose: %+v", inv.Memories[1].Evidence)
+	}
+}
+
+// evidenceTestRule is the Rule of the first warning of m that starts with text, and whether there is one.
+func evidenceTestRule(m Memory, text string) (string, bool) {
+	for _, e := range m.Evidence {
+		if e.Tone == evidenceToneWarn && strings.HasPrefix(e.Text, text) {
+			return e.Rule, true
+		}
+	}
+	return "", false
+}
+
+func TestEvidenceRulesNameTheLintWarnings(t *testing.T) {
+	repo := initRepo(t)
+	commit(t, repo, "add", map[string]string{"pkg/gone.go": "package pkg\n", "src/a.go": "one\n"})
+	if _, err := runGit(repo, "rm", "-q", "pkg/gone.go"); err != nil {
+		t.Fatal(err)
+	}
+	commit(t, repo, "remove gone.go", nil)
+
+	folder := t.TempDir()
+	writeFile(t, filepath.Join(folder, "MEMORY.md"), "- [Hub](hub.md) links [Gone](gone.md)\n")
+	writeFile(t, filepath.Join(folder, "hub.md"), "---\nname: hub\n---\nSee `pkg/gone.go`, and src/a.go:9.\n")
+	writeFile(t, filepath.Join(folder, "loose.md"), "---\nname: loose\n---\nloose\n")
+	inv, err := ReadInventory(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := GatherEvidence(inv, repo, DefaultBranch(repo), nil); err != nil {
+		t.Fatal(err)
+	}
+	hub, loose := inv.Memories[0], inv.Memories[1]
+	for _, c := range []struct {
+		m          Memory
+		text, rule string
+	}{
+		{hub, "Its index line also links a file that is gone: ", wshrpc.MemRule_DeadIndexLink},
+		{hub, "Names a file that is gone: ", wshrpc.MemRule_FileGone},
+		{loose, "Not in the index, so no session loads it", wshrpc.MemRule_Unindexed},
+		// a warning no lint rule raises names no rule
+		{hub, "Names a line past the end of its file", ""},
+	} {
+		got, ok := evidenceTestRule(c.m, c.text)
+		if !ok || got != c.rule {
+			t.Errorf("%s: rule %q (found %v), want %q in %+v", c.text, got, ok, c.rule, c.m.Evidence)
+		}
+	}
+}
+
+func TestEvidenceNoName(t *testing.T) {
+	repo := initRepo(t)
+	bare := evidenceTestMemory(t, repo, "---\ndescription: d\n---\nrule\n")
+	if rule, ok := evidenceTestRule(bare, "Has no name: in its frontmatter"); !ok || rule != wshrpc.MemRule_NoName {
+		t.Fatalf("a memory with no name: gets rule %q (found %v): %+v", rule, ok, bare.Evidence)
+	}
+	noFrontmatter := evidenceTestMemory(t, repo, "rule\n")
+	if _, ok := evidenceTestRule(noFrontmatter, "Has no name:"); !ok {
+		t.Fatalf("a memory with no frontmatter isn't flagged: %+v", noFrontmatter.Evidence)
+	}
+	named := evidenceTestMemory(t, repo, "---\nname: m\n---\nrule\n")
+	if _, ok := evidenceTestRule(named, "Has no name:"); ok {
+		t.Fatalf("a named memory is flagged: %+v", named.Evidence)
+	}
+}
+
+func TestEvidenceTaskGone(t *testing.T) {
+	repo := initRepo(t)
+	taskfile := "version: \"3\"\r\n\r\ntasks:\r\n    dev:\r\n        aliases: [d, run]\r\n    build:\r\n    check:ts:\r\n        aliases:\r\n            - ts\r\n    plain:\r\n        cmd: echo hi\r\n"
+	writeFile(t, filepath.Join(repo, "Taskfile.yml"), taskfile)
+	body := "---\nname: m\n---\n" +
+		"Run `task build`, `! task d`, `task ts` and `task check:ts`; never `! task install`. " +
+		"A glob `task build:*` and a prose task install say nothing. `task removed` is gone.\n"
+	m := evidenceTestMemory(t, repo, body)
+
+	if n := evidenceTestCount(m, "Names a task Taskfile.yml no longer has: "); n != 2 {
+		t.Fatalf("%d task warnings, want install and removed only: %+v", n, m.Evidence)
+	}
+	for _, task := range []string{"task install", "task removed"} {
+		if !evidenceTestFind(m, evidenceToneWarn, "Names a task Taskfile.yml no longer has: ", task) {
+			t.Errorf("%q not flagged: %+v", task, m.Evidence)
+		}
+	}
+	if rule, _ := evidenceTestRule(m, "Names a task Taskfile.yml no longer has: "); rule != wshrpc.MemRule_TaskGone {
+		t.Fatalf("task rule %q, want %q", rule, wshrpc.MemRule_TaskGone)
+	}
+}
+
+func TestEvidenceTaskGoneNeedsATaskfile(t *testing.T) {
+	repo := initRepo(t)
+	body := "---\nname: m\n---\nRun `task install`.\n"
+	m := evidenceTestMemory(t, repo, body)
+	if n := evidenceTestCount(m, "Names a task"); n != 0 {
+		t.Fatalf("a project with no Taskfile.yml got a task warning: %+v", m.Evidence)
+	}
+
+	// a Taskfile this reading finds no task in can't tell what is gone either: it says nothing
+	writeFile(t, filepath.Join(repo, "Taskfile.yml"), "version: \"3\"\ntasks:\n  dev:\n    cmd: echo hi\n")
+	m = evidenceTestMemory(t, repo, body)
+	if n := evidenceTestCount(m, "Names a task"); n != 0 {
+		t.Fatalf("a Taskfile with no readable task got a task warning: %+v", m.Evidence)
 	}
 }
 

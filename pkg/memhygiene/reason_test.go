@@ -141,15 +141,15 @@ func TestReviewChanges_notJudgedSaysNothingOfTheJudge(t *testing.T) {
 	inv := &Inventory{Folder: "f", Memories: []Memory{m}}
 	seen := map[string]string{"old.md": checkFingerprint(m)}
 
-	notJudged := ReviewChanges(inv, nil, false, now, nil, seen)
+	notJudged := ReviewChanges(inv, nil, false, now, nil, seen, nil)
 	if len(notJudged) != 1 || strings.Contains(notJudged[0].Verdict, "judge") {
 		t.Fatalf("not judged: %+v", notJudged)
 	}
-	judged := ReviewChanges(inv, nil, true, now, nil, seen)
+	judged := ReviewChanges(inv, nil, true, now, nil, seen, nil)
 	if len(judged) != 1 || !strings.Contains(judged[0].Verdict, "The judge saw this version") {
 		t.Fatalf("judged: %+v", judged)
 	}
-	other := ReviewChanges(inv, nil, true, now, nil, map[string]string{"old.md": "different"})
+	other := ReviewChanges(inv, nil, true, now, nil, map[string]string{"old.md": "different"}, nil)
 	if len(other) != 1 || strings.Contains(other[0].Verdict, "judge") {
 		t.Fatalf("judged another version: %+v", other)
 	}
@@ -167,7 +167,7 @@ func TestReviewChanges_setsBody(t *testing.T) {
 	}
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local)
 	reasonClock(t, now)
-	changes := ReviewChanges(inv, nil, true, now, nil, nil)
+	changes := ReviewChanges(inv, nil, true, now, nil, nil, nil)
 	if len(changes) != 1 {
 		t.Fatalf("want one review: %+v", changes)
 	}

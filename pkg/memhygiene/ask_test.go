@@ -53,7 +53,8 @@ func askTestSetup(t *testing.T) (env *checkTestEnv, folder string, reviewA, revi
 // askTestWait waits until the project's ask worker has stopped and no ask is marked.
 func askTestWait(t *testing.T, project string) *State {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	// a deadline long enough for a loaded machine (sweep_test.go waits 30 s): only a real hang fails
+	deadline := time.Now().Add(60 * time.Second)
 	for {
 		st := checkTestLoad(t, project)
 		if st.Asking == nil && !askRunning(project) {

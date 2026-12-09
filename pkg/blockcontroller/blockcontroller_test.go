@@ -57,6 +57,10 @@ func TestIdleOnExitEvent(t *testing.T) {
 	if data.State != baseds.AgentState_Idle || data.ORef != "block:blk1" || data.Agent != "claude" {
 		t.Errorf("data = %#v, want idle/block:blk1/claude", data)
 	}
+	// marked as an exit: a worker killed mid-turn has stopped, which its parent's notice must not call a turn's end
+	if data.Hook != baseds.AgentHook_ProcessExit {
+		t.Errorf("hook = %q, want %q", data.Hook, baseds.AgentHook_ProcessExit)
+	}
 
 	// codex runtime preserved
 	if ev := idleOnExitEvent("blk1", nil, waveobj.MetaMapType{"session:agent": "codex"}, 42); ev == nil || ev.Data.(baseds.AgentStatusData).Agent != "codex" {

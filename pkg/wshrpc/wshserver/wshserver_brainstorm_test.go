@@ -1146,6 +1146,84 @@ func TestFailBrainstormSettlesWorker(t *testing.T) {
 	})
 }
 
+// a check whose result comes in while the person has put its agent to sleep owes its line until the agent is back: typed
+// into the slept block it would be lost (typeWake only logs the failure), and an answered record would never send it again
+func TestBrainstormResultWaitsForItsSleepingAgent(t *testing.T) {
+	ctx := context.Background()
+	_, file := seedBrainstorm(t, testSpecRel, true)
+	tabId, blockId := seedAgentTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: brainstormReading})
+	stubReadBrainstormRun(t, &waveobj.Run{ID: "run-1", Status: jarvis.RunStatus_Done, Report: "1. Should a paused consumer page?"})
+	delivered := stubDeliver(t)
+	exited := true
+	oldExited := controllerExited
+	controllerExited = func(string) (bool, int) { return exited, 0 }
+	t.Cleanup(func() { controllerExited = oldExited })
+	setSleeping := func(v any) {
+		t.Helper()
+		if _, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockId),
+			waveobj.MetaMapType{waveobj.MetaKey_AgentSleeping: v}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := brainstormSession{Kind: builderCheckKind, TabId: tabId, BlockId: blockId, File: file, RunId: "run-1", ChannelId: "ch-1", StartedTs: 1}
+	owed := func(when string) {
+		t.Helper()
+		if tickBrainstormSession(ctx, c, time.Now().UnixMilli()) {
+			t.Fatalf("%s: the check settled", when)
+		}
+		if len(*delivered) != 0 {
+			t.Fatalf("%s: delivered %+v, want the line owed", when, *delivered)
+		}
+		if !brainstormcheck.SessionReading(tabMeta(t, ctx, tabId)) {
+			t.Fatalf("%s: the record left reading, so the line would never be sent", when)
+		}
+	}
+
+	setSleeping(time.Now().UnixMilli())
+	owed("asleep")
+	// the wake has restarted the process and cleared the marks, and has not yet delivered its own text
+	setSleeping(nil)
+	exited = false
+	wakeMu.Lock()
+	wakeCalls[blockId] = &wakeCall{done: make(chan struct{})}
+	wakeMu.Unlock()
+	owed("waking")
+
+	wakeMu.Lock()
+	delete(wakeCalls, blockId)
+	wakeMu.Unlock()
+	if !tickBrainstormSession(ctx, c, time.Now().UnixMilli()) {
+		t.Fatal("awake again: the check did not settle")
+	}
+	if len(*delivered) != 1 || (*delivered)[0].block != blockId || !strings.Contains((*delivered)[0].text, brainstormcheck.ReportPath(file)) {
+		t.Fatalf("delivered %+v, want the result line once, to block %s", *delivered, blockId)
+	}
+	if got := tabMeta(t, ctx, tabId).GetString(waveobj.MetaKey_BrainstormCheckState, ""); got != brainstormAnswered {
+		t.Fatalf("state = %q, want answered once the line is delivered", got)
+	}
+}
+
+// a sleeping mark over a process that still runs is stale (sleepAgent sleeps over it): the line goes to the running agent
+func TestBrainstormResultGoesToAnAgentWithAStaleSleepingMark(t *testing.T) {
+	ctx := context.Background()
+	_, file := seedBrainstorm(t, testSpecRel, true)
+	tabId, blockId := seedAgentTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: brainstormReading})
+	if _, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockId),
+		waveobj.MetaMapType{waveobj.MetaKey_AgentSleeping: time.Now().UnixMilli()}, false); err != nil {
+		t.Fatal(err)
+	}
+	stubReadBrainstormRun(t, &waveobj.Run{ID: "run-1", Status: jarvis.RunStatus_Done, Report: "1. Should a paused consumer page?"})
+	delivered := stubDeliver(t)
+	oldExited := controllerExited
+	controllerExited = func(string) (bool, int) { return false, 0 }
+	t.Cleanup(func() { controllerExited = oldExited })
+
+	c := brainstormSession{Kind: builderCheckKind, TabId: tabId, BlockId: blockId, File: file, RunId: "run-1", ChannelId: "ch-1", StartedTs: 1}
+	if !tickBrainstormSession(ctx, c, time.Now().UnixMilli()) || len(*delivered) != 1 {
+		t.Fatalf("delivered %+v, want the line delivered to the running agent", *delivered)
+	}
+}
+
 // a reading session's line opens the worker's turn, or at least is delivered, before the reading state clears: a notice
 // pass between the two would see an idle worker with a finished turn and tell its parent early
 func TestBrainstormReadingClearsOnlyAfterItsLineIsDelivered(t *testing.T) {

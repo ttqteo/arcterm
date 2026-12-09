@@ -1124,6 +1124,12 @@ func FindProjectFoldersCommand(w *wshutil.WshRpc, data wshrpc.CommandFindProject
 	return resp, err
 }
 
+// command "fixmemorylint", wshserver.FixMemoryLintCommand
+func FixMemoryLintCommand(w *wshutil.WshRpc, data wshrpc.CommandFixMemoryLintData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "fixmemorylint", data, opts)
+	return err
+}
+
 // command "forkagentsession", wshserver.ForkAgentSessionCommand
 func ForkAgentSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandForkAgentSessionData, opts *wshrpc.RpcOpts) (*wshrpc.CommandForkAgentSessionRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandForkAgentSessionRtnData](w, "forkagentsession", data, opts)
@@ -1909,12 +1915,6 @@ func PostChannelMessageCommand(w *wshutil.WshRpc, data wshrpc.CommandPostChannel
 	return resp, err
 }
 
-// command "readmemlintsnooze", wshserver.ReadMemlintSnoozeCommand
-func ReadMemlintSnoozeCommand(w *wshutil.WshRpc, data wshrpc.CommandReadMemlintSnoozeData, opts *wshrpc.RpcOpts) ([]wshrpc.MemlintSnooze, error) {
-	resp, err := sendRpcRequestCallHelper[[]wshrpc.MemlintSnooze](w, "readmemlintsnooze", data, opts)
-	return resp, err
-}
-
 // command "readvaultnote", wshserver.ReadVaultNoteCommand
 func ReadVaultNoteCommand(w *wshutil.WshRpc, data wshrpc.CommandReadVaultNoteData, opts *wshrpc.RpcOpts) (*wshrpc.CommandReadVaultNoteRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandReadVaultNoteRtnData](w, "readvaultnote", data, opts)
@@ -2683,12 +2683,6 @@ func WorkflowScanStartCommand(w *wshutil.WshRpc, data wshrpc.CommandWorkflowScan
 // command "workspacelist", wshserver.WorkspaceListCommand
 func WorkspaceListCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) ([]wshrpc.WorkspaceInfoData, error) {
 	resp, err := sendRpcRequestCallHelper[[]wshrpc.WorkspaceInfoData](w, "workspacelist", nil, opts)
-	return resp, err
-}
-
-// command "writememlintsnooze", wshserver.WriteMemlintSnoozeCommand
-func WriteMemlintSnoozeCommand(w *wshutil.WshRpc, data wshrpc.CommandWriteMemlintSnoozeData, opts *wshrpc.RpcOpts) ([]wshrpc.MemlintSnooze, error) {
-	resp, err := sendRpcRequestCallHelper[[]wshrpc.MemlintSnooze](w, "writememlintsnooze", data, opts)
 	return resp, err
 }
 

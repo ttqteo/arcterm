@@ -741,11 +741,11 @@ func idleOnExitEvent(blockId string, blockMeta, tabMeta waveobj.MetaMapType, ts 
 		return nil // not an agent session — do not promote a plain terminal to an idle "agent"
 	}
 	ev := AgentStatusEvent(blockId, baseds.AgentState_Idle, agent, ts)
-	if path := blockMeta.GetString(waveobj.MetaKey_AgentTranscriptPath, ""); path != "" {
-		data := ev.Data.(baseds.AgentStatusData)
-		data.TranscriptPath = path
-		ev.Data = data
-	}
+	data := ev.Data.(baseds.AgentStatusData)
+	// marked as an exit, so a reader can tell it from a turn's end: a worker killed mid-turn has stopped, not finished
+	data.Hook = baseds.AgentHook_ProcessExit
+	data.TranscriptPath = blockMeta.GetString(waveobj.MetaKey_AgentTranscriptPath, "")
+	ev.Data = data
 	return &ev
 }
 

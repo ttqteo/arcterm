@@ -446,7 +446,7 @@ function markerView(marker) {
             };
         }
         default:
-            // the memory lint card is out of scope on the phone
+            // a marker kind this page does not draw
             return { kind: "marker", type: "none" };
     }
 }
@@ -490,7 +490,7 @@ export function itemView(item, mode = "") {
     return viewOf(item, mode).view;
 }
 
-/** Whether a view draws nothing: the memory lint marker, or an item whose only content the permission card holds. */
+/** Whether a view draws nothing: a marker this page does not draw, or an item whose only content the permission card holds. */
 export function isBlank(view) {
     return (view.kind === "marker" && view.type === "none") || (view.kind === "agent" && view.parts.length === 0);
 }

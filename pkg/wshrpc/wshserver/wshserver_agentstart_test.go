@@ -194,6 +194,64 @@ func TestAgentsStartDefaultsToTheParentsPermissionMode(t *testing.T) {
 	}
 }
 
+// a pi agent never asks before a tool runs, so it reads as skip: it may start a claude worker that skips, and one it
+// starts with no mode named skips too (agentworker.ParentPermission)
+func TestAgentsStartFromAPiParentAllowsSkip(t *testing.T) {
+	piParent := func(t *testing.T, dir string) (waveobj.MetaMapType, waveobj.MetaMapType) {
+		return waveobj.MetaMapType{"session:agent": "pi", "session:project": "arcterm"},
+			waveobj.MetaMapType{"cmd": "pi", "cmd:cwd": dir, "cmd:args": []string{"do the work"}}
+	}
+	for _, mode := range []string{agentworker.PermSkip, ""} {
+		t.Run("mode "+mode, func(t *testing.T) {
+			tab, block := piParent(t, t.TempDir())
+			rig := scriptStart(t, tab, block, 8*startGiB)
+			data := startData("do it")
+			data.Harness, data.PermissionMode = "claude", mode
+			if _, err := (&WshServer{}).startForTest(data); err != nil {
+				t.Fatal(err)
+			}
+			if len(rig.spawns) != 1 || !rig.spawns[0].SkipPermissions {
+				t.Fatalf("spawns = %+v, want one claude worker that skips", rig.spawns)
+			}
+		})
+	}
+}
+
+// pi never asks before a tool runs, so a pi worker that should ask would act with more permission than its parent: it is
+// refused before any worktree or tab, naming why and the claude worker to start instead. A pi worker of a skip parent
+// still starts (TestAgentsStartDoesNotCarryTheParentsModelToAnotherHarness).
+func TestAgentsStartRefusesAPiWorkerThatShouldAsk(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		parent func(*testing.T, string) (waveobj.MetaMapType, waveobj.MetaMapType)
+		mode   string
+	}{
+		{"a parent that asks", askingParent, ""},
+		{"a parent that asks, naming ask", askingParent, agentworker.PermAsk},
+		{"a parent that skips, naming ask", skippingParent, agentworker.PermAsk},
+		// its worker would not inherit the narrowed tools
+		{"a pi parent with its tools narrowed", func(_ *testing.T, dir string) (waveobj.MetaMapType, waveobj.MetaMapType) {
+			return waveobj.MetaMapType{"session:agent": "pi", "session:project": "arcterm"},
+				waveobj.MetaMapType{"cmd": "pi", "cmd:cwd": dir, "cmd:args": []string{"--tools", "read", "do the work"}}
+		}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tab, block := c.parent(t, t.TempDir())
+			rig := scriptStart(t, tab, block, 8*startGiB)
+			data := startData("do it")
+			data.Harness, data.PermissionMode, data.Worktree = "pi", c.mode, true
+			_, err := (&WshServer{}).startForTest(data)
+			if err == nil || !strings.Contains(err.Error(), "pi never asks") || !strings.Contains(err.Error(), "--harness claude") {
+				t.Fatalf("err = %v, want a refusal saying pi never asks and to start a claude worker", err)
+			}
+			if len(rig.spawns) != 0 || len(rig.worktrees) != 0 || rig.memoryReads != 0 {
+				t.Errorf("a refused start read the memory %d times, opened %d tabs and made %d worktrees",
+					rig.memoryReads, len(rig.spawns), len(rig.worktrees))
+			}
+		})
+	}
+}
+
 func TestAgentsStartRefusesAnUnknownPermissionMode(t *testing.T) {
 	tab, block := skippingParent(t, t.TempDir())
 	rig := scriptStart(t, tab, block, 8*startGiB)
@@ -231,6 +289,8 @@ func TestAgentsStartRefusesWhatItCannotRun(t *testing.T) {
 	}{
 		{"a harness that is neither claude nor pi", func(d *wshrpc.CommandAgentsStartData) { d.Harness = "codex" }, "claude and pi"},
 		{"an effort on pi", func(d *wshrpc.CommandAgentsStartData) { d.Harness, d.Effort = "pi", "high" }, "effort"},
+		// refused at the start, naming the levels, not left to fail inside claude once its tab is open
+		{"an effort level claude does not take", func(d *wshrpc.CommandAgentsStartData) { d.Effort = "turbo" }, "low, medium, high, xhigh, max"},
 		{"a model the harness does not take", func(d *wshrpc.CommandAgentsStartData) { d.Harness, d.Model = "pi", "opus" }, "model"},
 		{"a relative directory", func(d *wshrpc.CommandAgentsStartData) { d.Cwd = "work/here" }, "absolute"},
 		{"a directory that is not there", func(d *wshrpc.CommandAgentsStartData) { d.Cwd = filepath.Join(os.TempDir(), "arc-no-such-dir-4") }, "directory"},

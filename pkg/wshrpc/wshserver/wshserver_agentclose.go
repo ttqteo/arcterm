@@ -111,8 +111,9 @@ func closeWorkerTab(ctx context.Context, tabId string) error {
 }
 
 // AgentsAckOrphanCommand is the person's Acknowledge of an orphaned worker's answer: it clears the two marks its
-// attention item is derived from. A tab that is gone has nothing left to acknowledge, and one with no marks is already
-// acknowledged: neither is an error.
+// attention item is derived from, and stamps the Acknowledge (agent:orphanack), which the orphan's hour close counts
+// from (agentworker.DueClose). A tab that is gone has nothing left to acknowledge, and one with no orphan mark is
+// already acknowledged: neither is an error, and neither is written, so a second press does not move the hour.
 func (ws *WshServer) AgentsAckOrphanCommand(ctx context.Context, data wshrpc.CommandAgentsAckOrphanData) error {
 	tab := strings.TrimSpace(data.Tab)
 	if tab == "" {
@@ -122,7 +123,18 @@ func (ws *WshServer) AgentsAckOrphanCommand(ctx context.Context, data wshrpc.Com
 	if blockId == "" {
 		return nil
 	}
-	err := updateBlockMeta(ctx, blockId, waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: nil, waveobj.MetaKey_AgentOrphanLine: nil})
+	meta, err := readBlockMeta(ctx, blockId)
+	if err != nil {
+		return fmt.Errorf("reading the orphaned worker %s: %w", agentworker.ShortTab(tab), err)
+	}
+	if metaMillis(meta, waveobj.MetaKey_AgentOrphanTs) <= 0 {
+		return nil
+	}
+	err = updateBlockMeta(ctx, blockId, waveobj.MetaMapType{
+		waveobj.MetaKey_AgentOrphanTs:   nil,
+		waveobj.MetaKey_AgentOrphanLine: nil,
+		waveobj.MetaKey_AgentOrphanAck:  originNow().UnixMilli(),
+	})
 	if err != nil {
 		return fmt.Errorf("acknowledging the orphaned worker %s: %w", agentworker.ShortTab(tab), err)
 	}
@@ -166,6 +178,7 @@ func closeRestedWorkers(ctx context.Context) {
 			TurnEnd:        metaMillis(block.Meta, waveobj.MetaKey_AgentTurnEnd),
 			NoticeOwed:     metaMillis(block.Meta, waveobj.MetaKey_AgentNoticeOwed),
 			OrphanTs:       metaMillis(block.Meta, waveobj.MetaKey_AgentOrphanTs),
+			OrphanAck:      metaMillis(block.Meta, waveobj.MetaKey_AgentOrphanAck),
 			ProcessRunning: !exited,
 		}
 		if !agentworker.DueClose(facts, now) {
