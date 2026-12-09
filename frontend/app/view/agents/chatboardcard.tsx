@@ -3,8 +3,8 @@
 //
 // The card a turn ends in when the agent drew on a board with `wsh board draw` (docs/superpowers/specs/2026-11-19-kael-
 // boards-design.md): the board's name, how many shapes it holds (`drawing…` after them while the drawer answers the
-// agent's last request), Undo (while the board's latest drawn turn can be taken back: it takes that whole turn back, on
-// the open canvas or in the file), and Open, which opens the board alone on the stage with the chat it reads as a bubble.
+// agent's last request), Undo (on the board's newest card only, while its latest drawn turn can be taken back: it takes
+// that whole turn back, on the open canvas or in the file), and Open, which opens the board alone on the stage with the chat it reads as a bubble.
 // The board never opens by itself. One card per board per turn (chatboard.ts boardsDrawn); what the card says is chatboard.ts's boardCardView, read from the board
 // stores (view/boards/boardstore.ts). A board the list does not hold draws nothing: there is nothing to open. The chip of
 // a question forwarded from a board is here too: it is the same board, said over your own message.
@@ -21,9 +21,9 @@ import type { AgentsViewModel } from "./agents";
 import { boardCardView, forwardChip } from "./chatboard";
 import { FOCUS_RING, SMALL_BTN, StateDot } from "./chatbrainstormparts";
 
-function BoardCard({ info, model }: { info: BoardInfo; model: AgentsViewModel }) {
+function BoardCard({ info, model, newest }: { info: BoardInfo; model: AgentsViewModel; newest: boolean }) {
     const talk = useBoardTalk(info.project, info.id);
-    const view = boardCardView(info, talk, Date.now());
+    const view = boardCardView(info, talk, Date.now(), newest);
     if (view == null) {
         return null;
     }
@@ -96,8 +96,20 @@ export function ChatBoardChip({ forward }: { forward: BoardForward }) {
 }
 
 /** The card of one board a turn drew on, found by the name the call gave it in the agent's project. `project` is the
- *  agent's (never empty: the list of "" is every project's, and a name could match another project's board). */
-export function ChatBoardCard({ board, project, model }: { board: string; project: string; model: AgentsViewModel }) {
+ *  agent's (never empty: the list of "" is every project's, and a name could match another project's board). `newest`:
+ *  the turn is the last of the conversation to draw on the board (chatboard.ts newestBoardCards); only that card offers
+ *  Undo. */
+export function ChatBoardCard({
+    board,
+    project,
+    model,
+    newest,
+}: {
+    board: string;
+    project: string;
+    model: AgentsViewModel;
+    newest: boolean;
+}) {
     const info = findBoardByName(useBoardList(project), board);
-    return info != null ? <BoardCard info={info} model={model} /> : null;
+    return info != null ? <BoardCard info={info} model={model} newest={newest} /> : null;
 }
