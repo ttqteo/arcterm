@@ -2,11 +2,13 @@ import type { ExcalidrawElementSkeleton } from "@excalidraw/excalidraw/data/tran
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { describe, expect, it } from "vitest";
 import {
+    ICON_LABEL_MAX_WIDTH,
     LABEL_MAX_WIDTH,
     layoutAnswer,
     parseBoardGraph,
     textOverlaps,
     type BoardGraph,
+    type IconElement,
     type MeasureLabel,
 } from "./boardlayout";
 
@@ -66,12 +68,20 @@ function middlePoint(arrow: Sk): [number, number] {
     return [arrow.x + px, arrow.y + py];
 }
 
+// a free text as Excalidraw lands it: its x is the anchor of its alignment, so a centered one lands with its middle on x
+// (newTextElement sets x - width / 2), a right-aligned one with its right edge on it, and the others from the left
+function textBox(id: string, s: Sk): ExcalidrawElement {
+    const { width, height } = measure(s.text);
+    const left = s.textAlign === "center" ? s.x - width / 2 : s.textAlign === "right" ? s.x - width : s.x;
+    return box(id, "text", left, s.y, width, height);
+}
+
 // the boxes Excalidraw lands: node labels centered in their node, arrow labels on the arrow's middle point
 function landed(skeletons: readonly unknown[]): ExcalidrawElement[] {
     return (skeletons as readonly Sk[]).flatMap((s, i) => {
         const id = s.id ?? `el${i}`;
         if (s.type === "text") {
-            return [box(id, "text", s.x, s.y, measure(s.text).width, measure(s.text).height)];
+            return [textBox(id, s)];
         }
         if (s.type === "arrow") {
             return s.label ? [centeredText(`${id}:label`, s.label.text, ...middlePoint(s))] : [];
@@ -214,6 +224,219 @@ describe("layoutAnswer", () => {
     });
 });
 
+// An icon as Go sends it for a graph node (pkg/boarddrawer/icon.go): the table's elements in a 64×64 box at the origin, the
+// stroke width and roughness stamped, no ids and no groups. A line's x, y is its first point and its points run from
+// there, here up and to the left of it.
+const BOT: IconElement[] = [
+    {
+        type: "line",
+        x: 32,
+        y: 19.2,
+        width: 12.8,
+        height: 12.8,
+        points: [
+            [0, 0],
+            [0, -12.8],
+            [-12.8, -12.8],
+        ],
+        strokeWidth: 2,
+        roughness: 1,
+    },
+    {
+        type: "rectangle",
+        x: 6.4,
+        y: 19.2,
+        width: 51.2,
+        height: 38.4,
+        roundness: { type: 3 },
+        strokeWidth: 2,
+        roughness: 1,
+    },
+    { type: "ellipse", x: 22.4, y: 35.2, width: 6.4, height: 6.4, strokeWidth: 2, roughness: 1 },
+];
+
+// where a skeleton's drawn stroke lies: a line by its points (its x, y is only the first), a shape by its box
+function extent(s: Sk): { minX: number; minY: number; maxX: number; maxY: number } {
+    const pts: number[][] =
+        s.type === "line"
+            ? s.points
+            : [
+                  [0, 0],
+                  [s.width, s.height],
+              ];
+    const xs = pts.map(([px]) => s.x + px);
+    const ys = pts.map(([, py]) => s.y + py);
+    return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+}
+
+const iconGraph: BoardGraph = {
+    direction: "TB",
+    nodes: [
+        { id: "api", label: "API" },
+        {
+            id: "db",
+            label: "Orders database",
+            icon: "database",
+            iconElements: BOT,
+            iconGroup: "db-1a2b",
+            strokeColor: "#e03131",
+            link: "f2",
+        },
+        { id: "bot", label: "Worker agent", icon: "bot", iconElements: BOT, iconGroup: "bot-9f3c" },
+    ],
+    edges: [
+        { from: "api", to: "db", label: "reads" },
+        { from: "db", to: "bot" },
+    ],
+};
+
+describe("layoutAnswer with icon nodes", () => {
+    const out = layoutAnswer(iconGraph, [], measure) as Sk[];
+    const holderOf = (id: string) => out.find((s) => s.id === id);
+    const membersOf = (group: string, holderId: string) =>
+        out.filter((s) => s.id !== holderId && (s.groupIds as string[] | undefined)?.includes(group));
+
+    it("draws an icon node as a transparent holder that keeps the node's id, link and icon name", () => {
+        const holder = holderOf("db");
+        expect(holder).toMatchObject({
+            type: "rectangle",
+            strokeColor: "transparent",
+            backgroundColor: "transparent",
+            customData: { icon: "database" },
+            groupIds: ["db-1a2b"],
+            link: "f2",
+        });
+        expect("label" in holder).toBe(false);
+        expect(holderOf("bot")).toMatchObject({ customData: { icon: "bot" }, groupIds: ["bot-9f3c"] });
+        expect("link" in holderOf("bot")).toBe(false);
+    });
+
+    it("sizes the holder to the icon and its label with 8 of padding, the label broken at ICON_LABEL_MAX_WIDTH", () => {
+        // "Orders database" is 150 wide, one line: 150 + 16 wide, 64 + 8 + 25 + 16 high
+        expect(holderOf("db")).toMatchObject({ width: 166, height: 113 });
+        // "Worker agent" is 120 wide
+        expect(holderOf("bot")).toMatchObject({ width: 136, height: 113 });
+        const long = "the worker waits here until the scheduler admits it";
+        const wide = layoutAnswer(
+            { nodes: [{ id: "n", label: long, icon: "bot", iconElements: BOT, iconGroup: "n-1" }] },
+            [],
+            measure
+        ) as Sk[];
+        const label = wide.find((s) => s.type === "text");
+        const lines = label.text.split("\n");
+        expect(lines.length).toBeGreaterThan(1);
+        for (const line of lines) {
+            expect(measure(line).width).toBeLessThanOrEqual(ICON_LABEL_MAX_WIDTH);
+        }
+        const widest = Math.max(...lines.map((l) => measure(l).width));
+        expect(wide.find((s) => s.id === "n")).toMatchObject({
+            width: Math.max(64, widest) + 16,
+            height: 64 + 8 + lines.length * LINE_HEIGHT + 16,
+        });
+    });
+
+    it("keeps every icon element and the label inside the holder, the label below every element, all in one group", () => {
+        for (const [id, group] of [
+            ["db", "db-1a2b"],
+            ["bot", "bot-9f3c"],
+        ]) {
+            const holder = holderOf(id);
+            const members = membersOf(group, id);
+            const strokes = members.filter((s) => s.type !== "text");
+            const labels = members.filter((s) => s.type === "text");
+            expect(strokes).toHaveLength(BOT.length);
+            expect(labels).toHaveLength(1);
+            expect(members).toHaveLength(BOT.length + 1);
+            const label = labels[0];
+            // where the label lands, not where its anchor is (textBox)
+            const landedLabel = textBox("label", label);
+            const lb = extent(landedLabel as unknown as Sk);
+            const inside = (b: ReturnType<typeof extent>) =>
+                b.minX >= holder.x &&
+                b.maxX <= holder.x + holder.width &&
+                b.minY >= holder.y &&
+                b.maxY <= holder.y + holder.height;
+            for (const stroke of strokes) {
+                expect(inside(extent(stroke))).toBe(true);
+                expect(extent(stroke).maxY).toBeLessThanOrEqual(lb.minY);
+            }
+            expect(inside(lb)).toBe(true);
+        }
+    });
+
+    it("moves the elements as they are, the icon's top centre 8 below the holder's top centre, and centres the label", () => {
+        const holder = holderOf("db");
+        const [dx, dy] = [holder.x + holder.width / 2 - 32, holder.y + 8];
+        const strokes = membersOf("db-1a2b", "db").filter((s) => s.type !== "text");
+        // the table's own order, each element with its own keys and its x, y moved
+        strokes.forEach((s, i) => {
+            expect(s).toMatchObject({ ...BOT[i], x: BOT[i].x + dx, y: BOT[i].y + dy });
+        });
+        const label = membersOf("db-1a2b", "db").find((s) => s.type === "text");
+        expect(label).toMatchObject({ text: "Orders database", textAlign: "center", strokeColor: "#e03131" });
+        // a centered text's x is its middle (Excalidraw's newTextElement), so the label's x is the holder's centre
+        expect(label.x).toBeCloseTo(holder.x + holder.width / 2, 6);
+        const landedLabel = textBox("label", label) as unknown as Sk;
+        expect(landedLabel.x + landedLabel.width / 2).toBeCloseTo(holder.x + holder.width / 2, 6);
+        expect(label.y).toBe(holder.y + 8 + 64 + 8);
+    });
+
+    it("draws the holder before its elements and its label, so they draw over it", () => {
+        const at = (id: string) => out.findIndex((s) => s.id === id);
+        const first = out.findIndex((s) => (s.groupIds as string[] | undefined)?.includes("db-1a2b") && s.id !== "db");
+        expect(at("db")).toBeLessThan(first);
+    });
+
+    it("leaves a label's color alone when the node has none, and a plain node in the same graph as it was", () => {
+        const label = membersOf("bot-9f3c", "bot").find((s) => s.type === "text");
+        expect("strokeColor" in label).toBe(false);
+        expect(holderOf("api")).toEqual({
+            type: "rectangle",
+            id: "api",
+            x: expect.any(Number),
+            y: expect.any(Number),
+            width: 70,
+            height: 65,
+            label: { text: "API" },
+        });
+    });
+
+    it("binds each arrow to the holder, the node's id, and keeps text off text", () => {
+        const arrows = out.filter((s) => s.type === "arrow");
+        expect(arrows.map((a) => [a.start.id, a.end.id])).toEqual([
+            ["api", "db"],
+            ["db", "bot"],
+        ]);
+        expect(textOverlaps(landed(out))).toEqual([]);
+    });
+
+    it("sets the face it measured in on an icon node's label too, and none when given none", () => {
+        const faced = layoutAnswer(iconGraph, [], measure, 6) as Sk[];
+        const face = faced.filter((s) => s.groupIds?.includes("db-1a2b") && s.type === "text");
+        expect(face.map((s) => s.fontFamily)).toEqual([6]);
+        const label = out.find((s) => s.groupIds?.includes("db-1a2b") && s.type === "text");
+        expect("fontFamily" in label).toBe(false);
+    });
+
+    it("keeps an icon node in its group, and the group around it", () => {
+        const grouped: BoardGraph = {
+            nodes: [
+                { id: "a", label: "A", group: "g" },
+                { id: "db", label: "Orders", group: "g", icon: "database", iconElements: BOT, iconGroup: "db-1" },
+            ],
+            edges: [{ from: "a", to: "db" }],
+            groups: [{ id: "g", label: "storage" }],
+        };
+        const laid = layoutAnswer(grouped, [], measure) as Sk[];
+        const g = laid.find((s) => s.id === "g");
+        const holder = laid.find((s) => s.id === "db");
+        expect(g.x).toBeLessThanOrEqual(holder.x);
+        expect(g.x + g.width).toBeGreaterThanOrEqual(holder.x + holder.width);
+        expect(g.y + g.height).toBeGreaterThanOrEqual(holder.y + holder.height);
+        expect(textOverlaps(landed(laid))).toEqual([]);
+    });
+});
+
 describe("textOverlaps", () => {
     const t = (id: string, x: number, y: number) => box(id, "text", x, y, 40, 20);
 
@@ -248,5 +471,53 @@ describe("parseBoardGraph", () => {
         expect(g.nodes[0].strokeColor).toBeUndefined();
         expect(g.nodes[0].link).toBeUndefined();
         expect(g.edges[0]).toMatchObject({ dashed: false, strokeColor: "#e03131" });
+    });
+
+    const iconNode = (extra: Record<string, unknown>) =>
+        parseBoardGraph(
+            JSON.stringify({
+                nodes: [
+                    { id: "a", label: "A", link: "f2", icon: "bot", iconElements: BOT, iconGroup: "a-1f", ...extra },
+                ],
+            })
+        ).nodes[0];
+
+    it("keeps an icon node's icon, iconElements and iconGroup, and its other keys", () => {
+        expect(iconNode({ strokeColor: "#e03131" })).toEqual({
+            id: "a",
+            label: "A",
+            link: "f2",
+            strokeColor: "#e03131",
+            icon: "bot",
+            iconElements: BOT,
+            iconGroup: "a-1f",
+        });
+    });
+
+    it("adds no icon key to a plain node", () => {
+        const node = parseBoardGraph(JSON.stringify({ nodes: [{ id: "a", label: "A" }] })).nodes[0];
+        expect("icon" in node || "iconElements" in node || "iconGroup" in node).toBe(false);
+    });
+
+    it.each([
+        ["an iconElements that is not an array", { iconElements: "bot" }],
+        ["an iconElements that is an object", { iconElements: { type: "line" } }],
+        ["an iconElements null", { iconElements: null }],
+        ["an empty iconElements", { iconElements: [] }],
+        ["an iconElements holding a non-object", { iconElements: [BOT[0], 3] }],
+        ["an iconElements holding an element with no position", { iconElements: [{ type: "line", x: 1 }] }],
+        ["an iconGroup that is not a string", { iconGroup: 7 }],
+        ["an empty iconGroup", { iconGroup: "" }],
+        ["an icon that is not a string", { icon: 3 }],
+    ])("drops all three icon keys for %s, and keeps the node", (_, extra) => {
+        const node = iconNode(extra);
+        expect(node).toEqual({ id: "a", label: "A", link: "f2" });
+    });
+
+    it("drops all three when iconElements is absent, as a node that kept only its name would be drawn as a plain one", () => {
+        const node = parseBoardGraph(
+            JSON.stringify({ nodes: [{ id: "a", label: "A", icon: "bot", iconGroup: "a-1f" }] })
+        ).nodes[0];
+        expect(node).toEqual({ id: "a", label: "A" });
     });
 });
