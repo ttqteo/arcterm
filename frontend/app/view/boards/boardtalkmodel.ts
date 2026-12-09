@@ -89,8 +89,9 @@ export function statusTurn(
 }
 
 /** The turn Undo takes back: the one the talk's undo snapshot is of (the board's latest drawn turn), once it is answered
- *  and not undone, or null. Null too while another turn is waiting or answering: its landing replaces the snapshot, so an
- *  Undo pressed meanwhile would be refused after it had already changed the board. */
+ *  and not undone, or null. Null too while another turn is waiting or answering: its landing replaces the snapshot, so
+ *  the button is hidden then. Only a hint: undoBoardTurn is what closes the race, since wavesrv holds the board for the
+ *  undo and refuses it (changing nothing) while a turn runs, however stale the talk this was read from. */
 export function undoableTurn(talk: BoardTalk | null | undefined): string | null {
     const turns = talk?.turns ?? [];
     const turnid = talk?.undo?.turnid;

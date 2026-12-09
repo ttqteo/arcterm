@@ -17,6 +17,7 @@ import { useKeybindings } from "@/app/store/keybindings/store";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
+import { LoaderCircle, Wrench } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { MemoryCard, MemoryDoneCard, MemoryQueue } from "./memorycard";
@@ -29,6 +30,8 @@ import {
     checkLine,
     closedText,
     fileLabel,
+    fixAllState,
+    fixBatch,
     indexCards,
     isPending,
     judgedByText,
@@ -63,6 +66,7 @@ import {
     applyMemoryGroup,
     decideMemory,
     ensureMemoryFeed,
+    fixMemoryLint,
     loadMemory,
     memoryBulkAtom,
     memoryBusyAtom,
@@ -371,35 +375,39 @@ function ChangeTable({ p, selected }: { p: MemHygieneProject; selected: string |
     );
 }
 
-// what Arc applied on its own after the last check, with Undo all. Undo of one change is its card's or row's
-// Undo. The strip folds away once nothing of the batch is left applied. The reveal's -mt cancels the pane's
-// gap while it is closed, so the cards below move with its height instead of jumping by the gap at the end.
-function AutoBatchLine({ p }: { p: MemHygieneProject }) {
+// a strip over the project's cards or table that says what one batch did to the memory, with its Undo. The strip
+// folds away once nothing of the batch is left applied. The reveal's -mt cancels the pane's gap while it is closed,
+// so the cards below move with its height instead of jumping by the gap at the end. The routine strip and the Fix
+// all strip carry their own data attributes (data-memory-batch-*, data-memory-fix-batch-*), so neither is
+// mistaken for the other.
+function BatchStrip({ p, b, fix }: { p: MemHygieneProject; b: MemBatch | null; fix: boolean }) {
     const busy = useAtomValue(memoryBusyAtom);
-    const b = autoBatch(p);
     const line = b != null ? batchLine(p, b) : null;
+    const attr = (suffix: string, value: string | true) => ({
+        [`data-memory-${fix ? "fix-batch" : "batch"}${suffix}`]: value,
+    });
     return (
         <PaneReveal open={line != null} variants={composerReveal} className="-mt-3.5 flex-none">
             {line != null ? (
                 <div className="pt-3.5">
                     <div
-                        data-memory-batch={line.id}
+                        {...attr("", line.id)}
                         className="flex items-center gap-3 rounded border border-edge-mid bg-surface-raised px-3.5 py-2.5"
                     >
                         <Dot tone="ok" className="h-[7px] w-[7px]" />
                         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <span data-memory-batch-text className="text-[12.5px] text-secondary">
+                            <span {...attr("-text", true)} className="text-[12.5px] text-secondary">
                                 {line.text}
                             </span>
                             {line.index || line.left ? (
-                                <span data-memory-batch-sub className="text-[11.5px] text-muted">
+                                <span {...attr("-sub", true)} className="text-[11.5px] text-muted">
                                     {[line.index, line.left].filter(Boolean).join(" · ")}
                                 </span>
                             ) : null}
                         </div>
                         <button
                             type="button"
-                            data-memory-batch-undo
+                            {...attr("-undo", true)}
                             disabled={busy}
                             onClick={() => fireAndForget(() => undoMemoryBatch(p.project, line.id))}
                             className={cn(BTN_SECONDARY, "h-[26px] px-2.5 text-[12px]")}
@@ -410,6 +418,68 @@ function AutoBatchLine({ p }: { p: MemHygieneProject }) {
                 </div>
             ) : null}
         </PaneReveal>
+    );
+}
+
+// what Arc applied on its own after the last check, with Undo all. Undo of one change is its card's or row's Undo.
+function AutoBatchLine({ p }: { p: MemHygieneProject }) {
+    return <BatchStrip p={p} b={autoBatch(p)} fix={false} />;
+}
+
+// what the person's Fix all changed, beside the routine strip: one change, so one Undo
+function FixBatchLine({ p }: { p: MemHygieneProject }) {
+    return <BatchStrip p={p} b={fixBatch(p)} fix />;
+}
+
+const FIX_ALL_HINT = "Fixes every memory lint finding with one headless Claude call. Undo puts the files back.";
+
+// Fix all sits beside Check now, the same secondary button. It comes in when the project has lint Reviews and
+// leaves when they are fixed, on microFade; while it runs the label crossfades to Fixing… and a spinner takes the
+// icon's place (a held button, with a check or an ask running, says why in its tooltip). The label is keyed by
+// state, not by text, so the count falling from 3 to 2 does not replay the fade (a count changing is a value
+// updating, which stays still like the rail's). No initial={false} on the presence: a child present at mount would
+// hand it to the label under it too, and the label's fade on the first state change would never run.
+function FixAllButton({ p }: { p: MemHygieneProject }) {
+    // busy also covers a decision in flight, which disables the button but is not a fix
+    const busy = useAtomValue(memoryBusyAtom);
+    const fade = useFade();
+    const fix = fixAllState(p);
+    return (
+        <AnimatePresence>
+            {fix.state !== "hidden" ? (
+                <motion.span
+                    key="fix-all"
+                    {...fade(microFade, true)}
+                    // the title sits on a wrapper: a disabled button gets no pointer events to show its own
+                    title={fix.title || FIX_ALL_HINT}
+                    className="inline-flex flex-none"
+                >
+                    <button
+                        type="button"
+                        data-memory-fix-all
+                        data-memory-fix-state={fix.state}
+                        data-memory-fix-blocked={fix.title !== "" || undefined}
+                        disabled={busy || fix.disabled}
+                        onClick={() => fireAndForget(() => fixMemoryLint(p.project))}
+                        className={cn(BTN_SECONDARY, "inline-flex items-center")}
+                    >
+                        <motion.span
+                            key={fix.state}
+                            {...fade(microFade)}
+                            data-memory-fix-label
+                            className="inline-flex items-center gap-1.5"
+                        >
+                            {fix.state === "fixing" ? (
+                                <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" />
+                            ) : (
+                                <Wrench size={13} />
+                            )}
+                            {fix.label}
+                        </motion.span>
+                    </button>
+                </motion.span>
+            ) : null}
+        </AnimatePresence>
     );
 }
 
@@ -469,10 +539,12 @@ function ProjectPane({
                         </motion.span>
                     ) : null}
                 </AnimatePresence>
+                <FixAllButton p={p} />
                 <CheckButton p={p} label="Check now" marked />
             </div>
             {split ? <p className="m-0 text-[12.5px] leading-[1.5] text-secondary">{split}</p> : null}
             <AutoBatchLine p={p} />
+            <FixBatchLine p={p} />
             <section
                 aria-label="Index size"
                 className={cn("grid gap-3", cards.length > 1 ? "grid-cols-2" : "grid-cols-1")}

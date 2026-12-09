@@ -45,6 +45,16 @@ type State struct {
 	wshrpc.MemHygieneProject
 	Seen map[string]string    `json:"seen"` // memory name -> sha256+evidence fingerprint at the last check (the hash gate)
 	Sort map[string]SortEntry `json:"sort"` // shared memory name -> its last sort, so a check re-sorts only new or changed ones
+	// LintKept is what Still true holds on a lint Review: lowercased absolute memory path -> the file's hash after
+	// Still true wrote it and the lint warnings it held. Nil in a state file from before it; make it before writing.
+	LintKept map[string]LintKeep `json:"lintkept"`
+}
+
+// LintKeep is one memory's Still true on a lint Review. The memory raises no lint Review again while its hash is
+// Sha256 and every lint warning it has is in Warns; a new warning or any edit to the file starts it over.
+type LintKeep struct {
+	Sha256 string   `json:"sha256"`
+	Warns  []string `json:"warns"` // LintWarnKeys: rule + "\x00" + code
 }
 
 type SortEntry struct {

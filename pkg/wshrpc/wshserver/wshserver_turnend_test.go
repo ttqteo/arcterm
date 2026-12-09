@@ -225,10 +225,23 @@ func TestNoteWorkerTurnEnd(t *testing.T) {
 			idle("claude", baseds.AgentHook_Stop), marked, stopTs},
 		{"a worker whose notice was delivered (noticets only) still stamps", &claudeWorking, idle("claude", baseds.AgentHook_Stop),
 			waveobj.MetaMapType{waveobj.MetaKey_AgentNoticeTs: int64(10)}, stopTs},
+		// an orphan's hour close must see a turn the person typed into it, before and after the Acknowledge
+		{"an orphan stamps", &claudeWorking, idle("claude", baseds.AgentHook_Stop),
+			waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: int64(10)}, stopTs},
+		{"an acknowledged orphan stamps", &claudeWorking, idle("claude", baseds.AgentHook_Stop),
+			waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanAck: int64(10)}, stopTs},
+		// a worker killed mid-turn: the exit's idle is the end its parent hears of (as a stop, workerNoticeLine)
+		{"a process exit mid-turn", &piWorking, idle("pi", baseds.AgentHook_ProcessExit), marked, stopTs},
 
 		{"a SessionStart startup idle, no report before it", nil, idle("claude", baseds.AgentHook_SessionStart), marked, 0},
 		{"a SessionStart resume idle after a working", &claudeWorking, idle("claude", baseds.AgentHook_SessionStart), marked, 0},
 		{"a SessionStart idle from a mid-turn compaction", &claudeWorking, idle("claude", baseds.AgentHook_SessionStart), marked, 0},
+		// a typed /compact in pi reports working, then idle, both marked as the compaction's: no turn ended
+		{"a pi compaction's idle after its working",
+			&baseds.AgentStatusData{State: baseds.AgentState_Working, Agent: "pi", SessionID: "p1", TranscriptPath: "/t/p1.jsonl", Hook: baseds.AgentHook_Compaction, Ts: 100},
+			idle("pi", baseds.AgentHook_Compaction), marked, 0},
+		{"a process exit after the turn's own idle", &baseds.AgentStatusData{State: baseds.AgentState_Idle, Agent: "pi", SessionID: "p1", Ts: 100},
+			idle("pi", baseds.AgentHook_ProcessExit), marked, 0},
 		{"the working placeholder, then pi's session_start idle (no hook)", &placeholder, idle("pi", ""), marked, 0},
 		{"the working placeholder, then a claude SessionStart", &placeholder, idle("claude", baseds.AgentHook_SessionStart), marked, 0},
 		{"no report before an idle", nil, idle("pi", ""), marked, 0},

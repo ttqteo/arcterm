@@ -372,8 +372,14 @@ export class RpcApiType {
         return client.wshRpcCall("boardtalk", data, opts);
     }
 
+    // command "boardundobegin" [call]
+    BoardUndoBeginCommand(client: WshClient, data: CommandBoardRefData, opts?: RpcOpts): Promise<BoardUndo> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boardundobegin", data, opts);
+        return client.wshRpcCall("boardundobegin", data, opts);
+    }
+
     // command "boardundodone" [call]
-    BoardUndoDoneCommand(client: WshClient, data: CommandBoardTurnData, opts?: RpcOpts): Promise<void> {
+    BoardUndoDoneCommand(client: WshClient, data: CommandBoardUndoDoneData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boardundodone", data, opts);
         return client.wshRpcCall("boardundodone", data, opts);
     }
@@ -1120,6 +1126,12 @@ export class RpcApiType {
     FindProjectFoldersCommand(client: WshClient, data: CommandFindProjectFoldersData, opts?: RpcOpts): Promise<CommandFindProjectFoldersRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "findprojectfolders", data, opts);
         return client.wshRpcCall("findprojectfolders", data, opts);
+    }
+
+    // command "fixmemorylint" [call]
+    FixMemoryLintCommand(client: WshClient, data: CommandFixMemoryLintData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "fixmemorylint", data, opts);
+        return client.wshRpcCall("fixmemorylint", data, opts);
     }
 
     // command "forkagentsession" [call]
@@ -1908,12 +1920,6 @@ export class RpcApiType {
         return client.wshRpcCall("postchannelmessage", data, opts);
     }
 
-    // command "readmemlintsnooze" [call]
-    ReadMemlintSnoozeCommand(client: WshClient, data: CommandReadMemlintSnoozeData, opts?: RpcOpts): Promise<MemlintSnooze[]> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "readmemlintsnooze", data, opts);
-        return client.wshRpcCall("readmemlintsnooze", data, opts);
-    }
-
     // command "readvaultnote" [call]
     ReadVaultNoteCommand(client: WshClient, data: CommandReadVaultNoteData, opts?: RpcOpts): Promise<CommandReadVaultNoteRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "readvaultnote", data, opts);
@@ -2686,12 +2692,6 @@ export class RpcApiType {
     WorkspaceListCommand(client: WshClient, opts?: RpcOpts): Promise<WorkspaceInfoData[]> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "workspacelist", null, opts);
         return client.wshRpcCall("workspacelist", null, opts);
-    }
-
-    // command "writememlintsnooze" [call]
-    WriteMemlintSnoozeCommand(client: WshClient, data: CommandWriteMemlintSnoozeData, opts?: RpcOpts): Promise<MemlintSnooze[]> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "writememlintsnooze", data, opts);
-        return client.wshRpcCall("writememlintsnooze", data, opts);
     }
 
     // command "writetempfile" [call]

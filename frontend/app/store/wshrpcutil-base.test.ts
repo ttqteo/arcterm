@@ -161,6 +161,19 @@ describe("rpcResponseGenerator (via sendRpcCommand)", () => {
             await expect(gen.next(false)).rejects.toThrow(/EC-TIME/);
         });
 
+        // the client gives up, but the router keeps the call's route until an answer passes through it, and a call
+        // whose answer never comes (lost in a backlog or across a reconnect) kept it for good: the census showed routed
+        // rpcs 14 -> 62 over two hours while the open ones stayed 9-18 (1.17.0, 2026-12-09)
+        it("cancels a call it gives up on, so the router lets go of its route", async () => {
+            const openRpcs = new Map<string, ClientRpcEntry>();
+            const gen = sendRpcCommand(openRpcs, { command: "x", reqid: "r13", timeout: 1000 });
+            router.sent = [];
+            vi.advanceTimersByTime(1000);
+            await expect(gen.next(false)).rejects.toThrow(/EC-TIME/);
+            expect(router.sent).toEqual([{ reqid: "r13", cancel: true }]);
+            expect(openRpcs.size).toBe(0);
+        });
+
         it("sets no timeout when the bound is zero", async () => {
             const openRpcs = new Map<string, ClientRpcEntry>();
             const gen = sendRpcCommand(openRpcs, { command: "x", reqid: "r10" }, 0);
@@ -208,5 +221,47 @@ describe("WshClient.wshRpcCall without a timeout", () => {
         expect(client.openRpcs.size).toBe(0);
         expect(vi.getTimerCount()).toBe(0);
         expect(router.sent.some((m) => m.cancel === true)).toBe(false);
+    });
+});
+
+describe("the router's routed rpcs", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    async function realRouter() {
+        const { WshRouter } = await import("./wshrouter");
+        const { WshClient } = await import("./wshclient");
+        const upstream: RpcMessage[] = [];
+        const real = new WshRouter({ recvRpcMessage: (m: RpcMessage) => upstream.push(m) });
+        setDefaultRouter(real);
+        const client = new WshClient("tab:me");
+        real.registerRoute(client.routeId, client);
+        return { real, client, upstream };
+    }
+
+    it("return to where they were once a call nobody answers times out", async () => {
+        const { real, client } = await realRouter();
+        const before = real.rpcMap.size;
+        const calls = [1, 2, 3].map(() => client.wshRpcCall("x", {}, { timeout: 1000 }).catch((e: Error) => e));
+        expect(real.rpcMap.size).toBe(before + 3);
+        await vi.advanceTimersByTimeAsync(1000);
+        for (const c of calls) {
+            expect(await c).toBeInstanceOf(Error);
+        }
+        expect(real.rpcMap.size).toBe(before);
+        expect(client.openRpcs.size).toBe(0);
+    });
+
+    it("return to where they were once an answered call and a stopped stream end", async () => {
+        const { real, client, upstream } = await realRouter();
+        const before = real.rpcMap.size;
+        const call = client.wshRpcCall("x", {}, undefined);
+        const stream = client.wshRpcStream("s", {}, undefined);
+        void stream.next();
+        const callReq = upstream.find((m) => m.command === "x");
+        real.recvRpcMessage({ resid: callReq.reqid, data: "ok" });
+        expect(await call).toBe("ok");
+        void stream.return(undefined);
+        expect(real.rpcMap.size).toBe(before);
     });
 });

@@ -64,3 +64,11 @@ func TestNoticeLine(t *testing.T) {
 		}
 	}
 }
+
+func TestStoppedNoticeLine(t *testing.T) {
+	got := StoppedNoticeLine("0123456789abcdef", "scout")
+	want := `Worker 01234567 ("scout") stopped before the turn you gave it ended: its process exited. Read what it wrote: wsh agents read 01234567`
+	if got != want {
+		t.Errorf("StoppedNoticeLine = %q, want %q", got, want)
+	}
+}

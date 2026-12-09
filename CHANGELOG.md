@@ -32,6 +32,72 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- On Windows, arcterm does much less work while its window is minimized or closed to the tray: it stops drawing until
+  you bring it back. Agents' questions, landed runs, toasts, the tray icon and Sidecar still arrive as fast as before.
+- The memory lint card no longer shows in each agent's Chat. Memory problems are counted on the Setup badge, and the
+  Memory tab's Fix all fixes them with headless Claude, with Undo.
+### Added
+
+- **English study mode**: an English only switch under the chat box (one switch for every Claude agent you chat with;
+  `English: off` when it is off) makes your agents write at your level, Easy first and then Medium, Hard and Native,
+  from your next message. Each message you send gets a correction under its bubble (a better version, the one to three
+  mistakes with a short reason in Vietnamese, and another way to say it; a Vietnamese message gets its English), each
+  reply has In short and Tóm tắt tiếng Việt rows folded under it, and the words worth learning land in a notebook for
+  spaced review, with the English words you look up in Quick translate through its new Add to notebook button. A Study
+  tab, last in the Agent rail, gives you a typed interview question each day (from your own notes folder once you pick
+  one) and your notebook; the Study surface, after Usage, shows your progress, your words and the Monday recap that moves
+  your level up or down. `/study` teaches a text you paste. <!-- big --> <!-- shot: none -->
+- The `@` picker lists folders as well as files, and a name with spaces can be typed as it reads
+  (`@EBSI Web Security Monthly…`): the list stays open while a file still holds every word.
+- An agent you tell to close can close its own tab: `wsh agents close --self`. A Claude agent that ends the
+  conversation closes its tab the same way. Either one can be brought back with Ctrl+Shift+T.
+- A board's drawer draws a few main boxes of a drawing as hand-drawn icons (a database, a person, a shield…) with the
+  label underneath, in place of a plain box; the other boxes stay plain.
+
+### Changed
+
+- In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
+  in small text, then a thin line to the edge.
+- On Windows a file or folder dragged from Explorer onto the chat box, the New agent's Task box or a terminal goes in by
+  its own path, at any size, instead of being copied (which refused files over 3.5 MB and folders).
+- On Windows, arcterm can be installed on a machine that already has Arc (the kaeltran16 fork) without touching it:
+  it keeps its own data, its own window profile and its own single-app lock, and leaves Arc's `~/.arc`, agent hooks,
+  skills and vault alone. Agents started in arcterm there run without its hooks, so they show no status or ask
+  cards. An install that already had arcterm keeps its data where it was.
+
+### Fixed
+
+- A brainstorm's judge that fails while you have its agent asleep now tells the agent once you wake it. Before, the
+  failure was typed into the sleeping agent and lost, so the woken agent kept waiting on a judge that had already
+  failed.
+- A board Undo that takes over a minute no longer ends another window's Undo on the same board when it finishes late.
+- In the palette's Commands scope, the best match now comes first, as in All, so Enter runs it. Typing
+  `c:resume brainstorm` used to pick Resume on an agent whose name held those words instead of Resume brainstorm….
+- arcterm holds less memory after hours of agent work: each terminal's output, and each call that never got an answer,
+  left something behind that only a restart cleared.
+- On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a
+  token it does not have: the sync fails and says so instead. Reading an account's token on Settings → GitHub accounts
+  no longer can open it either.
+- arcterm updated from one of its own terminals no longer leaves a DevTools port open that any program on the machine
+  could use to drive it: only the data folder's `debug-port` file opens one now.
+- On a Reviewer picks run on the fast track, a plan the lead amends after the light review keeps that review's model
+  picks for the tasks it kept, instead of running every task on the lead's model.
+- On Windows, the settings kept in the window (drafts, layouts, rail and Chat preferences) that read as reset after the
+  last update are back: that build opened a new, empty window profile instead of the one they live in. An update
+  started from one of arcterm's own terminals no longer carries that profile over into the reopened app.
+- After Mark unread from here, scrolling the Chat up no longer marks those turns read again: only scrolling back down
+  to them, or leaving the agent, reads them.
+- A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
+  it opens again only when you open it.
+- A brainstorm's builder check or judge that finishes while you have put its agent to sleep no longer loses its result:
+  the check keeps reading and hands the agent its result once you wake it.
+- An agent that asks before it acts can no longer start a pi worker, which never asks: the start is refused and says to
+  start a claude worker instead. An agent that skips permissions still starts pi workers.
+
+## 1.17.0 — 2026-12-09
+
 ### Added
 
 - **English study mode**: an English only switch under the chat box (one switch for every Claude agent you chat with;
@@ -79,6 +145,16 @@ and a picture given to a line that is not big.
   it opens again only when you open it.
 - wavesrv no longer re-reads every run and every orchestrator dag many times a second while agents work, so it uses far
   less CPU and disk. The first start after the update builds the indexes that make this possible.
+- Only the newest Chat card of a board offers Undo; an older card of the same board no longer takes back its latest turn.
+- Undo on a board can no longer race a drawing that lands meanwhile: the board waits for the undo, and an Undo pressed
+  while the drawer is drawing says so and changes nothing.
+- A board's first `wsh board draw --model` request is drawn as the model, with no size cap and the assembly rule, not as
+  an ordinary short drawing.
+- Agent workers: a worker whose parent ended now closes an hour after you Acknowledge its answer, instead of staying
+  asleep until you close it. Its item names the worker once (the line beside it is the worker's tab) and stays under
+  its project's filter after its tab sleeps. A `/compact` typed into a pi worker no longer tells its parent the turn
+  ended, a worker killed mid-turn tells its parent it stopped instead of that it is idle, a pi agent can start a worker
+  that skips permissions as it does itself, and `wsh agents start --effort` refuses a level claude does not take.
 
 ## 1.17.0 — 2026-12-09
 

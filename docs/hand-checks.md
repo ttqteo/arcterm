@@ -23,7 +23,46 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-10
+- [ ] (arcterm) **A judge that fails while its agent sleeps tells it after the wake** (`failBrainstormSession`,
+  `deliverWhenAwake`; unit tests drive the tick and the hold, never a real sleep). In a brainstorm, start the judge on an
+  approach question, put the agent to sleep, and make the judge fail (stop its session's tab, or let it run past its
+  timeout). Wake the agent: after the wake's own message it gets one `brainstorm: judge failed: …` line, and the
+  judge's session was stopped only once (one stop in `waveapp.log`).
+- [ ] (arcterm) **An Undo's done hands back its own hold** (`BoardUndo.HoldId`, `Drawer.ReleaseUndo`). On a live
+  wavesrv, press Undo on a drawn turn, then at once ask the drawer for another drawing: it runs and lands (the done named
+  the hold, so the board was handed back at once, not a minute later by `no one ended its undo hold`).
+
 ## 2026-12-09
+- [ ] (arcterm) **An older Chat card's Undo leaves when a later turn draws** (`chatboardcard.tsx`, its Undo under
+  `AnimatePresence` with `microFade`; the scenarios `boards-chat` and `board-model-frame` check the end state only, never
+  the exit). In an agent's Chat, have it draw on a board (its card offers Undo), then have it draw on the same board
+  again: the older card's Undo fades out in about 140 ms, and the older card's row (name, facts, Open) does not jump or
+  shift sideways as it goes. With the OS set to reduce motion it just disappears.
+- [ ] (arcterm) **An Undo holds the board on the real drawer** (`Drawer.UndoBegin` / `UndoDone`, `undoBoardTurn`; the
+  scenarios `boards-chat` 6b and `board-model-frame` 3 and 5 run it against stubs, never a live wavesrv). On a board
+  whose agent drew a turn: press Undo in History: the drawing goes, the row reads undone and the toast says "Undid the
+  turn". Right after, ask the drawer for another drawing: it runs (the board was handed back) and lands. In
+  `waveapp.log` no line `no one ended its undo hold` appears.
+- [ ] (arcterm) **File subjects and routed calls stay flat** (`wps.ts` `publishFileEvent`, `global.ts`,
+  `wshrpcutil-base.ts`; unit tests only, never run in the app). With 8 agents working for two hours, the
+  `[census] wiring` line in `waveapp.log` keeps `file subjects` equal to the census's terminal count (one more while the
+  Claude sign-in modal is open), not climbing past it; `routed rpcs` stays within a few of `open rpcs`, and its brackets
+  name what the router still holds if it does not. Minimized, an agent's question and a run landing still toast on time.
+- [ ] (arcterm) **Minimized, the page stops drawing but keeps listening** (`src-tauri/src/pagevisible.rs`,
+  `whileShown` in `frontend/app/element/pagehidden.ts`; Windows, needs a build). With a few claude agents working,
+  minimize arcterm: waveapp.log has `[tauri] main page hidden (window minimized or hidden)`, and Task Manager shows the
+  WebView2 renderer and GPU process near idle. Then, still minimized: an agent's question raises its toast and the tray
+  badge at once, a run that lands raises its toast, and Sidecar (open on another screen) shows the ask without delay.
+  Restore it: `[tauri] main page shown`, the window looks as it did (hologram, pulses, spinners, terminals redrawn with
+  their text, typing goes to the focused terminal). Close it to the tray and open it from the tray: the same two
+  lines. Minimize Sidecar and restore it: it is current at once.
+- [ ] (arcterm) **A terminal started while minimized starts at once** (`pagevisible.rs`). Minimize arcterm while a
+  run is about to start workers (or `wsh runs start` from another terminal): the new agents' processes start and
+  work while the window stays minimized (their status moves in Sidecar or the tray), not when it is restored.
+- [ ] (arcterm) **A WebView2 app or dev arcterm started from an arcterm terminal keeps its own browser arguments**
+  (`main.rs` drops `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` from wavesrv's environment). In a terminal of the installed
+  app, `echo $WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` prints nothing, and `task dev` there still opens CDP on 9222.
 - [ ] (arcterm) **Study surface: how it moves, and the read that fails** (`studywordsview.tsx`, `studyoverview.tsx`,
   `studycharts.tsx`; the scenarios `study-surface-overview` and `study-surface-words` check end states only, never the
   motion). On Study → Words: press Space on a card: the answer and the four grades open under the sentence and the card
@@ -330,7 +369,23 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
   every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
   the box and the row folds back to the last used.
+- [ ] (arcterm) **Agent worker follow-ups (Kael sync chunks 26-33), not tried in the app.** Run `node
+  scripts/cdp/final-verify.mjs agent-workers` (steps 1-2: the orphan item draws the worker's name once, its sub line
+  reads `Worker <8 characters>`, Acknowledge stamps `agent:orphanack`). By hand: an orphan you Acknowledge closes about
+  an hour later on its own; a `/compact` typed into a pi worker whose parent handed it a turn sends the parent no
+  notice; killing a worker mid-turn (close its process) tells its parent "stopped before the turn you gave it ended";
+  under a project filter, an orphan whose tab slept still shows in the Needs you strip.
 - [ ] (arcterm) **Jobs popover: a capped RAM figure says "capped"** (`sizeLabel` in `frontend/app/cockpit/jobqueue.ts`,
   `jobpeaks.RAMShare`, branch `fix/jobqueue-idle-head`). With a command whose kept peaks × 1.2 pass a quarter of the
   RAM queued (record one with a big peak, or wait for one), its row reads "<quarter of RAM> capped", the tag sits
   where "measured" did without widening the row, and the tooltip names the cap and the uncapped figure.
+- [ ] (arcterm) **Memory: Fix all against a real model, and the motion no scenario samples** (`FixAllButton` and
+  `FixBatchLine` in `frontend/app/view/agents/setupmemory.tsx`). The `setup-memory-lint` scenario samples the button's
+  Fixing… fade and the fix strip's fold on Undo, and presses Fix all only on a project the backend refuses, so
+  nothing watches these. In a registered project whose memory has a lint finding (a memory with no `name:`, one MEMORY.md
+  does not link): the Setup badge counts it, and Fix all · N fades in beside Check now (140 ms, no jump of the
+  header). Press it: the label crossfades to Fixing… with a spinner, Check now and Fix all stay disabled, and a
+  second press does nothing. When the model answers, the button fades out, a "Fix all changed N files" strip grows in
+  under the header beside the routine one (if there is one) with the files rewritten on disk and MEMORY.md moved, and
+  the badge drops. Its row in the queue opens a card with a diff per file. Undo folds the strip away and puts every
+  file back.

@@ -139,8 +139,9 @@ type AttentionItem struct {
 	AskORef string `json:"askoref,omitempty"`
 	// LearnID is the proposal a learn-proposal item decides (<target>#<key>), what LearnDecide takes.
 	LearnID string `json:"learnid,omitempty"`
-	// ProjectPath is the project folder of an item that names no channel to scope it by: today a council's (its
-	// experts' cwd). The cockpit's project filter maps it to a registry name the way it maps a channel's path.
+	// ProjectPath is the project folder of an item that names no channel to scope it by: a council's (its experts'
+	// cwd) and an orphaned worker's (the main checkout of its folder). The cockpit's project filter maps it to a registry
+	// name the way it maps a channel's path.
 	ProjectPath string `json:"projectpath,omitempty"`
 	// Project is the registry name of the project an item belongs to when it names no channel to scope it by: set on
 	// every item read off an initiative (the conductor kinds, chunk-due, plan-review) from the initiative's own

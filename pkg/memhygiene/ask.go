@@ -46,6 +46,9 @@ func StartAsk(project, changeID string) error {
 		if st.Checking {
 			return fmt.Errorf("memory hygiene: %s is being checked; ask an agent once the check is done", project)
 		}
+		if st.Fixing != nil {
+			return fmt.Errorf("memory hygiene: %s is being fixed; ask an agent once Fix all is done", project)
+		}
 		i := entryFind(st, changeID)
 		if i < 0 {
 			return fmt.Errorf("memory hygiene: %s has no change %s", project, changeID)

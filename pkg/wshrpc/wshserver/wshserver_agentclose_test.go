@@ -371,9 +371,18 @@ func TestCloseRestedWorkersClosesTheNextAfterAFailure(t *testing.T) {
 
 // ---- the person's Acknowledge ----
 
-func TestAgentsAckOrphanClearsBothMarks(t *testing.T) {
+// scriptOrphanMarks has readBlockMeta read meta for every block
+func scriptOrphanMarks(t *testing.T, meta waveobj.MetaMapType) {
+	t.Helper()
+	swap(t, &readBlockMeta, func(context.Context, string) (waveobj.MetaMapType, error) { return meta, nil })
+}
+
+func TestAgentsAckOrphanClearsBothMarksAndStampsTheAcknowledge(t *testing.T) {
 	facts := &agentRosterFacts{Tabs: []agentTabFacts{agentFacts(agentsTabB, "scribe", agentsBlockB, "claude", baseds.AgentState_Idle)}}
 	scriptAgents(t, facts)
+	scriptOrphanMarks(t, waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: float64(restNotice), waveobj.MetaKey_AgentOrphanLine: "done"})
+	ackAt := time.UnixMilli(restNotice).Add(20 * time.Minute)
+	swap(t, &originNow, func() time.Time { return ackAt })
 	var wroteBlock string
 	var wrote waveobj.MetaMapType
 	swap(t, &updateBlockMeta, func(_ context.Context, blockId string, meta waveobj.MetaMapType) error {
@@ -386,20 +395,39 @@ func TestAgentsAckOrphanClearsBothMarks(t *testing.T) {
 	if wroteBlock != agentsBlockB {
 		t.Errorf("wrote to block %q, want the worker's agent block %s", wroteBlock, agentsBlockB)
 	}
-	want := waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: nil, waveobj.MetaKey_AgentOrphanLine: nil}
-	if len(wrote) != 2 {
-		t.Fatalf("wrote %v, want both marks cleared", wrote)
+	if len(wrote) != 3 {
+		t.Fatalf("wrote %v, want both marks cleared and the Acknowledge stamped", wrote)
 	}
-	for k := range want {
+	for _, k := range []string{waveobj.MetaKey_AgentOrphanTs, waveobj.MetaKey_AgentOrphanLine} {
 		if v, ok := wrote[k]; !ok || v != nil {
 			t.Errorf("mark %s = %v (present %v), want a delete", k, v, ok)
 		}
+	}
+	// the orphan's hour close counts from it (agentworker.DueClose)
+	if got := wrote[waveobj.MetaKey_AgentOrphanAck]; got != ackAt.UnixMilli() {
+		t.Errorf("agent:orphanack = %v, want the Acknowledge's time %d", got, ackAt.UnixMilli())
+	}
+}
+
+// a second press, or one on a worker whose mark is already gone, writes nothing: the hour is not moved
+func TestAgentsAckOrphanWritesNothingWithNoOrphanMark(t *testing.T) {
+	facts := &agentRosterFacts{Tabs: []agentTabFacts{agentFacts(agentsTabB, "scribe", agentsBlockB, "claude", baseds.AgentState_Idle)}}
+	scriptAgents(t, facts)
+	scriptOrphanMarks(t, waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanAck: float64(restNotice)})
+	writes := 0
+	swap(t, &updateBlockMeta, func(context.Context, string, waveobj.MetaMapType) error { writes++; return nil })
+	if err := (&WshServer{}).AgentsAckOrphanCommand(context.Background(), wshrpc.CommandAgentsAckOrphanData{Tab: agentsTabB}); err != nil {
+		t.Fatalf("an already acknowledged orphan: %v, want nil", err)
+	}
+	if writes != 0 {
+		t.Errorf("wrote %d times for an orphan already acknowledged", writes)
 	}
 }
 
 func TestAgentsAckOrphanFailures(t *testing.T) {
 	facts := &agentRosterFacts{Tabs: []agentTabFacts{agentFacts(agentsTabB, "scribe", agentsBlockB, "claude", baseds.AgentState_Idle)}}
 	scriptAgents(t, facts)
+	scriptOrphanMarks(t, waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: float64(restNotice)})
 	writes := 0
 	swap(t, &updateBlockMeta, func(context.Context, string, waveobj.MetaMapType) error { writes++; return nil })
 
@@ -418,6 +446,35 @@ func TestAgentsAckOrphanFailures(t *testing.T) {
 	err := (&WshServer{}).AgentsAckOrphanCommand(context.Background(), wshrpc.CommandAgentsAckOrphanData{Tab: agentsTabB})
 	if err == nil || !strings.Contains(err.Error(), "store down") {
 		t.Errorf("err = %v, want the write's cause", err)
+	}
+
+	swap(t, &readBlockMeta, func(context.Context, string) (waveobj.MetaMapType, error) { return nil, errors.New("read failed") })
+	err = (&WshServer{}).AgentsAckOrphanCommand(context.Background(), wshrpc.CommandAgentsAckOrphanData{Tab: agentsTabB})
+	if err == nil || !strings.Contains(err.Error(), "read failed") {
+		t.Errorf("err = %v, want the read's cause", err)
+	}
+}
+
+// an acknowledged orphan was never told a parent (no agent:noticets): it closes an hour after the Acknowledge, which
+// came after the sleep it was put to when it became an orphan
+func TestCloseRestedWorkersClosesAnAcknowledgedOrphan(t *testing.T) {
+	rig := scriptRest(t)
+	ack := restNotice + int64(20*time.Minute/time.Millisecond)
+	rig.addRested(restBlock, restTab, func(m waveobj.MetaMapType) {
+		delete(m, waveobj.MetaKey_AgentNoticeTs)
+		m[waveobj.MetaKey_AgentOrphanAck] = float64(ack)
+	})
+
+	rig.now = time.UnixMilli(ack).Add(agentworker.CloseAfter - time.Minute)
+	closeRestedWorkers(context.Background())
+	if len(rig.closed) != 0 {
+		t.Fatalf("closed %v a minute short of an hour after the Acknowledge", rig.closed)
+	}
+
+	rig.now = time.UnixMilli(ack).Add(agentworker.CloseAfter)
+	closeRestedWorkers(context.Background())
+	if !slices.Equal(rig.closed, []string{restTab}) {
+		t.Fatalf("closed %v, want the acknowledged orphan's tab %s", rig.closed, restTab)
 	}
 }
 

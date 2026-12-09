@@ -118,10 +118,10 @@ import { assembleFileGroups, fileEcho } from "./palette-files";
 import {
     ALL_KIND_ORDER,
     assembleAllGroups,
+    assembleCommandGroups,
     assembleDrillGroup,
     assembleScopeGroups,
     capGroups,
-    groupByKind,
     MAX_IN_ALL,
     MAX_IN_SCOPE,
     type GroupKind,
@@ -1321,7 +1321,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
             const hits = rankPaletteItems([...startItems, ...verbItems, ...commandItems], nav.query);
             groups =
                 hits.length > 0
-                    ? groupByKind(hits, ["start", "action", "command"]).map((g) =>
+                    ? assembleCommandGroups(hits).map((g) =>
                           g.key === "action"
                               ? { ...g, label: verbGroupLabel(g.items.map((it) => verbByKey.get(it.key)!)) }
                               : g

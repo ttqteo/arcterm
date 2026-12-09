@@ -14,7 +14,8 @@
 // snap layouts from the layout button of a plain two-agent split and picks 3 | 7. Each step reads the agent cell's xterm node
 // ([data-agent-terminal] .xterm) before and after where it can: the cell is restyled in place, never re-parented, so the
 // node is the same one. Step 6b presses the card's Undo ([data-chat-board-undo]), which takes the board's latest drawn turn
-// back.
+// back; 6c has the agent draw on the same board again, live, and reads that only the newest card of the board offers Undo
+// (the older one keeps its name, facts and Open).
 //
 //   stage        [data-board-stage="<project>/<board id>"] the board in front, the grid's one visible cell (its drop overlay is
 //                [data-agent-drop-overlay="board:<project>/<board id>"], whose one zone reads "Add as bubble");
@@ -31,7 +32,8 @@
 //
 //   board card   [data-chat-board="<board id>"] at the end of its turn's [data-chat-agent] group, with [data-chat-board-name],
 //                [data-chat-board-facts] (`9 shapes`, then ` · drawing…` while the drawer answers the agent's last
-//                request), [data-chat-board-undo] (while that turn can be taken back) and [data-chat-board-open];
+//                request), [data-chat-board-undo] (on the board's newest card only, while its latest drawn turn can be taken
+//                back) and [data-chat-board-open];
 //                [data-chat-board-drawing] while it draws
 //   forward chip [data-chat-board-chip] right before the [data-chat-you] bubble of a forwarded question
 //
@@ -74,6 +76,8 @@ const WAIT_MS = 15000;
 const TOAST = "[data-notification-toast]";
 const TOAST_ACTION = "[data-notification-action]";
 const AFTER_DRAW = "Added the auth key step to the picture.";
+// what the agent says after a later turn that draws on the same board (step 6c appends it live)
+const LATER_DRAW = "The token store is on the picture too.";
 // what `wsh board draw` prints (cmd/wsh/cmd/wshcmd-board.go), which a call's result carries
 const DRAWN_9 = `Drawn on board "${BOARD_NAME}": +9 shapes, 0 changed, 0 removed.`;
 const DRAWN_1 = `Drawn on board "${BOARD_NAME}": +1 shapes, 0 changed, 0 removed.`;
@@ -571,6 +575,7 @@ export default function (kit) {
                             name: flat(c.querySelector("[data-chat-board-name]")),
                             facts: flat(c.querySelector("[data-chat-board-facts]")),
                             open: flat(c.querySelector("[data-chat-board-open]")),
+                            undo: c.querySelector("[data-chat-board-undo]") != null,
                             drawing: c.hasAttribute("data-chat-board-drawing"),
                             endsTurn: group?.lastElementChild?.contains(c) ?? false,
                             turn: flat(group),
@@ -685,6 +690,69 @@ export default function (kit) {
                         gone &&
                         facts,
                     { offered, clicked, done, calls, emptied, gone, facts }
+                );
+            });
+
+            await run("6c. an older turn's card of the same board offers no Undo; only the newest card does", async (name) => {
+                const ids = nine.map((e) => e.id);
+                const agent = { tabid: A, title: AGENT_TITLE };
+                const drawn = () => [requestTurn("t-card-1", { state: "answered", answeredts: Date.now() - 5_000, added: 9, shapeids: ids })];
+                // the board as step 6b found it, with its drawn turn's landing kept for Undo again (6b used the snapshot up)
+                await putBoard(h, { id: BOARD_ID, name: BOARD_NAME, project: PROJECT, agent, turns: drawn(), elements: nine });
+                await putUndo(h, BOARD_ID, "t-card-1", { added: ids.map((id) => ({ id, version: 1 })), changed: [] });
+                // the turn that drew on the board first, with your messages after it: the board's only card, so its newest
+                const alone = await until(async () => {
+                    const list = await cards();
+                    return list.length === 1 && list[0].undo && list[0].turn.includes(AFTER_DRAW);
+                });
+                // the agent draws on the same board again, live: a later turn, with your message before it. The first turn's
+                // element was drawn with its Undo, and is neither the last item nor the one before it, so only a keep that
+                // counts the newer card as a change redraws it
+                append(
+                    ctx,
+                    AC.userText("add the token store too", stamp(ctx)),
+                    AC.toolUse(
+                        "toolu_board_4",
+                        "Bash",
+                        { command: `wsh board draw --board ${BOARD_NAME} --ask "add the token store"`, description: "Draw it on the board" },
+                        stamp(ctx)
+                    ),
+                    AC.toolResult("toolu_board_4", DRAWN_1, stamp(ctx)),
+                    AC.assistantText(LATER_DRAW, stamp(ctx))
+                );
+                const twoCards = await until(async () => (await cards()).length === 2);
+                // the older card gives up its Undo, the newer one has it (the button leaves on a short exit, so wait for it)
+                const settled = await until(async () => {
+                    const list = await cards();
+                    return list.length === 2 && !list[0].undo && list[1].undo;
+                });
+                await scrollTo("[data-chat-board]");
+                await shot("card-older-no-undo");
+                const list = await cards();
+                const [older, newer] = list;
+                // the only Undo button in the conversation is the newest card's
+                const undoButtons = await AC.agentPage(h, `return ${LAYER}?.querySelectorAll("[data-chat-board-undo]").length ?? 0;`);
+                // the board as the steps after this one find it: its drawn turn, no snapshot
+                await putBoard(h, { id: BOARD_ID, name: BOARD_NAME, project: PROJECT, agent, turns: drawn(), elements: nine });
+                await until(async () => (await cards()).every((c) => c.facts === "9 shapes" && !c.undo));
+                rec(
+                    name,
+                    alone &&
+                        twoCards &&
+                        settled &&
+                        older?.id === BOARD_ID &&
+                        newer?.id === BOARD_ID &&
+                        older.turn.includes(AFTER_DRAW) &&
+                        !older.turn.includes(LATER_DRAW) &&
+                        newer.turn.includes(LATER_DRAW) &&
+                        // the older card keeps the name, the facts and Open
+                        older.name === BOARD_NAME &&
+                        older.facts === "9 shapes" &&
+                        older.open === "Open" &&
+                        !older.undo &&
+                        newer.undo &&
+                        undoButtons === 1,
+                    { alone, twoCards, settled, undoButtons, list: list.map((c) => ({ ...c, turn: c.turn.slice(-60) })) }
                 );
             });
 

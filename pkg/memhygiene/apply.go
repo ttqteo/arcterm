@@ -306,6 +306,9 @@ func applyBuild(change wshrpc.MemChange, now time.Time) (*applyPlan, error) {
 		err = applyCopyMemories(p, op, change.Kind == "move-here")
 	case reviewKind:
 		return p, applyReview(p, op, now)
+	case fixKind:
+		// every file is in Writes, MEMORY.md too, so there is no index edit to make
+		return p, applyFix(p, op)
 	case "settings":
 		var data []byte
 		if data, err = settingsEdit(op.SettingsPath, op.SettingsValue); err == nil {
@@ -322,6 +325,40 @@ func applyBuild(change wshrpc.MemChange, now time.Time) (*applyPlan, error) {
 		return nil, err
 	}
 	return p, nil
+}
+
+// applyFix puts or removes each file of a fix change, named relative to Folder. A written file keeps the line ending
+// and BOM it had, as a merge's does. A name that is not a plain file name, or one given twice, fails the plan before
+// anything is written.
+func applyFix(p *applyPlan, op wshrpc.MemOp) error {
+	if len(op.Writes) == 0 {
+		return errors.New("a fix writes nothing")
+	}
+	seen := map[string]bool{}
+	for _, w := range op.Writes {
+		if w.Name == "" || w.Name == "." || w.Name == ".." || strings.ContainsAny(w.Name, `/\`) {
+			return fmt.Errorf("a fix names %q, which is not a plain file name", w.Name)
+		}
+		if seen[w.Name] {
+			return fmt.Errorf("a fix names %q twice", w.Name)
+		}
+		seen[w.Name] = true
+		path := filepath.Join(op.Folder, w.Name)
+		if w.Remove {
+			p.remove(path)
+			continue
+		}
+		tf, err := ReadText(path)
+		if err != nil {
+			return err
+		}
+		if len(tf.Lines) == 0 {
+			tf.FinalEOL = true
+		}
+		tf.Lines = applyLines(w.Body)
+		p.put(path, tf.Bytes())
+	}
+	return nil
 }
 
 func applyRemoveMemories(p *applyPlan, op wshrpc.MemOp, except string) {
