@@ -312,7 +312,10 @@ export default function (kit) {
                 const drawing = frame == null ? [] : drawingOf(els, frame.id);
                 const shape = shapeOf(drawing);
                 const overlaps = await overlapsOf(drawing);
-                const oldGone = oldIds.length > 0 && oldIds.every((id) => els.find((e) => e.id === id)?.isDeleted === true);
+                // the saved file keeps live elements only (serializeBoard), so an old shape is gone when no live element has its id:
+                // absent from the file, or still there marked deleted
+                const stillLive = oldIds.filter((id) => els.some((e) => e.id === id && e.isDeleted !== true));
+                const oldGone = oldIds.length > 0 && stillLive.length === 0;
                 const frames = els.filter((e) => e.type === "frame" && !e.isDeleted).map((e) => e.name).sort();
                 await showDrawing(workersId);
                 await shot("redrawn");
@@ -328,7 +331,7 @@ export default function (kit) {
                         shape.labelledArrows === 12 &&
                         shape.boundArrows === 12 &&
                         overlaps.length === 0,
-                    { acked, error: ack?.error, landed, frameName: frame?.name, oldGone, frames, shape, overlaps }
+                    { acked, error: ack?.error, landed, frameName: frame?.name, oldGone, stillLive, frames, shape, overlaps }
                 );
             });
 

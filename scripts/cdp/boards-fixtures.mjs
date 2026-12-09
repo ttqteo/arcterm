@@ -327,7 +327,7 @@ function wrapWords(text, max) {
 
 /** An `add` icon entry as Go expands it (spec "An add icon entry"): the transparent holder that keeps `id` (x, y its
  *  top-left corner, wide enough for the label and tall enough for icon and label, with 8 of padding), the icon's strokes
- *  `<id>-icon-<n>`, and the label `<id>-label` wrapped at 16 characters, 8 under the icon and centred on it, in one group.
+ *  `<id>-icon-<n>` (n from 0, as Go numbers them), and the label `<id>-label` wrapped at 16 characters, 8 under the icon and centred on it, in one group.
  *  The holder's width is Go's guess of the label's (11 per character at 20px), as the canvas measures it for real; the
  *  label's x is the holder's middle, since Excalidraw anchors a centered text skeleton by its middle. */
 export function addIconSkeletons({ id, name, x, y, size = 64, label = name, group = `${id}-1a2b3c4d`, strokeColor }) {
@@ -340,7 +340,7 @@ export function addIconSkeletons({ id, name, x, y, size = 64, label = name, grou
     const groupIds = [group];
     return [
         { type: "rectangle", id, x, y, width, height, strokeColor: "transparent", backgroundColor: "transparent", customData: { icon: name }, groupIds },
-        ...iconElements(name, { size, strokeColor }).map((el, i) => ({ ...el, id: `${id}-icon-${i + 1}`, x: round2(el.x + ox), y: round2(el.y + oy), groupIds })),
+        ...iconElements(name, { size, strokeColor }).map((el, i) => ({ ...el, id: `${id}-icon-${i}`, x: round2(el.x + ox), y: round2(el.y + oy), groupIds })),
         {
             type: "text",
             id: `${id}-label`,
