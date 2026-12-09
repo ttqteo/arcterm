@@ -108,8 +108,14 @@ function waveEventUnsubscribe(...unsubscribes: WaveEventUnsubscribe[]) {
     }
 }
 
+function fileSubjectKey(zoneId: string, fileName: string): string {
+    return zoneId + "|" + fileName;
+}
+
+/** Takes a reference on the zone's file subject, making it if none is held: the holder (a terminal pane, the sign-in
+ *  modal) calls release() once when it goes away. */
 function getFileSubject(zoneId: string, fileName: string): SubjectWithRef<WSFileEventData> {
-    const subjectKey = zoneId + "|" + fileName;
+    const subjectKey = fileSubjectKey(zoneId, fileName);
     let subject = fileSubjects.get(subjectKey);
     if (subject == null) {
         subject = new Subject<any>() as any;
@@ -125,6 +131,12 @@ function getFileSubject(zoneId: string, fileName: string): SubjectWithRef<WSFile
     }
     subject.refCount++;
     return subject;
+}
+
+/** Hands a blockfile event to whoever holds its zone's subject, and to nobody when none does: it makes no subject and
+ *  takes no reference. A Subject drops what it gets with no subscriber anyway, so nothing a pane listens for is lost. */
+function publishFileEvent(data: WSFileEventData) {
+    fileSubjects.get(fileSubjectKey(data.zoneid, data.filename))?.next(data);
 }
 
 function handleWaveEvent(event: WaveEvent) {
@@ -161,6 +173,7 @@ export {
     eventSubjectCounts,
     getFileSubject,
     handleWaveEvent,
+    publishFileEvent,
     setWpsRpcClient,
     waveEventSubscribeSingle,
     waveEventUnsubscribe,

@@ -115,14 +115,66 @@ export function checkResult(p: MemHygieneProject): StatusText {
         : { text: `${head} · nothing to review`, tone: "ok" };
 }
 
+// pkg/memhygiene's MemBatch_Fix, which is also the kind of the change a Fix all applies
+const FIX_KIND = "fix";
+
 // the batch of routine changes Arc applied after the last check (the backend records it at the check's own
-// time), while any of its changes is still applied; an older batch's changes have left the queue with it
+// time), while any of its changes is still applied; an older batch's changes have left the queue with it.
+// a Fix all batch is the person's press, not a routine change: it has its own strip (fixBatch)
 export function autoBatch(p: MemHygieneProject): MemBatch | null {
-    return (p.batches ?? []).find((b) => b.at >= (p.checkedat ?? 0)) ?? null;
+    return (p.batches ?? []).find((b) => b.kind !== FIX_KIND && b.at >= (p.checkedat ?? 0)) ?? null;
+}
+
+// the newest Fix all batch whose change is still applied (an undo removes the change and prunes the batch)
+export function fixBatch(p: MemHygieneProject): MemBatch | null {
+    const live = (p.batches ?? []).filter(
+        (b) =>
+            b.kind === FIX_KIND &&
+            b.changeids.some((id) => p.changes.some((c) => c.id === id && c.status === "applied"))
+    );
+    return live.reduce<MemBatch | null>((newest, b) => (newest == null || b.at > newest.at ? b : newest), null);
 }
 
 function inBatch(p: MemHygieneProject, c: MemChange): boolean {
     return (p.batches ?? []).some((b) => b.changeids.includes(c.id));
+}
+
+// ---- Fix all ----
+
+// the Reviews a lint rule raised and nobody has decided: what Fix all fixes and the Setup badge counts
+export function lintCount(p: MemHygieneProject): number {
+    return p.changes.filter((c) => c.kind === "review" && c.lint === true && (c.status === "" || c.status === "open"))
+        .length;
+}
+
+export interface FixAllState {
+    // hidden: no button. ready: Fix all · N, disabled while something else holds the project. fixing: running
+    state: "hidden" | "ready" | "fixing";
+    label: string;
+    disabled: boolean;
+    // why a held button waits, for its tooltip
+    title: string;
+}
+
+const FIX_HIDDEN: FixAllState = { state: "hidden", label: "", disabled: true, title: "" };
+
+// Fix all rewrites memory files, so it waits for a check and an ask, which write the same state. a running
+// fix stays drawn even if a decision emptied the lint count under it: the backend is still going to write.
+// a project sharing its folder has no lint Reviews and no Fix all until it is split: the state keeps `sharedwith`
+// after the switch-over, so a switched project, which has its own folder again, is not one that shares.
+export function fixAllState(p: MemHygieneProject, now = Date.now()): FixAllState {
+    if (isSplit(p) && !switched(p)) {
+        return FIX_HIDDEN;
+    }
+    if (p.fixing) {
+        return { state: "fixing", label: "Fixing…", disabled: true, title: "" };
+    }
+    const n = lintCount(p);
+    if (n === 0) {
+        return FIX_HIDDEN;
+    }
+    const title = p.checking ? "Waiting for the check" : (checkNowBlocked(p, now) ?? "");
+    return { state: "ready", label: `Fix all · ${n}`, disabled: title !== "", title };
 }
 
 const SKIP_REASON: Record<string, string> = {
@@ -133,23 +185,31 @@ const SKIP_REASON: Record<string, string> = {
 
 export interface BatchLine {
     id: string;
-    // "Arc applied 4 routine changes after the check · 1 undone since"
+    // "Arc applied 4 routine changes after the check · 1 undone since", or "Fix all changed 3 files"
     text: string;
     // "MEMORY.md 92 → 88 lines", "" when the line count did not move
     index: string;
     // "Left for you: 1 changed on disk, 1 failed to apply", "" when it left none
     left: string;
-    // "Undo all 3", or "Undo" for the last one still applied
+    // "Undo all 3", or "Undo" for the last one still applied (and for a Fix all, which is one change)
     undo: string;
 }
 
-// the line over the project's queue or table that says what Arc did on its own, with Undo all
+// the line over the project's queue or table that says what Arc did on its own, with Undo all; for a Fix all
+// batch, the files that one press changed
 export function batchLine(p: MemHygieneProject, b: MemBatch): BatchLine {
     const applied = b.changeids.filter((id) => p.changes.some((c) => c.id === id && c.status === "applied")).length;
     const undone = b.changeids.length - applied;
-    let text = `Arc applied ${count(b.changeids.length, "routine change")} after the check`;
-    if (undone > 0) {
-        text += ` · ${undone} undone since`;
+    const fix = b.kind === FIX_KIND;
+    let text: string;
+    if (fix) {
+        const changed = p.changes.find((c) => c.kind === FIX_KIND && b.changeids.includes(c.id));
+        text = `Fix all changed ${count(changed?.files?.length ?? 0, "file")}`;
+    } else {
+        text = `Arc applied ${count(b.changeids.length, "routine change")} after the check`;
+        if (undone > 0) {
+            text += ` · ${undone} undone since`;
+        }
     }
     const { lines: before } = b.indexbefore;
     const { lines: after } = b.indexafter;
@@ -163,7 +223,7 @@ export function batchLine(p: MemHygieneProject, b: MemBatch): BatchLine {
         text,
         index: before !== after ? `MEMORY.md ${before} → ${after} lines` : "",
         left: left ? `Left for you: ${left}` : "",
-        undo: applied > 1 ? `Undo all ${applied}` : "Undo",
+        undo: !fix && applied > 1 ? `Undo all ${applied}` : "Undo",
     };
 }
 
@@ -499,7 +559,12 @@ export function closedText(p: MemHygieneProject, change: MemChange, now: number)
         return `Marked still true${when}. It comes back for review if it goes untouched another 30 days.`;
     }
     const settings = change.kind === "settings";
-    let text = inBatch(p, change) ? `Applied by Arc after the check${when}.` : `Applied${when}.`;
+    let text = `Applied${when}.`;
+    if (change.kind === FIX_KIND) {
+        text = `Applied by Fix all${when}.`;
+    } else if (inBatch(p, change)) {
+        text = `Applied by Arc after the check${when}.`;
+    }
     if (settings) {
         text += ` New ${p.project} sessions load its own memory.`;
     }
@@ -546,6 +611,8 @@ export function kindLabel(p: MemHygieneProject, change: MemChange): string {
             return "Settings";
         case "review":
             return "Review";
+        case "fix":
+            return "Fix all";
         default:
             return change.kind;
     }
@@ -923,7 +990,9 @@ export function memoryCard(p: MemHygieneProject, change: MemChange, now: number)
     if (kind === "review") {
         head = reviewHead(change);
         body = { kind: "text", text: change.body };
-        hint = REVIEW_HINT;
+        // a lint Review's note says what its Still true does (hides the findings until the file changes), which the
+        // generic hint does not
+        hint = change.lint && change.note ? change.note : REVIEW_HINT;
     } else if (kind === "proposal") {
         head = proposalHead(change, now);
         body = { kind: "proposal", reason: change.title, diffs: change.diffs ?? [] };

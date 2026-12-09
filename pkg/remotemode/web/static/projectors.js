@@ -1006,8 +1006,6 @@ function groupTimeline(entries, threshold = CollapseRunThreshold) {
         summary: e.summary,
         index: i
       });
-    } else if (e.kind === "memlint") {
-      items.push({ kind: "memlint", dir: e.dir, problems: e.problems, index: i });
     } else if (e.kind === "notification") {
       items.push({
         kind: "notification",
@@ -1844,17 +1842,9 @@ function chatItems(entries) {
       case "compaction":
       case "interrupted":
       case "notification":
-      case "memlint":
         group = null;
         out.push({ kind: "marker", key: keyOf("marker", item.index), item });
         break;
-    }
-  }
-  for (let i = out.length - 1; i >= 0; i--) {
-    const last = out[i];
-    if (last.kind === "marker" && last.item.kind === "memlint") {
-      out[i] = { ...last, item: { ...last.item, newest: true } };
-      break;
     }
   }
   for (const { part, blockIndex, calls: groupCalls } of unpaired) {
@@ -3026,9 +3016,7 @@ function projectTranscript(lines2) {
       entries.push({ kind: "command", name: "/btw", args: question, btw: answer });
       continue;
     }
-    const memlint = rec.type === "system" && typeof rec.content === "string" ? parseMemlintNotice(rec.content) : null;
-    if (memlint != null) {
-      entries.push({ kind: "memlint", ...memlint });
+    if (rec.type === "system" && typeof rec.content === "string" && parseMemlintNotice(rec.content) != null) {
       continue;
     }
     const dropped = rec.type === "system" ? droppedReason(rec) : null;

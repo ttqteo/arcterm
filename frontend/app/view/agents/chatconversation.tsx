@@ -98,7 +98,7 @@ import type { BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
 import { arrivalFrom, tailArrivals } from "./chatarrival";
 import { ChatAskCard } from "./chataskcard";
-import { boardsDrawn, wordsOf } from "./chatboard";
+import { boardsDrawn, nameKey, newestBoardCards, wordsOf } from "./chatboard";
 import { ChatBoardCard, ChatBoardChip } from "./chatboardcard";
 import { pairAnswers, type ChatCard, type PairedAnswer, type SentAnswer } from "./chatbrainstorm";
 import {
@@ -190,7 +190,6 @@ import { firstExistingFile } from "./filetabload";
 import { newestReplyCard, roundFolds } from "./judgefold";
 import { useFoldedRounds } from "./judgefoldstore";
 import { sessionIdFromTranscript } from "./launch";
-import { MemlintCard } from "./memlintcardview";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
 import { placePairLists, withoutPairBlocks } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
@@ -1085,6 +1084,9 @@ interface DrawnItem {
     cards: string;
     // a relayed prompt's newest reply card, open by default (judgefold.ts newestReplyCard): its place, -1 for none
     newest: number;
+    // the boards this item's card is the newest of (chatboard.ts newestBoardCards), as their name keys in one string, ""
+    // for none: only that card offers Undo, so a later turn drawing on the board draws this item again
+    boards: string;
     element: ReactNode;
 }
 
@@ -1217,25 +1219,7 @@ function ChatTaskNotification({
     );
 }
 
-// whether a memory lint card can act (memlintcard.ts cardState): Chat was given a live agent (`agent` and `model`) that has
-// neither exited nor gone to sleep, and the notice is the newest of the conversation. Any other card is a read-only row
-function memlintActionable(item: ChatItem, live: boolean): boolean {
-    return live && item.kind === "marker" && item.item.kind === "memlint" && item.item.newest === true;
-}
-
-function Marker({
-    item,
-    itemKey,
-    agentId,
-    blockId,
-    actionable,
-}: {
-    item: ChatMarker;
-    itemKey: string;
-    agentId?: string;
-    blockId?: string;
-    actionable: boolean;
-}) {
+function Marker({ item, agentId }: { item: ChatMarker; agentId?: string }) {
     switch (item.kind) {
         case "compaction":
             return <ChatCompactionDivider item={item} agentId={agentId} />;
@@ -1243,16 +1227,6 @@ function Marker({
             return <InterruptedDivider dropped={item.dropped} />;
         case "notification":
             return <ChatTaskNotification item={item} agentId={agentId} />;
-        case "memlint":
-            return (
-                <MemlintCard
-                    item={item}
-                    itemKey={itemKey}
-                    agentId={agentId}
-                    blockId={blockId}
-                    actionable={actionable}
-                />
-            );
     }
 }
 
@@ -1363,6 +1337,17 @@ export function ChatConversation({
     // the folds of the judge's part (judgefold.ts): the newest relayed reply card is open by default, every older one
     // folded; a round the person folded under its ⚖ line hides the rows its bar covers
     const newestCard = useMemo(() => newestReplyCard(items), [items]);
+    // The newest Chat card of each board (chatboard.ts newestBoardCards): only it offers Undo, as every card of a board reads
+    // the same talk and Undo takes the board's latest drawn turn. `newestBoards` is by board, `boardsByItem` the same by the
+    // item whose card it is (the board keys, one string, in the item's keep: DrawnItem.boards)
+    const newestBoards = useMemo(() => newestBoardCards(items), [items]);
+    const boardsByItem = useMemo(() => {
+        const byItem = new Map<string, string>();
+        for (const [board, itemKey] of newestBoards) {
+            byItem.set(itemKey, `${byItem.get(itemKey) ?? ""}${board}\n`);
+        }
+        return byItem;
+    }, [newestBoards]);
     const foldedRounds = useFoldedRounds();
     const roundFold = useMemo(
         () =>
@@ -1427,10 +1412,6 @@ export function ChatConversation({
     // nothing to answer to, so the same.
     const procExit = useAtomValue(getProcExitAtom(agent?.blockId ?? ""));
     const exited = agent == null || procExited(procExit, agent.sleeping);
-    // The memory lint card acts (Fix, the snoozes) only in a live agent's Chat: the cockpit and the agent are both given,
-    // and the agent has neither exited nor gone to sleep (`exited` alone reads a sleeping agent as not gone, and Fix would
-    // type into a terminal whose process ended). Its newest notice is the one card that does (memlintActionable)
-    const canAct = model != null && !exited && agent?.sleeping == null;
     // where each turn's step checklist draws and what it shows (chatsteplist.ts); the blocks read it through the host, so
     // an item kept from an earlier render still redraws its list when a later block of its turn arrives
     const stepsNow: AgentNow = toolsLive ? "working" : active ? "waiting" : "idle";
@@ -2311,11 +2292,6 @@ export function ChatConversation({
     // handoff or a Doc review that the dock holds or the exited agent draws static (so `exited` is in the string). "" for
     // an item with no card.
     const cardsOf = (item: ChatItem, ctx: ItemCtx): string => {
-        // a memory lint card draws from whether it can act (newest notice, live agent, not asleep) and the agent it types into,
-        // so it redraws when its agent exits or sleeps, and an older card when a newer notice lands (`newest` is in the item)
-        if (item.kind === "marker" && item.item.kind === "memlint") {
-            return ["memlint", memlintActionable(item, canAct), agent?.id, agent?.blockId].join("\n");
-        }
         // a background subagent's finish notice opens the child of this agent its tool-use id names
         if (item.kind === "marker" && item.item.kind === "notification") {
             return ["notification", agent?.id].join("\n");
@@ -2619,6 +2595,7 @@ export function ChatConversation({
                                           board={board}
                                           project={boardsOf.project}
                                           model={boardsOf.model}
+                                          newest={newestBoards.get(nameKey(board)) === item.key}
                                       />
                                   </Arriving>
                               ))
@@ -2652,15 +2629,7 @@ export function ChatConversation({
                 );
             }
             case "marker":
-                return (
-                    <Marker
-                        item={item.item}
-                        itemKey={item.key}
-                        agentId={agent?.id}
-                        blockId={agent?.blockId}
-                        actionable={memlintActionable(item, canAct)}
-                    />
-                );
+                return <Marker item={item.item} agentId={agent?.id} />;
         }
     };
 
@@ -2670,8 +2639,9 @@ export function ChatConversation({
     // (sameChatItem), whether it is the last, whether the session is live, the folds opened inside it, whether there is
     // a terminal to open, whether it can fork (the transcript path arrives after the first rows are drawn), whether it
     // offers Add to initiative…, which of its parts carry ⚖ Judge this reply and with what `from` (DrawnItem.judge; that
-    // the agent is paired reaches the buttons through JudgeReplyContext), the brainstorm answer it stands for, if any, and
-    // what its cards draw from (cardsOf, below).
+    // the agent is paired reaches the buttons through JudgeReplyContext), the brainstorm answer it stands for, if any, the
+    // boards its card is the newest of (DrawnItem.boards: a later turn drawing on the board takes the Undo from this card),
+    // and what its cards draw from (cardsOf, below).
     // Everything else it draws from is state of
     // its own components or read through a ref. The initiative cards the person opened from messages are rows of their
     // own after the row of the item they were opened after (InitiativeMessageCards: no data-chat-item, so the place kept
@@ -2745,6 +2715,7 @@ export function ChatConversation({
         const answer = answerKey(paired, endedOf(paired));
         const cards = cardsOf(item, ctx);
         const newest = newestCard?.key === item.key ? newestCard.index : -1;
+        const boards = boardsByItem.get(item.key) ?? "";
         const kept = drawnItems.current.get(item.key);
         // everything an item's element is kept by but the item itself, as one string: what a part's element is kept by
         const from = [
@@ -2759,6 +2730,7 @@ export function ChatConversation({
             answer,
             cards,
             newest,
+            boards,
         ].join("\u0001");
         const reuse =
             kept != null &&
@@ -2773,6 +2745,7 @@ export function ChatConversation({
             kept.answer === answer &&
             kept.cards === cards &&
             kept.newest === newest &&
+            kept.boards === boards &&
             sameChatItem(kept.item, item);
         const drawn: DrawnItem = reuse
             ? kept
@@ -2789,6 +2762,7 @@ export function ChatConversation({
                   answer,
                   cards,
                   newest,
+                  boards,
                   element: drawItem(item, last, ctx, from),
               };
         drawnNow.set(item.key, drawn);

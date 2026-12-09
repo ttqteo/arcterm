@@ -17,6 +17,7 @@ type RouteInfo = {
     rpcId: string;
     sourceRouteId: string;
     destRouteId: string;
+    command: string; // so a count of routed calls that keeps growing names what holds it (launchcensus.ts)
 };
 
 function makeFeBlockRouteId(feBlockId: string): string {
@@ -67,7 +68,7 @@ class WshRouter {
         this.upstreamClient?.recvRpcMessage(msg);
     }
 
-    _registerRouteInfo(reqid: string, sourceRouteId: string, destRouteId: string) {
+    _registerRouteInfo(reqid: string, sourceRouteId: string, destRouteId: string, command: string) {
         dlog("registering route info", reqid, sourceRouteId, destRouteId);
         if (util.isBlank(reqid)) {
             return;
@@ -76,6 +77,7 @@ class WshRouter {
             rpcId: reqid,
             sourceRouteId: sourceRouteId,
             destRouteId: destRouteId,
+            command: command,
         };
         this.rpcMap.set(reqid, routeInfo);
         if (this.rpcMap.size > MaxRpcMapSize) {
@@ -100,7 +102,7 @@ class WshRouter {
         if (!util.isBlank(msg.command)) {
             // send + register routeinfo
             if (!util.isBlank(msg.reqid)) {
-                this._registerRouteInfo(msg.reqid, msg.source, msg.route);
+                this._registerRouteInfo(msg.reqid, msg.source, msg.route, msg.command);
             }
             this._sendRoutedMessage(msg, msg.route);
             return;

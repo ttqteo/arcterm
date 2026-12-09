@@ -508,6 +508,7 @@ declare global {
     type BoardUndo = {
         turnid: string;
         data: string;
+        holdid?: string;
     };
 
     // wshrpc.BoardUpdateData
@@ -1213,6 +1214,15 @@ declare global {
         project: string;
         boardid: string;
         turnid: string;
+    };
+
+    // wshrpc.CommandBoardUndoDoneData
+    type CommandBoardUndoDoneData = {
+        project: string;
+        boardid: string;
+        turnid: string;
+        holdid?: string;
+        error?: string;
     };
 
     // wshrpc.CommandBrainstormCheckData
@@ -2071,6 +2081,11 @@ declare global {
     // wshrpc.CommandFindProjectFoldersRtnData
     type CommandFindProjectFoldersRtnData = {
         folders: ProjectFolderData[];
+    };
+
+    // wshrpc.CommandFixMemoryLintData
+    type CommandFixMemoryLintData = {
+        project: string;
     };
 
     // wshrpc.CommandForkAgentSessionData
@@ -3118,11 +3133,6 @@ declare global {
         data?: string;
     };
 
-    // wshrpc.CommandReadMemlintSnoozeData
-    type CommandReadMemlintSnoozeData = {
-        dir: string;
-    };
-
     // wshrpc.CommandReadVaultNoteData
     type CommandReadVaultNoteData = {
         id: string;
@@ -3836,15 +3846,6 @@ declare global {
     // wshrpc.CommandWorkflowScanStartRtnData
     type CommandWorkflowScanStartRtnData = {
         run: Run;
-    };
-
-    // wshrpc.CommandWriteMemlintSnoozeData
-    type CommandWriteMemlintSnoozeData = {
-        dir: string;
-        op: string;
-        problems?: string[];
-        until?: number;
-        id?: string;
     };
 
     // wshrpc.CommandWriteTempFileData
@@ -5408,6 +5409,7 @@ declare global {
     // wshrpc.MemBatch
     type MemBatch = {
         id: string;
+        kind?: string;
         at: number;
         changeids: string[];
         skipped: MemSkip[];
@@ -5420,6 +5422,7 @@ declare global {
         id: string;
         kind: string;
         group: string;
+        lint?: boolean;
         title: string;
         note: string;
         applylabel: string;
@@ -5473,6 +5476,7 @@ declare global {
         tone: string;
         text: string;
         code: string;
+        rule?: string;
     };
 
     // wshrpc.MemFileRef
@@ -5501,6 +5505,7 @@ declare global {
         changes: MemChange[];
         batches: MemBatch[];
         asking?: MemAsk;
+        fixing?: MemAsk;
         askwaiting: string[];
         judgedby: string;
     };
@@ -5536,6 +5541,7 @@ declare global {
         settingspath: string;
         settingsvalue: string;
         stripharvester: boolean;
+        writes?: MemWrite[];
     };
 
     // wshrpc.MemSkip
@@ -5547,12 +5553,11 @@ declare global {
         error: string;
     };
 
-    // wshrpc.MemlintSnooze
-    type MemlintSnooze = {
-        id: string;
-        problems: string[];
-        until: number;
-        at: number;
+    // wshrpc.MemWrite
+    type MemWrite = {
+        name: string;
+        body: string;
+        remove?: boolean;
     };
 
     // wshrpc.MemoryPressureData
@@ -5660,6 +5665,7 @@ declare global {
         "agent:turnend"?: number;
         "agent:orphants"?: number;
         "agent:orphanline"?: string;
+        "agent:orphanack"?: number;
         count?: number;
     };
 

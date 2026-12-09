@@ -194,12 +194,12 @@ func TestPromptModelBoard(t *testing.T) {
 
 	// the agent's request names the model frame instead of requestDrawingLine, and may leave the drawing key out
 	req := turnPrompt(turnInput{Scene: scene, Request: true, Question: "Add the cache.", AgentTitle: agentName})
-	for _, want := range append([]string{agentRequestLine, "`\"drawing\"`"}, common...) {
+	for _, want := range append([]string{modelRequestLine, "`\"drawing\"`"}, common...) {
 		if !strings.Contains(req, want) {
 			t.Errorf("a request on a model board lacks %q:\n%s", want, req)
 		}
 	}
-	for _, not := range []string{requestDrawingLine, drawingInViewHead, noDrawingLine} {
+	for _, not := range []string{requestDrawingLine, drawingInViewHead, noDrawingLine, agentRequestLine, "as a new drawing or as an edit"} {
 		if strings.Contains(req, not) {
 			t.Errorf("a request on a model board must not say %q:\n%s", not, req)
 		}
@@ -208,6 +208,83 @@ func TestPromptModelBoard(t *testing.T) {
 	first := firstPrompt(firstInput{BoardName: "Method"}, turnInput{Scene: scene, Question: "Add the cache."})
 	if strings.Count(first, modelAssemblyRule) != 1 || !strings.Contains(first, `"model":true`) {
 		t.Errorf("the first prompt carries the assembly rule once, in the turn, and the board shows its model:\n%s", first)
+	}
+}
+
+// the agent's request line depends on the board: a model board's says to draw into the model as an edit of it (the model
+// section above already names the frame, and "a new drawing or an edit" would pull the drawer toward a new drawing),
+// every other board's, and the turn that starts the model, keeps "a new drawing or an edit"
+func TestPromptRequestLineBranchesOnModelBoards(t *testing.T) {
+	const orLine = "as a new drawing or as an edit"
+	in := turnInput{Request: true, Question: "Add the cache.", AgentTitle: agentName}
+
+	in.Scene = mustScene(t, modelSceneFile, nil)
+	model := turnPrompt(in)
+	if !strings.Contains(model, modelRequestLine) || strings.Contains(model, agentRequestLine) || strings.Contains(model, orLine) ||
+		!strings.Contains(model, "as an edit of the model frame") || !strings.Contains(model, "Never flag it as a question.") {
+		t.Errorf("a model board's request says to edit the model, and not the ordinary line:\n%s", model)
+	}
+	if !strings.HasSuffix(model, "\n"+modelRequestLine+"\n") {
+		t.Errorf("the request line closes the turn:\n%s", model)
+	}
+
+	for name, scene := range map[string]Scene{
+		"no frame": mustScene(t, sceneFile, nil), "drawings": mustScene(t, framedSceneFile, nil), "empty": {},
+	} {
+		in.Scene = scene
+		ordinary := turnPrompt(in)
+		if !strings.Contains(ordinary, orLine) || !strings.HasSuffix(ordinary, "\n"+agentRequestLine+"\n") ||
+			strings.Contains(ordinary, modelRequestLine) {
+			t.Errorf("%s: an ordinary board's request keeps its line:\n%s", name, ordinary)
+		}
+	}
+
+	// the person's ask never carries a request line
+	ask := turnPrompt(turnInput{Scene: mustScene(t, modelSceneFile, nil), Question: "Add the cache."})
+	if strings.Contains(ask, modelRequestLine) || strings.Contains(ask, agentRequestLine) {
+		t.Errorf("an ask is no agent request:\n%s", ask)
+	}
+}
+
+// The first --model request: the board has no model frame yet, and the turn is drawn as the one that starts it. The turn
+// says so in place of requestDrawingLine and carries the assembly rule (no cap, connect, rearrange), and keeps the
+// ordinary request line, whose "a new drawing or an edit" matches the start line. A board with no ModelTurn is unchanged.
+func TestPromptModelTurnStartsTheModel(t *testing.T) {
+	for name, scene := range map[string]Scene{
+		"empty": {}, "no frame": mustScene(t, sceneFile, nil), "drawings": mustScene(t, framedSceneFile, nil),
+	} {
+		scene.ModelTurn = true
+		in := turnInput{Scene: scene, Request: true, Question: "Draw the whole method.", AgentTitle: agentName, DrawingId: "f1"}
+		p := turnPrompt(in)
+		for _, want := range []string{
+			modelStartLine, "This request starts the board's model", "becomes the model frame every later turn assembles into",
+			modelAssemblyRule, "no cap", "connect them to what is there", agentRequestLine, `"edit": true`, `"drawing"`,
+		} {
+			if !strings.Contains(p, want) {
+				t.Errorf("%s: the turn that starts the model lacks %q:\n%s", name, want, p)
+			}
+		}
+		if strings.Count(p, modelAssemblyRule) != 1 {
+			t.Errorf("%s: the assembly rule is carried once:\n%s", name, p)
+		}
+		for _, not := range []string{requestDrawingLine, modelBoardHead, modelRequestLine, drawingInViewHead, noDrawingLine} {
+			if strings.Contains(p, not) {
+				t.Errorf("%s: the turn that starts the model must not say %q:\n%s", name, not, p)
+			}
+		}
+		// the session's first prompt carries the rules and this turn: the start line and the rule once each, in the turn
+		first := firstPrompt(firstInput{BoardName: "Method"}, in)
+		if strings.Count(first, modelStartLine) != 1 || strings.Count(first, modelAssemblyRule) != 1 {
+			t.Errorf("%s: the first prompt carries the start line and the assembly rule once:\n%s", name, first)
+		}
+
+		// without ModelTurn the same board's request is the ordinary one
+		scene.ModelTurn = false
+		in.Scene = scene
+		plain := turnPrompt(in)
+		if !strings.Contains(plain, requestDrawingLine) || strings.Contains(plain, modelStartLine) || strings.Contains(plain, modelAssemblyRule) {
+			t.Errorf("%s: an ordinary request keeps requestDrawingLine and no model text:\n%s", name, plain)
+		}
 	}
 }
 

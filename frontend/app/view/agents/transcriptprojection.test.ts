@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lintContext, memlintNotice } from "../../../../claude/arc-mod/hooks/memlint-core";
+import { lintContext } from "../../../../claude/arc-mod/hooks/memlint-core";
 import {
     bashNeverRan,
     compactSummaryText,
@@ -686,42 +686,36 @@ describe("projectTranscript task-notification, stdout, and interrupts", () => {
         ]);
     });
 
-    // the notice the arc mod writes inside arcterm for the memory lint card (memlint-core.ts memlintNotice): a system row the model
-    // never reads, stored as the /btw notice is
-    it("reads the arc mod's memory lint notice as a memlint entry carrying its dir and problems", () => {
+    // the notice an older arc mod wrote inside arcterm for the memory lint card (a system row the model never read, stored
+    // as the /btw notice is): the card is gone, so the row yields no entry and the replies around it stay
+    it("leaves an old memory lint notice out: it yields no entry", () => {
         const notice = (content: string) =>
             L({ type: "system", subtype: "informational", level: "info", isMeta: false, content });
         const dir = "C:\\Users\\a b\\.claude\\projects\\C--x\\memory";
+        const text = `[arc memory lint] ${dir}\n- a.md is not in MEMORY.md\n- b.md names \`task x\`, which Taskfile.yml no longer has`;
         const out = projectTranscript([
             L({ type: "user", message: { content: "go on" } }),
-            notice(
-                memlintNotice(dir, [
-                    "a.md is not in MEMORY.md",
-                    "b.md names `task x`, which Taskfile.yml no longer has",
-                ])
-            ),
-            notice("arc: read mid-turn: something else"),
+            notice(text),
+            L({ type: "user", message: { content: "and then?" } }),
         ]);
         expect(out).toEqual([
             { kind: "user", text: "go on" },
-            {
-                kind: "memlint",
-                dir,
-                problems: ["a.md is not in MEMORY.md", "b.md names `task x`, which Taskfile.yml no longer has"],
-            },
+            { kind: "user", text: "and then?" },
         ]);
     });
 
-    it("does not read the same words in a user record, or the outside-arcterm lint row, as a memlint entry", () => {
+    it("still draws the same words in a user record, and leaves the outside-arcterm lint row alone", () => {
         const dir = "/home/a/memory";
-        const asUser = memlintNotice(dir, ["a.md is not in MEMORY.md"]);
+        const asUser = `[arc memory lint] ${dir}\n- a.md is not in MEMORY.md`;
+        const row = lintContext(dir, ["a.md is not in MEMORY.md"]);
         const out = projectTranscript([
             L({ type: "user", message: { content: asUser } }),
-            L({ type: "user", message: { content: lintContext(dir, ["a.md is not in MEMORY.md"]) } }),
-            L({ type: "system", subtype: "informational", content: lintContext(dir, ["a.md is not in MEMORY.md"]) }),
+            L({ type: "user", message: { content: row } }),
         ]);
-        expect(out.some((e) => e.kind === "memlint")).toBe(false);
-        expect(out[0]).toMatchObject({ kind: "user" });
+        expect(out).toEqual([
+            { kind: "user", text: asUser },
+            { kind: "user", text: row },
+        ]);
     });
 
     // the record Claude Code 2.1.331 wrote for the arc mod's @mention that went to no live agent (2026-11-24)

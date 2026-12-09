@@ -22,6 +22,9 @@ async function* rpcResponseGenerator(
     let timeoutId: NodeJS.Timeout = null;
     if (timeout > 0) {
         timeoutId = setTimeout(() => {
+            // giving up is a cancel: the router keeps the call's route until an answer or a cancel passes through
+            // it, and an answer that never comes (lost in a backlog or across a reconnect) kept it for good
+            sendRpcCancel(reqid);
             msgQueue.push({ resid: reqid, error: "EC-TIME: timeout waiting for response" });
             signalFn();
         }, timeout);
