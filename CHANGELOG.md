@@ -45,6 +45,10 @@ and a picture given to a line that is not big.
 
 - On Windows a file or folder dragged from Explorer onto the chat box, the New agent's Task box or a terminal goes in by
   its own path, at any size, instead of being copied (which refused files over 3.5 MB and folders).
+- On Windows, arcterm can be installed on a machine that already has Arc (the kaeltran16 fork) without touching it:
+  it keeps its own data, its own window profile and its own single-app lock, and leaves Arc's `~/.arc`, agent hooks,
+  skills and vault alone. Agents started in arcterm there run without its hooks, so they show no status or ask
+  cards. An install that already had arcterm keeps its data where it was.
 
 ## 1.17.0 — 2026-12-09
 
