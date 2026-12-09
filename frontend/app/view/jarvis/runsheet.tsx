@@ -163,10 +163,13 @@ type SheetCtx = {
     onClose: () => void;
 };
 
+// The sheet draws a run from the run's own WOS object and from nothing else: the channel's run list is cut (a goal of
+// 300 characters, no report, no evidence sections), so a row of it painted first would show a cut goal and no evidence.
+// Only the id of `run` is read. A run whose object has not landed draws nothing yet.
 export function RunSheet({
     model,
     channel,
-    run: runProp,
+    run: named,
     onClose,
 }: {
     model: AgentsViewModel;
@@ -174,8 +177,21 @@ export function RunSheet({
     run: Run;
     onClose: () => void;
 }) {
-    // the run's live WOS object, falling back to the list entry until it hydrates; both track one run
-    const run = useAtomValue(runAtom(runProp.id)) ?? runProp;
+    const run = useAtomValue(runAtom(named.id));
+    return run == null ? null : <LoadedRunSheet model={model} channel={channel} run={run} onClose={onClose} />;
+}
+
+function LoadedRunSheet({
+    model,
+    channel,
+    run,
+    onClose,
+}: {
+    model: AgentsViewModel;
+    channel: Channel;
+    run: Run;
+    onClose: () => void;
+}) {
     const agents = useAtomValue(model.agentsAtom);
     const now = useAtomValue(model.nowAtom);
     // the sheet's channel is the active one, and a project's runs are all in its channel

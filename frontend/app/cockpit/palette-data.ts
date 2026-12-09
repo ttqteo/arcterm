@@ -4,6 +4,7 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { RUN_GOAL_MAX } from "@/app/view/agents/channelruns";
 import { rowsWithChannel, type ProjectRow } from "@/app/view/agents/projectsstore";
 import { ensureRunEvents } from "@/app/view/agents/runeventstore";
 import { isTerminal } from "@/app/view/agents/runmodel";
@@ -45,7 +46,11 @@ export async function loadAllRuns(channels: Channel[]): Promise<void> {
     const results = await Promise.all(
         channels.map(async (c): Promise<ChannelRunsResult> => {
             try {
-                const rtn = await RpcApi.GetChannelRunsCommand(TabRpcClient, { channelid: c.oid });
+                // each goal cut to a line's worth: the palette names a run by it, and whole the lists were 44 MB per open
+                const rtn = await RpcApi.GetChannelRunsCommand(TabRpcClient, {
+                    channelid: c.oid,
+                    goalmax: RUN_GOAL_MAX,
+                });
                 return { channelId: c.oid, runs: rtn.runs ?? [] };
             } catch (error) {
                 console.warn("palette: loading runs failed for channel", c.oid, error);
