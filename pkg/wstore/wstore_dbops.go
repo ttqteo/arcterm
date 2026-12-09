@@ -175,6 +175,22 @@ func DBGetObjsShared[T waveobj.WaveObj](ctx context.Context, ids []string) (map[
 	return out, nil
 }
 
+// orphanMarkedBlocksSQL is GetOrphanMarkedBlocksShared's SQL. Its WHERE is the expression migration 000031 indexes
+// (idx_block_orphants): SQLite serves an expression index only to a query that spells the expression the same way, so
+// edit the two together. TestOrphanQueryUsesIndex plans it. It asks "> 0" and not "IS NOT NULL": SQLite counts an
+// IS NOT NULL as matching nearly every row and scans the table, but a range bound it counts as selective. The mark is
+// a unix-ms time, so a value of zero or less is no mark (the caller reads it so too), and a value that is not a number
+// sorts above any number and is returned for the caller to judge.
+const orphanMarkedBlocksSQL = `SELECT oid, version FROM db_block WHERE json_extract(data, '$.meta."agent:orphants"') > 0`
+
+// GetOrphanMarkedBlocksShared is the blocks whose meta carries agent:orphants above zero, for a caller that only reads
+// (see selectShared). Acknowledge deletes the key, so these are few: the attention gather reads them on every poll,
+// where a walk of every tab's first block read 7.5 GB of allocations in the 2026-12-10 profile. The order is the
+// index's, by value.
+func GetOrphanMarkedBlocksShared(ctx context.Context) ([]*waveobj.Block, error) {
+	return selectShared[*waveobj.Block](ctx, orphanMarkedBlocksSQL)
+}
+
 // sharedObjs holds the objects the Shared readers have decoded, each at the version it was read.
 // ponytail: a deleted row's entry stays until wavesrv exits; drop it in DBDelete if deletes ever add up.
 var sharedObjs = struct {

@@ -103,10 +103,52 @@ func newBoardWorld(t *testing.T) *boardWorld {
 		return "", errors.New("no such block")
 	}
 	t.Cleanup(func() {
+		w.endTurns()
 		boardForwards.work.Wait()
 		boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait, findTabForBlock = oldDrawer, oldForwards, oldRun, oldWait, oldTabOf
 	})
 	return w
+}
+
+// endTurns ends every turn the drawer still has on the world's boards, so none outlives the test: a turn's goroutine
+// calls boarddrawer.RunModel, which the next test has pointed at its own model by then. A turn still in the model is
+// stopped, a drawing nobody acked is acked as failed, and a request that waited behind either runs next and is ended
+// the same way. It runs before the globals are put back, while the world's roster is still scripted.
+func (w *boardWorld) endTurns() {
+	w.t.Helper()
+	boards, err := boardstore.List(w.dir(), w.project, nil)
+	if err != nil {
+		w.t.Errorf("listing the boards to end their turns: %v", err)
+		return
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for _, info := range boards {
+		b := boarddrawer.Board{Project: w.project, BoardId: info.ID}
+		for boardDrawer.Busy(b) {
+			if time.Now().After(deadline) {
+				w.t.Errorf("the drawer still runs a turn on board %s after the test", info.ID)
+				return
+			}
+			// Stop refuses once the drawing is delivered or when nothing answers: the ack below covers the first, and
+			// the loop's Busy check the second
+			_ = boardDrawer.Stop(b)
+			answers, err := boardstore.Answers(w.dir(), info.ID)
+			if err != nil {
+				w.t.Errorf("reading the inbox of board %s: %v", info.ID, err)
+				return
+			}
+			for _, a := range answers {
+				// not w.ack, which fails the test: a cleanup goes on to put the globals back
+				err := w.ws.BoardAnswerAckCommand(w.ctx, wshrpc.CommandBoardAnswerAckData{
+					Project: w.project, BoardId: a.BoardId, AnswerId: a.ID, TurnId: a.TurnId, Error: "the test ended",
+				})
+				if err != nil {
+					w.t.Logf("ending the answer %s of board %s: %v", a.ID, info.ID, err)
+				}
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
 }
 
 // agent is the tied agent's facts, which a test edits to change what the roster says of it.
@@ -241,6 +283,48 @@ func (w *boardWorld) writeTranscript(lines ...string) {
 	w.t.Helper()
 	if err := os.WriteFile(w.transcript, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		w.t.Fatal(err)
+	}
+}
+
+// a world's turns must not outlive its test: a turn that goes on calls boarddrawer.RunModel, which by then is the next
+// test's model, so that test sees a call it never made (its prompts and folders are another world's), and a turn waiting
+// for an ack nobody sends is parked for good
+func TestBoardWorldLeavesNoTurnRunning(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		inModel bool
+	}{
+		{"a drawing nobody acked", false},
+		{"a turn still in the model", true},
+	} {
+		var drawer *boarddrawer.Drawer
+		var b boarddrawer.Board
+		t.Run(tc.name, func(t *testing.T) {
+			w := newBoardWorld(t)
+			drawer = boardDrawer
+			if tc.inModel {
+				started := make(chan struct{})
+				// a run that ends only when the drawer's Stop cancels it
+				boarddrawer.RunModel = func(ctx context.Context, _ string, _ boarddrawer.Call) (boarddrawer.Reply, error) {
+					close(started)
+					<-ctx.Done()
+					return boarddrawer.Reply{}, ctx.Err()
+				}
+				w.draw(w.block, "Auth flow", "how login works", "draw the login")
+				select {
+				case <-started:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the drawer never ran the model")
+				}
+			} else {
+				w.draw(w.block, "Auth flow", "how login works", "draw the login")
+				w.waitAnswer() // the drawing waits in the inbox for an ack this test never sends
+			}
+			b = boarddrawer.Board{Project: w.project, BoardId: w.boards()[0].ID}
+		})
+		if drawer.Busy(b) {
+			t.Errorf("%s: the drawer still runs the turn once its test has ended", tc.name)
+		}
 	}
 }
 

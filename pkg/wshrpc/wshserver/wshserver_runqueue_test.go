@@ -1374,10 +1374,12 @@ func TestRunQueueRecheckHoldsAnEntryForALaterRunThatSharesAFileAndStartsTheOneBe
 
 func TestRunQueueRecheckKeepsEvaluatingWhileItHoldsEntriesSoEveryReadyEntryBehindThemStarts(t *testing.T) {
 	w := useStartWorld(t)
-	first := recheckEntry(t, w, "Rework land.go", nil)
-	recheckEntry(t, w, "Also rework land.go", nil)
+	recheckEntry(t, w, "Rework land.go", nil)
+	second := recheckEntry(t, w, "Also rework land.go", nil)
 	recheckEntry(t, w, "Polish the Brief", nil)
-	later := w.addRun(101, "Fix the merge in land.go", func(r *waveobj.Run) { r.CreatedTs = first.QueuedTs + 1000 })
+	// The run must be newer than both held entries. Add stamps each entry with the clock, so under load the second
+	// entry can be queued more than a second after the first: key the run on the second, the later of the two.
+	later := w.addRun(101, "Fix the merge in land.go", func(r *waveobj.Run) { r.CreatedTs = second.QueuedTs + 1000 })
 
 	evaluateRunQueue(context.Background())
 

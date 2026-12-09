@@ -6,6 +6,7 @@ package jarvis
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -135,6 +137,76 @@ func TestGatherAttentionDropsAskForDeletedBlock(t *testing.T) {
 	}
 	if _, ok := agentask.GlobalRegistry.Get(oref); ok {
 		t.Fatal("deleted block's pending ask must be claimed")
+	}
+}
+
+// The gather reads the initiatives as the store holds them, shared: it copies none of them (the clone of every effort on
+// every poll was 6 GB of the 2026-12-10 profile) and changes none (the store hands the same objects to the next poll).
+func TestGatherAttentionReadsTheEffortsSharedAndLeavesThemAlone(t *testing.T) {
+	t.Cleanup(effortstore.UseRootForTest(t.TempDir()))
+	ctx := context.Background()
+	gather := func() []wshrpc.AttentionItem {
+		t.Helper()
+		items, err := GatherAttentionFromLedger(ctx, nil, map[string][]*waveobj.Run{})
+		if err != nil {
+			t.Fatalf("gather attention: %v", err)
+		}
+		return items
+	}
+	heavy := func(title, status string) *waveobj.Effort {
+		e := &waveobj.Effort{Title: title, Status: status, Project: "/work/p",
+			Notes:     []waveobj.EffortNote{{Ts: 1, Text: "kickoff"}},
+			Events:    []waveobj.EffortEvent{{Ts: 1, Kind: "effort-created"}},
+			Meta:      waveobj.MetaMapType{"nested": map[string]any{"k": "v", "list": []any{"x", "y"}}},
+			Conductor: &waveobj.EffortConductor{Branch: "wave/x", BaseBranch: "main", Planned: []string{"a", "b"}}}
+		for i := range 8 {
+			e.Chunks = append(e.Chunks, waveobj.EffortChunk{Label: fmt.Sprintf("chunk %d", i), Status: "pending",
+				Notes:    []waveobj.EffortNote{{Ts: 1, Text: "n"}, {Ts: 2, Text: "m"}},
+				WorkRefs: []waveobj.ChunkWorkRef{{Kind: "run", ORef: "run:x"}}})
+		}
+		if err := effortstore.Create(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+
+	// one initiative that raises a due chunk, a plan to review and a check-in: the readers that could write do their work
+	e := heavy("in play", "active")
+	if err := effortstore.Update(ctx, e.OID, func(s *waveobj.Effort) error {
+		s.Chunks[0].Due = "2000-01-01"
+		s.Chunks[1].Status = "proposed"
+		s.Conductor.CheckIn = true
+		s.Conductor.Baseline = 4
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	held, err := effortstore.GetAll(ctx) // copies, taken before the gather
+	if err != nil || len(held) != 1 {
+		t.Fatalf("want the one effort, got %v %v", held, err)
+	}
+	kinds := map[string]bool{}
+	for _, it := range gather() {
+		kinds[it.Kind] = true
+	}
+	for _, want := range []string{AttentionChunkDue, AttentionPlanReview, AttentionInitiativeCheckIn} {
+		if !kinds[want] {
+			t.Errorf("no %s item from an effort that raises one: %v", want, kinds)
+		}
+	}
+	shared, err := effortstore.GetAllShared(ctx)
+	if err != nil || len(shared) != 1 || !reflect.DeepEqual(held[0], shared[0]) {
+		t.Fatalf("the gather changed a cached effort:\nbefore %+v\nafter  %+v (%v)", held[0], shared, err)
+	}
+
+	// thirty heavy initiatives that raise nothing (done) are listed, not copied: a copy of each is a thousand allocations
+	few := testing.AllocsPerRun(3, func() { gather() })
+	for i := range 30 {
+		heavy(fmt.Sprintf("finished %d", i), "done")
+	}
+	many := testing.AllocsPerRun(3, func() { gather() })
+	if many > few+500 {
+		t.Errorf("a gather allocated %.0f times with one initiative and %.0f with thirty-one: it copies them", few, many)
 	}
 }
 

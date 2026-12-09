@@ -69,6 +69,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- On Windows, a board's list or a drawing turn no longer fails with "the board's file won't open" while the board is
+  being saved, and an agent's drawing no longer stalls for seconds on a busy machine.
 - A brainstorm's judge that fails while you have its agent asleep now tells the agent once you wake it. Before, the
   failure was typed into the sleeping agent and lost, so the woken agent kept waiting on a judge that had already
   failed.

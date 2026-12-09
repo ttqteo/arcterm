@@ -54,6 +54,7 @@ type world struct {
 	msys   map[string][]resmon.MsysProc // ps.exe -> its table
 
 	argvReads map[int32]int
+	footReads map[int32]int
 	psReads   map[string]int
 }
 
@@ -64,6 +65,7 @@ func newWorld() *world {
 		argv:      map[int32][]string{},
 		foot:      map[int32]uint64{},
 		argvReads: map[int32]int{},
+		footReads: map[int32]int{},
 		psReads:   map[string]int{},
 	}
 }
@@ -93,6 +95,7 @@ func (w *world) seams() seams {
 			return w.argv[pid]
 		},
 		footprint: func(pid int32) (uint64, bool) {
+			w.footReads[pid]++
 			n, ok := w.foot[pid]
 			return n, ok
 		},
@@ -365,6 +368,117 @@ func TestMeterReadsNoMsysTableWhenNoBashHasAPs(t *testing.T) {
 	w.poll()
 	if len(w.psReads) != 0 {
 		t.Errorf("ps -l ran with no ps.exe to run: %v", w.psReads)
+	}
+}
+
+// refusing is a Config.Wants that turns away every command in the list and wants the rest, counting what it is asked.
+func refusing(asked map[string]int, commands ...string) func(string) bool {
+	return func(command string) bool {
+		asked[command]++
+		return !slices.Contains(commands, command)
+	}
+}
+
+// a refused command costs no reads: with a wanted one beside it, the footprint seam and the MSYS table see only the
+// wanted one's processes, and the refused one is never reported
+func TestStepSkipsACommandItDoesNotWant(t *testing.T) {
+	const ps = `C:\Git\usr\bin\ps.exe`
+	const polls = 10
+	w := msysWorld() // shell 20 (make build): 21 below it, the work in MSYS group members 40 > 41
+	w.spawn(25, 10, `C:\Git\bin\bash.exe`, "-c", evalScript("go test -run X"))
+	w.spawn(26, 25, `C:\Git\usr\bin\bash.exe`, "-c", "y")
+	w.spawn(50, 1) // the refused command's work, outside its Windows tree, tied back by an MSYS group
+	w.spawn(51, 50)
+	w.msys[ps] = append(w.msys[ps], resmon.MsysProc{Pid: 102, Pgid: 102, Winpid: 26}, resmon.MsysProc{Pid: 103, Pgid: 102, Winpid: 50})
+	w.m.wants = refusing(map[string]int{}, "go test -run X")
+	w.hold(map[int32]uint64{20: mb, 21: 2 * mb, 40: 300 * mb, 41: 100 * mb, 25: 7 * mb, 26: 7 * mb, 50: 900 * mb, 51: 900 * mb})
+
+	for range polls {
+		wantDone(t, w.poll())
+	}
+	footTotal := 0
+	for _, n := range w.footReads {
+		footTotal += n
+	}
+	t.Logf("%d polls, one wanted and one refused shell: %d footprint reads, %d ps -l runs", polls, footTotal, w.psReads[ps])
+	for _, pid := range []int32{25, 26, 50, 51} {
+		if n := w.footReads[pid]; n != 0 {
+			t.Errorf("footprint of pid %d, a process of the refused command, was read %d times", pid, n)
+		}
+	}
+	for _, pid := range []int32{20, 21, 40, 41} {
+		if n := w.footReads[pid]; n != polls {
+			t.Errorf("footprint of pid %d, a process of the wanted command, was read %d times in %d polls, want one a poll", pid, n, polls)
+		}
+	}
+	if got := w.psReads[ps]; got != polls {
+		t.Errorf("ps -l ran %d times in %d polls with one command wanted, want one a poll", got, polls)
+	}
+
+	w.kill(25, 26, 50, 51)
+	wantDone(t, w.poll()) // the refused command's end is not a Done
+	w.kill(20, 21, 40, 41)
+	wantDone(t, w.poll(), Done{BlockId: "blk", Command: "make build", Peak: 403 * mb}) // the wanted one is measured as before
+	wantDone(t, w.poll())
+}
+
+// with only a refused command running no MSYS table is read at all: the poll costs the process table and nothing else
+func TestStepReadsNoMsysTableForAnAllRefusedPoll(t *testing.T) {
+	w := msysWorld()
+	w.m.wants = refusing(map[string]int{}, "make build")
+	w.hold(map[int32]uint64{20: mb, 21: mb, 40: mb, 41: mb})
+	for range 10 {
+		wantDone(t, w.poll())
+	}
+	t.Logf("10 polls, one refused shell alone: %d footprint processes read, %d ps -l runs", len(w.footReads), w.psReads[`C:\Git\usr\bin\ps.exe`])
+	if len(w.psReads) != 0 || len(w.footReads) != 0 {
+		t.Errorf("a refused command was sampled: %d ps -l runs, footprint reads %v", len(w.psReads), w.footReads)
+	}
+	w.kill(20, 21, 40, 41)
+	wantDone(t, w.poll())
+}
+
+// Wants is asked once, when a shell is found, and not again on any later poll
+func TestStepAsksWantsOncePerShell(t *testing.T) {
+	w := shellWorld()
+	w.spawn(20, 10, bashTool("make build")...)
+	w.spawn(25, 10, bashTool("go test -run X")...)
+	w.spawn(23, 10, "node", "x.js") // not a Bash-tool shell: nothing to ask about
+	w.hold(map[int32]uint64{20: mb, 25: mb})
+	asked := map[string]int{}
+	w.m.wants = refusing(asked, "go test -run X", "go test -run Y")
+	for range 10 {
+		wantDone(t, w.poll())
+	}
+	if len(asked) != 2 || asked["make build"] != 1 || asked["go test -run X"] != 1 {
+		t.Fatalf("asked after 10 polls = %v, want each shell's command once", asked)
+	}
+
+	// a pid that leaves the table and comes back is a new process: it is asked again
+	w.kill(25)
+	wantDone(t, w.poll())
+	w.spawn(25, 10, bashTool("go test -run Y")...)
+	for range 3 {
+		wantDone(t, w.poll())
+	}
+	if asked["go test -run Y"] != 1 || len(asked) != 3 {
+		t.Fatalf("asked after pid 25 came back = %v, want the new command once", asked)
+	}
+
+	// a refused shell whose parent is no longer its agent is over by the rule that ends a tracked shell: forgotten, so
+	// found under the agent again it is asked about again, and once more only
+	w.spawn(77, 1)
+	w.parent[25] = 77
+	wantDone(t, w.poll())
+	w.parent[25] = 10
+	for range 3 {
+		wantDone(t, w.poll())
+	}
+	if asked["go test -run Y"] != 2 {
+		t.Fatalf("asked = %v, want the shell asked a second time after its parent changed and came back, no more", asked)
+	}
+	if asked["make build"] != 1 {
+		t.Fatalf("asked = %v, want the wanted shell, which never left, asked once", asked)
 	}
 }
 
