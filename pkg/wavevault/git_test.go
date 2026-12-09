@@ -6,11 +6,42 @@ package wavevault
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+// A remote that wants a password git does not have must fail the fetch, not open a password dialog: Git for Windows
+// sets SSH_ASKPASS to its own, which popped up after every turn for a vault whose token had gone. The test binary
+// stands in for the askpass program (TestMain) and notes each time it is asked; GIT_ASKPASS is set too, as an editor's
+// terminal does.
+func TestSyncFetchNeverRunsAskpass(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "asked")
+	t.Setenv(askpassMarkerEnv, marker)
+	t.Setenv("SSH_ASKPASS", exe)
+	t.Setenv("GIT_ASKPASS", exe)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	v := newSyncVault(t, srv.URL+"/owner/vault.git")
+
+	_, err = v.syncGitNet(context.Background(), "fetch", syncRemote)
+	if err == nil {
+		t.Fatal("the fetch from a remote that refuses every request succeeded")
+	}
+	if b, rerr := os.ReadFile(marker); rerr == nil {
+		t.Fatalf("git ran the askpass program: %s", b)
+	}
+}
 
 // a timed-out git is killed, but a helper it started (ssh, git-remote-https; here a shell alias) can
 // hold its output pipe open; the call must still return near the timeout, not when the helper exits

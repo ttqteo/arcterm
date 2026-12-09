@@ -4,6 +4,7 @@
 package boarddrawer
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -222,6 +223,8 @@ func TestPromptOrdinaryBoardHasNoModelText(t *testing.T) {
 			"a request":  {Scene: scene, Request: true, Question: "Draw it.", Context: "facts"},
 		} {
 			follow, first := turnPrompt(in), firstPrompt(firstInput{BoardName: "Board talk"}, in)
+			// the icon names are the table's own, and "model" is one of them: that word is no mention of a model board
+			first = strings.ReplaceAll(first, iconNameList(), "")
 			for _, p := range []string{follow, first} {
 				for _, not := range []string{modelBoardHead, modelAssemblyRule, "no cap", "model"} {
 					if strings.Contains(p, not) {
@@ -250,6 +253,90 @@ func TestPromptLockedShapes(t *testing.T) {
 	if p := turnPrompt(turnInput{Scene: mustScene(t, modelSceneFile, nil), DrawingId: "m1", Question: "q"}); !strings.Contains(p, `"id":"keep","type":"ellipse"`) ||
 		!strings.Contains(p, `"locked":true`) {
 		t.Errorf("the turn shows the locked shape's line:\n%s", p)
+	}
+}
+
+// the first prompt names every icon the table holds, sorted and comma-separated, and the placeholder is gone
+func TestPromptIconsListTheTable(t *testing.T) {
+	first := firstPrompt(firstInput{BoardName: "Board talk"}, turnInput{Scene: Scene{}, Question: "Draw it."})
+	if strings.Contains(first, "[ICONS]") {
+		t.Errorf("the first prompt keeps a literal [ICONS]")
+	}
+	names := iconNames()
+	list := strings.Join(names, ", ")
+	if iconNameList() != list || strings.Count(first, list) != 1 {
+		t.Errorf("the prompt must carry the table's names once, sorted and comma-separated:\n%s", first)
+	}
+	for _, name := range names {
+		if !strings.Contains(first, name) {
+			t.Errorf("the prompt lacks the icon %q", name)
+		}
+	}
+	for _, want := range []string{"### Icons", `"type":"icon"`, `"icon":"`, "`parts`", "few main boxes"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("the Icons part lacks %q", want)
+		}
+	}
+	// a placeholder inside the material stays literal: one replacer pass
+	lit := firstPrompt(firstInput{BoardName: "[ICONS]"}, turnInput{Question: "and [ICONS]?"})
+	if strings.Count(lit, "[ICONS]") != 2 {
+		t.Errorf("a placeholder in the material must stay literal:\n%s", lit)
+	}
+	// a follow-up carries the turn alone: no list of names
+	if strings.Contains(turnPrompt(turnInput{Scene: Scene{}, Question: "q"}), names[0]+", "+names[1]) {
+		t.Errorf("a follow-up must not repeat the names")
+	}
+}
+
+// the example replies that carry an icon are the format the checker parses: each must be a usable answer, and the name in
+// each must be one the table holds (an unknown name would be accepted, and drawn as a box)
+func TestPromptIconExamples(t *testing.T) {
+	prompt := firstPrompt(firstInput{BoardName: "b"}, turnInput{Question: "q"})
+	var adds, graphs int
+	for _, line := range strings.Split(prompt, "\n") {
+		if !strings.HasPrefix(line, "{") || (!strings.Contains(line, `"type":"icon"`) && !strings.Contains(line, `"icon":`)) {
+			continue
+		}
+		a, err := ParseAnswer(line, checkScene, "f1", false)
+		if err != nil {
+			t.Errorf("example reply is not a usable answer: %v\n%s", err, line)
+			continue
+		}
+		if a.Add != "" {
+			var shapes []map[string]any
+			if err := json.Unmarshal([]byte(a.Add), &shapes); err != nil {
+				t.Fatal(err)
+			}
+			holders := 0
+			for _, s := range shapes {
+				if cd, ok := s["customData"].(map[string]any); ok && iconTable()[cd["icon"].(string)].Elements != nil {
+					holders++
+				}
+			}
+			if holders == 0 || holders < strings.Count(line, `"type":"icon"`) {
+				t.Errorf("an add example draws %d icons of the %d it names (an unknown name?):\n%s", holders, strings.Count(line, `"type":"icon"`), line)
+			}
+			adds++
+		}
+		if a.Graph != "" {
+			nodes, _ := graphOf(t, a)
+			icons, expanded := 0, 0
+			for _, n := range nodes {
+				if hasKey(n, "icon") || hasKey(n, "iconElements") {
+					icons++
+				}
+				if hasKey(n, "iconElements") {
+					expanded++
+				}
+			}
+			if expanded == 0 || icons != expanded || icons == len(nodes) {
+				t.Errorf("a graph example gives an icon to some nodes (%d of %d, %d known), never all:\n%s", icons, len(nodes), expanded, line)
+			}
+			graphs++
+		}
+	}
+	if adds == 0 || graphs == 0 {
+		t.Errorf("the prompt needs an icon example in add and in a graph, found %d and %d", adds, graphs)
 	}
 }
 

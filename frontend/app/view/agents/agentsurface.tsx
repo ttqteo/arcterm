@@ -87,6 +87,7 @@ import { bubbleIds, cellLook, windowToOpen } from "./chatbubble";
 import { draftWindowId } from "./chatbubbledraft";
 import { BubbleDraft } from "./chatbubbledraftview";
 import {
+    bubbleFoldedAtom,
     bubbleFoldingAtom,
     bubbleHandoffAtom,
     bubbleOpenAtom,
@@ -514,10 +515,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     }, [bubbleKey, bubbleOpen]);
     // The focus moves onto a bubble of the board in front (the tree, a notification, a cockpit key, + New agent going live):
     // its chat window opens, one at a time. Keyed on the board and on whether the focus is a bubble, not on the open set, so a
-    // window the person folded stays folded while the focus stays; read the open set when it runs.
+    // window the person folded stays folded while the focus stays; read the open set when it runs. A window the person
+    // folded stays folded when the focus comes back to it, too (bubbleFoldedAtom), until they open it.
     const focusedBubble = agent != null && bubbles.includes(agent.id);
     useEffect(() => {
-        const id = windowToOpen(agent?.id, bubbles, globalStore.get(bubbleOpenAtom));
+        const id = windowToOpen(agent?.id, bubbles, globalStore.get(bubbleOpenAtom), globalStore.get(bubbleFoldedAtom));
         if (id != null) {
             toggleBubble(id);
         }

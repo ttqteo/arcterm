@@ -4,7 +4,11 @@
 package boarddrawer
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"log"
+	"os"
 	"strings"
 	"testing"
 )
@@ -566,6 +570,155 @@ func TestParseAnswerRequestEditDefaultsToTheModelFrame(t *testing.T) {
 	}
 	if _, err := ParseAnswer(answerWith(`,"edit":true,"update":[{"id":"a","x":1}]`), modelScene, "", false); err == nil || !strings.Contains(err.Error(), "no drawing is in view") {
 		t.Errorf("ParseAnswer takes the person's drawing in view as given; drawer.answer settles it: %v", err)
+	}
+}
+
+// an icon's label is a plain string, a box's or an arrow's is {"text"}: checkAdd reads each as its own
+func TestParseAnswerIconLabel(t *testing.T) {
+	shapes := byId(iconAnswer(t, `{"type":"icon","id":"i","name":"bot","x":0,"y":0,"label":"Agent"},`+
+		`{"type":"rectangle","id":"r","x":300,"y":0,"width":100,"height":60,"label":{"text":"Box"}},`+
+		`{"type":"arrow","id":"ir","x":80,"y":50,"start":{"id":"i"},"end":{"id":"r"},"label":{"text":"asks"}}`))
+	if shapes["i-label"]["text"] != "Agent" {
+		t.Errorf("an icon's string label must land as its label: %v", shapes["i-label"])
+	}
+	if l, _ := shapes["r"]["label"].(map[string]any); l["text"] != "Box" {
+		t.Errorf("a rectangle's {\"text\"} label must land as before: %v", shapes["r"])
+	}
+	if l, _ := shapes["ir"]["label"].(map[string]any); l["text"] != "asks" {
+		t.Errorf("an arrow's {\"text\"} label must land as before: %v", shapes["ir"])
+	}
+	// a drawer that writes the box form on an icon is read, not refused: a refusal costs a whole redraw
+	if got := byId(iconAnswer(t, `{"type":"icon","id":"j","name":"bot","x":0,"y":0,"label":{"text":"Agent"}}`)); got["j-label"]["text"] != "Agent" {
+		t.Errorf("an icon's {\"text\"} label: %v", got["j-label"])
+	}
+	for name, add := range map[string]string{
+		"a string label on a rectangle": `[{"type":"rectangle","id":"r","x":0,"y":0,"label":"Box"}]`,
+		"a string label on an arrow":    `[{"type":"arrow","id":"r","x":0,"y":0,"label":"go"}]`,
+		"a number label on an icon":     `[{"type":"icon","id":"i","name":"bot","x":0,"y":0,"label":3}]`,
+		"a list label on an icon":       `[{"type":"icon","id":"i","name":"bot","x":0,"y":0,"label":["a"]}]`,
+	} {
+		if _, err := ParseAnswer(answerWith(`,"add":`+add), checkScene, "", false); err == nil || !strings.Contains(err.Error(), "not a shape") {
+			t.Errorf("%s must be refused as not a shape: %v", name, err)
+		}
+	}
+}
+
+// an arrow may bind an icon's id (the holder keeps it), and an icon is one entry toward the 200 cap, however many shapes it lands as
+func TestParseAnswerIconArrowAndCount(t *testing.T) {
+	const add = `[{"type":"icon","id":"db","name":"database","x":0,"y":0,"label":"DB"},{"type":"text","id":"t","x":300,"y":0,"text":"t"},` +
+		`{"type":"arrow","id":"a","x":80,"y":50,"start":{"id":"db"},"end":{"id":"t"}}]`
+	a, err := ParseAnswer(answerWith(`,"add":`+add), checkScene, "", false)
+	if err != nil || a.Added != 3 {
+		t.Fatalf("an arrow bound to an icon: %+v %v", a, err)
+	}
+	var landed []map[string]any
+	if err := json.Unmarshal([]byte(a.Add), &landed); err != nil {
+		t.Fatal(err)
+	}
+	m := byId(landed)
+	if start, _ := m["a"]["start"].(map[string]any); start["id"] != "db" || m["db"]["type"] != "rectangle" {
+		t.Errorf("the arrow binds the entry's id, which the transparent holder keeps: %v %v", m["a"], m["db"])
+	}
+	icons := func(n int) string {
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = fmt.Sprintf(`{"type":"icon","id":"i%d","name":"key","x":%d,"y":0}`, i, i*100)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	if a, err := ParseAnswer(answerWith(`,"add":`+icons(MaxShapes)), checkScene, "", false); err != nil || a.Added != MaxShapes {
+		t.Errorf("%d icons are %d entries and must pass: %+v %v", MaxShapes, MaxShapes, a, err)
+	}
+	if _, err := ParseAnswer(answerWith(`,"add":`+icons(MaxShapes+1)), checkScene, "", false); err == nil || !strings.Contains(err.Error(), "201 entries") {
+		t.Errorf("201 icons are 201 entries: %v", err)
+	}
+	// an arrow's end that is no entry's id is still refused
+	if _, err := ParseAnswer(answerWith(`,"add":[{"type":"icon","id":"db","name":"key","x":0,"y":0},{"type":"arrow","id":"a","x":0,"y":0,"start":{"id":"db-icon-0"},"end":{"id":"db"}}]`), checkScene, "", false); err == nil ||
+		!strings.Contains(err.Error(), `binds to "db-icon-0"`) {
+		t.Errorf("an arrow binds the entry's id, not a stroke's: %v", err)
+	}
+	// in an edit of the drawing in view, an icon lands like any add
+	if e, err := ParseAnswer(answerWith(`,"edit":true,"add":[{"type":"icon","id":"db","name":"database","x":0,"y":0,"label":"DB"}]`), checkScene, "f1", false); err != nil || !e.Edit || e.Added != 1 {
+		t.Errorf("an icon in an edit: %+v %v", e, err)
+	}
+}
+
+// a name not in the table is not a refusal (that would cost a whole redraw): one labelled rectangle, with the entry's colors and link
+func TestParseAnswerIconUnknownName(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	shapes := iconAnswer(t, `{"type":"icon","id":"u","name":"no-such-icon","x":10,"y":20,"label":"Thing","strokeColor":"#e03131","backgroundColor":"#a5d8ff","link":"f2"}`)
+	if len(shapes) != 1 {
+		t.Fatalf("an unknown name must become one shape, got %d: %v", len(shapes), shapes)
+	}
+	r := shapes[0]
+	if l, _ := r["label"].(map[string]any); r["type"] != "rectangle" || r["id"] != "u" || r["x"] != 10.0 || r["y"] != 20.0 ||
+		r["width"] != 160.0 || r["height"] != 64.0 || l["text"] != "Thing" || r["strokeColor"] != "#e03131" ||
+		r["backgroundColor"] != "#a5d8ff" || r["link"] != "f2" || hasKey(r, "customData") || hasKey(r, "groupIds") {
+		t.Errorf("fallback rectangle: %v", r)
+	}
+	if !strings.Contains(buf.String(), "no-such-icon") {
+		t.Errorf("the unknown name left no log line: %q", buf.String())
+	}
+	// no label: the name stands in
+	if l, _ := iconAnswer(t, `{"type":"icon","id":"u","name":"no-such-icon","x":0,"y":0}`)[0]["label"].(map[string]any); l["text"] != "no-such-icon" {
+		t.Errorf("the fallback's label is the name when no label is given: %v", l)
+	}
+	// an arrow still binds it
+	if _, err := ParseAnswer(answerWith(`,"add":[{"type":"icon","id":"u","name":"zzz","x":0,"y":0},{"type":"text","id":"t","x":9,"y":9,"text":"t"},{"type":"arrow","id":"a","x":0,"y":0,"start":{"id":"u"},"end":{"id":"t"}}]`), checkScene, "", false); err != nil {
+		t.Errorf("an arrow bound to a fallback rectangle: %v", err)
+	}
+}
+
+// an id the icon makes (<id>-icon-<n>, <id>-label) that add already uses is refused, as a chart's is
+func TestParseAnswerIconIdClash(t *testing.T) {
+	icon := `{"type":"icon","id":"i","name":"key","x":0,"y":0,"label":"K"}`
+	for name, c := range map[string]struct{ add, graph, wantErr string }{
+		"a label id":         {`[{"type":"text","id":"i-label","x":0,"y":0,"text":"x"},` + icon + `]`, "", `makes the id "i-label"`},
+		"a stroke id":        {`[` + icon + `,{"type":"text","id":"i-icon-0","x":0,"y":0,"text":"x"}]`, "", `makes the id "i-icon-0"`},
+		"a chart's made id":  {`[{"type":"chart","id":"i","kind":"bar","x":0,"y":0,"data":[["a",1]]},` + icon + `]`, "", "used twice"},
+		"a graph node's id":  {`[` + icon + `]`, `{"nodes":[{"id":"i-label","label":"X"}]}`, `makes the id "i-label"`},
+		"the holder's twice": {`[` + icon + `,` + icon + `]`, "", "used twice"},
+	} {
+		fields := `,"add":` + c.add
+		if c.graph != "" {
+			fields += `,"graph":` + c.graph
+		}
+		if _, err := ParseAnswer(answerWith(fields), checkScene, "", false); err == nil || !strings.Contains(err.Error(), c.wantErr) {
+			t.Errorf("%s: got %v, want %q", name, err, c.wantErr)
+		}
+	}
+	// the holder's own id is not a clash with itself
+	if _, err := ParseAnswer(answerWith(`,"add":[`+icon+`]`), checkScene, "", false); err != nil {
+		t.Errorf("a lone icon: %v", err)
+	}
+}
+
+func TestParseAnswerIconRefusals(t *testing.T) {
+	for _, c := range []struct{ name, add, wantErr string }{
+		{"no name", `{"type":"icon","id":"i","x":0,"y":0}`, "has no name"},
+		{"blank name", `{"type":"icon","id":"i","name":"  ","x":0,"y":0}`, "has no name"},
+		{"no x and y", `{"type":"icon","id":"i","name":"key"}`, "has no x and y"},
+		{"no y", `{"type":"icon","id":"i","name":"key","x":0}`, "has no x and y"},
+		{"x of the wrong type", `{"type":"icon","id":"i","name":"key","x":"left","y":0}`, "wrong types"},
+		{"size of the wrong type", `{"type":"icon","id":"i","name":"key","x":0,"y":0,"size":"big"}`, "wrong types"},
+		{"no id", `{"type":"icon","name":"key","x":0,"y":0}`, "has no id"},
+		{"a link off the board", `{"type":"icon","id":"i","name":"key","x":0,"y":0,"link":"zz"}`, `"zz", which is not on the board`},
+		{"a list of icons", `{"type":"icons","id":"i","name":"key","x":0,"y":0}`, `type "icons"`},
+	} {
+		_, err := ParseAnswer(answerWith(`,"add":[`+c.add+`]`), checkScene, "", false)
+		if err == nil || !strings.Contains(err.Error(), c.wantErr) || !strings.HasPrefix(err.Error(), unusableHead) {
+			t.Errorf("%s: got %v, want %q", c.name, err, c.wantErr)
+		}
+	}
+	// the refusal names the new type among the vocabulary
+	if _, err := ParseAnswer(answerWith(`,"add":[{"type":"star","id":"a"}]`), checkScene, "", false); err == nil || !strings.Contains(err.Error(), "arrow, chart, icon") {
+		t.Errorf("a refused type names icon among the types: %v", err)
+	}
+	// a link to the drawing the answer adds
+	if _, err := ParseAnswer(answerWith(`,"add":[{"type":"icon","id":"i","name":"key","x":0,"y":0,"link":"@new"}]`), checkScene, "", false); err != nil {
+		t.Errorf("an icon linking to the new drawing: %v", err)
 	}
 }
 

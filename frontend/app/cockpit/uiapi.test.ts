@@ -10,6 +10,7 @@ import {
     BUSY_POLL_MS,
     BUSY_WAIT_MS,
     callerName,
+    closeSelfText,
     isBusy,
     parseSurfaceAddress,
     resolveAction,
@@ -324,5 +325,17 @@ describe("brainstormCloseVerdict", () => {
 
     it("has nothing to do with none attached, which is no failure", () => {
         expect(brainstormCloseVerdict(null, "C:/p/x/brainstorm.json").kind).toBe("none");
+    });
+});
+
+describe("closeSelfText", () => {
+    it("names the route the close came by, and the reopen chord", () => {
+        expect(closeSelfText("Docker", "endconversation").toast).toBe(
+            "Docker ended its conversation and closed · {Mod:Shift:t} reopens it"
+        );
+        expect(closeSelfText("Docker", "command").toast).toBe("Docker closed itself · {Mod:Shift:t} reopens it");
+    });
+    it("tells the agent its conversation is kept", () => {
+        expect(closeSelfText("Docker", "command").reply).toContain("stays in Library");
     });
 });
