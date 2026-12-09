@@ -50,12 +50,25 @@ type fakeCaller struct {
 	gates map[string]*gate
 	tools map[string][]string
 	clean string // a model no failure is set on: a call on it answers even when its key is set to fail
+
+	// progress holds a token (made without blocking) for every call and, in a harness, every save of the council under test:
+	// entered waits on the run's silence, not on a fixed total. status tells what the council last saved, for a failure message.
+	progress chan struct{}
+	status   func() string
 }
 
 func newFake() *fakeCaller {
 	return &fakeCaller{
 		fail: map[string]error{}, text: map[string]string{}, fn: map[string]func(CallReq) string{},
-		gates: map[string]*gate{}, tools: map[string][]string{},
+		gates: map[string]*gate{}, tools: map[string][]string{}, progress: make(chan struct{}, 1),
+	}
+}
+
+// advanced tells a waiter in entered that the run did something.
+func (f *fakeCaller) advanced() {
+	select {
+	case f.progress <- struct{}{}:
+	default:
 	}
 }
 
@@ -108,6 +121,7 @@ func (f *fakeCaller) Call(ctx context.Context, req CallReq) (CallRes, error) {
 	g, failure, override, fn, tools := f.gates[key], f.fail[key], f.text[key], f.fn[key], f.tools[key]
 	_, hasOverride := f.text[key]
 	f.mu.Unlock()
+	f.advanced()
 	if req.OnTool != nil {
 		for _, t := range tools {
 			req.OnTool(t)
@@ -145,12 +159,44 @@ func (f *fakeCaller) gateOf(key string) *gate {
 	return f.gates[key]
 }
 
+// enteredStall is how long entered lets the run sit with no save and no call before it gives up on a gate.
+var enteredStall = 10 * time.Second
+
+// entered waits until the call key reaches its gate. It does not bound the time the run takes to get there: the way to a
+// gate is a string of council saves, each a write and an atomic rename whose latency on a busy machine the test does not
+// control (the way to the skeptic's round 2 is 11 saves, and beside other builds each took from 0.1 s to over 2 s: the
+// way took over 10 s in 2 of 240 runs, on the code from before the List cache too). It fails when the run goes quiet,
+// which is what a call that will never come looks like: nothing saved and nothing called for enteredStall.
 func (f *fakeCaller) entered(t *testing.T, key string) {
 	t.Helper()
-	f.enteredWithin(t, key, 10*time.Second)
+	if err := f.awaitEntered(key, enteredStall); err != nil {
+		t.Fatal(err)
+	}
 }
 
-// enteredWithin is entered with its own wait, for a call that comes only after a whole council run.
+// awaitEntered is entered's wait: it returns nil when the call key reaches its gate, and an error when stall passes with
+// no call on this fake and no save of the council under test.
+func (f *fakeCaller) awaitEntered(key string, stall time.Duration) error {
+	g := f.gateOf(key)
+	quiet := time.NewTimer(stall)
+	defer quiet.Stop()
+	for {
+		select {
+		case <-g.entered:
+			return nil
+		case <-f.progress:
+			quiet.Reset(stall)
+		case <-quiet.C:
+			why := ""
+			if f.status != nil {
+				why = "; " + f.status()
+			}
+			return fmt.Errorf("the call %s never started: no save and no call for %s%s", key, stall, why)
+		}
+	}
+}
+
+// enteredWithin is entered with a fixed total wait of its own, for a call that comes only after a whole council run.
 func (f *fakeCaller) enteredWithin(t *testing.T, key string, d time.Duration) {
 	t.Helper()
 	select {
@@ -448,13 +494,27 @@ func newHarness(t *testing.T) *harness {
 	prevSnapshot := takeSnapshot
 	takeSnapshot = func(context.Context, string) (string, error) { return "", nil }
 	t.Cleanup(func() { takeSnapshot = prevSnapshot })
+	h.f.status, h.agents.status = h.lastSaved, h.lastSaved
 	h.r = &Runner{Caller: h.f, Agents: h.agents, Now: h.tick, noEarly: true, OnChange: func(c *Council) {
 		h.mu.Lock()
-		defer h.mu.Unlock()
 		h.seen = append(h.seen, *c)
+		h.mu.Unlock()
+		h.f.advanced() // a save is the run getting on: entered waits on the run's silence
+		h.agents.advanced()
 	}}
 	t.Cleanup(h.drain) // registered last, so it runs before the temp dirs go
 	return h
+}
+
+// lastSaved says what the council under test last saved, for the message of a gate that never opened.
+func (h *harness) lastSaved() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.seen) == 0 {
+		return "the council was never saved"
+	}
+	c := h.seen[len(h.seen)-1]
+	return fmt.Sprintf("the last of %d saves left %s %s in round %d, error %q", len(h.seen), c.Id, c.State, c.Round, c.Error)
 }
 
 // newEarlyHarness is newHarness for a test of early round 2 (earlyRounds), the flow a Review that holds no drafts and has no
@@ -511,12 +571,41 @@ func (h *harness) start(c *Council) *Council {
 	return saved
 }
 
+// waitStall is how long wait lets a run sit with no save and no call before it gives up on it.
+var waitStall = 30 * time.Second
+
+// wait waits for the run of council id to end. As entered does, it bounds the run's silence, not its total time: a run is
+// a string of council saves, each a write and an atomic rename that takes seconds on a busy machine (the rounds of a
+// whole council are 25 or more), so a total wait fails a healthy run that only has a slow disk.
 func (h *harness) wait(id string) *Council {
 	h.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var quiet atomic.Bool
+	timer := time.AfterFunc(waitStall, func() {
+		quiet.Store(true)
+		cancel()
+	})
+	defer timer.Stop()
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() { // a save or a call starts the silence over
+		defer close(stopped)
+		for {
+			select {
+			case <-h.f.progress:
+				timer.Reset(waitStall)
+			case <-stop:
+				return
+			}
+		}
+	}()
 	c, err := h.r.Wait(ctx, id)
+	close(stop)
+	<-stopped
 	if err != nil {
+		if quiet.Load() {
+			h.t.Fatalf("Wait(%s): the run saved nothing and called nothing for %s; %s", id, waitStall, h.lastSaved())
+		}
 		h.t.Fatalf("Wait(%s): %v", id, err)
 	}
 	return c
@@ -2585,6 +2674,59 @@ func TestReplyDuringRound2IsAnsweredAfterTheSummary(t *testing.T) {
 	}
 	if c.State != StateDone || c.Round != 3 {
 		t.Errorf("final %s round %d", c.State, c.Round)
+	}
+}
+
+// The way to a gate is a string of council saves, each a file write and an atomic rename that takes seconds on a busy
+// machine: run 8c8591fe's Verify saw the skeptic's round-2 call come after more than 10 s with nothing wrong (it also does
+// on the code from before the List cache). entered waits on the run's silence, not on a total, so a run that keeps saving
+// is waited for however long its saves take. Every save here sleeps perSave under the council's lock, so the run takes
+// longer to reach the gate than a fixed wait of stall would give (the test checks that it does), and each step is far
+// inside stall.
+func TestEnteredWaitsOutSlowSaves(t *testing.T) {
+	const (
+		perSave = 500 * time.Millisecond
+		stall   = 3 * time.Second
+	)
+	prevNow, prevStall := now, enteredStall
+	t.Cleanup(func() { now, enteredStall = prevNow, prevStall }) // runs after the harness stopped the run that reads them
+	h := newHarness(t)
+	var slow atomic.Bool
+	slow.Store(true)
+	now = func() time.Time { // a save stamps Updated through now, inside its lock
+		if slow.Load() {
+			time.Sleep(perSave)
+		}
+		return prevNow()
+	}
+	enteredStall = stall
+	c := testCouncil("c1")
+	c.Experts = []CouncilExpert{c.Experts[0], c.Experts[3], c.Experts[4]} // ux and skeptic: the fewest saves before round 2
+	h.f.gate("skeptic/r2")
+	h.start(c)
+	started := time.Now()
+	h.f.entered(t, "skeptic/r2")
+	slow.Store(false) // the run's last saves, as the harness stops it, take no time
+	if took := time.Since(started); took <= stall {
+		t.Fatalf("the run reached the gate in %s, inside the %s a fixed wait would have given: the saves were not slow enough to test anything", took, stall)
+	}
+}
+
+// A run that goes quiet is what a call that will never come looks like: entered gives up once nothing is saved or
+// called for the stall, and says what the council last saved.
+func TestEnteredGivesUpOnAQuietRun(t *testing.T) {
+	h := newHarness(t)
+	h.f.gate("ux/r1") // held, so round 1 never ends and the run has nothing more to save
+	h.f.gate("skeptic/r2")
+	h.start(testCouncil("c1"))
+	err := h.f.awaitEntered("skeptic/r2", 300*time.Millisecond)
+	if err == nil {
+		t.Fatal("awaitEntered returned nil for a call the run cannot reach")
+	}
+	for _, want := range []string{"skeptic/r2 never started", "no save and no call for 300ms", "c1 running in round 1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error = %q, want it to say %q", err, want)
+		}
 	}
 }
 
