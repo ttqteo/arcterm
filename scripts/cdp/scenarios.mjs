@@ -46374,6 +46374,16 @@ const acMentionState = (h) =>
             note: ul.querySelector("[data-picker-note]")?.textContent.trim() ?? null,
         };
     })()`);
+// A reference row of the `@` list is keyed `ref:<kind>:<machine>:<id>` (filemention.tsx rowKey): the machine is empty for an
+// item of this machine (`ref:agent::<id>`) and the host's name for one of another (`ref:agent:host:<id>`). A prefix selector
+// `[data-chat-mention^="ref:agent:"]` holds for both; an exact key is built here, never by hand.
+const refKey = (kind, id, machine = "") => `ref:${kind}:${machine}:${id}`;
+// A row's key back as { kind, machine, id }, or null for a key that is no reference row (a file's path). A kind or a machine
+// holds no colon, so the id is everything after the second one.
+const parseRefKey = (key) => {
+    const m = typeof key === "string" ? /^ref:([^:]+):([^:]*):(.*)$/s.exec(key) : null;
+    return m ? { kind: m[1], machine: m[2], id: m[3] } : null;
+};
 // The pills in one box: the path each was written with, its short name, whether it is selected (Backspace beside it) and its
 // frame's class (the accent ring of a selected one)
 const acPills = (h, boxExpr) =>
@@ -47229,7 +47239,29 @@ const agentChat = {
             // 13. a Claude agent with no transcript yet: a new conversation (its facts, how to begin) and the box, no
             // endless skeleton
             await showAgent(E);
-            const bare = await polishWaitFor(h, `!!${acLayer(E)}?.querySelector("[data-chat-empty]")`, AC_WAIT_MS);
+            await polishWaitFor(h, `!!${acLayer(E)}?.querySelector("[data-chat-empty]")`, AC_WAIT_MS);
+            // An idle agent with no transcript whose process started after its idleSince reads as a relaunch booting, not as a
+            // new conversation (chatempty.ts relaunching). acRoster stamps idleSince a minute before it is called, which is
+            // before this tab's shell started, so the fixture would read as a Restart: once the shell is up, the row goes idle
+            // after its start, as a harness waiting at its prompt does. The status is the store's, which Chat's mount seeded. Only
+            // the bare row's stamp changes, in the roster as the earlier steps left it.
+            const proc13 = await AC.agentPage(
+                h,
+                `const { getControllerStatusAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+                const D = await mod("app/view/agents/devmock.ts");
+                const a = getControllerStatusAtom(${JSON.stringify(ctx.tabs.bare.blockId)});
+                const up = await until(() => {
+                    const s = globalStore.get(a);
+                    return s?.shellprocstatus === "running" && (s.shellprocstartts ?? 0) > 0;
+                }, ${AC_WAIT_MS});
+                const s = globalStore.get(a);
+                const idleSince = up ? s.shellprocstartts + 1 : null;
+                if (up) {
+                    globalStore.set(D.devMockAgentsAtom, globalStore.get(D.devMockAgentsAtom).map((r) => (r.id === ${JSON.stringify(E)} ? { ...r, idleSince } : r)));
+                }
+                return { up, status: s?.shellprocstatus ?? null, startts: s?.shellprocstartts ?? 0, idleSince };`
+            );
+            const bare = await polishWaitFor(h, `${acLayer(E)}?.querySelector("[data-chat-empty]")?.getAttribute("data-chat-empty") === "ready"`, AC_WAIT_MS);
             const bare13 = await h.ev(`(() => {
                 const l = ${acLayer(E)};
                 return {
@@ -47243,7 +47275,7 @@ const agentChat = {
             rec(
                 "13. a Claude agent with no transcript yet shows an empty conversation and the box, no skeleton",
                 bare && bare13.empty?.startsWith("New conversation") && !bare13.conversation && bare13.box && !bare13.skeleton,
-                bare13
+                { ...bare13, proc13 }
             );
 
             // 13b. the same agent while its harness starts: the empty conversation says so, and no separate working line
@@ -47389,34 +47421,54 @@ const agentChat = {
             );
 
             // 14b. the grid bar's switch of an asleep Claude agent: drawn, Chat selected, both options disabled and dimmed. A single
-            // cell has no grid bar, so it is read in a split of A and F
+            // cell has no grid bar, so it is read in a split of A and F. The split's new cell takes the focus (gridstore commit),
+            // and the focused cell draws the agent's own header as its bar (agentsurface headInCell), whose Chat | Terminal
+            // control keeps Chat usable asleep (steps 14 and 14a: the way back from a canvas), where every other cell draws the
+            // grid bar's ChatSwitch. So A takes the focus back once the split is up, and each agent's switch is read from the
+            // bar its cell draws: F's from its grid bar, A's from its header.
             await showAgent(A);
             const splitF = await AC.agentPage(
                 h,
                 `const G = await mod("app/view/agents/gridstore.ts");
                 return G.openInSplit(agentsModel(), ${JSON.stringify(F)});`
             );
-            const switchF = await polishWaitFor(h, `!!document.querySelector('[data-agent-cell-bar] [data-agent-chat-switch="${F}"]') && !!${acLayer(F)}`, AC_WAIT_MS);
+            await AC.focusAgent(h, A);
+            const cellBarSwitch14 = (id) => `document.querySelector('[data-agent-cell-bar="${id}"] [data-agent-chat-switch="${id}"]')`;
+            const headerGroup14 = (id) => `document.querySelector('[data-agent-header-in-cell="${id}"] [role="group"]')`;
+            // the switch eases its opacity in: read it once it has settled under 0.45
+            const switchF = await polishWaitFor(
+                h,
+                `!!${cellBarSwitch14(F)} && !!${headerGroup14(A)} && !!${acLayer(F)} && Number(getComputedStyle(${cellBarSwitch14(F)}).opacity) < 0.45`,
+                AC_WAIT_MS
+            );
             const switch14 = await h.ev(`(() => {
-                const s = document.querySelector('[data-agent-cell-bar] [data-agent-chat-switch="${F}"]');
-                const bs = [...(s?.querySelectorAll("button") ?? [])];
-                return {
-                    mode: s?.getAttribute("data-chat-mode") ?? null,
-                    asleepMark: s?.hasAttribute("data-chat-view-asleep") ?? false,
-                    texts: bs.map((b) => b.textContent.trim()),
-                    pressed: bs.map((b) => b.getAttribute("aria-pressed") === "true"),
-                    disabled: bs.map((b) => b.disabled),
-                    opacity: s ? Number(getComputedStyle(s).opacity) : null,
-                    awakeSwitch: document.querySelector('[data-agent-cell-bar] [data-agent-chat-switch="${A}"]')?.hasAttribute("data-chat-view-asleep") ?? null,
+                // the switch an agent's cell draws: the grid bar's ChatSwitch, else the Chat | Terminal control of its header
+                const read = (id) => {
+                    const s = document.querySelector('[data-agent-cell-bar="' + id + '"] [data-agent-chat-switch="' + id + '"]');
+                    const g = s ?? document.querySelector('[data-agent-header-in-cell="' + id + '"] [role="group"]');
+                    if (!g) return null;
+                    const bs = [...g.querySelectorAll("button")];
+                    return {
+                        bar: s ? "cell-bar" : "header",
+                        mode: g.getAttribute("data-chat-mode"),
+                        asleepMark: g.hasAttribute("data-chat-view-asleep") || bs.some((b) => b.hasAttribute("data-chat-view-asleep")),
+                        texts: bs.map((b) => b.textContent.trim()),
+                        pressed: bs.map((b) => b.getAttribute("aria-pressed") === "true"),
+                        disabled: bs.map((b) => b.disabled),
+                        opacity: Number(getComputedStyle(g).opacity),
+                    };
                 };
+                return { f: read(${JSON.stringify(F)}), a: read(${JSON.stringify(A)}) };
             })()`);
             await h.shot("cdp-shots/agent-chat-14-asleep-split.png");
             await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); G.endSplit(agentsModel()); return true;`);
+            const f14 = switch14?.f;
+            const a14 = switch14?.a;
             rec(
-                "14b. in a split the asleep agent's grid-bar Chat | Terminal switch is drawn with Chat selected, both buttons disabled and dimmed, while the awake agent's is not",
-                splitF === true && switchF && switch14.mode === "chat" && switch14.asleepMark && switch14.texts.join("|") === "Chat|Terminal" &&
-                    switch14.pressed[0] && !switch14.pressed[1] && switch14.disabled.every(Boolean) &&
-                    switch14.opacity != null && switch14.opacity > 0.35 && switch14.opacity < 0.45 && switch14.awakeSwitch === false,
+                "14b. in a split the asleep agent's grid-bar Chat | Terminal switch is drawn with Chat selected, both buttons disabled and dimmed, while the awake agent's, in the header of its focused cell, is not marked asleep",
+                splitF === true && switchF && f14?.bar === "cell-bar" && f14.mode === "chat" && f14.asleepMark && f14.texts.join("|") === "Chat|Terminal" &&
+                    f14.pressed[0] && !f14.pressed[1] && f14.disabled.every(Boolean) &&
+                    f14.opacity > 0.35 && f14.opacity < 0.45 && a14 != null && a14.asleepMark === false,
                 { splitF, switchF, switch14 }
             );
 
@@ -47667,7 +47719,9 @@ const agentChat = {
             // 23. `/` as the box's first character lists the session's own commands (GetClaudeLiveCommandsCommand, mocked for this
             // agent's block: the bundled skill `code-review` is in it, which the disk list never holds, and `arc:council`);
             // the disk list is not asked for. Enter on a partial name puts `/compact ` in the box; sending `/model` flips the
-            // cell to Terminal
+            // cell to Terminal. `/model` is a row of the menu's list, so Enter on it typed in full fills `/model ` in as Tab
+            // does (3ac669888: the list closes once the space follows) and a second Enter sends it, which is what a person
+            // does; the sent message is trimmed, so the block gets `/model` then Enter
             await polishWaitFor(h, `${acVal(acBox(A))} === ""`, 3000);
             await h.ev(`${acBox(A)}?.focus()`);
             await h.cdp("Input.insertText", { text: "/co" });
@@ -47687,6 +47741,9 @@ const agentChat = {
             await h.cdp("Input.insertText", { text: "/model" });
             await polishWaitFor(h, `!!document.querySelector("[data-chat-slash]")`, 3000);
             await acKey(h, acKeys.enter);
+            const filled23 = await polishWaitFor(h, `${acVal(acBox(A))} === "/model "`, 3000);
+            const sentEarly23 = (await acSettled(h, blockA)).slice(beforeModel);
+            await acKey(h, acKeys.enter);
             const flipped23 = await polishWaitFor(h, `window.__arcChatMode.get(${JSON.stringify(A)}) === "terminal" && !${acLayer(A)}`, 3000);
             const header23 = await acHeader(h);
             const sentModel = (await acSettled(h, blockA)).slice(beforeModel);
@@ -47694,13 +47751,14 @@ const agentChat = {
             await h.ev(`window.__arcChatMode.set(${JSON.stringify(A)}, "chat")`);
             await polishWaitFor(h, `!!${acBox(A)}`, 3000);
             rec(
-                "23. / opens the commands menu from the session's live list (compact, the bundled skill code-review and a plugin's arc:council; the disk list is not asked for), Enter on /comp puts /compact in the box, and sending /model flips the cell to Terminal",
+                "23. / opens the commands menu from the session's live list (compact, the bundled skill code-review and a plugin's arc:council; the disk list is not asked for), Enter on /comp puts /compact in the box, and sending /model (Enter fills it in, a second Enter sends it) flips the cell to Terminal",
                 slashUp && items23.some((t) => t.startsWith("/compact")) && items23.some((t) => t.startsWith("/code-review")) &&
                     items23.some((t) => t.startsWith("/arc:council")) && picked23 && fetched23.length === 0 &&
                     live23.length >= 1 && live23.every((c) => c.data.blockid === blockA) &&
+                    filled23 && sentEarly23.length === 0 &&
                     flipped23 && header23?.buttons?.find((b) => b.pressed)?.text === "Terminal" &&
                     JSON.stringify(sentModel) === JSON.stringify(["/model", "\r"]),
-                { slashUp, items23, picked23, box23, fetched23: fetched23.length, live23: live23.length, flipped23, header23, sentModel }
+                { slashUp, items23, picked23, box23, fetched23: fetched23.length, live23: live23.length, filled23, sentEarly23, flipped23, header23, sentModel }
             );
 
             // 24. the footer shows the model chip and the context as a ring with its percent; once the fixture terminal shows the
@@ -49958,8 +50016,8 @@ const agentChat = {
             const list86 = await acMentionState(h);
             await h.shot("cdp-shots/agent-chat-86-at-agents.png");
             const keys86 = (list86?.rows ?? []).map((r) => r.key);
-            const firstRef86 = keys86.find((k) => k.startsWith("ref:agent:")) ?? "";
-            const picked86 = firstRef86.slice("ref:agent:".length);
+            const firstRef86 = parseRefKey(keys86.find((k) => parseRefKey(k)?.kind === "agent"));
+            const picked86 = firstRef86?.id ?? "";
             await acKey(h, acKeys.enter);
             const want86 = `đọc agent:${picked86.slice(0, 8)} `;
             // the reference draws as a badge (dcc9ed5aa), whose name is not the text: the box's text is read from Lexical's
@@ -49971,9 +50029,9 @@ const agentChat = {
             await acClear(h, acBox(A));
             rec(
                 "86. @agent lists the other live agents (not the chat's own) as ref rows ahead of any file; Enter writes `agent:<8-char id> ` in place of @agent, drawn as one reference badge with no file pill, and the list closes",
-                listed86 && keys86[0]?.startsWith("ref:") && !keys86.includes(`ref:agent:${A}`) &&
+                listed86 && keys86[0]?.startsWith("ref:") && !keys86.includes(refKey("agent", A)) &&
                     [B, C, D, E, F].includes(picked86) && written86 && badges86 === 1 && pills86.length === 0 && shut86,
-                { listed86, list86, picked86, want86, written86, badges86, pills86, shut86 }
+                { listed86, list86, firstRef86, picked86, want86, written86, badges86, pills86, shut86 }
             );
 
             // 87. The chat's own project's agents lead the @ list: with A and the asleep F (last in the roster) moved to a
@@ -49986,7 +50044,7 @@ const agentChat = {
             const listed87 = await polishWaitFor(h, `!!document.querySelector('[data-chat-mention^="ref:agent:"]')`, 8000);
             const list87 = await acMentionState(h);
             await h.shot("cdp-shots/agent-chat-87-same-project-first.png");
-            const refs87 = (list87?.rows ?? []).map((r) => r.key).filter((k) => k.startsWith("ref:agent:"));
+            const refs87 = (list87?.rows ?? []).map((r) => r.key).filter((k) => parseRefKey(k)?.kind === "agent");
             await acClear(h, acBox(A));
             await polishWaitFor(h, `!document.querySelector("[data-chat-mentions]")`, 3000);
             await acType(h, acBox(A), `đọc @agent:${F.slice(0, 4)}`, false);
@@ -50001,8 +50059,8 @@ const agentChat = {
             await AC.setRoster(h, acRoster(ctx));
             rec(
                 "87. with A and F (last in the roster) in a project of their own, @agent lists F first among the agents; @agent:<F's first 4 characters> lists F as its one ref row, and Enter writes `agent:<F's 8 characters> `",
-                listed87 && refs87[0] === `ref:agent:${F}` && listedId87 && idRefs87.length === 1 &&
-                    idRefs87[0] === `ref:agent:${F}` && written87,
+                listed87 && refs87[0] === refKey("agent", F) && listedId87 && idRefs87.length === 1 &&
+                    idRefs87[0] === refKey("agent", F) && written87,
                 { refs87, idRefs87, want87, written87 }
             );
 
@@ -53579,7 +53637,7 @@ const chatRefBadges = {
             await acType(h, acBox(A), "đọc @agent", false);
             const listed = await polishWaitFor(h, `!!document.querySelector('[data-chat-mention^="ref:agent:"]')`, 8000);
             const list = await acMentionState(h);
-            const firstKey = (list?.rows ?? []).map((r) => r.key).find((k) => k.startsWith("ref:agent:")) ?? "";
+            const firstKey = (list?.rows ?? []).map((r) => r.key).find((k) => parseRefKey(k)?.kind === "agent") ?? "";
             await acKey(h, acKeys.enter);
             const want = `đọc agent:${B8} `;
             const written = await polishWaitFor(h, `${crbBoxText(acBox(A))} === ${JSON.stringify(want)}`, 3000);
@@ -53588,7 +53646,7 @@ const chatRefBadges = {
             const text6 = await h.ev(crbBoxText(acBox(A)));
             rec(
                 "6. @agent lists B; Enter writes `agent:<B> ` (the box's text exactly that) and the box draws B's resolved badge, not selected, its title starting with B's name and not offering to open it (a click there selects)",
-                listed && firstKey === `ref:agent:${B}` && written && boxed && inBoxBadge?.state === "resolved" && inBoxBadge.mark === "runtime" &&
+                listed && firstKey === refKey("agent", B) && written && boxed && inBoxBadge?.state === "resolved" && inBoxBadge.mark === "runtime" &&
                     inBoxBadge.name === CRB_NAME_B && inBoxBadge.selected === "false" && text6 === want &&
                     inBoxBadge.title?.startsWith(CRB_NAME_B) === true && !inBoxBadge.title.includes("click to open"),
                 { listed, firstKey, written, boxed, inBoxBadge, text6 }
@@ -53625,7 +53683,7 @@ const chatRefBadges = {
             await crbSeed(h, ctx);
             await acClear(h, acBox(A));
             await acType(h, acBox(A), "đọc @init", false);
-            const effortKey = `ref:effort:${ctx.effortId}`;
+            const effortKey = refKey("effort", ctx.effortId);
             const effortListed = await polishWaitFor(h, `!!document.querySelector('[data-chat-mention="${effortKey}"]')`, 8000);
             const effortList = await acMentionState(h);
             await polishNap(300);
@@ -53642,7 +53700,7 @@ const chatRefBadges = {
 
             await crbSeed(h, ctx);
             await acType(h, acBox(A), "đọc @conv", false);
-            const sessionKey = `ref:session:${CRB_SESSION_ID}`;
+            const sessionKey = refKey("session", CRB_SESSION_ID);
             const sessionListed = await polishWaitFor(h, `!!document.querySelector('[data-chat-mention="${sessionKey}"]')`, 8000);
             const sessionList = await acMentionState(h);
             await polishNap(300);
