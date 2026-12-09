@@ -25,6 +25,7 @@
 // you list (sidecarneeds.ts), the active run and its lead, the plan rings, the orbit's eight agents, and the `need` act
 // that opens a Jarvis row. Its stores rebuild only while a page is live.
 
+import { sidecarShownAtom } from "@/app/cockpit/sidecarshown";
 import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
@@ -196,6 +197,8 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
         // the page is hidden (it said so): nothing is built or sent until it shows again. Each snapshot is parsed and
         // drawn in Sidecar's own WebContent process, whose heap climbs with them (95 to 110 MB on a Mac, 2026-11-18)
         let hidden = false;
+        // what the main window's stores read to know Sidecar's wall is on a screen (sidecarshown.ts)
+        const syncShown = () => globalStore.set(sidecarShownAtom, live && !hidden);
 
         // The dashboard (plan Task 4): what waits on you, the active run and who leads it.
         // the Jarvis rows' peek rows of the last build, by need key: a `need` act opens the target the tray's peek opens
@@ -274,6 +277,7 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
         const isLive = () => {
             if (held()) {
                 live = false;
+                syncShown();
                 cancelTimer();
                 stopFeeds();
                 return false;
@@ -582,6 +586,7 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
             live = true;
             // a page that loads is shown; a hidden one says so after its first snapshot
             hidden = false;
+            syncShown();
             // a reloaded or reopened page has none of the last snapshot: this one goes out even if nothing changed
             feed = afterHello(feed);
             // a reloaded page starts with its resource panel shut: it says so again if it opens it
@@ -718,6 +723,7 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
                     return;
                 case "visible":
                     hidden = !act.visible;
+                    syncShown();
                     cancelTimer();
                     if (!hidden && isLive()) {
                         // what changed while it was hidden was never sent: this one goes out even if the last did not change
@@ -925,6 +931,7 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
             listen<unknown>(SIDECAR_ACT_EVENT, (e) => onAct(e.payload)),
             listen(SIDECAR_CLOSED_EVENT, () => {
                 live = false;
+                syncShown();
                 feed = afterClosed();
                 cancelTimer();
                 stopFeeds();
@@ -932,6 +939,7 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
         ];
         return () => {
             mounted = false;
+            globalStore.set(sidecarShownAtom, false);
             cancelTimer();
             stopFeeds();
             needNoteTimers.forEach((t) => clearTimeout(t));
