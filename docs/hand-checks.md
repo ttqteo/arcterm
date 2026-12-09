@@ -24,6 +24,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **Vault sync asks for no password** (`syncGitEnv` in `pkg/wavevault/git.go`, `noPromptEnv` in
+  `pkg/gitaccount/gitconfig.go`, 5e654c277; unit tests only). Install the build. Point the vault at a remote git has no
+  token for (or take the vault folder off its account in Settings → GitHub accounts), then end an agent turn: no "Git for
+  Windows" password dialog opens, and the vault's sync status shows the failed fetch instead. Put the folder back after.
 - [ ] (arcterm) **An agent closes its own tab** (`wsh agents close --self`, the `agent-hook --end-conversation` hook on
   EndConversation, `uiclient.ts` handle_uiagentcloseself; unit tests only, never run in the app). Install the build (the
   hook is written at launch). Tell an agent "close yourself" and let it run `wsh agents close --self`: it prints
