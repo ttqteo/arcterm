@@ -588,12 +588,14 @@ export function sendFailLogLine(blockId: string, text: string, f: SendFailure): 
  *  with a break or past PASTE_OVER goes as a paste, any other is typed. A line that ends on an `@` word (a file
  *  mention) gets a space after it: with the caret still on that word Claude Code's @ suggestions stay open, and the Enter
  *  took the suggestion (writing `@path ` back) instead of submitting, so the message sat in its box until the next send
- *  joined it (2026-11-16). The echo check and the pending bubble's match both ignore edge whitespace. */
+ *  joined it (2026-11-16). A line that ends on `\` gets one too: Claude Code reads `\` then Enter as a line break (its
+ *  multiline key), so the message sat in its box as `text` and a new line (2026-12-09; `\` sits just above Enter, and a
+ *  slip types it). The echo check and the pending bubble's match both ignore edge whitespace. */
 export function submitSteps(line: string): SubmitStep[] {
     if (line === "") {
         return [{ kind: "enter" }];
     }
-    const text = /(^|\s)@\S*$/.test(line) ? `${line} ` : line;
+    const text = /(^|\s)@\S*$/.test(line) || line.endsWith("\\") ? `${line} ` : line;
     return [
         pastesBody(text) ? { kind: "paste", text } : { kind: "type", text },
         { kind: "wait", ms: submitDelayMs(text.length), echo: text },

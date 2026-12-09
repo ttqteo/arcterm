@@ -614,6 +614,18 @@ describe("submitSteps", () => {
         expect(submitSteps(`a\n${path}`)[0]).toEqual({ kind: "paste", text: `a\n${path} ` });
     });
 
+    // Claude Code reads `\` then Enter as a line break, so a message ending on `\` sat in its box on two lines
+    // (2026-12-09)
+    it("types a space after a trailing backslash so the Enter submits", () => {
+        expect(submitSteps("bả build rồi\\")).toEqual([
+            { kind: "type", text: "bả build rồi\\ " },
+            { kind: "wait", ms: 80, echo: "bả build rồi\\ " },
+            { kind: "enter" },
+        ]);
+        expect(submitSteps("a\nb\\")[0]).toEqual({ kind: "paste", text: "a\nb\\ " });
+        expect(submitSteps("C:\\tmp\\x")[0]).toEqual({ kind: "type", text: "C:\\tmp\\x" });
+    });
+
     it("adds nothing when the @ mention is not the last word", () => {
         const text = "@src/app.ts read it";
         expect(submitSteps(text)[0]).toEqual({ kind: "type", text });
