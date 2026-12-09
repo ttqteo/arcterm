@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
   (`@EBSI Web Security Monthly…`): the list stays open while a file still holds every word.
 - An agent you tell to close can close its own tab: `wsh agents close --self`. A Claude agent that ends the
   conversation closes its tab the same way. Either one can be brought back with Ctrl+Shift+T.
+- A board's drawer draws a few main boxes of a drawing as hand-drawn icons (a database, a person, a shield…) with the
+  label underneath, in place of a plain box; the other boxes stay plain.
 
 ### Changed
 
