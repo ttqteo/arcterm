@@ -1,10 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The servers listening in each agent's project, polled while the rail is mounted: the backend has no sweeper, so the
+// The servers listening in each agent's project, polled while the rail is on screen: the backend has no sweeper, so the
 // rail asks (pkg/devservers, ListDevServers) and keeps the last answer here, keyed by agent id. Labels, matching and the
 // poll interval are devserversmodel.ts; agentdetailsrail.tsx renders.
 
+import { pollWhileShown, type VisibilityDoc } from "@/app/element/pagehidden";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -35,27 +36,41 @@ function writeEntry(agentId: string, next: (prev: DevServersEntry) => DevServers
     globalStore.set(devServersAtom, (map) => ({ ...map, [agentId]: next(entryFor(map, agentId) ?? NONE) }));
 }
 
-// Polls the agent's project for listening servers: at once, then every pollMs(railVisible), none while the window is
-// hidden. With neither a cwd nor a block id (a subagent's interior, an ended session) nothing is asked and nothing
-// is listed. A failed poll keeps the last servers and marks the entry failed; a reply that lands after the inputs
-// changed or the rail unmounted is dropped.
+/** Asks at once, then every pollMs(railVisible) while the window shows, and once each time it shows again. */
+export function startDevServersPoll(poll: () => void, railVisible: boolean, doc?: VisibilityDoc): () => void {
+    poll();
+    return pollWhileShown(poll, pollMs(railVisible), doc);
+}
+
+/** Whether the rail asks at all: it needs a cwd or a block to ask about, and the Agent surface on screen (it stays
+ *  mounted under the other surfaces, where each ask scanned the machine's processes for a list nobody saw). */
+export function devServersPolled(cwd: string | null, blockId: string | undefined, onScreen: boolean): boolean {
+    return onScreen && (Boolean(cwd) || Boolean(blockId));
+}
+
+// Polls the agent's project for listening servers (startDevServersPoll) while devServersPolled. With neither a cwd nor
+// a block id (a subagent's interior, an ended session) nothing is asked and nothing is listed; off screen the last
+// answer stays listed and the rail asks again when it comes back. A failed poll keeps the last servers and marks the
+// entry failed; a reply that lands after the inputs changed or the rail unmounted is dropped.
 export function useDevServers(
     agentId: string,
     cwd: string | null,
     blockId: string | undefined,
-    railVisible: boolean
+    railVisible: boolean,
+    onScreen: boolean
 ): DevServersEntry {
     const stored = entryFor(useAtomValue(devServersAtom), agentId);
     const active = Boolean(cwd) || Boolean(blockId);
+    const polled = devServersPolled(cwd, blockId, onScreen);
     useEffect(() => {
-        if (!active) {
+        if (!polled) {
             return;
         }
         let cancelled = false;
         let inflight = false;
         const poll = async () => {
             // one ask at a time, so a slow sweep never lets an older reply land after a newer one
-            if (document.hidden || inflight) {
+            if (inflight) {
                 return;
             }
             inflight = true;
@@ -80,13 +95,12 @@ export function useDevServers(
                 inflight = false;
             }
         };
-        fireAndForget(poll);
-        const timer = setInterval(() => fireAndForget(poll), pollMs(railVisible));
+        const stop = startDevServersPoll(() => fireAndForget(poll), railVisible);
         return () => {
             cancelled = true;
-            clearInterval(timer);
+            stop();
         };
-    }, [agentId, cwd, blockId, railVisible, active]);
+    }, [agentId, cwd, blockId, railVisible, polled]);
     return active && stored != null ? stored : NONE;
 }
 

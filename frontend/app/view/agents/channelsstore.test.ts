@@ -50,7 +50,8 @@ describe("loadActiveChannelStreams", () => {
         await loadActiveChannelStreams("c-fill");
 
         expect(runChanges).toHaveBeenCalledTimes(1);
-        expect(runChanges.mock.calls[0][1]).toStrictEqual({ channelid: "c-fill", known: {} });
+        // the rows come cut: a run's report and evidence sections are read from the run itself, not from this list
+        expect(runChanges.mock.calls[0][1]).toStrictEqual({ channelid: "c-fill", known: {}, goalmax: 300 });
         expect(channelMessages).toHaveBeenCalledTimes(1);
         expect(channelMessages.mock.calls[0][1]).toStrictEqual({ channelid: "c-fill" });
         expect(globalStore.get(activeChannelRunsAtom)).toStrictEqual([run("r1", 3, 10), run("r2", 1, 20)]);
@@ -79,7 +80,7 @@ describe("loadActiveChannelStreams", () => {
         runChanges.mockResolvedValue({ runids: ["r1", "r2"], runs: [run("r2", 1, 20)] });
         await loadActiveChannelStreams("c-same");
 
-        expect(runChanges.mock.calls[1][1]).toStrictEqual({ channelid: "c-same", known: { r1: 1 } });
+        expect(runChanges.mock.calls[1][1]).toStrictEqual({ channelid: "c-same", known: { r1: 1 }, goalmax: 300 });
         expect(globalStore.get(activeChannelRunsAtom)).toStrictEqual([run("r1", 1, 10), run("r2", 1, 20)]);
     });
 
@@ -94,7 +95,7 @@ describe("loadActiveChannelStreams", () => {
         runChanges.mockResolvedValue({ runids: ["r2"], runs: [run("r2", 1, 20)] });
         await loadActiveChannelStreams("c-second");
 
-        expect(runChanges.mock.calls[1][1]).toStrictEqual({ channelid: "c-second", known: {} });
+        expect(runChanges.mock.calls[1][1]).toStrictEqual({ channelid: "c-second", known: {}, goalmax: 300 });
         expect(globalStore.get(activeChannelRunsAtom)).toStrictEqual([run("r2", 1, 20)]);
     });
 

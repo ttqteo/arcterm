@@ -286,6 +286,21 @@ describe("an agent's remembered folder", () => {
     });
 });
 
+/** a document stand-in whose visibility a case sets, firing visibilitychange as a browser would */
+function visibilityDoc() {
+    const listeners = new Set<() => void>();
+    const doc = {
+        visibilityState: "visible" as DocumentVisibilityState,
+        addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+        set(state: DocumentVisibilityState) {
+            doc.visibilityState = state;
+            listeners.forEach((fn) => fn());
+        },
+    };
+    return doc;
+}
+
 describe("startChangesPoll", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
@@ -316,6 +331,26 @@ describe("startChangesPoll", () => {
         stop();
         await vi.advanceTimersByTimeAsync(5_000);
         expect(gitChanges).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads no git while the window is hidden, and reads once it shows again", async () => {
+        gitChanges.mockResolvedValue({ isrepo: true, branch: "main", statusz: "", numstat: "" });
+        await loadFilesForScope(projectScopeVal("proj"));
+        gitChanges.mockClear();
+        const doc = visibilityDoc();
+
+        const stop = startChangesPoll(10_000, doc as unknown as Document);
+        doc.set("hidden");
+        // ten minutes minimized: 60 ticks before
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        expect(gitChanges).not.toHaveBeenCalled();
+
+        doc.set("visible");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(gitChanges).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(gitChanges).toHaveBeenCalledTimes(2);
+        stop();
     });
 
     it("is a harmless no-op tick before anything has loaded", async () => {

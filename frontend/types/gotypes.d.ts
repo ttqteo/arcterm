@@ -1524,6 +1524,7 @@ declare global {
     // wshrpc.CommandCouncilListData
     type CommandCouncilListData = {
         project?: string;
+        brief?: boolean;
     };
 
     // wshrpc.CommandCouncilMemoryData
@@ -2166,6 +2167,7 @@ declare global {
     type CommandGetChannelRunChangesData = {
         channelid: string;
         known?: {[key: string]: number};
+        goalmax?: number;
     };
 
     // wshrpc.CommandGetChannelRunChangesRtnData
@@ -2179,6 +2181,7 @@ declare global {
         channelid: string;
         originonly?: boolean;
         goalmax?: number;
+        landline?: boolean;
     };
 
     // wshrpc.CommandGetChannelRunsRtnData
@@ -2527,6 +2530,7 @@ declare global {
         sessionstartts?: number;
         branchbase?: boolean;
         end?: string;
+        countsonly?: boolean;
     };
 
     // wshrpc.CommandGitChangesRtnData
@@ -6909,6 +6913,13 @@ declare global {
     type StorageSkipped = {
         id: string;
         reason: string;
+    };
+
+    // storage.StorageState
+    type StorageState = {
+        scannedts: number;
+        scanning: boolean;
+        sizing?: StorageSizing;
     };
 
     // wshrpc.StreamMeta

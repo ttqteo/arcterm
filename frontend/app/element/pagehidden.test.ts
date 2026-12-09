@@ -7,6 +7,7 @@ import {
     finishRunning,
     installHiddenMotion,
     pageHidden,
+    pollWhileShown,
     resetHiddenMotionForTest,
     trackRun,
     whileShown,
@@ -192,5 +193,52 @@ describe("whileShown", () => {
         doc.set("visible");
         vi.advanceTimersByTime(1000);
         expect(counter.ticks).toBe(0);
+    });
+});
+
+describe("pollWhileShown", () => {
+    it("reads on its cadence while shown, never while hidden, and at once when the page shows again", () => {
+        vi.useFakeTimers();
+        const doc = fakeDoc();
+        const read = vi.fn();
+        pollWhileShown(read, 10_000, doc as unknown as Document);
+        // the caller made its own first read: none at set-up
+        expect(read).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(20_000);
+        expect(read).toHaveBeenCalledTimes(2);
+
+        doc.set("hidden");
+        vi.advanceTimersByTime(10 * 60_000);
+        expect(read).toHaveBeenCalledTimes(2);
+
+        doc.set("visible");
+        expect(read).toHaveBeenCalledTimes(3);
+        vi.advanceTimersByTime(10_000);
+        expect(read).toHaveBeenCalledTimes(4);
+    });
+
+    it("reads when a page that booted hidden first shows", () => {
+        vi.useFakeTimers();
+        const doc = fakeDoc();
+        doc.visibilityState = "hidden";
+        const read = vi.fn();
+        pollWhileShown(read, 10_000, doc as unknown as Document);
+        vi.advanceTimersByTime(60_000);
+        expect(read).not.toHaveBeenCalled();
+        doc.set("visible");
+        expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops reading and listening when disposed", () => {
+        vi.useFakeTimers();
+        const doc = fakeDoc();
+        const read = vi.fn();
+        const dispose = pollWhileShown(read, 10_000, doc as unknown as Document);
+        dispose();
+        expect(doc.listening()).toBe(0);
+        vi.advanceTimersByTime(60_000);
+        doc.set("hidden");
+        doc.set("visible");
+        expect(read).not.toHaveBeenCalled();
     });
 });

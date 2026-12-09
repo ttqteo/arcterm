@@ -227,9 +227,10 @@ export function dropAt(pointerX: number, ledge: Ledge): number {
     return clampX(pointerX - PET_PX / 2, ledge);
 }
 
-/** The delay to schedule the next step with: none while the tab is hidden, so the loop stops there. */
-export function nextTick(delayMs: number | null, hidden: boolean): number | null {
-    return hidden ? null : delayMs;
+/** The delay to schedule the next step with: none while the sprite is off screen (the page hidden, or the sprite under
+ * display:none), so the loop stops there. */
+export function nextTick(delayMs: number | null, offScreen: boolean): number | null {
+    return offScreen ? null : delayMs;
 }
 
 // A clear left edge 80-200 px from x, uniform over every such whole px; the clear spot nearest home when

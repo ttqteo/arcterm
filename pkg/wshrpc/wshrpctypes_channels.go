@@ -46,6 +46,9 @@ type CommandGetChannelRunsData struct {
 	// line needs no plan of 240 KB pasted into one. A cut list also leaves out each run's report and its evidence's
 	// sections, keeping the evidence's totals and verification (wshserver cutRun)
 	GoalMax int `json:"goalmax,omitempty"`
+	// LandLine keeps only the runs whose land is queued or pending: the project's line, which is all a land's place in
+	// it reads (orchestrate.LandPlace) besides the run itself. OriginOnly and GoalMax still apply to what is kept.
+	LandLine bool `json:"landline,omitempty"`
 }
 
 type CommandGetChannelRunsRtnData struct {
@@ -64,6 +67,10 @@ type CommandGetRunRtnData struct {
 type CommandGetChannelRunChangesData struct {
 	ChannelId string         `json:"channelid"`
 	Known     map[string]int `json:"known,omitempty"` // run id -> the version the caller holds
+	// GoalMax cuts each returned run as a cut list does (CommandGetChannelRunsData.GoalMax: the goal to this many runes,
+	// no report, no evidence sections), 0 returning them whole. A cut run keeps its version, so Known still works;
+	// RunIds is the same either way.
+	GoalMax int `json:"goalmax,omitempty"`
 }
 
 type CommandGetChannelRunChangesRtnData struct {

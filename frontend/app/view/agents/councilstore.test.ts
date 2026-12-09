@@ -123,15 +123,21 @@ beforeEach(() => {
 });
 
 describe("loading", () => {
-    it("reads a project's councils into its list and into the atoms already read", async () => {
-        get.mockResolvedValue(council("a1", "D:\\code\\a"));
+    it("reads a project's councils brief into its list, and leaves the atoms already read as they are", async () => {
+        const whole = council("a1", "D:\\code\\a", {
+            proposals: [{ id: "P1", author: "ux", title: "T", argument: "A", ts: 1 }],
+        });
+        get.mockResolvedValue(whole);
         await loadCouncil("a1");
+        get.mockClear();
         list.mockResolvedValue([council("a1", "D:\\code\\a", { round: 2 }), council("a2", "D:\\code\\a")]);
         await loadCouncils("D:\\code\\a");
-        expect(list).toHaveBeenCalledWith(TabRpcClient, { project: "D:\\code\\a" });
+        expect(list).toHaveBeenCalledWith(TabRpcClient, { project: "D:\\code\\a", brief: true });
         expect(globalStore.get(councilListAtom("D:\\code\\a"))?.map((c) => c.id)).toEqual(["a1", "a2"]);
-        expect(globalStore.get(councilAtom("a1"))?.round).toBe(2);
+        // a brief row never stands in for the whole council a view holds, and the row is no newer: nothing is read
+        expect(globalStore.get(councilAtom("a1"))).toBe(whole);
         expect(globalStore.get(councilAtom("a2"))).toBeNull();
+        expect(get).not.toHaveBeenCalled();
     });
 
     it("answers loads of one project that come while its read is under way with that one read", async () => {
@@ -463,6 +469,105 @@ describe("council:changed", () => {
         late([council("h1", "/p/h", { updated: 1 }), council("h2", "/p/h", { updated: 0 })]);
         await reading;
         expect(idsOf(m, "/p/h")).toEqual(["h2"]);
+    });
+});
+
+// The list is brief (council.Brief cuts the bodies), so a row never stands in for the whole council a view reads from
+// councilAtom. A row newer than the whole council held means a change event was missed: that one council is read whole.
+describe("the brief list", () => {
+    async function fresh() {
+        vi.resetModules();
+        const store = await import("./councilstore");
+        const { globalStore } = await import("@/app/store/jotaiStore");
+        const { RpcApi } = await import("@/app/store/wshclientapi");
+        return {
+            ...store,
+            globalStore,
+            get: vi.mocked(RpcApi.CouncilGetCommand),
+            list: vi.mocked(RpcApi.CouncilListCommand),
+        };
+    }
+    const asked = (m: Awaited<ReturnType<typeof fresh>>) => m.list.mock.calls.map(([, data]) => data);
+
+    it("asks every project's list brief", async () => {
+        const m = await fresh();
+        m.list.mockResolvedValue([]);
+        await m.loadCouncils("/p/a");
+        await m.loadCouncils("");
+        expect(asked(m)).toEqual([
+            { project: "/p/a", brief: true },
+            { project: "", brief: true },
+        ]);
+    });
+
+    it("keeps a whole council a view holds when its brief row comes, older or the same", async () => {
+        const m = await fresh();
+        const whole = council("a", "/p/a", { updated: 5, round: 3 });
+        m.get.mockResolvedValue(whole);
+        await m.loadCouncil("a");
+        m.get.mockClear();
+        m.list.mockResolvedValue([council("a", "/p/a", { updated: 5, round: 1 })]);
+        await m.loadCouncils("/p/a");
+        m.list.mockResolvedValue([council("a", "/p/a", { updated: 4, round: 1 })]);
+        await m.loadCouncils("");
+        await settle();
+        expect(m.globalStore.get(m.councilAtom("a"))).toBe(whole);
+        expect(m.get).not.toHaveBeenCalled();
+    });
+
+    it("reads a council nothing read no more than before: not at all", async () => {
+        const m = await fresh();
+        m.list.mockResolvedValue([council("a", "/p/a", { updated: 9 })]);
+        await m.loadCouncils("/p/a");
+        await settle();
+        expect(m.get).not.toHaveBeenCalled();
+        expect(m.globalStore.get(m.councilAtom("a"))).toBeNull();
+    });
+
+    it("reads the whole council when its row is newer than the one held, once for every list that shows the row", async () => {
+        const m = await fresh();
+        m.get.mockResolvedValue(council("a", "/p/a", { updated: 5 }));
+        await m.loadCouncil("a");
+        m.get.mockClear();
+
+        let answer!: (c: Council) => void;
+        m.get.mockImplementationOnce(() => new Promise<Council>((resolve) => (answer = resolve)));
+        m.list.mockResolvedValue([council("a", "/p/a", { updated: 8 })]);
+        await m.loadCouncils("/p/a");
+        await m.loadCouncils("");
+        expect(m.get).toHaveBeenCalledTimes(1);
+        expect(m.get).toHaveBeenCalledWith(TabRpcClient, { id: "a" });
+
+        const reread = council("a", "/p/a", { updated: 8, round: 4 });
+        answer(reread);
+        await settle();
+        expect(m.globalStore.get(m.councilAtom("a"))).toBe(reread);
+
+        // the row is no newer than what was read now: no further read; a still newer row reads again
+        await m.loadCouncils("/p/a");
+        await settle();
+        expect(m.get).toHaveBeenCalledTimes(1);
+        m.get.mockResolvedValueOnce(council("a", "/p/a", { updated: 12 }));
+        m.list.mockResolvedValue([council("a", "/p/a", { updated: 12 })]);
+        await m.loadCouncils("/p/a");
+        await settle();
+        expect(m.get).toHaveBeenCalledTimes(2);
+        expect(m.globalStore.get(m.councilAtom("a"))?.updated).toBe(12);
+    });
+
+    it("lists the brief rows as they came, and puts a whole council a change event brought over its row", async () => {
+        const m = await fresh();
+        const row = council("a", "/p/a", { updated: 2 });
+        m.list.mockResolvedValue([row, council("b", "/p/a", { updated: 1 })]);
+        await m.loadCouncils("/p/a");
+        expect(m.globalStore.get(m.councilListAtom("/p/a"))?.[0]).toBe(row);
+
+        const saved = council("a", "/p/a", { updated: 6, round: 3 });
+        m.get.mockResolvedValue(saved);
+        emit({ id: "a", project: "/p/a" });
+        await settle();
+        expect(m.globalStore.get(m.councilListAtom("/p/a"))?.map((c) => c.id)).toEqual(["a", "b"]);
+        expect(m.globalStore.get(m.councilListAtom("/p/a"))?.[0]).toBe(saved);
     });
 });
 

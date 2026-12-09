@@ -82,6 +82,10 @@ type CommandCouncilStartData struct {
 // CommandCouncilListData lists the councils of one project, newest first; an empty project lists them all.
 type CommandCouncilListData struct {
 	Project string `json:"project,omitempty"`
+	// Brief answers each council through council.Brief: the same Council with its bodies cut (proposal and reply text,
+	// the timeline, the figures), for a list that shows state, feature and times. A view that shows a council reads it
+	// with CouncilGet.
+	Brief bool `json:"brief,omitempty"`
 }
 
 // CommandCouncilIdData names one council: Get, Summarize and Stop take it.

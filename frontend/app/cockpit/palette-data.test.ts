@@ -48,6 +48,16 @@ describe("loadAllRuns", () => {
         await second;
         expect(globalStore.get(allRunsAtom).map((p) => p.run.id)).toEqual(["fresh"]);
     });
+    // the palette lists every channel's runs by their goal: 44 MB whole at each open, and it reads no report or evidence
+    it("asks each channel's runs with the goal cut to a line's worth", async () => {
+        vi.mocked(RpcApi.GetChannelRunsCommand).mockReset();
+        vi.mocked(RpcApi.GetChannelRunsCommand).mockResolvedValue({ runs: [] } as any);
+        await loadAllRuns([{ oid: "a" } as Channel, { oid: "b" } as Channel]);
+        expect(vi.mocked(RpcApi.GetChannelRunsCommand).mock.calls.map((c) => c[1])).toStrictEqual([
+            { channelid: "a", goalmax: 300 },
+            { channelid: "b", goalmax: 300 },
+        ]);
+    });
     it("loads the events of every unfinished run, which Relaunch reads", async () => {
         vi.mocked(RpcApi.GetChannelRunsCommand).mockResolvedValue({
             runs: [{ id: "live", status: "executing" } as Run, { id: "over", status: "done" } as Run],
