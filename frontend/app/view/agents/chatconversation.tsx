@@ -2809,7 +2809,7 @@ export function ChatConversation({
             ...ruleBefore(item.key),
             ...(paired == null ? chatStudyBefore(study, item.key, ITEM_GAP) : []),
             row,
-            ...(paired == null ? chatStudyAfter(study, item.key, ITEM_GAP) : []),
+            ...(paired == null ? chatStudyAfter(study, item.key, ITEM_GAP, model) : []),
             ...(judgeKey != null && agent != null
                 ? [
                       <ChatJudgeLine

@@ -127,6 +127,9 @@ Frontend structure:
 Spec `docs/superpowers/specs/2026-12-09-english-study-mode-design.md`; its "Builder decisions" section is binding. An
 English only switch makes every Claude agent the person chats with write at their level, corrects each message they send,
 folds a summary under each reply, fills a notebook of words for spaced review, and sets a daily typed interview practice.
+A second spec, `docs/superpowers/specs/2026-12-09-study-tips-design.md` (its "Builder decisions" are binding too), adds
+tips, the English hours schedule, Say lines, the words of the day and the use-it sentence; they are described after the
+flow and in "Where files live".
 
 **One owner: `pkg/study` in wavesrv holds every study fact** (toggle, level, notes, notebook, counters, recaps). The hook,
 the mod and the cockpit only ask it, through the `StudyCommands` RPCs (`pkg/wshrpc/wshrpctypes_study.go`; the glue is
@@ -149,8 +152,13 @@ reads a study file but wavesrv.
    A reply's call is begun for every answer and wavesrv answers it with nothing unless the session's last prompt was a
    study message. What the mod makes never enters the agent's context.
 3. **The note is stored** by `StudyHookEnd`: `parse.go` reads haiku's tagged lines (`BETTER/FIX/ALSO`, `GOOD`, `INEN`,
-   `SHORT/VI/WORD`, never JSON), the note goes to the machine, words go to the notebook, `FIX` lines to the mistake log
-   and the counters to the vault, and `study:changed notes` goes out. An empty or failed answer stores `state: failed`.
+   `SHORT/VI/WORD`, and the tips spec's `SAY` and `TIP`, never JSON), the note goes to the machine, words go to the
+   notebook, `FIX` lines to the mistake log and the counters to the vault, and `study:changed notes` goes out. An empty or
+   failed answer stores `state: failed`. A `SAY: <Vietnamese phrase> => <English>` line (a mostly-English message with a
+   Vietnamese phrase inside) makes the verdict `fix`, puts the English in the notebook (source `say`) and stays out of the
+   mistake log and every counter. A reading note's `TIP:` line is one of the two Reading tip ids Go knows (`read-skim`,
+   `read-long-sentence`) and a bad one is dropped without failing the note. `settle` sets each fix's `Tip` (`full`, or
+   `chip` from the fourth time) from the tip counter before the note is stored, so a note redrawn later keeps its look.
 4. **Chat draws it** (`frontend/app/view/study/chatstudy*.ts(x)`): the correction box under the bubble, the Reading card
    for a long paste, the In short / Tóm tắt tiếng Việt rows under a reply, and the toggle lines. It reads
    `StudyNotes{session}` on mount, on reconnect and on `study:changed notes`. A note still pending 6 s after Chat drew
@@ -163,6 +171,42 @@ reads a study file but wavesrv.
    haiku headless (`practice.go`; the notes folder is cut into units by heading and tagged by `interview.go`), and the
    Monday re-evaluation (`weekly.go` `RunWeekly`) is a rule over the counters, no model, run by the first `StudyState`
    on or after Monday whose week has no recap.
+6. **The English hours** (`schedule.go`) run in wavesrv with no agent, so the switch changes on time with Chat closed.
+   `Service.StartSchedule` (started by `wshserver.StartStudySchedule` from `cmd/server/main-server.go`; a snapshot store
+   skips it, since it writes the vault) ticks every minute, finds the newest start or end boundary of the hours at or
+   before now and, when it is newer than the one this machine last applied (`schedule.json`), applies it once: the start
+   turns English only on unless today is before `offUntil`, the end turns it off. A machine that slept through 9:00 turns
+   it on when it wakes, and a manual turn between two boundaries stays until the next one. The hours are the machine-local
+   setting `study:hours`, read each tick (`""` is `mon-fri 09:00-18:00`, `off` turns the schedule off, otherwise
+   `<day>-<day> HH:MM-HH:MM`; `ParseHours`, an unparsable value reads as the default and is logged once). A manual off
+   (`StudySet englishonly=false`) inside this machine's hours also writes `offUntil`, the next working day, so no machine's
+   schedule turns the switch back on before then; a manual on clears it, and the schedule's own end-of-hours off never
+   writes it. `scheduleView` adds `Hours`, `Until` and `OffToday` to the state the toggle's label reads
+   (`studytoggle.ts`); writing `study:hours` publishes no study event, so the rail reads the state again after it saves.
+   A machine with no `schedule.json` applies the newest boundary on its first tick.
+7. **The words of the day** (`daily.go`): the first read of a day (State, Words or Overview) writes
+   `<vault>/study/daily/<date>.json` (`{"date", "words"}`, the spellings; the meaning and the done mark come from the
+   notebook) under a lock, at most 10 words: New words still left from the newest earlier list, then New notebook words
+   by how often they came again (`Seen`, bumped when a word the notebook has comes again), then words of the embedded
+   word lists, which enter the notebook with source `list`, the tag `word list` and the list's sentence. A New word that
+   is not in today's list is `Waiting`: not due, not in the review queue and not in `Due`. With no list file for today
+   nothing waits, so a missing file never hides words; the list is not topped up during the day. The word lists are
+   `pkg/study/decks/{office,academic,interview}.json`, embedded in wavesrv (`go:embed`, `decks.go`; `Config.Decks`
+   replaces them in tests); no model is called to make a day's list.
+8. **Use it in a sentence**: `StudyUseItCommand {word, sentence}` (`useit.go`) runs one headless haiku call (30 s cut)
+   with `userSystem` at the person's level, whatever the switch. It answers `{verdict, better, good, fixes, used}`;
+   `used` (a verdict other than `vi`, the word present, not inside a fix's wrong span) adds the tag `you wrote it` and
+   does not move the review. Its fixes go to the mistake log and get their tip modes; no day counter moves, and only a
+   `words` event goes out.
+
+**Mistake kinds and tips.** A `kind` is one of eight fixed ids (`kinds.go`: `article`, `plural`, `third-s`, `tense`,
+`literal`, `preposition`, `word-order`, `other`). `CategorizeKind` maps free text onto them by a keyword table, on write
+and on read (`normKind`), so the old rows of the append-only, synced log group under the new kinds without being
+rewritten. The tips' text, five sections and the mistakes table's sample rows live only in the frontend
+(`frontend/app/view/study/studytips.ts`); the kind labels exist twice, in `kinds.go` and `studytips.ts`, each file
+pointing at the other. A tip is opened through the one router (`openref.ts`): `openTarget(model, {kind: "study", tab: "tips",
+tip})`, or the address `study:tips#<tip id>`; the Tips view takes the request from `studyTipFocusAtom`, clears it at once,
+scrolls to the tip and rings it.
 
 **Who is eligible** (context line, notes, counts): a Claude agent in an arcterm block (`WAVETERM_BLOCKID` set), not
 nested, not a run's agent (`ARC_RUN_AGENT`; `isEngineTree` in the mod). Council seats, Jarvis jobs and the Background lane
@@ -173,19 +217,24 @@ run outside a block and so are out. The composer's switch shows on every Claude 
 
 **Where files live:**
 
-- **Vault** (`<vault>/study/`, syncs between machines): `state.json`, `words.json` (the notebook), `mistakes/YYYY-MM.jsonl`,
-  `days/YYYY-MM-DD.json` (the day's counters), `recaps/YYYY-Www.json`, `today/YYYY-MM-DD.json` (the day's three
-  questions and answers). Whole-file writes, temp then rename.
+- **Vault** (`<vault>/study/`, syncs between machines): `state.json` (the switch, and `offUntil`, the day before which the
+  schedule does not turn it on), `words.json` (the notebook), `mistakes/YYYY-MM.jsonl`, `days/YYYY-MM-DD.json` (the day's
+  counters), `recaps/YYYY-Www.json`, `today/YYYY-MM-DD.json` (the day's three questions and answers), `tips.json` (how
+  often each kind's tip was shown, `{"shown": {"<kind>": n}}`) and `daily/YYYY-MM-DD.json` (the day's words, `{"date",
+  "words"}`). Whole-file writes, temp then rename.
 - **This machine** (`<wave data dir>/study/`, never the vault): `notes/<session>.json` (each message's correction and each
-  reply's summary), `interview-index.json`, `counted.json` (the counts already made). The notes folder is the
-  per-machine setting `study:notesdir`, in `machineLocalKeys` (`pkg/wconfig/vaultlayer.go`).
+  reply's summary), `interview-index.json`, `counted.json` (the counts already made) and `schedule.json` (the newest
+  start or end of the hours this machine applied). The notes folder and the hours are the per-machine settings
+  `study:notesdir` and `study:hours`, in `machineLocalKeys` (`pkg/wconfig/vaultlayer.go`).
 - **`pkg/study`**: `service.go` (the Service), `hooks.go`, `headless.go`, `prompts.go` and `parse.go` (the calls),
   `notes.go`, `state.go`, `words.go` and `srs.go` (notebook and spaced review), `days.go`, `mistakes.go`, `weekly.go`,
-  `levels.go`, `todaystore.go`, `practice.go` and `interview.go`.
+  `levels.go`, `todaystore.go`, `practice.go` and `interview.go`; and the tips spec's `kinds.go`, `tipcount.go`,
+  `schedule.go`, `daily.go`, `useit.go` and `decks.go` (with `decks/*.json`).
 - **`frontend/app/view/study/`**: `studystore.ts` (the ref-counted state feed, `startStudyFeed()`), `studytoggle.ts` and
   `studytogglechip.tsx` (the composer switch), `chatstudy*` (Chat), `studyrail*`, `studytoday*` and `studynotebookview.tsx`
-  (the rail's Study tab, in `view/agents/agentrailtabs.ts`), and the Study surface's Overview and Words views. Quick
-  translate (`view/agents/translatestore.ts`) counts English lookups and adds words to the notebook.
+  (the rail's Study tab, in `view/agents/agentrailtabs.ts`), and the Study surface's Overview, Words and Tips views
+  (`studytips.ts` is the tips catalogue, `studytipsview.tsx` the Tips tab, `studyuseit.ts` the use-it step of a Words
+  review card). Quick translate (`view/agents/translatestore.ts`) counts English lookups and adds words to the notebook.
 - **The mod and the skill:** `claude/arc-mod/hooks/study-core.ts`, `skills/study/SKILL.md` (`/study`, listed as `arc:study`
   in Claude).
 - **Scenarios** (`scripts/cdp/`): `study-toggle`, `study-chat`, `study-rail` and `study-surface-*`, with the study RPCs

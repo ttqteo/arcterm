@@ -9,6 +9,7 @@ import {
     FRESH_MS,
     isFresh,
     markLabel,
+    markSentence,
     matchStudy,
     noteDraw,
     OWED_REPLY_MS,
@@ -17,6 +18,7 @@ import {
     studyTargets,
     wakeAt,
 } from "./chatstudy";
+import { tipById } from "./studytips";
 
 const you = (key: string, text: string): ChatItem => ({ kind: "you", key, text });
 const agent = (key: string, ...texts: string[]): ChatItem => ({
@@ -321,12 +323,151 @@ describe("noteDraw", () => {
                 {
                     label: "Fix",
                     fixes: [
-                        { wrong: "is fail", right: "is failing", why: "Sau is dùng V-ing" },
-                        { wrong: "zig is not found", right: "it can't find zig", why: null },
+                        { wrong: "is fail", right: "is failing", why: "Sau is dùng V-ing", tip: null },
+                        { wrong: "zig is not found", right: "it can't find zig", why: null, tip: null },
                     ],
                 },
                 { label: "Also", text: "Any idea why the build keeps failing?" },
             ],
+        });
+    });
+
+    describe("the tip under a fix", () => {
+        const fixNote = (fix: StudyFix) =>
+            note({ key: "a", kind: "user", verdict: "fix", better: "Better text", fixes: [fix] });
+        const fixesOf = (n: StudyNote) => {
+            const draw = noteDraw(n, NOW);
+            const row = draw?.kind === "box" ? draw.rows.find((r) => r.label === "Fix") : undefined;
+            return row?.label === "Fix" ? row.fixes : [];
+        };
+        const article = tipById("mistake-article")!;
+
+        it("is the whole line for a fix whose wire tip is full, named by the kind's label", () => {
+            const [fix] = fixesOf(
+                fixNote({ wrong: "fixed bug", right: "fixed a bug", why: "Thiếu a", kind: "article", tip: "full" })
+            );
+            expect(fix.tip).toEqual({
+                id: "mistake-article",
+                kind: "Articles (a/the)",
+                summary: article.summary,
+                chip: false,
+            });
+        });
+
+        it("is a chip for a fix whose wire tip is chip, which unfolds the same line", () => {
+            const [fix] = fixesOf(fixNote({ wrong: "two test", right: "two tests", kind: "plural", tip: "chip" }));
+            expect(fix.tip).toEqual({
+                id: "mistake-plural",
+                kind: "Plurals",
+                summary: tipById("mistake-plural")!.summary,
+                chip: true,
+            });
+        });
+
+        it("is nothing for a fix of the other kind, whatever its wire tip says", () => {
+            expect(fixesOf(fixNote({ wrong: "a", right: "b", kind: "other", tip: "full" }))[0].tip).toBeNull();
+        });
+
+        it("is nothing for an old note, whose fixes have no tip, even when the kind has one", () => {
+            expect(fixesOf(fixNote({ wrong: "a", right: "b", kind: "article" }))[0].tip).toBeNull();
+            expect(fixesOf(fixNote({ wrong: "a", right: "b", kind: "article", tip: "" }))[0].tip).toBeNull();
+        });
+
+        it("is nothing for a kind of free text, a fix with no kind, or a tip mode it does not know", () => {
+            expect(fixesOf(fixNote({ wrong: "a", right: "b", kind: "is + verb", tip: "full" }))[0].tip).toBeNull();
+            expect(fixesOf(fixNote({ wrong: "a", right: "b", tip: "full" }))[0].tip).toBeNull();
+            expect(fixesOf(fixNote({ wrong: "a", right: "b", kind: "article", tip: "loud" }))[0].tip).toBeNull();
+        });
+
+        it("goes with its own fix: one fix of a message can have the line and the next a chip", () => {
+            const n = note({
+                key: "a",
+                kind: "user",
+                verdict: "fix",
+                better: "b",
+                fixes: [
+                    { wrong: "x", right: "y", kind: "article", tip: "full" },
+                    { wrong: "p", right: "q", kind: "tense", tip: "chip" },
+                    { wrong: "m", right: "n", kind: "other" },
+                ],
+            });
+            expect(fixesOf(n).map((f) => f.tip?.chip ?? null)).toEqual([false, true, null]);
+        });
+    });
+
+    describe("the Say rows", () => {
+        it("go under Better, before Fix and Also", () => {
+            const n = note({
+                key: "a",
+                kind: "user",
+                verdict: "fix",
+                better: "Please clean up this function: merge the two functions.",
+                says: [{ vi: "gộp 2 hàm lại", en: "merge the two functions" }],
+                fixes: [{ wrong: "clean up this function", right: "clean up this function", why: "x" }],
+                also: "Please merge the two functions.",
+            });
+            expect(noteDraw(n, NOW)).toMatchObject({
+                kind: "box",
+                rows: [
+                    { label: "Better" },
+                    { label: "Say", says: [{ vi: "gộp 2 hàm lại", en: "merge the two functions" }] },
+                    { label: "Fix" },
+                    { label: "Also" },
+                ],
+            });
+        });
+
+        it("hold one entry per phrase, and leave out one with nothing on a side", () => {
+            const n = note({
+                key: "a",
+                kind: "user",
+                verdict: "fix",
+                better: "Better text",
+                says: [
+                    { vi: "gộp 2 hàm lại", en: "merge the two functions" },
+                    { vi: "chạy lại", en: "" },
+                    { vi: "  ", en: "rerun it" },
+                    { en: "no Vietnamese" },
+                    { vi: "bỏ cache", en: "drop the cache" },
+                ],
+            });
+            expect(noteDraw(n, NOW)).toEqual({
+                kind: "box",
+                rows: [
+                    { label: "Better", text: "Better text" },
+                    {
+                        label: "Say",
+                        says: [
+                            { vi: "gộp 2 hàm lại", en: "merge the two functions" },
+                            { vi: "bỏ cache", en: "drop the cache" },
+                        ],
+                    },
+                ],
+            });
+        });
+
+        it("are no row for a note with none, or with none that is whole", () => {
+            const base = { key: "a", kind: "user", verdict: "fix", better: "Better text" } as const;
+            expect(noteDraw(note({ ...base }), NOW)).toEqual({
+                kind: "box",
+                rows: [{ label: "Better", text: "Better text" }],
+            });
+            expect(noteDraw(note({ ...base, says: [] }), NOW)).toEqual({
+                kind: "box",
+                rows: [{ label: "Better", text: "Better text" }],
+            });
+            expect(noteDraw(note({ ...base, says: [{ vi: "x" }] }), NOW)).toEqual({
+                kind: "box",
+                rows: [{ label: "Better", text: "Better text" }],
+            });
+        });
+
+        it("make a box of a fix note whose only row is Say", () => {
+            const n = note({ key: "a", kind: "user", verdict: "fix", says: [{ vi: "gộp", en: "merge" }] });
+            expect(noteDraw(n, NOW)).toEqual({
+                kind: "box",
+                rows: [{ label: "Say", says: [{ vi: "gộp", en: "merge" }] }],
+            });
         });
     });
 
@@ -389,12 +530,72 @@ describe("noteDraw", () => {
             words: ["invalidation", "stale"],
             short: "Caches go stale.",
             vi: "Cache có thể cũ.",
+            tip: null,
         });
     });
 
     it("gives a Reading note whose typed part was Vietnamese the English of it", () => {
         const n = note({ key: "a", kind: "reading", inen: "Read this article.", short: "s" });
         expect(noteDraw(n, NOW)).toMatchObject({ kind: "reading", own: "Read this article." });
+    });
+
+    describe("the tip on a Reading card", () => {
+        const reading = (over: Partial<StudyNote>) => note({ key: "a", kind: "reading", short: "s", ...over });
+        const LONG =
+            "A write-through cache avoids this by updating the cache and the store together, at the cost of slower writes.";
+
+        it("is the skim tip's text from the catalogue, with no sentence", () => {
+            const draw = noteDraw(reading({ tip: { id: "read-skim" } }), NOW);
+            expect(draw).toMatchObject({
+                kind: "reading",
+                tip: { id: "read-skim", summary: tipById("read-skim")!.summary, sentence: null },
+            });
+        });
+
+        it("is the long-sentence tip's text and the sentence with its subject and verb marked bold", () => {
+            const draw = noteDraw(
+                reading({
+                    tip: { id: "read-long-sentence", sentence: LONG, subject: "A write-through cache", verb: "avoids" },
+                }),
+                NOW
+            );
+            expect(draw).toMatchObject({
+                kind: "reading",
+                tip: {
+                    id: "read-long-sentence",
+                    summary: tipById("read-long-sentence")!.summary,
+                    sentence: [
+                        { text: "A write-through cache", bold: true },
+                        { text: " ", bold: false },
+                        { text: "avoids", bold: true },
+                        {
+                            text: " this by updating the cache and the store together, at the cost of slower writes.",
+                            bold: false,
+                        },
+                    ],
+                },
+            });
+        });
+
+        it("keeps the long-sentence tip's text when the sentence is missing, and draws no sentence", () => {
+            const draw = noteDraw(
+                reading({ tip: { id: "read-long-sentence", subject: "cache", verb: "avoids" } }),
+                NOW
+            );
+            expect(draw).toMatchObject({ tip: { id: "read-long-sentence", sentence: null } });
+        });
+
+        it("is absent for a note with no tip, an unknown id and an id that is not a Reading tip", () => {
+            expect(noteDraw(reading({}), NOW)).toMatchObject({ tip: null });
+            expect(noteDraw(reading({ tip: {} }), NOW)).toMatchObject({ tip: null });
+            expect(noteDraw(reading({ tip: { id: "read-vanished" } }), NOW)).toMatchObject({ tip: null });
+            expect(noteDraw(reading({ tip: { id: "words-chunks" } }), NOW)).toMatchObject({ tip: null });
+        });
+
+        it("makes a card of a note whose only content is the tip", () => {
+            const n = note({ key: "a", kind: "reading", tip: { id: "read-skim" } });
+            expect(noteDraw(n, NOW)).toMatchObject({ kind: "reading", own: null, words: [], tip: { id: "read-skim" } });
+        });
     });
 
     it("gives a reply the In short and Tóm tắt tiếng Việt rows, closed", () => {
@@ -410,6 +611,53 @@ describe("noteDraw", () => {
     it("draws nothing for a reply that is pending or says nothing", () => {
         expect(noteDraw(note({ key: "a", kind: "reply", state: "pending" }), NOW)).toBeNull();
         expect(noteDraw(note({ key: "a", kind: "reply" }), NOW)).toBeNull();
+    });
+});
+
+describe("markSentence", () => {
+    const joined = (parts: { text: string }[]) => parts.map((p) => p.text).join("");
+    const bold = (parts: { text: string; bold: boolean }[]) => parts.filter((p) => p.bold).map((p) => p.text);
+
+    it("marks the subject and the verb and keeps every character of the sentence", () => {
+        const s = "The engineer who fixed the bug deployed the patch.";
+        const parts = markSentence(s, "The engineer", "deployed");
+        expect(joined(parts)).toBe(s);
+        expect(bold(parts)).toEqual(["The engineer", "deployed"]);
+    });
+
+    it("finds them whatever the case, and keeps the sentence's own spelling", () => {
+        const parts = markSentence("The Cache avoids this.", "the cache", "AVOIDS");
+        expect(bold(parts)).toEqual(["The Cache", "avoids"]);
+    });
+
+    it("takes the verb after the subject, and a whole word only", () => {
+        // `runs` inside `prunes` is not the verb; the second `run` after the subject is
+        const parts = markSentence("The job prunes, and the hook run first.", "the hook", "run");
+        expect(bold(parts)).toEqual(["the hook", "run"]);
+        expect(joined(parts)).toBe("The job prunes, and the hook run first.");
+        expect(bold(markSentence("It prunes old entries.", "It", "run"))).toEqual(["It"]);
+    });
+
+    it("marks what it finds when the other is not in the sentence, and nothing for neither", () => {
+        expect(bold(markSentence("The cache avoids this.", "The cache", "deployed"))).toEqual(["The cache"]);
+        expect(bold(markSentence("The cache avoids this.", "the build", "avoids"))).toEqual(["avoids"]);
+        expect(markSentence("The cache avoids this.", "", "")).toEqual([
+            { text: "The cache avoids this.", bold: false },
+        ]);
+        expect(markSentence("The cache avoids this.", "build", "ran")).toEqual([
+            { text: "The cache avoids this.", bold: false },
+        ]);
+    });
+
+    it("does not read regex characters in the subject as a pattern", () => {
+        const parts = markSentence("Use (a|b)+ here and it matches.", "(a|b)+", "matches");
+        expect(bold(parts)).toEqual(["(a|b)+", "matches"]);
+    });
+
+    it("does not mark the same words twice when the subject and the verb are one word", () => {
+        const parts = markSentence("Tests fail.", "Tests", "Tests");
+        expect(joined(parts)).toBe("Tests fail.");
+        expect(bold(parts)).toEqual(["Tests"]);
     });
 });
 

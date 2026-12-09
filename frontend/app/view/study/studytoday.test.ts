@@ -4,8 +4,14 @@
 import { describe, expect, it } from "vitest";
 import {
     canCheck,
+    dailyHeading,
+    dailyWords,
+    dayOptions,
     doneSummary,
     draftKey,
+    hoursLabel,
+    hoursValid,
+    hoursValue,
     kindLabel,
     kindShort,
     lookedUp,
@@ -13,10 +19,13 @@ import {
     notebookEmptyLine,
     notebookRows,
     nudgeLine,
+    parseHours,
     repeatedMistakes,
     reviewLabel,
     steps,
     studyTabDot,
+    timeLabel,
+    timeOptions,
     todayView,
     wordMeta,
 } from "./studytoday";
@@ -59,6 +68,133 @@ describe("studyTabDot", () => {
     });
     it("stays on for the nudge even when the practice is done", () => {
         expect(studyTabDot(state({ todaydone: 3, nudge: true }))).toBe(true);
+    });
+    it("stays on while the practice is done and words of the day are left", () => {
+        const daily = [
+            { word: "flaky", vi: "không ổn định", done: true },
+            { word: "strip", vi: "bỏ bớt", done: false },
+        ];
+        expect(studyTabDot(state({ todaydone: 3, daily }))).toBe(true);
+    });
+    it("goes when the practice and all the day's words are done", () => {
+        const daily = [
+            { word: "flaky", done: true },
+            { word: "strip", done: true },
+        ];
+        expect(studyTabDot(state({ todaydone: 3, daily }))).toBe(false);
+    });
+    it("stays on for the practice even when every word is done", () => {
+        expect(studyTabDot(state({ todaydone: 1, daily: [{ word: "flaky", done: true }] }))).toBe(true);
+    });
+    it("reads no list, an empty one and an entry with no word as no words left", () => {
+        expect(studyTabDot(state({ todaydone: 3, daily: undefined }))).toBe(false);
+        expect(studyTabDot(state({ todaydone: 3, daily: [] }))).toBe(false);
+        expect(studyTabDot(state({ todaydone: 3, daily: [{ done: false }] }))).toBe(false);
+    });
+});
+
+describe("words of the day", () => {
+    const list: StudyDailyWord[] = [
+        { word: "flaky", vi: "không ổn định", done: true },
+        { word: "strip", vi: "bỏ bớt", done: true },
+        { word: "heads-up", vi: "báo trước", done: true },
+        { word: "workaround", done: false },
+        { vi: "an entry with no word" },
+        { word: "rollback" },
+    ];
+    it("lists the words with their meaning and whether they are done, dropping an entry with no word", () => {
+        expect(dailyWords(list)).toEqual([
+            { word: "flaky", vi: "không ổn định", done: true },
+            { word: "strip", vi: "bỏ bớt", done: true },
+            { word: "heads-up", vi: "báo trước", done: true },
+            { word: "workaround", vi: "", done: false },
+            { word: "rollback", vi: "", done: false },
+        ]);
+    });
+    it("is empty with no list", () => {
+        expect(dailyWords(undefined)).toEqual([]);
+        expect(dailyWords([])).toEqual([]);
+    });
+    it("counts the done words over the day's words", () => {
+        expect(dailyHeading(dailyWords(list))).toBe("Words of the day 3/5");
+        const ten = Array.from({ length: 10 }, (_, i) => ({ word: `w${i}`, done: i < 3 }));
+        expect(dailyHeading(dailyWords(ten))).toBe("Words of the day 3/10");
+        expect(dailyHeading(dailyWords(ten.map((w) => ({ ...w, done: true }))))).toBe("Words of the day 10/10");
+    });
+});
+
+describe("English hours", () => {
+    it("words the setting for the row", () => {
+        expect(hoursLabel("mon-fri 09:00-18:00")).toBe("Mon–Fri 9:00–18:00");
+        expect(hoursLabel("mon-sat 08:30-17:30")).toBe("Mon–Sat 8:30–17:30");
+        expect(hoursLabel("mon-sun 00:00-24:00")).toBe("Every day 0:00–24:00");
+        expect(hoursLabel("tue-thu 10:00-12:30")).toBe("Tue–Thu 10:00–12:30");
+        expect(hoursLabel("off")).toBe("Off");
+    });
+    it("reads an empty, missing or unreadable setting as the default hours, as wavesrv does", () => {
+        expect(hoursLabel("")).toBe("Mon–Fri 9:00–18:00");
+        expect(hoursLabel(undefined)).toBe("Mon–Fri 9:00–18:00");
+        expect(hoursLabel("whenever")).toBe("Mon–Fri 9:00–18:00");
+        expect(hoursLabel("mon-fri 18:00-09:00")).toBe("Mon–Fri 9:00–18:00");
+        expect(hoursLabel("mon-fri 09:00-25:00")).toBe("Mon–Fri 9:00–18:00");
+    });
+    it("parses the setting into the editor's parts, in minutes after midnight", () => {
+        expect(parseHours("mon-sat 08:30-17:30")).toEqual({ off: false, days: "mon-sat", from: 510, to: 1050 });
+        expect(parseHours("")).toEqual({ off: false, days: "mon-fri", from: 540, to: 1080 });
+        expect(parseHours(" MON-FRI 9:00-24:00 ")).toEqual({ off: false, days: "mon-fri", from: 540, to: 1440 });
+    });
+    it("keeps the default hours behind an Off setting, so switching Off away has something to show", () => {
+        expect(parseHours("off")).toEqual({ off: true, days: "mon-fri", from: 540, to: 1080 });
+    });
+    it("writes the setting the way wavesrv reads it", () => {
+        expect(hoursValue("mon-sat", 510, 1050, false)).toBe("mon-sat 08:30-17:30");
+        expect(hoursValue("mon-fri", 540, 1080, false)).toBe("mon-fri 09:00-18:00");
+        expect(hoursValue("mon-sun", 0, 1440, false)).toBe("mon-sun 00:00-24:00");
+        expect(hoursValue("mon-sat", 510, 1050, true)).toBe("off");
+    });
+    it("round-trips: what it writes parses back to the same parts, and a written setting writes itself", () => {
+        for (const value of [
+            "mon-fri 09:00-18:00",
+            "mon-sat 08:30-17:30",
+            "sat-mon 10:00-14:30",
+            "mon-sun 00:00-24:00",
+        ]) {
+            const p = parseHours(value);
+            expect(hoursValue(p.days, p.from, p.to, p.off)).toBe(value);
+        }
+        const p = parseHours("off");
+        expect(hoursValue(p.days, p.from, p.to, p.off)).toBe("off");
+        const q = parseHours("mon-sat 08:30-17:30");
+        expect(parseHours(hoursValue(q.days, q.from, q.to, q.off))).toEqual(q);
+    });
+    it("lets Save through only for hours that end after they start, or for Off", () => {
+        expect(hoursValid(540, 1080, false)).toBe(true);
+        expect(hoursValid(540, 540, false)).toBe(false);
+        expect(hoursValid(1080, 540, false)).toBe(false);
+        expect(hoursValid(1080, 540, true)).toBe(true);
+    });
+    it("offers the days, the half hours and a setting set by hand", () => {
+        expect(dayOptions("mon-fri").map((d) => d.label)).toEqual(["Mon–Fri", "Mon–Sat", "Every day"]);
+        expect(dayOptions("tue-thu").map((d) => [d.id, d.label])).toEqual([
+            ["mon-fri", "Mon–Fri"],
+            ["mon-sat", "Mon–Sat"],
+            ["mon-sun", "Every day"],
+            ["tue-thu", "Tue–Thu"],
+        ]);
+        const from = timeOptions("from", 540);
+        expect(from[0]).toBe(0);
+        expect(from.at(-1)).toBe(1410);
+        expect(from).toHaveLength(48);
+        const to = timeOptions("to", 1080);
+        expect(to[0]).toBe(30);
+        expect(to.at(-1)).toBe(1440);
+        expect(to).toHaveLength(48);
+        // a time that is not on a half hour stays in the list, in its place
+        expect(timeOptions("from", 555)).toContain(555);
+        expect(timeOptions("from", 555).indexOf(555)).toBe(timeOptions("from", 555).indexOf(540) + 1);
+        expect(timeLabel(0)).toBe("0:00");
+        expect(timeLabel(510)).toBe("8:30");
+        expect(timeLabel(1440)).toBe("24:00");
     });
 });
 
@@ -152,6 +288,23 @@ describe("doneSummary", () => {
     });
     it("is a plain line when nothing needed fixing", () => {
         expect(doneSummary(three(true, true, true), "")).toBe("Done for today.");
+    });
+    it("names a kind id by its label, in the line it builds itself", () => {
+        const fix = (kind: string): StudyFix => ({ wrong: "a", right: "b", kind });
+        const items = [
+            item("intro", true, [fix("article")]),
+            item("star", true, [fix("article")]),
+            item("technical", true, [fix("tense")]),
+        ];
+        expect(doneSummary(items, "")).toBe("Done for today. Most common slip: Articles (a/the).");
+        expect(doneSummary(items, undefined)).toBe("Done for today. Most common slip: Articles (a/the).");
+        // `other` has a label too, and a kind that is free text reads as written
+        expect(doneSummary([item("intro", true, [fix("other")])], "")).toBe("Done for today. Most common slip: Other.");
+    });
+    it("leaves the line wavesrv wrote as it came", () => {
+        expect(doneSummary(three(true, true, true), "Done for today. Most common slip: Articles (a/the).")).toBe(
+            "Done for today. Most common slip: Articles (a/the)."
+        );
     });
 });
 

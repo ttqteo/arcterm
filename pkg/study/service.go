@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -46,6 +47,12 @@ type Config struct {
 	MachineDir string
 	// NotesDir is the person's interview notes folder (the machine setting study:notesdir), "" when none is picked.
 	NotesDir func() string
+	// Hours is the machine setting study:hours, the hours English only turns on by itself: "" for the default, "off" for
+	// none. Nil reads as "".
+	Hours func() string
+	// Decks is the word lists a day's list of new words falls back on; nil means the embedded ones (Decks). A test passes
+	// its own, and a func that returns nothing leaves the notebook's words as the only ones.
+	Decks func() []Deck
 	// Run makes the headless haiku calls (RunHeadless in production, a stub in a test).
 	Run Runner
 	// Publish sends the study:changed event; nil publishes nothing.
@@ -82,6 +89,8 @@ type Service struct {
 	notes      Notes
 	machineDir string
 	notesDir   func() string
+	hours      func() string // the setting study:hours; never nil
+	deckLists  func() []Deck // the Config's Decks; nil means the embedded ones (decks())
 	run        Runner
 	publish    func(wshrpc.StudyChangedData)
 	now        func() time.Time
@@ -118,6 +127,8 @@ func New(cfg Config) *Service {
 		notes:      Notes{Dir: cfg.MachineDir, Now: now},
 		machineDir: cfg.MachineDir,
 		notesDir:   cfg.NotesDir,
+		hours:      cfg.Hours,
+		deckLists:  cfg.Decks,
 		run:        cfg.Run,
 		publish:    cfg.Publish,
 		now:        now,
@@ -138,7 +149,18 @@ func New(cfg Config) *Service {
 	if s.run == nil {
 		s.run = RunHeadless
 	}
+	if s.hours == nil {
+		s.hours = func() string { return "" }
+	}
 	return s
+}
+
+// decks is the word lists a day's list of new words falls back on: the Config's, or the embedded ones when it has none.
+func (s *Service) decks() []Deck {
+	if s.deckLists == nil {
+		return Decks()
+	}
+	return s.deckLists()
 }
 
 func (s *Service) emit(part, session string) {
@@ -387,19 +409,65 @@ func (s *Service) settle(session, key, kind, text, answer string, failed bool) (
 		return cur, true, nil
 	}
 	parsed.Session, parsed.Key, parsed.Ts, parsed.Mark = session, key, cur.Ts, cur.Mark
+	// the tip counter goes up and the fixes get their look before the note is stored, so a note drawn again later, or on
+	// the other machine, keeps the look it had
+	tipErr := s.setTipModes(&parsed)
 	if err := s.notes.Put(parsed); err != nil {
 		return cur, false, err
 	}
-	err = s.afterDone(parsed, text, answer)
+	err = errors.Join(tipErr, s.afterDone(parsed, text, answer))
 	s.emit(wshrpc.StudyPart_Notes, session)
-	if len(parsed.Words) > 0 {
+	if len(parsed.Words) > 0 || len(sayWords(parsed)) > 0 {
 		s.emit(wshrpc.StudyPart_Words, "")
 	}
 	return parsed, true, err
 }
 
+// setTipModes counts a finished user note with fixes in the tip counter (once per kind, however many fixes of it) and sets
+// each fix's Tip to how its kind's tip shows. A note with no fix, or of another kind, changes nothing: the says of a
+// mixed message are no mistake and reach no counter.
+func (s *Service) setTipModes(note *wshrpc.StudyNote) error {
+	if note.Kind != wshrpc.StudyKind_User || note.Verdict != wshrpc.StudyVerdict_Fix || len(note.Fixes) == 0 {
+		return nil
+	}
+	kinds := make([]string, len(note.Fixes))
+	for i, f := range note.Fixes {
+		kinds[i] = f.Kind
+	}
+	modes, err := s.vault.TipModes(kinds) // nil on an error: no fix of this note shows a tip
+	for i := range note.Fixes {
+		note.Fixes[i].Tip = modes[normKind(note.Fixes[i].Kind)]
+	}
+	return err
+}
+
+const (
+	// a say's English goes into the notebook when it is a short phrase the person can reuse: this many words and characters
+	// at most; a longer one is shown in the note and not kept
+	sayKeepWords = 6
+	sayKeepRunes = 60
+)
+
+// sayWords are the notebook entries a note's SAY lines make: the English of each phrase short enough to keep, with the
+// Vietnamese the person wrote as its meaning and the corrected message (Better) as its sentence, source say.
+func sayWords(note wshrpc.StudyNote) []wshrpc.StudyWord {
+	var words []wshrpc.StudyWord
+	for _, say := range note.Says {
+		en := strings.Join(strings.Fields(say.En), " ")
+		if en == "" || len(strings.Fields(en)) > sayKeepWords || utf8.RuneCountInString(en) > sayKeepRunes {
+			continue
+		}
+		words = append(words, wshrpc.StudyWord{
+			Word: en, Vi: strings.TrimSpace(say.Vi), Sentence: clipRunes(strings.TrimSpace(note.Better), noteSentenceRunes), Source: wshrpc.StudySource_Say,
+		})
+	}
+	return words
+}
+
 // afterDone is what a finished note adds to the vault: the counters, the mistake log, the notebook and the credit for
-// words the person wrote right. Every step runs; the errors come back together.
+// words the person wrote right. Every step runs; the errors come back together. The says of a mixed message add only to
+// the notebook: they are no mistake, so they are in no log and no mistake counter (the message itself counts as the
+// English message it is).
 func (s *Service) afterDone(note wshrpc.StudyNote, text, answer string) error {
 	var errs []error
 	count := func(field string, n int) {
@@ -435,8 +503,8 @@ func (s *Service) afterDone(note wshrpc.StudyNote, text, answer string) error {
 	case wshrpc.StudyKind_Reply:
 		count(FieldReplies, 1)
 	}
-	if len(note.Words) > 0 {
-		if err := s.vault.AddWords(note.Words); err != nil {
+	if words := append(append([]wshrpc.StudyWord(nil), note.Words...), sayWords(note)...); len(words) > 0 {
+		if err := s.vault.AddWords(words); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -613,7 +681,18 @@ func (s *Service) firstCount(key string) (bool, error) {
 // on does not open the Overview to a recap of a week before they began.
 func (s *Service) State(ctx context.Context) (wshrpc.StudyState, error) {
 	s.runWeeklyOnce()
-	return s.vault.StateView(s.notesFolder()), nil
+	return s.stateView(), nil
+}
+
+// stateView is the state as State and Set both answer it (the cockpit keeps Set's answer in the same atom as State's): the
+// vault's view, then the English hours' fields, then today's list of new words. The list is made first, so the answer of
+// the day's first read of anything carries it.
+func (s *Service) stateView() wshrpc.StudyState {
+	s.ensureDaily()
+	v := s.vault.StateView(s.notesFolder())
+	s.scheduleView(&v)
+	s.dailyView(&v)
+	return v
 }
 
 func (s *Service) runWeeklyOnce() {
@@ -642,11 +721,11 @@ func (s *Service) runWeeklyOnce() {
 }
 
 // Set changes the toggle, the level or the nudge's snooze; what the data leaves empty stays as it was. It answers the
-// state as it is then and publishes it.
+// state as it is then (the one State answers) and publishes it.
 func (s *Service) Set(ctx context.Context, d wshrpc.CommandStudySetData) (wshrpc.StudyState, error) {
 	var err error
 	if d.EnglishOnly != nil {
-		err = s.vault.SetEnglish(*d.EnglishOnly)
+		err = s.setEnglish(*d.EnglishOnly)
 	}
 	if err == nil && d.Level != "" {
 		err = s.vault.SetLevel(d.Level)
@@ -659,12 +738,13 @@ func (s *Service) Set(ctx context.Context, d wshrpc.CommandStudySetData) (wshrpc
 	if err != nil {
 		return wshrpc.StudyState{}, err
 	}
-	return s.vault.StateView(s.notesFolder()), nil
+	return s.stateView(), nil
 }
 
 // Words is the notebook and the mistakes the person keeps making (all of them, most repeated first; the Notebook tab shows
 // the ones met more than once).
 func (s *Service) Words() wshrpc.CommandStudyWordsRtnData {
+	s.ensureDaily()
 	return wshrpc.CommandStudyWordsRtnData{Words: s.vault.Words(), Mistakes: s.vault.MistakeCounts(0)}
 }
 
@@ -709,6 +789,7 @@ func (s *Service) Review(ctx context.Context, d wshrpc.CommandStudyReviewData) (
 
 // Overview is the Study surface's Overview over the last weeks weeks (4, 12; 0 for all).
 func (s *Service) Overview(ctx context.Context, d wshrpc.CommandStudyOverviewData) wshrpc.StudyOverview {
+	s.ensureDaily()
 	return s.vault.Overview(d.Weeks)
 }
 
@@ -837,7 +918,7 @@ func allDone(items []wshrpc.StudyTodayItem) bool {
 }
 
 // todaySummary is the line that closes a day: the kind of mistake met most often in the day's answers (the first met wins
-// a tie), or only that the day is done when the answers had none.
+// a tie), named by its label (KindLabel), or only that the day is done when the answers had none.
 func todaySummary(items []wshrpc.StudyTodayItem) string {
 	var order []string
 	counts := map[string]int{}
@@ -862,5 +943,5 @@ func todaySummary(items []wshrpc.StudyTodayItem) string {
 	if top == "" {
 		return "Done for today."
 	}
-	return "Done for today. Most common slip: " + top + "."
+	return "Done for today. Most common slip: " + KindLabel(top) + "."
 }

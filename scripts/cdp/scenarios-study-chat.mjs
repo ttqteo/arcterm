@@ -10,6 +10,11 @@
 //   mark, off mark         the toggle lines over the first study message and over the first message sent with it off
 //   failed                 a note that failed draws nothing under its message, and no muted line
 //   remount                the conversation mounted anew draws the notes again, read from StudyNotesCommand
+//   fix tips               under a fix, a whole tip line (tip: full), a `tip` chip that unfolds on a click (chip), nothing for
+//                          a fix of kind other and for an old note's fixes, which carry no tip
+//   say                    a Say row under Better: “gộp 2 hàm lại” → “merge the two functions”
+//   reading tip            the Reading card's tip, its sentence with the subject and the verb in bold
+//   more                   `More` under a fix lands on the Study surface's Tips tab with the tip asked for
 //
 // A fixture Claude agent over a real tab and a written transcript, as scenarios-chat-suggest-card.mjs makes them; no real
 // agent is launched and no model is called. The study RPCs (StudyNotes, StudyNoteAsk, StudyCount) are stubbed in the page
@@ -42,6 +47,10 @@ const PASTE =
     "Cache invalidation is one of the two hard things in computer science. When a write lands, stale entries can linger until their TTL expires, and a reader may keep seeing the old value for minutes. A write-through cache avoids this by updating the cache and the store together, at the cost of slower writes. Most teams start with a short TTL and move to explicit invalidation only when a stale read becomes a real problem for their users, because every extra rule is one more place for a bug to hide.";
 const U5 = `đọc bài này rồi cho tôi biết mình có cần đổi cách cache không\n\n<pasted_content from="chat">\n${PASTE}\n</pasted_content>`;
 const A5 = "You do not need to change it now. Add a short TTL later if stale reads hurt.";
+const U8 = "i fixed bug in parser yesterday and two test fail";
+const A8 = "Thanks. The parser fix is in, and I will look at the two failing tests.";
+const U9 = "Please clean up this function, ý là gộp 2 hàm lại";
+const A9 = "Done. The two functions are merged into one.";
 const U6 = "this message will have a failed note";
 const A6 = "Understood.";
 const U7 = "ok ship it, i stop the english check for now";
@@ -54,6 +63,18 @@ const U1_BETTER = "Can you check why the Windows build is failing? I think it ca
 const U1_WHY = 'Sau "is" dùng V-ing cho việc đang xảy ra';
 const OWN = "Read this and tell me if we need to change how we cache.";
 const WORDS = ["invalidation", "stale", "linger", "write-through"];
+// the long sentence of the paste the Reading tip points at (copied from PASTE), with the subject and verb it names
+const LONG_SENTENCE =
+    "Most teams start with a short TTL and move to explicit invalidation only when a stale read becomes a real problem for their users, because every extra rule is one more place for a bug to hide.";
+const LONG_SUBJECT = "Most teams";
+const LONG_VERB = "start";
+
+// the tips the steps look for, as studytips.ts words them: the first words of each summary are enough to tell them apart
+const TIP_ARTICLE = "Danh từ đếm được số ít cần a hoặc the";
+const TIP_PLURAL = "Nhiều hơn một thì danh từ thêm -s";
+const TIP_LONG = "Câu dài thì tìm chủ ngữ và động từ chính";
+const SAY_VI = "gộp 2 hàm lại";
+const SAY_EN = "merge the two functions";
 
 // each message with the note the stub answers it with (kind, state and so on as wavesrv would store it)
 const DEFS = [
@@ -102,6 +123,33 @@ const DEFS = [
             words: WORDS.map((word) => ({ word, source: "paste" })),
             short: "Caches go stale. A short TTL is the simple fix.",
             vi: "Cache có thể cũ; TTL ngắn là cách sửa đơn giản.",
+            tip: { id: "read-long-sentence", sentence: LONG_SENTENCE, subject: LONG_SUBJECT, verb: LONG_VERB },
+        },
+    },
+    // three fixes: the first kind's tip shows as a whole line, the second's as a chip, and a fix of kind other has none
+    {
+        text: U8,
+        note: {
+            kind: "user",
+            state: "done",
+            verdict: "fix",
+            better: "I fixed a bug in the parser yesterday, and two tests fail.",
+            fixes: [
+                { wrong: "fixed bug in parser", right: "fixed a bug in the parser", why: "Thiếu a và the trước danh từ số ít.", kind: "article", tip: "full" },
+                { wrong: "two test fail", right: "two tests fail", why: "Sau two phải thêm s.", kind: "plural", tip: "chip" },
+                { wrong: "i fixed", right: "I fixed", why: "Viết hoa chữ I.", kind: "other" },
+            ],
+        },
+    },
+    // English with a Vietnamese phrase in it: the Say row goes under Better
+    {
+        text: U9,
+        note: {
+            kind: "user",
+            state: "done",
+            verdict: "fix",
+            better: "Please clean up this function, I mean merge the two functions into one.",
+            says: [{ vi: SAY_VI, en: SAY_EN }],
         },
     },
     { text: U6, note: { kind: "user", state: "failed" } },
@@ -165,11 +213,43 @@ const readExpr = (agentId, needle) => `(() => {
         checking: !!you?.querySelector("[data-chat-study-checking]"),
         boxText: flat(you?.querySelector("[data-chat-study-box]")),
         rows: Object.fromEntries([...(you?.querySelectorAll("[data-chat-study-row]") ?? [])].map((r) => [r.getAttribute("data-chat-study-row"), flat(r)])),
-        fixes: [...(you?.querySelectorAll("[data-chat-study-fix]") ?? [])].map((f) => ({
-            text: flat(f),
-            wrongStruck: getComputedStyle(f.querySelector("span")).textDecorationLine,
-        })),
+        fixes: [...(you?.querySelectorAll("[data-chat-study-fix]") ?? [])].map((f) => {
+            const tip = f.querySelector("[data-chat-study-tip]");
+            const chip = tip?.querySelector("[data-chat-study-tip-chip]");
+            return {
+                text: flat(f),
+                wrongStruck: getComputedStyle(f.querySelector("span")).textDecorationLine,
+                // the tip line under the fix: its mode, the tip id, what it says (empty while a chip is folded), the chip and
+                // whether it is open, and the More link
+                tip: tip
+                    ? {
+                          mode: tip.getAttribute("data-mode"),
+                          id: tip.getAttribute("data-tip"),
+                          line: flat(tip),
+                          text: flat(tip.querySelector("[data-chat-study-tip-text]")),
+                          chip: chip ? flat(chip) : null,
+                          open: chip?.getAttribute("aria-expanded") ?? null,
+                          more: tip.querySelector("[data-chat-study-more]")?.getAttribute("data-tip") ?? null,
+                      }
+                    : null,
+            };
+        }),
+        says: [...(you?.querySelectorAll("[data-chat-study-say]") ?? [])].map(flat),
         reading: reading ? { text: flat(reading), words: [...reading.querySelectorAll("[data-chat-study-word]")].map(flat), folds: folds(reading) } : null,
+        // the Reading card's tip: its text, the sentence it quotes, the words drawn bold and how heavy they are against the rest
+        readTip: (() => {
+            const t = reading?.querySelector("[data-chat-study-read-tip]");
+            if (!t) return null;
+            const sentence = t.querySelector("[data-chat-study-read-sentence]");
+            return {
+                id: t.getAttribute("data-tip"),
+                text: flat(t),
+                sentence: flat(sentence),
+                sentenceWeight: sentence ? Number(getComputedStyle(sentence).fontWeight) : null,
+                bold: [...t.querySelectorAll("[data-chat-study-bold]")].map((b) => ({ text: flat(b), weight: Number(getComputedStyle(b).fontWeight) })),
+                more: t.querySelector("[data-chat-study-more]")?.getAttribute("data-tip") ?? null,
+            };
+        })(),
         summary: summary
             ? {
                   folds: folds(summary),
@@ -348,7 +428,7 @@ export default function (kit) {
                 // session at another path, which the remount step moves the agent to
                 const at0 = Date.now() - 3_600_000;
                 const lines = (dir) =>
-                    [U1, A1, U2, A2, U3, A3, U4, A4, U5, A5, U6, A6, U7, A7].map((text, i) =>
+                    [U1, A1, U2, A2, U3, A3, U4, A4, U5, A5, U8, A8, U9, A9, U6, A6, U7, A7].map((text, i) =>
                         (i % 2 === 0 ? AC.userText : AC.assistantText)(text, { cwd: dir, sessionId: SESSION, ts: new Date(at0 + i * 2000).toISOString() })
                     );
                 ctx.transcript = AC.writeTranscript(ctx.dir, SESSION, lines(ctx.dir));
@@ -600,6 +680,121 @@ export default function (kit) {
                         got.mark === "English only on · Easy" &&
                         reads1 > reads0,
                     { reads0, reads1, afterSwitch, again, got }
+                );
+            });
+
+            // the next four read the Chat that step 12 left (the same session, shown from the other path)
+            const tipChip = `${rowOfExpr(A, U8)}?.nextElementSibling?.querySelector("[data-chat-study-tip-chip]")`;
+
+            // 13. the tip under a fix: a whole line for `full`, a chip that unfolds for `chip`, nothing for `other` or an old note
+            await run("13. fix tips", async (name) => {
+                const first = await polishWaitFor(h, `${readExpr(A, U8)}?.state === "box"`, WAIT_MS);
+                const before = await read(U8);
+                const old = await read(U1);
+                const opened = await click(h, tipChip);
+                const unfolded = await polishWaitFor(h, `${readExpr(A, U8)}?.fixes?.[1]?.tip?.open === "true"`, WAIT_MS);
+                await polishNap(500);
+                const open = await read(U8);
+                await shot(h, "13-fix-tips-open");
+                const closed = await click(h, tipChip);
+                const folded = await polishWaitFor(h, `${readExpr(A, U8)}?.fixes?.[1]?.tip?.open === "false" && ${readExpr(A, U8)}?.fixes?.[1]?.tip?.text === ""`, WAIT_MS);
+                await polishNap(400);
+                await shot(h, "13-fix-tips-folded");
+                const [full, chip, other] = before?.fixes ?? [];
+                const [fullOpen, chipOpen] = open?.fixes ?? [];
+                rec(
+                    `${name}: the fix whose tip is full has a line under it with the kind (Articles (a/the)), the tip's sentence and More; the chip fix shows a folded \`tip\` chip beside Plurals; pressing it unfolds the sentence in place, and again folds it; a fix of kind other, and the fixes of an old note, have no tip`,
+                    first &&
+                        before?.state === "box" &&
+                        full?.tip?.mode === "full" &&
+                        full.tip.id === "mistake-article" &&
+                        full.tip.line.includes("Articles (a/the)") &&
+                        full.tip.text.includes(TIP_ARTICLE) &&
+                        full.tip.more === "mistake-article" &&
+                        full.tip.chip === null &&
+                        chip?.tip?.mode === "chip" &&
+                        chip.tip.id === "mistake-plural" &&
+                        chip.tip.line.includes("Plurals") &&
+                        chip.tip.chip === "tip" &&
+                        chip.tip.open === "false" &&
+                        chip.tip.text === "" &&
+                        other?.tip === null &&
+                        (old?.fixes ?? []).length === 2 &&
+                        old.fixes.every((f) => f.tip === null) &&
+                        opened &&
+                        unfolded &&
+                        chipOpen?.tip?.text.includes(TIP_PLURAL) &&
+                        chipOpen.tip.more === "mistake-plural" &&
+                        fullOpen?.tip?.mode === "full" &&
+                        closed &&
+                        folded,
+                    { first, before, old, opened, unfolded, open, closed, folded }
+                );
+            });
+
+            // 14. English with a Vietnamese phrase in it: the Say row, under Better
+            await run("14. say", async (name) => {
+                const got = await read(U9);
+                await shot(h, "14-say");
+                rec(
+                    `${name}: the box holds Better and then Say, and the Say row reads “${SAY_VI}” → “${SAY_EN}”`,
+                    got != null &&
+                        got.state === "box" &&
+                        Object.keys(got.rows).join(",") === "Better,Say" &&
+                        got.says.length === 1 &&
+                        got.says[0] === `“${SAY_VI}” → “${SAY_EN}”` &&
+                        got.rows.Say.includes(`“${SAY_VI}” → “${SAY_EN}”`),
+                    got
+                );
+            });
+
+            // 15. the Reading card's tip: the tip's sentence, and the long sentence of the paste with its subject and verb bold
+            await run("15. reading tip", async (name) => {
+                const got = await read("đọc bài này");
+                await shot(h, "15-reading-tip");
+                const t = got?.readTip;
+                rec(
+                    `${name}: the Reading card has a Tip row with the long-sentence tip's sentence and More, and the sentence of the paste with "${LONG_SUBJECT}" and "${LONG_VERB}" bold and the rest regular`,
+                    got?.state === "reading" &&
+                        t != null &&
+                        t.id === "read-long-sentence" &&
+                        t.text.includes(TIP_LONG) &&
+                        t.more === "read-long-sentence" &&
+                        t.sentence === LONG_SENTENCE &&
+                        t.bold.map((b) => b.text).join("|") === `${LONG_SUBJECT}|${LONG_VERB}` &&
+                        t.bold.every((b) => b.weight >= 600) &&
+                        t.sentenceWeight < 600 &&
+                        got.reading.folds.map((f) => `${f.label}:${f.open}`).join("|") === "In short:false|Tóm tắt tiếng Việt:false",
+                    got
+                );
+            });
+
+            // 16. More lands on the Study surface's Tips tab at that tip. The Tips tab clears the tip it was asked for once it
+            // has scrolled and ringed it, so the page records what the router wrote; that the row is in view and ringed is
+            // study-surface-tips' step.
+            await run("16. more opens Tips", async (name) => {
+                await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/study/studysurfacestore.ts");
+                    window.__studyChatFocus = [];
+                    window.__studyChatFocusOff = globalStore.sub(S.studyTipFocusAtom, () => window.__studyChatFocus.push(globalStore.get(S.studyTipFocusAtom)));
+                    return true;`
+                );
+                const clicked = await click(h, `${rowOfExpr(A, U8)}?.nextElementSibling?.querySelector('[data-chat-study-more][data-tip="mistake-article"]')`);
+                const landed = await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/study/studysurfacestore.ts");
+                    const ok = await until(() => globalStore.get(agentsModel().surfaceAtom) === "study" && globalStore.get(S.studyTabAtom) === "tips", 8000);
+                    return { ok, surface: globalStore.get(agentsModel().surfaceAtom), tab: globalStore.get(S.studyTabAtom), focus: window.__studyChatFocus };`
+                );
+                await polishNap(400);
+                await shot(h, "16-more-tips");
+                await AC.agentPage(h, `window.__studyChatFocusOff?.(); delete window.__studyChatFocus; delete window.__studyChatFocusOff; return true;`);
+                await AC.focusAgent(h, A);
+                rec(
+                    `${name}: pressing More under the Articles fix switches to the Study surface on its Tips tab, and the router asked for the tip mistake-article`,
+                    clicked && landed?.ok === true && landed.surface === "study" && landed.tab === "tips" && (landed.focus ?? []).includes("mistake-article"),
+                    { clicked, landed }
                 );
             });
 

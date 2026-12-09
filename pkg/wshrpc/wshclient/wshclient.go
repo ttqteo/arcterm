@@ -2518,6 +2518,12 @@ func StudyTodayCheckCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyTodayChec
 	return resp, err
 }
 
+// command "studyuseit", wshserver.StudyUseItCommand
+func StudyUseItCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyUseItData, opts *wshrpc.RpcOpts) (*wshrpc.CommandStudyUseItRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandStudyUseItRtnData](w, "studyuseit", data, opts)
+	return resp, err
+}
+
 // command "studywordadd", wshserver.StudyWordAddCommand
 func StudyWordAddCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyWordAddData, opts *wshrpc.RpcOpts) (*wshrpc.StudyWordEntry, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyWordEntry](w, "studywordadd", data, opts)

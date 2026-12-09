@@ -9,6 +9,7 @@
 // grade does, and the card shows the entry it answers with.
 
 import { STUDY_LEVELS } from "./studystore";
+import { tipsOfSection, type Tip } from "./studytips";
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -26,10 +27,11 @@ export function stageOf(w: StudyWordEntry): WordStage {
     return w.reps === 0 ? "new" : "learning";
 }
 
-/** Whether the word's review time has come. A new word is due from the moment it is added: this is wavesrv's own count
- *  (StudyState.due), so the tab's `N due`, the rail's button and the queue agree. */
+/** Whether the word's review time has come. A new word is due from the moment it is added, unless it is waiting (a New
+ *  word today's list did not pick: wavesrv's `waiting`, which has a time in the past and no turn yet): this is wavesrv's
+ *  own count (StudyState.due), so the tab's `N due`, the rail's button and the queue agree. */
 export function isDue(w: StudyWordEntry, now: number): boolean {
-    return w.due <= now;
+    return w.waiting !== true && w.due <= now;
 }
 
 export type WordFilter = "all" | "due" | "new" | "learning" | "known";
@@ -78,6 +80,12 @@ export function filterWords(words: StudyWordEntry[], filter: WordFilter, query: 
         if (da !== db) {
             return da ? -1 : 1;
         }
+        // a waiting word has no time it comes back at, only a due time in the past: it goes after every word that has one
+        const wa = a.waiting === true;
+        const wb = b.waiting === true;
+        if (wa !== wb) {
+            return wa ? 1 : -1;
+        }
         return a.due - b.due || a.word.localeCompare(b.word);
     });
 }
@@ -119,9 +127,12 @@ export function comesBack(w: StudyWordEntry, now: number): string {
     return days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
-/** The `Next review` cell: New, Due now, Known, or when the word comes back. `due` is true for the one that asks for the
- *  accent. */
+/** The `Next review` cell: `waits for a day's list` for a waiting word, New, Due now, Known, or when the word comes back.
+ *  `due` is true for the one that asks for the accent. */
 export function nextReviewLabel(w: StudyWordEntry, now: number): { text: string; due: boolean } {
+    if (w.waiting === true) {
+        return { text: "waits for a day's list", due: false };
+    }
     const stage = stageOf(w);
     if (stage === "new") {
         return { text: "New", due: false };
@@ -188,13 +199,31 @@ export function gradeChoices(w: StudyWordEntry): GradeChoice[] {
 // ---- the review queue ----
 
 /** The cards to go through. Plain: the words due, those already reviewed first (the oldest due first), then the new ones
- *  (the first added first). With `only` (the recap's ten): exactly those words, in that order, due or not, minus the
- *  ones already graded this round (`done`) and any the notebook no longer holds. */
+ *  (the first added first); a waiting word is not due, so it is not here. With `only` (the recap's ten): exactly those
+ *  words, in that order, due or not, minus the ones already graded this round (`done`) and any the notebook no longer
+ *  holds. `holding` is the word whose use-it step is open (it was just graded Good or Easy): it stays the card on top
+ *  whatever its new due time or the done set say, and comes once. */
 export function reviewQueue(
     words: StudyWordEntry[],
     now: number,
     only: readonly string[] | null = null,
-    done: ReadonlySet<string> = new Set()
+    done: ReadonlySet<string> = new Set(),
+    holding: string | null = null
+): StudyWordEntry[] {
+    const rest = plainQueue(words, now, only, done);
+    if (holding == null) {
+        return rest;
+    }
+    const key = holding.toLowerCase();
+    const held = words.find((w) => w.word.toLowerCase() === key);
+    return held == null ? rest : [held, ...rest.filter((w) => w.word.toLowerCase() !== key)];
+}
+
+function plainQueue(
+    words: StudyWordEntry[],
+    now: number,
+    only: readonly string[] | null,
+    done: ReadonlySet<string>
 ): StudyWordEntry[] {
     if (only != null) {
         const byName = new Map(words.map((w) => [w.word.toLowerCase(), w]));
@@ -219,11 +248,12 @@ export function reviewQueue(
     return [...seen, ...fresh];
 }
 
-/** The word that comes up next once the queue is empty (the done state says when), or null when nothing waits. */
+/** The word that comes up next once the queue is empty (the done state says when), or null when nothing waits. A waiting
+ *  word has no time to come back at, so it is never the one named. */
 export function soonestDue(words: StudyWordEntry[], now: number): StudyWordEntry | null {
     let best: StudyWordEntry | null = null;
     for (const w of words) {
-        if (!isDue(w, now) && (best == null || w.due < best.due)) {
+        if (w.waiting !== true && !isDue(w, now) && (best == null || w.due < best.due)) {
             best = w;
         }
     }
@@ -261,6 +291,17 @@ export type CardFront = { kind: "gap"; before: string; after: string } | { kind:
 export function cardFront(w: StudyWordEntry): CardFront {
     const split = boldWord(w.sentence, w.word);
     return split == null ? { kind: "meaning" } : { kind: "gap", before: split.before, after: split.after };
+}
+
+/** The Words tip the review card shows once its answer shows (study-tips decision 22): one of the Words section's tips,
+ *  picked by the card's word, so one card always shows the same tip and the deck shows them all. */
+export function cardTip(word: string): Tip {
+    const tips = tipsOfSection("words");
+    let h = 0;
+    for (const ch of word.toLowerCase()) {
+        h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    }
+    return tips[h % tips.length];
 }
 
 // ---- overview text ----

@@ -11,6 +11,7 @@
 // correction anyway; only the toggle line goes to the first of them.
 
 import type { ChatItem } from "../agents/chatmodel";
+import { mistakeLabel, tipById, tipForKind } from "./studytips";
 
 /** Chat waits this long for the mod's answer, from when it first drew the note, before it asks wavesrv for one. */
 export const ASK_AFTER_MS = 6_000;
@@ -209,19 +210,85 @@ export function wakeAt(
     return next;
 }
 
-/** One row of the correction box. `Fix` holds one entry per mistake: the wrong span (struck through), the right one and
- *  the short reason in Vietnamese, null when the model gave none. */
+/** The tip under one fix (study tips spec, decision 9): the kind's tip from the catalogue, drawn as a whole line (`chip`
+ *  false) or as a small `tip` chip beside the kind that unfolds the same line (`chip` true). `kind` is the kind's name for
+ *  the screen (mistakeLabel); `summary` is the tip's one Vietnamese sentence; `id` is what `More` opens Tips at. */
+export interface FixTip {
+    id: string;
+    kind: string;
+    summary: string;
+    chip: boolean;
+}
+
+/** One mistake of a Fix row: the wrong span (struck through), the right one, the short reason in Vietnamese (null when the
+ *  model gave none) and its tip (null for a kind with none, `other`, and a note made before tips: its wire `tip` is empty). */
+export interface BoxFix {
+    wrong: string;
+    right: string;
+    why: string | null;
+    tip: FixTip | null;
+}
+
+/** A Vietnamese phrase the person put in an English sentence, and the English the correction used for it. */
+export interface BoxSay {
+    vi: string;
+    en: string;
+}
+
+/** One row of the correction box. `Fix` holds one entry per mistake; `Say` one per Vietnamese phrase, under Better. */
 export type BoxRow =
     | { label: "Better" | "In EN" | "Good" | "Also"; text: string }
-    | { label: "Fix"; fixes: { wrong: string; right: string; why: string | null }[] };
+    | { label: "Fix"; fixes: BoxFix[] }
+    | { label: "Say"; says: BoxSay[] };
+
+/** A run of a sentence, `bold` where it is the subject or the main verb. */
+export interface SentencePart {
+    text: string;
+    bold: boolean;
+}
+
+/** The tip on a Reading card (decision 7): the tip's one Vietnamese sentence from the catalogue and, for the long-sentence
+ *  tip, the sentence it was found in cut into parts with its subject and verb bold. */
+export interface ReadTipDraw {
+    id: string;
+    summary: string;
+    sentence: SentencePart[] | null;
+}
 
 export type StudyDraw =
     | { kind: "checking" }
     | { kind: "box"; rows: BoxRow[] }
-    | { kind: "reading"; own: string | null; words: string[]; short: string | null; vi: string | null }
+    | {
+          kind: "reading";
+          own: string | null;
+          words: string[];
+          short: string | null;
+          vi: string | null;
+          tip: ReadTipDraw | null;
+      }
     | { kind: "summary"; short: string | null; vi: string | null };
 
 const text = (s: string | undefined): string | null => (s != null && s.trim() !== "" ? s : null);
+
+// the tip a fix draws: only a fix wavesrv gave a mode (`full` or `chip`, StudyFix.Tip) and whose kind has a tip. A note made
+// before tips has no mode, `other` and a kind of free text have no tip, and a mode this does not know draws nothing
+function fixTip(f: StudyFix): FixTip | null {
+    if (f.tip !== "full" && f.tip !== "chip") {
+        return null;
+    }
+    const tip = tipForKind(f.kind);
+    return tip == null
+        ? null
+        : { id: tip.id, kind: mistakeLabel(f.kind ?? ""), summary: tip.summary, chip: f.tip === "chip" };
+}
+
+function sayRows(note: StudyNote): BoxSay[] {
+    return (note.says ?? []).flatMap((s) => {
+        const vi = text(s.vi);
+        const en = text(s.en);
+        return vi != null && en != null ? [{ vi, en }] : [];
+    });
+}
 
 function boxRows(note: StudyNote): BoxRow[] {
     const rows: BoxRow[] = [];
@@ -234,9 +301,13 @@ function boxRows(note: StudyNote): BoxRow[] {
     switch (note.verdict) {
         case "fix": {
             add("Better", note.better);
+            const says = sayRows(note);
+            if (says.length > 0) {
+                rows.push({ label: "Say", says });
+            }
             const fixes = (note.fixes ?? [])
                 .filter((f) => f.wrong.trim() !== "" && f.right.trim() !== "")
-                .map((f) => ({ wrong: f.wrong, right: f.right, why: text(f.why) }));
+                .map((f) => ({ wrong: f.wrong, right: f.right, why: text(f.why), tip: fixTip(f) }));
             if (fixes.length > 0) {
                 rows.push({ label: "Fix", fixes });
             }
@@ -253,6 +324,71 @@ function boxRows(note: StudyNote): BoxRow[] {
             break;
     }
     return rows;
+}
+
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const REGEX_CHARS = /[.*+?^${}()|[\]\\]/g;
+
+// the first whole-word, case-insensitive match of `needle` in `hay` at or after `from`, as [start, end); null for none. A
+// match inside a longer word (`run` in `prunes`) is not one.
+function findPhrase(hay: string, needle: string, from: number): [number, number] | null {
+    if (needle === "") {
+        return null;
+    }
+    const re = new RegExp(needle.replace(REGEX_CHARS, "\\$&"), "giu");
+    re.lastIndex = from;
+    for (let m = re.exec(hay); m != null; m = re.exec(hay)) {
+        const start = m.index;
+        const end = start + m[0].length;
+        const before = start > 0 ? hay[start - 1] : "";
+        const after = end < hay.length ? hay[end] : "";
+        if (!WORD_CHAR.test(before) && !WORD_CHAR.test(after)) {
+            return [start, end];
+        }
+    }
+    return null;
+}
+
+/** Pure: a sentence cut into the runs the Reading card draws, its `subject` and main `verb` bold. They are found as the
+ *  model copied them, in any case, as whole words; the verb is taken after the subject when it can be. One that is not in
+ *  the sentence is left unmarked (the sentence still shows whole), and the parts always join back to the sentence. */
+export function markSentence(sentence: string, subject: string, verb: string): SentencePart[] {
+    const subj = findPhrase(sentence, subject.trim(), 0);
+    let verbAt = findPhrase(sentence, verb.trim(), subj != null ? subj[1] : 0);
+    if (verbAt == null && subj != null) {
+        // the verb before its subject (a question, an inverted clause): any other place that does not overlap it
+        const any = findPhrase(sentence, verb.trim(), 0);
+        verbAt = any != null && (any[1] <= subj[0] || any[0] >= subj[1]) ? any : null;
+    }
+    const spans = [subj, verbAt].filter((s): s is [number, number] => s != null).sort((a, b) => a[0] - b[0]);
+    const parts: SentencePart[] = [];
+    let at = 0;
+    for (const [start, end] of spans) {
+        if (start > at) {
+            parts.push({ text: sentence.slice(at, start), bold: false });
+        }
+        parts.push({ text: sentence.slice(start, end), bold: true });
+        at = end;
+    }
+    if (at < sentence.length) {
+        parts.push({ text: sentence.slice(at), bold: false });
+    }
+    return parts;
+}
+
+// the tip a Reading note names, from the catalogue: one of the Reading section's, else none (wavesrv stores only the two it
+// knows, but a note outlives the catalogue). Only the long-sentence tip draws the sentence
+function readTip(tip: StudyReadTip | undefined): ReadTipDraw | null {
+    const found = tipById(tip?.id);
+    if (found == null || found.section !== "reading") {
+        return null;
+    }
+    const sentence = found.id === "read-long-sentence" ? text(tip?.sentence) : null;
+    return {
+        id: found.id,
+        summary: found.summary,
+        sentence: sentence != null ? markSentence(sentence, tip?.subject ?? "", tip?.verb ?? "") : null,
+    };
 }
 
 /** Pure: what a note draws under its message (or, for a reply's, under the reply). Nothing for a note that failed, one
@@ -274,8 +410,9 @@ export function noteDraw(note: StudyNote | undefined, now: number): StudyDraw | 
         const words = (note.words ?? []).map((w) => w.word.trim()).filter((w) => w !== "");
         const short = text(note.short);
         const vi = text(note.vi);
-        return own != null || words.length > 0 || short != null || vi != null
-            ? { kind: "reading", own, words, short, vi }
+        const tip = readTip(note.tip);
+        return own != null || words.length > 0 || short != null || vi != null || tip != null
+            ? { kind: "reading", own, words, short, vi, tip }
             : null;
     }
     if (note.kind === "reply") {

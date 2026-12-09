@@ -1,0 +1,1056 @@
+{
+    "name": "academic",
+    "title": "Academic (IELTS)",
+    "words": [
+        {
+            "word": "analyse",
+            "vi": "phân tích",
+            "pos": "verb",
+            "ipa": "/ˈænəlaɪz/",
+            "sentence": "Researchers analyse the survey responses before drawing any conclusions."
+        },
+        {
+            "word": "approach",
+            "vi": "cách tiếp cận",
+            "pos": "noun",
+            "ipa": "/əˈproʊtʃ/",
+            "sentence": "The team took a cautious approach to collecting sensitive data."
+        },
+        {
+            "word": "area",
+            "vi": "khu vực, diện tích",
+            "pos": "noun",
+            "ipa": "/ˈeriə/",
+            "sentence": "The survey covered a single rural area in the north of the country."
+        },
+        {
+            "word": "assess",
+            "vi": "đánh giá, ước định (mức độ, tác động)",
+            "pos": "verb",
+            "ipa": "/əˈses/",
+            "sentence": "The study aims to assess the impact of remote work on productivity."
+        },
+        {
+            "word": "assume",
+            "vi": "cho rằng, giả định",
+            "pos": "verb",
+            "ipa": "/əˈsuːm/",
+            "sentence": "Most economic models assume that consumers act rationally."
+        },
+        {
+            "word": "authority",
+            "vi": "chính quyền, thẩm quyền",
+            "pos": "noun",
+            "ipa": "/əˈθɔːrəti/",
+            "sentence": "The local authority approved the plan after a lengthy review."
+        },
+        {
+            "word": "available",
+            "vi": "có sẵn",
+            "pos": "adjective",
+            "ipa": "/əˈveɪləbəl/",
+            "sentence": "The full dataset is available to other researchers on request."
+        },
+        {
+            "word": "benefit",
+            "vi": "lợi ích",
+            "pos": "noun",
+            "ipa": "/ˈbenɪfɪt/",
+            "sentence": "The main benefit of the scheme is lower transport costs for students."
+        },
+        {
+            "word": "concept",
+            "vi": "khái niệm",
+            "pos": "noun",
+            "ipa": "/ˈkɑːnsept/",
+            "sentence": "Many first-year students struggle with the concept of opportunity cost."
+        },
+        {
+            "word": "consist",
+            "vi": "bao gồm, gồm có",
+            "pos": "verb",
+            "ipa": "/kənˈsɪst/",
+            "sentence": "The review panel will consist of six academics and two students."
+        },
+        {
+            "word": "constitute",
+            "vi": "cấu thành, chiếm",
+            "pos": "verb",
+            "ipa": "/ˈkɑːnstɪtuːt/",
+            "sentence": "Women constitute more than half of the student body at the university."
+        },
+        {
+            "word": "context",
+            "vi": "bối cảnh",
+            "pos": "noun",
+            "ipa": "/ˈkɑːntekst/",
+            "sentence": "The meaning of the phrase changes once it is read in its historical context."
+        },
+        {
+            "word": "contract",
+            "vi": "hợp đồng",
+            "pos": "noun",
+            "ipa": "/ˈkɑːntrækt/",
+            "sentence": "The university signed a three-year contract with the equipment supplier."
+        },
+        {
+            "word": "create",
+            "vi": "tạo ra",
+            "pos": "verb",
+            "ipa": "/kriˈeɪt/",
+            "sentence": "New technology can create jobs as well as remove them."
+        },
+        {
+            "word": "data",
+            "vi": "dữ liệu",
+            "pos": "noun",
+            "ipa": "/ˈdeɪtə/",
+            "sentence": "The data suggest only a weak link between income and happiness."
+        },
+        {
+            "word": "define",
+            "vi": "định nghĩa, xác định rõ",
+            "pos": "verb",
+            "ipa": "/dɪˈfaɪn/",
+            "sentence": "The authors define poverty as living on less than two dollars a day."
+        },
+        {
+            "word": "derive",
+            "vi": "bắt nguồn, suy ra",
+            "pos": "verb",
+            "ipa": "/dɪˈraɪv/",
+            "sentence": "Many technical terms in medicine derive from Greek and Latin."
+        },
+        {
+            "word": "distribute",
+            "vi": "phân phối, phân bổ",
+            "pos": "verb",
+            "ipa": "/dɪˈstrɪbjuːt/",
+            "sentence": "The charity will distribute food parcels to remote villages."
+        },
+        {
+            "word": "economy",
+            "vi": "nền kinh tế",
+            "pos": "noun",
+            "ipa": "/ɪˈkɑːnəmi/",
+            "sentence": "The economy grew by three percent in the last financial year."
+        },
+        {
+            "word": "environment",
+            "vi": "môi trường",
+            "pos": "noun",
+            "ipa": "/ɪnˈvaɪrənmənt/",
+            "sentence": "Plastic waste does serious harm to the marine environment."
+        },
+        {
+            "word": "establish",
+            "vi": "thiết lập, thành lập",
+            "pos": "verb",
+            "ipa": "/ɪˈstæblɪʃ/",
+            "sentence": "The experiment was designed to establish a causal link between the two variables."
+        },
+        {
+            "word": "estimate",
+            "vi": "ước tính",
+            "pos": "verb",
+            "ipa": "/ˈestɪmeɪt/",
+            "sentence": "Analysts estimate that demand for housing will double within a decade."
+        },
+        {
+            "word": "evident",
+            "vi": "hiển nhiên, rõ ràng",
+            "pos": "adjective",
+            "ipa": "/ˈevɪdənt/",
+            "sentence": "It soon became evident that the sample was too small to be reliable."
+        },
+        {
+            "word": "export",
+            "vi": "xuất khẩu",
+            "pos": "verb",
+            "ipa": "/ɪkˈspɔːrt/",
+            "sentence": "The country continues to export timber to its neighbours."
+        },
+        {
+            "word": "factor",
+            "vi": "yếu tố",
+            "pos": "noun",
+            "ipa": "/ˈfæktər/",
+            "sentence": "Age is an important factor in how quickly a person learns a language."
+        },
+        {
+            "word": "finance",
+            "vi": "tài chính",
+            "pos": "noun",
+            "ipa": "/ˈfaɪnæns/",
+            "sentence": "She studied finance before moving into academic research."
+        },
+        {
+            "word": "formula",
+            "vi": "công thức",
+            "pos": "noun",
+            "ipa": "/ˈfɔːrmjələ/",
+            "sentence": "The formula for density is mass divided by volume."
+        },
+        {
+            "word": "function",
+            "vi": "chức năng, vai trò",
+            "pos": "noun",
+            "ipa": "/ˈfʌŋkʃən/",
+            "sentence": "The primary function of the kidney is to filter waste from the blood."
+        },
+        {
+            "word": "identify",
+            "vi": "nhận dạng, xác định",
+            "pos": "verb",
+            "ipa": "/aɪˈdentɪfaɪ/",
+            "sentence": "The questionnaire helped us identify the main barriers to access."
+        },
+        {
+            "word": "income",
+            "vi": "thu nhập",
+            "pos": "noun",
+            "ipa": "/ˈɪnkʌm/",
+            "sentence": "Average household income rose faster in cities than in the countryside."
+        },
+        {
+            "word": "indicate",
+            "vi": "chỉ ra, cho thấy",
+            "pos": "verb",
+            "ipa": "/ˈɪndɪkeɪt/",
+            "sentence": "The results indicate a strong correlation between sleep and memory."
+        },
+        {
+            "word": "individual",
+            "vi": "cá nhân",
+            "pos": "noun",
+            "ipa": "/ˌɪndɪˈvɪdʒuəl/",
+            "sentence": "Each individual was interviewed for about an hour."
+        },
+        {
+            "word": "interpret",
+            "vi": "giải thích, diễn giải",
+            "pos": "verb",
+            "ipa": "/ɪnˈtɜːrprɪt/",
+            "sentence": "Historians often interpret the same evidence in very different ways."
+        },
+        {
+            "word": "involve",
+            "vi": "liên quan đến, có sự tham gia của",
+            "pos": "verb",
+            "ipa": "/ɪnˈvɑːlv/",
+            "sentence": "The trial did not involve any children under the age of ten."
+        },
+        {
+            "word": "issue",
+            "vi": "vấn đề",
+            "pos": "noun",
+            "ipa": "/ˈɪʃuː/",
+            "sentence": "Climate change is the defining issue of our time."
+        },
+        {
+            "word": "labour",
+            "vi": "lao động",
+            "pos": "noun",
+            "ipa": "/ˈleɪbər/",
+            "sentence": "Cheap labour attracted many manufacturers to the region."
+        },
+        {
+            "word": "legal",
+            "vi": "hợp pháp, thuộc pháp luật",
+            "pos": "adjective",
+            "ipa": "/ˈliːɡəl/",
+            "sentence": "The company took legal action against its former supplier."
+        },
+        {
+            "word": "legislate",
+            "vi": "làm luật, lập pháp",
+            "pos": "verb",
+            "ipa": "/ˈledʒɪsleɪt/",
+            "sentence": "Governments cannot legislate against every kind of risk."
+        },
+        {
+            "word": "major",
+            "vi": "chính, lớn",
+            "pos": "adjective",
+            "ipa": "/ˈmeɪdʒər/",
+            "sentence": "Obesity is a major cause of heart disease in developed countries."
+        },
+        {
+            "word": "method",
+            "vi": "phương pháp",
+            "pos": "noun",
+            "ipa": "/ˈmeθəd/",
+            "sentence": "Interviews were the main method of collecting information in the study."
+        },
+        {
+            "word": "occur",
+            "vi": "xảy ra",
+            "pos": "verb",
+            "ipa": "/əˈkɜːr/",
+            "sentence": "Similar patterns occur in many other languages."
+        },
+        {
+            "word": "percent",
+            "vi": "phần trăm",
+            "pos": "noun",
+            "ipa": "/pərˈsent/",
+            "sentence": "Nearly forty percent of respondents had never travelled abroad."
+        },
+        {
+            "word": "period",
+            "vi": "giai đoạn, thời kỳ",
+            "pos": "noun",
+            "ipa": "/ˈpɪriəd/",
+            "sentence": "Prices remained stable over a ten-year period."
+        },
+        {
+            "word": "policy",
+            "vi": "chính sách",
+            "pos": "noun",
+            "ipa": "/ˈpɑːləsi/",
+            "sentence": "The new policy aims to reduce carbon emissions from transport."
+        },
+        {
+            "word": "principle",
+            "vi": "nguyên tắc",
+            "pos": "noun",
+            "ipa": "/ˈprɪnsəpəl/",
+            "sentence": "The principle of equal access guided the design of the programme."
+        },
+        {
+            "word": "proceed",
+            "vi": "tiến hành, tiếp tục",
+            "pos": "verb",
+            "ipa": "/prəˈsiːd/",
+            "sentence": "The researchers will proceed to the second phase of testing in May."
+        },
+        {
+            "word": "process",
+            "vi": "quá trình",
+            "pos": "noun",
+            "ipa": "/ˈprɑːses/",
+            "sentence": "Photosynthesis is the process by which plants turn sunlight into energy."
+        },
+        {
+            "word": "require",
+            "vi": "đòi hỏi, yêu cầu",
+            "pos": "verb",
+            "ipa": "/rɪˈkwaɪər/",
+            "sentence": "Most universities require applicants to submit two references."
+        },
+        {
+            "word": "research",
+            "vi": "nghiên cứu",
+            "pos": "noun",
+            "ipa": "/ˈriːsɜːrtʃ/",
+            "sentence": "Recent research suggests that bilingual children switch between tasks more easily."
+        },
+        {
+            "word": "respond",
+            "vi": "phản hồi, trả lời",
+            "pos": "verb",
+            "ipa": "/rɪˈspɑːnd/",
+            "sentence": "Participants were asked to respond to each question within ten seconds."
+        },
+        {
+            "word": "role",
+            "vi": "vai trò",
+            "pos": "noun",
+            "ipa": "/roʊl/",
+            "sentence": "Teachers play a central role in shaping how students see themselves."
+        },
+        {
+            "word": "section",
+            "vi": "phần, mục",
+            "pos": "noun",
+            "ipa": "/ˈsekʃən/",
+            "sentence": "The next section reviews the literature on early childhood education."
+        },
+        {
+            "word": "sector",
+            "vi": "ngành, khu vực kinh tế",
+            "pos": "noun",
+            "ipa": "/ˈsektər/",
+            "sentence": "Employment in the service sector has grown steadily since 2010."
+        },
+        {
+            "word": "significant",
+            "vi": "đáng kể, có ý nghĩa",
+            "pos": "adjective",
+            "ipa": "/sɪɡˈnɪfɪkənt/",
+            "sentence": "The drug produced a significant improvement in patients' symptoms."
+        },
+        {
+            "word": "similar",
+            "vi": "tương tự",
+            "pos": "adjective",
+            "ipa": "/ˈsɪmələr/",
+            "sentence": "Both groups showed similar levels of anxiety before the exam."
+        },
+        {
+            "word": "source",
+            "vi": "nguồn",
+            "pos": "noun",
+            "ipa": "/sɔːrs/",
+            "sentence": "A good essay cites at least one reliable source for every major claim."
+        },
+        {
+            "word": "specific",
+            "vi": "cụ thể, đặc thù",
+            "pos": "adjective",
+            "ipa": "/spəˈsɪfɪk/",
+            "sentence": "The treatment targets a specific protein in the brain."
+        },
+        {
+            "word": "structure",
+            "vi": "cấu trúc",
+            "pos": "noun",
+            "ipa": "/ˈstrʌktʃər/",
+            "sentence": "The structure of the essay should be clear to the reader from the introduction."
+        },
+        {
+            "word": "theory",
+            "vi": "lý thuyết, học thuyết",
+            "pos": "noun",
+            "ipa": "/ˈθiːəri/",
+            "sentence": "Darwin's theory of natural selection transformed the study of biology."
+        },
+        {
+            "word": "vary",
+            "vi": "thay đổi, khác nhau",
+            "pos": "verb",
+            "ipa": "/ˈveri/",
+            "sentence": "Rainfall can vary greatly from one year to the next."
+        },
+        {
+            "word": "achieve",
+            "vi": "đạt được",
+            "pos": "verb",
+            "ipa": "/əˈtʃiːv/",
+            "sentence": "Few students achieve fluency without regular practice."
+        },
+        {
+            "word": "acquire",
+            "vi": "tiếp thu, thu được",
+            "pos": "verb",
+            "ipa": "/əˈkwaɪər/",
+            "sentence": "Children acquire their first language without any formal instruction."
+        },
+        {
+            "word": "administrate",
+            "vi": "quản lý, điều hành",
+            "pos": "verb",
+            "ipa": "/ədˈmɪnɪstreɪt/",
+            "sentence": "A small team was hired to administrate the new grant programme."
+        },
+        {
+            "word": "affect",
+            "vi": "ảnh hưởng đến",
+            "pos": "verb",
+            "ipa": "/əˈfekt/",
+            "sentence": "Poor sleep can affect both memory and concentration."
+        },
+        {
+            "word": "appropriate",
+            "vi": "phù hợp, thích hợp",
+            "pos": "adjective",
+            "ipa": "/əˈproʊpriət/",
+            "sentence": "It is important to choose an appropriate sample size before the trial begins."
+        },
+        {
+            "word": "aspect",
+            "vi": "khía cạnh",
+            "pos": "noun",
+            "ipa": "/ˈæspekt/",
+            "sentence": "Each aspect of the proposal was discussed in detail at the meeting."
+        },
+        {
+            "word": "assist",
+            "vi": "hỗ trợ, giúp đỡ",
+            "pos": "verb",
+            "ipa": "/əˈsɪst/",
+            "sentence": "Graduate students assist the professor with data entry and analysis."
+        },
+        {
+            "word": "category",
+            "vi": "loại, hạng mục",
+            "pos": "noun",
+            "ipa": "/ˈkætəɡɔːri/",
+            "sentence": "Each response was placed in a single category by two independent coders."
+        },
+        {
+            "word": "chapter",
+            "vi": "chương",
+            "pos": "noun",
+            "ipa": "/ˈtʃæptər/",
+            "sentence": "The final chapter summarises the main findings of the thesis."
+        },
+        {
+            "word": "commission",
+            "vi": "ủy ban",
+            "pos": "noun",
+            "ipa": "/kəˈmɪʃən/",
+            "sentence": "The commission published its report on rural education in March."
+        },
+        {
+            "word": "community",
+            "vi": "cộng đồng",
+            "pos": "noun",
+            "ipa": "/kəˈmjuːnəti/",
+            "sentence": "The programme was designed with input from the local community."
+        },
+        {
+            "word": "complex",
+            "vi": "phức tạp",
+            "pos": "adjective",
+            "ipa": "/kəmˈpleks/",
+            "sentence": "The relationship between diet and long-term health is complex."
+        },
+        {
+            "word": "compute",
+            "vi": "tính toán",
+            "pos": "verb",
+            "ipa": "/kəmˈpjuːt/",
+            "sentence": "The software can compute the mean of thousands of values in seconds."
+        },
+        {
+            "word": "conclude",
+            "vi": "kết luận",
+            "pos": "verb",
+            "ipa": "/kənˈkluːd/",
+            "sentence": "The authors conclude that further research is needed."
+        },
+        {
+            "word": "conduct",
+            "vi": "tiến hành, thực hiện",
+            "pos": "verb",
+            "ipa": "/kənˈdʌkt/",
+            "sentence": "Researchers plan to conduct a follow-up survey next year."
+        },
+        {
+            "word": "consequent",
+            "vi": "kéo theo, do đó mà có",
+            "pos": "adjective",
+            "ipa": "/ˈkɑːnsɪkwənt/",
+            "sentence": "The rise in fuel prices and the consequent fall in demand surprised many analysts."
+        },
+        {
+            "word": "construct",
+            "vi": "xây dựng, dựng nên",
+            "pos": "verb",
+            "ipa": "/kənˈstrʌkt/",
+            "sentence": "Engineers plan to construct a new bridge across the estuary."
+        },
+        {
+            "word": "consume",
+            "vi": "tiêu thụ",
+            "pos": "verb",
+            "ipa": "/kənˈsuːm/",
+            "sentence": "Large data centres consume a great deal of electricity."
+        },
+        {
+            "word": "credit",
+            "vi": "tín dụng",
+            "pos": "noun",
+            "ipa": "/ˈkredɪt/",
+            "sentence": "Easy credit contributed to the housing bubble of the early 2000s."
+        },
+        {
+            "word": "culture",
+            "vi": "văn hóa",
+            "pos": "noun",
+            "ipa": "/ˈkʌltʃər/",
+            "sentence": "Language and culture are closely linked in every society."
+        },
+        {
+            "word": "design",
+            "vi": "thiết kế",
+            "pos": "verb",
+            "ipa": "/dɪˈzaɪn/",
+            "sentence": "The team will design a controlled experiment to test the claim."
+        },
+        {
+            "word": "distinct",
+            "vi": "riêng biệt, rõ rệt",
+            "pos": "adjective",
+            "ipa": "/dɪˈstɪŋkt/",
+            "sentence": "The two dialects have distinct patterns of pronunciation."
+        },
+        {
+            "word": "element",
+            "vi": "yếu tố, thành tố",
+            "pos": "noun",
+            "ipa": "/ˈeləmənt/",
+            "sentence": "Trust is a key element of any successful partnership."
+        },
+        {
+            "word": "equate",
+            "vi": "coi như nhau, đánh đồng",
+            "pos": "verb",
+            "ipa": "/ɪˈkweɪt/",
+            "sentence": "Critics often equate economic growth with social progress."
+        },
+        {
+            "word": "evaluate",
+            "vi": "thẩm định, đánh giá giá trị hoặc chất lượng",
+            "pos": "verb",
+            "ipa": "/ɪˈvæljueɪt/",
+            "sentence": "The panel will evaluate each proposal against the same criteria."
+        },
+        {
+            "word": "feature",
+            "vi": "đặc điểm, nét nổi bật",
+            "pos": "noun",
+            "ipa": "/ˈfiːtʃər/",
+            "sentence": "A defining feature of the species is its long migration route."
+        },
+        {
+            "word": "final",
+            "vi": "cuối cùng",
+            "pos": "adjective",
+            "ipa": "/ˈfaɪnəl/",
+            "sentence": "The final report is due at the end of the second term."
+        },
+        {
+            "word": "focus",
+            "vi": "tập trung vào",
+            "pos": "verb",
+            "ipa": "/ˈfoʊkəs/",
+            "sentence": "This essay will focus on the causes of urban migration."
+        },
+        {
+            "word": "impact",
+            "vi": "tác động",
+            "pos": "noun",
+            "ipa": "/ˈɪmpækt/",
+            "sentence": "Social media has had a profound impact on political debate."
+        },
+        {
+            "word": "injure",
+            "vi": "làm bị thương",
+            "pos": "verb",
+            "ipa": "/ˈɪndʒər/",
+            "sentence": "Heavy machinery can injure workers who are not properly trained."
+        },
+        {
+            "word": "institute",
+            "vi": "viện, học viện",
+            "pos": "noun",
+            "ipa": "/ˈɪnstɪtuːt/",
+            "sentence": "The institute publishes a quarterly review of labour trends."
+        },
+        {
+            "word": "invest",
+            "vi": "đầu tư",
+            "pos": "verb",
+            "ipa": "/ɪnˈvest/",
+            "sentence": "Governments should invest more in public health research."
+        },
+        {
+            "word": "item",
+            "vi": "mục, hạng mục",
+            "pos": "noun",
+            "ipa": "/ˈaɪtəm/",
+            "sentence": "Each item on the questionnaire used a five-point scale."
+        },
+        {
+            "word": "journal",
+            "vi": "tạp chí khoa học",
+            "pos": "noun",
+            "ipa": "/ˈdʒɜːrnəl/",
+            "sentence": "Her findings were published in a peer-reviewed journal."
+        },
+        {
+            "word": "maintain",
+            "vi": "duy trì",
+            "pos": "verb",
+            "ipa": "/meɪnˈteɪn/",
+            "sentence": "Regular exercise helps maintain bone density in older adults."
+        },
+        {
+            "word": "normal",
+            "vi": "bình thường",
+            "pos": "adjective",
+            "ipa": "/ˈnɔːrməl/",
+            "sentence": "Blood pressure stayed within the normal range for most participants."
+        },
+        {
+            "word": "obtain",
+            "vi": "có được, thu được",
+            "pos": "verb",
+            "ipa": "/əbˈteɪn/",
+            "sentence": "Researchers must obtain permission before collecting personal information."
+        },
+        {
+            "word": "participate",
+            "vi": "tham gia",
+            "pos": "verb",
+            "ipa": "/pɑːrˈtɪsɪpeɪt/",
+            "sentence": "Over two hundred volunteers agreed to participate in the trial."
+        },
+        {
+            "word": "perceive",
+            "vi": "nhận thấy, cảm nhận",
+            "pos": "verb",
+            "ipa": "/pərˈsiːv/",
+            "sentence": "People often perceive risk differently from the experts who measure it."
+        },
+        {
+            "word": "positive",
+            "vi": "tích cực",
+            "pos": "adjective",
+            "ipa": "/ˈpɑːzɪtɪv/",
+            "sentence": "The new curriculum had a positive effect on attendance."
+        },
+        {
+            "word": "potential",
+            "vi": "tiềm năng, có thể xảy ra",
+            "pos": "adjective",
+            "ipa": "/pəˈtenʃəl/",
+            "sentence": "The study identifies several potential risks of the treatment."
+        },
+        {
+            "word": "previous",
+            "vi": "trước đó",
+            "pos": "adjective",
+            "ipa": "/ˈpriːviəs/",
+            "sentence": "This result contradicts previous findings on the same topic."
+        },
+        {
+            "word": "primary",
+            "vi": "chính, chủ yếu",
+            "pos": "adjective",
+            "ipa": "/ˈpraɪmeri/",
+            "sentence": "The primary goal of the project is to reduce waste in schools."
+        },
+        {
+            "word": "purchase",
+            "vi": "mua",
+            "pos": "verb",
+            "ipa": "/ˈpɜːrtʃəs/",
+            "sentence": "Households purchase fewer luxury goods during a recession."
+        },
+        {
+            "word": "range",
+            "vi": "phạm vi, khoảng",
+            "pos": "noun",
+            "ipa": "/reɪndʒ/",
+            "sentence": "The ages of the participants fell within a narrow range."
+        },
+        {
+            "word": "region",
+            "vi": "vùng, miền",
+            "pos": "noun",
+            "ipa": "/ˈriːdʒən/",
+            "sentence": "The coastal region has a much milder climate than the interior."
+        },
+        {
+            "word": "regulate",
+            "vi": "điều chỉnh, quản lý",
+            "pos": "verb",
+            "ipa": "/ˈreɡjəleɪt/",
+            "sentence": "Strict laws regulate the use of pesticides near rivers."
+        },
+        {
+            "word": "relevant",
+            "vi": "liên quan, thích hợp",
+            "pos": "adjective",
+            "ipa": "/ˈreləvənt/",
+            "sentence": "Only studies relevant to the research question were included in the review."
+        },
+        {
+            "word": "reside",
+            "vi": "cư trú",
+            "pos": "verb",
+            "ipa": "/rɪˈzaɪd/",
+            "sentence": "Most of the respondents reside in urban areas."
+        },
+        {
+            "word": "resource",
+            "vi": "nguồn lực, tài nguyên",
+            "pos": "noun",
+            "ipa": "/ˈriːsɔːrs/",
+            "sentence": "Fresh water is a scarce resource in many parts of the world."
+        },
+        {
+            "word": "restrict",
+            "vi": "hạn chế, giới hạn",
+            "pos": "verb",
+            "ipa": "/rɪˈstrɪkt/",
+            "sentence": "The new law will restrict the sale of tobacco to adults."
+        },
+        {
+            "word": "secure",
+            "vi": "an toàn, bảo mật",
+            "pos": "adjective",
+            "ipa": "/sɪˈkjʊr/",
+            "sentence": "Participants' records are stored in a secure database."
+        },
+        {
+            "word": "seek",
+            "vi": "tìm kiếm",
+            "pos": "verb",
+            "ipa": "/siːk/",
+            "sentence": "Many migrants seek work in neighbouring countries."
+        },
+        {
+            "word": "select",
+            "vi": "chọn, lựa chọn",
+            "pos": "verb",
+            "ipa": "/sɪˈlekt/",
+            "sentence": "We used random sampling to select the participants."
+        },
+        {
+            "word": "site",
+            "vi": "địa điểm",
+            "pos": "noun",
+            "ipa": "/saɪt/",
+            "sentence": "Archaeologists excavated the site over three summers."
+        },
+        {
+            "word": "strategy",
+            "vi": "chiến lược",
+            "pos": "noun",
+            "ipa": "/ˈstrætədʒi/",
+            "sentence": "A sound revision strategy begins with a realistic timetable."
+        },
+        {
+            "word": "survey",
+            "vi": "cuộc khảo sát",
+            "pos": "noun",
+            "ipa": "/ˈsɜːrveɪ/",
+            "sentence": "The survey was sent to five hundred households across the province."
+        },
+        {
+            "word": "text",
+            "vi": "văn bản",
+            "pos": "noun",
+            "ipa": "/tekst/",
+            "sentence": "Students were asked to summarise the text in their own words."
+        },
+        {
+            "word": "tradition",
+            "vi": "truyền thống",
+            "pos": "noun",
+            "ipa": "/trəˈdɪʃən/",
+            "sentence": "Oral tradition preserved the history of the community for centuries."
+        },
+        {
+            "word": "transfer",
+            "vi": "chuyển giao, chuyển sang",
+            "pos": "verb",
+            "ipa": "/trænsˈfɜːr/",
+            "sentence": "Skills learned in one task do not always transfer to another."
+        },
+        {
+            "word": "alternative",
+            "vi": "giải pháp thay thế",
+            "pos": "noun",
+            "ipa": "/ɔːlˈtɜːrnətɪv/",
+            "sentence": "Wind power is a cleaner alternative to coal."
+        },
+        {
+            "word": "circumstance",
+            "vi": "hoàn cảnh, trường hợp",
+            "pos": "noun",
+            "ipa": "/ˈsɜːrkəmstæns/",
+            "sentence": "The rule applies in only one circumstance: when the buyer is a minor."
+        },
+        {
+            "word": "comment",
+            "vi": "nhận xét, bình luận",
+            "pos": "noun",
+            "ipa": "/ˈkɑːment/",
+            "sentence": "The reviewer left a detailed comment on the methodology section."
+        },
+        {
+            "word": "compensate",
+            "vi": "bù đắp, đền bù",
+            "pos": "verb",
+            "ipa": "/ˈkɑːmpenseɪt/",
+            "sentence": "Employers must compensate workers who are injured on the job."
+        },
+        {
+            "word": "component",
+            "vi": "thành phần, bộ phận",
+            "pos": "noun",
+            "ipa": "/kəmˈpoʊnənt/",
+            "sentence": "Each component of the system was tested separately."
+        },
+        {
+            "word": "consent",
+            "vi": "sự đồng ý",
+            "pos": "noun",
+            "ipa": "/kənˈsent/",
+            "sentence": "Written consent was obtained from every participant."
+        },
+        {
+            "word": "considerable",
+            "vi": "đáng kể, rất lớn",
+            "pos": "adjective",
+            "ipa": "/kənˈsɪdərəbəl/",
+            "sentence": "The project required a considerable amount of time and money."
+        },
+        {
+            "word": "constant",
+            "vi": "không đổi, liên tục",
+            "pos": "adjective",
+            "ipa": "/ˈkɑːnstənt/",
+            "sentence": "The temperature was kept constant throughout the experiment."
+        },
+        {
+            "word": "constrain",
+            "vi": "kìm hãm, ràng buộc",
+            "pos": "verb",
+            "ipa": "/kənˈstreɪn/",
+            "sentence": "Limited funding will constrain what the team can achieve."
+        },
+        {
+            "word": "contribute",
+            "vi": "đóng góp, góp phần",
+            "pos": "verb",
+            "ipa": "/kənˈtrɪbjuːt/",
+            "sentence": "Several factors contribute to the rise in youth unemployment."
+        },
+        {
+            "word": "convene",
+            "vi": "triệu tập, họp",
+            "pos": "verb",
+            "ipa": "/kənˈviːn/",
+            "sentence": "The committee will convene in March to review the proposals."
+        },
+        {
+            "word": "coordinate",
+            "vi": "phối hợp",
+            "pos": "verb",
+            "ipa": "/koʊˈɔːrdɪneɪt/",
+            "sentence": "Teachers must coordinate their schedules to avoid overlapping exams."
+        },
+        {
+            "word": "core",
+            "vi": "cốt lõi, chủ chốt",
+            "pos": "adjective",
+            "ipa": "/kɔːr/",
+            "sentence": "Critical thinking is a core skill taught in every course."
+        },
+        {
+            "word": "corporate",
+            "vi": "thuộc doanh nghiệp, công ty",
+            "pos": "adjective",
+            "ipa": "/ˈkɔːrpərət/",
+            "sentence": "The university has strengthened its ties with corporate sponsors."
+        },
+        {
+            "word": "correspond",
+            "vi": "tương ứng, khớp với",
+            "pos": "verb",
+            "ipa": "/ˌkɔːrəˈspɑːnd/",
+            "sentence": "The numbers in the table correspond to the figures in the text."
+        },
+        {
+            "word": "criteria",
+            "vi": "tiêu chí",
+            "pos": "noun",
+            "ipa": "/kraɪˈtɪriə/",
+            "sentence": "Applicants must meet all of the selection criteria."
+        },
+        {
+            "word": "deduce",
+            "vi": "suy ra, suy luận",
+            "pos": "verb",
+            "ipa": "/dɪˈduːs/",
+            "sentence": "From the pattern, we can deduce that demand is seasonal."
+        },
+        {
+            "word": "demonstrate",
+            "vi": "chứng minh, trình bày",
+            "pos": "verb",
+            "ipa": "/ˈdemənstreɪt/",
+            "sentence": "The experiment helps demonstrate how enzymes speed up reactions."
+        },
+        {
+            "word": "document",
+            "vi": "tài liệu, văn bản",
+            "pos": "noun",
+            "ipa": "/ˈdɑːkjəmənt/",
+            "sentence": "The historian studied an original document from the fourteenth century."
+        },
+        {
+            "word": "dominate",
+            "vi": "chiếm ưu thế, thống trị",
+            "pos": "verb",
+            "ipa": "/ˈdɑːmɪneɪt/",
+            "sentence": "A few large firms dominate the global market for semiconductors."
+        },
+        {
+            "word": "emphasis",
+            "vi": "sự nhấn mạnh",
+            "pos": "noun",
+            "ipa": "/ˈemfəsɪs/",
+            "sentence": "The course places greater emphasis on practice than on theory."
+        },
+        {
+            "word": "ensure",
+            "vi": "đảm bảo",
+            "pos": "verb",
+            "ipa": "/ɪnˈʃʊr/",
+            "sentence": "Random assignment helps ensure that the two groups are comparable."
+        },
+        {
+            "word": "exclude",
+            "vi": "loại trừ, loại ra",
+            "pos": "verb",
+            "ipa": "/ɪkˈskluːd/",
+            "sentence": "We had to exclude incomplete questionnaires from the analysis."
+        },
+        {
+            "word": "framework",
+            "vi": "khung, khuôn khổ",
+            "pos": "noun",
+            "ipa": "/ˈfreɪmwɜːrk/",
+            "sentence": "The study uses a framework developed by two sociologists."
+        },
+        {
+            "word": "fund",
+            "vi": "quỹ",
+            "pos": "noun",
+            "ipa": "/fʌnd/",
+            "sentence": "A government fund supports early-career researchers."
+        },
+        {
+            "word": "illustrate",
+            "vi": "minh họa",
+            "pos": "verb",
+            "ipa": "/ˈɪləstreɪt/",
+            "sentence": "The graph helps illustrate the steady decline in birth rates."
+        },
+        {
+            "word": "immigrate",
+            "vi": "nhập cư",
+            "pos": "verb",
+            "ipa": "/ˈɪmɪɡreɪt/",
+            "sentence": "Many skilled workers choose to immigrate to Canada each year."
+        },
+        {
+            "word": "imply",
+            "vi": "ngụ ý, hàm ý",
+            "pos": "verb",
+            "ipa": "/ɪmˈplaɪ/",
+            "sentence": "A strong correlation does not imply that one variable causes the other."
+        },
+        {
+            "word": "initial",
+            "vi": "ban đầu",
+            "pos": "adjective",
+            "ipa": "/ɪˈnɪʃəl/",
+            "sentence": "The initial results were promising, but the sample was small."
+        },
+        {
+            "word": "instance",
+            "vi": "ví dụ, trường hợp",
+            "pos": "noun",
+            "ipa": "/ˈɪnstəns/",
+            "sentence": "For instance, a rise in interest rates usually slows borrowing."
+        }
+    ]
+}
