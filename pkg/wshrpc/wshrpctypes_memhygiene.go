@@ -18,6 +18,8 @@ type MemHygieneCommands interface {
 	AskMemoryAgentCommand(ctx context.Context, data CommandAskMemoryAgentData) error
 	// undoes a batch Arc applied after a check, newest change first; one change is DecideMemoryChange's undo
 	UndoMemoryBatchCommand(ctx context.Context, data CommandUndoMemoryBatchData) (*MemHygieneProject, error)
+	// starts Fix all (one headless model call that repairs the open lint Reviews) and returns at once, like the check
+	FixMemoryLintCommand(ctx context.Context, data CommandFixMemoryLintData) error
 }
 
 const (
@@ -38,18 +40,31 @@ const (
 	MemSkip_Failed  = "failed"  // the apply failed; Error says why
 )
 
+// the lint rule a MemEvidence warning comes from; every other warning leaves Rule empty
+const (
+	MemRule_Unindexed     = "unindexed"
+	MemRule_DeadIndexLink = "dead-index-link"
+	MemRule_FileGone      = "file-gone"
+	MemRule_NoName        = "no-name"
+	MemRule_TaskGone      = "task-gone"
+)
+
+// MemBatch.Kind: "" is a batch of routine changes after a check
+const MemBatch_Fix = "fix"
+
 type CommandUndoMemoryBatchData struct {
 	Project string `json:"project"`
 	BatchId string `json:"batchid"`
 }
 
-// MemBatch is the routine changes Arc applied together after a check. Newest first on the project.
+// MemBatch is the routine changes Arc applied together after a check, or one Fix all (Kind "fix"). Newest first on the project.
 type MemBatch struct {
 	Id          string        `json:"id"`
-	At          int64         `json:"at"`          // unix ms
-	ChangeIds   []string      `json:"changeids"`   // apply order
-	Skipped     []MemSkip     `json:"skipped"`     // the routine changes it left for the user
-	IndexBefore MemIndexStats `json:"indexbefore"` // the index its changes edit, before and after
+	Kind        string        `json:"kind,omitempty"` // "" routine, MemBatch_Fix
+	At          int64         `json:"at"`             // unix ms
+	ChangeIds   []string      `json:"changeids"`      // apply order
+	Skipped     []MemSkip     `json:"skipped"`        // the routine changes it left for the user
+	IndexBefore MemIndexStats `json:"indexbefore"`    // the index its changes edit, before and after
 	IndexAfter  MemIndexStats `json:"indexafter"`
 }
 
@@ -66,6 +81,10 @@ type CommandListMemoryHygieneRtnData struct {
 }
 
 type CommandCheckMemoryHygieneData struct {
+	Project string `json:"project"`
+}
+
+type CommandFixMemoryLintData struct {
 	Project string `json:"project"`
 }
 
@@ -99,6 +118,7 @@ type MemHygieneProject struct {
 	Changes      []MemChange    `json:"changes"`
 	Batches      []MemBatch     `json:"batches"`          // routine changes Arc applied, newest first
 	Asking       *MemAsk        `json:"asking,omitempty"` // the one-memory ask running now
+	Fixing       *MemAsk        `json:"fixing,omitempty"` // Fix all running now; ChangeId is empty
 	AskWaiting   []string       `json:"askwaiting"`       // change ids queued behind Asking
 	JudgedBy     string         `json:"judgedby"`         // "" or "claude (OpenRouter has no key)" after the fallback
 }
@@ -116,9 +136,10 @@ type MemIndexStats struct {
 }
 
 type MemChange struct {
-	Id            string        `json:"id"`    // sha256 of kind + sorted file paths + their hashes; stable across checks
-	Kind          string        `json:"kind"`  // delete|trim|merge|move-to-doc|add-to-index|move-here|copy-here|remove-shared|settings|review
-	Group         string        `json:"group"` // ""|shared|own|switch (the split's three groups)
+	Id            string        `json:"id"`             // sha256 of kind + sorted file paths + their hashes; stable across checks
+	Kind          string        `json:"kind"`           // delete|trim|merge|move-to-doc|add-to-index|move-here|copy-here|remove-shared|settings|review|fix
+	Group         string        `json:"group"`          // ""|shared|own|switch (the split's three groups)
+	Lint          bool          `json:"lint,omitempty"` // on a Review: its memory has a warning a lint rule raised (Evidence.Rule set)
 	Title         string        `json:"title"`
 	Note          string        `json:"note"`
 	ApplyLabel    string        `json:"applylabel"` // the rail button label
@@ -161,7 +182,8 @@ type MemFileRef struct {
 type MemEvidence struct {
 	Tone string `json:"tone"` // ok|warn|none
 	Text string `json:"text"`
-	Code string `json:"code"` // the monospace tail
+	Code string `json:"code"`           // the monospace tail
+	Rule string `json:"rule,omitempty"` // MemRule_* on a warning a lint rule raised; "" on every other
 }
 
 type MemDiff struct {
@@ -182,20 +204,28 @@ type MemIndexDelta struct {
 
 // MemOp is what apply writes; folders are absolute.
 type MemOp struct {
-	Folder         string   `json:"folder"`      // the folder the memory files live in (the source, for split moves)
-	Memories       []string `json:"memories"`    // memory file names in Folder the change acts on
-	Old            string   `json:"old"`         // trim: the exact passage
-	New            string   `json:"new"`         // trim: its replacement
-	IndexRemove    []string `json:"indexremove"` // exact index lines removed from Folder's MEMORY.md
-	IndexAdd       string   `json:"indexadd"`    // one index line added to IndexFolder's MEMORY.md
-	IndexFolder    string   `json:"indexfolder"` // defaults to Folder
-	WriteName      string   `json:"writename"`   // merge: the file written
-	WriteBody      string   `json:"writebody"`
-	DocPath        string   `json:"docpath"` // move-to-doc
-	DocSection     string   `json:"docsection"`
-	DocPassage     string   `json:"docpassage"`
-	ToFolder       string   `json:"tofolder"`       // move-here / copy-here destination
-	SettingsPath   string   `json:"settingspath"`   // settings: the file
-	SettingsValue  string   `json:"settingsvalue"`  // settings: the autoMemoryDirectory value
-	StripHarvester bool     `json:"stripharvester"` // add-to-index: drop source/source_hash/harvested_at
+	Folder         string     `json:"folder"`      // the folder the memory files live in (the source, for split moves)
+	Memories       []string   `json:"memories"`    // memory file names in Folder the change acts on
+	Old            string     `json:"old"`         // trim: the exact passage
+	New            string     `json:"new"`         // trim: its replacement
+	IndexRemove    []string   `json:"indexremove"` // exact index lines removed from Folder's MEMORY.md
+	IndexAdd       string     `json:"indexadd"`    // one index line added to IndexFolder's MEMORY.md
+	IndexFolder    string     `json:"indexfolder"` // defaults to Folder
+	WriteName      string     `json:"writename"`   // merge: the file written
+	WriteBody      string     `json:"writebody"`
+	DocPath        string     `json:"docpath"` // move-to-doc
+	DocSection     string     `json:"docsection"`
+	DocPassage     string     `json:"docpassage"`
+	ToFolder       string     `json:"tofolder"`         // move-here / copy-here destination
+	SettingsPath   string     `json:"settingspath"`     // settings: the file
+	SettingsValue  string     `json:"settingsvalue"`    // settings: the autoMemoryDirectory value
+	StripHarvester bool       `json:"stripharvester"`   // add-to-index: drop source/source_hash/harvested_at
+	Writes         []MemWrite `json:"writes,omitempty"` // fix: every file it writes or removes, as one all-or-nothing change
+}
+
+// MemWrite is one file a fix change writes (or removes), named relative to MemOp.Folder; MEMORY.md may be one.
+type MemWrite struct {
+	Name   string `json:"name"`
+	Body   string `json:"body"`
+	Remove bool   `json:"remove,omitempty"`
 }

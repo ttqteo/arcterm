@@ -1122,6 +1122,12 @@ export class RpcApiType {
         return client.wshRpcCall("findprojectfolders", data, opts);
     }
 
+    // command "fixmemorylint" [call]
+    FixMemoryLintCommand(client: WshClient, data: CommandFixMemoryLintData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "fixmemorylint", data, opts);
+        return client.wshRpcCall("fixmemorylint", data, opts);
+    }
+
     // command "forkagentsession" [call]
     ForkAgentSessionCommand(client: WshClient, data: CommandForkAgentSessionData, opts?: RpcOpts): Promise<CommandForkAgentSessionRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "forkagentsession", data, opts);
