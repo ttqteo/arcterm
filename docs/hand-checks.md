@@ -29,6 +29,20 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `[census] wiring` line in `waveapp.log` keeps `file subjects` equal to the census's terminal count (one more while the
   Claude sign-in modal is open), not climbing past it; `routed rpcs` stays within a few of `open rpcs`, and its brackets
   name what the router still holds if it does not. Minimized, an agent's question and a run landing still toast on time.
+- [ ] (arcterm) **Minimized, the page stops drawing but keeps listening** (`src-tauri/src/pagevisible.rs`,
+  `whileShown` in `frontend/app/element/pagehidden.ts`; Windows, needs a build). With a few claude agents working,
+  minimize arcterm: waveapp.log has `[tauri] main page hidden (window minimized or hidden)`, and Task Manager shows the
+  WebView2 renderer and GPU process near idle. Then, still minimized: an agent's question raises its toast and the tray
+  badge at once, a run that lands raises its toast, and Sidecar (open on another screen) shows the ask without delay.
+  Restore it: `[tauri] main page shown`, the window looks as it did (hologram, pulses, spinners, terminals redrawn with
+  their text, typing goes to the focused terminal). Close it to the tray and open it from the tray: the same two
+  lines. Minimize Sidecar and restore it: it is current at once.
+- [ ] (arcterm) **A terminal started while minimized starts at once** (`pagevisible.rs`). Minimize arcterm while a
+  run is about to start workers (or `wsh runs start` from another terminal): the new agents' processes start and
+  work while the window stays minimized (their status moves in Sidecar or the tray), not when it is restored.
+- [ ] (arcterm) **A WebView2 app or dev arcterm started from an arcterm terminal keeps its own browser arguments**
+  (`main.rs` drops `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` from wavesrv's environment). In a terminal of the installed
+  app, `echo $WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` prints nothing, and `task dev` there still opens CDP on 9222.
 - [ ] (arcterm) **Study surface: how it moves, and the read that fails** (`studywordsview.tsx`, `studyoverview.tsx`,
   `studycharts.tsx`; the scenarios `study-surface-overview` and `study-surface-words` check end states only, never the
   motion). On Study → Words: press Space on a card: the answer and the four grades open under the sentence and the card
