@@ -413,6 +413,9 @@ export default function (kit) {
                     globalStore.set(N.toastsAtom, []);
                     return true;`
                 );
+                // a cleared toast stays in the DOM while its slot plays its exit (AnimatePresence): wait for the stack to be empty,
+                // so any "Undid the turn" toast read below can only be this Undo's, not steps 3 and 4's still leaving
+                const cleared = await until(async () => (await toasts()).length === 0);
                 const before = await boardFile(h, BOARD_ID);
                 const begins0 = (await boardCalls(h, "BoardUndoBeginCommand")).length;
                 const dones0 = (await boardCalls(h, "BoardUndoDoneCommand")).length;
@@ -431,7 +434,8 @@ export default function (kit) {
                 const all = await toasts();
                 rec(
                     name,
-                    toasted &&
+                    cleared &&
+                        toasted &&
                         begins.length === begins0 + 1 &&
                         begins.at(-1)?.boardid === BOARD_ID &&
                         // no done: a refused begin holds nothing, so there is nothing to hand back
@@ -443,7 +447,7 @@ export default function (kit) {
                         sigOf(after?.elements) === sigOf(before.elements) &&
                         after.elements.some((e) => e.id === "m-a" && !e.isDeleted) &&
                         !all.some((t) => t.includes("Undid the turn")),
-                    { toasted, begins: begins.length - begins0, dones: dones.length - dones0, held, rev: [before?.rev, after?.rev], toasts: all }
+                    { cleared, toasted, begins: begins.length - begins0, dones: dones.length - dones0, held, rev: [before?.rev, after?.rev], toasts: all }
                 );
             });
 
