@@ -339,6 +339,19 @@ describe("the open windows", () => {
         c.S.foldBubble("b");
         expect(c.globalStore.get(c.S.bubbleOpenAtom)).toEqual(new Set());
     });
+
+    it("remember the person's fold until they open the window again; a fold they did not press is no such fold", async () => {
+        const c = await fresh();
+        const folded = () => c.globalStore.get(c.S.bubbleFoldedAtom);
+        c.S.toggleBubble("a");
+        c.S.foldBubble("a");
+        expect(folded()).toEqual(new Set());
+        c.S.toggleBubble("a");
+        c.S.toggleBubble("a");
+        expect(folded()).toEqual(new Set(["a"]));
+        c.S.toggleBubble("a");
+        expect(folded()).toEqual(new Set());
+    });
 });
 
 describe("showBoardBesideChat", () => {

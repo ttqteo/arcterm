@@ -109,6 +109,14 @@ pub fn data_dir_identifier<'a>(identifier: &'a str, guest: bool, legacy_exists: 
     }
 }
 
+// The WEBVIEW2_USER_DATA_FOLDER that opens <local>/<data_id>/EBWebView, Tauri's own profile for that identifier.
+// WebView2 adds the EBWebView itself: 1.17.0 (ab5ec737e) passed <data_id>/EBWebView and opened a new, empty profile at
+// EBWebView/EBWebView, so every localStorage setting read as unset.
+#[cfg_attr(debug_assertions, allow(dead_code))]
+pub fn webview_user_data_folder(local_app_data: &Path, data_id: &str) -> PathBuf {
+    local_app_data.join(data_id)
+}
+
 // Tauri's app_local_data_dir for `identifier`, for code that runs before the app exists (main, before the
 // builder): %LOCALAPPDATA%\<identifier> on Windows, ~/Library/Application Support/<identifier> on macOS.
 pub fn app_local_data_dir_on(os: Os, identifier: &str, home: Option<&Path>, local_app_data: Option<&Path>) -> Option<PathBuf> {
@@ -154,6 +162,13 @@ mod tests {
         assert_eq!(data_dir_identifier("dev.arcterm.app", true, true), "dev.arcterm.app");
         assert_eq!(data_dir_identifier("dev.arcterm.app", false, false), "dev.arcterm.app");
         assert_eq!(data_dir_identifier(LEGACY_IDENTIFIER, true, true), LEGACY_IDENTIFIER);
+    }
+
+    #[test]
+    fn the_webview_folder_is_the_app_dir_since_webview2_adds_ebwebview() {
+        let local = Path::new("C:/u/AppData/Local");
+        assert_eq!(webview_user_data_folder(local, LEGACY_IDENTIFIER), local.join("dev.arc.app"));
+        assert!(!webview_user_data_folder(local, LEGACY_IDENTIFIER).ends_with("EBWebView"));
     }
 
     #[test]
