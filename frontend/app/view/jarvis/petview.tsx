@@ -15,6 +15,7 @@ import { digitHintAtom } from "@/app/cockpit/digithints";
 import { toastsAtom } from "@/app/cockpit/notificationstore";
 import { JarvisReactor } from "@/app/element/jarvisicon";
 import { MOTION } from "@/app/element/motiontokens";
+import { useOnScreen } from "@/app/element/onscreen";
 import { atoms, getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { deriveKeyContext } from "@/app/store/keybindings/dispatcher";
@@ -827,7 +828,8 @@ function PetSprite({
     reduce: boolean;
     // the surface, and Float or the fold: a change of either brings a new ledge
     layout: string;
-    setAnchor: (el: HTMLDivElement | null) => void;
+    // a callback ref: what it returns is its cleanup
+    setAnchor: (el: HTMLDivElement | null) => void | (() => void);
     onCorner: (corner: PetCorner) => void;
     openPeek: () => void;
     // the count chip, Float only
@@ -857,6 +859,21 @@ function PetSprite({
     const speaking = utterance != null;
     const liveRef = useRef({ expression, posture, speaking, peekOpen, reduce, teleporting, character });
     liveRef.current = { expression, posture, speaking, peekOpen, reduce, teleporting, character };
+    // The walker steps only while the sprite is on screen (onscreen.ts): the window folded to Sprout hides PetView
+    // under display:none, where each step still measured the ledge and re-rendered a sprite nobody saw. Back on screen,
+    // the effect below steps it to now.
+    const rootRef = useRef<HTMLDivElement | null>(null);
+    const setRoot = useCallback(
+        (el: HTMLDivElement | null) => {
+            rootRef.current = el;
+            // the anchor's own cleanup (PetView holdAnchor), which React calls in place of a null
+            return setAnchor(el);
+        },
+        [setAnchor]
+    );
+    const onScreen = useOnScreen(rootRef);
+    const onScreenRef = useRef(onScreen);
+    onScreenRef.current = onScreen;
     const forceRef = useRef<PetForce | null>(null);
     const walkerRef = useRef<WalkerState | null>(null);
     const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -963,7 +980,7 @@ function PetSprite({
                 hangCutRef.current = false;
             }
             setFrame({ step, ledge, ceiling, avoid });
-            const delay = nextTick(step.delayMs, document.hidden);
+            const delay = nextTick(step.delayMs, !onScreenRef.current);
             if (delay != null) {
                 timerRef.current = setTimeout(run, delay);
             }
@@ -987,7 +1004,7 @@ function PetSprite({
     const stay = useAtomValue(petStayAtom);
     useEffect(() => {
         run();
-    }, [run, expression, peekOpen, reduce, speaking, teleporting, character, stay]);
+    }, [run, expression, peekOpen, reduce, speaking, teleporting, character, stay, onScreen]);
 
     // a posture change and an utterance are activity: they wake it and push its sleep back
     useEffect(() => {
@@ -1011,12 +1028,9 @@ function PetSprite({
     }, [toastCount, run, touch]);
 
     useEffect(() => {
+        // a page hidden or shown again is an on-screen change, which the effect above steps on
         window.addEventListener("resize", run);
-        document.addEventListener("visibilitychange", run);
-        return () => {
-            window.removeEventListener("resize", run);
-            document.removeEventListener("visibilitychange", run);
-        };
+        return () => window.removeEventListener("resize", run);
     }, [run]);
 
     useEffect(() => {
@@ -1210,7 +1224,7 @@ function PetSprite({
 
     return (
         <motion.div
-            ref={setAnchor}
+            ref={setRoot}
             // where a fold starts (floatstore.ts foldToSprout reads its box)
             data-pet-sprite
             drag
