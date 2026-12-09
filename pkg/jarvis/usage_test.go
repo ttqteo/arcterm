@@ -188,3 +188,69 @@ func TestRunUsageCountsASharedSessionOnce(t *testing.T) {
 		t.Errorf("RunUsage =\n%+v\nwant\n%+v", got, want)
 	}
 }
+
+// DagChildRuns runs on every evidence seal, usage read and dag finish, over every run of a channel that can hold
+// thousands: it takes the shared list, so the children are the objects the store already holds, in createdts order,
+// and the usage and evidence code that reads them writes into none.
+func TestDagChildRunsLeavesSharedRunsUnmodified(t *testing.T) {
+	ctx := context.Background()
+	usageRoot(t) // the children's session ids are looked up in a temp dir, not the person's transcripts
+	ch, err := wstore.CreateChannel(ctx, "dag-child-runs", "/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range []waveobj.Run{
+		{ID: "dcr-owner", DagORef: "dag:dcr"},
+		{ID: "dcr-worker", DagORef: "dag:dcr", TaskId: "t-1", SessionId: "work-1"},
+		{ID: "dcr-elsewhere", DagORef: "dag:other", TaskId: "t-1", SessionId: "work-2"},
+		{ID: "dcr-reviewer", DagORef: "dag:dcr", TaskId: "t-1", Review: true, SessionId: "review-1"},
+		{ID: "dcr-no-dag"},
+	} {
+		r.CreatedTs = int64(i + 1)
+		r.Goal = "goal of " + r.ID
+		r.Report = "report of " + r.ID
+		r.Evidence = &waveobj.RunEvidence{Summary: "summary of " + r.ID}
+		if err := wstore.AppendRun(ctx, ch.OID, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	children := DagChildRuns(ctx, ch.OID, "dag:dcr", "dcr-owner")
+	// the same rows, in the same order, the full-decode read gave
+	fresh, err := wstore.GetChannelRuns(ctx, ch.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []*waveobj.Run
+	for _, r := range fresh {
+		if r.DagORef == "dag:dcr" && r.ID != "dcr-owner" {
+			want = append(want, r)
+		}
+	}
+	if len(want) != 2 || !reflect.DeepEqual(children, want) {
+		t.Fatalf("DagChildRuns = %+v, want the dag's worker and reviewer %+v", children, want)
+	}
+
+	// what the usage and evidence code does with them
+	_ = RunUsage(ctx, &waveobj.Run{ID: "dcr-owner"}, children)
+
+	shared, err := wstore.GetChannelRunsShared(ctx, ch.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(shared, fresh) {
+		t.Fatalf("a shared run differs from its row after the call:\nshared %+v\nfresh  %+v", shared, fresh)
+	}
+	byID := map[string]*waveobj.Run{}
+	for _, r := range shared {
+		byID[r.ID] = r
+	}
+	for _, c := range children {
+		if byID[c.ID] != c {
+			t.Errorf("child %s is a copy: DagChildRuns read the runs with GetChannelRuns, a full decode, not the shared list", c.ID)
+		}
+	}
+	if got := DagChildRuns(ctx, ch.OID, "", "dcr-owner"); got != nil {
+		t.Errorf("a run with no dag has no children, got %+v", got)
+	}
+}
