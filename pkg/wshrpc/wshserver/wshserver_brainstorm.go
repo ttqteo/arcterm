@@ -531,6 +531,13 @@ func tickBrainstormSession(ctx context.Context, s brainstormSession, now int64) 
 	}
 	switch action.Kind {
 	case sessionDeliver:
+		// a line typed into an agent the person put to sleep is lost, so it stays owed, the record reading, until the
+		// agent is back; held under sleepMu, so no sleep ends the process between this look and the delivery
+		sleepMu.Lock()
+		defer sleepMu.Unlock()
+		if asleepOrWaking(ctx, s.BlockId) {
+			return false
+		}
 		path := k.resultPath(s.File)
 		if err := os.WriteFile(path, out, 0o644); err != nil {
 			failBrainstormSession(ctx, s, fmt.Sprintf(k.writeFailed, path, err))

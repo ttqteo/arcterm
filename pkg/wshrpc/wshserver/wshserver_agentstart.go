@@ -162,23 +162,28 @@ func startRoute(data wshrpc.CommandAgentsStartData, p *startParent) (harness, mo
 	return harness, capability.Model, nil
 }
 
-// startPermission is the permission mode of the worker: the one asked for, else the caller's own. A mode looser than
-// the caller's is refused.
-func startPermission(asked string, p *startParent) (string, error) {
+// startPermission is the permission mode of a worker of harness: the one asked for, else the caller's own. A mode looser
+// than the caller's is refused, and so is a pi worker that should ask: pi has no permission mode and never asks before a
+// tool runs (agentworker.ParentPermission), so it would act with more permission than its parent.
+func startPermission(asked, harness string, p *startParent) (string, error) {
 	mine := agentworker.ParentPermission(p.harness(), p.args())
-	asked = strings.TrimSpace(asked)
-	switch asked {
+	mode := strings.TrimSpace(asked)
+	switch mode {
 	case "":
-		return mine, nil
+		mode = mine
 	case agentworker.PermSkip, agentworker.PermAsk:
+		if !agentworker.StricterOrEqual(mine, mode) {
+			return "", fmt.Errorf("a worker cannot run looser than the agent that starts it: you run with permission mode %s, so --permission-mode %s is refused; use %s",
+				mine, mode, agentworker.PermAsk)
+		}
 	default:
-		return "", fmt.Errorf("permission mode %q is unknown: use %s or %s", asked, agentworker.PermSkip, agentworker.PermAsk)
+		return "", fmt.Errorf("permission mode %q is unknown: use %s or %s", mode, agentworker.PermSkip, agentworker.PermAsk)
 	}
-	if !agentworker.StricterOrEqual(mine, asked) {
-		return "", fmt.Errorf("a worker cannot run looser than the agent that starts it: you run with permission mode %s, so --permission-mode %s is refused; use %s",
-			mine, asked, agentworker.PermAsk)
+	if harness == "pi" && mode == agentworker.PermAsk {
+		return "", fmt.Errorf("a pi worker cannot run in permission mode %s: pi never asks before a tool runs, so it would act with more permission than you; start a claude worker instead (--harness claude)",
+			agentworker.PermAsk)
 	}
-	return asked, nil
+	return mode, nil
 }
 
 // startDir is the directory the worker works in before any worktree: --cwd, else the caller's own.
@@ -220,7 +225,7 @@ func (ws *WshServer) AgentsStartCommand(ctx context.Context, data wshrpc.Command
 	if err != nil {
 		return nil, err
 	}
-	mode, err := startPermission(data.PermissionMode, parent)
+	mode, err := startPermission(data.PermissionMode, harness, parent)
 	if err != nil {
 		return nil, err
 	}
