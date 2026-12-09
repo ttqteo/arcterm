@@ -301,13 +301,18 @@ func TestIconAddLayout(t *testing.T) {
 					t.Errorf("%v leaves the holder", p["id"])
 				}
 			}
-			// the label is a free text, centred under the icon, inside the holder
+			// the label is a free text, centred under the icon, inside the holder. A "center" text's x is its middle:
+			// Excalidraw subtracts half the width itself, so x is the holder's centre, not the label's left edge
 			if label["type"] != "text" || label["text"] != "Queue" || label["fontSize"] != 20.0 || label["textAlign"] != "center" {
 				t.Errorf("label: %v", label)
 			}
 			lw := textWidth("Queue", 20)
-			if !near(label["x"].(float64)+lw/2, hx+hw/2) || !near(label["y"].(float64), iconY+64+8) {
-				t.Errorf("label at %v,%v: not centred 8 under the icon (centre %v, icon bottom %v)", label["x"], label["y"], hx+hw/2, iconY+64)
+			if !near(label["x"].(float64), hx+hw/2) || !near(label["y"].(float64), iconY+64+8) {
+				t.Errorf("label at %v,%v: x is not the holder's centre %v, or y is not 8 under the icon (bottom %v)", label["x"], label["y"], hx+hw/2, iconY+64)
+			}
+			// the box Excalidraw will draw (x ± width/2, here the guessed width) lies inside the holder
+			if label["x"].(float64)-lw/2 < hx || label["x"].(float64)+lw/2 > hx+hw {
+				t.Errorf("label box %v..%v leaves the holder %v..%v", label["x"].(float64)-lw/2, label["x"].(float64)+lw/2, hx, hx+hw)
 			}
 			if label["y"].(float64)+25 > hy+hh {
 				t.Errorf("label leaves the holder")
@@ -319,6 +324,22 @@ func TestIconAddLayout(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// checkLabelCentred checks an add icon's label against its holder: x is the holder's horizontal centre (a "center" text's x
+// is its middle), and the box x ± w/2, w being the label's widest line, lies inside the holder.
+func checkLabelCentred(t *testing.T, holder, label map[string]any, w float64) {
+	t.Helper()
+	if label == nil {
+		t.Fatalf("no label beside the holder %v", holder["id"])
+	}
+	hx, hw, lx := holder["x"].(float64), holder["width"].(float64), label["x"].(float64)
+	if !near(lx, hx+hw/2) {
+		t.Errorf("%v: label x %v, want the holder's centre %v", label["id"], lx, hx+hw/2)
+	}
+	if lx-w/2 < hx-0.02 || lx+w/2 > hx+hw+0.02 {
+		t.Errorf("%v: label box %v..%v leaves the holder %v..%v", label["id"], lx-w/2, lx+w/2, hx, hx+hw)
 	}
 }
 
@@ -340,6 +361,8 @@ func TestIconAddSizeAndLongLabel(t *testing.T) {
 	first := partsOf(shapes, "i")[0]
 	def := iconTable()["server"].Elements[0]
 	hw := holder["width"].(float64)
+	// a label as wide as the icon or wider: its x is still the holder's centre, and its box still inside the holder
+	checkLabelCentred(t, holder, label, lw)
 	if !near(first["x"].(float64), (hw-128)/2+def.X*2) || !near(first["width"].(float64), def.Width*2) || !near(first["y"].(float64), 8+def.Y*2) {
 		t.Errorf("first part %v, want the table's %v doubled", first, def)
 	}
@@ -354,6 +377,8 @@ func TestIconAddSizeAndLongLabel(t *testing.T) {
 	if got, want := partsOf(wideShapes, "w")[0]["x"].(float64), (wide["width"].(float64)-32)/2+key.X/2; !near(got, want) {
 		t.Errorf("the 32 icon's first part is at x %v, want %v: centred in the wide holder", got, want)
 	}
+	// the label is wider than the 32 icon: it sets the holder's width, and is centred on it
+	checkLabelCentred(t, wide, byId(wideShapes)["w-label"], textWidth("authentication", 20))
 
 	// size 500 clamps to 160
 	big := iconAnswer(t, `{"type":"icon","id":"b","name":"key","x":0,"y":0,"size":500,"label":"k"}`)

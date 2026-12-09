@@ -227,6 +227,8 @@ func parseIcon(raw json.RawMessage, id string) (iconSpec, string, error) {
 // iconShapes lays a checked icon out as skeletons: the transparent holder that keeps the entry's id (so an arrow binds to
 // it), the icon's shapes, and the label, a free text centred under the icon. group is the one group id of all of them; the
 // parts are "<id>-icon-<n>" and the label "<id>-label". The holder covers the icon and its label with 8 of padding.
+// The label's x is its centre, the holder's horizontal centre, not its left edge: Excalidraw centres a "center" text on
+// its x (newTextElement subtracts half the width itself). labelW only sizes the holder.
 func iconShapes(s iconSpec, label, group string) []map[string]any {
 	size := clampIconSize(s.Size)
 	text := wrapIconLabel(label, iconLabelRunes)
@@ -261,7 +263,7 @@ func iconShapes(s iconSpec, label, group string) []map[string]any {
 	}
 	if text != "" {
 		label := map[string]any{
-			"type": typeText, "id": s.Id + "-label", "x": round2(*s.X + holderW/2 - labelW/2), "y": round2(iconY + size + iconPad),
+			"type": typeText, "id": s.Id + "-label", "x": round2(*s.X + holderW/2), "y": round2(iconY + size + iconPad),
 			"text": text, "fontSize": iconLabelSize, "textAlign": "center", "groupIds": groups,
 		}
 		if s.StrokeColor != "" {
