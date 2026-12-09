@@ -523,3 +523,32 @@ func TestWeeklyOverviewMistakesFollowTheRange(t *testing.T) {
 		t.Errorf("Overview(0).Mistakes = %+v, want both kinds", got)
 	}
 }
+
+func TestWeeklyOverviewDueLeavesWaitingWordsOut(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "rollback"}, {Word: "blocker"}, {Word: "regress"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ov := v.Overview(4); ov.Due != 4 {
+		t.Fatalf("Overview Due = %d with no list for today, want all 4 New words due", ov.Due)
+	}
+	if _, err := v.Review("regress", wshrpc.StudyGrade_Good); err != nil { // due in 4 days
+		t.Fatal(err)
+	}
+	// today's list has one of the three New words that are left
+	writeDailyList(t, v, "2026-12-09", "rollback")
+	if ov := v.Overview(4); ov.Due != 1 {
+		t.Errorf("Overview Due = %d, want 1: the list's word, not the two that wait and not the one due in 4 days", ov.Due)
+	}
+	// five days on, the reviewed word is due and counts; the new day's list has the same one word
+	clock.t = clock.t.Add(5 * 24 * time.Hour)
+	writeDailyList(t, v, "2026-12-14", "rollback")
+	if ov := v.Overview(4); ov.Due != 2 {
+		t.Errorf("Overview Due = %d after the review came due, want 2: it and the list's word, the other two New words wait", ov.Due)
+	}
+	// with no list for the new day nothing waits: every New word is due again, and the reviewed one
+	clock.t = clock.t.Add(24 * time.Hour)
+	if ov := v.Overview(4); ov.Due != 4 {
+		t.Errorf("Overview Due = %d on a day with no list, want all 4", ov.Due)
+	}
+}

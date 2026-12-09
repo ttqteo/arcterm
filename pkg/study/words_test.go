@@ -369,3 +369,127 @@ func TestWordsCreditUseWithAnEmptyNotebookDoesNothing(t *testing.T) {
 		t.Error("crediting against no notebook wrote a words.json")
 	}
 }
+
+// writeDailyList puts a day's list of new words on disk the way another machine's wavesrv would have made it.
+func writeDailyList(t *testing.T, v Vault, date string, words ...string) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"date": date, "words": words})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(v.Dir, "daily"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v.Dir, "daily", date+".json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWordsAddingAWordAgainCountsItSeen(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "rollback"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := wordsOf(t, v)["flaky"].Seen; got != 0 {
+		t.Errorf("Seen = %d the first time, want 0: it has not come again", got)
+	}
+	// the same word in another reply, then in a paste (case and spaces aside), then looked up
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "  Flaky "}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.AddLookup(wshrpc.StudyWord{Word: "flaky"}); err != nil {
+		t.Fatal(err)
+	}
+	got := wordsOf(t, v)
+	if got["flaky"].Seen != 3 {
+		t.Errorf("Seen = %d after three more times, want 3", got["flaky"].Seen)
+	}
+	if got["rollback"].Seen != 0 {
+		t.Errorf("rollback Seen = %d, want 0: only the word that came again counts", got["rollback"].Seen)
+	}
+}
+
+func TestWordsTheSameWordTwiceInOneCallIsNotSeenAgain(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "FLAKY", Vi: "không ổn định"}}); err != nil {
+		t.Fatal(err)
+	}
+	f := wordsOf(t, v)["flaky"]
+	if f.Seen != 0 || f.Vi != "không ổn định" {
+		t.Errorf("flaky = %+v, want Seen 0 (one message) and the meaning the second line had", f)
+	}
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "blank"}, {Word: "  "}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(v.Words()); got != 2 {
+		t.Errorf("%d words, want flaky and blank", got)
+	}
+}
+
+func TestWordsWithNoListForTodayNothingIsWaiting(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "rollback"}, {Word: "blocker"}}); err != nil {
+		t.Fatal(err)
+	}
+	// a list of another day does not count as today's
+	writeDailyList(t, v, "2026-12-08", "flaky")
+	for _, w := range v.Words() {
+		if w.Waiting {
+			t.Errorf("%s waits with no list for today", w.Word)
+		}
+	}
+	if ov := v.Overview(4); ov.Due != 3 {
+		t.Errorf("Overview Due = %d, want all 3 New words due", ov.Due)
+	}
+	// a list that does not parse reads as none, so a damaged file never hides words
+	if err := os.MkdirAll(filepath.Join(v.Dir, "daily"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v.Dir, "daily", clock.t.Format("2006-01-02")+".json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range v.Words() {
+		if w.Waiting {
+			t.Errorf("%s waits behind a damaged list", w.Word)
+		}
+	}
+}
+
+func TestWordsWaitingIsANewWordNotOnTodaysList(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "rollback"}, {Word: "blocker"}, {Word: "regress"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Review("regress", wshrpc.StudyGrade_Again); err != nil { // Learning, not New
+		t.Fatal(err)
+	}
+	writeDailyList(t, v, "2026-12-09", "Flaky ")
+	got := wordsOf(t, v)
+	for word, want := range map[string]bool{"flaky": false, "rollback": true, "blocker": true, "regress": false} {
+		if got[word].Waiting != want {
+			t.Errorf("%s Waiting = %v, want %v (on the list, or not New, never waits)", word, got[word].Waiting, want)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(v.Dir, "words.json"))
+	if err != nil || strings.Contains(string(raw), "waiting") {
+		t.Errorf("the notebook file holds the waiting mark (err %v): it is made when the words are read, never stored", err)
+	}
+	// a write after the read keeps it out of the file too
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "rollback", Sentence: "We did a rollback."}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(filepath.Join(v.Dir, "words.json"))
+	if strings.Contains(string(raw), "waiting") {
+		t.Error("a write after the read stored the waiting mark")
+	}
+	// the list is today's: tomorrow it is not read
+	clockNext := Vault{Dir: v.Dir, Now: func() time.Time { return at(2026, time.December, 10, 9, 0) }}
+	for _, w := range clockNext.Words() {
+		if w.Waiting {
+			t.Errorf("%s waits on a day that has no list yet", w.Word)
+		}
+	}
+}
