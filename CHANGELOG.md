@@ -103,6 +103,8 @@ and a picture given to a line that is not big.
   skipped ones, so an initiative that finished with its follow-ups deferred reads full.
 
 ### Fixed
+- In a board's chat window, the model menu's Effort and More models lists open whole beside the menu instead of cut
+  off at the window's left edge; the same in a narrow Chat cell.
 - Chat's Show earlier draws your 10 turns before the ones on screen, instead of dozens at once in a session with many
   tool calls, and in a Claude session reads only those turns, often a fraction of what it read before; switching to another agent and back keeps the turns you drew instead of dropping back to a shorter
   part.

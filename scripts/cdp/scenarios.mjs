@@ -47711,10 +47711,10 @@ const agentChat = {
             await h.shot("cdp-shots/agent-chat-24-footer.png");
             const beforeTab = (await acSettled(h, blockA)).length;
             await h.ev(`${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.click()`);
-            const menuUp24 = await polishWaitFor(h, `${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.getAttribute("aria-expanded") === "true" && !!${acLayer(A)}?.querySelector('[role="menu"]')`, 3000);
+            const menuUp24 = await polishWaitFor(h, `${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.getAttribute("aria-expanded") === "true" && !!${acMenu("Permission mode")}`, 3000);
             const typed24 = (await acInputs(h, blockA)).slice(beforeTab);
             await acKey(h, acKeys.escape);
-            const menuDown24 = await polishWaitFor(h, `${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.getAttribute("aria-expanded") === "false" && !${acLayer(A)}?.querySelector('[role="menu"]')`, 3000);
+            const menuDown24 = await polishWaitFor(h, `${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.getAttribute("aria-expanded") === "false" && !${acMenu("Permission mode")}`, 3000);
             // Escape closes the menu and nothing else: it must not also send the Agent surface back to the Cockpit
             const stayed24 = await h.ev(acOnScreen(A));
             rec(

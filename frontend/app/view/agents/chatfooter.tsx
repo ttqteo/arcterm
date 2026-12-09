@@ -14,7 +14,7 @@
 // agent sleeps or wakes (the one ChatComposer lives through both), so the caller wraps this in a MotionConfig.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
-import { easeFluidCss, foldX, microFade, MOTION } from "@/app/element/motiontokens";
+import { easeFluidCss, foldX, microFade, MOTION, popoverReveal } from "@/app/element/motiontokens";
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import { usePartMotion } from "@/app/element/springbatch";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -22,9 +22,11 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { readTermLines } from "@/app/view/term/termpaste";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget, stringToBase64 } from "@/util/util";
+import { autoUpdate, offset, shift, useFloating } from "@floating-ui/react";
 import { Check, ChevronRight, ShieldAlert } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useAccountBadge } from "./agentaccountstore";
 import { contextLevel, contextNote, contextPctNow, contextTokens } from "./agentrailmodel";
 import { submitToAgent } from "./agentsubmit";
@@ -131,7 +133,11 @@ function useChipMenu() {
     const [sub, setSub] = useState<string | null>(null);
     // a submenu opened from the keyboard takes focus; one opened by hover leaves it where the pointer left it
     const focusSub = useRef(false);
-    const root = useRef<HTMLDivElement>(null);
+    // `root` holds the chip, `panel` the menu: it is drawn into the body (ChipMenu), so it is not inside `root`
+    const root = useRef<HTMLDivElement | null>(null);
+    const panel = useRef<HTMLDivElement | null>(null);
+    const inside = (node: Node | null) =>
+        node != null && (root.current?.contains(node) === true || panel.current?.contains(node) === true);
     const setOpen = (next: boolean) => {
         setOpenState(next);
         if (!next) {
@@ -139,7 +145,7 @@ function useChipMenu() {
         }
     };
     const rows = (level: string | null) =>
-        Array.from(root.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []).filter(
+        Array.from(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []).filter(
             (r) => (r.closest("[data-submenu]")?.getAttribute("data-submenu") ?? null) === level
         );
     const landOn = (level: string | null) => {
@@ -151,14 +157,27 @@ function useChipMenu() {
             return;
         }
         const onDown = (e: PointerEvent) => {
-            if (!root.current?.contains(e.target as Node)) {
+            if (!inside(e.target as Node)) {
                 setOpen(false);
             }
         };
         document.addEventListener("pointerdown", onDown, true);
+        // The Agent surface stays mounted under display:none while another one shows, and the menu, in the body, would
+        // stay over that surface: the chip losing its box closes it.
+        const gone = new ResizeObserver(() => {
+            if (root.current != null && root.current.getClientRects().length === 0) {
+                setOpen(false);
+            }
+        });
+        if (root.current != null) {
+            gone.observe(root.current);
+        }
         // the keyboard lands on the row in use, so ↑ / ↓ and Enter work at once
         landOn(null);
-        return () => document.removeEventListener("pointerdown", onDown, true);
+        return () => {
+            document.removeEventListener("pointerdown", onDown, true);
+            gone.disconnect();
+        };
     }, [open]);
     useEffect(() => {
         if (sub != null && focusSub.current) {
@@ -172,7 +191,7 @@ function useChipMenu() {
             ?.closest("[data-submenu]")
             ?.getAttribute("data-submenu");
         if (from != null && from !== name) {
-            root.current?.querySelector<HTMLElement>(`[data-opens-sub="${from}"]`)?.focus();
+            panel.current?.querySelector<HTMLElement>(`[data-opens-sub="${from}"]`)?.focus();
         }
         focusSub.current = focus && name != null;
         setSub(name);
@@ -180,7 +199,7 @@ function useChipMenu() {
     const foldSub = () => {
         const from = sub;
         setSub(null);
-        root.current?.querySelector<HTMLElement>(`[data-opens-sub="${from}"]`)?.focus();
+        panel.current?.querySelector<HTMLElement>(`[data-opens-sub="${from}"]`)?.focus();
     };
     // the menu's rows unmount with it, and focus would fall to the body: it goes back to the chip
     const close = (refocus: boolean) => {
@@ -226,11 +245,11 @@ function useChipMenu() {
     };
     const onBlur = (e: FocusEvent<HTMLElement>) => {
         // Tab out of the menu closes it; a move between the chip and its rows does not
-        if (open && e.relatedTarget != null && !root.current?.contains(e.relatedTarget as Node)) {
+        if (open && e.relatedTarget != null && !inside(e.relatedTarget as Node)) {
             setOpen(false);
         }
     };
-    return { open, setOpen, sub, openSub, close, root, onKeyDown, onBlur };
+    return { open, setOpen, sub, openSub, close, root, panel, onKeyDown, onBlur };
 }
 type ChipMenuState = ReturnType<typeof useChipMenu>;
 
@@ -238,11 +257,12 @@ type ChipMenuState = ReturnType<typeof useChipMenu>;
 const CHIP =
     "flex h-[22px] max-w-[200px] cursor-pointer items-center gap-1 rounded-[6px] px-1 text-[12.5px] text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none";
 const chipTone = (open: boolean) => (open ? "bg-surface-hover" : "hover:bg-surface-hover");
-// A chip's menu is two layers: MENU_BOX, the box the menu stands in (above its chip, no fill of its own), holding the
-// main panel (MENU, frosted) and the submenus' panels (SUBMENU, frosted too) side by side. A submenu inside the main panel
-// would sit in a backdrop root (the panel's own backdrop-filter, and its reveal's fade) and blur only what that paints, so
-// each panel is a sibling and frosts the chat behind it.
-const MENU_BOX = "absolute bottom-[calc(100%+8px)] right-0 z-10";
+// A chip's menu is two layers: the box the menu stands in (8px above its chip, right-aligned to it, no fill of its own),
+// holding the main panel (MENU, frosted) and the submenus' panels (SUBMENU, frosted too) side by side. A submenu inside the
+// main panel would sit in a backdrop root (the panel's own backdrop-filter, and its reveal's fade) and blur only what that
+// paints, so each panel is a sibling and frosts what is behind it. The box is drawn into the body and placed against the
+// chip (floating-ui): a bubble's 400px window and a narrow grid cell clip what overflows them, and a submenu, which opens
+// to the menu's left, was cut off at their edge.
 const MENU = "rounded-[10px] border border-edge-mid frost p-[6px] shadow-popover";
 export const MENU_CAPTION = "px-2 pb-[6px] pt-1 text-[11.5px] text-muted";
 const MENU_FOOT = "px-2 pb-0.5 pt-1.5 text-[11.5px] text-ink-faint";
@@ -253,13 +273,13 @@ export const menuRow = (on: boolean) =>
     );
 
 // A submenu's panel, beside its menu's left edge with their bottoms level (the menus sit at the box's right, so there is
-// room on the left). It is placed against MENU_BOX, which has the main panel's border box: 5px past the left edge and
-// 6px below the bottom edge.
+// room on the left). It is placed against the menu's box, which has the main panel's border box: 5px past the left edge
+// and 6px below the bottom edge.
 const SUBMENU =
     "absolute bottom-[-6px] right-[calc(100%+5px)] z-10 rounded-[10px] border border-edge-mid frost p-[6px] shadow-popover";
 
 // a chip with a menu opening upward from it; `onKey` sees a key first while the menu is open and answers whether it used it;
-// `submenus` are the panels of its submenus, drawn beside the main panel (see MENU_BOX)
+// `submenus` are the panels of its submenus, drawn beside the main panel (see MENU)
 function ChipMenu({
     menuLabel,
     width,
@@ -276,12 +296,34 @@ function ChipMenu({
     onKey?: (e: KeyboardEvent<HTMLElement>, m: ChipMenuState) => boolean;
 }) {
     const m = useChipMenu();
+    const { refs, floatingStyles } = useFloating({
+        open: m.open,
+        placement: "top-end",
+        strategy: "fixed",
+        middleware: [offset(8), shift({ padding: 8 })],
+        whileElementsMounted: autoUpdate,
+    });
+    const setRoot = useCallback(
+        (el: HTMLDivElement | null) => {
+            m.root.current = el;
+            refs.setReference(el);
+        },
+        [m.root, refs]
+    );
+    const setPanel = useCallback(
+        (el: HTMLDivElement | null) => {
+            m.panel.current = el;
+            refs.setFloating(el);
+        },
+        [m.panel, refs]
+    );
     return (
-        // data-owns-keys while open: Escape closes the menu (useChipMenu) and nothing else. The key dispatcher runs on window
-        // capture, ahead of this handler, so without it the Agent surface's own Escape (agent:back) also fires and leaves
-        // for the Cockpit (dispatcher.ts ownsKeys). Closed, focus on the chip keeps that Escape.
+        // data-owns-keys while open, here and on the menu: Escape closes the menu (useChipMenu) and nothing else. The key
+        // dispatcher runs on window capture, ahead of this handler, so without it the Agent surface's own Escape
+        // (agent:back) also fires and leaves for the Cockpit (dispatcher.ts ownsKeys). Closed, focus on the chip keeps
+        // that Escape. The menu's keys and blurs reach this element through the portal (React's tree, not the DOM's).
         <div
-            ref={m.root}
+            ref={setRoot}
             data-owns-keys={m.open ? "" : undefined}
             onKeyDown={(e) => {
                 if (m.open && onKey?.(e, m)) {
@@ -295,16 +337,36 @@ function ChipMenu({
             className="relative flex-none"
         >
             {chip(m)}
-            <div className={cn(MENU_BOX, width)}>
-                <PopoverReveal open={m.open} origin="bottom right" className={MENU}>
-                    <div role="menu" aria-label={menuLabel}>
-                        {menu(m)}
-                    </div>
-                </PopoverReveal>
-                {submenus?.(m)}
-            </div>
+            <MotionConfig reducedMotion="user">
+                <AnimatePresence>
+                    {m.open ? (
+                        <BodyPortal key="menu">
+                            <div ref={setPanel} data-owns-keys="" style={floatingStyles} className={cn("z-50", width)}>
+                                <motion.div
+                                    variants={popoverReveal}
+                                    initial="initial"
+                                    animate="animate"
+                                    exit="exit"
+                                    style={{ transformOrigin: "bottom right" }}
+                                    className={MENU}
+                                >
+                                    <div role="menu" aria-label={menuLabel}>
+                                        {menu(m)}
+                                    </div>
+                                </motion.div>
+                                {submenus?.(m)}
+                            </div>
+                        </BodyPortal>
+                    ) : null}
+                </AnimatePresence>
+            </MotionConfig>
         </div>
     );
+}
+
+// A component, so AnimatePresence (which keeps only elements) can hold the portal through the menu's exit
+function BodyPortal({ children }: { children: ReactNode }) {
+    return createPortal(children, document.body);
 }
 
 // A main-menu row that opens a submenu: its name, the value in use at the right, and a chevron. Hovering it, pressing it,
