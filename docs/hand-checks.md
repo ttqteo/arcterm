@@ -24,6 +24,12 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **Off-screen draw loops stop while the window shows** (`onscreen.ts`, `hologramview.tsx`,
+  `petview.tsx` walker, `cockpitoffice.tsx` frame clock; unit counters only, no CDP in the run). Form = hologram: fold to
+  Sprout and back; the corner hologram is moving the moment the window unfolds, with no blank or frozen frame. Sprout as
+  the pet: fold and unfold; he walks on from where he stood. Office view with someone nodding: switch to Jarvis and back;
+  the nod is running at once. The startup loader's assembling hologram plays as before. In a CDP trace while folded,
+  the hologram rAF loop (was 323 frames / 25 s) is gone.
 - [ ] (arcterm) **Fewer git processes, and nothing stale when you look** (`cardgitstore.ts`, `agentchanges.ts`
   `readAgentCounts`, `pollWhileShown` in `pagehidden.ts`, `devserversstore.ts`, `pkg/gitinfo/rangecache.go`; unit tests
   only, needs a build). With a few claude agents editing: their cards' `+N −M` pills still move as they edit. Minimize

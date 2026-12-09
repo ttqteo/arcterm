@@ -224,7 +224,8 @@ function AssemblingHologram({ onFail }: { onFail: () => void }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const reduce = useReducedMotion();
     const shown = useShown(canvasRef);
-    useHologramCanvas(canvasRef, { sizePx: HOLOGRAM_PX, pose: LOADING_POSE, reduce, onFail, shown, assemble: true });
+    // the loop runs only while the canvas is on screen (useHologramCanvas); `shown` counts the loader for the corner
+    useHologramCanvas(canvasRef, { sizePx: HOLOGRAM_PX, pose: LOADING_POSE, reduce, onFail, assemble: true });
     useLoaderShownCount(shown);
     return (
         <canvas
