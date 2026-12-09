@@ -69,6 +69,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A brainstorm's judge that fails while you have its agent asleep now tells the agent once you wake it. Before, the
+  failure was typed into the sleeping agent and lost, so the woken agent kept waiting on a judge that had already
+  failed.
+- A board Undo that takes over a minute no longer ends another window's Undo on the same board when it finishes late.
 - arcterm holds less memory after hours of agent work: each terminal's output, and each call that never got an answer,
   left something behind that only a restart cleared.
 - On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a

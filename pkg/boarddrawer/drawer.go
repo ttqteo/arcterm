@@ -106,9 +106,10 @@ type boardRun struct {
 	delivered bool          // the turn's answer is in the inbox: a Stop is too late to keep it off the board
 	landed    chan struct{} // closed once the turn's drawing is acked or fails to land
 
-	hold  bool        // an Undo holds the board: no turn runs, and turnId, ctx, cancel and landed are unset
-	timer *time.Timer // a hold's expiry
-	board Board       // a hold: the board of the request that queued behind it, which carries its drawer's folder
+	hold   bool        // an Undo holds the board: no turn runs, and turnId, ctx, cancel and landed are unset
+	holdId string      // a hold: the id UndoBegin returned, which only that undo's done names
+	timer  *time.Timer // a hold's expiry
+	board  Board       // a hold: the board of the request that queued behind it, which carries its drawer's folder
 }
 
 // begin makes turnId the running turn, with the context Stop cancels. Called under d.mu as the turn is made current,
@@ -350,10 +351,11 @@ func (d *Drawer) LandFailed(b Board, turnId, reason string) error {
 
 // UndoBegin takes the board from the drawer for an Undo and returns the snapshot it will undo from, read under that
 // hold: from here no turn runs, so none can deliver or land and replace the snapshot before UndoDone says the undo is
-// over. It is refused (and holds nothing) while a turn runs or waits on the board or another undo holds it, while a
-// drawing waits in the board's inbox (after a restart it could still land, and Answered takes a turn the restart failed,
-// which would replace the snapshot mid-undo), and when the talk has no snapshot. The person's ask and Retry are
-// refused while it holds, and the agent's request waits for it, as behind a running turn.
+// over. The snapshot carries the hold's id (HoldId), which the done names to hand that hold back. It is refused (and
+// holds nothing) while a turn runs or waits on the board or another undo holds it, while a drawing waits in the
+// board's inbox (after a restart it could still land, and Answered takes a turn the restart failed, which would replace
+// the snapshot mid-undo), and when the talk has no snapshot. The person's ask and Retry are refused while it holds, and
+// the agent's request waits for it, as behind a running turn.
 func (d *Drawer) UndoBegin(b Board) (wshrpc.BoardUndo, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -379,21 +381,24 @@ func (d *Drawer) UndoBegin(b Board) (wshrpc.BoardUndo, error) {
 	if talk.Undo == nil {
 		return wshrpc.BoardUndo{}, errors.New(NoUndoReason)
 	}
-	run := &boardRun{hold: true}
+	run := &boardRun{hold: true, holdId: uuid.NewString()}
 	if d.UndoHoldMax > 0 {
 		run.timer = time.AfterFunc(d.UndoHoldMax, func() { d.expireHold(b, run) })
 	}
 	d.boards[keyOf(b)] = run
-	return *talk.Undo, nil
+	snapshot := *talk.Undo
+	snapshot.HoldId = run.holdId
+	return snapshot, nil
 }
 
 // UndoDone ends an Undo. failed is why the frontend could not take the turn back, "" when it did. A failed undo changed
 // nothing, so the snapshot stays; one that went through drops the snapshot and stamps the turn UndoneTs, if turnId is
-// the turn the snapshot belongs to (the board's latest drawn one), else it is refused. The hold ends either way, even
-// when the done is refused: a board is never held by a done that did not come out right. A done that finds no hold
-// (it arrived after the hold ran out) still runs the snapshot check and releases nothing.
-func (d *Drawer) UndoDone(b Board, turnId, failed string) error {
-	defer d.ReleaseUndo(b)
+// the turn the snapshot belongs to (the board's latest drawn one), else it is refused. holdId is the hold its begin
+// returned, and that hold ends either way, even when the done is refused: a board is never held by a done that did not
+// come out right. A done whose hold is gone (it arrived after the hold ran out) still runs the snapshot check and
+// releases nothing, not even a newer hold another window began.
+func (d *Drawer) UndoDone(b Board, holdId, turnId, failed string) error {
+	defer d.ReleaseUndo(b, holdId)
 	if turnId == "" {
 		return errors.New("turnid is required")
 	}
@@ -422,13 +427,13 @@ func (d *Drawer) UndoDone(b Board, turnId, failed string) error {
 	return nil
 }
 
-// ReleaseUndo ends the Undo's hold on the board, if it has one, and starts the first request that waited for it. A turn
-// that runs on the board is not a hold and stays. UndoDone calls it; so does a done for a board that can no longer be
-// read, which has no talk to update.
-func (d *Drawer) ReleaseUndo(b Board) {
+// ReleaseUndo ends the Undo hold holdId on the board, if the board still has that hold, and starts the first request
+// that waited for it. Another hold (a newer undo's, begun after holdId's ran out) and a turn that runs on the board stay.
+// UndoDone calls it; so does a done for a board that can no longer be read, which has no talk to update.
+func (d *Drawer) ReleaseUndo(b Board, holdId string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if run := d.boards[keyOf(b)]; run != nil && run.hold {
+	if run := d.boards[keyOf(b)]; run != nil && run.hold && holdId != "" && run.holdId == holdId {
 		d.release(run, b)
 	}
 }
@@ -458,7 +463,7 @@ func (d *Drawer) release(run *boardRun, b Board) {
 	}
 	var turnId string
 	turnId, run.queue = run.queue[0], run.queue[1:]
-	run.hold = false
+	run.hold, run.holdId = false, ""
 	run.begin(turnId)
 	go d.loop(run.board, turnId)
 }

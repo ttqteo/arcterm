@@ -438,12 +438,13 @@ func (ws *WshServer) BoardUndoBeginCommand(ctx context.Context, data wshrpc.Comm
 // took a drawn turn's drawing back off the board, the snapshot is dropped and the turn is stamped UndoneTs and
 // published, so History and the Chat card stop offering it; only the turn the snapshot belongs to, the board's latest
 // drawn one, can be undone. When it could not (data.Error), the board is as it was and the snapshot stays. The board is
-// handed back whatever the outcome, a refusal included and a board that can no longer be read (deleted meanwhile) too.
+// handed back whatever the outcome, a refusal included and a board that can no longer be read (deleted meanwhile) too,
+// but only from the hold data.HoldId names: a done that arrives after its hold ran out frees no newer one.
 func (ws *WshServer) BoardUndoDoneCommand(ctx context.Context, data wshrpc.CommandBoardUndoDoneData) error {
 	b, _, err := boardOf(data.Project, data.BoardId)
 	if err != nil {
-		boardDrawer.ReleaseUndo(boarddrawer.Board{Project: data.Project, BoardId: data.BoardId})
+		boardDrawer.ReleaseUndo(boarddrawer.Board{Project: data.Project, BoardId: data.BoardId}, data.HoldId)
 		return err
 	}
-	return boardDrawer.UndoDone(b, data.TurnId, data.Error)
+	return boardDrawer.UndoDone(b, data.HoldId, data.TurnId, data.Error)
 }

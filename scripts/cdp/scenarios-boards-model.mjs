@@ -430,7 +430,7 @@ export default function (kit) {
                 const begins = await boardCalls(h, "BoardUndoBeginCommand");
                 const dones = await boardCalls(h, "BoardUndoDoneCommand");
                 const after = await boardFile(h, BOARD_ID);
-                const held = await boardPage(h, `return fx.held?.[${q(BOARD_ID)}] === true;`);
+                const held = await boardPage(h, `return fx.held?.[${q(BOARD_ID)}] != null;`);
                 const all = await toasts();
                 rec(
                     name,

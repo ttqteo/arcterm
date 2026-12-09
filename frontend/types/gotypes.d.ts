@@ -508,6 +508,7 @@ declare global {
     type BoardUndo = {
         turnid: string;
         data: string;
+        holdid?: string;
     };
 
     // wshrpc.BoardUpdateData
@@ -1220,6 +1221,7 @@ declare global {
         project: string;
         boardid: string;
         turnid: string;
+        holdid?: string;
         error?: string;
     };
 

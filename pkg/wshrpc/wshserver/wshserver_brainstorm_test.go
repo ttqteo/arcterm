@@ -1224,6 +1224,116 @@ func TestBrainstormResultGoesToAnAgentWithAStaleSleepingMark(t *testing.T) {
 	}
 }
 
+// heldLines stubs holdAgentLine: the lines it was handed, for the test to step deliverIfAwake on in place of its poll.
+func heldLines(t *testing.T) *[]sentLine {
+	t.Helper()
+	var held []sentLine
+	old := holdAgentLine
+	holdAgentLine = func(_ context.Context, blockId, line string) { held = append(held, sentLine{blockId, line}) }
+	t.Cleanup(func() { holdAgentLine = old })
+	return &held
+}
+
+// a judge that fails while the person has put its agent to sleep owes its failure line until the agent is back, as a
+// result line does: typed into the slept block it would be lost. Only the line waits: the record says failed and the hung
+// session is stopped at once, once, and nothing ticks again to stop it twice.
+func TestBrainstormJudgeFailureWaitsForItsSleepingAgent(t *testing.T) {
+	ctx := context.Background()
+	_, file := seedJudgeBrainstorm(t, 5)
+	now := time.Now().UnixMilli()
+	startedTs := now - orchestrate.ReviewTimeout.Milliseconds() - 1
+	tabId, blockId := seedAgentTab(t, ctx, readingJudge(startedTs))
+	ch, err := wstore.CreateChannel(ctx, "slept-judge", t.TempDir())
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+	run := jarvis.NewRun("judge", "ws-1", ch.ProjectPath, nil, jarvis.RunMode_Quick, jarvis.QuickPlaybook(), 1)
+	run.StageRole = jarvis.UsageRole_BrainstormJudge
+	if err := wstore.AppendRun(ctx, ch.OID, run); err != nil {
+		t.Fatalf("AppendRun: %v", err)
+	}
+	var stopped []string
+	oldStop := stopStageSession
+	stopStageSession = func(r waveobj.Run) { stopped = append(stopped, r.ID) }
+	t.Cleanup(func() { stopStageSession = oldStop })
+	delivered := stubDeliver(t)
+	held := heldLines(t)
+	exited := true
+	oldExited := controllerExited
+	controllerExited = func(string) (bool, int) { return exited, 0 }
+	t.Cleanup(func() { controllerExited = oldExited })
+	setSleeping := func(v any) {
+		t.Helper()
+		if _, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockId),
+			waveobj.MetaMapType{waveobj.MetaKey_AgentSleeping: v}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setSleeping(now)
+
+	c := brainstormSession{Kind: judgeKind, TabId: tabId, BlockId: blockId, File: file, RunId: run.ID, ChannelId: ch.OID, StartedTs: startedTs}
+	if !tickBrainstormSession(ctx, c, now) {
+		t.Fatal("a judge past its timeout did not settle, so its watcher would tick, and stop it, again")
+	}
+	if len(stopped) != 1 || stopped[0] != run.ID {
+		t.Fatalf("stopped %v, want the hung judge's run %s stopped once, at once", stopped, run.ID)
+	}
+	meta := tabMeta(t, ctx, tabId)
+	reason := meta.GetString(waveobj.MetaKey_BrainstormJudgeReason, "")
+	if meta.GetString(waveobj.MetaKey_BrainstormJudgeState, "") != brainstormFailed || !strings.HasPrefix(reason, judgeLostHead) {
+		t.Fatalf("record = %v, want failed at once with the lost reason", meta)
+	}
+	line := sentLine{blockId, brainstormcheck.JudgeFailedLine(reason)}
+	if len(*delivered) != 0 {
+		t.Fatalf("delivered %+v into a slept block, where it is lost", *delivered)
+	}
+	if !slices.Equal(*held, []sentLine{line}) {
+		t.Fatalf("held %+v, want the failure line %+v held for the wake", *held, line)
+	}
+
+	if deliverIfAwake(ctx, blockId, line.text) {
+		t.Fatal("asleep: the held line was delivered")
+	}
+	// the wake has restarted the process and cleared the marks, and has not yet delivered its own text
+	setSleeping(nil)
+	exited = false
+	wakeMu.Lock()
+	wakeCalls[blockId] = &wakeCall{done: make(chan struct{})}
+	wakeMu.Unlock()
+	if deliverIfAwake(ctx, blockId, line.text) {
+		t.Fatal("waking: the held line was delivered before the wake's own text")
+	}
+	if len(*delivered) != 0 {
+		t.Fatalf("delivered %+v before the agent was back", *delivered)
+	}
+
+	wakeMu.Lock()
+	delete(wakeCalls, blockId)
+	wakeMu.Unlock()
+	if !deliverIfAwake(ctx, blockId, line.text) {
+		t.Fatal("awake again: the held line was not delivered")
+	}
+	if !slices.Equal(*delivered, []sentLine{line}) {
+		t.Fatalf("delivered %+v, want the failure line once", *delivered)
+	}
+	if len(stopped) != 1 {
+		t.Fatalf("stopped %v, want the one stop the failure made", stopped)
+	}
+}
+
+// a held line whose block is gone (its tab closed while the agent slept) is not held forever: the block reads as awake,
+// the delivery is tried, and nothing looks again
+func TestHeldAgentLineEndsWhenItsBlockIsGone(t *testing.T) {
+	delivered := stubDeliver(t)
+	gone := uuid.NewString()
+	if !deliverIfAwake(context.Background(), gone, "brainstorm: judge failed: the judge was lost.") {
+		t.Fatal("a held line for a block that is gone would be looked at again forever")
+	}
+	if len(*delivered) != 1 || (*delivered)[0].block != gone {
+		t.Fatalf("delivered %+v, want the one try to the gone block", *delivered)
+	}
+}
+
 // a reading session's line opens the worker's turn, or at least is delivered, before the reading state clears: a notice
 // pass between the two would see an idle worker with a finished turn and tell its parent early
 func TestBrainstormReadingClearsOnlyAfterItsLineIsDelivered(t *testing.T) {

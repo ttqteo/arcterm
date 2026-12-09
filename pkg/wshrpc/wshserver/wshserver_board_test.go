@@ -549,14 +549,14 @@ func TestBoardUndoDoneClearsTheSnapshotAndStampsTheTurn(t *testing.T) {
 	second := w.drawTurn(info.ID, "and the logout", `{"added":[{"id":"s2","version":2}]}`)
 
 	// the first turn is no longer the latest drawn one
-	err := w.undoDone(info.ID, first.ID, "")
+	err := w.undoDone(info.ID, "", first.ID, "")
 	if err == nil || !strings.Contains(err.Error(), "latest drawn turn") {
 		t.Fatalf("undoing a turn that is not the snapshot's: %v, want a refusal that says only the latest drawn turn can be undone", err)
 	}
 	if got := w.talk(info.ID); got.Undo == nil || got.Undo.TurnId != second.ID {
 		t.Errorf("a refused undo must keep the snapshot: %+v", got.Undo)
 	}
-	if err := w.undoDone(info.ID, "nope", ""); err == nil {
+	if err := w.undoDone(info.ID, "", "nope", ""); err == nil {
 		t.Error("an unknown turn was undone")
 	}
 
@@ -568,7 +568,7 @@ func TestBoardUndoDoneClearsTheSnapshotAndStampsTheTurn(t *testing.T) {
 		wps.Broker.Unsubscribe("board-undo-events", wps.Event_BoardUpdate)
 		wps.Broker.SetClient(prevClient)
 	})
-	if err := w.undoDone(info.ID, second.ID, ""); err != nil {
+	if err := w.undoDone(info.ID, "", second.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	cc.mu.Lock()
@@ -599,14 +599,15 @@ func TestBoardUndoDoneClearsTheSnapshotAndStampsTheTurn(t *testing.T) {
 		}
 	}
 	// the snapshot is gone, so the same turn cannot be undone twice
-	if err := w.undoDone(info.ID, second.ID, ""); err == nil {
+	if err := w.undoDone(info.ID, "", second.ID, ""); err == nil {
 		t.Error("a turn was undone twice")
 	}
 }
 
-// undoDone is the frontend's word that its undo is over: errText is why it could not take the turn back, "" when it did.
-func (w *boardWorld) undoDone(boardId, turnId, errText string) error {
-	return w.ws.BoardUndoDoneCommand(w.ctx, wshrpc.CommandBoardUndoDoneData{Project: w.project, BoardId: boardId, TurnId: turnId, Error: errText})
+// undoDone is the frontend's word that its undo is over: holdId is the hold its begin returned ("" for none), errText
+// why it could not take the turn back, "" when it did.
+func (w *boardWorld) undoDone(boardId, holdId, turnId, errText string) error {
+	return w.ws.BoardUndoDoneCommand(w.ctx, wshrpc.CommandBoardUndoDoneData{Project: w.project, BoardId: boardId, HoldId: holdId, TurnId: turnId, Error: errText})
 }
 
 // An Undo begins by taking the board and reading the snapshot under that hold. While it holds, the person's ask and Retry
@@ -618,8 +619,8 @@ func TestBoardUndoBeginHoldsTheBoardUntilDone(t *testing.T) {
 	drawn := w.drawTurn(info.ID, "and the logout", `{"added":[{"id":"s2","version":2}]}`)
 
 	snap, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID))
-	if err != nil || snap == nil || snap.TurnId != drawn.ID || snap.Data != `{"added":[{"id":"s2","version":2}]}` {
-		t.Fatalf("begin: %+v %v, want the snapshot of the latest drawn turn", snap, err)
+	if err != nil || snap == nil || snap.TurnId != drawn.ID || snap.Data != `{"added":[{"id":"s2","version":2}]}` || snap.HoldId == "" {
+		t.Fatalf("begin: %+v %v, want the snapshot of the latest drawn turn and its hold's id", snap, err)
 	}
 	if err := w.ask(info.ID, "draw the token"); err == nil || err.Error() != boarddrawer.UndoingReason {
 		t.Errorf("an ask during the undo: %v, want %q", err, boarddrawer.UndoingReason)
@@ -635,16 +636,17 @@ func TestBoardUndoBeginHoldsTheBoardUntilDone(t *testing.T) {
 	}
 
 	// the frontend could not undo: nothing changed, so the snapshot stays and the board is free
-	if err := w.undoDone(info.ID, drawn.ID, "the canvas is gone"); err != nil {
+	if err := w.undoDone(info.ID, snap.HoldId, drawn.ID, "the canvas is gone"); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.talk(info.ID); got.Undo == nil || got.Undo.TurnId != drawn.ID {
 		t.Errorf("a failed undo must keep the snapshot: %+v", got.Undo)
 	}
-	if _, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID)); err != nil {
+	again, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID))
+	if err != nil {
 		t.Fatalf("begin after a failed undo: %v", err)
 	}
-	if err := w.undoDone(info.ID, drawn.ID, ""); err != nil {
+	if err := w.undoDone(info.ID, again.HoldId, drawn.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	// the board is the person's again
@@ -725,7 +727,8 @@ func TestBoardUndoDoneForABoardWhoseFileIsGoneStillReleasesTheHold(t *testing.T)
 	w := newBoardWorld(t)
 	info := w.makeBoard("Auth flow")
 	drawn := w.drawTurn(info.ID, "draw the login", `{"added":[{"id":"s1","version":2}]}`)
-	if _, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID)); err != nil {
+	snap, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID))
+	if err != nil {
 		t.Fatal(err)
 	}
 	b := boarddrawer.Board{Project: w.project, BoardId: info.ID}
@@ -735,7 +738,14 @@ func TestBoardUndoDoneForABoardWhoseFileIsGoneStillReleasesTheHold(t *testing.T)
 	if err := os.Remove(info.Path); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.undoDone(info.ID, drawn.ID, ""); err == nil {
+	// a done that names another hold (one that ran out) frees nothing, the board gone or not
+	if err := w.undoDone(info.ID, "a-hold-that-ran-out", drawn.ID, ""); err == nil {
+		t.Error("a done for a board that is gone was accepted")
+	}
+	if _, err := boardDrawer.UndoBegin(b); err == nil || err.Error() != boarddrawer.UndoingReason {
+		t.Fatalf("a done naming another hold released this one: %v", err)
+	}
+	if err := w.undoDone(info.ID, snap.HoldId, drawn.ID, ""); err == nil {
 		t.Error("a done for a board that is gone was accepted")
 	}
 	if _, err := boardDrawer.UndoBegin(b); err != nil {

@@ -125,8 +125,14 @@ export async function undoBoardTurn(project: string, boardId: string): Promise<v
         } catch (e) {
             failure = e;
         }
-        // the board is handed back whatever happened; the toast says the first thing that went wrong
-        const done: CommandBoardUndoDoneData = { project, boardid: boardId, turnid: snapshot.turnid };
+        // the board is handed back whatever happened, by the hold the begin took, so a done that comes after that hold
+        // ran out frees no newer one; the toast says the first thing that went wrong
+        const done: CommandBoardUndoDoneData = {
+            project,
+            boardid: boardId,
+            turnid: snapshot.turnid,
+            holdid: snapshot.holdid,
+        };
         if (failure != null) {
             done.error = errorText(failure);
         }
