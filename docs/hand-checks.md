@@ -24,6 +24,17 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **A drop from Explorer goes in by its own path** (`droppaths.ts`, `src-tauri/src/droppaths.rs`; needs a
+  Rust build, never tried in the app). Drag a PDF over 3.5 MB from Explorer onto New agent's Task box: a chip with its
+  name appears at once with no size and no error, and the launched agent's prompt lists the original `D:\…` path (no
+  `~/.arc/attachments` copy). Drop a folder: a chip for it, its path ending in `\`. Drop a file and a folder on an agent's
+  terminal: `@"D:/…/a b.pdf" @D:/…/folder/` is typed at the prompt. A WebView2 runtime too old for handles drops the
+  files and leaves the folder out; any failure is an error toast, never a copy.
+- [ ] (arcterm) **`@` lists folders and reads a name with spaces** (`filemention.tsx`, `launchermention.ts`). In the
+  Task box of a project, `@app` lists the folder `…/app/` with a folder icon beside the files; Enter writes `@…/app/ `.
+  In a project holding a file `EBSI Web Security Monthly Report.pdf`, type `@EBSI Web Sec`: the list stays open past
+  the spaces with that file first, and Enter writes `@"…/EBSI Web Security Monthly Report.pdf" `. Type `@ebsi please
+  check`: the list closes at `please`, and Enter sends.
 - [ ] (arcterm) **Run autonomously no longer looks disabled** (`initiativesheet.tsx`, the button's text is now
   `text-ink-hi`; never seen in the dev app). Open an initiative with a project and no conductor: Run autonomously reads
   as white as Work on, with a dimmer border, and hover still lifts its border and background.
