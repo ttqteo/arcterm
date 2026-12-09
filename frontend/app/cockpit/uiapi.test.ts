@@ -157,7 +157,7 @@ describe("parseSurfaceAddress", () => {
     it("lists the names that open a Library tab among the valid surfaces in its error, councils no longer a tab", () => {
         const r = parseSurfaceAddress("surface:nope");
         expect(r != null && "error" in r && r.error).toMatch(
-            /, files, library, setup, settings, history, canvases, boards$/
+            /, files, library, study, setup, settings, history, canvases, boards$/
         );
     });
 });

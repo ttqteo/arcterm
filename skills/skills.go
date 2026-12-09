@@ -11,5 +11,5 @@ import "embed"
 // grill-me ships a .arc delta directory (its per-runtime frontmatter overrides), and a plain directory pattern
 // skips dot-prefixed names, so that one needs all:.
 //
-//go:embed brainstorm cockpit conductor council design detach doc-review all:grill-me handoff initiatives learn notes runs steps ux-check visual
+//go:embed brainstorm cockpit conductor council design detach doc-review all:grill-me handoff initiatives learn notes runs steps study ux-check visual
 var FS embed.FS

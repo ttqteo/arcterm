@@ -2448,6 +2448,90 @@ export class RpcApiType {
         return client.wshRpcCall("streamdataack", data, opts);
     }
 
+    // command "studycount" [call]
+    StudyCountCommand(client: WshClient, data: CommandStudyCountData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studycount", data, opts);
+        return client.wshRpcCall("studycount", data, opts);
+    }
+
+    // command "studyhookbegin" [call]
+    StudyHookBeginCommand(client: WshClient, data: CommandStudyHookBeginData, opts?: RpcOpts): Promise<CommandStudyHookBeginRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyhookbegin", data, opts);
+        return client.wshRpcCall("studyhookbegin", data, opts);
+    }
+
+    // command "studyhookend" [call]
+    StudyHookEndCommand(client: WshClient, data: CommandStudyHookEndData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyhookend", data, opts);
+        return client.wshRpcCall("studyhookend", data, opts);
+    }
+
+    // command "studynoteask" [call]
+    StudyNoteAskCommand(client: WshClient, data: CommandStudyNoteAskData, opts?: RpcOpts): Promise<StudyNote> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studynoteask", data, opts);
+        return client.wshRpcCall("studynoteask", data, opts);
+    }
+
+    // command "studynotes" [call]
+    StudyNotesCommand(client: WshClient, data: CommandStudyNotesData, opts?: RpcOpts): Promise<CommandStudyNotesRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studynotes", data, opts);
+        return client.wshRpcCall("studynotes", data, opts);
+    }
+
+    // command "studyoverview" [call]
+    StudyOverviewCommand(client: WshClient, data: CommandStudyOverviewData, opts?: RpcOpts): Promise<StudyOverview> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyoverview", data, opts);
+        return client.wshRpcCall("studyoverview", data, opts);
+    }
+
+    // command "studyprompt" [call]
+    StudyPromptCommand(client: WshClient, data: CommandStudyPromptData, opts?: RpcOpts): Promise<CommandStudyPromptRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyprompt", data, opts);
+        return client.wshRpcCall("studyprompt", data, opts);
+    }
+
+    // command "studyreview" [call]
+    StudyReviewCommand(client: WshClient, data: CommandStudyReviewData, opts?: RpcOpts): Promise<StudyWordEntry> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyreview", data, opts);
+        return client.wshRpcCall("studyreview", data, opts);
+    }
+
+    // command "studyset" [call]
+    StudySetCommand(client: WshClient, data: CommandStudySetData, opts?: RpcOpts): Promise<StudyState> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyset", data, opts);
+        return client.wshRpcCall("studyset", data, opts);
+    }
+
+    // command "studystate" [call]
+    StudyStateCommand(client: WshClient, opts?: RpcOpts): Promise<StudyState> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studystate", null, opts);
+        return client.wshRpcCall("studystate", null, opts);
+    }
+
+    // command "studytoday" [call]
+    StudyTodayCommand(client: WshClient, opts?: RpcOpts): Promise<StudyToday> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studytoday", null, opts);
+        return client.wshRpcCall("studytoday", null, opts);
+    }
+
+    // command "studytodaycheck" [call]
+    StudyTodayCheckCommand(client: WshClient, data: CommandStudyTodayCheckData, opts?: RpcOpts): Promise<StudyToday> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studytodaycheck", data, opts);
+        return client.wshRpcCall("studytodaycheck", data, opts);
+    }
+
+    // command "studywordadd" [call]
+    StudyWordAddCommand(client: WshClient, data: CommandStudyWordAddData, opts?: RpcOpts): Promise<StudyWordEntry> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studywordadd", data, opts);
+        return client.wshRpcCall("studywordadd", data, opts);
+    }
+
+    // command "studywords" [call]
+    StudyWordsCommand(client: WshClient, opts?: RpcOpts): Promise<CommandStudyWordsRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studywords", null, opts);
+        return client.wshRpcCall("studywords", null, opts);
+    }
+
     // command "telegrampair" [call]
     TelegramPairCommand(client: WshClient, opts?: RpcOpts): Promise<TelegramPairData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "telegrampair", null, opts);

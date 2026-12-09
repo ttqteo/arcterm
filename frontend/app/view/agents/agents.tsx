@@ -51,6 +51,7 @@ export type SurfaceKey =
     | "agent"
     | "files"
     | "usage"
+    | "study"
     | "library"
     | "code"
     | "setup"

@@ -6,7 +6,8 @@
 // ("Opus 5.5 High"; its menu lists the current models, a pick types `/model <id>`, then Effort, Claude Code's levels
 // drawn as a five-bar meter, a pick typing `/effort <level>`, and More models, the earlier ones, as submenus),
 // Claude Code's permission mode (a menu of the modes; a pick presses Shift+Tab until Claude Code's footer names that
-// mode) and, at the right, how full the context is as a small ring with its percent. The mode is read off the terminal
+// mode) and, at the right, how full the context is as a small ring with its percent. English study mode's toggle leads the
+// group (study/studytogglechip.tsx: a Claude agent the person chats with, never a run's). The mode is read off the terminal
 // that stays mounted under the chat (tuiscreen.ts). A dialog or a menu covers Claude Code's footer for a while: the
 // poll keeps the last mode seen, and until one is read the mode is not drawn. Asleep, the model is a muted label (a
 // wake takes no model), the ring is dimmed and there is no mode. Each menu opens upward, right-aligned to its control
@@ -19,6 +20,7 @@ import { PopoverReveal } from "@/app/element/popoverreveal";
 import { usePartMotion } from "@/app/element/springbatch";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { StudyToggleChip, useStudyToggleView } from "@/app/view/study/studytogglechip";
 import { readTermLines } from "@/app/view/term/termpaste";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget, stringToBase64 } from "@/util/util";
@@ -841,6 +843,8 @@ export function ChatFooter({
     const badge = useAccountBadge(agent.id);
     const account = noAccount ? null : badge;
     const accountPart = usePartMotion(foldX);
+    // null for an agent study mode does not reach, and until wavesrv has answered once
+    const studyView = useStudyToggleView(agent);
     return (
         // no box of its own: its parts sit in the wrapping line under the box (chatcomposer.tsx), beside the asleep words.
         // The model, mode and context are one group that never shrinks: when it does not fit beside the words it takes a
@@ -873,6 +877,15 @@ export function ChatFooter({
                 data-chat-footer-group=""
                 className="ml-auto flex max-w-full flex-none flex-wrap items-center justify-end gap-x-3.5 gap-y-1"
             >
+                {/* the group is right-aligned, so the toggle folding in on the first read moves nothing to its right; it
+                stays put through on and off (one button), only its fill and words change */}
+                <AnimatePresence initial={false}>
+                    {studyView != null ? (
+                        <Fold key="study">
+                            <StudyToggleChip view={studyView} />
+                        </Fold>
+                    ) : null}
+                </AnimatePresence>
                 {/* the model chip and the label trade places in one grid cell, so the crossfade stays in place */}
                 <div className="grid flex-none items-center">
                     <AnimatePresence initial={false}>

@@ -27,8 +27,17 @@ describe("startupSurfaceOptions", () => {
     it("offers the last opened surface first", () => {
         expect(startupSurfaceOptions()[0]).toBe("last");
     });
-    it("lists the surfaces in the rail's order, with Library fifth, not in the chords' order", () => {
-        expect(startupSurfaceOptions()).toEqual(["last", "cockpit", "jarvis", "usage", "library", "code", "files"]);
+    it("lists the surfaces in the rail's order, with Study and Library after Usage, not in the chords' order", () => {
+        expect(startupSurfaceOptions()).toEqual([
+            "last",
+            "cockpit",
+            "jarvis",
+            "usage",
+            "study",
+            "library",
+            "code",
+            "files",
+        ]);
     });
 });
 
@@ -68,6 +77,10 @@ describe("bootSurface", () => {
     it("reopens Library when it was the last surface open, and opens it when picked", () => {
         expect(bootSurface("last", "library")).toBe("library");
         expect(bootSurface("library", "agent")).toBe("library");
+    });
+    it("reopens Study when it was the last surface open, and opens it when picked", () => {
+        expect(bootSurface("last", "study")).toBe("study");
+        expect(bootSurface("study", "agent")).toBe("study");
     });
     it("opens a picked surface whatever was last open", () => {
         expect(bootSurface("usage", "agent")).toBe("usage");

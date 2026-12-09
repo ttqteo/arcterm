@@ -502,6 +502,65 @@ export function pasteSuggestion(clip: string | null, input: string, translation:
     return text;
 }
 
+// ---- English study mode: lookups ----
+
+// wshrpc.StudyEvent_Lookup and wshrpc.StudySource_Lookup: the generated types carry them as plain strings
+export const LOOKUP_EVENT = "lookup";
+export const LOOKUP_SOURCE = "lookup";
+
+// the longest text that counts as a word to learn: a word or a short phrase ("out of scope"), not a sentence
+export const LOOKUP_MAX_WORDS = 4;
+
+/** The word a lookup is kept under: the text trimmed and its spacing folded to one space, its case kept. */
+export function lookupWord(text: string): string {
+    return text.trim().split(/\s+/).join(" ");
+}
+
+/** Whether a text read as English is a lookup (docs/superpowers/specs/2026-12-09-english-study-mode-design.md, Lookups):
+ *  one to four words with a letter in them. The language is the pair's source, or under Detect language the one the
+ *  engine found in `result`, so with no result yet nothing is a lookup. The target does not matter. */
+export function isEnglishLookup(text: string, pair: Pair, result: TranslateResult | null = null): boolean {
+    const language = pair.source === DETECT ? (result?.source ?? "") : pair.source;
+    if (language !== "en") {
+        return false;
+    }
+    const word = lookupWord(text);
+    return /\p{L}/u.test(word) && word.split(" ").length <= LOOKUP_MAX_WORDS;
+}
+
+/** What Add to notebook sends for an answer, and what marks it a lookup: the word, the Vietnamese it got and the source.
+ *  The Vietnamese field takes the translation only when the target is Vietnamese, so a lookup into French never puts
+ *  French in it. Null for a text that is not an English lookup. */
+export function notebookEntryFor(text: string, pair: Pair, result: TranslateResult): CommandStudyWordAddData | null {
+    if (!isEnglishLookup(text, pair, result)) {
+        return null;
+    }
+    const word = lookupWord(text);
+    const vi = pair.target === "vi" ? result.translation.trim() : "";
+    return vi === "" ? { word, source: LOOKUP_SOURCE } : { word, vi, source: LOOKUP_SOURCE };
+}
+
+/** What Add to notebook has done with one word: it is out (adding), it landed (added) or it failed, with the line to show. */
+export type NotebookAdd = { word: string; status: "adding" | "added" | "failed"; error?: string };
+
+/** The add that belongs to the lookup on screen: the one for its word, or null (another word, or no lookup). */
+export function notebookAddFor(add: NotebookAdd | null, lookup: CommandStudyWordAddData | null): NotebookAdd | null {
+    return add != null && lookup != null && add.word === lookup.word ? add : null;
+}
+
+/** The one line under the button when Add to notebook failed. */
+export function notebookErrorLine(err: unknown): string {
+    const raw = err instanceof Error ? err.message : String(err);
+    const message = raw
+        .replace(/^Error: /, "")
+        .replace(/\.$/, "")
+        .replace(/\s*\n\s*/g, " ")
+        .trim();
+    return message === ""
+        ? "Couldn't add to the notebook. Try again."
+        : `Couldn't add to the notebook: ${message}. Try again.`;
+}
+
 /** The one line under the input when a translation failed. */
 export function translateErrorLine(err: unknown): string {
     const raw = err instanceof Error ? err.message : String(err);

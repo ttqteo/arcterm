@@ -128,6 +128,40 @@ func TestVaultLayerIgnoresMachineLocalKeys(t *testing.T) {
 	}
 }
 
+// the interview notes folder is a path into this machine's filesystem (Windows and Mac differ): it must never reach the
+// vault layer, which syncs, and one that arrives there from another machine must read as unset
+func TestStudyNotesDirIsMachineLocal(t *testing.T) {
+	if !IsMachineLocalKey(ConfigKey_StudyNotesDir) {
+		t.Fatalf("IsMachineLocalKey(%q) = false, want true", ConfigKey_StudyNotesDir)
+	}
+
+	configDir, vaultDir := setupLayers(t, nil)
+	calls := countVaultWrites(t)
+	if err := SetBaseConfigValue(waveobj.MetaMapType{ConfigKey_StudyNotesDir: `D:\notes\interview`}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	local := readJSONFile(t, filepath.Join(configDir, SettingsFile))
+	if local[ConfigKey_StudyNotesDir] != `D:\notes\interview` {
+		t.Errorf("local file = %v, want study:notesdir", local)
+	}
+	if vault := readJSONFile(t, vaultSettingsIn(vaultDir)); vault != nil {
+		t.Errorf("vault layer written for study:notesdir: %v", vault)
+	}
+	if *calls != 0 {
+		t.Errorf("OnVaultLayerWrite called %d times, want 0", *calls)
+	}
+	if got := ReadFullConfig().Settings.StudyNotesDir; got != `D:\notes\interview` {
+		t.Errorf("read back study:notesdir = %q, want the local value", got)
+	}
+
+	// a value another machine left in the vault layer is ignored
+	_, vaultDir = setupLayers(t, nil)
+	writeJSONFile(t, vaultSettingsIn(vaultDir), map[string]any{ConfigKey_StudyNotesDir: "/Users/other/notes"})
+	if got := ReadFullConfig().Settings.StudyNotesDir; got != "" {
+		t.Errorf("study:notesdir leaked from the vault layer: %q", got)
+	}
+}
+
 func TestSetBaseConfigValueRoutesMachineLocalToLocal(t *testing.T) {
 	configDir, vaultDir := setupLayers(t, nil)
 	calls := countVaultWrites(t)

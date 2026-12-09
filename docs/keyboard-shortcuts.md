@@ -41,7 +41,7 @@ Design spec: [`docs/superpowers/specs/2026-07-03-keyboard-operability-design.md`
 
 | Keys | Action |
 |---|---|
-| `Mod`+`1`…`7` | Jump to a surface — `1`–`6` in order: Cockpit, Jarvis, Agent, Usage, Code, Diff; `7` is Library, which sits fifth on the rail (after Usage) and takes the last chord so the other six keep theirs. Hold `Mod` a moment to see the numbers on the rail |
+| `Mod`+`1`…`8` | Jump to a surface — `1`–`6` in order: Cockpit, Jarvis, Agent, Usage, Code, Diff; `7` is Library and `8` is Study, which sit fifth (Study) and sixth (Library) on the rail (after Usage) and take the last chords so the other six keep theirs. Hold `Mod` a moment to see the numbers on the rail |
 | `Mod`+`P` | Search — opens on the Files scope on Code (see below) |
 | `Mod`+`N` | New agent: opens the New dialog on an agent row |
 | `Mod`+`Shift`+`R` | New run: opens the New dialog on a run row |
@@ -129,6 +129,7 @@ agent's header `…` menu, and Search → Commands → "Open a tool…". The sea
 | `Mod`+`G` `d` | Boards — the boards agents drew, an ended agent's included (opens Library on its Boards tab) |
 | `Mod`+`G` `f` | Files |
 | `Mod`+`G` `u` | Usage |
+| `Mod`+`G` `e` | Study — English practice: progress and the word notebook (`s` is Conversation History) |
 | `Mod`+`G` `b` | Code — browse source |
 | `Mod`+`G` `.` | Setup — instructions, skills and the tool library |
 | `Mod`+`G` `,` | Settings |
@@ -171,11 +172,11 @@ cancelled now, in All and in Commands, so it never starts a run named "cancel".
 
 | Keys | Action |
 |---|---|
-| `[` / `]` | Previous / next surface, in the order the rail shows them (Cockpit, Jarvis, Agent, Usage, Library, Code, Diff; wraps). In Library an open canvas takes them for its boards |
+| `[` / `]` | Previous / next surface, in the order the rail shows them (Cockpit, Jarvis, Agent, Usage, Study, Library, Code, Diff; wraps). In Library an open canvas takes them for its boards |
 | `j` / `k` (or `↓` / `↑`) | Move the cursor within the active region |
 | `Enter` | Open / activate the item under the cursor |
 | `Space` | Peek the item under the cursor in the avatar popup, without leaving the surface (see Peek below) |
-| `Esc` | On a deep surface (Jarvis, Files, Usage, Code, Library), go back to the surface you jumped from (opening a run, file, diff or agent from elsewhere), else return to the Cockpit. On Usage's By work, first go back from an item to its scope, then from a project or initiative to All usage. In Library it goes back out of what is open first (see Library below). In a composer or text field, leave Type posture first. |
+| `Esc` | On a deep surface (Jarvis, Files, Usage, Study, Code, Library), go back to the surface you jumped from (opening a run, file, diff or agent from elsewhere), else return to the Cockpit. On Usage's By work, first go back from an item to its scope, then from a project or initiative to All usage. In Library it goes back out of what is open first (see Library below). In a composer or text field, leave Type posture first. |
 
 ## The avatar popup (what's waiting)
 
@@ -584,6 +585,18 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 | `j` / `k` and `↓` / `↑` | By work: next / previous scope card (All usage, the projects, the initiatives), then on into the rows the list shows. Moving onto a card selects it; moving onto a row only marks it. The arrows between provider tabs, `a` and the list keys of the By provider page stand down while By work or Workflow is up |
 | `Enter` | By work: on a row, open it; on a card, move the cursor to its first row |
 | `Esc` | By work: from an item, back to the scope it was opened from; from a project or initiative, to All usage. On All usage, or on By provider, back to the Cockpit |
+
+### Study
+
+The Overview (progress, the Monday recap) and Words (the notebook and its review cards) tabs are buttons; `←` / `→` on
+the tab strip step between them. The keys below are live on the Words tab only, and not while the search box or any text
+field has the focus.
+
+| Keys | Action |
+|---|---|
+| `Space` | Show the answer of the card on top. With the answer already showing it passes, so a focused button still gets its Space |
+| `1` / `2` / `3` / `4` | Grade the card Again / Hard / Good / Easy once its answer shows; each button names when the word would come back. Before the answer shows, they pass |
+| `Esc` | Back to the surface you jumped from, else the Cockpit |
 
 ### Setup: Instructions tab
 

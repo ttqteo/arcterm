@@ -66,6 +66,7 @@ import {
 } from "../library/librarystore";
 import { dagModalStateAtom, dismissDagModal } from "../orchestrate/dagmodalstate";
 import { selectedTaskIdAtom } from "../orchestrate/dagstore";
+import { studyRevealedAtom, studyReviewDoneAtom, studyReviewOnlyAtom, studyTabAtom } from "../study/studysurfacestore";
 import type { OpenTarget } from "./address";
 import { effortDetailAtom } from "./effortstore";
 import { initiativeSheetAtom } from "./initiativesheetstore";
@@ -866,6 +867,72 @@ describe("session ideas landing", () => {
         expect(isPeekableAddress("sessionideas")).toBe(false);
         expect(await peekTarget(model, target)).toEqual({ ok: true });
         expect(globalStore.get(model.surfaceAtom)).toBe("jarvis");
+        expect(globalStore.get(peekItemAtom)).toBeNull();
+    });
+});
+
+describe("study landing", () => {
+    beforeEach(() => {
+        globalStore.set(studyTabAtom, "overview");
+        globalStore.set(studyReviewOnlyAtom, null);
+        globalStore.set(studyReviewDoneAtom, []);
+        globalStore.set(studyRevealedAtom, null);
+    });
+
+    it("writes the tab, then switches to the Study surface, so it draws that tab on its first frame", async () => {
+        const model = makeModel();
+        let atSwitch: unknown = null;
+        const unsub = globalStore.sub(model.surfaceAtom, () => {
+            atSwitch = globalStore.get(studyTabAtom);
+        });
+        expect(await openAddress(model, "study:words")).toEqual({ ok: true });
+        unsub();
+        expect(atSwitch).toBe("words");
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
+        expect(globalStore.get(studyTabAtom)).toBe("words");
+    });
+
+    it("opens the Overview the same way", async () => {
+        const model = makeModel();
+        globalStore.set(studyTabAtom, "words");
+        expect(await openAddress(model, "study:overview")).toEqual({ ok: true });
+        expect(globalStore.get(studyTabAtom)).toBe("overview");
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
+    });
+
+    it("lands a target built in code, and again while the Study surface is already showing", async () => {
+        const model = makeModel();
+        globalStore.set(model.surfaceAtom, "study");
+        expect(await openTarget(model, { kind: "study", tab: "words" })).toEqual({ ok: true });
+        expect(globalStore.get(studyTabAtom)).toBe("words");
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
+    });
+
+    it("starts the plain queue of what is due, ending a round the Overview named", async () => {
+        const model = makeModel();
+        globalStore.set(studyReviewOnlyAtom, ["flaky", "strip"]);
+        globalStore.set(studyReviewDoneAtom, ["flaky"]);
+        globalStore.set(studyRevealedAtom, "strip");
+        expect(await openAddress(model, "study:words")).toEqual({ ok: true });
+        expect(globalStore.get(studyReviewOnlyAtom)).toBeNull();
+        expect(globalStore.get(studyReviewDoneAtom)).toEqual([]);
+        expect(globalStore.get(studyRevealedAtom)).toBeNull();
+    });
+
+    it("refuses a tab Study does not have, and stays where it was", async () => {
+        const model = makeModel();
+        const result = await openAddress(model, "study:nope");
+        expect(result.ok).toBe(false);
+        expect(globalStore.get(model.surfaceAtom)).toBe("cockpit");
+    });
+
+    it("is not peekable: a peek lands", async () => {
+        const model = makeModel();
+        const target: OpenTarget = { kind: "study", tab: "words" };
+        expect(isPeekable(target)).toBe(false);
+        expect(isPeekableAddress("study:words")).toBe(false);
+        expect(await peekTarget(model, target)).toEqual({ ok: true });
+        expect(globalStore.get(model.surfaceAtom)).toBe("study");
         expect(globalStore.get(peekItemAtom)).toBeNull();
     });
 });

@@ -36,6 +36,7 @@ import { loadBoardList } from "../boards/boardstore";
 import { agentAlive } from "../boards/boardtalkmodel";
 import { openCouncil, openPair, showLibraryBoard } from "../library/librarystore";
 import { openDagLive, openDagTask } from "../orchestrate/dagmodalstate";
+import { openStudyTab } from "../study/studysurfacestore";
 import { isCanvasSegment, parseAddress, type AddressHint, type OpenTarget } from "./address";
 import { briefQueueSheetAtom } from "./briefqueuestore";
 import { effortDetailAtom, loadEffortDetail } from "./effortstore";
@@ -73,6 +74,7 @@ type SessionTarget = Extract<OpenTarget, { kind: "session" }>;
 type BoardTarget = Extract<OpenTarget, { kind: "board" }>;
 type SessionIdeasTarget = Extract<OpenTarget, { kind: "sessionideas" }>;
 type CleanSlateTarget = Extract<OpenTarget, { kind: "cleanslate" }>;
+type StudyTarget = Extract<OpenTarget, { kind: "study" }>;
 type Caller = AddressHint["caller"];
 
 const OK: OpenResult = { ok: true };
@@ -126,6 +128,8 @@ function targetName(target: OpenTarget): string {
             return "ideas from your sessions";
         case "cleanslate":
             return "the Clean Slate";
+        case "study":
+            return `the Study surface (${target.tab})`;
     }
 }
 
@@ -193,7 +197,8 @@ export function isPeekable(target: OpenTarget): boolean {
         target.kind !== "session" &&
         target.kind !== "board" &&
         target.kind !== "sessionideas" &&
-        target.kind !== "cleanslate"
+        target.kind !== "cleanslate" &&
+        target.kind !== "study"
     );
 }
 
@@ -220,7 +225,8 @@ export async function peekTarget(
         target.kind === "session" ||
         target.kind === "board" ||
         target.kind === "sessionideas" ||
-        target.kind === "cleanslate"
+        target.kind === "cleanslate" ||
+        target.kind === "study"
     ) {
         return openTarget(model, target, report);
     }
@@ -353,7 +359,18 @@ async function land(
             // a dialog over whatever surface is open: nothing to select and nothing to load (the dialog reads the record)
             openCleanSlateReport();
             return OK;
+        case "study":
+            return selectStudy(model, target);
     }
+}
+
+// The Study surface has nothing to load: it reads its own feeds when it mounts. The tab is written before the surface
+// switches, so a surface that mounts on the switch draws the tab asked for on its first frame, as the Brief's ideas
+// region does. Opening Words this way starts the plain due queue, not a set the Overview named.
+function selectStudy(model: AgentsViewModel, target: StudyTarget): OpenResult {
+    openStudyTab(target.tab);
+    landOn(model.surfaceAtom, "study");
+    return OK;
 }
 
 // The Brief's From your sessions region has nothing to load: the feed (sessionideasstore.ts) already reads the ideas, and
@@ -436,6 +453,7 @@ async function peek(
         | BoardTarget
         | SessionIdeasTarget
         | CleanSlateTarget
+        | StudyTarget
     >,
     current: () => boolean
 ): Promise<OpenResult> {
