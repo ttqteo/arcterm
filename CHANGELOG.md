@@ -106,6 +106,9 @@ and a picture given to a line that is not big.
   skipped ones, so an initiative that finished with its follow-ups deferred reads full.
 
 ### Fixed
+- A Chat message that ends with `\` is sent, instead of sitting in Claude Code's box on a new line.
+- After Mark unread from here, scrolling that agent's Chat up no longer reads the turns you just marked: only scrolling
+  down to them does.
 - In a board's chat window, the model menu's Effort and More models lists open whole beside the menu instead of cut
   off at the window's left edge; the same in a narrow Chat cell.
 - Chat's Show earlier draws your 10 turns before the ones on screen, instead of dozens at once in a session with many
