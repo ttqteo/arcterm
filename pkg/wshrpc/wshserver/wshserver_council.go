@@ -181,6 +181,8 @@ func (ws *WshServer) CouncilStartCommand(ctx context.Context, data wshrpc.Comman
 
 // CouncilListCommand is the cockpit's list, so it leaves out the councils the benchmark started: they raise no notice,
 // tree row or Needs you item. The queue reads council.List itself and still sees them; CouncilGetCommand still loads one.
+// With Brief each council is answered as council.Brief cuts it (a new value: the councils List returns are shared and
+// never modified), which is what a list that shows state, feature and times needs.
 func (ws *WshServer) CouncilListCommand(ctx context.Context, data wshrpc.CommandCouncilListData) ([]*council.Council, error) {
 	all, err := council.List(data.Project)
 	if err != nil {
@@ -188,9 +190,13 @@ func (ws *WshServer) CouncilListCommand(ctx context.Context, data wshrpc.Command
 	}
 	shown := make([]*council.Council, 0, len(all))
 	for _, c := range all {
-		if !c.Bench {
-			shown = append(shown, c)
+		if c.Bench {
+			continue
 		}
+		if data.Brief {
+			c = council.Brief(c)
+		}
+		shown = append(shown, c)
 	}
 	return shown, nil
 }
