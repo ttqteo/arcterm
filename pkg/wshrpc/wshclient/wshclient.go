@@ -1328,6 +1328,12 @@ func GetStorageCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*storage.Storag
 	return resp, err
 }
 
+// command "getstoragestate", wshserver.GetStorageStateCommand
+func GetStorageStateCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*storage.StorageState, error) {
+	resp, err := sendRpcRequestCallHelper[*storage.StorageState](w, "getstoragestate", nil, opts)
+	return resp, err
+}
+
 // command "getsubagentcosts", wshserver.GetSubagentCostsCommand
 func GetSubagentCostsCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandGetSubagentCostsRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGetSubagentCostsRtnData](w, "getsubagentcosts", nil, opts)

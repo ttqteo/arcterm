@@ -46374,6 +46374,16 @@ const acMentionState = (h) =>
             note: ul.querySelector("[data-picker-note]")?.textContent.trim() ?? null,
         };
     })()`);
+// A reference row of the `@` list is keyed `ref:<kind>:<machine>:<id>` (filemention.tsx rowKey): the machine is empty for an
+// item of this machine (`ref:agent::<id>`) and the host's name for one of another (`ref:agent:host:<id>`). A prefix selector
+// `[data-chat-mention^="ref:agent:"]` holds for both; an exact key is built here, never by hand.
+const refKey = (kind, id, machine = "") => `ref:${kind}:${machine}:${id}`;
+// A row's key back as { kind, machine, id }, or null for a key that is no reference row (a file's path). A kind or a machine
+// holds no colon, so the id is everything after the second one.
+const parseRefKey = (key) => {
+    const m = typeof key === "string" ? /^ref:([^:]+):([^:]*):(.*)$/s.exec(key) : null;
+    return m ? { kind: m[1], machine: m[2], id: m[3] } : null;
+};
 // The pills in one box: the path each was written with, its short name, whether it is selected (Backspace beside it) and its
 // frame's class (the accent ring of a selected one)
 const acPills = (h, boxExpr) =>
@@ -47229,7 +47239,29 @@ const agentChat = {
             // 13. a Claude agent with no transcript yet: a new conversation (its facts, how to begin) and the box, no
             // endless skeleton
             await showAgent(E);
-            const bare = await polishWaitFor(h, `!!${acLayer(E)}?.querySelector("[data-chat-empty]")`, AC_WAIT_MS);
+            await polishWaitFor(h, `!!${acLayer(E)}?.querySelector("[data-chat-empty]")`, AC_WAIT_MS);
+            // An idle agent with no transcript whose process started after its idleSince reads as a relaunch booting, not as a
+            // new conversation (chatempty.ts relaunching). acRoster stamps idleSince a minute before it is called, which is
+            // before this tab's shell started, so the fixture would read as a Restart: once the shell is up, the row goes idle
+            // after its start, as a harness waiting at its prompt does. The status is the store's, which Chat's mount seeded. Only
+            // the bare row's stamp changes, in the roster as the earlier steps left it.
+            const proc13 = await AC.agentPage(
+                h,
+                `const { getControllerStatusAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+                const D = await mod("app/view/agents/devmock.ts");
+                const a = getControllerStatusAtom(${JSON.stringify(ctx.tabs.bare.blockId)});
+                const up = await until(() => {
+                    const s = globalStore.get(a);
+                    return s?.shellprocstatus === "running" && (s.shellprocstartts ?? 0) > 0;
+                }, ${AC_WAIT_MS});
+                const s = globalStore.get(a);
+                const idleSince = up ? s.shellprocstartts + 1 : null;
+                if (up) {
+                    globalStore.set(D.devMockAgentsAtom, globalStore.get(D.devMockAgentsAtom).map((r) => (r.id === ${JSON.stringify(E)} ? { ...r, idleSince } : r)));
+                }
+                return { up, status: s?.shellprocstatus ?? null, startts: s?.shellprocstartts ?? 0, idleSince };`
+            );
+            const bare = await polishWaitFor(h, `${acLayer(E)}?.querySelector("[data-chat-empty]")?.getAttribute("data-chat-empty") === "ready"`, AC_WAIT_MS);
             const bare13 = await h.ev(`(() => {
                 const l = ${acLayer(E)};
                 return {
@@ -47243,7 +47275,7 @@ const agentChat = {
             rec(
                 "13. a Claude agent with no transcript yet shows an empty conversation and the box, no skeleton",
                 bare && bare13.empty?.startsWith("New conversation") && !bare13.conversation && bare13.box && !bare13.skeleton,
-                bare13
+                { ...bare13, proc13 }
             );
 
             // 13b. the same agent while its harness starts: the empty conversation says so, and no separate working line
@@ -47389,34 +47421,54 @@ const agentChat = {
             );
 
             // 14b. the grid bar's switch of an asleep Claude agent: drawn, Chat selected, both options disabled and dimmed. A single
-            // cell has no grid bar, so it is read in a split of A and F
+            // cell has no grid bar, so it is read in a split of A and F. The split's new cell takes the focus (gridstore commit),
+            // and the focused cell draws the agent's own header as its bar (agentsurface headInCell), whose Chat | Terminal
+            // control keeps Chat usable asleep (steps 14 and 14a: the way back from a canvas), where every other cell draws the
+            // grid bar's ChatSwitch. So A takes the focus back once the split is up, and each agent's switch is read from the
+            // bar its cell draws: F's from its grid bar, A's from its header.
             await showAgent(A);
             const splitF = await AC.agentPage(
                 h,
                 `const G = await mod("app/view/agents/gridstore.ts");
                 return G.openInSplit(agentsModel(), ${JSON.stringify(F)});`
             );
-            const switchF = await polishWaitFor(h, `!!document.querySelector('[data-agent-cell-bar] [data-agent-chat-switch="${F}"]') && !!${acLayer(F)}`, AC_WAIT_MS);
+            await AC.focusAgent(h, A);
+            const cellBarSwitch14 = (id) => `document.querySelector('[data-agent-cell-bar="${id}"] [data-agent-chat-switch="${id}"]')`;
+            const headerGroup14 = (id) => `document.querySelector('[data-agent-header-in-cell="${id}"] [role="group"]')`;
+            // the switch eases its opacity in: read it once it has settled under 0.45
+            const switchF = await polishWaitFor(
+                h,
+                `!!${cellBarSwitch14(F)} && !!${headerGroup14(A)} && !!${acLayer(F)} && Number(getComputedStyle(${cellBarSwitch14(F)}).opacity) < 0.45`,
+                AC_WAIT_MS
+            );
             const switch14 = await h.ev(`(() => {
-                const s = document.querySelector('[data-agent-cell-bar] [data-agent-chat-switch="${F}"]');
-                const bs = [...(s?.querySelectorAll("button") ?? [])];
-                return {
-                    mode: s?.getAttribute("data-chat-mode") ?? null,
-                    asleepMark: s?.hasAttribute("data-chat-view-asleep") ?? false,
-                    texts: bs.map((b) => b.textContent.trim()),
-                    pressed: bs.map((b) => b.getAttribute("aria-pressed") === "true"),
-                    disabled: bs.map((b) => b.disabled),
-                    opacity: s ? Number(getComputedStyle(s).opacity) : null,
-                    awakeSwitch: document.querySelector('[data-agent-cell-bar] [data-agent-chat-switch="${A}"]')?.hasAttribute("data-chat-view-asleep") ?? null,
+                // the switch an agent's cell draws: the grid bar's ChatSwitch, else the Chat | Terminal control of its header
+                const read = (id) => {
+                    const s = document.querySelector('[data-agent-cell-bar="' + id + '"] [data-agent-chat-switch="' + id + '"]');
+                    const g = s ?? document.querySelector('[data-agent-header-in-cell="' + id + '"] [role="group"]');
+                    if (!g) return null;
+                    const bs = [...g.querySelectorAll("button")];
+                    return {
+                        bar: s ? "cell-bar" : "header",
+                        mode: g.getAttribute("data-chat-mode"),
+                        asleepMark: g.hasAttribute("data-chat-view-asleep") || bs.some((b) => b.hasAttribute("data-chat-view-asleep")),
+                        texts: bs.map((b) => b.textContent.trim()),
+                        pressed: bs.map((b) => b.getAttribute("aria-pressed") === "true"),
+                        disabled: bs.map((b) => b.disabled),
+                        opacity: Number(getComputedStyle(g).opacity),
+                    };
                 };
+                return { f: read(${JSON.stringify(F)}), a: read(${JSON.stringify(A)}) };
             })()`);
             await h.shot("cdp-shots/agent-chat-14-asleep-split.png");
             await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); G.endSplit(agentsModel()); return true;`);
+            const f14 = switch14?.f;
+            const a14 = switch14?.a;
             rec(
-                "14b. in a split the asleep agent's grid-bar Chat | Terminal switch is drawn with Chat selected, both buttons disabled and dimmed, while the awake agent's is not",
-                splitF === true && switchF && switch14.mode === "chat" && switch14.asleepMark && switch14.texts.join("|") === "Chat|Terminal" &&
-                    switch14.pressed[0] && !switch14.pressed[1] && switch14.disabled.every(Boolean) &&
-                    switch14.opacity != null && switch14.opacity > 0.35 && switch14.opacity < 0.45 && switch14.awakeSwitch === false,
+                "14b. in a split the asleep agent's grid-bar Chat | Terminal switch is drawn with Chat selected, both buttons disabled and dimmed, while the awake agent's, in the header of its focused cell, is not marked asleep",
+                splitF === true && switchF && f14?.bar === "cell-bar" && f14.mode === "chat" && f14.asleepMark && f14.texts.join("|") === "Chat|Terminal" &&
+                    f14.pressed[0] && !f14.pressed[1] && f14.disabled.every(Boolean) &&
+                    f14.opacity > 0.35 && f14.opacity < 0.45 && a14 != null && a14.asleepMark === false,
                 { splitF, switchF, switch14 }
             );
 
@@ -47667,7 +47719,9 @@ const agentChat = {
             // 23. `/` as the box's first character lists the session's own commands (GetClaudeLiveCommandsCommand, mocked for this
             // agent's block: the bundled skill `code-review` is in it, which the disk list never holds, and `arc:council`);
             // the disk list is not asked for. Enter on a partial name puts `/compact ` in the box; sending `/model` flips the
-            // cell to Terminal
+            // cell to Terminal. `/model` is a row of the menu's list, so Enter on it typed in full fills `/model ` in as Tab
+            // does (3ac669888: the list closes once the space follows) and a second Enter sends it, which is what a person
+            // does; the sent message is trimmed, so the block gets `/model` then Enter
             await polishWaitFor(h, `${acVal(acBox(A))} === ""`, 3000);
             await h.ev(`${acBox(A)}?.focus()`);
             await h.cdp("Input.insertText", { text: "/co" });
@@ -47687,6 +47741,9 @@ const agentChat = {
             await h.cdp("Input.insertText", { text: "/model" });
             await polishWaitFor(h, `!!document.querySelector("[data-chat-slash]")`, 3000);
             await acKey(h, acKeys.enter);
+            const filled23 = await polishWaitFor(h, `${acVal(acBox(A))} === "/model "`, 3000);
+            const sentEarly23 = (await acSettled(h, blockA)).slice(beforeModel);
+            await acKey(h, acKeys.enter);
             const flipped23 = await polishWaitFor(h, `window.__arcChatMode.get(${JSON.stringify(A)}) === "terminal" && !${acLayer(A)}`, 3000);
             const header23 = await acHeader(h);
             const sentModel = (await acSettled(h, blockA)).slice(beforeModel);
@@ -47694,13 +47751,14 @@ const agentChat = {
             await h.ev(`window.__arcChatMode.set(${JSON.stringify(A)}, "chat")`);
             await polishWaitFor(h, `!!${acBox(A)}`, 3000);
             rec(
-                "23. / opens the commands menu from the session's live list (compact, the bundled skill code-review and a plugin's arc:council; the disk list is not asked for), Enter on /comp puts /compact in the box, and sending /model flips the cell to Terminal",
+                "23. / opens the commands menu from the session's live list (compact, the bundled skill code-review and a plugin's arc:council; the disk list is not asked for), Enter on /comp puts /compact in the box, and sending /model (Enter fills it in, a second Enter sends it) flips the cell to Terminal",
                 slashUp && items23.some((t) => t.startsWith("/compact")) && items23.some((t) => t.startsWith("/code-review")) &&
                     items23.some((t) => t.startsWith("/arc:council")) && picked23 && fetched23.length === 0 &&
                     live23.length >= 1 && live23.every((c) => c.data.blockid === blockA) &&
+                    filled23 && sentEarly23.length === 0 &&
                     flipped23 && header23?.buttons?.find((b) => b.pressed)?.text === "Terminal" &&
                     JSON.stringify(sentModel) === JSON.stringify(["/model", "\r"]),
-                { slashUp, items23, picked23, box23, fetched23: fetched23.length, live23: live23.length, flipped23, header23, sentModel }
+                { slashUp, items23, picked23, box23, fetched23: fetched23.length, live23: live23.length, filled23, sentEarly23, flipped23, header23, sentModel }
             );
 
             // 24. the footer shows the model chip and the context as a ring with its percent; once the fixture terminal shows the
@@ -49958,8 +50016,8 @@ const agentChat = {
             const list86 = await acMentionState(h);
             await h.shot("cdp-shots/agent-chat-86-at-agents.png");
             const keys86 = (list86?.rows ?? []).map((r) => r.key);
-            const firstRef86 = keys86.find((k) => k.startsWith("ref:agent:")) ?? "";
-            const picked86 = firstRef86.slice("ref:agent:".length);
+            const firstRef86 = parseRefKey(keys86.find((k) => parseRefKey(k)?.kind === "agent"));
+            const picked86 = firstRef86?.id ?? "";
             await acKey(h, acKeys.enter);
             const want86 = `đọc agent:${picked86.slice(0, 8)} `;
             // the reference draws as a badge (dcc9ed5aa), whose name is not the text: the box's text is read from Lexical's
@@ -49971,9 +50029,9 @@ const agentChat = {
             await acClear(h, acBox(A));
             rec(
                 "86. @agent lists the other live agents (not the chat's own) as ref rows ahead of any file; Enter writes `agent:<8-char id> ` in place of @agent, drawn as one reference badge with no file pill, and the list closes",
-                listed86 && keys86[0]?.startsWith("ref:") && !keys86.includes(`ref:agent:${A}`) &&
+                listed86 && keys86[0]?.startsWith("ref:") && !keys86.includes(refKey("agent", A)) &&
                     [B, C, D, E, F].includes(picked86) && written86 && badges86 === 1 && pills86.length === 0 && shut86,
-                { listed86, list86, picked86, want86, written86, badges86, pills86, shut86 }
+                { listed86, list86, firstRef86, picked86, want86, written86, badges86, pills86, shut86 }
             );
 
             // 87. The chat's own project's agents lead the @ list: with A and the asleep F (last in the roster) moved to a
@@ -49986,7 +50044,7 @@ const agentChat = {
             const listed87 = await polishWaitFor(h, `!!document.querySelector('[data-chat-mention^="ref:agent:"]')`, 8000);
             const list87 = await acMentionState(h);
             await h.shot("cdp-shots/agent-chat-87-same-project-first.png");
-            const refs87 = (list87?.rows ?? []).map((r) => r.key).filter((k) => k.startsWith("ref:agent:"));
+            const refs87 = (list87?.rows ?? []).map((r) => r.key).filter((k) => parseRefKey(k)?.kind === "agent");
             await acClear(h, acBox(A));
             await polishWaitFor(h, `!document.querySelector("[data-chat-mentions]")`, 3000);
             await acType(h, acBox(A), `đọc @agent:${F.slice(0, 4)}`, false);
@@ -50001,8 +50059,8 @@ const agentChat = {
             await AC.setRoster(h, acRoster(ctx));
             rec(
                 "87. with A and F (last in the roster) in a project of their own, @agent lists F first among the agents; @agent:<F's first 4 characters> lists F as its one ref row, and Enter writes `agent:<F's 8 characters> `",
-                listed87 && refs87[0] === `ref:agent:${F}` && listedId87 && idRefs87.length === 1 &&
-                    idRefs87[0] === `ref:agent:${F}` && written87,
+                listed87 && refs87[0] === refKey("agent", F) && listedId87 && idRefs87.length === 1 &&
+                    idRefs87[0] === refKey("agent", F) && written87,
                 { refs87, idRefs87, want87, written87 }
             );
 
@@ -53158,6 +53216,26 @@ const CRB_DONE_EFFORT_ID = "d0e5b3a1-4c27-49f8-b6d1-8a3e7c5f2b90";
 const CRB_DONE_NAME = "Ref badges done";
 // the real initiative the arrange creates (two chunks, none done)
 const CRB_EFFORT_TITLE = "Ref badges initiative";
+// step 10's two real runs, one in the fixture project's channel and one in a channel of another project (chatreflookup.ts)
+const CRB_LOOKUP_NAME = "Look the run up by its id";
+const CRB_LOOKUP_GOAL = `${CRB_LOOKUP_NAME}\nnot by the project's run list`;
+const CRB_OTHER_GOAL = "A run of another project\nthis chat must not name";
+
+// Two real runs made without starting an agent (createrun with deferstart persists a run in planning and spawns no worker): the
+// first in the channel bound to the fixture project (createproject made it), the second in a channel of a folder of its own, a
+// different project. The ids are kept on ctx as they are made, for the teardown (deleting a channel deletes its runs).
+async function crbMakeLookupRuns(h, ctx) {
+    const norm = (s) => (s || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const workspaceid = (await h.rpc("workspacelist", null))[0].workspacedata.oid;
+    const channels = (await h.rpc("getchannels", null))?.channels ?? [];
+    const mine = channels.find((c) => norm(c.projectpath) === norm(ctx.dir)) ?? (await h.rpc("createchannel", { name: "verify-ref-badges", projectpath: ctx.dir }));
+    ctx.otherDir = mkdtempSync(join(tmpdir(), "verify-chat-ref-badges-other-"));
+    const other = await h.rpc("createchannel", { name: "verify-ref-badges-other", projectpath: ctx.otherDir });
+    ctx.otherChannelId = other.oid;
+    const make = async (channelid, goal) =>
+        (await h.rpc("createrun", { channelid, workspaceid, goal, runtime: "claude", mode: "orchestrator", deferstart: true })).run.id;
+    return { mine: await make(mine.oid, CRB_LOOKUP_GOAL), other: await make(other.oid, CRB_OTHER_GOAL) };
+}
 
 function crbRoster(ctx) {
     const now = Date.now();
@@ -53559,7 +53637,7 @@ const chatRefBadges = {
             await acType(h, acBox(A), "đọc @agent", false);
             const listed = await polishWaitFor(h, `!!document.querySelector('[data-chat-mention^="ref:agent:"]')`, 8000);
             const list = await acMentionState(h);
-            const firstKey = (list?.rows ?? []).map((r) => r.key).find((k) => k.startsWith("ref:agent:")) ?? "";
+            const firstKey = (list?.rows ?? []).map((r) => r.key).find((k) => parseRefKey(k)?.kind === "agent") ?? "";
             await acKey(h, acKeys.enter);
             const want = `đọc agent:${B8} `;
             const written = await polishWaitFor(h, `${crbBoxText(acBox(A))} === ${JSON.stringify(want)}`, 3000);
@@ -53568,7 +53646,7 @@ const chatRefBadges = {
             const text6 = await h.ev(crbBoxText(acBox(A)));
             rec(
                 "6. @agent lists B; Enter writes `agent:<B> ` (the box's text exactly that) and the box draws B's resolved badge, not selected, its title starting with B's name and not offering to open it (a click there selects)",
-                listed && firstKey === `ref:agent:${B}` && written && boxed && inBoxBadge?.state === "resolved" && inBoxBadge.mark === "runtime" &&
+                listed && firstKey === refKey("agent", B) && written && boxed && inBoxBadge?.state === "resolved" && inBoxBadge.mark === "runtime" &&
                     inBoxBadge.name === CRB_NAME_B && inBoxBadge.selected === "false" && text6 === want &&
                     inBoxBadge.title?.startsWith(CRB_NAME_B) === true && !inBoxBadge.title.includes("click to open"),
                 { listed, firstKey, written, boxed, inBoxBadge, text6 }
@@ -53605,7 +53683,7 @@ const chatRefBadges = {
             await crbSeed(h, ctx);
             await acClear(h, acBox(A));
             await acType(h, acBox(A), "đọc @init", false);
-            const effortKey = `ref:effort:${ctx.effortId}`;
+            const effortKey = refKey("effort", ctx.effortId);
             const effortListed = await polishWaitFor(h, `!!document.querySelector('[data-chat-mention="${effortKey}"]')`, 8000);
             const effortList = await acMentionState(h);
             await polishNap(300);
@@ -53622,7 +53700,7 @@ const chatRefBadges = {
 
             await crbSeed(h, ctx);
             await acType(h, acBox(A), "đọc @conv", false);
-            const sessionKey = `ref:session:${CRB_SESSION_ID}`;
+            const sessionKey = refKey("session", CRB_SESSION_ID);
             const sessionListed = await polishWaitFor(h, `!!document.querySelector('[data-chat-mention="${sessionKey}"]')`, 8000);
             const sessionList = await acMentionState(h);
             await polishNap(300);
@@ -53825,6 +53903,91 @@ const chatRefBadges = {
                     away?.filter === "none" && away.hovered === false,
                 { runAt, hoverAt, rest, hover, away }
             );
+
+            // 10. A token of 8 characters the project's run list was never read for names its run through `getrun`, not through the
+            // list (`getchannelruns`: 5 MB for a project like arcterm's; chatreflookup.ts). The steps above seed projectRunsAtom, so none
+            // reached it: here the list is put back to unread, two real runs are made (crbMakeLookupRuns: one of this project, one of
+            // another), and a message naming both is appended to A's transcript. The page's RPC client records what it sends. The
+            // project's run resolves to its goal's first line, the other project's stays a dashed token, each was asked for once, and no
+            // read of a project's run list was sent (the origin runs a run-created event reads, `originonly`, are another read).
+            let lookup = null;
+            try {
+                lookup = await crbMakeLookupRuns(h, ctx);
+            } catch (e) {
+                rec("10. two real runs, one of the fixture project and one of another, were made", false, String(e?.message ?? e));
+            }
+            if (lookup != null) {
+                const mine8 = lookup.mine.slice(0, 8);
+                const other8 = lookup.other.slice(0, 8);
+                // the two runs' created events read the origin runs of their channels: let those settle, so what is recorded below is the badges'
+                await polishNap(1500);
+                const path10 = await AC.agentPage(
+                    h,
+                    `const P = await mod("app/view/agents/projectsstore.ts");
+                    const H = await mod("app/view/agents/projecthistorystore.ts");
+                    const L = await mod("app/view/agents/chatreflookup.ts");
+                    const path = globalStore.get(P.projectsAtom)[${JSON.stringify(ctx.project)}]?.path;
+                    if (!path) throw new Error("the page's config has no path for the project");
+                    globalStore.set(H.projectRunsAtom(path), { runs: null, error: null });
+                    globalStore.set(L.lookedUpRunsAtom(path), []);
+                    const client = window.TabRpcClient;
+                    if (!client.__crbWrapped) {
+                        client.__crbWrapped = client.wshRpcCall;
+                        client.wshRpcCall = function (command, data, opts) {
+                            (window.__crbCalls ??= []).push(command + " " + JSON.stringify(data ?? null));
+                            return client.__crbWrapped.call(this, command, data, opts);
+                        };
+                    }
+                    window.__crbCalls = [];
+                    return path;`
+                );
+                acAppend(
+                    ctx.transcript,
+                    AC.userText(`Xem run:${mine8} và run:${other8} nữa.`, { cwd: ctx.dir, ts: new Date().toISOString(), uuid: "u-lookup" })
+                );
+                const asked10 = await polishWaitFor(
+                    h,
+                    `(window.__crbCalls ?? []).some((c) => c.startsWith("getrun ") && c.includes("${mine8}")) && (window.__crbCalls ?? []).some((c) => c.startsWith("getrun ") && c.includes("${other8}"))`,
+                    15000
+                );
+                // the answers are in once the (remembered) asks have settled; the badges follow
+                await AC.agentPage(
+                    h,
+                    `const L = await mod("app/view/agents/chatreflookup.ts");
+                    await Promise.all([L.lookUpRun(${JSON.stringify(path10)}, ${JSON.stringify(mine8)}), L.lookUpRun(${JSON.stringify(path10)}, ${JSON.stringify(other8)})]);
+                    return true;`
+                );
+                const mineToken = `run:${mine8}`;
+                const otherToken = `run:${other8}`;
+                const drawn10 = await polishWaitFor(
+                    h,
+                    `${inBubble(mineToken)}?.getAttribute("data-ref-state") === "resolved" && !!${inBubble(otherToken)}`,
+                    8000
+                );
+                await polishNap(400);
+                const mineBadge = await crbReadBadge(h, inBubble(mineToken));
+                const otherBadge = await crbReadBadge(h, inBubble(otherToken));
+                const calls10 = await h.ev(`window.__crbCalls ?? []`);
+                const held10 = await AC.agentPage(
+                    h,
+                    `const H = await mod("app/view/agents/projecthistorystore.ts");
+                    const L = await mod("app/view/agents/chatreflookup.ts");
+                    return { listed: globalStore.get(H.projectRunsAtom(${JSON.stringify(path10)})).runs, looked: globalStore.get(L.lookedUpRunsAtom(${JSON.stringify(path10)})).map((r) => r.oid) };`
+                );
+                await h.ev(`${inBubble(mineToken)}?.scrollIntoView({ block: "center" })`);
+                await polishNap(300);
+                await h.shot("cdp-shots/chat-ref-badges-lookup.png");
+                const asks = (id) => calls10.filter((c) => c.startsWith("getrun ") && c.includes(`"${id}"`)).length;
+                const listReads = calls10.filter((c) => c.startsWith("getchannelruns ") && !c.includes('"originonly":true'));
+                rec(
+                    "10. with the project's run list unread, a real run of the fixture project named by run:<id> resolves to its goal's first line through getrun, a real run of another project stays a dashed unresolved token, each was asked for once, and no run list was read",
+                    asked10 && drawn10 && mineBadge?.state === "resolved" && mineBadge.mark === "run" && mineBadge.name === CRB_LOOKUP_NAME &&
+                        mineBadge.parentRole === "button" && otherBadge?.state === "unresolved" && otherBadge.borderStyle === "dashed" &&
+                        otherBadge.title === `No run ${other8} in this project` && asks(mine8) === 1 && asks(other8) === 1 &&
+                        listReads.length === 0 && held10.listed === null && held10.looked.includes(lookup.mine) && !held10.looked.includes(lookup.other),
+                    { asked10, drawn10, mineBadge, otherBadge, mineAsks: asks(mine8), otherAsks: asks(other8), listReads, held10, calls: calls10.length }
+                );
+            }
         } catch (e) {
             rec("the scenario threw", false, String(e?.stack ?? e));
         }
@@ -53838,6 +54001,13 @@ const chatRefBadges = {
                 console.error(`chat-ref-badges teardown: ${what} failed: ${e?.message ?? e}`);
             }
         };
+        // step 10's second channel and its run (a channel takes its runs with it; the fixture project's own channel goes below)
+        if (ctx.otherChannelId) {
+            await step("delete the other project's channel", () => h.rpc("deletechannel", { channelid: ctx.otherChannelId }));
+        }
+        if (ctx.otherDir) {
+            await step("remove the other project's folder", () => rmSync(ctx.otherDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }));
+        }
         await step("clear the drafts", () =>
             AC.agentPage(
                 h,
@@ -76297,6 +76467,12 @@ async function lookOpenRun(h, ctx) {
 }
 
 const LOOK_RUN_GOAL = "Raise the retry budget and add Submit";
+// run-sheet-done's run: a goal whose first line runs past the 300 characters a run list keeps (RUN_GOAL_MAX: the channel's list
+// comes cut, with no report or evidence sections), and a second paragraph behind Show more. The sheet draws the run's own object, so
+// the whole of both is there on its first read, and no frame shows a cut copy.
+const LOOK_RUN_GOAL_TAIL = "and nothing past this word is dropped";
+const LOOK_RUN_GOAL_REST = "Second paragraph, shown by Show more: the cap is read from the policy file and a test pins it.";
+const LOOK_RUN_GOAL_LONG = `${LOOK_RUN_GOAL}: ${"each retry waits a little longer than the one before it, ".repeat(6)}${LOOK_RUN_GOAL_TAIL}`;
 const LOOK_RUN_VERIFS = [
     { cmd: "go test ./src/retry/...", result: "pass" },
     { cmd: "go vet ./src/retry/...", result: "pass" },
@@ -76320,7 +76496,7 @@ const runSheetDoneLook = {
             const created = await h.rpc("createrun", {
                 channelid: ctx.channelId,
                 workspaceid: wslist[0].workspacedata.oid,
-                goal: LOOK_RUN_GOAL,
+                goal: `${LOOK_RUN_GOAL_LONG}\n\n${LOOK_RUN_GOAL_REST}`,
                 runtime: "claude",
                 mode: "orchestrator",
                 deferstart: true,
@@ -76355,7 +76531,22 @@ const runSheetDoneLook = {
     },
     async assert(h, ctx) {
         if (ctx.arrangeError != null) return [{ step: "0. arrange", ok: false, detail: ctx.arrangeError }];
-        const opened = await lookOpenRun(h, ctx);
+        await lookOpen(h, "jarvis");
+        // The sheet's text is kept from before the address opens, after every batch of changes to the page: the browser paints
+        // between tasks and the observer runs before it, so each entry is a state that was painted, and a cut goal drawn for a
+        // frame and then replaced would be among them. The channel's run list is cut (a goal of 300 characters, no report or
+        // evidence sections); the sheet draws the run's own object, so none is.
+        const opened = await lookEval(h, `
+            await until(() => typeof window.__openAddress === "function", 5000);
+            window.__sheetReads = [];
+            window.__sheetWatch = new MutationObserver(() => {
+                const sheet = document.querySelector("[data-run-sheet]");
+                if (sheet != null) window.__sheetReads.push(flat(sheet));
+            });
+            window.__sheetWatch.observe(document.body, { subtree: true, childList: true, characterData: true });
+            await window.__openAddress(${JSON.stringify(`run:${ctx.runId}`)});
+            return until(() => document.querySelector("[data-jarvis-brief-sheet]") != null, 8000);
+        `);
         const s = await lookEval(h, `
             const sheet = () => document.querySelector('[data-run-sheet="done"]');
             await until(() => /Sealed evidence/i.test(flat(sheet())), 8000);
@@ -76370,11 +76561,36 @@ const runSheetDoneLook = {
             };
         `);
         await h.shot(lookShot("run-sheet-done"));
+        const reads = await h.ev(`(() => { window.__sheetWatch?.disconnect(); return window.__sheetReads ?? []; })()`);
+        const first = reads[0] ?? "";
+        // the second paragraph is behind Show more, which reads the same whole goal
+        const more = await lookEval(h, `
+            const toggle = document.querySelector("[data-run-goal-toggle]");
+            if (toggle == null) return { toggle: false, rest: false };
+            if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+            const rest = await until(() => flat(document.querySelector("[data-run-sheet]")).includes(${JSON.stringify(LOOK_RUN_GOAL_REST)}), 3000);
+            return { toggle: true, rest };
+        `);
+        // a read that has the goal's head and not its tail is a cut copy (a read with no goal yet is a sheet still loading)
+        const cut = reads.filter((t) => t.includes(LOOK_RUN_GOAL) && !t.includes(LOOK_RUN_GOAL_TAIL)).length;
         return [
             {
                 step: "a done run with sealed evidence shows its goal, every landed file, the check tally and the diff link",
                 ok: opened === true && s.done && s.goal && s.files.length === 0 && s.checks && s.diffLink,
                 detail: JSON.stringify({ opened, ...s }),
+            },
+            {
+                step: "on its first read the sheet draws the whole goal (its first line runs past 300 characters) and the evidence sections, no read of it shows a cut goal, and Show more reads the rest",
+                ok:
+                    first !== "" &&
+                    first.includes(LOOK_RUN_GOAL_TAIL) &&
+                    /Sealed evidence/i.test(first) &&
+                    LOOK_RUN_FILES.every((f) => first.includes(f.path)) &&
+                    /2 passed, 1 failed/.test(first) &&
+                    cut === 0 &&
+                    more.toggle === true &&
+                    more.rest === true,
+                detail: JSON.stringify({ reads: reads.length, cut, first: first.slice(0, 700), more }),
             },
         ];
     },
