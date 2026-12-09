@@ -11,9 +11,11 @@ import {
     agentWentOn,
     bashMode,
     canSendNow,
+    CHAT_EARLIER_TURNS,
     CHAT_RENDER_STEP,
     chatItems,
     compactingNow,
+    earlierTurnStart,
     SEND_NOW_KEYS,
     shownItems,
     slashParts,
@@ -1392,10 +1394,36 @@ describe("chatItems: verdict, handoff, run-start, council-start and Doc review p
     });
 });
 
+describe("earlierTurnStart", () => {
+    // y: a turn's prompt, a: what the agent did after it
+    const items = "yaayayaaayaa".split("");
+    const isTurn = (c: string) => c === "y";
+
+    it("starts at the n-th turn above the first drawn item, its replies drawn with it", () => {
+        expect(earlierTurnStart(items, 9, 1, isTurn)).toBe(5);
+        expect(earlierTurnStart(items, 9, 2, isTurn)).toBe(3);
+        expect(earlierTurnStart(items, 9, 3, isTurn)).toBe(0);
+    });
+
+    it("counts the turn the drawn part starts inside of as one of them", () => {
+        expect(earlierTurnStart(items, 7, 1, isTurn)).toBe(5);
+    });
+
+    it("is null when fewer turns are loaded above, so the caller reads earlier lines first", () => {
+        expect(earlierTurnStart(items, 9, 4, isTurn)).toBeNull();
+        expect(earlierTurnStart(items, 0, 1, isTurn)).toBeNull();
+        expect(earlierTurnStart("aaa".split(""), 3, 1, isTurn)).toBeNull();
+    });
+
+    it("steps by ten turns", () => {
+        expect(CHAT_EARLIER_TURNS).toBe(10);
+    });
+});
+
 describe("shownItems", () => {
     const items = Array.from({ length: 300 }, (_, i) => ({ kind: "marker", key: `m${i}` }) as unknown as ChatItem);
 
-    it("steps in 120 items", () => {
+    it("starts at 120 items", () => {
         expect(CHAT_RENDER_STEP).toBe(120);
     });
 

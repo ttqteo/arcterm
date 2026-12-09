@@ -700,8 +700,33 @@ export function workingLine(state: AgentState, activity: string | undefined): st
     return compactingNow(state, activity) ? "Compacting…" : "Working";
 }
 
-/** How many more items a "Show earlier" reveals, and how many the view starts with. */
+/** How many items the view starts with. */
 export const CHAT_RENDER_STEP = 120;
+
+/** How many of your turns a "Show earlier" draws above the ones drawn: a step the reader can follow, where a step of
+ *  items or of transcript lines drew dozens of turns at once in a session heavy with tool calls (2026-12-09). */
+export const CHAT_EARLIER_TURNS = 10;
+
+/** Pure: the index the drawn items start at once `turns` more turns are drawn above the item at `from`: the `turns`-th
+ *  item before it that starts a turn (`isTurn`), or null when fewer are loaded above it (the caller reads earlier lines,
+ *  or, with none left, draws from the first item). */
+export function earlierTurnStart<T>(
+    items: readonly T[],
+    from: number,
+    turns: number,
+    isTurn: (item: T) => boolean
+): number | null {
+    let found = 0;
+    for (let i = Math.min(from, items.length) - 1; i >= 0; i--) {
+        if (isTurn(items[i])) {
+            found++;
+            if (found >= turns) {
+                return i;
+            }
+        }
+    }
+    return null;
+}
 
 /** Pure: the last `shown` items, so a long conversation draws its newest part and reveals earlier ones on request. */
 export function shownItems<T>(items: T[], shown: number): T[] {

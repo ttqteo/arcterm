@@ -74,6 +74,28 @@ export function keepTranscriptPlace(id: string, place: TranscriptPlace | null): 
     }
 }
 
+// How far up the reader drew each Chat with Show earlier: the first item drawn, by its anchor. A Chat mounts again on
+// each switch back to its agent, and the window the transcript keeps meanwhile holds only its last lines (railtranscript.tsx
+// tailWindow), so without it the conversation came back drawing its default part, turns the reader had drawn gone
+// (2026-12-09). Kept as the places are, for as long as the app runs, under the same id.
+const drawnFroms = new Map<string, PlaceAnchor>();
+
+export function drawnFrom(id: string): PlaceAnchor | undefined {
+    return drawnFroms.get(id);
+}
+
+// undefined forgets it: the Chat draws its default part when it mounts again
+export function keepDrawnFrom(id: string, anchor: PlaceAnchor | undefined): void {
+    drawnFroms.delete(id);
+    if (anchor == null) {
+        return;
+    }
+    drawnFroms.set(id, anchor);
+    if (drawnFroms.size > PLACE_CAP) {
+        drawnFroms.delete(drawnFroms.keys().next().value);
+    }
+}
+
 /** Pure: the first of `count` items, drawn top to bottom, whose bottom edge is below `viewTop`; `count` when none is.
  *  A binary search, so a scroll reads a handful of rects rather than every drawn item's. */
 export function firstItemBelow(count: number, bottomOf: (i: number) => number, viewTop: number): number {
