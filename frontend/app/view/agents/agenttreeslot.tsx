@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Agent tree's place on the Agent surface. It slides open and shut on the spring (springFoldWidth) with the person's
-// own choice (treeFoldedAtom, boardsplitstore.ts), kept across launches. Folding is an option of the list itself, in the
-// app bar's Agent list menu (railmodebutton.tsx): open, the tree stands alone with nothing beside it. Folded, a thin
+// own choice (treeFoldedAtom, boardsplitstore.ts), kept across launches. Folding is the list's own control, the panel
+// icon of the app bar's Agent list button (railmodebutton.tsx): open, the tree stands alone with nothing beside it. Folded, a thin
 // strip takes its place with a dot per agent, and a pause on it (or Alt held) opens the peek card to pick one without
 // unfolding (treepeek.tsx); its chevron opens the tree again.
 

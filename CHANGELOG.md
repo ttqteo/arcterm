@@ -72,8 +72,9 @@ and a picture given to a line that is not big.
   name beside it (click the name to open the board). A board's row now shows only its name, with no fold or count.
 - A command an agent names inside a sentence (`! task install`) now carries its own Run button, the same one a command
   block has: it goes to that agent as a `! command`, so you no longer have to retype a command that was not in a block.
-- Folding the agent list is now an option in the app bar's Agent list menu, under the three layouts. The thin strip that
-  stood beside the open list is gone; folded, the strip is still there with a dot per agent and the peek card.
+- The panel icon of the app bar's Agent list button folds the agent list and opens it again; the words beside it (By
+  work, By project) open the menu of layouts. The thin strip that stood beside the open list is gone; folded, the strip
+  is still there with a dot per agent and the peek card.
 - A skipped chunk in the Initiative tab's progress bar is a faded violet instead of a grey that read as blue.
 - The Ask tab widens with the rail's grip, like Council, so a long answer is not read in 300px. Its answers draw as
   markdown, and a quoted passage keeps the line breaks it had: it folds to three lines and opens where it sits when
