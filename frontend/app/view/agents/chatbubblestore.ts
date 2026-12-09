@@ -4,7 +4,8 @@
 // Chat bubble's open windows (chatbubble.ts): which bubble's chat window is open over the board. Kept in memory only: an app restart shows the board with its bubbles
 // folded (which agents are bubbles is saved, boardbubblesstore.ts). Split mode (the window as a column beside the board) is
 // a choice that is kept.
-// And + New agent, the button at the end of the bubble stack: it starts a Claude agent on the board's project.
+// And + New agent, the button at the end of the bubble stack: it opens the board's draft (chatbubbledraft.ts), a chat
+// window with no agent behind it, and sending its first message starts a Claude agent on the board's project.
 
 import { launchAgent } from "@/app/cockpit/cockpit-actions";
 import { pushToast } from "@/app/cockpit/notificationstore";
@@ -19,11 +20,43 @@ import { boardTie } from "../boards/boardsplitstore";
 import { resolveCwd } from "./agentcwdresolve";
 import type { AgentsViewModel } from "./agents";
 import { toggleOpen } from "./chatbubble";
+import {
+    draftAttachKey,
+    draftBoardOf,
+    draftHasContent,
+    draftOf,
+    draftWindowId,
+    foldedDrafts,
+    withoutDraft,
+    type BoardDrafts,
+} from "./chatbubbledraft";
+import {
+    attachmentBlocker,
+    clearDraftAttachments,
+    composeLaunchTask,
+    draftAttachments,
+    readyPaths,
+} from "./composerattachments";
 import { composeStartupCommand, runtimeStartupCommand } from "./launch";
+import { applyLaunchEffort, applyLaunchModel, type LaunchEffort, type LaunchModel } from "./launchermodel";
 import { naFlagsAtom } from "./naflagsstore";
 import { projectsAtom } from "./projectsstore";
 
+// the open windows: an agent's id, or a board's draft window (chatbubbledraft.ts draftWindowId); one at a time
 export const bubbleOpenAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
+
+// each board's draft (its text and its Model/Effort pick), by board key, kept while its window is folded. In memory only:
+// an app restart drops it
+export const boardDraftsAtom = atom<BoardDrafts>(new Map()) as PrimitiveAtom<BoardDrafts>;
+
+// the draft being sent: its board and its words, shown as pending in its window until the agent's window takes its place.
+// One launch at a time.
+export type SentDraft = { board: string; text: string; images: number };
+export const draftSentAtom = atom<SentDraft | null>(null) as PrimitiveAtom<SentDraft | null>;
+
+// the agent whose window took the place of the draft window that started it: it is there already, so it opens with no
+// entrance (agentsurface.tsx). Cleared when that window folds.
+export const bubbleHandoffAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
 // the open window that is shrinking back into its bubble (foldBubbleMoving): still open, drawn with bubble-window-out
 // until that motion ends
@@ -47,7 +80,33 @@ export function toggleBubble(id: string): void {
         return;
     }
     stopFoldMotion();
-    globalStore.set(bubbleOpenAtom, toggleOpen(open, id));
+    // an agent's window opening over the draft being sent is that draft's agent going live (or, rarely, another bubble
+    // pressed meanwhile): it takes the draft window's place as it stands, without an entrance
+    const sent = globalStore.get(draftSentAtom);
+    const handoff = draftBoardOf(id) == null && sent != null && open.has(draftWindowId(sent.board));
+    setOpen(toggleOpen(open, id));
+    if (handoff) {
+        globalStore.set(bubbleHandoffAtom, id);
+    }
+}
+
+// Every change of the open set goes here: a board's draft window that closes leaves its draft behind only when it holds
+// something (chatbubbledraft.ts foldedDrafts), and an agent's window that closes forgets that it was handed a draft's place.
+function setOpen(next: ReadonlySet<string>): void {
+    const prev = globalStore.get(bubbleOpenAtom);
+    globalStore.set(bubbleOpenAtom, next);
+    for (const id of prev) {
+        if (next.has(id)) {
+            continue;
+        }
+        const board = draftBoardOf(id);
+        if (board != null) {
+            const atts = draftAttachments(draftAttachKey(board)).length;
+            globalStore.set(boardDraftsAtom, foldedDrafts(globalStore.get(boardDraftsAtom), board, atts));
+        } else if (globalStore.get(bubbleHandoffAtom) === id) {
+            globalStore.set(bubbleHandoffAtom, null);
+        }
+    }
 }
 
 // past bubble-window-out's 0.2s, so the motion's own end folds first
@@ -92,7 +151,7 @@ export function foldBubble(id: string): void {
     if (open.has(id)) {
         const next = new Set(open);
         next.delete(id);
-        globalStore.set(bubbleOpenAtom, next);
+        setOpen(next);
     }
 }
 
@@ -160,14 +219,26 @@ function onRoster(model: AgentsViewModel, id: string, timeoutMs: number): Promis
     });
 }
 
-/** The + at the end of the bubble stack: a Claude agent starts at once in the board's project with the launcher's defaults
- *  (no branch, no task, the flags New agent remembers; Ctrl+N only opens the launcher). The board is held in front for it
- *  at once (launchAgent has moved the focus to its tab), and the agent becomes the board's last bubble as soon as its tab
- *  is on the app's roster, booting: its window opens then (the surface, chatbubble.ts windowToOpen) on the conversation
- *  starting, so the person can type while Claude loads. The board's reader move waits for its report in on its own
- *  (boardbubblesstore.ts syncBoardReaders: wavesrv refuses a reader that has not reported). A failure shows a toast and
- *  leaves the board as it was. */
-export async function newBubbleAgent(model: AgentsViewModel, board: BoardSplit): Promise<void> {
+/** What a draft sends: the first message (its attached files written into it) and its Model/Effort pick, for this
+ *  launch only. */
+export interface FirstMessage {
+    task: string;
+    model: LaunchModel;
+    effort: LaunchEffort;
+}
+
+/** A board's draft sent (sendDraft): a Claude agent starts in the board's project with the flags New agent remembers, the
+ *  message as its task and the draft's Model/Effort added to its command (launchermodel.ts, "keep": a flag the remembered
+ *  ones set wins). The board is held in front for it at once (launchAgent has moved the focus to its tab), and the agent
+ *  becomes the board's last bubble as soon as its tab is on the app's roster, booting. The board's reader move waits for
+ *  its report in on its own (boardbubblesstore.ts syncBoardReaders: wavesrv refuses a reader that has not reported). The
+ *  new tab's id, or null when nothing started: a toast says why (no folder for the project, or the launch failed) and the
+ *  board is left as it was. */
+export async function newBubbleAgent(
+    model: AgentsViewModel,
+    board: BoardSplit,
+    first: FirstMessage
+): Promise<string | null> {
     try {
         const projectPath = await newAgentFolder(model, board);
         if (projectPath === "") {
@@ -177,16 +248,17 @@ export async function newBubbleAgent(model: AgentsViewModel, board: BoardSplit):
                 level: "error",
                 action: { label: "Register project", run: () => globalStore.set(model.newProjectOpenAtom, true) },
             });
-            return;
+            return null;
         }
+        const command = composeStartupCommand(
+            runtimeStartupCommand("claude"),
+            "claude",
+            globalStore.get(naFlagsAtom).claude ?? {}
+        );
         const id = await launchAgent(model, {
             runtime: "claude",
-            startupCommand: composeStartupCommand(
-                runtimeStartupCommand("claude"),
-                "claude",
-                globalStore.get(naFlagsAtom).claude ?? {}
-            ),
-            task: "",
+            startupCommand: applyLaunchEffort(applyLaunchModel(command, first.model, "keep"), first.effort, "keep"),
+            task: first.task,
             projectPath,
             projectName: board.project,
         });
@@ -198,11 +270,51 @@ export async function newBubbleAgent(model: AgentsViewModel, board: BoardSplit):
         if (roster.some((a) => a.id === id)) {
             attachToBoard(board, id, roster);
         }
+        return id;
     } catch (err) {
         pushToast({
             title: "Couldn't start an agent on this board",
             message: err instanceof Error ? err.message : String(err),
             level: "error",
         });
+        return null;
+    }
+}
+
+/** Enter in a board's draft: its agent starts (newBubbleAgent) with the draft's words, its attached files as the launch's
+ *  task carries them (composeLaunchTask: images as the "Attached images:" block) and its Model/Effort. Meanwhile the
+ *  draft window shows the message as pending (draftSentAtom). Once the agent is the board's bubble its window opens in
+ *  the draft window's place (toggleBubble's handoff) and the draft is gone. Nothing starts with nothing to send, with a
+ *  file still uploading or failed, or while another draft is being sent. A launch that fails (or a board with no folder)
+ *  leaves the draft as it was, its toast saying why. */
+export async function sendDraft(model: AgentsViewModel, board: BoardSplit): Promise<void> {
+    const key = boardKey(board);
+    if (globalStore.get(draftSentAtom) != null) {
+        return;
+    }
+    const draft = draftOf(globalStore.get(boardDraftsAtom), key);
+    const atts = draftAttachments(draftAttachKey(key));
+    if (!draftHasContent(draft, atts.length) || attachmentBlocker(atts) != null) {
+        return;
+    }
+    const { images, files } = readyPaths(atts);
+    const { task } = composeLaunchTask("claude", draft.text, images, files, false);
+    globalStore.set(draftSentAtom, { board: key, text: draft.text.trim(), images: images.length + files.length });
+    try {
+        const id = await newBubbleAgent(model, board, { task, model: draft.model, effort: draft.effort });
+        if (id == null) {
+            return;
+        }
+        globalStore.set(boardDraftsAtom, withoutDraft(globalStore.get(boardDraftsAtom), key));
+        clearDraftAttachments(draftAttachKey(key));
+        if (!(globalStore.get(boardBubblesAtom)[key] ?? []).includes(id)) {
+            // closed before it showed: no window to hand the place to
+            foldBubble(draftWindowId(key));
+        } else if (!globalStore.get(bubbleOpenAtom).has(id)) {
+            // the surface opens the focused bubble's window (windowToOpen); this opens it whatever the focus did since
+            toggleBubble(id);
+        }
+    } finally {
+        globalStore.set(draftSentAtom, null);
     }
 }

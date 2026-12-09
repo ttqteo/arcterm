@@ -9,7 +9,8 @@
 // 7e2 drags on the canvas (the window stays open), picks a drawing (centred in the canvas left of the window), and shows the
 // window as a split column beside the board; 7g Docks (the agent shows alone, the board keeps its other bubble); 7h drags a board over an agent's cell (no zone); 7i
 // opens the board from its tree row (one remaining bubble) and focuses that bubble from the tree; 7j opens it with no
-// bubble (the + alone, no agent header); 7k presses + (a stubbed launch becomes a bubble with an open window); 7l opens the
+// bubble (the + alone, no agent header); 7k presses + (a draft window opens and nothing launches; a fold keeps its text on
+// a dotted +; Enter sends it, and a stubbed launch becomes a bubble whose window takes the draft's place); 7l opens the
 // snap layouts from the layout button of a plain two-agent split and picks 3 | 7. Each step reads the agent cell's xterm node
 // ([data-agent-terminal] .xterm) before and after where it can: the cell is restyled in place, never re-parented, so the
 // node is the same one. Step 6b presses the card's Undo ([data-chat-board-undo]), which takes the board's latest drawn turn
@@ -35,7 +36,7 @@
 //   forward chip [data-chat-board-chip] right before the [data-chat-you] bubble of a forwarded question
 //
 // Two fixture claude agents over real tabs (no controller, so nothing runs) and a mock roster for them; the first has a
-// transcript the steps read as Chat. A third real tab waits for step 7k: the + there starts an agent, and a real launch
+// transcript the steps read as Chat. A third real tab waits for step 7k: the draft's send there starts an agent, and a real launch
 // would run Claude, so the page's launch commands (the workspace's CreateTab, SetMeta on the new tab, the harness sync) are
 // stubbed to hand out that tab untouched, which joins the roster when the step says it reported in. The board commands are
 // stubbed in the page (boards-fixtures.mjs): no real drawer
@@ -1694,26 +1695,82 @@ export default function (kit) {
                     delete RpcApi.SetMetaCommand;
                     delete RpcApi.AgentSyncApplyCommand;
                     delete window.__boardsChatLaunch;
+                    // no draft is left on the board for the steps after this one
+                    const O = await mod("app/view/agents/chatbubblestore.ts");
+                    globalStore.set(O.boardDraftsAtom, new Map());
                     const model = agentsModel();
                     globalStore.set(model.pendingLaunchesAtom, globalStore.get(model.pendingLaunchesAtom).filter((p) => p.tabId !== ${JSON.stringify(ctx.fresh.tabId)}));
                     return true;`
                 );
-            await run("7k. the + on the board starts a new agent that is its bubble with its window open at once, while it boots", async (name) => {
+            await run("7k. the + opens a draft and starts nothing; a fold keeps it, and sending starts the agent whose window takes its place", async (name) => {
                 await stubLaunch();
                 try {
                     const FRESH = ctx.fresh.tabId;
+                    const TYPED = "Sketch the login flow on this board";
+                    const DRAFT = `[data-bubble-draft="${STAGE_KEY}"]`;
+                    const INPUT = `${DRAFT} [data-bubble-draft-input]`;
+                    // the draft window, the + and the launch, as the page shows them
+                    const draftView = () =>
+                        AC.agentPage(
+                            h,
+                            `${GEOM}
+                            const win = document.querySelector(${JSON.stringify(DRAFT)});
+                            const plus = document.querySelector(${JSON.stringify(NEW_BUBBLE)});
+                            const grid = document.querySelector("[data-agent-grid]");
+                            return {
+                                open: drawn(win),
+                                box: drawn(win) ? rect(win) : null,
+                                grid: rect(grid),
+                                look: win?.getAttribute("data-cell-look") ?? null,
+                                bar: drawn(win?.querySelector("[data-bubble-draft-bar]")),
+                                dock: win?.querySelector('[aria-label="Dock: show the agent alone"]') != null,
+                                empty: win?.querySelector("[data-bubble-draft-empty]")?.textContent ?? null,
+                                pending: drawn(win?.querySelector("[data-bubble-draft-pending]")),
+                                model: drawn(win?.querySelector("[data-bubble-draft-model] [data-launcher-model]")),
+                                text: win?.querySelector("[data-bubble-draft-input]")?.textContent ?? null,
+                                focused: document.activeElement?.closest?.("[data-bubble-draft-input]") != null,
+                                pressed: plus?.getAttribute("aria-pressed") ?? null,
+                                dot: plus?.hasAttribute("data-bubble-new-draft") ?? false,
+                            };`
+                        );
+                    const enter = async () => {
+                        for (const type of ["keyDown", "keyUp"]) {
+                            await h.cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+                        }
+                    };
                     const before = await state();
                     const attached0 = await attached();
                     const takeOvers = (await boardCalls(h, "BoardTakeOverCommand")).length;
+                    // + opens the draft window where a bubble's window stands, on an empty conversation, and nothing launches
                     const pressed = await click(NEW_BUBBLE);
+                    const opened = await until(async () => (await draftView()).open);
+                    await polishNap(600);
+                    const draft = await draftView();
+                    const launchedEarly = (await launchCalls())?.creates.length ?? 0;
+                    await shot("draft-open");
+                    // typed, folded: the + keeps a dot; reopened, the text is back
+                    await h.ev(`document.querySelector(${JSON.stringify(INPUT)})?.focus()`);
+                    await h.cdp("Input.insertText", { text: TYPED });
+                    await until(async () => (await draftView()).text === TYPED);
+                    await click(`${DRAFT} [aria-label="Fold to bubble"]`);
+                    const folded = await until(async () => !(await draftView()).open);
+                    const foldedView = await draftView();
+                    await shot("draft-folded-dot");
+                    await click(NEW_BUBBLE);
+                    await until(async () => (await draftView()).open);
+                    await polishNap(300);
+                    const reopened = await draftView();
+                    // Enter sends: the stubbed launch starts, the message shows pending, then the agent's window stands in the
+                    // draft's place
+                    await h.ev(`document.querySelector(${JSON.stringify(INPUT)})?.focus()`);
+                    await enter();
                     const created = await until(async () => ((await launchCalls())?.creates.length ?? 0) === 1);
-                    // still booting (only its pending row, nothing reported to wavesrv): it is the board's bubble at once,
-                    // its window open on the starting conversation, and the board still reads the chat it had
                     const arrived = await until(async () => (await state()).bubbles.includes(FRESH));
                     await until(async () => (await layout(FRESH)).look === "window");
                     await polishNap(300);
                     const pending = await state();
                     const pendingWin = await layout(FRESH);
+                    const afterSend = await draftView();
                     const pendingTakes = (await boardCalls(h, "BoardTakeOverCommand")).length;
                     // it reports in: its row is on the roster, as wavesrv's is once its reporter registers
                     await AC.setRoster(h, rosterRows(ctx, "idle", true));
@@ -1731,10 +1788,37 @@ export default function (kit) {
                             before.bubbles.length === 0 &&
                             attached0[STAGE_KEY] == null &&
                             pressed &&
+                            opened &&
+                            // the draft: a window at a bubble window's place, its bar with no Dock, the empty conversation,
+                            // the Model pick, the box focused; the + pressed, and no launch
+                            draft.look === "window" &&
+                            draft.bar &&
+                            !draft.dock &&
+                            draft.empty?.includes(`New agent in ${PROJECT}`) &&
+                            !draft.pending &&
+                            draft.model &&
+                            draft.focused &&
+                            draft.pressed === "true" &&
+                            !draft.dot &&
+                            draft.box != null &&
+                            near(draft.box.width, 400, 2) &&
+                            near(draft.box.bottom, draft.grid.bottom - 16, 2) &&
+                            near(draft.box.right, draft.grid.right - 72, 2) &&
+                            launchedEarly === 0 &&
+                            // folded with text: the + wears the dot; reopened, the text is there
+                            folded &&
+                            foldedView.dot &&
+                            foldedView.pressed === "false" &&
+                            reopened.open &&
+                            reopened.text === TYPED &&
                             created &&
-                            // a Claude agent in the board's project, started through the launcher's path (a tab named for the project)
+                            // a Claude agent in the board's project, started through the launcher's path with the message as its task
                             launched?.creates[0]?.tabName === PROJECT &&
+                            JSON.stringify(launched?.metas ?? []).includes(TYPED) &&
                             arrived &&
+                            // the agent's window took the draft's place: the draft window is gone, no dot is left
+                            !afterSend.open &&
+                            !afterSend.dot &&
                             pending.stage === STAGE_KEY &&
                             pending.count === "1" &&
                             JSON.stringify(pending.bubbles) === JSON.stringify([FRESH]) &&
@@ -1755,7 +1839,7 @@ export default function (kit) {
                             // the board reads the new chat
                             takeCalls.length === takeOvers + 1 &&
                             takeCalls.at(-1)?.tabid === FRESH,
-                        { before, pending, pendingWin, takeOvers, pendingTakes, after, win, stored, launched, takeCalls: takeCalls.slice(takeOvers), toasts: await toasts() }
+                        { before, draft, launchedEarly, foldedView, reopened, afterSend, pending, pendingWin, takeOvers, pendingTakes, after, win, stored, launched, takeCalls: takeCalls.slice(takeOvers), toasts: await toasts() }
                     );
                 } finally {
                     await AC.setRoster(h, rosterRows(ctx));
