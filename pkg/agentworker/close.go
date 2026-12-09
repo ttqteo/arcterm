@@ -37,6 +37,7 @@ type CloseFacts struct {
 	TurnEnd    int64 // agent:turnend: when the worker's last finished turn ended
 	NoticeOwed int64 // agent:noticeowed: when the parent handed it a turn that has not been told yet
 	OrphanTs   int64 // agent:orphants: when its parent ended and its answer became an item for the person
+	OrphanAck  int64 // agent:orphanack: when the person acknowledged that item, which cleared agent:orphants
 	// ProcessRunning says the block's process runs. A wake the person made starts it again before the agent reports in
 	// and clears agent:sleeping, so a running process is an awake worker whatever its meta still says.
 	ProcessRunning bool
@@ -51,15 +52,28 @@ type CloseFacts struct {
 //     that publishes a turn end, so a worker the person typed into is theirs and never closes by this rule;
 //   - nothing is owed (agent:noticeowed) and its parent has not ended (agent:orphants): an orphan's answer waits for
 //     the person's Acknowledge.
+//
+// An orphan never gets a notice, so it has a rule of its own: the person's Acknowledge (agent:orphanack) stands in for
+// the notice when it is the newer of the two. The orphan was put to sleep when it became one, before the Acknowledge,
+// so it closes an hour after the later of its sleep and the Acknowledge, asleep, with no turn ended since the
+// Acknowledge and nothing owed.
 func DueClose(f CloseFacts, now time.Time) bool {
 	switch {
 	case f.Sleeping <= 0 || f.ProcessRunning:
 		return false
+	case f.NoticeOwed > 0 || f.OrphanTs > 0:
+		return false
+	}
+	if f.OrphanAck > f.NoticeTs {
+		if f.TurnEnd > f.OrphanAck {
+			return false
+		}
+		return now.UnixMilli()-max(f.Sleeping, f.OrphanAck) >= CloseAfter.Milliseconds()
+	}
+	switch {
 	case f.NoticeTs <= 0 || f.Sleeping < f.NoticeTs:
 		return false
 	case f.TurnEnd > f.NoticeTs:
-		return false
-	case f.NoticeOwed > 0 || f.OrphanTs > 0:
 		return false
 	}
 	return now.UnixMilli()-f.Sleeping >= CloseAfter.Milliseconds()

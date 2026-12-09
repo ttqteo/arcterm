@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentask"
+	"github.com/wavetermdev/waveterm/pkg/agentworker"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/cleanslate"
@@ -133,12 +134,14 @@ type AttentionInput struct {
 
 // OrphanWorker is one worker whose agent block carries agent:orphants: TabId its tab, Name what the cockpit calls it
 // (its session label, else the tab's name), Line the first line of its answer ("" when none was read), Since when it
-// became an orphan, unix ms.
+// became an orphan, unix ms, and ProjectPath the main checkout of the folder it works in ("" when its block names none),
+// which scopes its item under a project filter once its tab has left the roster.
 type OrphanWorker struct {
-	TabId string
-	Name  string
-	Line  string
-	Since int64
+	TabId       string
+	Name        string
+	Line        string
+	Since       int64
+	ProjectPath string
 }
 
 // runForWorker finds the run whose phases claim this worker tab oref.
@@ -540,10 +543,12 @@ func fillOriginTabs(items []wshrpc.AttentionItem, channels []AttentionChannel) {
 }
 
 // workerOrphanItems is one row per orphaned worker: its name, that its parent ended and the first line of its answer,
-// opening its tab, with Acknowledge to clear it. It waits since the worker became an orphan. The name is in the text
-// too, not only in Source: the Brief's one-item Waiting strip draws only the title (the text), and the worker is what
-// the person must be able to tell apart. A worker with no name has nothing to name, so its text says only that its
-// parent ended.
+// opening its tab, with Acknowledge to clear it. It waits since the worker became an orphan. The name is in the text:
+// the Brief's one-item Waiting strip draws only the title (the text), and the worker is what the person must be able
+// to tell apart. A worker with no name has nothing to name, so its text says only that its parent ended. Source, which
+// the rows draw beside the text (the Brief's sub line, Sidecar's who, a notification's body), is the worker's short
+// tab id, "Worker <8 characters>", the handle `wsh agents read` takes, so the name is not drawn twice. ProjectPath is
+// the worker's project folder, which scopes the item under a project filter.
 func workerOrphanItems(orphans []OrphanWorker) []wshrpc.AttentionItem {
 	var out []wshrpc.AttentionItem
 	for _, o := range orphans {
@@ -561,11 +566,12 @@ func workerOrphanItems(orphans []OrphanWorker) []wshrpc.AttentionItem {
 		out = append(out, wshrpc.AttentionItem{
 			Kind:         AttentionWorkerOrphan,
 			Key:          "worker-orphan:" + o.TabId,
-			Source:       o.Name,
+			Source:       "Worker " + agentworker.ShortTab(o.TabId),
 			Text:         text,
 			Action:       "Acknowledge",
 			ORef:         "tab:" + o.TabId,
 			WaitingSince: o.Since,
+			ProjectPath:  o.ProjectPath,
 		})
 	}
 	return out
@@ -1276,10 +1282,11 @@ func gatherOrphanWorkers(ctx context.Context) ([]OrphanWorker, error) {
 			name = tab.Name
 		}
 		out = append(out, OrphanWorker{
-			TabId: tab.OID,
-			Name:  name,
-			Line:  strings.TrimSpace(block.Meta.GetString(waveobj.MetaKey_AgentOrphanLine, "")),
-			Since: since,
+			TabId:       tab.OID,
+			Name:        name,
+			Line:        strings.TrimSpace(block.Meta.GetString(waveobj.MetaKey_AgentOrphanLine, "")),
+			Since:       since,
+			ProjectPath: MainCheckoutCached(block.Meta.GetString(waveobj.MetaKey_CmdCwd, "")),
 		})
 	}
 	return out, nil

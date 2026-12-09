@@ -17,6 +17,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentedits"
 	"github.com/wavetermdev/waveterm/pkg/agentworker"
+	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
@@ -141,8 +142,14 @@ func startRoute(data wshrpc.CommandAgentsStartData, p *startParent) (harness, mo
 	if harness != "claude" && harness != "pi" {
 		return "", "", fmt.Errorf("harness %q is not one a worker runs: only claude and pi are", harness)
 	}
-	if harness == "pi" && strings.TrimSpace(data.Effort) != "" {
-		return "", "", errors.New("pi takes no effort level: start the worker without --effort, or with --harness claude")
+	if effort := strings.TrimSpace(data.Effort); effort != "" {
+		if harness == "pi" {
+			return "", "", errors.New("pi takes no effort level: start the worker without --effort, or with --harness claude")
+		}
+		// refused here, not inside claude once the worker's tab is open
+		if !baseds.IsEffortLevel(effort) {
+			return "", "", fmt.Errorf("effort level %q is not one claude takes: use one of %s", effort, strings.Join(baseds.EffortLevels, ", "))
+		}
 	}
 	model = strings.TrimSpace(data.Model)
 	if model == "" && harness == p.harness() {
@@ -158,7 +165,7 @@ func startRoute(data wshrpc.CommandAgentsStartData, p *startParent) (harness, mo
 // startPermission is the permission mode of the worker: the one asked for, else the caller's own. A mode looser than
 // the caller's is refused.
 func startPermission(asked string, p *startParent) (string, error) {
-	mine := agentworker.ParentPermission(p.args())
+	mine := agentworker.ParentPermission(p.harness(), p.args())
 	asked = strings.TrimSpace(asked)
 	switch asked {
 	case "":
