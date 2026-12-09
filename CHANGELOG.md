@@ -32,6 +32,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.17.0 — 2026-12-09
+
 ### Added
 
 - In By work, a press on a block's divider (Other included) folds that block to its divider and a second press opens it
