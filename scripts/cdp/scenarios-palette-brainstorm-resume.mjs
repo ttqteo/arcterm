@@ -7,7 +7,8 @@
 //   2. The older row's alt (Mod+Enter, the row's own second action; no key handler of the picker's) dismisses it: the row
 //      goes and an empty `dismissed` file sits beside its brainstorm.json, none beside the other.
 //   3. Enter on the row left starts the default runtime on the resume prompt in the project and attaches the brainstorm
-//      file to the new tab (session:brainstorm), and the new agent's brainstorm pane shows that brainstorm.
+//      file to the new tab (session:brainstorm), and the new agent's brainstorm pane shows that brainstorm: its open
+//      question as the pane's heading, which is what the pane draws for an open question (the file's title is not on it).
 // Step 3 would start a real agent (the harness's default runtime, on a prompt that has it read and carry on the file), so
 // the page's rpc client is wrapped for it: the block's start request (setmeta with controller "cmd") is recorded and
 // replaced by a plain shell in ~, as openCanvasTerminal makes its terminal, and the tab's own setmeta is recorded. What the
@@ -292,10 +293,16 @@ export default function (kit) {
             await h.ev(`document.querySelector('[data-agent-row="${ctx.resumed.tabId}"]')?.click()`);
             const switched = await polishWaitFor(h, `!!${BS_SWITCH}`, 10000);
             const shown = switched && (await bsShowPane(h));
-            const pane = await bsUntil(h, ctx.resumed, (s) => s.title === TITLES[OPEN_NEW] && s.question.includes(QUESTIONS[OPEN_NEW].text), 7000);
+            // the question view's h1 is the open question itself; the dismissed brainstorm asks another one
+            const pane = await bsUntil(
+                h,
+                ctx.resumed,
+                (s) => s.title === QUESTIONS[OPEN_NEW].text && s.question.startsWith(`${QUESTIONS[OPEN_NEW].n} → `),
+                7000
+            );
             await h.shot("cdp-shots/palette-brainstorm-resume-3-resumed.png");
             rec(
-                "3b. the resumed agent's tab has the brainstorm attached before the agent writes anything: its brainstorm pane shows the resumed brainstorm's title and open question",
+                "3b. the resumed agent's tab has the brainstorm attached before the agent writes anything: its brainstorm pane asks the resumed brainstorm's open question, numbered as the file numbers it",
                 switched && shown === true && pane.ok,
                 { switched, shown, title: pane.title, question: (pane.question ?? "").slice(0, 80) }
             );
