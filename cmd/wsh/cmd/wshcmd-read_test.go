@@ -4,12 +4,200 @@
 package cmd
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
+	"github.com/wavetermdev/waveterm/pkg/council"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+	"github.com/wavetermdev/waveterm/pkg/wshutil"
 )
+
+// readReqData is a request's data as the type the command sent it as
+func readReqData[T any](t *testing.T, req wshutil.RpcMessage) T {
+	t.Helper()
+	var d T
+	b, err := json.Marshal(req.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatalf("%s's data is not the expected type: %v", req.Command, err)
+	}
+	return d
+}
+
+// readCommands is the names of the commands a fake server was sent, in order
+func readCommands(reqs []wshutil.RpcMessage) []string {
+	names := make([]string, len(reqs))
+	for i, r := range reqs {
+		names[i] = r.Command
+	}
+	return names
+}
+
+const readTestRunID = "8e33269b-0000-4000-8000-000000000001"
+
+// readTestRunServer holds the run readTestRunID whole, queued in ch-1 behind r-ahead, and refuses a run list that is not
+// the land line's (the whole channel's is what `wsh read` used to list for one id)
+func readTestRunServer(t *testing.T) func(req wshutil.RpcMessage) (any, string) {
+	return func(req wshutil.RpcMessage) (any, string) {
+		switch req.Command {
+		case "getrun":
+			return wshrpc.CommandGetRunRtnData{
+				Run: &waveobj.Run{ID: readTestRunID, Status: "done", Goal: "the whole goal", ProjectPath: "C:/p",
+					Land: &waveobj.RunLand{State: "queued", QueuedTs: 20}},
+				Channel: &waveobj.Channel{OID: "ch-1", Name: "arcterm"},
+			}, ""
+		case "getchannelruns":
+			if !readReqData[wshrpc.CommandGetChannelRunsData](t, req).LandLine {
+				return nil, "the whole list of a channel's runs was asked"
+			}
+			return wshrpc.CommandGetChannelRunsRtnData{Runs: []*waveobj.Run{
+				{ID: "r-ahead-0001", Goal: "the land ahead", ProjectPath: "C:/p", Land: &waveobj.RunLand{State: "queued", QueuedTs: 10}},
+			}}, ""
+		case "runasks":
+			return wshrpc.CommandDagAsksRtnData{}, ""
+		}
+		return nil, "unexpected command " + req.Command
+	}
+}
+
+// an id of 8 characters or more is one run: wavesrv reads it (getrun), no channel's run list is read to find it, and
+// printing it reads only the runs in line, with the run whole among them
+func TestReadRunByLongIdAsksGetRunOnly(t *testing.T) {
+	cmd, _ := runsActionCmd(t, "")
+	var hits []readHit
+	reqs, err := fakeRunsServer(t, func() error {
+		var err error
+		hits, err = readCandidates(cmd, readKindRun, "8e33269b")
+		return err
+	}, readTestRunServer(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readCommands(reqs); len(got) != 1 || got[0] != "getrun" {
+		t.Fatalf("the lookup sent %v, want getrun alone", got)
+	}
+	if d := readReqData[wshrpc.CommandGetRunData](t, reqs[0]); d.RunId != "8e33269b" {
+		t.Errorf("getrun asked for %q, want the id given", d.RunId)
+	}
+	if len(hits) != 1 || hits[0].Kind != readKindRun || hits[0].Id != readTestRunID || !strings.Contains(hits[0].Label, "arcterm · done · the whole goal") {
+		t.Fatalf("hits = %+v, want the one run, by its full id", hits)
+	}
+	if got := pickReadHits("8e33269b", hits); len(got) != 1 {
+		t.Fatalf("the id does not pick its own hit: %+v", got)
+	}
+
+	var text string
+	reqs, err = fakeRunsServer(t, func() error {
+		var err error
+		text, err = readText(cmd, hits[0], readDefaultTurns)
+		return err
+	}, readTestRunServer(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lineAsks []wshrpc.CommandGetChannelRunsData
+	for _, r := range reqs {
+		switch r.Command {
+		case "getchannelruns":
+			lineAsks = append(lineAsks, readReqData[wshrpc.CommandGetChannelRunsData](t, r))
+		case "runasks":
+		default:
+			t.Errorf("printing the run sent %s, want only runasks and the land line", r.Command)
+		}
+	}
+	if len(lineAsks) != 1 || lineAsks[0] != (wshrpc.CommandGetChannelRunsData{ChannelId: "ch-1", GoalMax: runsListGoalMax, LandLine: true}) {
+		t.Errorf("run lists asked %+v, want ch-1's land line once, goals cut to %d", lineAsks, runsListGoalMax)
+	}
+	// the run is not in the line the server answered: it was put in, so its place behind r-ahead is read
+	if !strings.Contains(text, "the whole goal") || !strings.Contains(text, "#2 in line") {
+		t.Errorf("text = %q, want the whole run and its place in line", text)
+	}
+}
+
+func TestReadRunByLongIdWithNoRunOrAnAmbiguousOne(t *testing.T) {
+	cmd, _ := runsActionCmd(t, "")
+	// wavesrv answers nothing for an id it finds no run by, or finds a brainstorm session's: no hit and no error
+	var hits []readHit
+	if _, err := fakeRunsServer(t, func() error {
+		var err error
+		hits, err = readCandidates(cmd, readKindRun, "ffffffff")
+		return err
+	}, func(req wshutil.RpcMessage) (any, string) { return wshrpc.CommandGetRunRtnData{}, "" }); err != nil || len(hits) != 0 {
+		t.Fatalf("an unknown id gave hits %+v, err %v; want none", hits, err)
+	}
+	// an id that starts several runs is wavesrv's error, which is the lookup's
+	_, err := fakeRunsServer(t, func() error {
+		_, err := readCandidates(cmd, readKindRun, "8e33269b")
+		return err
+	}, func(req wshutil.RpcMessage) (any, string) {
+		return nil, "reading run: run id 8e33269b matches more than one run: give more of it"
+	})
+	if err == nil || !strings.Contains(err.Error(), "matches more than one run") {
+		t.Fatalf("err = %v, want wavesrv's ambiguity error", err)
+	}
+}
+
+// an id shorter than 8 characters is the one wavesrv cannot look up by its start: it lists every channel's cut runs
+func TestReadShortRunIdStillLists(t *testing.T) {
+	serve := func(req wshutil.RpcMessage) (any, string) {
+		switch req.Command {
+		case "getchannels":
+			return wshrpc.CommandGetChannelsRtnData{Channels: []*waveobj.Channel{{OID: "ch-1", Name: "arcterm"}}}, ""
+		case "getchannelruns":
+			return wshrpc.CommandGetChannelRunsRtnData{Runs: []*waveobj.Run{{ID: "8e33aaaa-0000"}, {ID: "ffff0000-0000"}}}, ""
+		}
+		return nil, "unexpected command " + req.Command
+	}
+	cmd, _ := runsActionCmd(t, "")
+	var hits []readHit
+	reqs, err := fakeRunsServer(t, func() error {
+		var err error
+		hits, err = readCandidates(cmd, readKindRun, "8e33")
+		return err
+	}, serve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readCommands(reqs); len(got) != 2 || got[0] != "getchannels" || got[1] != "getchannelruns" {
+		t.Fatalf("sent %v, want getchannels then one getchannelruns", got)
+	}
+	if d := readReqData[wshrpc.CommandGetChannelRunsData](t, reqs[1]); d != (wshrpc.CommandGetChannelRunsData{ChannelId: "ch-1", GoalMax: runsListGoalMax}) {
+		t.Errorf("getchannelruns asked %+v, want ch-1 with goals cut to %d", d, runsListGoalMax)
+	}
+	if got := pickReadHits("8e33", hits); len(hits) != 2 || len(got) != 1 || got[0].Id != "8e33aaaa-0000" {
+		t.Errorf("hits = %+v, picked %+v, want both runs listed and the one the id starts picked", hits, got)
+	}
+}
+
+// the match list of councils shows id, state and feature: the list is asked brief, without the councils' discussions
+func TestReadAsksCouncilListBrief(t *testing.T) {
+	cmd, _ := runsActionCmd(t, "")
+	var hits []readHit
+	reqs, err := fakeRunsServer(t, func() error {
+		var err error
+		hits, err = readCandidates(cmd, readKindCouncil, "0c28170c")
+		return err
+	}, func(req wshutil.RpcMessage) (any, string) {
+		if req.Command != "councillist" {
+			return nil, "unexpected command " + req.Command
+		}
+		return []*council.Council{{Id: "0c28170c368b5ab0", State: council.StateDone, Feature: "the sidecar"}}, ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reqs) != 1 || !readReqData[wshrpc.CommandCouncilListData](t, reqs[0]).Brief {
+		t.Fatalf("requests = %v, want one councillist asking brief", readCommands(reqs))
+	}
+	if len(hits) != 1 || hits[0].Id != "0c28170c368b5ab0" || hits[0].Label != "done · the sidecar" {
+		t.Errorf("hits = %+v, want the council with its state and feature", hits)
+	}
+}
 
 func TestParseReadRef(t *testing.T) {
 	cases := []struct {

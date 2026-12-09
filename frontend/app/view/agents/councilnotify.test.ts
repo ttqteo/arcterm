@@ -66,6 +66,75 @@ describe("endedNotice", () => {
     });
 });
 
+// The council list is brief: council.Brief (pkg/council/brief.go) keeps a summary's answer whole and cuts its text to the
+// first 1,000 runes, and the toast is drawn from that row (councilnotifysync.tsx reads useCouncils("")). Same rule here.
+const BRIEF_TEXT_RUNES = 1000;
+const briefOf = (c: Council): Council =>
+    c.summary == null
+        ? c
+        : { ...c, summary: { ...c.summary, text: [...c.summary.text].slice(0, BRIEF_TEXT_RUNES).join("") } };
+
+describe("endedNotice on a brief council", () => {
+    const ended = (text: string, answer?: string) => council({ state: "done", summary: summary({ text, answer }) });
+
+    // title and body of the same ending, read from the whole council and from its brief row
+    const both = (next: Council) => ({
+        whole: endedNotice(council(), next, false),
+        brief: endedNotice(council(), briefOf(next), false),
+    });
+
+    it("gives the answer whole, whatever the text", () => {
+        const answer = "Use Redis for the cache, and keep the keys short. ".repeat(40); // far over the cut
+        const { whole, brief } = both(ended("x".repeat(5000), answer));
+        expect(whole?.body).toBe(answer.trim());
+        expect(brief).toEqual(whole);
+    });
+
+    it("reads the first line of the text when there is no answer, past a fence or a heading", () => {
+        for (const text of [
+            "Use Redis. It is faster.",
+            "```ts\nconst cache = redis();\n```\n\nUse Redis. It is faster than the rest.",
+            "# Verdict\n\n## Cache\n\n> Use Redis for the cache. It is faster.",
+            "- **Use Redis** for the cache. More below.",
+        ]) {
+            const { whole, brief } = both(ended(text));
+            expect(whole?.body).not.toBe("Pick a cache");
+            expect(brief).toEqual(whole);
+        }
+    });
+
+    it("reads the same line when the text is longer than the cut", () => {
+        const text =
+            "```\nnotes\n```\n\nUse Redis for the cache. " + "It is faster, and the keys stay short. ".repeat(200);
+        expect([...text].length).toBeGreaterThan(BRIEF_TEXT_RUNES);
+        expect(briefOf(ended(text)).summary?.text).toHaveLength(BRIEF_TEXT_RUNES);
+        const { whole, brief } = both(ended(text));
+        expect(whole?.body).toBe("notes"); // a fence's lines are skipped only by their ``` rows
+        expect(brief).toEqual(whole);
+        const plain = "Use Redis for the cache. " + "It is faster, and the keys stay short. ".repeat(200);
+        expect(both(ended(plain)).whole?.body).toBe("Use Redis for the cache.");
+        expect(both(ended(plain)).brief).toEqual(both(ended(plain)).whole);
+
+        // one long line with no end of sentence: both cut it to a short line the same way
+        const run = "word ".repeat(600);
+        expect(both(ended(run)).brief).toEqual(both(ended(run)).whole);
+    });
+
+    it("cuts by character, never in the middle of one", () => {
+        const text = "Dùng Redis cho bộ nhớ đệm. " + "Nhanh hơn hẳn. ".repeat(200);
+        const cut = briefOf(ended(text)).summary?.text ?? "";
+        expect([...cut]).toHaveLength(BRIEF_TEXT_RUNES);
+        expect(both(ended(text)).brief).toEqual(both(ended(text)).whole);
+    });
+
+    it("falls back to the error and the feature as it does for a whole council", () => {
+        const failed = council({ state: "failed", error: "the coordinator timed out" });
+        expect(endedNotice(council(), briefOf(failed), false)).toEqual(endedNotice(council(), failed, false));
+        const bare = council({ state: "done" });
+        expect(endedNotice(council(), briefOf(bare), false)).toEqual(endedNotice(council(), bare, false));
+    });
+});
+
 describe("noticeRoute", () => {
     const notice = { title: "Council done", body: "Use Redis." };
 

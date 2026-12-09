@@ -1468,6 +1468,23 @@ describe("peek", () => {
         expect(rpc.GetChannelRunsCommand).not.toHaveBeenCalled();
     });
 
+    // the peek needs the newest run's id and nothing else: the list comes with each goal cut, not every run whole
+    it("reads a channel's newest run from the cut run list", async () => {
+        const model = makeModel();
+        objects.set("channel:c1", { oid: "c1" });
+        objects.set("run:r-new", { oid: "r-new", channeloid: "c1" });
+        rpc.GetChannelRunsCommand.mockResolvedValue({
+            runs: [
+                { id: "r-old", createdts: 1 },
+                { id: "r-new", createdts: 2 },
+            ],
+        });
+        expect(await peekTarget(model, { kind: "channel", channelId: "c1" })).toEqual({ ok: true });
+        expect(rpc.GetChannelRunsCommand).toHaveBeenCalledTimes(1);
+        expect(rpc.GetChannelRunsCommand.mock.calls[0][1]).toStrictEqual({ channelid: "c1", goalmax: 300 });
+        expect(globalStore.get(peekItemAtom)?.target).toEqual({ kind: "run", runId: "r-new" });
+    });
+
     it("a failed peek over an item already shown puts that item back", async () => {
         const model = makeModel(["t1"]);
         const shown: PeekItem = { target: { kind: "agent", tabId: "t1" }, status: "ready" };
