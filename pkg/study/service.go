@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -408,19 +409,65 @@ func (s *Service) settle(session, key, kind, text, answer string, failed bool) (
 		return cur, true, nil
 	}
 	parsed.Session, parsed.Key, parsed.Ts, parsed.Mark = session, key, cur.Ts, cur.Mark
+	// the tip counter goes up and the fixes get their look before the note is stored, so a note drawn again later, or on
+	// the other machine, keeps the look it had
+	tipErr := s.setTipModes(&parsed)
 	if err := s.notes.Put(parsed); err != nil {
 		return cur, false, err
 	}
-	err = s.afterDone(parsed, text, answer)
+	err = errors.Join(tipErr, s.afterDone(parsed, text, answer))
 	s.emit(wshrpc.StudyPart_Notes, session)
-	if len(parsed.Words) > 0 {
+	if len(parsed.Words) > 0 || len(sayWords(parsed)) > 0 {
 		s.emit(wshrpc.StudyPart_Words, "")
 	}
 	return parsed, true, err
 }
 
+// setTipModes counts a finished user note with fixes in the tip counter (once per kind, however many fixes of it) and sets
+// each fix's Tip to how its kind's tip shows. A note with no fix, or of another kind, changes nothing: the says of a
+// mixed message are no mistake and reach no counter.
+func (s *Service) setTipModes(note *wshrpc.StudyNote) error {
+	if note.Kind != wshrpc.StudyKind_User || note.Verdict != wshrpc.StudyVerdict_Fix || len(note.Fixes) == 0 {
+		return nil
+	}
+	kinds := make([]string, len(note.Fixes))
+	for i, f := range note.Fixes {
+		kinds[i] = f.Kind
+	}
+	modes, err := s.vault.TipModes(kinds) // nil on an error: no fix of this note shows a tip
+	for i := range note.Fixes {
+		note.Fixes[i].Tip = modes[normKind(note.Fixes[i].Kind)]
+	}
+	return err
+}
+
+const (
+	// a say's English goes into the notebook when it is a short phrase the person can reuse: this many words and characters
+	// at most; a longer one is shown in the note and not kept
+	sayKeepWords = 6
+	sayKeepRunes = 60
+)
+
+// sayWords are the notebook entries a note's SAY lines make: the English of each phrase short enough to keep, with the
+// Vietnamese the person wrote as its meaning and the corrected message (Better) as its sentence, source say.
+func sayWords(note wshrpc.StudyNote) []wshrpc.StudyWord {
+	var words []wshrpc.StudyWord
+	for _, say := range note.Says {
+		en := strings.Join(strings.Fields(say.En), " ")
+		if en == "" || len(strings.Fields(en)) > sayKeepWords || utf8.RuneCountInString(en) > sayKeepRunes {
+			continue
+		}
+		words = append(words, wshrpc.StudyWord{
+			Word: en, Vi: strings.TrimSpace(say.Vi), Sentence: clipRunes(strings.TrimSpace(note.Better), noteSentenceRunes), Source: wshrpc.StudySource_Say,
+		})
+	}
+	return words
+}
+
 // afterDone is what a finished note adds to the vault: the counters, the mistake log, the notebook and the credit for
-// words the person wrote right. Every step runs; the errors come back together.
+// words the person wrote right. Every step runs; the errors come back together. The says of a mixed message add only to
+// the notebook: they are no mistake, so they are in no log and no mistake counter (the message itself counts as the
+// English message it is).
 func (s *Service) afterDone(note wshrpc.StudyNote, text, answer string) error {
 	var errs []error
 	count := func(field string, n int) {
@@ -456,8 +503,8 @@ func (s *Service) afterDone(note wshrpc.StudyNote, text, answer string) error {
 	case wshrpc.StudyKind_Reply:
 		count(FieldReplies, 1)
 	}
-	if len(note.Words) > 0 {
-		if err := s.vault.AddWords(note.Words); err != nil {
+	if words := append(append([]wshrpc.StudyWord(nil), note.Words...), sayWords(note)...); len(words) > 0 {
+		if err := s.vault.AddWords(words); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -871,7 +918,7 @@ func allDone(items []wshrpc.StudyTodayItem) bool {
 }
 
 // todaySummary is the line that closes a day: the kind of mistake met most often in the day's answers (the first met wins
-// a tie), or only that the day is done when the answers had none.
+// a tie), named by its label (KindLabel), or only that the day is done when the answers had none.
 func todaySummary(items []wshrpc.StudyTodayItem) string {
 	var order []string
 	counts := map[string]int{}
@@ -896,5 +943,5 @@ func todaySummary(items []wshrpc.StudyTodayItem) string {
 	if top == "" {
 		return "Done for today."
 	}
-	return "Done for today. Most common slip: " + top + "."
+	return "Done for today. Most common slip: " + KindLabel(top) + "."
 }

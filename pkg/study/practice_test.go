@@ -135,9 +135,10 @@ ALOUD: I work at a bank, and I have been there for three years. I build the syst
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the free-text kinds the stub's model wrote come back as the fixed ids
 	want := []wshrpc.StudyFix{
-		{Wrong: "I am work at", Right: "I work at", Why: `Sau "I" dùng động từ nguyên mẫu.`, Kind: "is + verb"},
-		{Wrong: "since three year", Right: "for three years", Why: `Dùng "for" với khoảng thời gian.`, Kind: "wrong preposition"},
+		{Wrong: "I am work at", Right: "I work at", Why: `Sau "I" dùng động từ nguyên mẫu.`, Kind: "literal"},
+		{Wrong: "since three year", Right: "for three years", Why: `Dùng "for" với khoảng thời gian.`, Kind: "preposition"},
 	}
 	if !reflect.DeepEqual(fixes, want) {
 		t.Errorf("fixes = %#v\nwant   %#v", fixes, want)
@@ -148,6 +149,41 @@ ALOUD: I work at a bank, and I have been there for three years. I build the syst
 	for _, w := range []string{"Introduce yourself in about one minute.", "I am work at a bank since three year.", "<answer>", "ALOUD:", "60 words", "Vietnamese"} {
 		if !strings.Contains(calls[0], w) {
 			t.Errorf("the check call lacks %q", w)
+		}
+	}
+}
+
+func TestPracticeCheckAnswerCategorizesTheKindAndAsksForTheIDs(t *testing.T) {
+	var calls []string
+	answer := strings.Join([]string{
+		"FIX: a engineer => an engineer | Trước nguyên âm dùng an. | missing the",        // free text, a row of the table
+		"FIX: two test fails => two tests fail | Số nhiều. | plural",                     // an id stays
+		"FIX: he work => he works | Thêm -s. | Subject-Verb Agreement",                   // free text in another case
+		"FIX: it have a lot of problem => there are a lot of problems | x | modal verbs", // no row knows it
+		"FIX: a => b | x", // no kind written: none made up
+		"ALOUD: Fine.",
+	}, "\n")
+	fixes, _, err := CheckAnswer(context.Background(), practiceStub(answer, nil, &calls), "q?", "an answer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, f := range fixes {
+		kinds = append(kinds, f.Kind)
+	}
+	if want := []string{"article", "plural", "third-s", "other", ""}; !reflect.DeepEqual(kinds, want) {
+		t.Errorf("kinds = %q, want %q", kinds, want)
+	}
+	// what the check call asks for is the list of the ids, in the system prompt it sent
+	for _, id := range KindIDs() {
+		if !strings.Contains(calls[0], "\n- "+id+": ") {
+			t.Errorf("the check call lacks the kind id %q", id)
+		}
+	}
+	// a check sets no tip mode: the Today practice shows no tip under a fix
+	for _, f := range fixes {
+		if f.Tip != "" {
+			t.Errorf("fix %#v has a tip mode", f)
 		}
 	}
 }
