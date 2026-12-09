@@ -26,10 +26,11 @@ const (
 	plainFence   = "```"
 )
 
-// skeletonTypes is the vocabulary the prompt names; anything else would not convert. A chart is no skeleton: ParseAnswer
-// expands it into skeletons (chart.go).
+// skeletonTypes is the vocabulary the prompt names; anything else would not convert. A chart and an icon are no
+// skeletons: ParseAnswer expands each into skeletons (chart.go, icon.go).
 var skeletonTypes = map[string]bool{
 	"rectangle": true, "ellipse": true, "diamond": true, typeText: true, "line": true, typeArrow: true, typeChart: true,
+	typeIcon: true,
 }
 
 // labelTypes are the elements whose label is bound text: containers and arrows.
@@ -70,16 +71,32 @@ func (a Answer) HasDrawing() bool {
 	return a.Added+a.Changed+a.Removed > 0
 }
 
+// skeletonEntry is the part of an add entry the checks read. Its label is read apart (labelReads): a box's or an arrow's
+// is {"text"}, an icon's a plain string.
 type skeletonEntry struct {
-	Type  string  `json:"type"`
-	Id    *string `json:"id"`
-	Text  string  `json:"text"`
-	Label *struct {
+	Type  string          `json:"type"`
+	Id    *string         `json:"id"`
+	Text  string          `json:"text"`
+	Label json.RawMessage `json:"label"`
+	Start *bindingId      `json:"start"`
+	End   *bindingId      `json:"end"`
+	Link  *string         `json:"link"`
+}
+
+// labelReads is whether the entry's label has the form its type takes: {"text": "..."} (or none) on a shape or an arrow,
+// a string, or that same object, on an icon.
+func (e skeletonEntry) labelReads() bool {
+	if e.Type == typeIcon {
+		_, ok := iconLabelText(e.Label)
+		return ok
+	}
+	if len(e.Label) == 0 {
+		return true
+	}
+	var l *struct {
 		Text string `json:"text"`
-	} `json:"label"`
-	Start *bindingId `json:"start"`
-	End   *bindingId `json:"end"`
-	Link  *string    `json:"link"`
+	}
+	return json.Unmarshal(e.Label, &l) == nil
 }
 
 type bindingId struct {
@@ -146,8 +163,12 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if err := checkAdd(raw.Add, graphIds); err != nil {
 		return Answer{}, err
 	}
-	// a chart counts as one entry above, and lands as the shapes it lays out
+	// a chart or an icon counts as one entry above, and lands as the shapes it lays out; icons second, so the ids a chart
+	// makes count among the ones an icon's may not use
 	if raw.Add, err = expandCharts(raw.Add); err != nil {
+		return Answer{}, err
+	}
+	if raw.Add, err = expandIcons(raw.Add, graphIds); err != nil {
 		return Answer{}, err
 	}
 	updated, linkOnly, err := checkUpdate(raw.Update, scene)
@@ -211,6 +232,10 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 		return Answer{}, err
 	}
 	if graph != nil {
+		// a node's icon travels as its elements (only Go reads the table), before the graph is compacted
+		if raw.Graph, err = expandGraphIcons(raw.Graph); err != nil {
+			return Answer{}, err
+		}
 		a.Graph, err = compactObject(raw.Graph)
 	}
 	return a, err
@@ -446,12 +471,12 @@ func checkAdd(add []json.RawMessage, graphIds map[string]bool) error {
 	entries := make([]skeletonEntry, len(add))
 	ids := make(map[string]bool, len(add))
 	for i, r := range add {
-		if json.Unmarshal(r, &entries[i]) != nil {
+		if json.Unmarshal(r, &entries[i]) != nil || !entries[i].labelReads() {
 			return unusable("add entry %d is not a shape", i+1)
 		}
 		e := entries[i]
 		if !skeletonTypes[e.Type] {
-			return unusable("add entry %d has type %q, not one of rectangle, ellipse, diamond, text, line, arrow, chart", i+1, e.Type)
+			return unusable("add entry %d has type %q, not one of rectangle, ellipse, diamond, text, line, arrow, chart, icon", i+1, e.Type)
 		}
 		if e.Id == nil || strings.TrimSpace(*e.Id) == "" {
 			return unusable("add entry %d has no id", i+1)
