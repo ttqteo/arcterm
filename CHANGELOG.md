@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.4 — 2026-12-10
+
 ### Added
 
 - A board can link to another board: Copy link on a board's row in the Agent list, paste it as a shape's link
