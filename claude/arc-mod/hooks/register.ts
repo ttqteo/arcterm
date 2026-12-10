@@ -243,6 +243,10 @@ function publishCommandsAtStart($: EngineInterface): void {
 // against turn.step's agentId if that ever loses a tell
 const turn: Turn = { isOpen: false, unread: [] };
 
+// the main loop's tool steps since its last turn ended (each tool-result append is one; a batch of parallel calls may be
+// one), so a turn's end knows whether it was work, which gets no reply summary (study-core.ts replyWorthSummary)
+let mainToolSteps = 0;
+
 // true while the cockpit's prompt stream is held, so a second session.start (a /clear) opens no second one
 let listening = false;
 
@@ -1042,9 +1046,7 @@ async function lintMemoryDir($: EngineInterface, cwd: string): Promise<void> {
     const entries = await $.fs.list(dir);
     const files = entries.filter((f) => f.kind === "file" && f.name.endsWith(".md") && f.name !== "MEMORY.md");
     const memories = await Promise.all(
-        files.map(async (f) =>
-            parseMemory({ name: f.name, text: await $.fs.read(`${dir}/${f.name}`) })
-        )
+        files.map(async (f) => parseMemory({ name: f.name, text: await $.fs.read(`${dir}/${f.name}`) }))
     );
     const missingPaths = new Set<string>();
     for (const p of new Set(memories.flatMap((m) => referencedPaths(m.body)))) {
@@ -1311,6 +1313,7 @@ export const register: Register = (on) => {
     on("session.append", { door: "tool-result" }, ($, e, next) => {
         if (!e.agentId) {
             turn.unread = [];
+            mainToolSteps++;
         }
         return next(e);
     }).catch(passOn);
@@ -1320,16 +1323,21 @@ export const register: Register = (on) => {
         if (wasAskInDialog) {
             isAskInDialog = false;
         }
+        // the steps of the turn that ends; the next turn counts from 0
+        const toolSteps = mainToolSteps;
+        if (!e.agentId) {
+            mainToolSteps = 0;
+        }
         // Chat's replies for this turn, worked out here. not awaited: the completion takes seconds and must not hold the
         // turn's end; its begin can reach wavesrv after Chat's ask, which waits a moment for it (pkg/chatsuggest Hooks)
         // English study mode's summary of this reply is begun beside them, when the prompt it answers was a study message
-        // (wavesrv says); not awaited either
+        // (wavesrv says) and the turn was an answer, not work with a short reply; not awaited either
         if (active && !e.agentId) {
             const engineTree = isEngineTree(await $.session.cwd());
             if (wantsSuggest(e, active, engineTree)) {
                 void suggestReplies($, e.answer);
             }
-            if (wantsStudyReply(e, active, engineTree)) {
+            if (wantsStudyReply(e, active, engineTree, toolSteps)) {
                 void studyCall($, "reply", e.answer);
             }
         }

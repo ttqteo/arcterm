@@ -36,15 +36,42 @@ export function wantsStudy(c: {
     return c.inArc && !c.engineTree && c.agentId === undefined && !c.isCommand && endsTurnSay(c.originKind);
 }
 
+/** A turn with this many tool steps or more is work, not an answer: its reply gets no summary unless it is long. The
+ *  frontend draws by the same rule (frontend/app/view/study/chatstudy.ts WORK_TURN_TOOLS); keep the two equal. */
+export const WORK_TURN_TOOLS = 5;
+
+/** A work turn's reply longer than this many words still gets its summary: a long report is as hard to read as an
+ *  answer. Equal to chatstudy.ts LONG_REPLY_WORDS. */
+export const LONG_REPLY_WORDS = 200;
+
+/** Pure: the words of a reply, counted as runs of non-space. */
+export function wordCount(text: string): number {
+    return text.split(/\s+/).filter((w) => w !== "").length;
+}
+
+/** Pure: whether a reply is worth its "In short" and Vietnamese summary: an answer (fewer than WORK_TURN_TOOLS tool steps
+ *  in its turn), or a work turn's reply of more than LONG_REPLY_WORDS words. */
+export function replyWorthSummary(toolSteps: number, answer: string): boolean {
+    return toolSteps < WORK_TURN_TOOLS || wordCount(answer) > LONG_REPLY_WORDS;
+}
+
 /** Pure: whether a turn's end gets its reply summary worked out here: the main loop's answer, with text, in an arcterm
- *  block, and not in an engine run's tree. Whether the prompt that began the turn was a study message is wavesrv's to
- *  say, in `begin`. */
+ *  block, not in an engine run's tree, and worth a summary (replyWorthSummary, `toolSteps` being the main loop's tool
+ *  steps in the turn). Whether the prompt that began the turn was a study message is wavesrv's to say, in `begin`. */
 export function wantsStudyReply(
     e: { agentId?: string; reason: string; answer: string },
     inArc: boolean,
-    engineTree: boolean
+    engineTree: boolean,
+    toolSteps = 0
 ): boolean {
-    return inArc && !engineTree && e.agentId === undefined && e.reason === "answer" && e.answer.trim() !== "";
+    return (
+        inArc &&
+        !engineTree &&
+        e.agentId === undefined &&
+        e.reason === "answer" &&
+        e.answer.trim() !== "" &&
+        replyWorthSummary(toolSteps, e.answer)
+    );
 }
 
 /** What `wsh study begin` reads on stdin. */

@@ -46,6 +46,8 @@ and a picture given to a line that is not big.
 ### Changed
 
 - Chat's selection bar is back to Reply, Copy and Ask. Add to words is still in the right-click menu.
+- In English mode, "In short" and "Tóm tắt tiếng Việt" now show only under answers. A turn of 5 or more tool steps gets
+  them only when its final message is over 200 words, and no summary call is made for the others.
 
 ## 1.18.0 — 2026-12-10
 

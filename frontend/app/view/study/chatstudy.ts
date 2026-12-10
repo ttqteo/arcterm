@@ -10,7 +10,7 @@
 // prose it wrote. A note is kept per (session, key, kind), so two identical messages share one, which is the same
 // correction anyway; only the toggle line goes to the first of them.
 
-import type { ChatItem } from "../agents/chatmodel";
+import type { AgentPart, ChatItem } from "../agents/chatmodel";
 import { mistakeLabel, tipById, tipForKind } from "./studytips";
 
 /** Chat waits this long for the mod's answer, from when it first drew the note, before it asks wavesrv for one. */
@@ -31,8 +31,29 @@ export interface StudyTarget {
     text: string;
 }
 
+/** A turn with this many tool steps or more is work, not an answer: its reply's "In short" and Vietnamese summary are
+ *  neither drawn nor asked for, unless the reply is long. The mod skips the call by the same rule
+ *  (claude/arc-mod/hooks/study-core.ts WORK_TURN_TOOLS); keep the two equal. */
+export const WORK_TURN_TOOLS = 5;
+
+/** A work turn's reply longer than this many words keeps its summary: a long report is as hard to read as an answer.
+ *  Equal to study-core.ts LONG_REPLY_WORDS. */
+export const LONG_REPLY_WORDS = 200;
+
+/** Pure: the tool steps of a turn: every action of its work stretches. */
+export function turnToolSteps(parts: readonly AgentPart[]): number {
+    return parts.reduce((n, p) => (p.kind === "work" ? n + p.work.actions.length : n), 0);
+}
+
+/** Pure: whether a reply is worth its summary: an answer (fewer than WORK_TURN_TOOLS tool steps in its turn), or a work
+ *  turn's reply of more than LONG_REPLY_WORDS words. */
+export function replyWorthSummary(toolSteps: number, reply: string): boolean {
+    return toolSteps < WORK_TURN_TOOLS || reply.split(/\s+/).filter((w) => w !== "").length > LONG_REPLY_WORDS;
+}
+
 /** Pure: the items study can have a note for. A command, arcterm's own switch note and a blank message are not
- *  corrected, and a reply that is still being written has no final text to key. */
+ *  corrected, a reply that is still being written has no final text to key, and a work turn's short reply is not worth
+ *  a summary (replyWorthSummary). */
 export function studyTargets(items: readonly ChatItem[]): StudyTarget[] {
     const out: StudyTarget[] = [];
     for (const item of items) {
@@ -44,6 +65,9 @@ export function studyTargets(items: readonly ChatItem[]): StudyTarget[] {
         } else if (item.kind === "agent") {
             const last = item.parts.filter((p) => p.kind === "prose").at(-1);
             if (last == null || last.kind !== "prose" || last.live === true || last.text.trim() === "") {
+                continue;
+            }
+            if (!replyWorthSummary(turnToolSteps(item.parts), last.text)) {
                 continue;
             }
             out.push({ itemKey: item.key, role: "reply", text: last.text });

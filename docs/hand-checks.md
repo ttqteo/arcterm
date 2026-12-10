@@ -31,6 +31,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   between items, jumps from one place to the next with no flicker, goes out when the pointer leaves the list, and the
   drop lands where the line was. In By project, over another folder no line shows and the cursor says no. Drag a block
   divider in By work the same way.
+- [ ] (arcterm) **"In short" and "Tóm tắt tiếng Việt" only under answers** (`chatstudy.ts` replyWorthSummary and the mod's
+  `study-core.ts` wantsStudyReply; needs a build, since the mod comes with it). With English mode on, ask an agent a
+  question it answers without tools: both rows show under the reply. Then give it a task of 5 or more tool steps that
+  ends with a short "done" message: no rows show, and `waveapp.log` has no `[study] note` line for that reply. A work
+  turn that ends in a report of over 200 words keeps both rows.
 - [ ] (arcterm) **English study skips arcterm's own messages** (`pkg/sysmsg`, commit 4b5ee2b94; only Go tests). With
   English only on, restart arcterm while an agent is mid-turn: its first turn "The app restarted while you were
   working…" shows in Chat with no Better/Fix box and no "Checking" line, and the reply under it has no summary. Then
