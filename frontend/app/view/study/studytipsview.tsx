@@ -23,6 +23,7 @@ import {
     type Tip,
     type TipSection,
 } from "./studytips";
+import { startStudyTour } from "./studytourstore";
 
 /** The line under the title on the Tips tab. */
 export const TIPS_LINE = "Five habits that make English stick";
@@ -208,6 +209,16 @@ export function StudyTipsView() {
 
     return (
         <div ref={root} data-study-tips className="flex flex-col gap-[26px]">
+            <div className="-mb-[8px] flex justify-end">
+                <button
+                    type="button"
+                    data-study-tour-again
+                    onClick={startStudyTour}
+                    className="cursor-pointer rounded-[6px] border-0 bg-transparent px-[4px] py-[2px] text-[12.5px] text-muted underline decoration-edge-mid underline-offset-[3px] hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                    Take the tour again
+                </button>
+            </div>
             {TIP_SECTIONS.map((section) => (
                 <Section key={section.id} section={section}>
                     {section.id === "mistakes" ? (
