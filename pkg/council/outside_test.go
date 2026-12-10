@@ -17,7 +17,7 @@ func useMtimes(t *testing.T, at map[string]int64) {
 	prevMtime, prevDiff := fileMtime, fileDiff
 	fileMtime = func(path string) int64 { return at[path] }
 	fileDiff = func(context.Context, *Council, string) string { return "" }
-	t.Cleanup(func() { fileMtime, fileDiff = prevMtime, prevDiff })
+	restoreAfterRuns(t, func() { fileMtime, fileDiff = prevMtime, prevDiff })
 }
 
 // reportedCouncil is a done council in a real project folder, with a report written at 1000 and the files given, each

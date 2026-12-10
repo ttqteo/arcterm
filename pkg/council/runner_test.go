@@ -490,8 +490,29 @@ type harness struct {
 	agents *fakeCaller // answers for the seats that are live agents
 	clock  int64
 
-	mu   sync.Mutex
-	seen []Council
+	mu       sync.Mutex
+	seen     []Council
+	restores []func() // restoreAfterRuns's, run once the test's harnesses drained
+}
+
+// harnesses holds the first harness of each test that has one, for restoreAfterRuns.
+var harnesses sync.Map // *testing.T -> *harness
+
+// restoreAfterRuns registers restore, which puts back a process global the test swapped, to run once no council run
+// of the test can read the global: after every harness of the test drained, else (no harness) as a plain cleanup.
+// Every helper that swaps a global a run reads restores through it, so it is safe before or after newHarness. A
+// t.Cleanup registered after newHarness would run before the harness drains (cleanups run last first), while a run may
+// still read the global.
+func restoreAfterRuns(t *testing.T, restore func()) {
+	t.Helper()
+	if v, ok := harnesses.Load(t); ok {
+		h := v.(*harness)
+		h.mu.Lock()
+		h.restores = append(h.restores, restore)
+		h.mu.Unlock()
+		return
+	}
+	t.Cleanup(restore)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -511,7 +532,22 @@ func newHarness(t *testing.T) *harness {
 		h.f.advanced() // a save is the run getting on: entered waits on the run's silence
 		h.agents.advanced()
 	}}
-	t.Cleanup(h.drain) // registered last, so it runs before the temp dirs go
+	// The first harness of a test keeps restoreAfterRuns's restores: its cleanup, registered before any later
+	// harness's, drains last, so the restores run once every harness of the test has drained.
+	_, later := harnesses.LoadOrStore(t, h)
+	t.Cleanup(func() { // registered last, so it runs before the temp dirs go
+		h.drain()
+		if later {
+			return
+		}
+		harnesses.Delete(t)
+		h.mu.Lock()
+		restores := h.restores
+		h.mu.Unlock()
+		for i := len(restores) - 1; i >= 0; i-- {
+			restores[i]()
+		}
+	})
 	return h
 }
 
@@ -590,15 +626,20 @@ func (h *harness) drainUntil(ended <-chan struct{}) bool {
 	}
 }
 
-// idle waits until no router call is in flight. A test that gated the router (h.f.gate("router/route")) releases it first.
+// idle waits until no router call is in flight, and fails the test naming what still runs if one is after 10 s. A test
+// that gated the router (h.f.gate("router/route")) releases it first.
 func (h *harness) idle() {
+	h.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	for {
 		h.r.mu.Lock()
 		n := len(h.r.routing)
 		h.r.mu.Unlock()
 		if n == 0 {
 			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("a router call is still in flight after 10s: the runner has %s going; %s", h.live(), h.lastSaved())
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -753,6 +794,37 @@ func TestHarnessLeavesNothingRunningIntoTheNextTest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestHarnessRestoresASwappedGlobalOnlyAfterItsRunsEnd: a global a test swaps after newHarness, and restores through
+// restoreAfterRuns, keeps the test's value for as long as a run of the test can read it. The test ends with a council
+// held mid-round 1; the harness stops it, and the stopped run writes its document, reading DocDay. A t.Cleanup restore
+// registered after newHarness runs before the harness drains, and that read lands on the restored DocDay.
+func TestHarnessRestoresASwappedGlobalOnlyAfterItsRunsEnd(t *testing.T) {
+	orig := DocDay
+	var late, swapped atomic.Int32
+	DocDay = func() time.Time { late.Add(1); return orig() } // what the test's restore puts back
+	t.Cleanup(func() { DocDay = orig })
+	t.Run("the test", func(t *testing.T) {
+		h := newHarness(t)
+		prev := DocDay
+		var ended atomic.Bool
+		DocDay = func() time.Time {
+			if ended.Load() {
+				swapped.Add(1)
+			}
+			return orig()
+		}
+		restoreAfterRuns(t, func() { DocDay = prev })
+		h.holdFirst(councilAs(t, "a", ""))
+		t.Cleanup(func() { ended.Store(true) }) // runs first: what reads DocDay from here on is the harness's stop
+	})
+	if n := late.Load(); n != 0 {
+		t.Errorf("the run read DocDay %d times after the test's restore put it back", n)
+	}
+	if swapped.Load() == 0 {
+		t.Error("the stopped run never read DocDay as the harness drained it, so this test shows nothing")
 	}
 }
 
@@ -4563,7 +4635,7 @@ func TestDocPathWriteErrorStillEndsTheCouncil(t *testing.T) {
 	h := newHarness(t)
 	logs := &syncBuf{}
 	log.SetOutput(logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	restoreAfterRuns(t, func() { log.SetOutput(os.Stderr) })
 
 	// docs is a file, so docs/council cannot be made
 	a := councilAs(t, "a", "")
@@ -5729,7 +5801,7 @@ func swapCaller(t *testing.T,
 	t.Helper()
 	prevRun, prevHold, prevTimeout := runClaude, holdSlot, callTimeout
 	runClaude, holdSlot = run, hold
-	t.Cleanup(func() { runClaude, holdSlot, callTimeout = prevRun, prevHold, prevTimeout })
+	restoreAfterRuns(t, func() { runClaude, holdSlot, callTimeout = prevRun, prevHold, prevTimeout })
 }
 
 func TestConsultCallerGivesToolsAndASlotToTheCallsThatReadCode(t *testing.T) {
@@ -6719,7 +6791,7 @@ func useSnapshot(t *testing.T, commit string, err error) *atomic.Int32 {
 		n.Add(1)
 		return commit, err
 	}
-	t.Cleanup(func() { takeSnapshot = prev })
+	restoreAfterRuns(t, func() { takeSnapshot = prev })
 	return &n
 }
 
@@ -6849,7 +6921,7 @@ func TestRunnerChecksLabelAfterRound1AndTheReplyPass(t *testing.T) {
 func TestRunnerChecksCitesIntoAttachedFilesAndFolders(t *testing.T) {
 	h := newHarness(t)
 	prevDay := DocDay
-	t.Cleanup(func() { DocDay = prevDay })
+	restoreAfterRuns(t, func() { DocDay = prevDay })
 	DocDay = func() time.Time { return time.Date(2026, 11, 23, 9, 0, 0, 0, time.Local) }
 	proj := checkProject(t)
 	outside := t.TempDir()

@@ -41,7 +41,7 @@ func spyReads(t *testing.T, dir string) *readCounts {
 		}
 		return prev(path)
 	}
-	t.Cleanup(func() { readCouncilFile = prev })
+	restoreAfterRuns(t, func() { readCouncilFile = prev })
 	return counts
 }
 
