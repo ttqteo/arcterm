@@ -133,48 +133,6 @@ function toEntry(raw: string): Entry {
     return entry;
 }
 
-// A release's big entries, Added first as the sections run, and its sections without them; a section left empty goes.
-export function splitHighlights(release: Release): { highlights: Entry[]; rest: Section[] } {
-    const highlights = release.sections.flatMap((s) => s.entries.filter((e) => e.big));
-    if (highlights.length === 0) {
-        return { highlights, rest: release.sections };
-    }
-    const rest = release.sections
-        .map((s) => ({ kind: s.kind, entries: s.entries.filter((e) => !e.big) }))
-        .filter((s) => s.entries.length > 0);
-    return { highlights, rest };
-}
-
-export type FoldPart = { kind: "changes" | "fixes"; text: string };
-
-// The fold line's counts, each drawn beside its own icon: "58 more changes", "12 fixes", without "more" when no card
-// sits above them.
-export function foldParts(rest: Section[], afterCards: boolean): FoldPart[] {
-    const count = (kinds: SectionKind[]) =>
-        rest.filter((s) => kinds.includes(s.kind)).reduce((n, s) => n + s.entries.length, 0);
-    const more = afterCards ? "more " : "";
-    const changes = count(["Added", "Changed"]);
-    const fixes = count(["Fixed"]);
-    const parts: FoldPart[] = [];
-    if (changes > 0) {
-        parts.push({ kind: "changes", text: `${changes} ${more}${changes === 1 ? "change" : "changes"}` });
-    }
-    if (fixes > 0) {
-        parts.push({
-            kind: "fixes",
-            text: `${fixes} ${parts.length === 0 ? more : ""}${fixes === 1 ? "fix" : "fixes"}`,
-        });
-    }
-    return parts;
-}
-
-// The fold line under the cards: "58 more changes · 12 fixes".
-export function foldLabel(rest: Section[], afterCards: boolean): string {
-    return foldParts(rest, afterCards)
-        .map((p) => p.text)
-        .join(" · ");
-}
-
 export type NoteIcon =
     | "palette"
     | "gift"
@@ -382,4 +340,96 @@ export function tryIds(releases: Release[]): string[] {
 // where a highlight's picture is served: public/ is the app's root in dev and in the bundle
 export function shotUrl(file: string): string {
     return `/whatsnew/${file}`;
+}
+
+// ---- the two views (canvas whatsnew-highlights): Features lists every big entry, Releases each release in full ----
+
+/** The section names the Releases view shows, as Claude Desktop's notes read: New, Improved, Fixed. */
+export const SECTION_TITLE: Record<SectionKind, string> = { Added: "New", Changed: "Improved", Fixed: "Fixed" };
+
+/** How many notes of a release show before the rest fold under "N more notes". */
+export const RELEASE_LINES = 8;
+
+/** How many months of features show before "Show older features". */
+export const FEATURE_MONTHS = 2;
+
+/** A big entry as the Features view lists it: its title, the text under it, and the release it came in. */
+export interface Feature {
+    entry: Entry;
+    title: string;
+    body: string;
+    version: string;
+    date: string;
+}
+
+/** Pure: a feature's title and the text under it. An entry with a bold lead is titled by the lead; one without by its
+ *  first sentence, the rest under it. */
+export function featureParts(text: string): { title: string; body: string } {
+    const lead = entryLead(text);
+    if (lead != null) {
+        return { title: lead, body: entryBody(text) };
+    }
+    const m = /^(.+?[.!?])\s+(\S[\s\S]*)$/.exec(text);
+    return m != null ? { title: m[1], body: m[2] } : { title: text, body: "" };
+}
+
+/** Pure: every big entry of the releases up to `current`, newest release first and in each release's own order. */
+export function featureList(releases: Release[], current: string): Feature[] {
+    return releasesToShow(releases, current, Number.POSITIVE_INFINITY).flatMap((r) =>
+        r.sections.flatMap((s) =>
+            s.entries
+                .filter((e) => e.big)
+                .map((e) => ({ entry: e, ...featureParts(e.text), version: r.version, date: r.date }))
+        )
+    );
+}
+
+/** Pure: "December 2026" for "2026-12-10"; the date itself when it is no date. */
+export function monthOf(date: string): string {
+    const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(date);
+    if (m == null) {
+        return date;
+    }
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1));
+    return d.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** Pure: the features in runs of one month each, in the order given. */
+export function featureMonths(features: Feature[]): { month: string; features: Feature[] }[] {
+    const out: { month: string; features: Feature[] }[] = [];
+    for (const f of features) {
+        const month = monthOf(f.date);
+        const last = out.at(-1);
+        if (last != null && last.month === month) {
+            last.features.push(f);
+        } else {
+            out.push({ month, features: [f] });
+        }
+    }
+    return out;
+}
+
+/** Pure: "December 10, 2026", a release's title in the Releases view. */
+export function releaseDateTitle(date: string): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (m == null) {
+        return date;
+    }
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** Pure: a release's first `limit` notes, in its sections' order, and how many more there are. */
+export function releaseHead(release: Release, limit = RELEASE_LINES): { sections: Section[]; more: number } {
+    let left = limit;
+    let total = 0;
+    const sections: Section[] = [];
+    for (const s of release.sections) {
+        total += s.entries.length;
+        if (left > 0 && s.entries.length > 0) {
+            sections.push({ kind: s.kind, entries: s.entries.slice(0, left) });
+            left -= Math.min(left, s.entries.length);
+        }
+    }
+    return { sections, more: total - Math.min(total, limit) };
 }

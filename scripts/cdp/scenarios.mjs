@@ -13934,7 +13934,8 @@ const christmasTheme = {
         // 8d. the rest of the decor beyond the Office: What's new's pet wears the hat, the
         // Christmas theme chip wears one, and the lights hang along the Christmas effects row
         await h.ev(`document.querySelector("[data-app-version]")?.click()`);
-        await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-release]")`, 8000);
+        // the notes open on Features (a release's own list is the Releases view)
+        await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-whats-new-feature]")`, 8000);
         await xmasNap(400);
         const whatsNew8d = await h.ev(`(() => {
             const panel = document.querySelector("[data-whats-new]")?.closest('[role="dialog"]');
@@ -68593,48 +68594,60 @@ const whatsNew = {
         await h.shot("cdp-shots/whats-new-1-footer.png");
 
         await h.ev(`document.querySelector("[data-app-version]").click()`);
-        await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-release]")`, 8000);
-        const sheet = await h.ev(`(() => ({
-            releases: [...document.querySelectorAll("[data-whats-new] [data-release]")].map((r) => r.dataset.release),
-            tries: document.querySelectorAll("[data-whats-new-try]").length,
-        }))()`);
+        // the notes open on Features: every big note of every release, newest first, under its month
+        await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-whats-new-feature]")`, 8000);
+        const features = await h.ev(`(() => {
+            const rows = [...document.querySelectorAll("[data-whats-new] [data-whats-new-feature]")];
+            return {
+                months: [...document.querySelectorAll("[data-whats-new] [data-whats-new-month]")].map((m) => m.dataset.whatsNewMonth),
+                rows: rows.length,
+                led: rows.filter((r) => !!r.querySelector("img[data-whats-new-shot], [data-whats-new-icon] svg")).length,
+                older: !!document.querySelector("[data-whats-new] [data-whats-new-older]"),
+            };
+        })()`);
         rec(
-            "3. the version opens the latest releases' notes, with Try it buttons",
-            sheet.releases.length > 1 && sheet.releases.length <= 5 && sheet.tries > 0,
-            JSON.stringify(sheet)
+            "3. the version opens What's new on Features: big notes under their months, each led by its picture or icon",
+            features.rows > 0 && features.months.length >= 1 && features.months.length <= 2 && features.led === features.rows,
+            JSON.stringify(features)
         );
-        // a highlight's picture is served from public/whatsnew; wait for the first to draw before the shot
+        // a feature's picture is served from public/whatsnew; wait for the first to draw before the shot
         const pictures = await h.ev(`Promise.all([...document.querySelectorAll("[data-whats-new] img[data-whats-new-shot]")].map((i) =>
             fetch(i.src).then((r) => ({ shot: i.dataset.whatsNewShot, ok: r.ok }), () => ({ shot: i.dataset.whatsNewShot, ok: false }))))`);
         await polishWaitFor(h, `(() => { const i = document.querySelector("[data-whats-new] img[data-whats-new-shot]"); return i == null || (i.complete && i.naturalWidth > 0); })()`, 4000);
-        const cardIcons = await h.ev(`[...document.querySelectorAll("[data-whats-new] [data-whats-new-card]")].every((c) => !!c.querySelector("[data-whats-new-icon] svg"))`);
-        rec(
-            "3b. every card leads with an icon, and every picture a card names is served",
-            cardIcons && pictures.length > 0 && pictures.every((p) => p.ok),
-            JSON.stringify({ cardIcons, pictures })
-        );
-        await h.shot("cdp-shots/whats-new-2-sheet.png");
+        rec("3b. every picture a feature names is served", pictures.every((p) => p.ok), JSON.stringify(pictures));
+        await h.shot("cdp-shots/whats-new-2-features.png");
+        if (features.older) {
+            await h.ev(`document.querySelector("[data-whats-new] [data-whats-new-older]").click()`);
+            await briefNap(200);
+            const months = await h.ev(`document.querySelectorAll("[data-whats-new] [data-whats-new-month]").length`);
+            rec("3c. Show older features shows the earlier months", months > features.months.length, JSON.stringify({ before: features.months.length, months }));
+        }
 
-        // highlights first: a release's big notes are cards (5 at most), every other note folds under one count line
+        // Releases: each release titled by its date, its version a chip, its first 8 notes and the rest under one fold
+        await h.ev(`[...document.querySelectorAll('[role="dialog"] [role="tab"]')].find((b) => b.textContent.trim() === "Releases")?.click()`);
+        await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-release]")`, 4000);
         const layout = await h.ev(`[...document.querySelectorAll("[data-whats-new] [data-release]")].map((r) => ({
             v: r.dataset.release,
-            cards: r.querySelectorAll("[data-whats-new-card]").length,
+            title: r.querySelector("span")?.parentElement?.textContent.trim() ?? "",
+            rows: r.querySelectorAll("li").length,
             more: r.querySelector("[data-whats-new-more]")?.textContent.trim() ?? null,
-            rows: r.querySelectorAll("li:not([data-whats-new-card])").length,
+            labels: [...r.querySelectorAll("div > div.font-semibold, div.font-semibold")].map((d) => d.textContent.trim()),
         }))`);
         rec(
-            "4. each release leads with at most 5 cards, the rest folded under one count line",
-            layout.some((r) => r.cards > 0) && layout.every((r) => r.cards <= 5 && r.rows === 0 && (r.more == null || /\d+ (more )?(change|fix)/.test(r.more))),
+            "4. Releases shows the latest releases, each titled by its date, at most 8 notes and the rest under 'N more notes'",
+            layout.length > 1 && layout.length <= 5 &&
+                layout.every((r) => /[A-Z][a-z]+ \d{1,2}, \d{4}/.test(r.title) && r.rows <= 8 && (r.more == null || /^\d+ more notes?$/.test(r.more))),
             JSON.stringify(layout)
         );
+        await h.shot("cdp-shots/whats-new-2b-releases.png");
 
-        // the fold opens the rest, where a note is its bold lead until it is clicked open
-        await h.ev(`document.querySelector("[data-whats-new] [data-whats-new-more]").click()`);
-        await briefNap(200);
-        // A note with a bold lead shows the lead alone until clicked (its text grows); one without shows its first two
-        // lines clamped (its text is whole either way, its height grows). The changelog's current lines carry no lead, so
-        // the first expandable note is read by its text and its height both.
-        const ENTRY = `document.querySelector('[data-whats-new] li:not([data-whats-new-card]) button[aria-expanded]')`;
+        // the fold opens the rest, where a note is its bold lead (or its first two lines) until it is clicked open
+        const folded = await h.ev(`!!document.querySelector("[data-whats-new] [data-whats-new-more]")`);
+        if (folded) {
+            await h.ev(`document.querySelector("[data-whats-new] [data-whats-new-more]").click()`);
+            await briefNap(200);
+        }
+        const ENTRY = `document.querySelector('[data-whats-new] [data-release] li button[aria-expanded]')`;
         const readEntry = `(() => { const b = ${ENTRY}; return b ? { open: b.getAttribute("aria-expanded"), led: !!b.querySelector("strong"), len: b.textContent.length, h: Math.round(b.getBoundingClientRect().height) } : null })()`;
         const before = await h.ev(readEntry);
         if (before != null) {
@@ -68643,23 +68656,19 @@ const whatsNew = {
         }
         const after = before == null ? null : await h.ev(readEntry);
         rec(
-            "5. the fold opens the rest; a note there shows its headline (or its first two lines) until clicked, then the whole note",
+            "5. a note shows its headline (or its first two lines) until clicked, then the whole note",
             before?.open === "false" && after?.open === "true" && (after.len > before.len || after.h > before.h),
-            JSON.stringify({ before, after })
+            JSON.stringify({ before, after, folded })
         );
         await h.shot("cdp-shots/whats-new-3-opened.png");
-        // under the fold every note leads with its icon too, a fix with no better one a bug
         const rows = await h.ev(`(() => {
             const r = document.querySelector("[data-whats-new] [data-release]");
-            const lis = [...r.querySelectorAll("li:not([data-whats-new-card])")];
+            const lis = [...r.querySelectorAll("li")];
             return { rows: lis.length, iconed: lis.filter((li) => !!li.querySelector("[data-whats-new-icon] svg")).length,
-                icons: [...new Set(lis.map((li) => li.querySelector("[data-whats-new-icon]")?.dataset.whatsNewIcon))].length };
+                icons: [...new Set(lis.map((li) => li.querySelector("[data-whats-new-icon]")?.dataset.whatsNewIcon))].length,
+                tagged: r.querySelectorAll("[data-whats-new-feature-tag]").length };
         })()`);
-        rec("5b. every note under the fold leads with an icon, and they differ", rows.rows > 0 && rows.iconed === rows.rows && rows.icons > 5, JSON.stringify(rows));
-        await h.ev(`document.querySelector('[data-whats-new] li:not([data-whats-new-card])').scrollIntoView({ block: "start" })`);
-        await briefNap(150);
-        await h.shot("cdp-shots/whats-new-3b-rows.png");
-
+        rec("5b. every note leads with an icon, and they differ", rows.rows > 0 && rows.iconed === rows.rows && rows.icons > 1, JSON.stringify(rows));
 
         // a Try it may sit inside a fold: open them all
         await h.ev(`document.querySelectorAll('[data-whats-new] [data-whats-new-more][aria-expanded="false"]').forEach((b) => b.click())`);

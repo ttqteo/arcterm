@@ -25,6 +25,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **What's new in two views** (`whatsnewsheet.tsx`, canvas whatsnew-highlights; the `whats-new`
+  scenario was changed and not run). Click the version at the bottom right: the sheet opens on Features, two months of
+  big features with their picture or icon, date and version, and Try it where one has a key. Show older features adds
+  the earlier months. Switch to Releases: each release is titled by its date ("December 10, 2026") with its version as
+  a chip, New / Improved / Fixed, at most 8 notes and "N more notes" under them; a big note wears a Feature tag. Run
+  `task verify:ui -- whats-new` once a dev app is up.
 - [ ] (arcterm) **The 17:30 daily English report** (`pkg/study/report.go`, `studyreportcard.tsx`,
   `studyreporttoast.ts`; canvas study-daily-report; Go tests stub haiku, no scenario covers the card). On a weekday with
   English mode on and a few English messages sent, wait for 17:30: a toast "Your English today: N messages, N mistakes"
