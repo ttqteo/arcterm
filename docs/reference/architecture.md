@@ -129,12 +129,14 @@ English only switch makes every Claude agent the person chats with write at thei
 folds a summary under each reply, fills a notebook of words for spaced review, and sets a daily typed interview practice.
 A second spec, `docs/superpowers/specs/2026-12-09-study-tips-design.md` (its "Builder decisions" are binding too), adds
 tips, the English hours schedule, Say lines, the words of the day and the use-it sentence; they are described after the
-flow and in "Where files live".
+flow and in "Where files live". A third, `docs/superpowers/specs/2026-12-10-study-five-features-design.md` (its "Builder's
+decisions" are binding), adds English-first meanings, adding words (the Words tab's box, Chat's `w`, Quick translate), the
+monthly test, the study agent and the first-time tour; they follow the use-it step.
 
 **One owner: `pkg/study` in wavesrv holds every study fact** (toggle, level, notes, notebook, counters, recaps). The hook,
 the mod and the cockpit only ask it, through the `StudyCommands` RPCs (`pkg/wshrpc/wshrpctypes_study.go`; the glue is
 `wshserver/wshserver_study.go`, over one `study.Service` per wavesrv). wavesrv publishes `study:changed {part, session?}`
-(parts `notes` with the session, `words`, `state`, `today`, `overview`) and the cockpit's feed re-reads on it. Nothing
+(parts `notes` with the session, `words`, `state`, `today`, `overview`, `test`) and the cockpit's feed re-reads on it. Nothing
 reads a study file but wavesrv.
 
 **The flow of one message:**
@@ -198,6 +200,55 @@ reads a study file but wavesrv.
    `used` (a verdict other than `vi`, the word present, not inside a fix's wrong span) adds the tag `you wrote it` and
    does not move the review. Its fixes go to the mistake log and get their tip modes; no day counter moves, and only a
    `words` event goes out.
+9. **English meanings, adding words and the backfill** (`define.go`, `wordadd.go`). `StudyWord` has `def` (a
+   learner's-dictionary definition, 14 words at most) and `syn` (one close word) beside `vi`; `StudyDailyWord` has `def`.
+   `syn` is its own field: `also` stays "Also heard", another use of the word. The `WORD` line of a paste or reply note
+   is `word | definition | close word | Vietnamese | part of speech | IPA | sentence`. The 450 list words carry `def` and
+   `syn` in `decks/*.json` (`TestDecksWellFormed` checks every word has both) and `daily.go` copies them when a list
+   word enters the notebook. `StudyWordAddCommand {word, sentence, source}` takes the sources `hand` (the Words tab's
+   box), `chat` (Chat's `w`) and `lookup` (Quick translate's Add to notebook); all three cockpit callers go through
+   `addStudyWord` (`studyaddword.ts`), so every add shows the same toasts. `WordAdd` refuses more than `MaxAddWords` (6)
+   words, and answers `{word, existed}`: a word the notebook already has is `existed` and nothing changes and no call is
+   made. A new `hand` or `chat` word is saved at once, tagged `you added` (`TagYouAdded`), never Waiting (`waitFunc`)
+   and due from the start of the next local day; a `lookup` word keeps its tag `looked up`, is due at once and keeps the
+   Vietnamese Quick translate sent. The fill (`DefineWord`, one haiku call, using the sentence to pick the sense) runs in
+   the background after the answer, saves `def`, `syn`, `vi`, `pos` and `ipa` and publishes `words` again, so the Words
+   tab re-reads on `words`. **One path fills every missing definition:** a fill that fails leaves the word with no
+   `def`, and `Words()` starts the backfill (`startBackfill`, state in `Service.words`) when none is running and some
+   word has none, in batches of 20 (`DefineBatch`), one call at a time, in the background. A failed batch, or a word the
+   model left out, makes the next start wait `backfillRetry` (10 minutes). Until a word is filled the views show its
+   Vietnamese in the definition's place.
+10. **The monthly test** (`monthtest.go`, Test tab). One file a month, `<vault>/study/tests/YYYY-MM.json`, holds a whole
+    `wshrpc.StudyTest`: `{month, state, started, writingprompt, writing, reading, listening, result}`, `state` being
+    `in-progress` or `done` (no file reads as none), each part `{text, questions}`, each multiple-choice question
+    `{question, choices[4], answer, picked}`. `Test`, `TestStart`, `TestSave` and `TestSubmit` (`StudyTest*Command`)
+    change a month's file only under `Service.testMu`. **Sonnet** runs through `Config.RunSonnet` (`RunHeadlessSonnet`:
+    model `sonnet`, medium effort, a 3-minute cut, the same two slots as haiku): one call at Start writes the paper (a
+    writing task of about 120 words, a reading text of about 300 words with 5 questions, a listening passage of about 120
+    words with 3), and one at Submit grades the writing (a CEFR level, a line each on grammar, words and clarity, and two
+    lines to work on). Reading and listening are scored in Go with no model, from the share right (0.9 or more is C1,
+    0.65 B2, 0.4 B1, else A2); the overall level is the mean of the three, rounded down. `Result.Suggest` names a level
+    (A2 Easy, B1 Medium, B2 Hard, C1 Native) only when the overall result is two or more steps from the person's level at
+    submit, and the cockpit's Change level is the only thing that moves it: **the test never changes the level by
+    itself**; the Monday rule stays the only rule that does. `cockpitTest` sends `answer` as -1 until the test is done.
+    The listening text does go out, since the page hands it to Quick translate's Listen voice (`translatespeech.ts`, at
+    most 2 plays), but it is drawn only once the test is done. `TestSave` publishes nothing (the page takes its answer
+    as the test); `TestStart` and `TestSubmit` publish `test`, and `TestSubmit` also `state` and `overview`.
+    `StudyState.testdue` is the Study rail's dot (`studyTabDot`): true from the first Monday-Friday day of the month
+    until that month's test is done. A test left unfinished stays in its own month's file and is never shown, graded or
+    drawn: that month counts as not taken, and the next month offers a fresh test. `StudyOverview.Tests` holds the done
+    results, oldest first, and Overview draws them as a line per skill (`TestChart` in `studycharts.tsx`).
+11. **The study agent** (`studyagent.ts`): a sonnet Claude agent in No folder (`EnsureNoFolderCommand`), labelled
+    English tutor, launched by the Study header's New study agent button or the palette's `cmd:new-study-agent` with
+    `ARC_STUDY_AGENT=1` in its block's `cmd:env` and a first message (`tutorPrompt`) that makes it the person's tutor.
+    Its mark is read where "Who is eligible" is decided: see below.
+12. **The first-time tour** (`studytour.ts`, `studytourview.tsx`, `studytourstore.ts`): eight steps in one text of plain
+    English, using the Jarvis tour's box math (`jarvistour.ts`) and `targetRects` (`jarvistouractions.ts`). The four steps
+    about the Agent surface (the toggle, a correction, a Say line, Today) show their card in the middle; the others light
+    `[data-study-tab-btn=…]` or `[data-study-new-agent]`. It shows when the Study surface first mounts and
+    `localStorage` `study.tour.offered` is unset, and marks the flag as it shows; Tips' Take the tour again starts it from
+    step 1. Its keys are `buildStudyTourBindings`, gated on `studyTourAtom` (the step index), so the Jarvis tour's keys
+    and its never act on each other. The CDP harness (`scripts/cdp/verify.mjs`) sets the flag so no other scenario sees it.
 
 **Mistake kinds and tips.** A `kind` is one of eight fixed ids (`kinds.go`: `article`, `plural`, `third-s`, `tense`,
 `literal`, `preposition`, `word-order`, `other`). `CategorizeKind` maps free text onto them by a keyword table, on write
@@ -213,6 +264,15 @@ nested, not a run's agent (`ARC_RUN_AGENT`; `isEngineTree` in the mod). Council 
 run outside a block and so are out. The composer's switch shows on every Claude agent's Chat but a run agent's
 (`studyAppliesTo` in `studytoggle.ts`, the one cockpit-side rule).
 
+**The study agent is always in English mode, by its mark.** It is launched with `ARC_STUDY_AGENT=1` in its block's meta
+`cmd:env` (`study.StudyAgentEnv` in Go, `STUDY_AGENT_ENV` in `studytoggle.ts`; no new meta key, so no `task generate`).
+`Config.StudyAgent(blockId)` (`isStudyAgent` in `wshserver_study.go`) reads that map, and the Service asks it only when
+the toggle is off, where `StudyPrompt`, `StudyHookBegin` and `StudyNoteAsk` then treat the block as on; a missing block or
+a read error counts as not a study agent and is logged with `[study]` on each ask. Every other agent still follows the
+switch. On the cockpit side `studyAppliesTo`'s facts carry `study` (read from the block's `cmd:env` by `isStudyAgentEnv`),
+and the composer shows a fixed pill, `English · tutor`, with no click, in place of the toggle. The hook and the mod are
+unchanged. Its messages count toward the Monday rule like any agent's.
+
 **Switch off** costs nothing: the hook adds nothing, `StudyHookBegin` answers an empty key fast, and Chat draws nothing.
 
 **Where files live:**
@@ -220,8 +280,10 @@ run outside a block and so are out. The composer's switch shows on every Claude 
 - **Vault** (`<vault>/study/`, syncs between machines): `state.json` (the switch, and `offUntil`, the day before which the
   schedule does not turn it on), `words.json` (the notebook), `mistakes/YYYY-MM.jsonl`, `days/YYYY-MM-DD.json` (the day's
   counters), `recaps/YYYY-Www.json`, `today/YYYY-MM-DD.json` (the day's three questions and answers), `tips.json` (how
-  often each kind's tip was shown, `{"shown": {"<kind>": n}}`) and `daily/YYYY-MM-DD.json` (the day's words, `{"date",
-  "words"}`). Whole-file writes, temp then rename.
+  often each kind's tip was shown, `{"shown": {"<kind>": n}}`), `daily/YYYY-MM-DD.json` (the day's words, `{"date",
+  "words"}`) and `tests/YYYY-MM.json` (the month's test: its paper, the person's answers and, once done, the result).
+  Whole-file writes, temp then rename. A word in `words.json` may carry `def` and `syn` (the English meaning and a
+  close word), which an older file lacks until the backfill fills them; there is no migration.
 - **This machine** (`<wave data dir>/study/`, never the vault): `notes/<session>.json` (each message's correction and each
   reply's summary), `interview-index.json`, `counted.json` (the counts already made) and `schedule.json` (the newest
   start or end of the hours this machine applied). The notes folder and the hours are the per-machine settings
@@ -229,13 +291,18 @@ run outside a block and so are out. The composer's switch shows on every Claude 
 - **`pkg/study`**: `service.go` (the Service), `hooks.go`, `headless.go`, `prompts.go` and `parse.go` (the calls),
   `notes.go`, `state.go`, `words.go` and `srs.go` (notebook and spaced review), `days.go`, `mistakes.go`, `weekly.go`,
   `levels.go`, `todaystore.go`, `practice.go` and `interview.go`; and the tips spec's `kinds.go`, `tipcount.go`,
-  `schedule.go`, `daily.go`, `useit.go` and `decks.go` (with `decks/*.json`).
+  `schedule.go`, `daily.go`, `useit.go` and `decks.go` (with `decks/*.json`); and the five-features spec's `define.go`
+  and `wordadd.go` (the English meaning, adding a word and the backfill) and `monthtest.go` (the monthly test).
 - **`frontend/app/view/study/`**: `studystore.ts` (the ref-counted state feed, `startStudyFeed()`), `studytoggle.ts` and
   `studytogglechip.tsx` (the composer switch), `chatstudy*` (Chat), `studyrail*`, `studytoday*` and `studynotebookview.tsx`
   (the rail's Study tab, in `view/agents/agentrailtabs.ts`), and the Study surface's Overview, Words and Tips views
   (`studytips.ts` is the tips catalogue, `studytipsview.tsx` the Tips tab, `studyuseit.ts` the use-it step of a Words
   review card). Quick translate (`view/agents/translatestore.ts`) counts English lookups and adds words to the notebook.
+  The five-features spec adds `studyaddword.ts` (`addStudyWord`, the one add every caller uses; Chat's `w` is
+  `view/agents/chatquotemenu.tsx` with `chatwordadd.ts`), `studytest*.ts(x)` (the Test tab and its store), `studyagent.ts`
+  and `studytour*.ts(x)`.
 - **The mod and the skill:** `claude/arc-mod/hooks/study-core.ts`, `skills/study/SKILL.md` (`/study`, listed as `arc:study`
   in Claude).
-- **Scenarios** (`scripts/cdp/`): `study-toggle`, `study-chat`, `study-rail` and `study-surface-*`, with the study RPCs
-  stubbed in the page; no real agent runs and no model is called.
+- **Scenarios** (`scripts/cdp/`): `study-toggle`, `study-chat`, `study-rail` and `study-surface-*`, and the five-features
+  spec's `study-words-add`, `study-chat-add`, `study-test`, `study-agent` and `study-tour`, with the study RPCs stubbed in
+  the page; no real agent runs and no model is called.

@@ -78,6 +78,33 @@ and a picture given to a line that is not big.
 - **Use it in a sentence**: after you grade a Words card Good or Easy, a box asks for a sentence about your work with
   that word. It is corrected like a chat message, a right use counts as one more time you remembered the word, and
   Space skips it.
+- **Add words to learn, with the meaning in English**: Words has a **+ Add word** box for a word or phrase you read
+  somewhere else (6 words at most, and the sentence it came from if you like). In an agent's Chat, select a word or a
+  phrase and press `w` (or Add to words, in the bar or the right-click menu) to save it with its sentence, and Quick
+  translate's Add to notebook does the same. A new word comes back for review the next day, and a few seconds after you
+  add it gets a short definition in plain English, one close word, the Vietnamese, how it is said and what part of
+  speech it is, taken from your sentence, so "run" means what it means there. Every word now shows its English meaning
+  first, with the Vietnamese small beneath it; on a review card the Vietnamese waits behind a tap (or `V`), so you think
+  in English first. <!-- big --> <!-- shot: none -->
+- **Monthly test**: a Test tab, last on the Study surface, checks your writing, reading and listening once a month, in
+  about 25 minutes. You write a short email, read a text and answer 5 questions, then listen to a passage (arcterm reads
+  it aloud, twice at most, and the text stays hidden) and answer 3. A new test is written for your work each month, and
+  your answers are saved as you go, so you can stop and come back. You get a rough level for each part and one overall
+  (A2 to C1, not an official one) with two things to work on, and Overview draws your levels month by month. The Study
+  tab's dot shows from the first working day of the month until you have taken it. The test never changes your level
+  by itself: when its result is two or more steps from your level it offers Change level, and you decide.
+  <!-- big --> <!-- shot: none -->
+- **New study agent**: a button on the Study surface, and a row in the command palette, opens an English tutor: a Claude
+  agent in No folder, so it cannot touch your code. It greets you and asks one easy question about your work or your
+  day, then goes on at your level. It always answers in English and corrects your messages, even when English only is
+  off (its chip under the chat box reads `English · tutor`); your other agents still follow the switch. Paste a text any
+  time and it runs `/study`. <!-- big --> <!-- shot: none -->
+- **Study tour**: the first time you open the Study surface, eight short steps with a spotlight and a card show how to
+  use study mode and how often (every day, every week, every month). `→` or `Enter` goes on, `←` goes back and `Esc`
+  ends it. Take the tour again is the first row on the Tips tab.
+- The words you already had get an English meaning too: the first time Words opens after this update, the ones with none
+  are filled in the background, 20 at a time, and show their Vietnamese as before until then. The 450 words of the three
+  built-in lists come with theirs.
 - The `@` picker lists folders as well as files, and a name with spaces can be typed as it reads
   (`@EBSI Web Security Monthly…`): the list stays open while a file still holds every word.
 - An agent you tell to close can close its own tab: `wsh agents close --self`. A Claude agent that ends the
