@@ -25,6 +25,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **By work: Boards/Councils blocks, Other folds only sleepers** (`flatlist.ts` blockRows,
+  `railblocks.ts` foldMarks, `agenttree.tsx` BlockDivider; not seen in the app). In the Agent list, By work: boards
+  sit under a "Boards" divider and councils under "Councils", above the agents' blocks; a board drags only within
+  Boards. Fold Other: only items whose agents are all asleep close on the spring, the awake ones (and one asleep on a
+  question) stay, and the divider reads "N asleep"; wake a hidden one and it slides back in. Press the fold twice fast:
+  nothing stuck half-closed.
 - [ ] (arcterm) **What's new in two views** (`whatsnewsheet.tsx`, canvas whatsnew-highlights; the `whats-new`
   scenario was changed and not run). Click the version at the bottom right: the sheet opens on Features, two months of
   big features with their picture or icon, date and version, and Try it where one has a key. Show older features adds
