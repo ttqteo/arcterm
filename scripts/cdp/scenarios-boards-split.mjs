@@ -1437,8 +1437,8 @@ export default function (kit) {
                 await until(async () => (await chatAt()) === A);
             });
 
-            // --- 13b. folded, the tree's peek card lists the board's bubbles as plain rows, with no board frame ---
-            await run("13b. with the tree folded, the peek card lists the board's two bubbles as plain agent rows, with no board frame, and the strip gives each its own dot", async (name) => {
+            // --- 13b. folded, the tree's peek card lists the board's bubbles as plain rows, with no board frame, and the board as a row of its own ---
+            await run("13b. with the tree folded, the peek card lists the board's two bubbles as plain agent rows, with no board frame, and the board as its own row, lit as the board in front; the strip gives each bubble its own dot and the board its mark", async (name) => {
                 // the bubbles step 13 left: A and B, both the board's
                 const bubbles = ((await state()).bubbles[KEY(B1)] ?? []).slice().sort();
                 const setFolded = (v) =>
@@ -1463,6 +1463,8 @@ export default function (kit) {
                 await polishNap(300);
                 const rows = await h.ev(`[...document.querySelectorAll("[data-tree-peek] [data-tree-peek-row]")].map((r) => r.getAttribute("data-tree-peek-row"))`);
                 const frames = await count("[data-tree-peek-board]");
+                const boardRow = await count(`[data-tree-peek] [data-tree-peek-board-row="${KEY(B1)}"][data-tree-peek-board-shown]`);
+                const boardMark = await count(`[data-tree-peek-dots] [data-tree-peek-board-mark="${KEY(B1)}"][data-tree-peek-board-shown]`);
                 await shot("13b-peek-board");
                 await setAlt(false);
                 await setFolded(false);
@@ -1473,8 +1475,10 @@ export default function (kit) {
                         stripUp &&
                         opened &&
                         bubbles.every((id) => rows.includes(id)) &&
-                        frames === 0,
-                    { bubbles, stripUp, opened, rows, frames }
+                        frames === 0 &&
+                        boardRow === 1 &&
+                        boardMark === 1,
+                    { bubbles, stripUp, opened, rows, frames, boardRow, boardMark }
                 );
             });
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The folded Agent tree's peek (treepeekmodel.ts): the strip's status dots, and the small card that opens beside it after a
-// pause on the strip, or while Alt is held, to pick an agent or terminal without unfolding the tree. The card floats
+// pause on the strip, or while Alt is held, to pick an agent, terminal or board without unfolding the tree. The card floats
 // over the centre, so the terminal under it never resizes.
 
 import { digitHintAtom } from "@/app/cockpit/digithints";
@@ -11,11 +11,12 @@ import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, PenTool } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { stageShownAtom, standInForAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
-import { hiddenBoardsAtom } from "../boards/boardsplitstore";
+import { hiddenBoardsAtom, openBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { activeNavRows } from "./activenav";
 import type { AgentsViewModel } from "./agents";
@@ -79,6 +80,15 @@ function usePeekGroups(model: AgentsViewModel): PeekGroup[] {
     );
 }
 
+// The row that reads as selected, as the tree's: the focused one, or the board in front while it stands in for the
+// focused agent (a board with no bubble opened over it; the tree lights the board's row then, not the agent's)
+function useSelectedPeekId(model: AgentsViewModel): string | undefined {
+    const focusId = useAtomValue(model.focusIdAtom);
+    const onStage = useAtomValue(stageShownAtom(model));
+    const standIn = useAtomValue(standInForAtom(model));
+    return onStage != null && standIn != null ? `board:${onStage}` : focusId;
+}
+
 // The pointer's half of when the card shows: open after a pause on the strip, closed a moment after the pointer leaves
 // both the strip and the card (the grace lets it cross the gap between them).
 export function usePeekHover(folded: boolean) {
@@ -117,7 +127,8 @@ export function usePeekHover(folded: boolean) {
 // The folded strip's dots, a gap between projects; the strip clips them when they outrun its height.
 export function PeekStripDots({ model }: { model: AgentsViewModel }) {
     const groups = usePeekGroups(model);
-    const focusId = useAtomValue(model.focusIdAtom);
+    const selectedId = useSelectedPeekId(model);
+    const onStage = useAtomValue(stageShownAtom(model));
     return (
         <span
             data-tree-peek-dots
@@ -126,7 +137,7 @@ export function PeekStripDots({ model }: { model: AgentsViewModel }) {
             {peekStripItems(groups).map((item) => {
                 const dots = item.dots.map((d) => (
                     <span key={d.id} className="relative flex w-full shrink-0 justify-center">
-                        {d.id === focusId ? (
+                        {d.id === selectedId ? (
                             <motion.span
                                 layoutId="tree-strip-selected"
                                 data-tree-peek-selected
@@ -135,13 +146,28 @@ export function PeekStripDots({ model }: { model: AgentsViewModel }) {
                                 className="absolute left-[calc(50%-8px)] top-[calc(50%-7px)] h-[14px] w-[16px] rounded-[5px] bg-surface-selected"
                             />
                         ) : null}
-                        <span
-                            data-tree-peek-dot={d.dot}
-                            className={cn(
-                                "relative shrink-0 transition-[height,width,background-color] duration-150",
-                                stripDotClass(d.dot, d.id === focusId)
-                            )}
-                        />
+                        {d.board != null ? (
+                            // a board's mark, the pen its tree row wears, brighter while it is the board in front
+                            <PenTool
+                                size={9}
+                                strokeWidth={2}
+                                aria-hidden
+                                data-tree-peek-board-mark={d.board}
+                                data-tree-peek-board-shown={onStage === d.board ? "true" : undefined}
+                                className={cn(
+                                    "relative shrink-0 transition-colors duration-150",
+                                    onStage === d.board ? "text-primary" : "text-ink-faint"
+                                )}
+                            />
+                        ) : (
+                            <span
+                                data-tree-peek-dot={d.dot}
+                                className={cn(
+                                    "relative shrink-0 transition-[height,width,background-color] duration-150",
+                                    stripDotClass(d.dot, d.id === selectedId)
+                                )}
+                            />
+                        )}
                     </span>
                 ));
                 if (item.split == null) {
@@ -193,7 +219,7 @@ export function TreePeekCard({
 function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHeld: boolean; onPicked: () => void }) {
     const pop = usePartMotion(springPop);
     const groups = usePeekGroups(model);
-    const focusId = useAtomValue(model.focusIdAtom);
+    const focusId = useSelectedPeekId(model);
     return (
         <motion.nav
             {...pop}
@@ -212,16 +238,20 @@ function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHel
                             <div className="truncate px-2 pb-0.5 pt-1.5 text-[11px] text-muted">{g.label}</div>
                         ) : null}
                         {frameRuns(g.rows).map((run) => {
-                            const rows = run.rows.map((r) => (
-                                <PeekRowButton
-                                    key={r.id}
-                                    model={model}
-                                    row={r}
-                                    focusId={focusId}
-                                    altHeld={altHeld}
-                                    onPicked={onPicked}
-                                />
-                            ));
+                            const rows = run.rows.map((r) =>
+                                r.board != null ? (
+                                    <BoardPeekRow key={r.id} model={model} row={r} onPicked={onPicked} />
+                                ) : (
+                                    <PeekRowButton
+                                        key={r.id}
+                                        model={model}
+                                        row={r}
+                                        focusId={focusId}
+                                        altHeld={altHeld}
+                                        onPicked={onPicked}
+                                    />
+                                )
+                            );
                             if (run.split != null) {
                                 // a split's rows in one frame, the accent the tree's split row wears (fainter off screen)
                                 return (
@@ -312,6 +342,33 @@ function SplitFrame({ splitKey, shown, children }: { splitKey: string; shown: bo
         >
             {children}
         </div>
+    );
+}
+
+// A board's row, as the tree's BoardRow: the pen and the board's name, no digit. A click opens it on the stage (openBoard,
+// as the tree's row does); it reads as open while it is the board in front.
+function BoardPeekRow({ model, row: r, onPicked }: { model: AgentsViewModel; row: PeekRow; onPicked: () => void }) {
+    const board = r.board!;
+    const open = useAtomValue(stageShownAtom(model)) === board.key;
+    return (
+        <button
+            type="button"
+            data-tree-peek-board-row={board.key}
+            data-tree-peek-board-shown={open ? "true" : undefined}
+            aria-current={open ? "true" : undefined}
+            title={`Open ${r.name}`}
+            onClick={() => {
+                openBoard(model, board.chatId !== "" ? board.chatId : undefined, board.project, board.boardId);
+                onPicked();
+            }}
+            className={cn(
+                "flex h-[28px] min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-[13px]",
+                open ? "bg-surface-selected text-primary" : "text-secondary hover:bg-surface-hover"
+            )}
+        >
+            <PenTool size={11} aria-hidden className={cn("shrink-0", open ? "text-secondary" : "text-muted")} />
+            <span className="min-w-0 flex-1 truncate">{r.name}</span>
+        </button>
     );
 }
 

@@ -255,7 +255,7 @@ describe("peekGroups with a board", () => {
     const nestedRow = (agent: AgentVM, depth: number) =>
         ({ kind: "parent", agent, project: "p", depth }) as ProjectTreeRow;
 
-    it("lists no row for a board, and its bubbles like any other agent, with no frame", () => {
+    it("lists a board as a row of its own, after its bubbles listed like any other agent, with no frame", () => {
         const a = vm("a");
         const b = vm("b", { state: "working" });
         const c = vm("c");
@@ -264,7 +264,30 @@ describe("peekGroups with a board", () => {
             { id: "a", name: "name a", dot: "idle", terminal: false, digit: 1 },
             { id: "b", name: "name b", dot: "working", terminal: false, digit: 2 },
             { id: "c", name: "name c", dot: "idle", terminal: false, digit: 3 },
+            {
+                id: "board:p/b1",
+                name: "Arch",
+                dot: "idle",
+                terminal: false,
+                board: { key: "p/b1", project: "p", boardId: "b1", chatId: "chat" },
+            },
         ]);
+    });
+
+    it("takes no digit for a board, so the agents after it keep the tree's", () => {
+        const a = vm("a");
+        const b = vm("b");
+        const rows = [group("p"), parent(a, "p"), boardRow("p", "Arch"), parent(b, "p")];
+        expect(peekGroups(rows, byIdOf([a, b]), nameOf)[0].rows.map((r) => [r.id, r.digit])).toEqual([
+            ["a", 1],
+            ["board:p/b1", undefined],
+            ["b", 2],
+        ]);
+    });
+
+    it("keeps a folder holding only a board", () => {
+        const rows = [group("p"), boardRow("p", "Arch")];
+        expect(peekGroups(rows, new Map(), nameOf).map((g) => g.rows.map((r) => r.id))).toEqual([["board:p/b1"]]);
     });
 
     it("still leaves out a run nested under an agent", () => {
@@ -274,10 +297,11 @@ describe("peekGroups with a board", () => {
         expect(peekGroups(rows, byIdOf([a, run]), nameOf)[0].rows.map((r) => r.id)).toEqual(["a"]);
     });
 
-    it("gives each bubble a dot of its own on the strip", () => {
+    it("gives each bubble a dot of its own on the strip, and the board a mark of its own", () => {
         const rows = [group("p"), bubble(vm("b")), bubble(vm("c")), boardRow("p", "Arch")];
         const items = peekStripItems(peekGroups(rows, byIdOf([vm("b"), vm("c")]), nameOf));
-        expect(items.map((i) => i.key)).toEqual(["b", "c"]);
+        expect(items.map((i) => i.key)).toEqual(["b", "c", "board:p/b1"]);
+        expect(items[2].dots).toEqual([{ id: "board:p/b1", dot: "idle", gapBefore: false, board: "p/b1" }]);
     });
 });
 
