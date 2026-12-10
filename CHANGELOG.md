@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 - Folding Other in By work now hides only its sleeping agents: the awake ones stay, and the divider says how many it hid.
 - A board's row in the Agent list has more on its right-click menu: Open chat, Rename board, Copy name, Open in
   Library and Delete board….
+- Right-clicking an agent's bubble on a board opens a menu: Open or Fold chat, Show alone, Copy name, Copy id, Sleep or
+  Wake, Remove from board and Close agent.
 
 ## 1.18.2 — 2026-12-10
 
