@@ -104,6 +104,8 @@ func TestParseNoteFixLinesNeedAnArrowAndTwoDifferentSides(t *testing.T) {
 		"FIX:  => right | vì | kind",
 		"FIX: wrong =>  | vì | kind",
 		"FIX: same => Same | vì | kind",
+		"FIX: fix it => Fix it. | Bắt đầu câu bằng chữ hoa | other",
+		"FIX: i think so => I think so! | vì | other",
 		"FIX: build is fail => build is failing",
 		"FIX: a => b | one | two | three | kind",
 		"FIX: c => d | vì | kind",

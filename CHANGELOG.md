@@ -103,6 +103,8 @@ and a picture given to a line that is not big.
 
 - The English check no longer corrects text you quote (`> …` lines) or code blocks in your message: it corrects only
   what you wrote. A long quoted article now gets the reading help, as a long paste does.
+- The English check no longer marks a sentence that starts with a small letter, a small "i" or a missing full stop as a
+  mistake, in Chat and in Today's typed answer; those no longer count toward the Monday level either.
 - Chat keeps your place in a reply you were part way through. Before, each time you came back to the agent, Chat
   jumped up to the start of that new turn again.
 - On Windows, a board's list or a drawing turn no longer fails with "the board's file won't open" while the board is
