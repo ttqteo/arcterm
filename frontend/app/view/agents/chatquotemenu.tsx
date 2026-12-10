@@ -4,8 +4,8 @@
 // Reply to text selected in Chat's conversation (chatquote.ts): the passage goes into the agent's chat box as a quote,
 // the caret under it. Two ways in: a small ↩ button diagonally off the selection's top-right corner (its bottom-right
 // when the pane has no room above), so it never covers the words it would quote or the ones after them, hinting the q
-// key that presses it while it shows (never from a box being typed in), with a copy button beside it (the c key; it
-// shows a check for a moment and keeps the selection), and a right-click on the selection, which opens a menu of Reply and Copy, and in Chat Save as
+// key that presses it while it shows (never from a box being typed in), with a copy button beside it (Ctrl+C, ⌘C on a
+// Mac; it shows a check for a moment and keeps the selection), and a right-click on the selection, which opens a menu of Reply and Copy, and in Chat Save as
 // idea (a new idea on Jarvis's Ideas), Save for later (a later chunk of an initiative) and Add note (a note in the
 // palette's Notes), each named by the passage's first
 // sentence and holding the passage under the agent it came from (chatsaveselection.ts). It takes any text
@@ -692,6 +692,25 @@ export function QuoteMenu({
     // q replies, Ctrl+C (⌘C on a Mac) copies and (where it is offered) a asks too, while the buttons show: never from a
     // box being typed in, which takes the key. Copy keeps the system's chord, so a bare c does nothing here
     const shown = at != null;
+    // the bar hints the keys that work now: q and a bare, c only while Ctrl (⌘ on a Mac) is held, when q and a do not
+    const [modHeld, setModHeld] = useState(false);
+    useEffect(() => {
+        if (!shown) {
+            setModHeld(false);
+            return;
+        }
+        const sync = (e: globalThis.KeyboardEvent) => setModHeld(isMacOS() ? e.metaKey : e.ctrlKey);
+        // a release outside the window (Alt+Tab away) sends no keyup
+        const drop = () => setModHeld(false);
+        window.addEventListener("keydown", sync, true);
+        window.addEventListener("keyup", sync, true);
+        window.addEventListener("blur", drop);
+        return () => {
+            window.removeEventListener("keydown", sync, true);
+            window.removeEventListener("keyup", sync, true);
+            window.removeEventListener("blur", drop);
+        };
+    }, [shown]);
     useEffect(() => {
         if (!shown) {
             // a check left from the last selection never shows on the next one
@@ -804,9 +823,11 @@ export function QuoteMenu({
                               className={BTN_CLASS}
                           >
                               <Reply size={13} strokeWidth={2.2} aria-hidden />
-                              <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
-                                  {formatChordString("q")}
-                              </span>
+                              {!modHeld ? (
+                                  <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
+                                      {formatChordString("q")}
+                                  </span>
+                              ) : null}
                           </button>
                           <button
                               type="button"
@@ -823,9 +844,11 @@ export function QuoteMenu({
                               ) : (
                                   <Copy size={12} strokeWidth={2.2} aria-hidden />
                               )}
-                              <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
-                                  {formatChordString("c")}
-                              </span>
+                              {modHeld ? (
+                                  <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
+                                      {formatChordString("c")}
+                                  </span>
+                              ) : null}
                           </button>
                           {ask != null ? (
                               <button
@@ -839,9 +862,11 @@ export function QuoteMenu({
                                   className={BTN_CLASS}
                               >
                                   <MessageCircleQuestion size={13} strokeWidth={2.2} aria-hidden />
-                                  <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
-                                      {formatChordString("a")}
-                                  </span>
+                                  {!modHeld ? (
+                                      <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
+                                          {formatChordString("a")}
+                                      </span>
+                                  ) : null}
                               </button>
                           ) : null}
                       </div>,

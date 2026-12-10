@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The bar over a passage selected in Chat hints only the keys that work as pressed: q and a, and Copy's c only while
+  you hold Ctrl (⌘ on a Mac), since a bare c no longer copies.
+
 ## 1.18.5 — 2026-12-10
 
 ### Fixed
