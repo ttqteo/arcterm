@@ -258,6 +258,9 @@ type Run struct {
 	// Land is the merge of a branch-landed run's wave/<runId> back into BaseBranch, which runs after the seal.
 	// It lives beside the evidence, not in it, because a held land is retried after the seal is frozen.
 	Land *RunLand `json:"land,omitempty"`
+	// Reported is set only on a run list's cut row (wshserver cutRun), and only when the report it left out was not
+	// blank: a cut row has no Report, so this says the run had one. A stored or whole run never has it.
+	Reported bool `json:"reported,omitempty"`
 	// VerificationAckTs is when the human acknowledged an unverified outcome, which clears its attention item.
 	VerificationAckTs int64 `json:"verificationackts,omitempty"`
 	// ParentLeadORef is the tab oref ("tab:<id>") of the orchestrator lead that spawned this child run

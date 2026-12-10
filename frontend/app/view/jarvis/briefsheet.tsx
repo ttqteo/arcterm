@@ -25,7 +25,7 @@ import * as WOS from "@/app/store/wos";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { ambientProviderAtom, ensureAmbient } from "@/app/view/agents/ambientstore";
-import { activeChannelAtom, activeChannelRunsAtom, channelsAtom, runAtom } from "@/app/view/agents/channelsstore";
+import { activeChannelAtom, activeChannelRunsAtom, channelsAtom } from "@/app/view/agents/channelsstore";
 import { harnessesAtom, harnessPreferenceAtom } from "@/app/view/agents/harnessstore";
 import { channelProjectLabel } from "@/app/view/agents/projectlabel";
 import { projectsAtom } from "@/app/view/agents/projectsstore";
@@ -88,8 +88,6 @@ import { launcherReading } from "./runsheetmodel";
 
 const FIELD =
     "min-w-0 flex-1 rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[12.5px] text-ink-hi placeholder:text-ink-faint";
-
-const NO_RUN = atom<Run | null>(null);
 
 const STEP_BTN =
     "inline-flex h-[22px] w-6 cursor-pointer items-center justify-center rounded-[6px] border border-border bg-surface-raised text-[11px] hover:border-edge-strong";
@@ -327,10 +325,7 @@ export function BriefSheet({ model }: { model: AgentsViewModel }) {
     const askAgentRef = useRef<AgentVM | undefined>(undefined);
     const askBindings = useMemo(() => buildChannelsAskBindings(model, askAgentRef), [model]);
     useKeybindings(askBindings);
-    // the keys read the live run object, as the question card does: the channel list's copy is a snapshot a
-    // run: update never refreshes, so a worker recorded after it was taken would be invisible to the keys
-    const liveRun = useAtomValue(run != null ? runAtom(run.id) : NO_RUN) ?? run;
-    askAgentRef.current = liveRun != null ? leadAsker(liveRun, agents) : undefined;
+    askAgentRef.current = run != null ? leadAsker(run, agents) : undefined;
 
     // memoized because the latch below has it in a dep array: sheetFace builds a fresh object each call,
     // so an unmemoized face would refire the latch every render and setState its way into a loop
@@ -513,7 +508,10 @@ export function BriefSheet({ model }: { model: AgentsViewModel }) {
                             ) : face.body === "run" && run != null ? (
                                 <ChannelRun model={model} channel={channel} run={run} onClose={close} />
                             ) : (
-                                <div className="flex min-h-0 flex-1 flex-col bg-background">
+                                <div
+                                    data-jarvis-brief-sheet-face="launcher"
+                                    className="flex min-h-0 flex-1 flex-col bg-background"
+                                >
                                     <LauncherReading />
                                     <RunLauncher projectPath={channel.projectpath ?? ""} />
                                     <ChannelLaunch channel={channel} />

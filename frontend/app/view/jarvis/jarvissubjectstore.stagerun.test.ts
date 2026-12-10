@@ -1,9 +1,12 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Stage never paints a cut row (docs/superpowers/specs/2026-12-09-large-launch-answers-design.md, decision 3): the
-// active channel's run list comes cut (a goal of 300 characters, no report, no evidence sections), so the run the Stage
-// shows resolves its id from that list and is the run's own WOS object. A cut row painted first would show a cut goal.
+// The Stage draws the run at once, and its body only from the whole run (docs/superpowers/specs/2026-12-10-large-answers-
+// fixups-design.md, decision 2; before it, 2026-12-09-large-launch-answers-design.md, decision 3): the active channel's
+// run list comes cut (a goal of 300 characters, no report, no evidence sections), so the run the Stage shows resolves
+// its id from that list. stageRunAtom is the run's own WOS object once it is loaded, and the list row until then, so the
+// sheet's face is "run" from the first frame and never the launcher. The run sheet reads the object itself (RunSheet's
+// runAtom gate) and draws its body from nothing else, so a cut row is never painted as a body.
 
 import type { PrimitiveAtom } from "jotai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +38,7 @@ vi.mock("@/app/store/wos", async () => {
 import { globalStore } from "@/app/store/jotaiStore";
 import * as WOS from "@/app/store/wos";
 import { activeChannelIdAtom, activeChannelRunsAtom } from "@/app/view/agents/channelsstore";
+import { sheetFace } from "./briefsheetmodel";
 import { activeRunIdAtom, activeSubjectAtom, composingRunAtom, stageRunAtom } from "./jarvissubjectstore";
 
 const wos = WOS as unknown as {
@@ -76,10 +80,35 @@ beforeEach(() => {
     globalStore.set(activeChannelRunsAtom, []);
 });
 
+const objectOf = (id: string) => globalStore.get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", id)));
+
 describe("stageRunAtom", () => {
-    it("is null while the run's own object is still loading: the cut row in the list is never the Stage's run", () => {
+    it("is the list's row while the run's own object is loading, so the sheet's face is the run's from the first frame", () => {
+        const row = cutRow("r1", { status: "executing" });
+        globalStore.set(activeChannelRunsAtom, [row]);
+        const stage = globalStore.get(stageRunAtom);
+        expect(stage).toBe(row);
+        expect(stage?.id).toBe("r1");
+        const subject = globalStore.get(activeSubjectAtom);
+        expect(sheetFace(subject, stage)).toEqual({ kind: "channel", channelId: "c1", body: "run" });
+        // the face is not the launcher for a missing run: that is the face a channel with no run has
+        expect(sheetFace(subject, null)).toEqual({ kind: "channel", channelId: "c1", body: "launcher" });
+    });
+
+    it("leaves the body to the run's own object: while it is unloaded the row's cut goal has no object to be drawn from", () => {
         globalStore.set(activeChannelRunsAtom, [cutRow("r1", { status: "executing" })]);
-        expect(globalStore.get(stageRunAtom)).toBeNull();
+        const stage = globalStore.get(stageRunAtom);
+        // what the sheet draws from (RunSheet's runAtom gate) is empty, and the row it is handed is cut
+        expect(objectOf("r1")).toBeNull();
+        expect(stage?.goal).toHaveLength(300);
+        expect(stage?.report).toBeUndefined();
+        expect(stage?.evidence).toBeUndefined();
+    });
+
+    it("keeps the row's id, status and the fields a header reads while the object is unloaded", () => {
+        globalStore.set(activeChannelRunsAtom, [cutRow("r1", { status: "blocked", mode: "orchestrator" })]);
+        const stage = globalStore.get(stageRunAtom);
+        expect(stage).toMatchObject({ id: "r1", status: "blocked", mode: "orchestrator" });
     });
 
     it("is the run's whole object once it is loaded, with its whole goal, report and evidence", () => {
@@ -91,6 +120,16 @@ describe("stageRunAtom", () => {
         expect(stage?.goal).toBe(LONG_GOAL);
         expect(stage?.report).toBe("The report, in full.");
         expect(stage?.evidence?.summary).toBe("Sealed summary");
+    });
+
+    it("swaps the row for the object when it lands, the same run by id", () => {
+        const row = cutRow("r1", { status: "executing" });
+        globalStore.set(activeChannelRunsAtom, [row]);
+        expect(globalStore.get(stageRunAtom)).toBe(row);
+        const whole = wholeRun("r1", { status: "executing" });
+        wos.setTestObject("run:r1", whole);
+        expect(globalStore.get(stageRunAtom)).toBe(whole);
+        expect(globalStore.get(stageRunAtom)?.id).toBe(row.id);
     });
 
     it("resolves the run from the list as before: the selected run, else the newest live one", () => {

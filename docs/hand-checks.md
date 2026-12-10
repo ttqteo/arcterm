@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **The Stage's sheet is the run's from the first frame** (`stageRunAtom` in `jarvissubjectstore.ts`,
+  `RunSheet` in `runsheet.tsx`; the `run-sheet-done` scenario reads the end state, a unit test the atom, and no one
+  watches the frames). Reload arcterm, then open a channel whose live run you have not opened since (its project in the
+  Brief). The sheet's header (the run's id and "orchestrator run") is there at once and the body fills in a beat later;
+  the launcher ("run this in <project>", the goal field) never shows between them.
 - [ ] (arcterm) **A judge that fails while its agent sleeps tells it after the wake** (`failBrainstormSession`,
   `deliverWhenAwake`; unit tests drive the tick and the hold, never a real sleep). In a brainstorm, start the judge on an
   approach question, put the agent to sleep, and make the judge fail (stop its session's tab, or let it run past its

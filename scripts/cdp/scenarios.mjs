@@ -32147,6 +32147,26 @@ const paletteGoal = {
             await waitForProjectInConfig(h, PALETTE_GOAL_PROJECT);
             const ch = await h.rpc("createchannel", { name: "verify-palette-goal", projectpath: cwd });
             ctx.channelId = ch.oid;
+            // a done run whose lead filed a report and whose evidence is not sealed. The palette's run rows come cut (no
+            // report), so for Open the diff to be offered the row must say it had one: the run's `reported`. The run is
+            // held in the channel's list and never opened, so nothing seals its evidence. Its id is kept off ctx.runId:
+            // a done run cannot be cancelled, and teardown deletes the channel with it.
+            ctx.stamp = `palgoal${Date.now() % 100000}`;
+            const wslist = await h.rpc("workspacelist", null);
+            const created = await h.rpc("createrun", {
+                channelid: ctx.channelId,
+                workspaceid: wslist[0].workspacedata.oid,
+                goal: `verify ${ctx.stamp}: do nothing, make no file changes, stop immediately`,
+                runtime: "claude",
+                mode: "orchestrator",
+                deferstart: true,
+            });
+            ctx.doneRunId = created.run.id;
+            await lookWriteRun(h, { runId: ctx.doneRunId }, {
+                status: "done",
+                completedts: Date.now(),
+                report: "# Done\n\nThe lead's filed report, which is all this run has: no evidence is sealed.",
+            });
             await polishReload(h);
             // the launch block starts in the active project, so the channel is made active the way an agent's
             // reveal does, and the sheet that opens with it is closed again
@@ -32163,7 +32183,7 @@ const paletteGoal = {
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
-            rec("0. an active project with no runs was made", false, ctx.arrangeError);
+            rec("0. an active project with one done run (a filed report, no sealed evidence) was made", false, ctx.arrangeError);
             return steps;
         }
         await h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT);
@@ -32226,6 +32246,42 @@ const paletteGoal = {
                 filled.text.includes("Orchestrator × ") &&
                 runsAfter === runsBefore,
             JSON.stringify({ selected: onOrch?.selected, windowOpen, paletteGone, ...filled, runsBefore, runsAfter })
+        );
+
+        // 5. the palette's run rows come cut, and a cut row says it had a report (`reported`): a done run with a filed report
+        // and no sealed evidence still offers Open the diff
+        const list = ((await h.rpc("getchannelruns", { channelid: ctx.channelId, goalmax: 300 }))?.runs ?? []).find(
+            (r) => r.id === ctx.doneRunId
+        );
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!${NEW_RUN}`, 3000);
+        const reopened = await openPalette(h);
+        await h.ev(setInputExpr(PALETTE_INPUT, "r:"));
+        await paletteStateWhen(h, (s) => s.token === "Runs", 2000);
+        await h.ev(setInputExpr(PALETTE_INPUT, ctx.stamp));
+        const listed = await paletteStateWhen(h, (s) => (s.selected ?? "").includes(ctx.stamp) && s.chip, 8000);
+        await h.ev(paletteKey("ArrowRight"));
+        const acts = await paletteStateWhen(h, (s) => s.drill != null && s.groups.length > 0, 3000);
+        await h.shot("cdp-shots/palette-goal-open-diff.png");
+        const actionRows = acts?.groups.flatMap((g) => g.rows) ?? [];
+        rec(
+            "5. a done run with a filed report and no sealed evidence offers Open the diff, from a run row that comes cut with no report",
+            list?.status === "done" &&
+                !list.evidence &&
+                !list.report &&
+                list.reported === true &&
+                reopened &&
+                (listed?.selected ?? "").includes(ctx.stamp) &&
+                acts != null &&
+                (acts.drill ?? "").includes(ctx.stamp) &&
+                actionRows.some((r) => r.startsWith("Open the diff")),
+            JSON.stringify({
+                row: list && { status: list.status, evidence: list.evidence ?? null, report: list.report ?? null, reported: list.reported },
+                reopened,
+                selected: listed?.selected,
+                drill: acts?.drill,
+                actions: actionRows,
+            })
         );
         return steps;
     },
@@ -76447,13 +76503,19 @@ const agentComposer = {
 // changes. A run's state is written onto a deferred run, the way final-shots seeds one, since no engine reaches it
 // on demand. Every run, the ones stored before slice 5c included, now opens in RunSheet; run-sheet-legacy shows it.
 
-// writes the run, reads it back, and reloads: UpdateObject publishes nothing, and the Brief reads a boot snapshot
-async function lookSeedRun(h, ctx, patch) {
+// writes the run and reads it back: UpdateObject publishes nothing, so the page has not read the run (a scenario that
+// seeds several runs writes each, then reloads once)
+async function lookWriteRun(h, ctx, patch) {
     const oref = `run:${ctx.runId}`;
     const stored = await waveService(h, "object", "GetObject", [oref]);
     await waveService(h, "object", "UpdateObject", [{ ...stored, otype: "run", ...patch }, false], FINAL_SHOTS_UICTX);
     const back = await waveService(h, "object", "GetObject", [oref]);
     if (back?.status !== patch.status) throw new Error(`the run did not keep status ${patch.status}: ${back?.status}`);
+}
+
+// writes the run, reads it back, and reloads: UpdateObject publishes nothing, and the Brief reads a boot snapshot
+async function lookSeedRun(h, ctx, patch) {
+    await lookWriteRun(h, ctx, patch);
     await reloadApp(h);
 }
 
@@ -76473,6 +76535,12 @@ const LOOK_RUN_GOAL = "Raise the retry budget and add Submit";
 const LOOK_RUN_GOAL_TAIL = "and nothing past this word is dropped";
 const LOOK_RUN_GOAL_REST = "Second paragraph, shown by Show more: the cap is read from the policy file and a test pins it.";
 const LOOK_RUN_GOAL_LONG = `${LOOK_RUN_GOAL}: ${"each retry waits a little longer than the one before it, ".repeat(6)}${LOOK_RUN_GOAL_TAIL}`;
+// run-sheet-done's land line: the run ahead in the line has a goal whose first line runs past the 300 characters a list row
+// keeps, so the title the dock names it by (its first line) is cut in the channel's list and is read from the run's own object
+const LOOK_AHEAD_HEAD = "Land the retry budget change first";
+const LOOK_AHEAD_TAIL = "so no part of this title is left out";
+const LOOK_AHEAD_TITLE = `${LOOK_AHEAD_HEAD}: ${"every queued change waits its turn behind this one, ".repeat(7)}${LOOK_AHEAD_TAIL}`;
+const LOOK_FRESH_GOAL = "A run the page has not read yet";
 const LOOK_RUN_VERIFS = [
     { cmd: "go test ./src/retry/...", result: "pass" },
     { cmd: "go vet ./src/retry/...", result: "pass" },
@@ -76503,7 +76571,7 @@ const runSheetDoneLook = {
             });
             ctx.runId = created.run.id;
             const now = Date.now();
-            await lookSeedRun(h, ctx, {
+            await lookWriteRun(h, ctx, {
                 status: "done",
                 report: "",
                 phases: [
@@ -76524,6 +76592,59 @@ const runSheetDoneLook = {
                 },
             });
             ctx.runDone = true;
+
+            // two done runs of the channel's project, one landing behind the other: the first is in its turn, and its goal's
+            // first line runs past the 300 characters a list row keeps; the second is queued. The land is written with
+            // `fixture: true`, which the land driver never tends, so each stays as written.
+            const sealed = {
+                capturedts: now,
+                hash: "",
+                summary: "Landed.",
+                files: [],
+                addtotal: 0,
+                deltotal: 0,
+                verifs: [],
+                artifacts: [],
+                runtimems: 1000,
+                durationms: 2000,
+            };
+            const lineRun = async (goal, land) => {
+                const r = await h.rpc("createrun", {
+                    channelid: ctx.channelId,
+                    workspaceid: wslist[0].workspacedata.oid,
+                    goal,
+                    runtime: "claude",
+                    mode: "orchestrator",
+                    deferstart: true,
+                });
+                await lookWriteRun(h, { runId: r.run.id }, {
+                    status: "done",
+                    report: "",
+                    completedts: now,
+                    evidence: sealed,
+                    land: { ...land, fixture: true },
+                });
+                return r.run.id;
+            };
+            ctx.aheadId = await lineRun(`${LOOK_AHEAD_TITLE}\n\nThe second paragraph of the run ahead.`, { state: "pending" });
+            ctx.behindId = await lineRun("Land the Submit change behind it", { state: "queued", queuedts: now });
+
+            // a run the page has not read: alone in a channel of its own, and live, so the Stage resolves it by default once
+            // the channel is its subject. A second project folder, as a channel is keyed by its path.
+            ctx.freshCwd = mkdtempSync(join(tmpdir(), "verify-run-sheet-fresh-"));
+            const freshCh = await h.rpc("createchannel", { name: "verify-run-sheet-fresh", projectpath: ctx.freshCwd });
+            ctx.freshChannelId = freshCh.oid;
+            const fresh = await h.rpc("createrun", {
+                channelid: ctx.freshChannelId,
+                workspaceid: wslist[0].workspacedata.oid,
+                goal: LOOK_FRESH_GOAL,
+                runtime: "claude",
+                mode: "orchestrator",
+                deferstart: true,
+            });
+            ctx.freshRunId = fresh.run.id;
+            // UpdateObject published nothing and no run was opened, so the page starts without any of these runs' objects
+            await reloadApp(h);
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
         }
@@ -76573,7 +76694,7 @@ const runSheetDoneLook = {
         `);
         // a read that has the goal's head and not its tail is a cut copy (a read with no goal yet is a sheet still loading)
         const cut = reads.filter((t) => t.includes(LOOK_RUN_GOAL) && !t.includes(LOOK_RUN_GOAL_TAIL)).length;
-        return [
+        const steps = [
             {
                 step: "a done run with sealed evidence shows its goal, every landed file, the check tally and the diff link",
                 ok: opened === true && s.done && s.goal && s.files.length === 0 && s.checks && s.diffLink,
@@ -76593,10 +76714,102 @@ const runSheetDoneLook = {
                 detail: JSON.stringify({ reads: reads.length, cut, first: first.slice(0, 700), more }),
             },
         ];
+
+        // The Stage resolves a run from its channel's list, which comes cut, and then reads the run's own object. It is opened
+        // here the way the Brief opens one, by its channel as the subject, not by the run's address, which loads the object
+        // before anything is selected. The page is reloaded first, so it holds neither the channel nor the run. The observer
+        // keeps what the sheet shows after every batch of changes, so the launcher face drawn for the one round trip the object
+        // takes would be among the reads; the launcher's root carries data-jarvis-brief-sheet-face="launcher" (the run sheet's
+        // footer carries "settings"), and nothing but the launcher face draws it.
+        await reloadApp(h);
+        await lookOpen(h, "jarvis");
+        const stage = await lookEval(h, `
+            await until(() => typeof window.__openAddress === "function", 5000);
+            window.__stageReads = [];
+            window.__stageWatch = new MutationObserver(() => {
+                const sheet = document.querySelector("[data-jarvis-brief-sheet]");
+                if (sheet == null) return;
+                window.__stageReads.push({
+                    launcher: sheet.querySelector('[data-jarvis-brief-sheet-face="launcher"]') != null,
+                    run: sheet.querySelector("[data-run-sheet]") != null,
+                    text: flat(sheet).slice(0, 140),
+                });
+            });
+            window.__stageWatch.observe(document.body, { subtree: true, childList: true, characterData: true });
+            const opened = await window.__openAddress(${JSON.stringify(`channel:${ctx.freshChannelId}`)});
+            const drawn = await until(() => document.querySelector("[data-jarvis-brief-sheet] [data-run-sheet]") != null, 8000);
+            await nap(600);
+            window.__stageWatch.disconnect();
+            return { opened, drawn, reads: window.__stageReads };
+        `);
+        await h.shot(lookShot("run-sheet-stage-resolved"));
+        const launcherReads = (stage.reads ?? []).filter((r) => r.launcher).length;
+        // the reads the sheet was open for and the run's object had not landed: the header is the run's, the body is not drawn yet
+        const bodiless = (stage.reads ?? []).filter((r) => !r.launcher && !r.run).length;
+        steps.push({
+            step: "a run the page has not read, opened through its channel as the Stage's subject, never shows the launcher face while its object loads, and then draws the run sheet",
+            ok: stage.opened != null && stage.drawn === true && (stage.reads ?? []).length > 0 && launcherReads === 0,
+            detail: JSON.stringify({ opened: stage.opened, drawn: stage.drawn, reads: (stage.reads ?? []).length, launcherReads, bodiless, first: stage.reads?.[0] }),
+        });
+
+        // The land line names the run ahead by its goal's first line, which runs past the 300 characters a list row keeps: the
+        // row is cut, so the title is read from the run's own object, and the line says "In line to land: #2" until then.
+        const line = await lookEval(h, `
+            window.__landReads = [];
+            window.__landWatch = new MutationObserver(() => {
+                const el = document.querySelector("[data-run-sheet-land-line]");
+                if (el != null) window.__landReads.push(flat(el));
+            });
+            window.__landWatch.observe(document.body, { subtree: true, childList: true, characterData: true });
+            const opened = await window.__openAddress(${JSON.stringify(`run:${ctx.behindId}`)});
+            const named = await until(() => flat(document.querySelector("[data-run-sheet-land-line]")).includes("behind"), 8000);
+            await nap(600);
+            window.__landWatch.disconnect();
+            return { opened, named, reads: window.__landReads };
+        `);
+        await h.shot(lookShot("run-sheet-land-line"));
+        const landReads = line.reads ?? [];
+        const landLast = landReads.at(-1) ?? "";
+        // a read that has the title's head and not its tail is the cut row's first line
+        const landCut = landReads.filter((t) => t.includes(LOOK_AHEAD_HEAD) && !t.includes(LOOK_AHEAD_TAIL)).length;
+        steps.push({
+            step: "a run in line behind one whose goal's first line is over 300 characters reads In line to land: #2, behind that whole first line, and no read shows it cut",
+            ok:
+                line.opened != null &&
+                line.named === true &&
+                landReads.length > 0 &&
+                landLast === `In line to land: #2, behind ${LOOK_AHEAD_TITLE}` &&
+                landCut === 0,
+            detail: JSON.stringify({
+                opened: line.opened,
+                named: line.named,
+                reads: landReads.length,
+                landCut,
+                plain: landReads.filter((t) => t === "In line to land: #2").length,
+                last: landLast.slice(0, 120),
+                lastLength: landLast.length,
+            }),
+        });
+        return steps;
     },
     async teardown(h, ctx) {
-        // a done run cannot be cancelled
-        await teardownFixtureRun(h, ctx.runDone ? { ...ctx, runId: null } : ctx, "run-sheet-done");
+        // a done run cannot be cancelled. The fresh run's channel is its own, and the run is live: it is cancelled, and its
+        // channel and project folder go with it.
+        await teardownFixtureRun(h, ctx.runDone ? { ...ctx, runId: null } : ctx, "run-sheet-done", {
+            what: "cancel the fresh run and delete its channel and project folder",
+            fn: async () => {
+                if (ctx.freshChannelId) {
+                    if (ctx.freshRunId) {
+                        await h
+                            .rpc("cancelrun", { channelid: ctx.freshChannelId, runid: ctx.freshRunId }, { timeout: 90_000 })
+                            .catch((e) => console.error(`run-sheet-done teardown: cancel the fresh run failed: ${e?.message ?? e}`));
+                    }
+                    await deleteChannelWorkerBlocks(h, ctx.freshChannelId).catch(() => {});
+                    await h.rpc("deletechannel", { channelid: ctx.freshChannelId });
+                }
+                if (ctx.freshCwd) rmSync(ctx.freshCwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+            },
+        });
     },
 };
 
