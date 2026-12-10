@@ -10,11 +10,16 @@ import { mistakeLabel } from "./studytips";
 export const TODAY_TOTAL = 3;
 
 /** The dot on the Study tab (spec 2026-12-09-study-tips-design.md, decision 20): today's practice is not finished, or
- *  words of the day are left, or the nudge asks for the toggle back. Nothing until the state has been read, so a tab that
- *  loads before wavesrv answers does not flash one. */
+ *  words of the day are left, or the nudge asks for the toggle back, or this month's test is waiting (`testdue`; spec
+ *  2026-12-10-study-five-features-design.md). Nothing until the state has been read, so a tab that loads before wavesrv
+ *  answers does not flash one. */
 export function studyTabDot(state: StudyState | null): boolean {
     return (
-        state != null && (state.todaydone < TODAY_TOTAL || dailyWords(state.daily).some((w) => !w.done) || state.nudge)
+        state != null &&
+        (state.todaydone < TODAY_TOTAL ||
+            dailyWords(state.daily).some((w) => !w.done) ||
+            state.nudge ||
+            state.testdue === true)
     );
 }
 

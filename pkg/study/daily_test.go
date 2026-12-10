@@ -6,6 +6,7 @@ package study_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -412,6 +413,64 @@ func TestDailyIsMadeOnceADayAndAWordAddedLaterWaits(t *testing.T) {
 	}
 	if e.words(t)["flaky"].Waiting {
 		t.Error("flaky still waits on the day it was chosen")
+	}
+}
+
+// tagWord puts a tag on a notebook word by editing words.json, as the add path of a later task will when it makes one.
+func (e *dailyEnv) tagWord(t *testing.T, word, tag string) {
+	t.Helper()
+	path := filepath.Join(e.dir, "words.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recs []map[string]any
+	if err := json.Unmarshal(raw, &recs); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range recs {
+		if r["word"] == word {
+			r["tags"] = []string{tag}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("%q is not in words.json", word)
+	}
+	raw, err = json.Marshal(recs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDailyAWordYouAddedNeverWaitsBehindTheList(t *testing.T) {
+	e := newDailyEnv(t, []Deck{testDeck("office", 12)})
+	first := dailyWords(e.state(t))
+	if len(first) != 10 {
+		t.Fatalf("the day's list = %v, want ten", first)
+	}
+	// two New words the list does not have: one looked up (tag "looked up"), one the person added (tag "you added")
+	if err := e.vault.AddWords([]wshrpc.StudyWord{{Word: "flaky", Source: wshrpc.StudySource_Reply}, {Word: "runbook", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	e.tagWord(t, "flaky", TagLookedUp)
+	e.tagWord(t, "runbook", TagYouAdded)
+	words := e.words(t)
+	if !words["flaky"].Waiting {
+		t.Errorf("flaky = %+v, want it waiting behind the list", words["flaky"])
+	}
+	if words["runbook"].Waiting {
+		t.Errorf("runbook = %+v, a word tagged %q waits behind the list", words["runbook"], TagYouAdded)
+	}
+	if st := e.state(t); st.Due != 11 {
+		t.Errorf("Due = %d, want the ten of the list and runbook, not flaky", st.Due)
+	}
+	if got := dailyWords(e.state(t)); !reflect.DeepEqual(got, first) {
+		t.Errorf("the list changed during the day: %v then %v", first, got)
 	}
 }
 

@@ -15,7 +15,8 @@
 //   Study tips (docs/superpowers/specs/2026-12-09-study-tips-design.md, decisions 11, 14, 17 and 20), 11-17, each back on
 //   the Agent surface's Today first: the tip of the day above the questions, the catalogue's on a day with no repeated
 //   slip and the person's own on an even day with one (11); `Words of the day 3/10` with three checked, and all ten (12);
-//   the tab's dot staying while the practice is done and words are left, and going when both are done (13); the English
+//   the tab's dot staying while the practice is done and words are left, and going when both are done, and a state with
+//   only `testdue` true (the month's test waiting) lighting it too (13); the English
 //   hours row, Change → Mon–Sat 8:30–17:30 sending `study:hours`, an end before the start refused, Off sending `off`
 //   (14); a kind id read as its label in the closing line and in the Notebook's repeated mistakes (15); a click on the tip
 //   landing on the Study surface's Tips tab at that tip (16); `Learn them` landing on its Words tab with the review card
@@ -523,15 +524,18 @@ export default function (kit) {
                         case "studywordadd":
                             m.calls.push({ command, data });
                             return Promise.resolve({
-                                word: data.word,
-                                vi: data.vi,
-                                source: data.source,
-                                added: Date.now(),
-                                due: Date.now(),
-                                interval: 0,
-                                strength: 0,
-                                reps: 0,
-                                lapses: 0,
+                                word: {
+                                    word: data.word,
+                                    vi: data.vi,
+                                    source: data.source,
+                                    added: Date.now(),
+                                    due: Date.now(),
+                                    interval: 0,
+                                    strength: 0,
+                                    reps: 0,
+                                    lapses: 0,
+                                },
+                                existed: false,
                             });
                         case "studytodaycheck": {
                             m.calls.push({ command, data });
@@ -1092,8 +1096,12 @@ export default function (kit) {
                 await shot(h, "13-dot-words-left");
                 const bothDone = await read({ todaydone: 3, daily: DAILY(10) });
                 const practiceLeft = await read({ todaydone: 1, daily: DAILY(10) });
+                // the monthly test alone (testdue, with the practice and the ten words done) lights it, and it goes once taken
+                const testDue = await read({ todaydone: 3, daily: DAILY(10), testdue: true });
+                await shot(h, "13-dot-test-due");
+                const testTaken = await read({ todaydone: 3, daily: DAILY(10) });
                 rec(
-                    `${name}: the Study tab and the Today sub-tab wear their dot while a word of the day is left though all three answers are checked, and lose it when the practice and the ten words are both done; one answer left keeps it with every word done; a day with no list and the practice done has none`,
+                    `${name}: the Study tab and the Today sub-tab wear their dot while a word of the day is left though all three answers are checked, and lose it when the practice and the ten words are both done; one answer left keeps it with every word done; a day with no list and the practice done has none; the month's test waiting (testdue) alone, with the practice and the ten words done, lights both again, and they go out once the test is taken`,
                     noList.tab === false &&
                         noList.sub === false &&
                         wordsLeft.tab === true &&
@@ -1101,8 +1109,12 @@ export default function (kit) {
                         bothDone.tab === false &&
                         bothDone.sub === false &&
                         practiceLeft.tab === true &&
-                        practiceLeft.sub === true,
-                    { noList, wordsLeft, bothDone, practiceLeft }
+                        practiceLeft.sub === true &&
+                        testDue.tab === true &&
+                        testDue.sub === true &&
+                        testTaken.tab === false &&
+                        testTaken.sub === false,
+                    { noList, wordsLeft, bothDone, practiceLeft, testDue, testTaken }
                 );
             });
 

@@ -16,6 +16,7 @@ import { finalShotsViewerOpenAtom } from "@/app/view/jarvis/finalshotsstore";
 import { tourAtom, tourMenuOpenAtom } from "@/app/view/jarvis/jarvistourstore";
 import { petPeekOpenAtom } from "@/app/view/jarvis/petstore";
 import { dagModalStateAtom } from "@/app/view/orchestrate/dagmodalstate";
+import { studyTourAtom } from "@/app/view/study/studytourstore";
 import { setPlatform } from "@/util/platformutil";
 import { atom } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +27,8 @@ import {
     buildJarvisBindings,
     buildJarvisTourBindings,
     buildListNavBindings,
+    buildStudyBindings,
+    buildStudyTourBindings,
 } from "./bindings";
 import {
     claimKeys,
@@ -497,6 +500,74 @@ describe("the Jarvis tour over the Jarvis surface", () => {
         expect(deriveKeyContext().modalOpen).toBe(true);
         expect(picked("Escape")).not.toBe("surface:back-home");
         expect(picked("Enter")).not.toBe("list:activate");
+        unbind();
+    });
+});
+
+describe("the Study tour over the Study surface", () => {
+    afterEach(() => {
+        globalStore.set(studyTourAtom, null);
+        globalStore.set(tourAtom, null);
+        vi.unstubAllGlobals();
+    });
+
+    // the Words tab's keys are registered before the tour's; matchBinding runs the first active binding for a key, so
+    // without the tour counting as a modal the digits would grade a card under it
+    function setup() {
+        vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
+        vi.stubGlobal("document", { activeElement: null });
+        const model = {
+            surfaceAtom: atom<SurfaceKey>("study"),
+            paletteOpenAtom: atom(false),
+            launcherAtom: atom<LauncherKind | null>(null),
+            newInitiativeOpenAtom: atom(false),
+            newProjectOpenAtom: atom(false),
+            focusIdAtom: atom<string | undefined>(undefined),
+        } as unknown as AgentsViewModel;
+        const bindings = [
+            ...buildGlobalBindings(model),
+            ...buildStudyBindings({ reveal: () => true, grade: () => true, write: () => true, vi: () => true }),
+            ...buildStudyTourBindings({ next() {}, back() {}, close() {} }),
+        ];
+        const unbind = initKeybindingDispatcher(model);
+        const picked = (key: string) => {
+            const r = matchBinding(ev(key), deriveKeyContext(), bindings);
+            return r.kind === "run" ? r.binding.id : r.kind;
+        };
+        return { picked, unbind };
+    }
+
+    it("takes →, Enter, ← and Escape while it shows, and stands the Words keys down", () => {
+        const { picked, unbind } = setup();
+        expect(picked("1")).toBe("study:grade-1");
+        globalStore.set(studyTourAtom, 0);
+        expect(deriveKeyContext().modalOpen).toBe(true);
+        expect(picked("ArrowRight")).toBe("study-tour:next");
+        expect(picked("Enter")).toBe("study-tour:next-enter");
+        expect(picked("ArrowLeft")).toBe("study-tour:back");
+        expect(picked("Escape")).toBe("study-tour:close");
+        expect(picked("1")).not.toBe("study:grade-1");
+        expect(picked("v")).not.toBe("study:vi");
+        unbind();
+    });
+
+    it("leaves the keys to the surface once it ends", () => {
+        const { picked, unbind } = setup();
+        globalStore.set(studyTourAtom, 3);
+        globalStore.set(studyTourAtom, null);
+        expect(deriveKeyContext().modalOpen).toBe(false);
+        expect(picked("1")).toBe("study:grade-1");
+        expect(picked("v")).toBe("study:vi");
+        expect(picked("ArrowRight")).not.toBe("study-tour:next");
+        unbind();
+    });
+
+    it("does not take the Jarvis tour's keys, and the Jarvis tour does not take its", () => {
+        const { picked, unbind } = setup();
+        globalStore.set(tourAtom, { track: "brief", index: 0 });
+        // the Jarvis tour counts as a modal everywhere, but only its own keys answer to it
+        expect(picked("ArrowRight")).not.toBe("study-tour:next");
+        expect(picked("Escape")).not.toBe("study-tour:close");
         unbind();
     });
 });

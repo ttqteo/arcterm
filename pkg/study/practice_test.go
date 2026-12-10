@@ -254,7 +254,7 @@ func TestPracticeHeadlessRunsTwoAtOnce(t *testing.T) {
 	var running, peak atomic.Int32
 	release := make(chan struct{})
 	old := execHeadless
-	execHeadless = func(ctx context.Context, system, prompt string) (string, error) {
+	execHeadless = func(ctx context.Context, model, system, prompt string) (string, error) {
 		n := running.Add(1)
 		for {
 			p := peak.Load()
@@ -304,10 +304,42 @@ func TestPracticeHeadlessRunsTwoAtOnce(t *testing.T) {
 	}
 }
 
+// RunHeadless is haiku and RunHeadlessSonnet is sonnet, and both hold one of the same two slots
+func TestPracticeHeadlessSonnetRunsTheSonnetModelInTheSameSlots(t *testing.T) {
+	var models []string
+	var held int
+	old := execHeadless
+	execHeadless = func(ctx context.Context, model, system, prompt string) (string, error) {
+		models = append(models, model)
+		held = len(headlessSlots)
+		return "ok", nil
+	}
+	t.Cleanup(func() { execHeadless = old })
+
+	if _, err := RunHeadless(context.Background(), "system", "prompt"); err != nil {
+		t.Fatal(err)
+	}
+	if held != 1 {
+		t.Errorf("RunHeadless held %d slots, want 1", held)
+	}
+	if _, err := RunHeadlessSonnet(context.Background(), "system", "prompt"); err != nil {
+		t.Fatal(err)
+	}
+	if held != 1 {
+		t.Errorf("RunHeadlessSonnet held %d slots, want the same shared 1", held)
+	}
+	if len(models) != 2 || models[0] != "haiku" || models[1] != "sonnet" {
+		t.Errorf("models = %v, want haiku then sonnet", models)
+	}
+	if len(headlessSlots) != 0 {
+		t.Errorf("%d slots still held", len(headlessSlots))
+	}
+}
+
 func TestPracticeHeadlessAnAskThatGivesUpWhileQueuedFreesNothingAndTakesNothing(t *testing.T) {
 	release := make(chan struct{})
 	old := execHeadless
-	execHeadless = func(ctx context.Context, system, prompt string) (string, error) {
+	execHeadless = func(ctx context.Context, model, system, prompt string) (string, error) {
 		select {
 		case <-release:
 		case <-ctx.Done():

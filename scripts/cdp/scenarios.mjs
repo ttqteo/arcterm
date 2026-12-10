@@ -132,6 +132,11 @@ import studyToggleScenarios from "./scenarios-study-toggle.mjs";
 import studyChatScenarios from "./scenarios-study-chat.mjs";
 import studyRailScenarios from "./scenarios-study-rail.mjs";
 import studySurfaceScenarios from "./scenarios-study-surface.mjs";
+import studyWordsAddScenarios from "./scenarios-study-words-add.mjs";
+import studyChatAddScenarios from "./scenarios-study-chat-add.mjs";
+import studyTestScenarios from "./scenarios-study-test.mjs";
+import studyAgentScenarios from "./scenarios-study-agent.mjs";
+import studyTourScenarios from "./scenarios-study-tour.mjs";
 import agentAccountScenarios from "./scenarios-agent-account.mjs";
 import gitAccountsScenarios from "./scenarios-git-accounts.mjs";
 import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
@@ -80366,6 +80371,11 @@ export const SCENARIOS = [
     ...studyChatScenarios(CR_KIT),
     ...studyRailScenarios(CR_KIT),
     ...studySurfaceScenarios(CR_KIT),
+    ...studyWordsAddScenarios(CR_KIT),
+    ...studyChatAddScenarios(CR_KIT),
+    ...studyTestScenarios(CR_KIT),
+    ...studyAgentScenarios(CR_KIT),
+    ...studyTourScenarios(CR_KIT),
     ...laterCardScenarios(CR_KIT),
     ...agentAccountScenarios(CR_KIT),
     ...gitAccountsScenarios(CR_KIT),

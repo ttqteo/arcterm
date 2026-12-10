@@ -19,6 +19,7 @@ const (
 	TagLookedUp   = "looked up"    // the person looked the word up in Quick translate
 	TagYouWroteIt = "you wrote it" // the person used the word right in a message of their own
 	TagWordList   = "word list"    // the word came from a word list (decks.go) when a day's list of new words needed it
+	TagYouAdded   = "you added"    // the person added the word by hand or from Chat; it is never held back behind the day's list
 )
 
 // wordRec is a notebook entry as the file keeps it: the entry the RPC returns, plus the day a use of it was last credited

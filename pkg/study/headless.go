@@ -26,17 +26,26 @@ const (
 	HeadlessModel = "haiku"
 	// HeadlessEffort is how hard it thinks first: low, as the answers are short tagged lines
 	HeadlessEffort = "low"
+	// SonnetModel and SonnetEffort are for the monthly test, which writes texts and questions and grades a piece of
+	// writing: work a haiku does not do well enough
+	SonnetModel  = "sonnet"
+	SonnetEffort = "medium"
 	// the calls let run at once
 	headlessParallel = 2
 	// a call that has not answered by then is dropped
 	headlessTimeout = 60 * time.Second
+	// the same for a sonnet call, which writes more and thinks first
+	sonnetTimeout = 3 * time.Minute
 )
 
 // Runner makes one model call: the system prompt and the prompt in, the model's whole answer out. Every function of this
 // package that runs a model takes one, so a test stubs it; RunHeadless is the production one.
 type Runner func(ctx context.Context, system, prompt string) (string, error)
 
-var _ Runner = RunHeadless
+var (
+	_ Runner = RunHeadless
+	_ Runner = RunHeadlessSonnet
+)
 
 // the slots of RunHeadless, shared by every caller in the process
 var headlessSlots = make(chan struct{}, headlessParallel)
@@ -47,8 +56,8 @@ var headlessWorkDir = sync.OnceValues(func() (string, error) {
 	return dir, os.MkdirAll(dir, 0o700)
 })
 
-// the claude call itself, a variable so a test can stand in for the process
-var execHeadless = func(ctx context.Context, system, prompt string) (string, error) {
+// the claude call itself, a variable so a test can stand in for the process; model is the alias it runs on
+var execHeadless = func(ctx context.Context, model, system, prompt string) (string, error) {
 	spec, ok := consult.SpecFor("claude")
 	if !ok {
 		return "", errors.New("study: claude has no headless spec")
@@ -57,9 +66,13 @@ var execHeadless = func(ctx context.Context, system, prompt string) (string, err
 	if err != nil {
 		return "", err
 	}
-	spec.BaseArgs = append(consult.ClaudeArgs(consult.CallOpts{Model: HeadlessModel}),
+	effort := HeadlessEffort
+	if model == SonnetModel {
+		effort = SonnetEffort
+	}
+	spec.BaseArgs = append(consult.ClaudeArgs(consult.CallOpts{Model: model}),
 		"--setting-sources", "", "--system-prompt", system, "--no-session-persistence", "--disable-slash-commands",
-		"--effort", HeadlessEffort)
+		"--effort", effort)
 	out, err := consult.Run(ctx, spec, dir, prompt, func(string) {})
 	return strings.TrimSpace(out), err
 }
@@ -68,7 +81,17 @@ var execHeadless = func(ctx context.Context, system, prompt string) (string, err
 // At most two calls run at once; one that waits for a slot or runs past a minute is dropped with ctx's error. A prompt
 // from BuildCall opens with its own line, so a message that starts with "-" is no flag for claude.
 func RunHeadless(ctx context.Context, system, prompt string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, headlessTimeout)
+	return runHeadless(ctx, HeadlessModel, headlessTimeout, system, prompt)
+}
+
+// RunHeadlessSonnet is RunHeadless on sonnet with medium effort and three minutes: the monthly test's texts and grading.
+// It takes the same two slots, so a test and the haiku calls never run more than two claudes together.
+func RunHeadlessSonnet(ctx context.Context, system, prompt string) (string, error) {
+	return runHeadless(ctx, SonnetModel, sonnetTimeout, system, prompt)
+}
+
+func runHeadless(ctx context.Context, model string, timeout time.Duration, system, prompt string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	select {
 	case headlessSlots <- struct{}{}:
@@ -76,5 +99,5 @@ func RunHeadless(ctx context.Context, system, prompt string) (string, error) {
 		return "", ctx.Err()
 	}
 	defer func() { <-headlessSlots }()
-	return execHeadless(ctx, system, prompt)
+	return execHeadless(ctx, model, system, prompt)
 }

@@ -249,7 +249,7 @@ export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: 
                         ) : surface === "usage" ? (
                             <UsageSurface model={model} />
                         ) : surface === "study" ? (
-                            <StudySurface />
+                            <StudySurface model={model} />
                         ) : surface === "library" ? (
                             <LibrarySurface model={model} />
                         ) : surface === "code" ? (

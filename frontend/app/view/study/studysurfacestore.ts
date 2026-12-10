@@ -15,7 +15,7 @@ import { feed, studyWordsAtom } from "./studyrailstore";
 import { closeUseIt, startUseIt } from "./studyuseit";
 import type { Grade, WordFilter } from "./studywords";
 
-export type StudyTab = "overview" | "words" | "tips";
+export type StudyTab = "overview" | "words" | "tips" | "test";
 
 /** The tab the surface is on. The router writes it before the surface mounts (openStudyTab). */
 export const studyTabAtom = atom<StudyTab>("overview") as PrimitiveAtom<StudyTab>;
