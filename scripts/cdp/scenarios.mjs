@@ -51642,7 +51642,7 @@ const chatQuote = {
                 { sel3b, up3b, hint3b, gone3b, text3b, caret3b }
             );
 
-            // 3c. a copy button sits beside the ↩ with a c hint: Ctrl+C, and a press on it, copy the selection (its
+            // 3c. a copy button sits beside the ↩, its c hint only while Ctrl is held: Ctrl+C, and a press on it, copy the selection (its
             // label reads Copied only once the clipboard took the text), and the selection, both buttons and the box stay
             const copyBtn = `document.querySelector("[data-chat-quote-copy]")`;
             const copyLabel = () => h.ev(`${copyBtn}?.getAttribute("aria-label")`);
@@ -51656,10 +51656,19 @@ const chatQuote = {
                     ? { hint: ${copyBtn}.textContent.trim().toLowerCase(), sameRow: Math.abs(a.top - b.top) < 1, beside: b.left >= a.right && b.left - a.right < 6, w: Math.round(b.width), inView: b.right <= window.innerWidth }
                     : null;
             })()`);
+            // the c hint shows only while Ctrl is held, and the ↩'s q (a bare key, dead under Ctrl) steps aside for it
+            let held3c = null;
+            let released3c = null;
             if (up3c) {
                 // modifiers 2: Ctrl (the scenarios run on Windows, where Ctrl+C is copy)
+                await h.cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Control", code: "ControlLeft", modifiers: 2, windowsVirtualKeyCode: 17 });
+                await polishNap(60);
+                held3c = await h.ev(`({ copy: ${copyBtn}?.textContent.trim().toLowerCase(), reply: ${small}?.textContent.trim().toLowerCase() })`);
                 await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", modifiers: 2, windowsVirtualKeyCode: 67 });
                 await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", modifiers: 2, windowsVirtualKeyCode: 67 });
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Control", code: "ControlLeft", modifiers: 0, windowsVirtualKeyCode: 17 });
+                await polishNap(60);
+                released3c = await h.ev(`({ copy: ${copyBtn}?.textContent.trim().toLowerCase(), reply: ${small}?.textContent.trim().toLowerCase() })`);
             }
             const copied3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
             await polishNap(150);
@@ -51670,10 +51679,14 @@ const chatQuote = {
             const again3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
             const text3c = await boxText();
             rec(
-                "3c. a copy button with a c hint sits beside the ↩: Ctrl+C, and a press on it, copy the selection (a check for a moment), keeping the selection, both buttons and the box",
+                "3c. a copy button sits beside the ↩, its c hint shown only while Ctrl is held (the ↩'s q hidden then): Ctrl+C, and a press on it, copy the selection (a check for a moment), keeping the selection, both buttons and the box",
                 sel3c &&
                     up3c &&
-                    place3c?.hint === "c" &&
+                    place3c?.hint === "" &&
+                    held3c?.copy === "c" &&
+                    held3c?.reply === "" &&
+                    released3c?.copy === "" &&
+                    released3c?.reply === "q" &&
                     place3c?.sameRow === true &&
                     place3c?.beside === true &&
                     place3c?.inView === true &&
@@ -51684,7 +51697,7 @@ const chatQuote = {
                     pressed3c &&
                     again3c &&
                     text3c === text3b,
-                { sel3c, up3c, place3c, copied3c, kept3c, back3c, pressed3c, again3c, text3c, label: await copyLabel() }
+                { sel3c, up3c, place3c, held3c, released3c, copied3c, kept3c, back3c, pressed3c, again3c, text3c, label: await copyLabel() }
             );
             await h.ev(`window.getSelection().removeAllRanges()`);
 

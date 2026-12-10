@@ -576,12 +576,12 @@ export default function (kit) {
 
                 const gaps = bar?.buttons.slice(1).map((b, i) => b.left - bar.buttons[i].right) ?? [];
                 rec(
-                    `${name} (the bar): with a passage of Chat selected the floating bar has three buttons side by side, ↩ q, Copy c and Ask a (each an icon and its hint, ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window`,
+                    `${name} (the bar): with a passage of Chat selected the floating bar has three buttons side by side, ↩ q, Copy and Ask a (each an icon, the two bare keys hinted, Copy's c only while Ctrl is held; ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window`,
                     sel &&
                         barUp &&
                         bar != null &&
                         bar.buttons.map((b) => b.label).join() === "Reply,Copy,Ask privately" &&
-                        bar.buttons.map((b) => b.hint).join() === "q,c,a" &&
+                        bar.buttons.map((b) => b.hint).join() === "q,,a" &&
                         bar.buttons.every((b) => b.icon && b.width === BTN_W && b.top === bar.buttons[0].top) &&
                         gaps.length === 2 &&
                         gaps.every((g) => Math.abs(g - BTN_GAP) < 0.6) &&

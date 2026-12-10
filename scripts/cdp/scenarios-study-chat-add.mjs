@@ -399,14 +399,14 @@ export default function (kit) {
                 await shot(h, "1-bar");
                 const gaps = bar?.buttons.slice(1).map((b, i) => b.left - bar.buttons[i].right) ?? [];
                 rec(
-                    `${name}: selecting "${WORD}" in the reply raises the floating bar with three buttons side by side, ↩ q, Copy c and Ask privately a (each an icon and its hint, ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window, and no Add to words button`,
+                    `${name}: selecting "${WORD}" in the reply raises the floating bar with three buttons side by side, ↩ q, Copy and Ask privately a (each an icon, the two bare keys hinted; ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window, and no Add to words button`,
                     ready &&
                         sel &&
                         barUp &&
                         bar != null &&
                         noAdd &&
                         bar.buttons.map((b) => b.label).join() === "Reply,Copy,Ask privately" &&
-                        bar.buttons.map((b) => b.hint).join() === "q,c,a" &&
+                        bar.buttons.map((b) => b.hint).join() === "q,,a" &&
                         bar.buttons.every((b) => b.icon && b.width === BTN_W && b.top === bar.buttons[0].top) &&
                         gaps.length === 2 &&
                         gaps.every((g) => Math.abs(g - BTN_GAP) < 0.6) &&
