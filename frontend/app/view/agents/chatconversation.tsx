@@ -218,8 +218,8 @@ import {
     transcriptPlace,
     type PlaceAnchor,
 } from "./transcriptplace";
-import { markTurnsUnread, takeUnreadOpen } from "./unreadagentsstore";
-import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
+import { markTurnsUnread, noteUnreadOpenedAt, takeUnreadOpen, unreadOpenedAt } from "./unreadagentsstore";
+import { chatTurns, returnsToKeptPlace, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
 
 /** A sent card shows this many of its lines until it is opened. */
 const SENT_FOLD_LINES = 3;
@@ -2014,6 +2014,24 @@ export function ChatConversation({
             return;
         }
         const at = rule.key === "" ? -1 : items.findIndex((it) => it.key === rule.key);
+        const first = at >= 0 ? anchorOf(entries, keyIndex(rule.key)) : undefined;
+        // back on the turn it already went to, which the reader left part read: the kept place restores them (the
+        // effect above runs once the open is taken), where they were, not at the turn's start again
+        if (
+            unread != null &&
+            returnsToKeptPlace(
+                unreadOpenedAt(unread.agentId),
+                first,
+                placeId != null && transcriptPlace(placeId) != null
+            )
+        ) {
+            setJumpedSeq(rule.seq);
+            takeUnreadOpen(unread.agentId);
+            getApi().sendLog(
+                `[chat-unread] back at the turn already opened at, to the kept place (${rule.n} of ${rule.of} unread, ${placeId})`
+            );
+            return;
+        }
         const need = items.length - at;
         if (at >= 0 && need > visible.length) {
             setWin((w) => ({ ...w, shown: need })); // drawn on the next render, when this runs again
@@ -2023,6 +2041,7 @@ export function ChatConversation({
         setJumpedSeq(rule.seq);
         if (unread != null) {
             takeUnreadOpen(unread.agentId);
+            noteUnreadOpenedAt(unread.agentId, first);
         }
         // a diagnostic, to see what opens Chat above the end: the count it came with and the turns it found for it
         getApi().sendLog(

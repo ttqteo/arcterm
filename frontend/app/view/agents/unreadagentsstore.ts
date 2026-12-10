@@ -22,6 +22,7 @@ import { agentGridAtom } from "./gridstore";
 import { rosterSeededAtom } from "./liveagents";
 import { sleepingRestingJudges } from "./pairmodel";
 import { usePairs, useRestingJudges } from "./pairstore";
+import type { PlaceAnchor } from "./transcriptplace";
 import {
     compactingIds,
     nestedIds,
@@ -151,6 +152,24 @@ export function takeUnreadOpen(agentId: string): void {
     }
 }
 
+// The first unread turn each agent's Chat last went to, by its anchor (transcriptplace.ts). Unlike the taken set it outlives
+// the agent leaving the screen: back on the same turn, Chat opens at the reader's kept place (unreadturns.ts
+// returnsToKeptPlace). Gone once the agent has nothing unread, or the person marks turns unread again.
+const openedAt = new Map<string, PlaceAnchor>();
+
+export function unreadOpenedAt(agentId: string): PlaceAnchor | undefined {
+    return openedAt.get(agentId);
+}
+
+/** Chat went to the unread turn at `anchor`; undefined forgets it. */
+export function noteUnreadOpenedAt(agentId: string, anchor: PlaceAnchor | undefined): void {
+    if (anchor == null) {
+        openedAt.delete(agentId);
+    } else {
+        openedAt.set(agentId, anchor);
+    }
+}
+
 /** The agents the person marked unread from a turn while on screen: their Chat reads nothing (chatunread.ts) until the
  *  person scrolls it down (releaseUnreadHold) or the agent leaves the screen, so the turns they marked are not read
  *  again only because they sit in view, nor when the person scrolls up away from them. */
@@ -175,6 +194,7 @@ export function markTurnsUnread(agentId: string, count: number): void {
     const next = new Map(globalStore.get(unreadAgentsAtom));
     next.set(agentId, Math.max(1, count));
     globalStore.set(unreadAgentsAtom, next);
+    openedAt.delete(agentId);
     globalStore.set(unreadHoldAtom, new Set([...globalStore.get(unreadHoldAtom), agentId]));
     globalStore.set(unreadMarkedAtom, new Set([...globalStore.get(unreadMarkedAtom), agentId]));
 }
@@ -199,6 +219,7 @@ export function readTurns(agentId: string, count: number): void {
     } else {
         next.delete(agentId);
         dropMarked((id) => id !== agentId);
+        openedAt.delete(agentId);
     }
     globalStore.set(unreadAgentsAtom, next);
 }

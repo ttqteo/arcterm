@@ -99,6 +99,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Chat keeps your place in a reply you were part way through. Before, each time you came back to the agent, Chat
+  jumped up to the start of that new turn again.
 - On Windows, a board's list or a drawing turn no longer fails with "the board's file won't open" while the board is
   being saved, and an agent's drawing no longer stalls for seconds on a busy machine.
 - A brainstorm's judge that fails while you have its agent asleep now tells the agent once you wake it. Before, the

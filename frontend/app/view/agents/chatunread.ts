@@ -7,6 +7,7 @@
 // focused, and not before the conversation went where it opens (`armed`): a view still at the end it first drew would
 // read every turn at once.
 
+import { getApi } from "@/app/store/global";
 import { useAtomValue } from "jotai";
 import { useEffect, useMemo, type RefObject } from "react";
 import { isNearBottom } from "./agentsviewmodel";
@@ -151,8 +152,17 @@ export function useUnreadReading(
                 root
                     .querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`)
                     ?.getBoundingClientRect().bottom ?? null;
-            const read = turnsRead(found, endBottom, viewBottom, isNearBottom(scroller));
-            readTurns(agentId, countAfterRead(count, found.length, read));
+            const atEnd = isNearBottom(scroller);
+            const read = turnsRead(found, endBottom, viewBottom, atEnd);
+            const next = countAfterRead(count, found.length, read);
+            if (next < count) {
+                // a diagnostic: a turn counted read while its reply still ran on below the view (2026-12-10)
+                const ends = found.map((t) => `${t.end}@${Math.round(endBottom(t.end) ?? -1)}`).join(",");
+                getApi().sendLog(
+                    `[chat-read] ${agentId}: ${count} -> ${next} (found ${found.length}, read ${read}, atEnd ${atEnd}), ends ${ends || "none"}, viewBottom ${Math.round(viewBottom)} (pad ${Math.round(pad)}), scroll ${Math.round(scroller.scrollTop)}+${scroller.clientHeight} of ${scroller.scrollHeight}, turns ${turns.length}`
+                );
+            }
+            readTurns(agentId, next);
         };
         const schedule = () => {
             if (frame === 0) {
