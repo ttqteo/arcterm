@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RAIL_ORDER, SURFACE_ORDER } from "./agents";
-import { CORE_ITEMS, ITEMS, TOOL_ITEMS } from "./navrail";
+import { CORE_ITEMS, ITEMS, TOOL_ITEMS } from "./navitems";
 import { surfaceChordDigit } from "./surfaceorder";
 
 describe("SURFACE_ORDER", () => {

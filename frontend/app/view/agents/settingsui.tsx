@@ -25,7 +25,7 @@ import type { SurfaceKey } from "./agents";
 import type { StartupSurface } from "./cockpitprefsstore";
 import { createCommitGate } from "./commitgate";
 import type { Runtime } from "./launch";
-import { ITEMS } from "./navrail";
+import { ITEMS } from "./navitems";
 import { keyPillTitle, rowKeys, type SettingRowDef } from "./settingsmodel";
 
 export type RowCtxValue = {
