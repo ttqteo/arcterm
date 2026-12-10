@@ -51640,7 +51640,7 @@ const chatQuote = {
                 { sel3b, up3b, hint3b, gone3b, text3b, caret3b }
             );
 
-            // 3c. a copy button sits beside the ↩ with a c hint: the c key, and a press on it, copy the selection (its
+            // 3c. a copy button sits beside the ↩ with a c hint: Ctrl+C, and a press on it, copy the selection (its
             // label reads Copied only once the clipboard took the text), and the selection, both buttons and the box stay
             const copyBtn = `document.querySelector("[data-chat-quote-copy]")`;
             const copyLabel = () => h.ev(`${copyBtn}?.getAttribute("aria-label")`);
@@ -51655,8 +51655,9 @@ const chatQuote = {
                     : null;
             })()`);
             if (up3c) {
-                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", text: "c", windowsVirtualKeyCode: 67 });
-                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", windowsVirtualKeyCode: 67 });
+                // modifiers 2: Ctrl (the scenarios run on Windows, where Ctrl+C is copy)
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", modifiers: 2, windowsVirtualKeyCode: 67 });
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", modifiers: 2, windowsVirtualKeyCode: 67 });
             }
             const copied3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
             await polishNap(150);
@@ -51667,7 +51668,7 @@ const chatQuote = {
             const again3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
             const text3c = await boxText();
             rec(
-                "3c. a copy button with a c hint sits beside the ↩: c, and a press on it, copy the selection (a check for a moment), keeping the selection, both buttons and the box",
+                "3c. a copy button with a c hint sits beside the ↩: Ctrl+C, and a press on it, copy the selection (a check for a moment), keeping the selection, both buttons and the box",
                 sel3c &&
                     up3c &&
                     place3c?.hint === "c" &&
@@ -51896,10 +51897,11 @@ const chatQuote = {
             const wantBody = (text) =>
                 new RegExp(`^From agent "${CQ_NAME}" \\(agent:${A}\\), \\d{4}-\\d{2}-\\d{2}\\n\\n> ${text}$`);
             rec(
-                "10. the menu reads Reply, Copy, Ask privately, Save as idea, Save for later (no initiative named: the agent is linked to none), Add note; Save as idea makes an idea named by the passage, in the agent's project, no chunks, whose one note is yours: where it was said, then the passage quoted; a toast says so with Open",
+                "10. the menu reads Reply, Copy, Ask privately, Add to words, Save as idea, Save for later (no initiative named: the agent is linked to none), Add note; Save as idea makes an idea named by the passage, in the agent's project, no chunks, whose one note is yours: where it was said, then the passage quoted; a toast says so with Open",
                 sel10 &&
                     up10 &&
-                    JSON.stringify(menu10) === JSON.stringify(["Reply", "Copy", "Ask privately", "Save as idea", "Save for later", "Add note"]) &&
+                    JSON.stringify(menu10) ===
+                        JSON.stringify(["Reply", "Copy", "Ask privately", "Add to words", "Save as idea", "Save for later", "Add note"]) &&
                     later10?.found === true &&
                     later10?.sublabel == null &&
                     pressed10 &&

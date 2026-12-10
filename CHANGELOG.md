@@ -32,6 +32,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In Chat, with text selected, Ctrl+C (⌘C on a Mac) copies it and shows the Copy button's check. A bare c no longer
+  copies.
+
 ## 1.18.1 — 2026-12-10
 
 ### Added

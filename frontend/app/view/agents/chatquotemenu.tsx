@@ -44,6 +44,7 @@ import { InitiativePicker } from "@/app/view/jarvis/initiativepicker";
 import { openAddress } from "@/app/view/jarvis/openref";
 import { addStudyWord, checkAddWord } from "@/app/view/study/studyaddword";
 import { formatChordString } from "@/util/keysym";
+import { isMacOS } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import { BookPlus, Check, Clock, Copy, Lightbulb, MessageCircleQuestion, Reply, StickyNote } from "lucide-react";
@@ -688,8 +689,8 @@ export function QuoteMenu({
         );
         return true;
     }, [rootRef, target]);
-    // q replies, c copies and (where it is offered) a asks too, while the buttons show: never from a box being typed in,
-    // which takes the letter
+    // q replies, Ctrl+C (⌘C on a Mac) copies and (where it is offered) a asks too, while the buttons show: never from a
+    // box being typed in, which takes the key. Copy keeps the system's chord, so a bare c does nothing here
     const shown = at != null;
     useEffect(() => {
         if (!shown) {
@@ -698,10 +699,11 @@ export function QuoteMenu({
             return;
         }
         const onKey = (e: globalThis.KeyboardEvent) => {
+            const mod = isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+            const isCopy = e.key.toLowerCase() === "c" && mod && !e.shiftKey;
+            const isLetter = (e.key === "q" || (e.key === "a" && ask != null)) && !e.ctrlKey && !e.metaKey;
             if (
-                (e.key !== "q" && e.key !== "c" && !(e.key === "a" && ask != null)) ||
-                e.ctrlKey ||
-                e.metaKey ||
+                (!isCopy && !isLetter) ||
                 e.altKey ||
                 e.repeat ||
                 editable(e.target as Node | null) ||
@@ -710,7 +712,7 @@ export function QuoteMenu({
             ) {
                 return;
             }
-            if (e.key === "c") {
+            if (isCopy) {
                 if (copy()) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -809,7 +811,7 @@ export function QuoteMenu({
                           <button
                               type="button"
                               data-chat-quote-copy
-                              title={`Copy the selection (${formatChordString("c")})`}
+                              title={`Copy the selection (${formatChordString("Mod:c")})`}
                               aria-label={copied ? "Copied" : "Copy"}
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={copy}
