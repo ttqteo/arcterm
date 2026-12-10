@@ -11,11 +11,13 @@
 //
 // English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md, Lookups) listens here: an answer
 // for an English word or phrase counts one lookup toward the Monday numbers and offers Add to notebook. wavesrv's
-// pkg/study owns both facts; this only sends them.
+// pkg/study owns both facts; this only sends them. Add to notebook goes through addStudyWord (studyaddword.ts), the one
+// add that Chat's Add to words and the Words tab's box use too, so every add shows the same toasts.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { addStudyWord } from "@/app/view/study/studyaddword";
 import { studyKey } from "@/app/view/study/studykey";
 import { invoke } from "@tauri-apps/api/core";
 import { atom, type PrimitiveAtom } from "jotai";
@@ -256,11 +258,14 @@ export async function addLookupToNotebook(): Promise<void> {
         }
     };
     globalStore.set(translateAddAtom, { word: lookup.word, status: "adding" });
-    try {
-        await RpcApi.StudyWordAddCommand(TabRpcClient, lookup);
+    // addStudyWord (studyaddword.ts) sends it and toasts what happened, as Chat's Add to words does: added, or already in
+    // the notebook (which reads Added on the button too: the word is there). A failure is toasted there and its reason is
+    // kept here for the line under the button.
+    const res = await addStudyWord({ word: lookup.word, vi: lookup.vi, sentence: lookup.sentence, source: "lookup" });
+    if (res.outcome === "added" || res.outcome === "existed") {
         finish({ word: lookup.word, status: "added" });
-    } catch (err) {
-        finish({ word: lookup.word, status: "failed", error: notebookErrorLine(err) });
+    } else {
+        finish({ word: lookup.word, status: "failed", error: notebookErrorLine(res.error ?? "") });
     }
 }
 
