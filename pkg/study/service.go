@@ -55,6 +55,9 @@ type Config struct {
 	Decks func() []Deck
 	// Run makes the headless haiku calls (RunHeadless in production, a stub in a test).
 	Run Runner
+	// BlockDir is the working folder of a block's agent, which says whether it is in a project English only leaves alone
+	// (projects.go); nil or "" means in none.
+	BlockDir func(blockId string) string
 	// Publish sends the study:changed event; nil publishes nothing.
 	Publish func(wshrpc.StudyChangedData)
 	// Now is the clock (time.Now when nil).
@@ -90,6 +93,7 @@ type Service struct {
 	machineDir string
 	notesDir   func() string
 	hours      func() string // the setting study:hours; never nil
+	blockDir   func(blockId string) string
 	deckLists  func() []Deck // the Config's Decks; nil means the embedded ones (decks())
 	run        Runner
 	publish    func(wshrpc.StudyChangedData)
@@ -128,6 +132,7 @@ func New(cfg Config) *Service {
 		machineDir: cfg.MachineDir,
 		notesDir:   cfg.NotesDir,
 		hours:      cfg.Hours,
+		blockDir:   cfg.BlockDir,
 		deckLists:  cfg.Decks,
 		run:        cfg.Run,
 		publish:    cfg.Publish,
@@ -237,8 +242,8 @@ func (s *Service) beginMessage(session, text, kind, own, level string) (wshrpc.S
 	return note, true
 }
 
-// Prompt is the UserPromptSubmit hook's ask: the context line for the next turn, "" when the toggle is off or there is no
-// block or session to keep a record under (the hook has already left out a run's agent and a nested session). While on, a
+// Prompt is the UserPromptSubmit hook's ask: the context line for the next turn, "" when the toggle is off (or the agent
+// is in a project it leaves alone, which reads as off) or there is no block or session to keep a record under (the hook has already left out a run's agent and a nested session). While on, a
 // message worth a correction also gets its pending note and the toggle line due on it. While off, the first message after
 // a stretch with the toggle on gets the `off` line. A record that cannot be made is logged and does not cost the line.
 func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (string, error) {
@@ -246,7 +251,7 @@ func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (
 		return "", nil
 	}
 	st := s.vaultState()
-	if !st.EnglishOnly {
+	if !s.englishFor(d.BlockId, st) {
 		s.setLastStudy(d.Session, false)
 		if err := s.markOff(d.Session, d.Prompt, st.Level); err != nil {
 			log.Printf("[study] recording the off line: %v", err)
@@ -298,7 +303,7 @@ func (s *Service) HookBegin(ctx context.Context, d wshrpc.CommandStudyHookBeginD
 		return none, fmt.Errorf("study: a hook call is for a %q or a %q, not %q", wshrpc.StudyKind_User, wshrpc.StudyKind_Reply, d.Kind)
 	}
 	st := s.vaultState()
-	if !st.EnglishOnly || strings.TrimSpace(d.Text) == "" {
+	if !s.englishFor(d.BlockId, st) || strings.TrimSpace(d.Text) == "" {
 		return none, nil
 	}
 	kind, key := d.Kind, Key(d.Text)
@@ -553,7 +558,7 @@ func (s *Service) NoteAsk(ctx context.Context, d wshrpc.CommandStudyNoteAskData)
 	}
 	st := s.vaultState()
 	if !found {
-		if !st.EnglishOnly {
+		if !s.englishFor(d.BlockId, st) {
 			return s.failedNote(d.Session, key, kind), nil
 		}
 		if kind == wshrpc.StudyKind_Reply {
@@ -732,6 +737,12 @@ func (s *Service) Set(ctx context.Context, d wshrpc.CommandStudySetData) (wshrpc
 	}
 	if err == nil && d.Snooze {
 		err = s.vault.Snooze()
+	}
+	if err == nil && d.ProjectOff != "" {
+		err = s.vault.SetProjectOff(d.ProjectOff, true)
+	}
+	if err == nil && d.ProjectOn != "" {
+		err = s.vault.SetProjectOff(d.ProjectOn, false)
 	}
 	s.dropStateCache()
 	s.emit(wshrpc.StudyPart_State, "")

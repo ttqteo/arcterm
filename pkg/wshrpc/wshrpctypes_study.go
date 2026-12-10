@@ -148,6 +148,8 @@ type StudyState struct {
 	OffToday    bool             `json:"offtoday,omitempty"`
 	Hours       string           `json:"hours,omitempty"`
 	Daily       []StudyDailyWord `json:"daily,omitempty"`
+	// OffProjects is the projects English only leaves alone, by folder name in lower case (pkg/study/projects.go)
+	OffProjects []string `json:"offprojects,omitempty"`
 }
 
 // StudyDailyWord is one of the day's new words to learn: the word, its Vietnamese meaning, and whether it has been graded
@@ -159,11 +161,14 @@ type StudyDailyWord struct {
 }
 
 // CommandStudySetData changes the toggle (EnglishOnly), the level (Level, a manual Keep / Change level) or snoozes the
-// nudge (Snooze: "Not this week", the nudge off for 7 days). Whatever is left empty stays as it was.
+// nudge (Snooze: "Not this week", the nudge off for 7 days). ProjectOff adds a project English only leaves alone (a folder
+// name, or a path whose last folder names it) and ProjectOn takes one out. Whatever is left empty stays as it was.
 type CommandStudySetData struct {
 	EnglishOnly *bool  `json:"englishonly,omitempty"`
 	Level       string `json:"level,omitempty"`
 	Snooze      bool   `json:"snooze,omitempty"`
+	ProjectOff  string `json:"projectoff,omitempty"`
+	ProjectOn   string `json:"projecton,omitempty"`
 }
 
 // CommandStudyPromptData is the person's prompt as the UserPromptSubmit hook sees it.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { englishOnlyFor, studyAppliesTo, studyToggleView } from "./studytoggle";
+import { englishOffInText, englishOnlyFor, offProjectFor, studyAppliesTo, studyToggleView } from "./studytoggle";
 
 const state = (patch: Partial<StudyState> = {}): StudyState => ({
     englishonly: false,
@@ -169,5 +169,43 @@ describe("englishOnlyFor", () => {
     it("is off for an agent the mode does not reach, though the toggle is on", () => {
         expect(englishOnlyFor({ agent: "claude", runId: "r1" }, state({ englishonly: true }))).toBe(false);
         expect(englishOnlyFor({ agent: "codex" }, state({ englishonly: true }))).toBe(false);
+    });
+});
+
+describe("a project English only leaves out", () => {
+    const off = ["lab-report"];
+
+    it("finds the project in any folder of the agent's path, or in its roster name, case ignored", () => {
+        expect(offProjectFor({ cwd: "D:\\work\\mit\\LAB-report\\paper" }, off)).toBe("lab-report");
+        expect(offProjectFor({ cwd: "/Users/q/lab-report" }, off)).toBe("lab-report");
+        expect(offProjectFor({ project: "lab-report" }, off)).toBe("lab-report");
+    });
+
+    it("leaves every other agent in", () => {
+        expect(offProjectFor({ cwd: "D:\\work\\mit\\lab-report-old", project: "arcterm" }, off)).toBeNull();
+        expect(offProjectFor({ project: "lab-report" }, undefined)).toBeNull();
+        expect(offProjectFor({ project: "lab-report" }, [])).toBeNull();
+    });
+
+    it("turns the placeholder's English off only for the agent in it", () => {
+        const on = state({ englishonly: true, offprojects: off });
+        expect(englishOnlyFor({ agent: "claude", project: "lab-report" }, on)).toBe(false);
+        expect(englishOnlyFor({ agent: "claude", project: "arcterm" }, on)).toBe(true);
+    });
+
+    it("draws the chip off, naming the project, and a click puts the project back", () => {
+        const view = studyToggleView(state({ englishonly: true }), "lab-report");
+        expect(view).toMatchObject({
+            on: false,
+            text: englishOffInText("lab-report"),
+            level: null,
+            project: "lab-report",
+        });
+        expect(view?.title).toMatch(/^English only is off in lab-report\n\n/);
+    });
+
+    it("says nothing of the project while the toggle is off for everyone", () => {
+        expect(studyToggleView(state(), "lab-report")).toMatchObject({ on: false, text: "English: off" });
+        expect(studyToggleView(state(), "lab-report")?.project).toBeUndefined();
     });
 });

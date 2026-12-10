@@ -8,14 +8,18 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/memroots"
+	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/study"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wps"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
 var _ wshrpc.StudyCommands = (*WshServer)(nil)
@@ -30,10 +34,26 @@ var studyService = sync.OnceValue(func() *study.Service {
 		MachineDir: filepath.Join(wavebase.GetWaveDataDir(), "study"),
 		NotesDir:   func() string { return wconfig.GetWatcher().GetFullConfig().Settings.StudyNotesDir },
 		Hours:      func() string { return wconfig.GetWatcher().GetFullConfig().Settings.StudyHours },
+		BlockDir:   studyBlockDir,
 		Run:        study.RunHeadless,
 		Publish:    publishStudyChanged,
 	})
 })
+
+// studyBlockDir is the working folder of a block's agent: the newest one its hooks reported, else the folder it was
+// started in. "" when neither is known.
+func studyBlockDir(blockId string) string {
+	if cwd := orchestrate.LatestAgentStatus(blockId, "").Cwd; cwd != "" {
+		return cwd
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	block, err := wstore.DBGet[*waveobj.Block](ctx, blockId)
+	if err != nil || block == nil {
+		return ""
+	}
+	return block.Meta.GetString(waveobj.MetaKey_CmdCwd, "")
+}
 
 // StartStudySchedule starts the English hours loop (pkg/study Service.StartSchedule): every minute the newest start or end
 // of the hours in the machine setting study:hours is applied to the shared English only toggle, so the toggle changes on
