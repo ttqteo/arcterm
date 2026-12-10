@@ -7,1050 +7,1350 @@
             "vi": "triển khai",
             "pos": "verb",
             "ipa": "/dɪˈplɔɪ/",
-            "sentence": "We deploy the service to production every Friday."
+            "sentence": "We deploy the service to production every Friday.",
+            "def": "to put new software on the servers so that people can start using it",
+            "syn": "release"
         },
         {
             "word": "bottleneck",
             "vi": "điểm nghẽn",
             "pos": "noun",
             "ipa": "/ˈbɑːtlnek/",
-            "sentence": "The database is the bottleneck in our checkout flow."
+            "sentence": "The database is the bottleneck in our checkout flow.",
+            "def": "the one slow part that slows down the whole system",
+            "syn": "choke point"
         },
         {
             "word": "stakeholder",
             "vi": "bên liên quan",
             "pos": "noun",
             "ipa": "/ˈsteɪkhoʊldər/",
-            "sentence": "Every stakeholder signed off on the plan."
+            "sentence": "Every stakeholder signed off on the plan.",
+            "def": "someone who is affected by a project and cares how it goes",
+            "syn": "interested party"
         },
         {
             "word": "agenda",
             "vi": "chương trình họp, các nội dung cần bàn",
             "pos": "noun",
             "ipa": "/əˈdʒendə/",
-            "sentence": "I'll send the agenda an hour before the planning meeting."
+            "sentence": "I'll send the agenda an hour before the planning meeting.",
+            "def": "a list of the things to talk about in a meeting",
+            "syn": "schedule"
         },
         {
             "word": "stand-up",
             "vi": "buổi họp đứng hằng ngày của nhóm",
             "pos": "noun",
             "ipa": "/ˈstændʌp/",
-            "sentence": "Our stand-up starts at 9:30 and never runs past fifteen minutes."
+            "sentence": "Our stand-up starts at 9:30 and never runs past fifteen minutes.",
+            "def": "a short daily team meeting where everyone says what they are working on",
+            "syn": "daily meeting"
         },
         {
             "word": "sync",
             "vi": "trao đổi để cập nhật cho khớp nhau",
             "pos": "verb",
             "ipa": "/sɪŋk/",
-            "sentence": "Let's sync on the API changes before the demo."
+            "sentence": "Let's sync on the API changes before the demo.",
+            "def": "to meet or talk so that everyone has the same latest information",
+            "syn": "catch up"
         },
         {
             "word": "action item",
             "vi": "đầu việc cần làm sau cuộc họp",
             "pos": "noun phrase",
             "ipa": "/ˈækʃn ˌaɪtəm/",
-            "sentence": "Every meeting should end with an action item for each person."
+            "sentence": "Every meeting should end with an action item for each person.",
+            "def": "a task that someone agrees to do after a meeting",
+            "syn": "to-do"
         },
         {
             "word": "takeaway",
             "vi": "điều rút ra, kết luận chính",
             "pos": "noun",
             "ipa": "/ˈteɪkəweɪ/",
-            "sentence": "The main takeaway from the review is that we need better tests."
+            "sentence": "The main takeaway from the review is that we need better tests.",
+            "def": "the most important point you should remember from something",
+            "syn": "key point"
         },
         {
             "word": "minutes",
             "vi": "biên bản cuộc họp",
             "pos": "noun",
             "ipa": "/ˈmɪnɪts/",
-            "sentence": "Lan will write up the minutes and post them in the channel."
+            "sentence": "Lan will write up the minutes and post them in the channel.",
+            "def": "the written notes that record what was said and decided in a meeting",
+            "syn": "meeting notes"
         },
         {
             "word": "follow up",
             "vi": "theo dõi tiếp, liên hệ lại sau",
             "pos": "phrasal verb",
             "ipa": "/ˈfɑːloʊ ʌp/",
-            "sentence": "I'll follow up with the vendor about the license tomorrow."
+            "sentence": "I'll follow up with the vendor about the license tomorrow.",
+            "def": "to contact someone again to continue or check on something",
+            "syn": "check back"
         },
         {
             "word": "loop in",
             "vi": "kéo ai đó vào cuộc trao đổi để họ nắm thông tin",
             "pos": "phrasal verb",
             "ipa": "/luːp ɪn/",
-            "sentence": "Please loop in the security team before we change the login flow."
+            "sentence": "Please loop in the security team before we change the login flow.",
+            "def": "to include someone in a conversation or add them to the people who know",
+            "syn": "include"
         },
         {
             "word": "circle back",
             "vi": "quay lại vấn đề này sau",
             "pos": "phrasal verb",
             "ipa": "/ˈsɜːrkl bæk/",
-            "sentence": "We're out of time, so let's circle back to the caching question on Thursday."
+            "sentence": "We're out of time, so let's circle back to the caching question on Thursday.",
+            "def": "to return to a topic or person later, after dealing with other things",
+            "syn": "come back"
         },
         {
             "word": "offline",
             "vi": "bàn riêng, ngoài cuộc họp",
             "pos": "adverb",
             "ipa": "/ˌɔːfˈlaɪn/",
-            "sentence": "Can we discuss the naming offline so we don't use up the whole meeting?"
+            "sentence": "Can we discuss the naming offline so we don't use up the whole meeting?",
+            "def": "in private, away from the group, not during the meeting",
+            "syn": "separately"
         },
         {
             "word": "blocker",
             "vi": "vấn đề đang cản trở tiến độ",
             "pos": "noun",
             "ipa": "/ˈblɑːkər/",
-            "sentence": "My only blocker is access to the staging database."
+            "sentence": "My only blocker is access to the staging database.",
+            "def": "something that stops you from continuing your work",
+            "syn": "obstacle"
         },
         {
             "word": "heads-up",
             "vi": "lời báo trước",
             "pos": "noun",
             "ipa": "/ˈhedz ʌp/",
-            "sentence": "Thanks for the heads-up about the schema change."
+            "sentence": "Thanks for the heads-up about the schema change.",
+            "def": "a warning or early notice about something that will happen",
+            "syn": "advance notice"
         },
         {
             "word": "ping",
             "vi": "nhắn nhanh để hỏi hoặc nhắc ai đó",
             "pos": "verb",
             "ipa": "/pɪŋ/",
-            "sentence": "Ping me on Slack if the build fails again."
+            "sentence": "Ping me on Slack if the build fails again.",
+            "def": "to send someone a short message to get their attention",
+            "syn": "message"
         },
         {
             "word": "bandwidth",
             "vi": "quỹ thời gian và sức lực để nhận thêm việc",
             "pos": "noun",
             "ipa": "/ˈbændwɪdθ/",
-            "sentence": "I don't have the bandwidth to take on another project this sprint."
+            "sentence": "I don't have the bandwidth to take on another project this sprint.",
+            "def": "the time and energy you have available to take on more work",
+            "syn": "capacity"
         },
         {
             "word": "alignment",
             "vi": "sự thống nhất về hướng đi",
             "pos": "noun",
             "ipa": "/əˈlaɪnmənt/",
-            "sentence": "We need alignment on the API design before anyone starts coding."
+            "sentence": "We need alignment on the API design before anyone starts coding.",
+            "def": "a state where everyone agrees and is working toward the same goal",
+            "syn": "agreement"
         },
         {
             "word": "buy-in",
             "vi": "sự đồng thuận, sự ủng hộ",
             "pos": "noun",
             "ipa": "/ˈbaɪ ɪn/",
-            "sentence": "We won't get buy-in from the other teams without a working demo."
+            "sentence": "We won't get buy-in from the other teams without a working demo.",
+            "def": "agreement and support from the people who must accept a plan",
+            "syn": "support"
         },
         {
             "word": "sign off",
             "vi": "chính thức duyệt, đồng ý",
             "pos": "phrasal verb",
             "ipa": "/saɪn ɔːf/",
-            "sentence": "The tech lead has to sign off on the design before we start."
+            "sentence": "The tech lead has to sign off on the design before we start.",
+            "def": "to give official approval so that the work can go ahead",
+            "syn": "approve"
         },
         {
             "word": "escalate",
             "vi": "chuyển lên cấp cao hơn để xử lý",
             "pos": "verb",
             "ipa": "/ˈeskəleɪt/",
-            "sentence": "If the vendor doesn't reply today, we'll escalate to their account manager."
+            "sentence": "If the vendor doesn't reply today, we'll escalate to their account manager.",
+            "def": "to pass a problem to someone with more authority to solve it",
+            "syn": "pass up"
         },
         {
             "word": "recap",
             "vi": "bản tóm tắt lại những gì đã bàn",
             "pos": "noun",
             "ipa": "/ˈriːkæp/",
-            "sentence": "Here's a quick recap of what we decided on Monday."
+            "sentence": "Here's a quick recap of what we decided on Monday.",
+            "def": "a short summary of the main points that were already said",
+            "syn": "summary"
         },
         {
             "word": "wrap up",
             "vi": "kết thúc, hoàn tất",
             "pos": "phrasal verb",
             "ipa": "/ræp ʌp/",
-            "sentence": "Let's wrap up the meeting now that we have the three decisions we needed."
+            "sentence": "Let's wrap up the meeting now that we have the three decisions we needed.",
+            "def": "to finish something and bring it to an end",
+            "syn": "conclude"
         },
         {
             "word": "kickoff",
             "vi": "buổi khởi động dự án",
             "pos": "noun",
             "ipa": "/ˈkɪkɔːf/",
-            "sentence": "The kickoff for the billing project is on Tuesday at 10:00."
+            "sentence": "The kickoff for the billing project is on Tuesday at 10:00.",
+            "def": "the first meeting or event that starts a project",
+            "syn": "launch meeting"
         },
         {
             "word": "push back",
             "vi": "phản đối, phản biện lại một yêu cầu",
             "pos": "phrasal verb",
             "ipa": "/pʊʃ bæk/",
-            "sentence": "Don't be afraid to push back when the deadline isn't realistic."
+            "sentence": "Don't be afraid to push back when the deadline isn't realistic.",
+            "def": "to disagree politely when you think a plan or request is wrong",
+            "syn": "object"
         },
         {
             "word": "touch base",
             "vi": "liên lạc ngắn để cập nhật tình hình",
             "pos": "phrase",
             "ipa": "/tʌtʃ beɪs/",
-            "sentence": "Let's touch base on Friday to see where the migration stands."
+            "sentence": "Let's touch base on Friday to see where the migration stands.",
+            "def": "to contact someone briefly to share news or check progress",
+            "syn": "check in"
         },
         {
             "word": "reach out",
             "vi": "chủ động liên hệ",
             "pos": "phrasal verb",
             "ipa": "/riːtʃ aʊt/",
-            "sentence": "Reach out to me if you get stuck on the setup."
+            "sentence": "Reach out to me if you get stuck on the setup.",
+            "def": "to contact someone, usually to ask for help or to start a conversation",
+            "syn": "get in touch"
         },
         {
             "word": "on the same page",
             "vi": "cùng hiểu một cách như nhau",
             "pos": "phrase",
             "ipa": "/ɑːn ðə seɪm peɪdʒ/",
-            "sentence": "Before we start, let's make sure we're all on the same page about the scope."
+            "sentence": "Before we start, let's make sure we're all on the same page about the scope.",
+            "def": "sharing the same understanding of a situation",
+            "syn": "in agreement"
         },
         {
             "word": "bear with me",
             "vi": "xin chờ một chút, kiên nhẫn giúp tôi",
             "pos": "phrase",
             "ipa": "/ber wɪð miː/",
-            "sentence": "Bear with me while I share my screen and find the right dashboard."
+            "sentence": "Bear with me while I share my screen and find the right dashboard.",
+            "def": "please be patient while I do something that takes a little time",
+            "syn": "give me a moment"
         },
         {
             "word": "get back to you",
             "vi": "trả lời bạn sau",
             "pos": "phrase",
             "ipa": "/ɡet bæk tə juː/",
-            "sentence": "I'm not sure about the limit, but I'll get back to you by tomorrow."
+            "sentence": "I'm not sure about the limit, but I'll get back to you by tomorrow.",
+            "def": "I will answer you later, when I have the information you need",
+            "syn": "reply later"
         },
         {
             "word": "going forward",
             "vi": "từ nay về sau",
             "pos": "adverb",
             "ipa": "/ˈɡoʊɪŋ ˈfɔːrwərd/",
-            "sentence": "Going forward, every change to the API needs a short design note."
+            "sentence": "Going forward, every change to the API needs a short design note.",
+            "def": "starting now and continuing into the future",
+            "syn": "from now on"
         },
         {
             "word": "FYI",
             "vi": "để bạn biết (for your information)",
             "pos": "abbreviation",
             "ipa": "/ˌef waɪ ˈaɪ/",
-            "sentence": "FYI, the staging server will be down for maintenance tonight."
+            "sentence": "FYI, the staging server will be down for maintenance tonight.",
+            "def": "a short way to say \"here is something you may want to know\"",
+            "syn": "for your information"
         },
         {
             "word": "TL;DR",
             "vi": "tóm lại, bản tóm tắt ngắn (too long; didn't read)",
             "pos": "abbreviation",
             "ipa": "/ˌtiː el ˈdiː ɑːr/",
-            "sentence": "TL;DR: the migration finished and nothing broke."
+            "sentence": "TL;DR: the migration finished and nothing broke.",
+            "def": "a short summary put at the top of a long text",
+            "syn": "in short"
         },
         {
             "word": "reply all",
             "vi": "trả lời cho tất cả người nhận",
             "pos": "phrase",
             "ipa": "/rɪˈplaɪ ɔːl/",
-            "sentence": "Please don't reply all to the company-wide announcement."
+            "sentence": "Please don't reply all to the company-wide announcement.",
+            "def": "to send your answer to everyone who got the original email",
+            "syn": "answer everyone"
         },
         {
             "word": "per my last email",
             "vi": "như tôi đã nêu trong email trước (nghe hơi gắt)",
             "pos": "phrase",
             "ipa": "/pər maɪ ˈlæst ˈiːmeɪl/",
-            "sentence": "Per my last email, the test environment will be frozen from Monday."
+            "sentence": "Per my last email, the test environment will be frozen from Monday.",
+            "def": "a polite, or slightly annoyed, reminder of what you already wrote before",
+            "syn": "as I said before"
         },
         {
             "word": "at your earliest convenience",
             "vi": "vào lúc sớm nhất mà bạn thấy thuận tiện",
             "pos": "phrase",
             "ipa": "/æt jɔːr ˈɜːrliəst kənˈviːniəns/",
-            "sentence": "Please send me the updated spec at your earliest convenience."
+            "sentence": "Please send me the updated spec at your earliest convenience.",
+            "def": "as soon as you are able to, when it suits you",
+            "syn": "when you can"
         },
         {
             "word": "out of office",
             "vi": "vắng mặt, đang nghỉ (thông báo tự động)",
             "pos": "noun phrase",
             "ipa": "/ˌaʊt əv ˈɑːfɪs/",
-            "sentence": "I'm out of office until Monday, so please contact Minh for urgent issues."
+            "sentence": "I'm out of office until Monday, so please contact Minh for urgent issues.",
+            "def": "away from work, for example on holiday",
+            "syn": "away"
         },
         {
             "word": "thread",
             "vi": "chuỗi thảo luận, chuỗi thư",
             "pos": "noun",
             "ipa": "/θred/",
-            "sentence": "Let's keep the discussion in this thread so everyone can follow it."
+            "sentence": "Let's keep the discussion in this thread so everyone can follow it.",
+            "def": "a group of messages about one topic, shown together in order",
+            "syn": "conversation"
         },
         {
             "word": "silo",
             "vi": "tình trạng mỗi nhóm làm việc tách biệt, không chia sẻ thông tin",
             "pos": "noun",
             "ipa": "/ˈsaɪloʊ/",
-            "sentence": "Each team works in a silo, so nobody sees the whole picture."
+            "sentence": "Each team works in a silo, so nobody sees the whole picture.",
+            "def": "a group or department that keeps its work and information apart from others",
+            "syn": "isolated team"
         },
         {
             "word": "tribal knowledge",
             "vi": "kiến thức truyền miệng trong nhóm, không được ghi lại",
             "pos": "noun phrase",
             "ipa": "/ˌtraɪbl ˈnɑːlɪdʒ/",
-            "sentence": "The deploy steps are tribal knowledge; nobody has written them down."
+            "sentence": "The deploy steps are tribal knowledge; nobody has written them down.",
+            "def": "unwritten information that only a few team members are aware of",
+            "syn": "unwritten know-how"
         },
         {
             "word": "bus factor",
             "vi": "số người tối thiểu mà nếu họ cùng nghỉ thì dự án đình trệ",
             "pos": "noun phrase",
             "ipa": "/ˈbʌs ˌfæktər/",
-            "sentence": "Our bus factor is one, because only Hung understands the billing code."
+            "sentence": "Our bus factor is one, because only Hung understands the billing code.",
+            "def": "how many people could suddenly leave before a project would be in serious trouble",
+            "syn": "key-person risk"
         },
         {
             "word": "pain point",
             "vi": "điểm gây khó chịu, vấn đề người dùng hay gặp",
             "pos": "noun phrase",
             "ipa": "/ˈpeɪn ˌpɔɪnt/",
-            "sentence": "Slow login is the biggest pain point in the customer feedback."
+            "sentence": "Slow login is the biggest pain point in the customer feedback.",
+            "def": "a specific problem that keeps annoying or hurting users or customers",
+            "syn": "problem area"
         },
         {
             "word": "use case",
             "vi": "tình huống sử dụng",
             "pos": "noun phrase",
             "ipa": "/ˈjuːs keɪs/",
-            "sentence": "Which use case are we building this export feature for?"
+            "sentence": "Which use case are we building this export feature for?",
+            "def": "a real situation that shows how a person might need a product",
+            "syn": "scenario"
         },
         {
             "word": "nitpick",
             "vi": "góp ý vụn vặt, chuyện soi lỗi nhỏ",
             "pos": "noun",
             "ipa": "/ˈnɪtpɪk/",
-            "sentence": "This is just a nitpick, but the variable name is misleading."
+            "sentence": "This is just a nitpick, but the variable name is misleading.",
+            "def": "a small, unimportant criticism about a detail",
+            "syn": "minor complaint"
         },
         {
             "word": "LGTM",
             "vi": "trông ổn với tôi, duyệt (looks good to me)",
             "pos": "abbreviation",
             "ipa": "/ˌel dʒiː tiː ˈem/",
-            "sentence": "She left an LGTM on the pull request and went to lunch."
+            "sentence": "She left an LGTM on the pull request and went to lunch.",
+            "def": "a short review comment meaning the work looks fine and can go ahead",
+            "syn": "looks good to me"
         },
         {
             "word": "pull request",
             "vi": "yêu cầu gộp code",
             "pos": "noun phrase",
             "ipa": "/ˈpʊl rɪˌkwest/",
-            "sentence": "I opened a pull request with the fix for the login bug."
+            "sentence": "I opened a pull request with the fix for the login bug.",
+            "def": "a proposal to add your changes to a project after others have checked them",
+            "syn": "code review"
         },
         {
             "word": "merge",
             "vi": "gộp nhánh code",
             "pos": "verb",
             "ipa": "/mɜːrdʒ/",
-            "sentence": "We can merge the branch as soon as the tests pass."
+            "sentence": "We can merge the branch as soon as the tests pass.",
+            "def": "to join the changes from one branch of code with another",
+            "syn": "combine"
         },
         {
             "word": "rebase",
             "vi": "chuyển các commit của một nhánh lên đầu nhánh khác",
             "pos": "verb",
             "ipa": "/ˌriːˈbeɪs/",
-            "sentence": "Rebase your branch on main before you ask for a review."
+            "sentence": "Rebase your branch on main before you ask for a review.",
+            "def": "to move your changes so they start from the newest version of another branch",
+            "syn": "move onto"
         },
         {
             "word": "cherry-pick",
             "vi": "chọn riêng một commit để đưa sang nhánh khác",
             "pos": "verb",
             "ipa": "/ˈtʃeri pɪk/",
-            "sentence": "Let's cherry-pick the fix onto the release branch."
+            "sentence": "Let's cherry-pick the fix onto the release branch.",
+            "def": "to take one chosen change from a branch and apply it to another",
+            "syn": "select"
         },
         {
             "word": "squash",
             "vi": "gộp nhiều commit thành một",
             "pos": "verb",
             "ipa": "/skwɑːʃ/",
-            "sentence": "Squash the commits before merging so the history stays clean."
+            "sentence": "Squash the commits before merging so the history stays clean.",
+            "def": "to combine several commits into one",
+            "syn": "condense"
         },
         {
             "word": "refactor",
             "vi": "tái cấu trúc code mà không đổi hành vi",
             "pos": "verb",
             "ipa": "/ˌriːˈfæktər/",
-            "sentence": "We should refactor the payment module before adding more features."
+            "sentence": "We should refactor the payment module before adding more features.",
+            "def": "to rewrite code so it is cleaner, without changing what it does",
+            "syn": "restructure"
         },
         {
             "word": "revert",
             "vi": "hoàn nguyên một thay đổi",
             "pos": "verb",
             "ipa": "/rɪˈvɜːrt/",
-            "sentence": "The change broke the login page, so we had to revert it."
+            "sentence": "The change broke the login page, so we had to revert it.",
+            "def": "to go back to an earlier version by undoing a change",
+            "syn": "undo"
         },
         {
             "word": "diff",
             "vi": "phần khác biệt giữa hai phiên bản",
             "pos": "noun",
             "ipa": "/dɪf/",
-            "sentence": "The diff is small, so the review should be quick."
+            "sentence": "The diff is small, so the review should be quick.",
+            "def": "a list of lines added or removed between two versions of a file",
+            "syn": "comparison"
         },
         {
             "word": "regression",
             "vi": "lỗi hồi quy (chức năng cũ hỏng do thay đổi mới)",
             "pos": "noun",
             "ipa": "/rɪˈɡreʃn/",
-            "sentence": "The new version caused a regression in the search results."
+            "sentence": "The new version caused a regression in the search results.",
+            "def": "a bug where something that worked before stops working after a change",
+            "syn": "setback"
         },
         {
             "word": "edge case",
             "vi": "trường hợp biên, tình huống hiếm gặp",
             "pos": "noun phrase",
             "ipa": "/ˈedʒ keɪs/",
-            "sentence": "Your code fails on an edge case where the list is empty."
+            "sentence": "Your code fails on an edge case where the list is empty.",
+            "def": "an unusual situation at the limit of what a program expects",
+            "syn": "corner case"
         },
         {
             "word": "tech debt",
             "vi": "nợ kỹ thuật",
             "pos": "noun phrase",
             "ipa": "/ˈtek det/",
-            "sentence": "We keep shipping features and the tech debt keeps growing."
+            "sentence": "We keep shipping features and the tech debt keeps growing.",
+            "def": "extra work that builds up when programs are written quickly instead of properly",
+            "syn": "technical debt"
         },
         {
             "word": "boilerplate",
             "vi": "đoạn code mẫu lặp đi lặp lại",
             "pos": "noun",
             "ipa": "/ˈbɔɪlərpleɪt/",
-            "sentence": "The framework removes most of the boilerplate in our services."
+            "sentence": "The framework removes most of the boilerplate in our services.",
+            "def": "standard code that must be written again and again with little change",
+            "syn": "repeated code"
         },
         {
             "word": "readability",
             "vi": "độ dễ đọc",
             "pos": "noun",
             "ipa": "/ˌriːdəˈbɪləti/",
-            "sentence": "I renamed the functions to improve readability."
+            "sentence": "I renamed the functions to improve readability.",
+            "def": "how easy something is to understand when you look at it",
+            "syn": "clarity"
         },
         {
             "word": "workaround",
             "vi": "cách xử lý tạm thời",
             "pos": "noun",
             "ipa": "/ˈwɜːrkəraʊnd/",
-            "sentence": "There's no real fix yet, but we have a workaround."
+            "sentence": "There's no real fix yet, but we have a workaround.",
+            "def": "a quick way to get past a problem without fixing its real cause",
+            "syn": "temporary fix"
         },
         {
             "word": "hotfix",
             "vi": "bản vá khẩn cấp",
             "pos": "noun",
             "ipa": "/ˈhɑːtfɪks/",
-            "sentence": "We shipped a hotfix at midnight to stop the crashes."
+            "sentence": "We shipped a hotfix at midnight to stop the crashes.",
+            "def": "an urgent change released right away to stop a serious problem",
+            "syn": "emergency patch"
         },
         {
             "word": "backward compatible",
             "vi": "tương thích ngược",
             "pos": "adjective",
             "ipa": "/ˈbækwərd kəmˈpætəbl/",
-            "sentence": "The new endpoint has to stay backward compatible with the mobile app."
+            "sentence": "The new endpoint has to stay backward compatible with the mobile app.",
+            "def": "able to work with older versions of a program, without breaking them",
+            "syn": "supports old versions"
         },
         {
             "word": "deprecate",
             "vi": "đánh dấu ngừng dùng, sắp bị gỡ bỏ",
             "pos": "verb",
             "ipa": "/ˈdeprəkeɪt/",
-            "sentence": "We will deprecate the old endpoint and remove it in June."
+            "sentence": "We will deprecate the old endpoint and remove it in June.",
+            "def": "to say that something will be removed later, so people should stop using it",
+            "syn": "phase out"
         },
         {
             "word": "legacy",
             "vi": "(hệ thống, code) cũ, kế thừa từ trước",
             "pos": "adjective",
             "ipa": "/ˈleɡəsi/",
-            "sentence": "Nobody wants to touch the legacy billing system."
+            "sentence": "Nobody wants to touch the legacy billing system.",
+            "def": "old, and still in use even though newer ways exist",
+            "syn": "outdated"
         },
         {
             "word": "dependency",
             "vi": "thư viện hoặc phần mà code phụ thuộc vào",
             "pos": "noun",
             "ipa": "/dɪˈpendənsi/",
-            "sentence": "Updating one dependency broke three other packages."
+            "sentence": "Updating one dependency broke three other packages.",
+            "def": "another piece of software that your program needs in order to work",
+            "syn": "required library"
         },
         {
             "word": "lint",
             "vi": "kiểm tra lỗi và phong cách code tự động",
             "pos": "verb",
             "ipa": "/lɪnt/",
-            "sentence": "We lint every file before it can be committed."
+            "sentence": "We lint every file before it can be committed.",
+            "def": "to check code automatically for mistakes and style problems",
+            "syn": "check"
         },
         {
             "word": "snippet",
             "vi": "đoạn code ngắn",
             "pos": "noun",
             "ipa": "/ˈsnɪpɪt/",
-            "sentence": "Can you paste the snippet that throws the error?"
+            "sentence": "Can you paste the snippet that throws the error?",
+            "def": "a short piece of code or text taken from something larger",
+            "syn": "excerpt"
         },
         {
             "word": "mock",
             "vi": "giả lập (một đối tượng, dịch vụ) trong test",
             "pos": "verb",
             "ipa": "/mɑːk/",
-            "sentence": "In the unit tests we mock the payment service."
+            "sentence": "In the unit tests we mock the payment service.",
+            "def": "to replace a real part with a fake one in a test",
+            "syn": "simulate"
         },
         {
             "word": "feature flag",
             "vi": "cờ bật tắt tính năng",
             "pos": "noun phrase",
             "ipa": "/ˈfiːtʃər flæɡ/",
-            "sentence": "The new checkout is behind a feature flag, so we can turn it off quickly."
+            "sentence": "The new checkout is behind a feature flag, so we can turn it off quickly.",
+            "def": "a switch that turns a new function on or off without a new release",
+            "syn": "toggle"
         },
         {
             "word": "staging",
             "vi": "môi trường thử trước khi lên production",
             "pos": "noun",
             "ipa": "/ˈsteɪdʒɪŋ/",
-            "sentence": "Please test the change on staging before it goes live."
+            "sentence": "Please test the change on staging before it goes live.",
+            "def": "a practice copy of the live system, used to try changes before release",
+            "syn": "pre-production"
         },
         {
             "word": "changelog",
             "vi": "nhật ký thay đổi",
             "pos": "noun",
             "ipa": "/ˈtʃeɪndʒlɔːɡ/",
-            "sentence": "Add a line to the changelog for every user-facing fix."
+            "sentence": "Add a line to the changelog for every user-facing fix.",
+            "def": "a file that lists what is new or different in each version",
+            "syn": "release notes"
         },
         {
             "word": "test coverage",
             "vi": "độ phủ của test, tỉ lệ code được test kiểm tra",
             "pos": "noun phrase",
             "ipa": "/ˈtest ˌkʌvərɪdʒ/",
-            "sentence": "Test coverage on the payment module is below sixty percent."
+            "sentence": "Test coverage on the payment module is below sixty percent.",
+            "def": "how much of your code is run by automatic checks that look for bugs",
+            "syn": "code coverage"
         },
         {
             "word": "sanity check",
             "vi": "kiểm tra nhanh xem kết quả có hợp lý không",
             "pos": "noun phrase",
             "ipa": "/ˈsænəti tʃek/",
-            "sentence": "Run a quick sanity check on the numbers before you send the report."
+            "sentence": "Run a quick sanity check on the numbers before you send the report.",
+            "def": "a quick look to make sure a result is reasonable and not obviously wrong",
+            "syn": "quick review"
         },
         {
             "word": "smoke test",
             "vi": "kiểm tra nhanh các chức năng chính",
             "pos": "noun phrase",
             "ipa": "/ˈsmoʊk test/",
-            "sentence": "The smoke test passed, so the build is safe to try."
+            "sentence": "The smoke test passed, so the build is safe to try.",
+            "def": "a quick first attempt to see whether the main parts work at all",
+            "syn": "basic check"
         },
         {
             "word": "proof of concept",
             "vi": "bản thử nghiệm chứng minh ý tưởng khả thi",
             "pos": "noun phrase",
             "ipa": "/ˌpruːf əv ˈkɑːnsept/",
-            "sentence": "We built a proof of concept in two days to show the idea can work."
+            "sentence": "We built a proof of concept in two days to show the idea can work.",
+            "def": "a small early version made to show that an idea can really work",
+            "syn": "prototype"
         },
         {
             "word": "trade-off",
             "vi": "sự đánh đổi",
             "pos": "noun",
             "ipa": "/ˈtreɪd ɔːf/",
-            "sentence": "Caching makes pages faster, but the trade-off is stale data."
+            "sentence": "Caching makes pages faster, but the trade-off is stale data.",
+            "def": "a situation where you must give up one good thing to get another",
+            "syn": "compromise"
         },
         {
             "word": "flaky",
             "vi": "(test) chập chờn, lúc đạt lúc không",
             "pos": "adjective",
             "ipa": "/ˈfleɪki/",
-            "sentence": "That flaky test fails once every ten runs."
+            "sentence": "That flaky test fails once every ten runs.",
+            "def": "not reliable: sometimes works and sometimes fails for no clear reason",
+            "syn": "unreliable"
         },
         {
             "word": "race condition",
             "vi": "lỗi tranh chấp, kết quả phụ thuộc thứ tự chạy",
             "pos": "noun phrase",
             "ipa": "/ˈreɪs kənˌdɪʃn/",
-            "sentence": "The crash is a race condition between the two workers."
+            "sentence": "The crash is a race condition between the two workers.",
+            "def": "a bug where the result depends on which of two actions happens first",
+            "syn": "timing bug"
         },
         {
             "word": "memory leak",
             "vi": "rò rỉ bộ nhớ",
             "pos": "noun phrase",
             "ipa": "/ˈmeməri liːk/",
-            "sentence": "A memory leak made the server run out of RAM every night."
+            "sentence": "A memory leak made the server run out of RAM every night.",
+            "def": "a bug where a program keeps taking more and more RAM without freeing it",
+            "syn": "growing RAM use"
         },
         {
             "word": "hardcode",
             "vi": "viết cứng giá trị thẳng vào code",
             "pos": "verb",
             "ipa": "/ˈhɑːrdkoʊd/",
-            "sentence": "Never hardcode a password in the repo."
+            "sentence": "Never hardcode a password in the repo.",
+            "def": "to type a fixed value straight into a program instead of into a setting",
+            "syn": "embed"
         },
         {
             "word": "bump",
             "vi": "nâng số phiên bản lên",
             "pos": "verb",
             "ipa": "/bʌmp/",
-            "sentence": "I'll bump the library to the latest version."
+            "sentence": "I'll bump the library to the latest version.",
+            "def": "to move something up to a higher or newer version",
+            "syn": "upgrade"
         },
         {
             "word": "pin",
             "vi": "cố định (phiên bản thư viện)",
             "pos": "verb",
             "ipa": "/pɪn/",
-            "sentence": "Pin the version so an update doesn't break the build."
+            "sentence": "Pin the version so an update doesn't break the build.",
+            "def": "to fix something at one exact version so that it never changes by itself",
+            "syn": "lock"
         },
         {
             "word": "spec",
             "vi": "bản đặc tả",
             "pos": "noun",
             "ipa": "/spek/",
-            "sentence": "The spec doesn't say what happens when the user is offline."
+            "sentence": "The spec doesn't say what happens when the user is offline.",
+            "def": "a detailed written description of how something should work",
+            "syn": "specification"
         },
         {
             "word": "payload",
             "vi": "phần dữ liệu gửi kèm trong một request",
             "pos": "noun",
             "ipa": "/ˈpeɪloʊd/",
-            "sentence": "The payload is too large for the endpoint to accept."
+            "sentence": "The payload is too large for the endpoint to accept.",
+            "def": "the actual data that is sent in a message or request",
+            "syn": "message body"
         },
         {
             "word": "endpoint",
             "vi": "điểm cuối của API",
             "pos": "noun",
             "ipa": "/ˈendpɔɪnt/",
-            "sentence": "This endpoint returns the list of orders as JSON."
+            "sentence": "This endpoint returns the list of orders as JSON.",
+            "def": "a web address where a program can send or get data",
+            "syn": "API address"
         },
         {
             "word": "schema",
             "vi": "lược đồ dữ liệu",
             "pos": "noun",
             "ipa": "/ˈskiːmə/",
-            "sentence": "Changing the database schema needs a careful rollout."
+            "sentence": "Changing the database schema needs a careful rollout.",
+            "def": "the plan that describes how data is organized and what fields it has",
+            "syn": "data layout"
         },
         {
             "word": "cache",
             "vi": "bộ nhớ đệm",
             "pos": "noun",
             "ipa": "/kæʃ/",
-            "sentence": "Clear the cache and reload the page."
+            "sentence": "Clear the cache and reload the page.",
+            "def": "a place where copies of data are kept so they load faster next time",
+            "syn": "temporary store"
         },
         {
             "word": "pipeline",
             "vi": "luồng tự động build, test và deploy",
             "pos": "noun",
             "ipa": "/ˈpaɪplaɪn/",
-            "sentence": "The pipeline fails at the test stage."
+            "sentence": "The pipeline fails at the test stage.",
+            "def": "a series of automatic steps that build, test and release software",
+            "syn": "workflow"
         },
         {
             "word": "tooling",
             "vi": "bộ công cụ hỗ trợ làm việc",
             "pos": "noun",
             "ipa": "/ˈtuːlɪŋ/",
-            "sentence": "Better tooling would save us hours every week."
+            "sentence": "Better tooling would save us hours every week.",
+            "def": "the set of programs and helpers that developers use to build and run software",
+            "syn": "developer tools"
         },
         {
             "word": "spaghetti code",
             "vi": "code rối như mì",
             "pos": "noun phrase",
             "ipa": "/spəˈɡeti koʊd/",
-            "sentence": "Nobody dares to change this spaghetti code."
+            "sentence": "Nobody dares to change this spaghetti code.",
+            "def": "a messy, tangled program that is very hard to follow or change",
+            "syn": "messy code"
         },
         {
             "word": "greenfield",
             "vi": "(dự án) mới, làm từ đầu",
             "pos": "adjective",
             "ipa": "/ˈɡriːnfiːld/",
-            "sentence": "A greenfield project is fun because there is no old code to work around."
+            "sentence": "A greenfield project is fun because there is no old code to work around.",
+            "def": "starting from nothing, with no old work to build on",
+            "syn": "brand new"
         },
         {
             "word": "bloated",
             "vi": "cồng kềnh, phình to",
             "pos": "adjective",
             "ipa": "/ˈbloʊtɪd/",
-            "sentence": "The bloated bundle slows down every page load."
+            "sentence": "The bloated bundle slows down every page load.",
+            "def": "too big and full of things that are not needed",
+            "syn": "oversized"
         },
         {
             "word": "bikeshedding",
             "vi": "tranh cãi mãi về chuyện vụn vặt",
             "pos": "noun",
             "ipa": "/ˈbaɪkʃedɪŋ/",
-            "sentence": "We spent twenty minutes of pure bikeshedding on the button color."
+            "sentence": "We spent twenty minutes of pure bikeshedding on the button color.",
+            "def": "wasting time arguing about small, easy details while ignoring the big issues",
+            "syn": "petty debate"
         },
         {
             "word": "dogfooding",
             "vi": "tự dùng sản phẩm của chính mình",
             "pos": "noun",
             "ipa": "/ˈdɔːɡfuːdɪŋ/",
-            "sentence": "Dogfooding showed us bugs that no test had caught."
+            "sentence": "Dogfooding showed us bugs that no test had caught.",
+            "def": "using your own product yourself so that you find its problems",
+            "syn": "self-use"
         },
         {
             "word": "toggle",
             "vi": "bật hoặc tắt",
             "pos": "verb",
             "ipa": "/ˈtɑːɡl/",
-            "sentence": "Click the switch to toggle dark mode."
+            "sentence": "Click the switch to toggle dark mode.",
+            "def": "to switch something on or off, or from one state to the other",
+            "syn": "switch"
         },
         {
             "word": "query",
             "vi": "câu truy vấn",
             "pos": "noun",
             "ipa": "/ˈkwɪri/",
-            "sentence": "This query takes eight seconds because there is no index."
+            "sentence": "This query takes eight seconds because there is no index.",
+            "def": "a question that you ask a database to get certain information",
+            "syn": "request"
         },
         {
             "word": "unblock",
             "vi": "gỡ vướng cho ai hoặc việc gì",
             "pos": "verb",
             "ipa": "/ʌnˈblɑːk/",
-            "sentence": "Can you review my pull request? It would unblock Anna."
+            "sentence": "Can you review my pull request? It would unblock Anna.",
+            "def": "to remove what is stopping someone from continuing their work",
+            "syn": "clear the way"
         },
         {
             "word": "ship",
             "vi": "phát hành, đưa sản phẩm ra",
             "pos": "verb",
             "ipa": "/ʃɪp/",
-            "sentence": "We plan to ship the new dashboard next week."
+            "sentence": "We plan to ship the new dashboard next week.",
+            "def": "to release a product so that customers can start to use it",
+            "syn": "launch"
         },
         {
             "word": "outage",
             "vi": "sự cố ngừng dịch vụ",
             "pos": "noun",
             "ipa": "/ˈaʊtɪdʒ/",
-            "sentence": "The outage lasted forty minutes and affected every customer."
+            "sentence": "The outage lasted forty minutes and affected every customer.",
+            "def": "a period when a service or system stops working",
+            "syn": "breakdown"
         },
         {
             "word": "downtime",
             "vi": "thời gian hệ thống ngừng hoạt động",
             "pos": "noun",
             "ipa": "/ˈdaʊntaɪm/",
-            "sentence": "We planned the upgrade to keep downtime under five minutes."
+            "sentence": "We planned the upgrade to keep downtime under five minutes.",
+            "def": "a period when a system is off or not available for use",
+            "syn": "unavailability"
         },
         {
             "word": "incident",
             "vi": "sự cố",
             "pos": "noun",
             "ipa": "/ˈɪnsɪdənt/",
-            "sentence": "The incident started when the database ran out of disk space."
+            "sentence": "The incident started when the database ran out of disk space.",
+            "def": "an unplanned event that interrupts or harms a service",
+            "syn": "disruption"
         },
         {
             "word": "postmortem",
             "vi": "buổi hoặc bản phân tích sau sự cố",
             "pos": "noun",
             "ipa": "/ˌpoʊstˈmɔːrtəm/",
-            "sentence": "We wrote a postmortem and shared it with the whole company."
+            "sentence": "We wrote a postmortem and shared it with the whole company.",
+            "def": "a written review of a failure: what went wrong, and how to prevent it",
+            "syn": "incident review"
         },
         {
             "word": "root cause",
             "vi": "nguyên nhân gốc rễ",
             "pos": "noun phrase",
             "ipa": "/ˈruːt kɔːz/",
-            "sentence": "The root cause was an expired certificate."
+            "sentence": "The root cause was an expired certificate.",
+            "def": "the main, deepest reason why a problem happens",
+            "syn": "underlying reason"
         },
         {
             "word": "on-call",
             "vi": "đang trực để xử lý sự cố",
             "pos": "adjective",
             "ipa": "/ˌɑːn ˈkɔːl/",
-            "sentence": "I'm on-call this week, so my phone stays on."
+            "sentence": "I'm on-call this week, so my phone stays on.",
+            "def": "ready to respond to urgent problems during a set period, even outside work hours",
+            "syn": "on duty"
         },
         {
             "word": "mitigate",
             "vi": "giảm nhẹ tác hại",
             "pos": "verb",
             "ipa": "/ˈmɪtɪɡeɪt/",
-            "sentence": "Restarting the workers will mitigate the problem until we find the cause."
+            "sentence": "Restarting the workers will mitigate the problem until we find the cause.",
+            "def": "to make a problem less serious or less harmful",
+            "syn": "reduce"
         },
         {
             "word": "degrade",
             "vi": "suy giảm chất lượng, chạy kém đi",
             "pos": "verb",
             "ipa": "/dɪˈɡreɪd/",
-            "sentence": "The site will degrade gracefully if the search service is down."
+            "sentence": "The site will degrade gracefully if the search service is down.",
+            "def": "to work less well, with fewer functions, instead of stopping completely",
+            "syn": "worsen"
         },
         {
             "word": "latency",
             "vi": "độ trễ",
             "pos": "noun",
             "ipa": "/ˈleɪtnsi/",
-            "sentence": "Latency doubled after we moved the database to another region."
+            "sentence": "Latency doubled after we moved the database to another region.",
+            "def": "the delay between asking for something and getting the answer",
+            "syn": "lag"
         },
         {
             "word": "throughput",
             "vi": "thông lượng, lượng xử lý được trong một đơn vị thời gian",
             "pos": "noun",
             "ipa": "/ˈθruːpʊt/",
-            "sentence": "The new queue tripled our throughput."
+            "sentence": "The new queue tripled our throughput.",
+            "def": "the amount of work or data a system can handle in a given period",
+            "syn": "processing rate"
         },
         {
             "word": "timeout",
             "vi": "hết thời gian chờ",
             "pos": "noun",
             "ipa": "/ˈtaɪmaʊt/",
-            "sentence": "The request fails with a timeout after thirty seconds."
+            "sentence": "The request fails with a timeout after thirty seconds.",
+            "def": "an error when a system waits too long for an answer and gives up",
+            "syn": "waiting limit"
         },
         {
             "word": "retry",
             "vi": "thử lại",
             "pos": "verb",
             "ipa": "/ˌriːˈtraɪ/",
-            "sentence": "The client will retry the call three times before it gives up."
+            "sentence": "The client will retry the call three times before it gives up.",
+            "def": "to do an action once more after it has failed",
+            "syn": "repeat"
         },
         {
             "word": "failover",
             "vi": "chuyển sang hệ thống dự phòng",
             "pos": "noun",
             "ipa": "/ˈfeɪloʊvər/",
-            "sentence": "The failover to the second region took less than a minute."
+            "sentence": "The failover to the second region took less than a minute.",
+            "def": "an automatic switch to a spare system when the main one stops working",
+            "syn": "backup switch"
         },
         {
             "word": "alert",
             "vi": "cảnh báo",
             "pos": "noun",
             "ipa": "/əˈlɜːrt/",
-            "sentence": "The alert fired at 3 a.m. because disk usage hit 90 percent."
+            "sentence": "The alert fired at 3 a.m. because disk usage hit 90 percent.",
+            "def": "an automatic warning message sent when something needs attention",
+            "syn": "notification"
         },
         {
             "word": "dashboard",
             "vi": "bảng theo dõi các chỉ số",
             "pos": "noun",
             "ipa": "/ˈdæʃbɔːrd/",
-            "sentence": "Open the dashboard and check the error rate."
+            "sentence": "Open the dashboard and check the error rate.",
+            "def": "a screen that shows important numbers and charts in one place",
+            "syn": "control panel"
         },
         {
             "word": "runbook",
             "vi": "sổ tay hướng dẫn xử lý sự cố",
             "pos": "noun",
             "ipa": "/ˈrʌnbʊk/",
-            "sentence": "Follow the runbook if the queue stops draining."
+            "sentence": "Follow the runbook if the queue stops draining.",
+            "def": "a set of written steps to follow when handling a known problem",
+            "syn": "playbook"
         },
         {
             "word": "triage",
             "vi": "phân loại và sắp thứ tự xử lý",
             "pos": "verb",
             "ipa": "/triˈɑːʒ/",
-            "sentence": "We triage new bugs every morning and assign the urgent ones."
+            "sentence": "We triage new bugs every morning and assign the urgent ones.",
+            "def": "to sort problems by how urgent they are and decide what to do first",
+            "syn": "prioritize"
         },
         {
             "word": "reproduce",
             "vi": "tái hiện lại (lỗi)",
             "pos": "verb",
             "ipa": "/ˌriːprəˈduːs/",
-            "sentence": "I can't reproduce the bug on my machine."
+            "sentence": "I can't reproduce the bug on my machine.",
+            "def": "to make a problem happen again on purpose",
+            "syn": "recreate"
         },
         {
             "word": "stack trace",
             "vi": "dấu vết các lời gọi hàm khi xảy ra lỗi",
             "pos": "noun phrase",
             "ipa": "/ˈstæk treɪs/",
-            "sentence": "Paste the full stack trace in the ticket."
+            "sentence": "Paste the full stack trace in the ticket.",
+            "def": "a list of the functions that were running at the moment an error happened",
+            "syn": "call stack"
         },
         {
             "word": "intermittent",
             "vi": "thỉnh thoảng mới xảy ra, chập chờn",
             "pos": "adjective",
             "ipa": "/ˌɪntərˈmɪtnt/",
-            "sentence": "Intermittent errors are hard to debug because they come and go."
+            "sentence": "Intermittent errors are hard to debug because they come and go.",
+            "def": "happening only from time to time, not all the time",
+            "syn": "occasional"
         },
         {
             "word": "roll back",
             "vi": "quay về phiên bản trước",
             "pos": "phrasal verb",
             "ipa": "/roʊl bæk/",
-            "sentence": "If the error rate rises, we'll roll back the deploy at once."
+            "sentence": "If the error rate rises, we'll roll back the deploy at once.",
+            "def": "to return a system to its earlier version after a problem",
+            "syn": "revert"
         },
         {
             "word": "track down",
             "vi": "truy tìm ra",
             "pos": "phrasal verb",
             "ipa": "/træk daʊn/",
-            "sentence": "It took two days to track down the cause of the memory problem."
+            "sentence": "It took two days to track down the cause of the memory problem.",
+            "def": "to find something after searching carefully",
+            "syn": "locate"
         },
         {
             "word": "narrow down",
             "vi": "thu hẹp phạm vi",
             "pos": "phrasal verb",
             "ipa": "/ˈneroʊ daʊn/",
-            "sentence": "Let's narrow down the failing commit with a bisect."
+            "sentence": "Let's narrow down the failing commit with a bisect.",
+            "def": "to make a long list of possibilities shorter, step by step",
+            "syn": "whittle down"
         },
         {
             "word": "dig into",
             "vi": "đào sâu tìm hiểu",
             "pos": "phrasal verb",
             "ipa": "/dɪɡ ˈɪntuː/",
-            "sentence": "I'll dig into the logs this afternoon."
+            "sentence": "I'll dig into the logs this afternoon.",
+            "def": "to look carefully and deeply at something to understand it",
+            "syn": "investigate"
         },
         {
             "word": "blameless",
             "vi": "không đổ lỗi cho cá nhân",
             "pos": "adjective",
             "ipa": "/ˈbleɪmləs/",
-            "sentence": "We run blameless postmortems to learn from mistakes, not to punish people."
+            "sentence": "We run blameless postmortems to learn from mistakes, not to punish people.",
+            "def": "focusing on how to improve, and not on who made the mistake",
+            "syn": "no-fault"
         },
         {
             "word": "spike",
             "vi": "đợt tăng vọt đột ngột",
             "pos": "noun",
             "ipa": "/spaɪk/",
-            "sentence": "We saw a spike in error rates right after the deploy."
+            "sentence": "We saw a spike in error rates right after the deploy.",
+            "def": "a sudden sharp rise in a number",
+            "syn": "surge"
         },
         {
             "word": "observability",
             "vi": "khả năng quan sát hệ thống từ bên ngoài",
             "pos": "noun",
             "ipa": "/əbˌzɜːrvəˈbɪləti/",
-            "sentence": "Good observability tells us what broke before the customers do."
+            "sentence": "Good observability tells us what broke before the customers do.",
+            "def": "how well you can tell what is happening inside a system from its data",
+            "syn": "visibility"
         },
         {
             "word": "single point of failure",
             "vi": "điểm lỗi duy nhất, hỏng là cả hệ thống hỏng",
             "pos": "noun phrase",
             "ipa": "/ˌsɪŋɡl ˌpɔɪnt əv ˈfeɪljər/",
-            "sentence": "One database server is a single point of failure."
+            "sentence": "One database server is a single point of failure.",
+            "def": "one part that, if it stops, makes the whole system stop",
+            "syn": "weak link"
         },
         {
             "word": "sprint",
             "vi": "chu kỳ làm việc ngắn, thường một hai tuần",
             "pos": "noun",
             "ipa": "/sprɪnt/",
-            "sentence": "We plan the work for each sprint on Monday morning."
+            "sentence": "We plan the work for each sprint on Monday morning.",
+            "def": "a short, fixed period, often two weeks, in which a team does planned work",
+            "syn": "iteration"
         },
         {
             "word": "backlog",
             "vi": "danh sách việc tồn đọng",
             "pos": "noun",
             "ipa": "/ˈbæklɔːɡ/",
-            "sentence": "The backlog has more than two hundred tickets nobody has looked at."
+            "sentence": "The backlog has more than two hundred tickets nobody has looked at.",
+            "def": "a list of work that is waiting to be done",
+            "syn": "work queue"
         },
         {
             "word": "roadmap",
             "vi": "lộ trình sản phẩm",
             "pos": "noun",
             "ipa": "/ˈroʊdmæp/",
-            "sentence": "The roadmap shows the search work moving to next quarter."
+            "sentence": "The roadmap shows the search work moving to next quarter.",
+            "def": "a plan showing what a team will build and in what order",
+            "syn": "plan"
         },
         {
             "word": "milestone",
             "vi": "cột mốc",
             "pos": "noun",
             "ipa": "/ˈmaɪlstoʊn/",
-            "sentence": "Finishing the login flow is our next milestone."
+            "sentence": "Finishing the login flow is our next milestone.",
+            "def": "an important point in a project when a main goal is reached",
+            "syn": "checkpoint"
         },
         {
             "word": "ballpark",
             "vi": "con số ước chừng",
             "pos": "noun",
             "ipa": "/ˈbɔːlpɑːrk/",
-            "sentence": "Can you give me a ballpark for how long the upgrade will take?"
+            "sentence": "Can you give me a ballpark for how long the upgrade will take?",
+            "def": "an approximate figure that is close enough for planning",
+            "syn": "rough estimate"
         },
         {
             "word": "story point",
             "vi": "điểm story, đơn vị ước lượng độ lớn của công việc",
             "pos": "noun phrase",
             "ipa": "/ˈstɔːri pɔɪnt/",
-            "sentence": "This ticket is only two story points."
+            "sentence": "This ticket is only two story points.",
+            "def": "a number that shows how big or hard a task is compared with others",
+            "syn": "effort estimate"
         },
         {
             "word": "velocity",
             "vi": "tốc độ làm việc của nhóm, lượng việc xong mỗi sprint",
             "pos": "noun",
             "ipa": "/vəˈlɑːsəti/",
-            "sentence": "Our velocity dropped when two people went on vacation."
+            "sentence": "Our velocity dropped when two people went on vacation.",
+            "def": "how much work a team finishes in one sprint",
+            "syn": "pace"
         },
         {
             "word": "slip",
             "vi": "bị trễ, lùi tiến độ",
             "pos": "verb",
             "ipa": "/slɪp/",
-            "sentence": "The launch date may slip by a week."
+            "sentence": "The launch date may slip by a week.",
+            "def": "to happen later than planned",
+            "syn": "be delayed"
         },
         {
             "word": "descope",
             "vi": "cắt bớt phạm vi công việc",
             "pos": "verb",
             "ipa": "/diːˈskoʊp/",
-            "sentence": "We had to descope the reporting feature to hit the date."
+            "sentence": "We had to descope the reporting feature to hit the date.",
+            "def": "to remove something from the planned work in order to finish on time",
+            "syn": "cut"
         },
         {
             "word": "rollout",
             "vi": "quá trình triển khai dần dần",
             "pos": "noun",
             "ipa": "/ˈroʊlaʊt/",
-            "sentence": "The rollout starts with five percent of users."
+            "sentence": "The rollout starts with five percent of users.",
+            "def": "the step-by-step release of something new to its users",
+            "syn": "launch"
         },
         {
             "word": "retrospective",
             "vi": "buổi họp nhìn lại sprint vừa qua",
             "pos": "noun",
             "ipa": "/ˌretrəˈspektɪv/",
-            "sentence": "In the retrospective we agreed to shorten the code review queue."
+            "sentence": "In the retrospective we agreed to shorten the code review queue.",
+            "def": "a team meeting about what went well and what to do better",
+            "syn": "retro"
         },
         {
             "word": "onboarding",
             "vi": "quá trình đưa người mới vào làm quen",
             "pos": "noun",
             "ipa": "/ˈɑːnbɔːrdɪŋ/",
-            "sentence": "Better docs would cut the onboarding time for new engineers."
+            "sentence": "Better docs would cut the onboarding time for new engineers.",
+            "def": "helping a new person to join a team and learn how things work",
+            "syn": "induction"
         },
         {
             "word": "handover",
             "vi": "sự bàn giao",
             "pos": "noun",
             "ipa": "/ˈhændoʊvər/",
-            "sentence": "Before her leave, Mai wrote a detailed handover for the payments service."
+            "sentence": "Before her leave, Mai wrote a detailed handover for the payments service.",
+            "def": "the act of passing your work and its details on to someone else",
+            "syn": "transition"
         },
         {
             "word": "code freeze",
             "vi": "thời gian đóng băng code, không gộp thêm thay đổi",
             "pos": "noun phrase",
             "ipa": "/ˈkoʊd friːz/",
-            "sentence": "There is a code freeze from Thursday until the launch."
+            "sentence": "There is a code freeze from Thursday until the launch.",
+            "def": "a period when no new changes may be added to the software",
+            "syn": "change lock"
         },
         {
             "word": "nice-to-have",
             "vi": "thứ có thì tốt nhưng không bắt buộc",
             "pos": "noun",
             "ipa": "/ˌnaɪs tə ˈhæv/",
-            "sentence": "Dark mode is a nice-to-have, so it can wait."
+            "sentence": "Dark mode is a nice-to-have, so it can wait.",
+            "def": "something good to include, but not necessary",
+            "syn": "optional extra"
         },
         {
             "word": "quick win",
             "vi": "thành quả nhanh, dễ đạt được",
             "pos": "noun phrase",
             "ipa": "/ˌkwɪk ˈwɪn/",
-            "sentence": "Caching the homepage is a quick win for performance."
+            "sentence": "Caching the homepage is a quick win for performance.",
+            "def": "an easy action that gives a good result fast",
+            "syn": "easy success"
         },
         {
             "word": "low-hanging fruit",
             "vi": "việc dễ làm mà hiệu quả thấy ngay",
             "pos": "noun phrase",
             "ipa": "/ˌloʊ ˈhæŋɪŋ fruːt/",
-            "sentence": "Fix the low-hanging fruit first, then plan the bigger changes."
+            "sentence": "Fix the low-hanging fruit first, then plan the bigger changes.",
+            "def": "the easiest tasks or chances, which give results with little effort",
+            "syn": "easy target"
         },
         {
             "word": "rule out",
             "vi": "loại trừ",
             "pos": "phrasal verb",
             "ipa": "/ruːl aʊt/",
-            "sentence": "We can rule out the network because the other services are fine."
+            "sentence": "We can rule out the network because the other services are fine.",
+            "def": "to decide that something is not the cause or is not possible",
+            "syn": "eliminate"
         },
         {
             "word": "dry run",
             "vi": "lần chạy thử trước khi làm thật",
             "pos": "noun phrase",
             "ipa": "/ˈdraɪ rʌn/",
-            "sentence": "We did a dry run of the database upgrade on a copy of production."
+            "sentence": "We did a dry run of the database upgrade on a copy of production.",
+            "def": "a practice attempt of a plan, done without doing it for real",
+            "syn": "rehearsal"
         },
         {
             "word": "scalable",
             "vi": "có thể mở rộng quy mô",
             "pos": "adjective",
             "ipa": "/ˈskeɪləbl/",
-            "sentence": "We need a scalable design that can handle ten times the traffic."
+            "sentence": "We need a scalable design that can handle ten times the traffic.",
+            "def": "able to handle much more work or many more users without big problems",
+            "syn": "expandable"
         },
         {
             "word": "ramp up",
             "vi": "tăng dần lên",
             "pos": "phrasal verb",
             "ipa": "/ræmp ʌp/",
-            "sentence": "We'll ramp up traffic to the new service over three days."
+            "sentence": "We'll ramp up traffic to the new service over three days.",
+            "def": "to increase something slowly and steadily",
+            "syn": "build up"
         },
         {
             "word": "scope creep",
             "vi": "phạm vi công việc phình dần ngoài kế hoạch",
             "pos": "noun phrase",
             "ipa": "/ˈskoʊp kriːp/",
-            "sentence": "Scope creep turned a two-week task into a two-month project."
+            "sentence": "Scope creep turned a two-week task into a two-month project.",
+            "def": "when extra tasks keep being added to a project after it has started",
+            "syn": "growing requirements"
         },
         {
             "word": "cutover",
             "vi": "thời điểm chuyển sang hệ thống mới",
             "pos": "noun",
             "ipa": "/ˈkʌtoʊvər/",
-            "sentence": "The cutover to the new database is scheduled for Saturday night."
+            "sentence": "The cutover to the new database is scheduled for Saturday night.",
+            "def": "the moment when you switch from an old system to a new one",
+            "syn": "switchover"
         },
         {
             "word": "sunset",
             "vi": "dần ngừng hỗ trợ rồi khai tử",
             "pos": "verb",
             "ipa": "/ˈsʌnset/",
-            "sentence": "We will sunset the v1 API in March."
+            "sentence": "We will sunset the v1 API in March.",
+            "def": "to stop supporting a product and shut it down on a planned date",
+            "syn": "retire"
         },
         {
             "word": "iron out",
             "vi": "giải quyết nốt các vấn đề nhỏ còn lại",
             "pos": "phrasal verb",
             "ipa": "/ˈaɪərn aʊt/",
-            "sentence": "We still need to iron out a few details in the contract."
+            "sentence": "We still need to iron out a few details in the contract.",
+            "def": "to solve the last small problems or details",
+            "syn": "resolve"
         }
     ]
 }

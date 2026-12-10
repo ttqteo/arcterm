@@ -8,6 +8,10 @@ import (
 	"testing"
 )
 
+// maxDefWords is the longest a list word's definition may be ("at most ~14 words", plus a little room for a word that
+// needs one more).
+const maxDefWords = 16
+
 func TestDecksComeInTheOrderOfTheSpec(t *testing.T) {
 	var names []string
 	for _, d := range Decks() {
@@ -18,8 +22,9 @@ func TestDecksComeInTheOrderOfTheSpec(t *testing.T) {
 	}
 }
 
-// TestDecksWellFormed is the check the word lists keep passing as they grow: every word has its five fields, its IPA
-// between slashes, its sentence holds the word (case aside, so the review card can bold it), and no word is in two lists.
+// TestDecksWellFormed is the check the word lists keep passing as they grow: every word has its seven fields, its IPA
+// between slashes, its sentence holds the word (case aside, so the review card can bold it), its definition is short and
+// does not hold the word itself, its synonym is not the word, and no word is in two lists.
 func TestDecksWellFormed(t *testing.T) {
 	decks := Decks()
 	if len(decks) != 3 {
@@ -35,10 +40,19 @@ func TestDecksWellFormed(t *testing.T) {
 		}
 		for _, w := range d.Words {
 			where := d.Name + ": " + w.Word
-			for field, val := range map[string]string{"word": w.Word, "vi": w.Vi, "pos": w.Pos, "ipa": w.Ipa, "sentence": w.Sentence} {
+			for field, val := range map[string]string{"word": w.Word, "vi": w.Vi, "pos": w.Pos, "ipa": w.Ipa, "sentence": w.Sentence, "def": w.Def, "syn": w.Syn} {
 				if strings.TrimSpace(val) == "" {
 					t.Errorf("%s has no %s", where, field)
 				}
+			}
+			if strings.EqualFold(strings.TrimSpace(w.Syn), strings.TrimSpace(w.Word)) {
+				t.Errorf("%s: the synonym %q is the word itself", where, w.Syn)
+			}
+			if strings.TrimSpace(w.Def) != "" && strings.Contains(strings.ToLower(w.Def), strings.ToLower(strings.TrimSpace(w.Word))) {
+				t.Errorf("%s: the definition %q holds the word itself", where, w.Def)
+			}
+			if n := len(strings.Fields(w.Def)); n > maxDefWords {
+				t.Errorf("%s: the definition has %d words, want at most %d", where, n, maxDefWords)
 			}
 			if len(w.Ipa) < 3 || !strings.HasPrefix(w.Ipa, "/") || !strings.HasSuffix(w.Ipa, "/") {
 				t.Errorf("%s: ipa %q is not between slashes", where, w.Ipa)
