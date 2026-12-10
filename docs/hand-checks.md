@@ -25,6 +25,10 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **English study skips arcterm's own messages** (`pkg/sysmsg`, commit 4b5ee2b94; only Go tests). With
+  English only on, restart arcterm while an agent is mid-turn: its first turn "The app restarted while you were
+  working…" shows in Chat with no Better/Fix box and no "Checking" line, and the reply under it has no summary. Then
+  type a sentence of your own to the same agent: it still gets its correction box.
 - [ ] (arcterm) **A real Sonnet writes and grades the monthly test** (`TestStart` and `TestSubmit` in
   `pkg/study/monthtest.go`, its prompts `testWriteSystem` and `testGradeSystem`, commits e4c80d95f and 7b03de2b9; the Go
   tests stub Sonnet and no scenario calls a model). On the Study surface's Test tab press Start the test: a "Writing your
