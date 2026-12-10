@@ -103,10 +103,52 @@ func newBoardWorld(t *testing.T) *boardWorld {
 		return "", errors.New("no such block")
 	}
 	t.Cleanup(func() {
+		w.endTurns()
 		boardForwards.work.Wait()
 		boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait, findTabForBlock = oldDrawer, oldForwards, oldRun, oldWait, oldTabOf
 	})
 	return w
+}
+
+// endTurns ends every turn the drawer still has on the world's boards, so none outlives the test: a turn's goroutine
+// calls boarddrawer.RunModel, which the next test has pointed at its own model by then. A turn still in the model is
+// stopped, a drawing nobody acked is acked as failed, and a request that waited behind either runs next and is ended
+// the same way. It runs before the globals are put back, while the world's roster is still scripted.
+func (w *boardWorld) endTurns() {
+	w.t.Helper()
+	boards, err := boardstore.List(w.dir(), w.project, nil)
+	if err != nil {
+		w.t.Errorf("listing the boards to end their turns: %v", err)
+		return
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for _, info := range boards {
+		b := boarddrawer.Board{Project: w.project, BoardId: info.ID}
+		for boardDrawer.Busy(b) {
+			if time.Now().After(deadline) {
+				w.t.Errorf("the drawer still runs a turn on board %s after the test", info.ID)
+				return
+			}
+			// Stop refuses once the drawing is delivered or when nothing answers: the ack below covers the first, and
+			// the loop's Busy check the second
+			_ = boardDrawer.Stop(b)
+			answers, err := boardstore.Answers(w.dir(), info.ID)
+			if err != nil {
+				w.t.Errorf("reading the inbox of board %s: %v", info.ID, err)
+				return
+			}
+			for _, a := range answers {
+				// not w.ack, which fails the test: a cleanup goes on to put the globals back
+				err := w.ws.BoardAnswerAckCommand(w.ctx, wshrpc.CommandBoardAnswerAckData{
+					Project: w.project, BoardId: a.BoardId, AnswerId: a.ID, TurnId: a.TurnId, Error: "the test ended",
+				})
+				if err != nil {
+					w.t.Logf("ending the answer %s of board %s: %v", a.ID, info.ID, err)
+				}
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
 }
 
 // agent is the tied agent's facts, which a test edits to change what the roster says of it.
@@ -241,6 +283,48 @@ func (w *boardWorld) writeTranscript(lines ...string) {
 	w.t.Helper()
 	if err := os.WriteFile(w.transcript, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		w.t.Fatal(err)
+	}
+}
+
+// a world's turns must not outlive its test: a turn that goes on calls boarddrawer.RunModel, which by then is the next
+// test's model, so that test sees a call it never made (its prompts and folders are another world's), and a turn waiting
+// for an ack nobody sends is parked for good
+func TestBoardWorldLeavesNoTurnRunning(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		inModel bool
+	}{
+		{"a drawing nobody acked", false},
+		{"a turn still in the model", true},
+	} {
+		var drawer *boarddrawer.Drawer
+		var b boarddrawer.Board
+		t.Run(tc.name, func(t *testing.T) {
+			w := newBoardWorld(t)
+			drawer = boardDrawer
+			if tc.inModel {
+				started := make(chan struct{})
+				// a run that ends only when the drawer's Stop cancels it
+				boarddrawer.RunModel = func(ctx context.Context, _ string, _ boarddrawer.Call) (boarddrawer.Reply, error) {
+					close(started)
+					<-ctx.Done()
+					return boarddrawer.Reply{}, ctx.Err()
+				}
+				w.draw(w.block, "Auth flow", "how login works", "draw the login")
+				select {
+				case <-started:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the drawer never ran the model")
+				}
+			} else {
+				w.draw(w.block, "Auth flow", "how login works", "draw the login")
+				w.waitAnswer() // the drawing waits in the inbox for an ack this test never sends
+			}
+			b = boarddrawer.Board{Project: w.project, BoardId: w.boards()[0].ID}
+		})
+		if drawer.Busy(b) {
+			t.Errorf("%s: the drawer still runs the turn once its test has ended", tc.name)
+		}
 	}
 }
 
@@ -549,14 +633,14 @@ func TestBoardUndoDoneClearsTheSnapshotAndStampsTheTurn(t *testing.T) {
 	second := w.drawTurn(info.ID, "and the logout", `{"added":[{"id":"s2","version":2}]}`)
 
 	// the first turn is no longer the latest drawn one
-	err := w.ws.BoardUndoDoneCommand(w.ctx, w.turnRef(info.ID, first.ID))
+	err := w.undoDone(info.ID, "", first.ID, "")
 	if err == nil || !strings.Contains(err.Error(), "latest drawn turn") {
 		t.Fatalf("undoing a turn that is not the snapshot's: %v, want a refusal that says only the latest drawn turn can be undone", err)
 	}
 	if got := w.talk(info.ID); got.Undo == nil || got.Undo.TurnId != second.ID {
 		t.Errorf("a refused undo must keep the snapshot: %+v", got.Undo)
 	}
-	if err := w.ws.BoardUndoDoneCommand(w.ctx, w.turnRef(info.ID, "nope")); err == nil {
+	if err := w.undoDone(info.ID, "", "nope", ""); err == nil {
 		t.Error("an unknown turn was undone")
 	}
 
@@ -568,7 +652,7 @@ func TestBoardUndoDoneClearsTheSnapshotAndStampsTheTurn(t *testing.T) {
 		wps.Broker.Unsubscribe("board-undo-events", wps.Event_BoardUpdate)
 		wps.Broker.SetClient(prevClient)
 	})
-	if err := w.ws.BoardUndoDoneCommand(w.ctx, w.turnRef(info.ID, second.ID)); err != nil {
+	if err := w.undoDone(info.ID, "", second.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	cc.mu.Lock()
@@ -599,8 +683,157 @@ func TestBoardUndoDoneClearsTheSnapshotAndStampsTheTurn(t *testing.T) {
 		}
 	}
 	// the snapshot is gone, so the same turn cannot be undone twice
-	if err := w.ws.BoardUndoDoneCommand(w.ctx, w.turnRef(info.ID, second.ID)); err == nil {
+	if err := w.undoDone(info.ID, "", second.ID, ""); err == nil {
 		t.Error("a turn was undone twice")
+	}
+}
+
+// undoDone is the frontend's word that its undo is over: holdId is the hold its begin returned ("" for none), errText
+// why it could not take the turn back, "" when it did.
+func (w *boardWorld) undoDone(boardId, holdId, turnId, errText string) error {
+	return w.ws.BoardUndoDoneCommand(w.ctx, wshrpc.CommandBoardUndoDoneData{Project: w.project, BoardId: boardId, HoldId: holdId, TurnId: turnId, Error: errText})
+}
+
+// An Undo begins by taking the board and reading the snapshot under that hold. While it holds, the person's ask and Retry
+// are refused, and a done ends it, with the error the frontend could not undo with as well.
+func TestBoardUndoBeginHoldsTheBoardUntilDone(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	first := w.drawTurn(info.ID, "draw the login", "")
+	drawn := w.drawTurn(info.ID, "and the logout", `{"added":[{"id":"s2","version":2}]}`)
+
+	snap, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID))
+	if err != nil || snap == nil || snap.TurnId != drawn.ID || snap.Data != `{"added":[{"id":"s2","version":2}]}` || snap.HoldId == "" {
+		t.Fatalf("begin: %+v %v, want the snapshot of the latest drawn turn and its hold's id", snap, err)
+	}
+	if err := w.ask(info.ID, "draw the token"); err == nil || err.Error() != boarddrawer.UndoingReason {
+		t.Errorf("an ask during the undo: %v, want %q", err, boarddrawer.UndoingReason)
+	}
+	if err := w.ws.BoardAskRetryCommand(w.ctx, w.turnRef(info.ID, first.ID)); err == nil || err.Error() != boarddrawer.UndoingReason {
+		t.Errorf("Retry during the undo: %v, want %q", err, boarddrawer.UndoingReason)
+	}
+	if _, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID)); err == nil || err.Error() != boarddrawer.UndoingReason {
+		t.Errorf("a second begin: %v, want %q", err, boarddrawer.UndoingReason)
+	}
+	if n := len(w.talk(info.ID).Turns); n != 2 || len(w.model.prompts()) != 2 {
+		t.Errorf("a refused ask left %d turns and %d model runs", n, len(w.model.prompts()))
+	}
+
+	// the frontend could not undo: nothing changed, so the snapshot stays and the board is free
+	if err := w.undoDone(info.ID, snap.HoldId, drawn.ID, "the canvas is gone"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.talk(info.ID); got.Undo == nil || got.Undo.TurnId != drawn.ID {
+		t.Errorf("a failed undo must keep the snapshot: %+v", got.Undo)
+	}
+	again, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID))
+	if err != nil {
+		t.Fatalf("begin after a failed undo: %v", err)
+	}
+	if err := w.undoDone(info.ID, again.HoldId, drawn.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	// the board is the person's again
+	w.drawTurn(info.ID, "draw the token", "")
+}
+
+// a begin is refused while a turn answers, and holds nothing: the turn goes on to land
+func TestBoardUndoBeginRefusedWhileATurnAnswers(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	w.drawTurn(info.ID, "draw the login", `{"added":[{"id":"s1","version":2}]}`)
+	release := make(chan struct{})
+	w.model.reply = func(boarddrawer.Call) (string, error) {
+		<-release
+		return boardDrawing, nil
+	}
+	if err := w.ask(info.ID, "and the logout"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID)); err == nil || err.Error() != boarddrawer.UndoBusyReason {
+		t.Fatalf("begin while a turn answers: %v, want %q", err, boarddrawer.UndoBusyReason)
+	}
+	close(release)
+	taken := w.waitAnswer()
+	// its drawing is delivered and not landed: the board is still the turn's
+	if _, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID)); err == nil || err.Error() != boarddrawer.UndoBusyReason {
+		t.Fatalf("begin while a drawing is landing: %v, want %q", err, boarddrawer.UndoBusyReason)
+	}
+	w.ackWithUndo(taken, `{"added":[{"id":"s2","version":2}]}`)
+	w.waitTurn(info.ID, taken.TurnId, boarddrawer.StateAnswered)
+	waitFor(t, func() bool { return !boardDrawer.Busy(boarddrawer.Board{Project: w.project, BoardId: info.ID}) }, "the board to be free")
+	snap, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID))
+	if err != nil || snap.TurnId != taken.TurnId {
+		t.Fatalf("begin once the drawing landed: %+v %v, want the landed turn's snapshot", snap, err)
+	}
+}
+
+// a begin is refused when the board has no snapshot, and while its inbox holds an answer: after a restart that answer
+// can still land, and landing replaces the snapshot
+func TestBoardUndoBeginRefusedWithNoSnapshotOrAnAnswerWaiting(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	if _, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID)); err == nil || err.Error() != boarddrawer.NoUndoReason {
+		t.Fatalf("begin with no snapshot: %v, want %q", err, boarddrawer.NoUndoReason)
+	}
+	for _, bad := range []string{"", "..", "ABCDEF12"} {
+		if _, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(bad)); err == nil {
+			t.Errorf("begin accepted board id %q", bad)
+		}
+	}
+	if _, err := w.ws.BoardUndoBeginCommand(w.ctx, wshrpc.CommandBoardRefData{BoardId: info.ID}); err == nil {
+		t.Error("begin accepted no project")
+	}
+
+	w.drawTurn(info.ID, "draw the login", `{"added":[{"id":"s1","version":2}]}`)
+	if err := w.ask(info.ID, "and the logout"); err != nil {
+		t.Fatal(err)
+	}
+	taken := w.waitAnswer()
+	// a restart: the drawer's memory is gone, the delivered answer stays in the inbox
+	boardDrawer = newBoardDrawer()
+	if _, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID)); err == nil || err.Error() != boarddrawer.UndoInboxReason {
+		t.Fatalf("begin with an answer waiting: %v, want %q", err, boarddrawer.UndoInboxReason)
+	}
+	if got := w.talk(info.ID).Undo; got == nil {
+		t.Errorf("a refused begin changed the snapshot: %+v", got)
+	}
+	// it lands after the reload and the snapshot is the new turn's: only then can it be undone
+	w.ackWithUndo(taken, `{"added":[{"id":"s2","version":2}]}`)
+	snap, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID))
+	if err != nil || snap.TurnId != taken.TurnId {
+		t.Fatalf("begin once the inbox is empty: %+v %v", snap, err)
+	}
+}
+
+// a board deleted mid-undo can no longer be read, and its done must free the hold all the same
+func TestBoardUndoDoneForABoardWhoseFileIsGoneStillReleasesTheHold(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	drawn := w.drawTurn(info.ID, "draw the login", `{"added":[{"id":"s1","version":2}]}`)
+	snap, err := w.ws.BoardUndoBeginCommand(w.ctx, w.ref(info.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := boarddrawer.Board{Project: w.project, BoardId: info.ID}
+	if _, err := boardDrawer.UndoBegin(b); err == nil || err.Error() != boarddrawer.UndoingReason {
+		t.Fatalf("the board is not held: %v", err)
+	}
+	if err := os.Remove(info.Path); err != nil {
+		t.Fatal(err)
+	}
+	// a done that names another hold (one that ran out) frees nothing, the board gone or not
+	if err := w.undoDone(info.ID, "a-hold-that-ran-out", drawn.ID, ""); err == nil {
+		t.Error("a done for a board that is gone was accepted")
+	}
+	if _, err := boardDrawer.UndoBegin(b); err == nil || err.Error() != boarddrawer.UndoingReason {
+		t.Fatalf("a done naming another hold released this one: %v", err)
+	}
+	if err := w.undoDone(info.ID, snap.HoldId, drawn.ID, ""); err == nil {
+		t.Error("a done for a board that is gone was accepted")
+	}
+	if _, err := boardDrawer.UndoBegin(b); err != nil {
+		t.Errorf("the done of a board that is gone left its hold: %v", err)
 	}
 }
 

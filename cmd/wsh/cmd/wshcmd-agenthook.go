@@ -72,16 +72,13 @@ type ccHookEvent struct {
 	} `json:"effort"`
 }
 
-// effortLevels are the levels Claude Code's /effort takes, which Chat's model chip names
-var effortLevels = map[string]bool{"low": true, "medium": true, "high": true, "xhigh": true, "max": true}
-
 // effortOf is the effort level a hook event carries, lowercased, or "" when it carries none or one Chat cannot name
 func effortOf(ev ccHookEvent) string {
 	if ev.Effort == nil {
 		return ""
 	}
 	level := strings.ToLower(strings.TrimSpace(ev.Effort.Level))
-	if !effortLevels[level] {
+	if !baseds.IsEffortLevel(level) {
 		return ""
 	}
 	return level

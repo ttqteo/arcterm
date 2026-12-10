@@ -220,6 +220,31 @@ func TestNotifyWorkerParentsNamesTheWorkerByNameWithNoTitle(t *testing.T) {
 	}
 }
 
+// a worker killed mid-turn: the idle its process exit published stamped the turn's end, so its parent is told it
+// stopped, not that it is idle after the turn
+func TestNotifyWorkerParentsSaysAWorkerKilledMidTurnStopped(t *testing.T) {
+	w := newNoticeWorld(t)
+	w.tab(agentsTabB).Status.Hook = baseds.AgentHook_ProcessExit
+	w.tab(agentsTabB).Status.Ts = turnEndedAt
+	w.pass()
+	want := agentworker.StoppedNoticeLine(agentsTabB, "scout")
+	if got := w.delivered(); len(got) != 1 || got[0].text != want {
+		t.Fatalf("deliveries = %+v, want the notice %q", got, want)
+	}
+}
+
+// a worker that finished its turn (the Stop stamped it) and exited after: its parent hears the turn ended
+func TestNotifyWorkerParentsSaysAWorkerThatExitedAfterItsTurnIsIdle(t *testing.T) {
+	w := newNoticeWorld(t)
+	w.tab(agentsTabB).Status.Hook = baseds.AgentHook_ProcessExit
+	w.tab(agentsTabB).Status.Ts = turnEndedAt + 2_000
+	w.pass()
+	want := agentworker.NoticeLine(agentsTabB, "scout")
+	if got := w.delivered(); len(got) != 1 || got[0].text != want {
+		t.Fatalf("deliveries = %+v, want the notice %q", got, want)
+	}
+}
+
 func TestNotifyWorkerParentsHoldsWhileTheParentWorksAndSendsOnTheNextPass(t *testing.T) {
 	w := newNoticeWorld(t)
 	for _, state := range []string{baseds.AgentState_Working, baseds.AgentState_Asking, baseds.AgentState_Waiting} {

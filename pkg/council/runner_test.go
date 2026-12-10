@@ -50,12 +50,25 @@ type fakeCaller struct {
 	gates map[string]*gate
 	tools map[string][]string
 	clean string // a model no failure is set on: a call on it answers even when its key is set to fail
+
+	// progress holds a token (made without blocking) for every call and, in a harness, every save of the council under test:
+	// entered waits on the run's silence, not on a fixed total. status tells what the council last saved, for a failure message.
+	progress chan struct{}
+	status   func() string
 }
 
 func newFake() *fakeCaller {
 	return &fakeCaller{
 		fail: map[string]error{}, text: map[string]string{}, fn: map[string]func(CallReq) string{},
-		gates: map[string]*gate{}, tools: map[string][]string{},
+		gates: map[string]*gate{}, tools: map[string][]string{}, progress: make(chan struct{}, 1),
+	}
+}
+
+// advanced tells a waiter in entered that the run did something.
+func (f *fakeCaller) advanced() {
+	select {
+	case f.progress <- struct{}{}:
+	default:
 	}
 }
 
@@ -108,6 +121,7 @@ func (f *fakeCaller) Call(ctx context.Context, req CallReq) (CallRes, error) {
 	g, failure, override, fn, tools := f.gates[key], f.fail[key], f.text[key], f.fn[key], f.tools[key]
 	_, hasOverride := f.text[key]
 	f.mu.Unlock()
+	f.advanced()
 	if req.OnTool != nil {
 		for _, t := range tools {
 			req.OnTool(t)
@@ -145,12 +159,44 @@ func (f *fakeCaller) gateOf(key string) *gate {
 	return f.gates[key]
 }
 
+// enteredStall is how long entered lets the run sit with no save and no call before it gives up on a gate.
+var enteredStall = 10 * time.Second
+
+// entered waits until the call key reaches its gate. It does not bound the time the run takes to get there: the way to a
+// gate is a string of council saves, each a write and an atomic rename whose latency on a busy machine the test does not
+// control (the way to the skeptic's round 2 is 11 saves, and beside other builds each took from 0.1 s to over 2 s: the
+// way took over 10 s in 2 of 240 runs, on the code from before the List cache too). It fails when the run goes quiet,
+// which is what a call that will never come looks like: nothing saved and nothing called for enteredStall.
 func (f *fakeCaller) entered(t *testing.T, key string) {
 	t.Helper()
-	f.enteredWithin(t, key, 10*time.Second)
+	if err := f.awaitEntered(key, enteredStall); err != nil {
+		t.Fatal(err)
+	}
 }
 
-// enteredWithin is entered with its own wait, for a call that comes only after a whole council run.
+// awaitEntered is entered's wait: it returns nil when the call key reaches its gate, and an error when stall passes with
+// no call on this fake and no save of the council under test.
+func (f *fakeCaller) awaitEntered(key string, stall time.Duration) error {
+	g := f.gateOf(key)
+	quiet := time.NewTimer(stall)
+	defer quiet.Stop()
+	for {
+		select {
+		case <-g.entered:
+			return nil
+		case <-f.progress:
+			quiet.Reset(stall)
+		case <-quiet.C:
+			why := ""
+			if f.status != nil {
+				why = "; " + f.status()
+			}
+			return fmt.Errorf("the call %s never started: no save and no call for %s%s", key, stall, why)
+		}
+	}
+}
+
+// enteredWithin is entered with a fixed total wait of its own, for a call that comes only after a whole council run.
 func (f *fakeCaller) enteredWithin(t *testing.T, key string, d time.Duration) {
 	t.Helper()
 	select {
@@ -163,6 +209,15 @@ func (f *fakeCaller) enteredWithin(t *testing.T, key string, d time.Duration) {
 func (f *fakeCaller) release(key string) {
 	g := f.gateOf(key)
 	g.freed.Do(func() { close(g.release) })
+}
+
+// releaseAll opens every gate: a call parked at one returns, whatever context it runs on.
+func (f *fakeCaller) releaseAll() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, g := range f.gates {
+		g.freed.Do(func() { close(g.release) })
+	}
 }
 
 func (f *fakeCaller) setFail(key string, err error) {
@@ -435,8 +490,29 @@ type harness struct {
 	agents *fakeCaller // answers for the seats that are live agents
 	clock  int64
 
-	mu   sync.Mutex
-	seen []Council
+	mu       sync.Mutex
+	seen     []Council
+	restores []func() // restoreAfterRuns's, run once the test's harnesses drained
+}
+
+// harnesses holds the first harness of each test that has one, for restoreAfterRuns.
+var harnesses sync.Map // *testing.T -> *harness
+
+// restoreAfterRuns registers restore, which puts back a process global the test swapped, to run once no council run
+// of the test can read the global: after every harness of the test drained, else (no harness) as a plain cleanup.
+// Every helper that swaps a global a run reads restores through it, so it is safe before or after newHarness. A
+// t.Cleanup registered after newHarness would run before the harness drains (cleanups run last first), while a run may
+// still read the global.
+func restoreAfterRuns(t *testing.T, restore func()) {
+	t.Helper()
+	if v, ok := harnesses.Load(t); ok {
+		h := v.(*harness)
+		h.mu.Lock()
+		h.restores = append(h.restores, restore)
+		h.mu.Unlock()
+		return
+	}
+	t.Cleanup(restore)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -448,13 +524,42 @@ func newHarness(t *testing.T) *harness {
 	prevSnapshot := takeSnapshot
 	takeSnapshot = func(context.Context, string) (string, error) { return "", nil }
 	t.Cleanup(func() { takeSnapshot = prevSnapshot })
+	h.f.status, h.agents.status = h.lastSaved, h.lastSaved
 	h.r = &Runner{Caller: h.f, Agents: h.agents, Now: h.tick, noEarly: true, OnChange: func(c *Council) {
 		h.mu.Lock()
-		defer h.mu.Unlock()
 		h.seen = append(h.seen, *c)
+		h.mu.Unlock()
+		h.f.advanced() // a save is the run getting on: entered waits on the run's silence
+		h.agents.advanced()
 	}}
-	t.Cleanup(h.drain) // registered last, so it runs before the temp dirs go
+	// The first harness of a test keeps restoreAfterRuns's restores: its cleanup, registered before any later
+	// harness's, drains last, so the restores run once every harness of the test has drained.
+	_, later := harnesses.LoadOrStore(t, h)
+	t.Cleanup(func() { // registered last, so it runs before the temp dirs go
+		h.drain()
+		if later {
+			return
+		}
+		harnesses.Delete(t)
+		h.mu.Lock()
+		restores := h.restores
+		h.mu.Unlock()
+		for i := len(restores) - 1; i >= 0; i-- {
+			restores[i]()
+		}
+	})
 	return h
+}
+
+// lastSaved says what the council under test last saved, for the message of a gate that never opened.
+func (h *harness) lastSaved() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.seen) == 0 {
+		return "the council was never saved"
+	}
+	c := h.seen[len(h.seen)-1]
+	return fmt.Sprintf("the last of %d saves left %s %s in round %d, error %q", len(h.seen), c.Id, c.State, c.Round, c.Error)
 }
 
 // newEarlyHarness is newHarness for a test of early round 2 (earlyRounds), the flow a Review that holds no drafts and has no
@@ -469,37 +574,90 @@ func newEarlyHarness(t *testing.T) *harness {
 
 func (h *harness) tick() int64 { return atomic.AddInt64(&h.clock, 1000) }
 
-// drain stops every run still going, and waits for the router calls still in flight (ReplyWith and MarkStale start them
-// on goroutines of their own), so none writes to a store the test has already removed.
+// drain ends everything the runner started and returns once it has, so nothing of this test loads or saves after its
+// root is put back (newHarness registers it last, so it runs first): the root is one for the process, and the next test
+// points it at a root of its own. It stops every run, again on each pass, since a stopped run starts the next queued
+// council on a context of its own; it opens every gate, since a router call parked at one runs on a context no Stop
+// reaches; and it waits for every goroutine the runner started (Runner.work). A runner silent for enteredStall (no save,
+// no call) fails the test, and drain goes on waiting: to give up would let the run save into the next test's root, so a
+// run that never ends is left to go test's timeout, whose dump shows where it hangs.
 func (h *harness) drain() {
-	h.r.mu.Lock()
-	var runs []*run
-	for _, rn := range h.r.active {
-		runs = append(runs, rn)
-	}
-	h.r.mu.Unlock()
-	for _, rn := range runs {
-		rn.cancel()
-		select {
-		case <-rn.done:
-		case <-time.After(10 * time.Second):
+	for {
+		ended := make(chan struct{})
+		go func() {
+			h.r.work.Wait()
+			close(ended)
+		}()
+		if !h.drainUntil(ended) {
+			continue
 		}
+		if live := h.live(); live != "" { // started by a goroutine of the test's own after work was seen empty
+			continue
+		}
+		return
 	}
-	h.idle()
 }
 
-// idle waits until no router call is in flight. A test that gated the router (h.f.gate("router/route")) releases it first.
+// drainUntil stops the runs and opens the gates until ended closes, and says it did.
+func (h *harness) drainUntil(ended <-chan struct{}) bool {
+	quiet := time.NewTimer(enteredStall)
+	defer quiet.Stop()
+	poll := time.NewTicker(5 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		h.r.mu.Lock()
+		for _, rn := range h.r.active {
+			rn.cancel()
+		}
+		h.r.mu.Unlock()
+		h.f.releaseAll()
+		h.agents.releaseAll()
+		select {
+		case <-ended:
+			return true
+		case <-h.f.progress:
+			quiet.Reset(enteredStall)
+		case <-h.agents.progress:
+			quiet.Reset(enteredStall)
+		case <-quiet.C:
+			h.t.Errorf("the runner was stopped and still has %s going, with no save and no call for %s; %s", h.live(), enteredStall, h.lastSaved())
+		case <-poll.C:
+		}
+	}
+}
+
+// idle waits until no router call is in flight, and fails the test naming what still runs if one is after 10 s. A test
+// that gated the router (h.f.gate("router/route")) releases it first.
 func (h *harness) idle() {
+	h.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	for {
 		h.r.mu.Lock()
 		n := len(h.r.routing)
 		h.r.mu.Unlock()
 		if n == 0 {
 			return
 		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("a router call is still in flight after 10s: the runner has %s going; %s", h.live(), h.lastSaved())
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+// live names what the runner still has going: its runs and its router calls in flight, "" for none.
+func (h *harness) live() string {
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	var out []string
+	for id := range h.r.active {
+		out = append(out, "the run of "+id)
+	}
+	for key := range h.r.routing {
+		out = append(out, "the router call on "+key)
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
 }
 
 func (h *harness) start(c *Council) *Council {
@@ -511,12 +669,41 @@ func (h *harness) start(c *Council) *Council {
 	return saved
 }
 
+// waitStall is how long wait lets a run sit with no save and no call before it gives up on it.
+var waitStall = 30 * time.Second
+
+// wait waits for the run of council id to end. As entered does, it bounds the run's silence, not its total time: a run is
+// a string of council saves, each a write and an atomic rename that takes seconds on a busy machine (the rounds of a
+// whole council are 25 or more), so a total wait fails a healthy run that only has a slow disk.
 func (h *harness) wait(id string) *Council {
 	h.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var quiet atomic.Bool
+	timer := time.AfterFunc(waitStall, func() {
+		quiet.Store(true)
+		cancel()
+	})
+	defer timer.Stop()
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() { // a save or a call starts the silence over
+		defer close(stopped)
+		for {
+			select {
+			case <-h.f.progress:
+				timer.Reset(waitStall)
+			case <-stop:
+				return
+			}
+		}
+	}()
 	c, err := h.r.Wait(ctx, id)
+	close(stop)
+	<-stopped
 	if err != nil {
+		if quiet.Load() {
+			h.t.Fatalf("Wait(%s): the run saved nothing and called nothing for %s; %s", id, waitStall, h.lastSaved())
+		}
 		h.t.Fatalf("Wait(%s): %v", id, err)
 	}
 	return c
@@ -543,6 +730,102 @@ func (h *harness) run(c *Council) *Council {
 	h.t.Helper()
 	h.start(c)
 	return h.wait(c.Id)
+}
+
+// A test's harness ends everything its runner started before the test's root goes: the store's root is one for the
+// process, so a run or a router call that outlives its test loads and saves the next test's councils (a stray c1.json
+// makes the next Start fail "council c1 already exists", and a stray Stopped lands on the next test's running c1). Each
+// case ends its test with work only the harness can end: a council the queue starts once the run ahead of it is stopped,
+// on a context no Stop of the test reaches, and a router call parked at its gate on a context of its own.
+func TestHarnessLeavesNothingRunningIntoTheNextTest(t *testing.T) {
+	cases := []struct {
+		name  string
+		leave func(t *testing.T, h *harness)
+	}{
+		{"a council queued behind the run", func(t *testing.T, h *harness) {
+			h.holdFirst(testCouncil("c0"))
+			if c := h.start(testCouncil("c1")); c.State != StateQueued {
+				t.Fatalf("c1 started %s, want queued behind c0", c.State)
+			}
+		}},
+		{"a router call in flight", func(t *testing.T, h *harness) {
+			h.run(testCouncil("c1"))
+			h.f.gate("router/route")
+			if _, err := h.r.Reply("c1", "", "", wholeAsk, false, nil); err != nil {
+				t.Fatalf("Reply: %v", err)
+			}
+			h.f.entered(t, "router/route")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// the next test's root, with its own c1, in place when the ended test's cleanup puts the root back
+			next := filepath.Join(useTempRoot(t), CouncilsDir)
+			if err := Save(fixtureCouncil("c1", StateDone, 2)); err != nil {
+				t.Fatal(err)
+			}
+			theirs := filepath.Join(next, "c1"+fileExt)
+			before, err := os.ReadFile(theirs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ended *harness
+			t.Run("the test", func(t *testing.T) {
+				ended = newHarness(t)
+				tc.leave(t, ended)
+			})
+			live := ended.live()
+			// whatever outlived the test may go on now, to show where it saves
+			ended.f.releaseAll()
+			ended.r.work.Wait()
+			if live != "" {
+				t.Errorf("the ended test's runner still had %s going", live)
+			}
+			if after, err := os.ReadFile(theirs); err != nil || !bytes.Equal(after, before) {
+				t.Errorf("the ended test's runner changed the next test's c1 (read error %v)", err)
+			}
+			names, err := os.ReadDir(next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range names {
+				if n.Name() != "c1"+fileExt {
+					t.Errorf("the ended test's runner saved %s into the next test's root", n.Name())
+				}
+			}
+		})
+	}
+}
+
+// TestHarnessRestoresASwappedGlobalOnlyAfterItsRunsEnd: a global a test swaps after newHarness, and restores through
+// restoreAfterRuns, keeps the test's value for as long as a run of the test can read it. The test ends with a council
+// held mid-round 1; the harness stops it, and the stopped run writes its document, reading DocDay. A t.Cleanup restore
+// registered after newHarness runs before the harness drains, and that read lands on the restored DocDay.
+func TestHarnessRestoresASwappedGlobalOnlyAfterItsRunsEnd(t *testing.T) {
+	orig := DocDay
+	var late, swapped atomic.Int32
+	DocDay = func() time.Time { late.Add(1); return orig() } // what the test's restore puts back
+	t.Cleanup(func() { DocDay = orig })
+	t.Run("the test", func(t *testing.T) {
+		h := newHarness(t)
+		prev := DocDay
+		var ended atomic.Bool
+		DocDay = func() time.Time {
+			if ended.Load() {
+				swapped.Add(1)
+			}
+			return orig()
+		}
+		restoreAfterRuns(t, func() { DocDay = prev })
+		h.holdFirst(councilAs(t, "a", ""))
+		t.Cleanup(func() { ended.Store(true) }) // runs first: what reads DocDay from here on is the harness's stop
+	})
+	if n := late.Load(); n != 0 {
+		t.Errorf("the run read DocDay %d times after the test's restore put it back", n)
+	}
+	if swapped.Load() == 0 {
+		t.Error("the stopped run never read DocDay as the harness drained it, so this test shows nothing")
+	}
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -2588,6 +2871,59 @@ func TestReplyDuringRound2IsAnsweredAfterTheSummary(t *testing.T) {
 	}
 }
 
+// The way to a gate is a string of council saves, each a file write and an atomic rename that takes seconds on a busy
+// machine: run 8c8591fe's Verify saw the skeptic's round-2 call come after more than 10 s with nothing wrong (it also does
+// on the code from before the List cache). entered waits on the run's silence, not on a total, so a run that keeps saving
+// is waited for however long its saves take. Every save here sleeps perSave under the council's lock, so the run takes
+// longer to reach the gate than a fixed wait of stall would give (the test checks that it does), and each step is far
+// inside stall.
+func TestEnteredWaitsOutSlowSaves(t *testing.T) {
+	const (
+		perSave = 500 * time.Millisecond
+		stall   = 3 * time.Second
+	)
+	prevNow, prevStall := now, enteredStall
+	t.Cleanup(func() { now, enteredStall = prevNow, prevStall }) // runs after the harness stopped the run that reads them
+	h := newHarness(t)
+	var slow atomic.Bool
+	slow.Store(true)
+	now = func() time.Time { // a save stamps Updated through now, inside its lock
+		if slow.Load() {
+			time.Sleep(perSave)
+		}
+		return prevNow()
+	}
+	enteredStall = stall
+	c := testCouncil("c1")
+	c.Experts = []CouncilExpert{c.Experts[0], c.Experts[3], c.Experts[4]} // ux and skeptic: the fewest saves before round 2
+	h.f.gate("skeptic/r2")
+	h.start(c)
+	started := time.Now()
+	h.f.entered(t, "skeptic/r2")
+	slow.Store(false) // the run's last saves, as the harness stops it, take no time
+	if took := time.Since(started); took <= stall {
+		t.Fatalf("the run reached the gate in %s, inside the %s a fixed wait would have given: the saves were not slow enough to test anything", took, stall)
+	}
+}
+
+// A run that goes quiet is what a call that will never come looks like: entered gives up once nothing is saved or
+// called for the stall, and says what the council last saved.
+func TestEnteredGivesUpOnAQuietRun(t *testing.T) {
+	h := newHarness(t)
+	h.f.gate("ux/r1") // held, so round 1 never ends and the run has nothing more to save
+	h.f.gate("skeptic/r2")
+	h.start(testCouncil("c1"))
+	err := h.f.awaitEntered("skeptic/r2", 300*time.Millisecond)
+	if err == nil {
+		t.Fatal("awaitEntered returned nil for a call the run cannot reach")
+	}
+	for _, want := range []string{"skeptic/r2 never started", "no save and no call for 300ms", "c1 running in round 1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error = %q, want it to say %q", err, want)
+		}
+	}
+}
+
 func TestReplyToADoneCouncilStartsAFollowUp(t *testing.T) {
 	h := newHarness(t)
 	done := h.run(testCouncil("c1"))
@@ -4299,7 +4635,7 @@ func TestDocPathWriteErrorStillEndsTheCouncil(t *testing.T) {
 	h := newHarness(t)
 	logs := &syncBuf{}
 	log.SetOutput(logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	restoreAfterRuns(t, func() { log.SetOutput(os.Stderr) })
 
 	// docs is a file, so docs/council cannot be made
 	a := councilAs(t, "a", "")
@@ -5465,7 +5801,7 @@ func swapCaller(t *testing.T,
 	t.Helper()
 	prevRun, prevHold, prevTimeout := runClaude, holdSlot, callTimeout
 	runClaude, holdSlot = run, hold
-	t.Cleanup(func() { runClaude, holdSlot, callTimeout = prevRun, prevHold, prevTimeout })
+	restoreAfterRuns(t, func() { runClaude, holdSlot, callTimeout = prevRun, prevHold, prevTimeout })
 }
 
 func TestConsultCallerGivesToolsAndASlotToTheCallsThatReadCode(t *testing.T) {
@@ -6455,7 +6791,7 @@ func useSnapshot(t *testing.T, commit string, err error) *atomic.Int32 {
 		n.Add(1)
 		return commit, err
 	}
-	t.Cleanup(func() { takeSnapshot = prev })
+	restoreAfterRuns(t, func() { takeSnapshot = prev })
 	return &n
 }
 
@@ -6585,7 +6921,7 @@ func TestRunnerChecksLabelAfterRound1AndTheReplyPass(t *testing.T) {
 func TestRunnerChecksCitesIntoAttachedFilesAndFolders(t *testing.T) {
 	h := newHarness(t)
 	prevDay := DocDay
-	t.Cleanup(func() { DocDay = prevDay })
+	restoreAfterRuns(t, func() { DocDay = prevDay })
 	DocDay = func() time.Time { return time.Date(2026, 11, 23, 9, 0, 0, 0, time.Local) }
 	proj := checkProject(t)
 	outside := t.TempDir()

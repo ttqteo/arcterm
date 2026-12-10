@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -345,10 +346,16 @@ const maxLineBytes = 1 << 30
 // usageMarker is what a Claude line must contain to carry token usage.
 var usageMarker = []byte(`"usage"`)
 
+// onScanLines is a test seam: when set it is told each file scanLines opens, so a test counts the reads a call makes.
+var onScanLines func(path string)
+
 // scanLines returns the non-blank lines of path that keep accepts (nil keeps all). It streams: a scan
 // reads transcripts in parallel, and holding each one whole made that burst, not the live heap, the
 // size wavesrv stayed at.
 func scanLines(path string, keep func(line []byte) bool) []string {
+	if onScanLines != nil {
+		onScanLines(path)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -745,89 +752,115 @@ func clipTitle(title string) string {
 	return title
 }
 
-// fileParse is one file's parsed records and oversized tool results, the cwd and title it holds, and the modtime and size they
-// were read at.
+// fileParse is one file's parsed records and oversized tool results, and the cwd and title it holds.
 type fileParse struct {
-	mod     time.Time
-	size    int64
 	records []Record
 	big     []BigToolResult
 	cwd     string
 	title   string
 }
 
+// statEntry is one file's parse and the modtime and size it was read at.
+type statEntry[V any] struct {
+	mod  time.Time
+	size int64
+	v    V
+}
+
+// inflightRead is a read under way: its waiters block on done, then take v.
+type inflightRead[V any] struct {
+	done chan struct{}
+	v    V
+}
+
+// statCache holds one parse of each file by key, read again only when the file's modtime or size differs from the
+// one the cached parse was read at, and reads a file at most once at a time: a caller that finds the read under way
+// waits on it. K says which parse a key names, so two parses of one file never read each other's entries. The values
+// are shared with the cache and must not be modified.
+// ponytail: unbounded, an entry stays until its file is found missing or wavesrv exits; evict entries no recent
+// call read if its memory matters.
+type statCache[K comparable, V any] struct {
+	entries  sync.Map // K -> statEntry[V]
+	mu       sync.Mutex
+	inflight map[K]*inflightRead[V]
+}
+
+func newStatCache[K comparable, V any]() *statCache[K, V] {
+	return &statCache[K, V]{inflight: map[K]*inflightRead[V]{}}
+}
+
+// Delete drops key's entry.
+func (c *statCache[K, V]) Delete(key K) { c.entries.Delete(key) }
+
+func (c *statCache[K, V]) inflightCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.inflight)
+}
+
+// get returns key's parse of the file at path: the cached one while the file's modtime and size are those it was
+// read at, else what read returns, which it then caches. A file that cannot be stat'd drops its entry and gives V's
+// zero value.
+func (c *statCache[K, V]) get(key K, path string, read func() V) V {
+	info, err := os.Stat(path)
+	if err != nil {
+		c.entries.Delete(key)
+		var zero V
+		return zero
+	}
+	fresh := func() (V, bool) {
+		if v, ok := c.entries.Load(key); ok {
+			if e := v.(statEntry[V]); e.size == info.Size() && e.mod.Equal(info.ModTime()) {
+				return e.v, true
+			}
+		}
+		var zero V
+		return zero, false
+	}
+	if v, ok := fresh(); ok {
+		return v
+	}
+	c.mu.Lock()
+	// a read that finished since the check above stored its parse before leaving inflight
+	if v, ok := fresh(); ok {
+		c.mu.Unlock()
+		return v
+	}
+	if r, ok := c.inflight[key]; ok {
+		c.mu.Unlock()
+		<-r.done
+		return r.v
+	}
+	r := &inflightRead[V]{done: make(chan struct{})}
+	c.inflight[key] = r
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.inflight, key)
+		c.mu.Unlock()
+		close(r.done)
+	}()
+	r.v = read()
+	c.entries.Store(key, statEntry[V]{mod: info.ModTime(), size: info.Size(), v: r.v})
+	return r.v
+}
+
 // parseCache holds each scanned file's records by path. Reading and parsing the transcripts is nearly
 // all of a scan and most of them are finished sessions that never change, so a repeat scan re-reads
-// only the files written since the last one.
-// ponytail: unbounded, an all-time scan keeps every record of the corpus until wavesrv exits; evict
-// entries no recent scan read if its memory matters.
-var parseCache sync.Map
-
-// inflight holds the reads under way, by path. The Usage surface fires several scans at once, and on a cold cache
+// only the files written since the last one. The Usage surface fires several scans at once, and on a cold cache
 // each would otherwise parse the same transcripts beside the others.
-var (
-	inflightMu sync.Mutex
-	inflight   = map[string]*inflightRead{}
-)
-
-type inflightRead struct {
-	done chan struct{}
-	p    fileParse
-}
+var parseCache = newStatCache[string, fileParse]()
 
 // readFileParse is parseFile, a seam for the inflight test
 var readFileParse = parseFile
 
-func inflightCount() int {
-	inflightMu.Lock()
-	defer inflightMu.Unlock()
-	return len(inflight)
-}
+func inflightCount() int { return parseCache.inflightCount() }
 
 // cachedFileParse returns f's parse, reading the file only when its modtime or size differs from the
 // cached one. A file another scan is reading is waited on, not read again. The returned slices are shared with
 // the cache and must not be modified.
 func cachedFileParse(f scanFile) fileParse {
-	info, err := os.Stat(f.path)
-	if err != nil {
-		parseCache.Delete(f.path)
-		return fileParse{}
-	}
-	fresh := func() (fileParse, bool) {
-		if v, ok := parseCache.Load(f.path); ok {
-			if c := v.(fileParse); c.size == info.Size() && c.mod.Equal(info.ModTime()) {
-				return c, true
-			}
-		}
-		return fileParse{}, false
-	}
-	if c, ok := fresh(); ok {
-		return c
-	}
-	inflightMu.Lock()
-	// a read that finished since the check above stored its parse before leaving inflight
-	if c, ok := fresh(); ok {
-		inflightMu.Unlock()
-		return c
-	}
-	if r, ok := inflight[f.path]; ok {
-		inflightMu.Unlock()
-		<-r.done
-		return r.p
-	}
-	r := &inflightRead{done: make(chan struct{})}
-	inflight[f.path] = r
-	inflightMu.Unlock()
-	defer func() {
-		inflightMu.Lock()
-		delete(inflight, f.path)
-		inflightMu.Unlock()
-		close(r.done)
-	}()
-	r.p = readFileParse(f)
-	r.p.mod, r.p.size = info.ModTime(), info.Size()
-	parseCache.Store(f.path, r.p)
-	return r.p
+	return parseCache.get(f.path, f.path, func() fileParse { return readFileParse(f) })
 }
 
 // SessionMeta is what a session's own transcript says about it. Cwd and Title are empty when the
@@ -951,11 +984,7 @@ func piSubagentRecords(parentPath string) []Record {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
-		file, err := pisession.Read(path)
-		if err != nil {
-			return nil
-		}
-		recs = append(recs, extractPi(file, time.Time{})...)
+		recs = append(recs, cachedTranscript(transcriptPiChild, path).own...)
 		return nil
 	})
 	return recs
@@ -971,55 +1000,132 @@ func subagentRecords(parentPath string) []Record {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
-		recs = append(recs, extractClaude(readClaudeLines(path))...)
+		recs = append(recs, cachedTranscript(transcriptSubagent, path).own...)
 		return nil
 	})
 	return recs
 }
 
-// transcriptRecords parses one transcript file — plus any subagent transcripts a Claude parent
-// spawned — into raw (un-deduped) records. Claude parser first; Codex fallback when the Claude
-// parse is empty. A subagent's tokens bill to the account exactly like the parent's, so a
-// per-session total that omitted them would under-report any session that fanned out to subagents.
-// Codex rollouts have no subagent dir, so the fallback path returns the parent's records unchanged.
-func transcriptRecords(path string) []Record {
+// transcriptKind says how a transcript file is parsed. One file has a parse of each kind it is asked as, and no kind
+// reads another's entry: a subagent file is read through readClaudeLines and its claude records alone count, while the
+// same path asked as a parent is read whole and parsed as whatever shape it is.
+type transcriptKind uint8
+
+const (
+	// a transcript TranscriptUsage or LastCacheWrite is asked about, parsed as its shape
+	transcriptParent transcriptKind = iota
+	// a Claude subagent file under a parent's subagents dir
+	transcriptSubagent
+	// a pi-subagents child session under a pi parent's file stem
+	transcriptPiChild
+)
+
+type transcriptKey struct {
+	kind transcriptKind
+	path string
+}
+
+// transcriptFold says which other files a parent's own records are composed with.
+type transcriptFold uint8
+
+const (
+	foldNone transcriptFold = iota
+	// a Claude parent with claude records of its own: its subagents dir (a codex parent never counts one)
+	foldClaudeSubagents
+	// a pi parent: its child sessions
+	foldPiChildren
+)
+
+// transcriptParse is what one transcript file gives TranscriptUsage and LastCacheWrite, read once per change of the
+// file. A subagent or child entry holds its records in own alone.
+type transcriptParse struct {
+	// the file's claude records, extractClaude(filterUsageLines(lines)): all LastCacheWrite reads. Empty for an agy
+	// transcript, whose lines are never read whole: its steps are agy's own types and none is a claude "assistant"
+	// line, so extractClaude would find nothing there either.
+	claude []Record
+	// the file's own records, as its shape parses them, with no subagent or child session folded in
+	own  []Record
+	fold transcriptFold
+}
+
+// transcriptCache holds the parse of each transcript by (kind, path), under the same stat-key and in-flight rules as
+// parseCache. It is a cache of its own because parseCache holds ScanUsage's parse of the same Claude files, which
+// differs (deduped within the file, with cwd, title and big tool results): neither reads the other's entries.
+var transcriptCache = newStatCache[transcriptKey, transcriptParse]()
+
+func cachedTranscript(kind transcriptKind, path string) transcriptParse {
+	return transcriptCache.get(transcriptKey{kind, path}, path, func() transcriptParse { return parseTranscript(kind, path) })
+}
+
+// parseTranscript reads one transcript file as kind. Claude parser first; Codex fallback when the Claude parse is
+// empty.
+func parseTranscript(kind transcriptKind, path string) transcriptParse {
+	switch kind {
+	case transcriptSubagent:
+		return transcriptParse{own: extractClaude(readClaudeLines(path))}
+	case transcriptPiChild:
+		// only a file that parses as a Pi v3 session counts: a run dir can hold other jsonl (status/events logs)
+		// that must never bill
+		file, err := pisession.Read(path)
+		if err != nil {
+			return transcriptParse{}
+		}
+		return transcriptParse{own: extractPi(file, time.Time{})}
+	}
 	// an agy transcript is read through its planner-response filter: its other steps are never
 	// usage and a tool result can run past a megabyte.
 	if isAgyTranscriptPath(path) {
-		return extractAgy(readAgyLines(path))
+		return transcriptParse{own: extractAgy(readAgyLines(path))}
 	}
 	lines := readLines(path)
 	if len(lines) == 0 {
-		return nil
+		return transcriptParse{}
 	}
+	// Claude parse runs on the usage-filtered subset; the Codex fallback needs the full lines (its
+	// model + token counts live on non-usage lines), so filterUsageLines must not mutate `lines`.
+	p := transcriptParse{claude: extractClaude(filterUsageLines(lines))}
+	switch {
 	// opencode shadows are the plugin's usage records, none of which the claude/codex parsers
 	// understand — route them to the opencode parser before the claude/codex attempts run.
-	if isOpencodeShadowPath(path) {
-		return extractOpencodeShadow(lines)
-	}
+	case isOpencodeShadowPath(path):
+		p.own = extractOpencodeShadow(lines)
 	// native Pi sessions are their own versioned JSONL shape that neither the claude nor codex
 	// heuristics can parse — route them to the Pi parser before those fallbacks run. Like Claude,
 	// the parent's total folds in its subagent sessions (pi-subagents writes them under the parent's
 	// own file stem) so a fan-out session does not under-report.
-	if isPiTranscriptPath(path) {
-		file, err := pisession.Read(path)
-		if err != nil {
-			return nil
+	case isPiTranscriptPath(path):
+		if file, err := pisession.Read(path); err == nil {
+			p.own, p.fold = extractPi(file, time.Time{}), foldPiChildren
 		}
-		return append(extractPi(file, time.Time{}), piSubagentRecords(path)...)
+	// Codex rollouts have no subagent dir, so the fallback path keeps the parent's records alone.
+	case len(p.claude) == 0:
+		p.own = extractCodex(lines)
+	default:
+		p.own, p.fold = p.claude, foldClaudeSubagents
 	}
-	// Claude parse runs on the usage-filtered subset; the Codex fallback needs the full lines (its
-	// model + token counts live on non-usage lines), so filterUsageLines must not mutate `lines`.
-	recs := extractClaude(filterUsageLines(lines))
-	if len(recs) == 0 {
-		return extractCodex(lines)
+	return p
+}
+
+// transcriptRecords returns one transcript file's records — plus any subagent transcripts a Claude parent
+// spawned — as raw (un-deduped) records. A subagent's tokens bill to the account exactly like the parent's, so a
+// per-session total that omitted them would under-report any session that fanned out to subagents. The result is a
+// slice of the caller's own: the parent's parse is shared with the cache, so appending to it would write into its
+// backing array beside every other caller.
+func transcriptRecords(path string) []Record {
+	p := cachedTranscript(transcriptParent, path)
+	switch p.fold {
+	case foldClaudeSubagents:
+		return slices.Concat(p.own, subagentRecords(path))
+	case foldPiChildren:
+		return slices.Concat(p.own, piSubagentRecords(path))
 	}
-	return append(recs, subagentRecords(path)...)
+	return slices.Clone(p.own)
 }
 
 // TranscriptUsage parses one transcript file — and the subagent transcripts it spawned — into
 // per-(provider, model, day) buckets, reusing the same dedup + bucket accounting as the Usage
 // surface. The per-session analogue of ScanUsage. Empty/unreadable/unknown-shape files return nil.
+// Each file is read again only when its size or modtime changed.
 func TranscriptUsage(path string) ([]Bucket, error) {
 	recs := transcriptRecords(path)
 	if len(recs) == 0 {
@@ -1039,12 +1145,9 @@ type CacheWrite struct {
 // concept (extractClaude yields nothing for a Codex-shaped file, so this returns nil for those).
 // Returns nil (no error) when the transcript has no cache-write activity, is empty, or is missing.
 func LastCacheWrite(path string) (*CacheWrite, error) {
-	lines := readLines(path)
-	if len(lines) == 0 {
-		return nil, nil
-	}
+	// the parent's claude records alone: no subagent's, and none of the codex, agy or pi records TranscriptUsage counts
 	var last *Record
-	for _, r := range extractClaude(filterUsageLines(lines)) {
+	for _, r := range cachedTranscript(transcriptParent, path).claude {
 		if r.CacheCreate <= 0 {
 			continue
 		}

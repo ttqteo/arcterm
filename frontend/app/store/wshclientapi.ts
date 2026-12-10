@@ -372,8 +372,14 @@ export class RpcApiType {
         return client.wshRpcCall("boardtalk", data, opts);
     }
 
+    // command "boardundobegin" [call]
+    BoardUndoBeginCommand(client: WshClient, data: CommandBoardRefData, opts?: RpcOpts): Promise<BoardUndo> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boardundobegin", data, opts);
+        return client.wshRpcCall("boardundobegin", data, opts);
+    }
+
     // command "boardundodone" [call]
-    BoardUndoDoneCommand(client: WshClient, data: CommandBoardTurnData, opts?: RpcOpts): Promise<void> {
+    BoardUndoDoneCommand(client: WshClient, data: CommandBoardUndoDoneData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boardundodone", data, opts);
         return client.wshRpcCall("boardundodone", data, opts);
     }

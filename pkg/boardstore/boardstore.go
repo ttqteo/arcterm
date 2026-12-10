@@ -286,7 +286,7 @@ func List(dir, project string, state func(boardId string) string) ([]wshrpc.Boar
 		if !ok || e.IsDir() || !ValidID(id) {
 			continue
 		}
-		data, err := os.ReadFile(boardPath(dir, id))
+		data, err := fileutil.ReadFileShared(boardPath(dir, id))
 		if err != nil {
 			return nil, err
 		}
@@ -402,7 +402,7 @@ func Read(dir, project, id string) (wshrpc.BoardReadRtnData, error) {
 	if err := checkID(id); err != nil {
 		return wshrpc.BoardReadRtnData{}, err
 	}
-	data, err := os.ReadFile(boardPath(dir, id))
+	data, err := fileutil.ReadFileShared(boardPath(dir, id))
 	if errors.Is(err, os.ErrNotExist) {
 		return wshrpc.BoardReadRtnData{}, fmt.Errorf("board %s not found", id)
 	}
@@ -444,7 +444,7 @@ func Save(dir, id, data, baseRev string) (wshrpc.BoardSaveRtnData, error) {
 	l.Lock()
 	defer l.Unlock()
 	path := boardPath(dir, id)
-	current, err := os.ReadFile(path)
+	current, err := fileutil.ReadFileShared(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return wshrpc.BoardSaveRtnData{}, fmt.Errorf("board %s not found", id)
 	}
@@ -500,7 +500,7 @@ func Rename(dir, project, id, name string) (wshrpc.BoardInfo, error) {
 	l.Lock()
 	defer l.Unlock()
 	path := boardPath(dir, id)
-	current, err := os.ReadFile(path)
+	current, err := fileutil.ReadFileShared(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return wshrpc.BoardInfo{}, fmt.Errorf("board %s not found", id)
 	}
@@ -608,7 +608,7 @@ func Trash(dir, project, id, trashDir string, now time.Time) (string, error) {
 	l.Lock()
 	defer l.Unlock()
 	file := boardPath(dir, id)
-	data, err := os.ReadFile(file)
+	data, err := fileutil.ReadFileShared(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("board %s not found", id)
 	}
@@ -654,7 +654,7 @@ func Trash(dir, project, id, trashDir string, now time.Time) (string, error) {
 
 func readTalkFile(dir, boardId string) (wshrpc.BoardTalk, error) {
 	talk := wshrpc.BoardTalk{BoardId: boardId}
-	data, err := os.ReadFile(talkPath(dir, boardId))
+	data, err := fileutil.ReadFileShared(talkPath(dir, boardId))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
@@ -757,7 +757,7 @@ func Answers(dir, boardId string) ([]wshrpc.BoardAnswer, error) {
 			continue
 		}
 		path := filepath.Join(answersDir(dir, boardId), f.Name())
-		data, err := os.ReadFile(path)
+		data, err := fileutil.ReadFileShared(path)
 		var a wshrpc.BoardAnswer
 		if err == nil {
 			err = json.Unmarshal(data, &a)

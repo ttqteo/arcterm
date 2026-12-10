@@ -508,6 +508,7 @@ declare global {
     type BoardUndo = {
         turnid: string;
         data: string;
+        holdid?: string;
     };
 
     // wshrpc.BoardUpdateData
@@ -1213,6 +1214,15 @@ declare global {
         project: string;
         boardid: string;
         turnid: string;
+    };
+
+    // wshrpc.CommandBoardUndoDoneData
+    type CommandBoardUndoDoneData = {
+        project: string;
+        boardid: string;
+        turnid: string;
+        holdid?: string;
+        error?: string;
     };
 
     // wshrpc.CommandBrainstormCheckData
@@ -5674,6 +5684,7 @@ declare global {
         "agent:turnend"?: number;
         "agent:orphants"?: number;
         "agent:orphanline"?: string;
+        "agent:orphanack"?: number;
         count?: number;
     };
 
