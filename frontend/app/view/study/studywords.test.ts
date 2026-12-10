@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     boldWord,
     cardFront,
+    cardMeaning,
     cardTip,
     chartLevelRows,
     chartTicks,
@@ -18,6 +19,7 @@ import {
     levelSeries,
     lineSeries,
     matchesQuery,
+    meaningLines,
     monthDay,
     nextIntervalDays,
     nextReviewLabel,
@@ -30,6 +32,7 @@ import {
     stageOf,
     strengthDots,
     tickLabel,
+    viShown,
     weekLabel,
     weekRange,
     WORD_FILTERS,
@@ -118,6 +121,19 @@ describe("matchesQuery", () => {
     it("needs every word of the query, in any order", () => {
         expect(matchesQuery(w, "installer heads")).toBe(true);
         expect(matchesQuery(w, "installer zebra")).toBe(false);
+    });
+
+    it("looks in the English definition and the close word too", () => {
+        const d = word({
+            word: "bottleneck",
+            def: "the one slow part that slows down the whole system",
+            syn: "choke point",
+            vi: "nút thắt cổ chai",
+        });
+        expect(matchesQuery(d, "slow part")).toBe(true);
+        expect(matchesQuery(d, "choke")).toBe(true);
+        expect(matchesQuery(d, "nut that")).toBe(true);
+        expect(matchesQuery(d, "zebra")).toBe(false);
     });
 });
 
@@ -404,6 +420,100 @@ describe("boldWord and cardFront", () => {
     it("falls back to the meaning when the sentence does not hold the word", () => {
         expect(cardFront(word({ word: "roll back", sentence: "We rolled it back." }))).toEqual({ kind: "meaning" });
         expect(cardFront(word({ word: "roll back" }))).toEqual({ kind: "meaning" });
+    });
+});
+
+describe("meaningLines: English first (a row of the list, a daily word)", () => {
+    it("puts the definition first, its close word beside it and the Vietnamese small under", () => {
+        expect(
+            meaningLines({
+                def: "the one slow part that slows down the whole system",
+                syn: "choke point",
+                vi: "nút thắt cổ chai",
+            })
+        ).toEqual({
+            main: "the one slow part that slows down the whole system",
+            english: true,
+            close: "≈ choke point",
+            small: "nút thắt cổ chai",
+        });
+    });
+
+    it("leaves the close word out when there is none", () => {
+        expect(meaningLines({ def: "a plan B", syn: "  ", vi: "cách lách" })).toEqual({
+            main: "a plan B",
+            english: true,
+            close: "",
+            small: "cách lách",
+        });
+    });
+
+    it("keeps the Vietnamese as the main line for a word with no definition yet", () => {
+        expect(meaningLines({ vi: "không ổn định" })).toEqual({
+            main: "không ổn định",
+            english: false,
+            close: "",
+            small: "",
+        });
+        expect(meaningLines({ def: "", syn: "unstable", vi: "không ổn định" })).toEqual({
+            main: "không ổn định",
+            english: false,
+            close: "",
+            small: "",
+        });
+    });
+
+    it("shows a definition with no Vietnamese alone, and nothing for a word with neither", () => {
+        expect(meaningLines({ def: "a plan B" })).toEqual({ main: "a plan B", english: true, close: "", small: "" });
+        expect(meaningLines({})).toEqual({ main: "", english: false, close: "", small: "" });
+    });
+});
+
+describe("cardMeaning and viShown: the card's hint, and the Vietnamese kept back", () => {
+    const filled = word({
+        word: "bottleneck",
+        def: "the one slow part that slows down the whole system",
+        syn: "choke point",
+        vi: "nút thắt cổ chai",
+    });
+
+    it("hints with the definition and keeps the Vietnamese back", () => {
+        expect(cardMeaning(filled)).toEqual({
+            hint: "the one slow part that slows down the whole system",
+            hintIsVi: false,
+            vi: "nút thắt cổ chai",
+            syn: "choke point",
+        });
+    });
+
+    it("hints with the Vietnamese when the word has no definition yet, with nothing to keep back", () => {
+        expect(cardMeaning(word({ word: "flaky", vi: "không ổn định" }))).toEqual({
+            hint: "không ổn định",
+            hintIsVi: true,
+            vi: "",
+            syn: "",
+        });
+    });
+
+    it("has no hint for a word with neither", () => {
+        expect(cardMeaning(word({ word: "scope" }))).toEqual({ hint: "", hintIsVi: false, vi: "", syn: "" });
+    });
+
+    it("has a definition and no Vietnamese to keep back when the word has none", () => {
+        expect(cardMeaning(word({ word: "x", def: "a thing" }))).toEqual({
+            hint: "a thing",
+            hintIsVi: false,
+            vi: "",
+            syn: "",
+        });
+    });
+
+    it("hides the Vietnamese until its word is the one opened, so a new card starts hidden", () => {
+        expect(viShown(null, "bottleneck")).toBe(false);
+        expect(viShown("bottleneck", "bottleneck")).toBe(true);
+        expect(viShown("Bottleneck", "bottleneck")).toBe(true);
+        // the person opened the last card's Vietnamese; the next card is another word
+        expect(viShown("bottleneck", "flaky")).toBe(false);
     });
 });
 

@@ -11,10 +11,11 @@ import { usePartMotion } from "@/app/element/springbatch";
 import { buildStudyBindings } from "@/app/store/keybindings/bindings";
 import { useKeybindings } from "@/app/store/keybindings/store";
 import { cn } from "@/util/util";
-import { useAtom, useAtomValue } from "jotai";
-import { Check, Loader2, Search } from "lucide-react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { Check, Loader2, Plus, Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { addStudyWord, checkAddWord } from "./studyaddword";
 import { startWordsFeed, studyWordsAtom } from "./studyrailstore";
 import { studyStateAtom } from "./studystore";
 import {
@@ -22,11 +23,13 @@ import {
     gradeWord,
     openStudyTab,
     revealAnswer,
+    showCardVi,
     studyRevealedAtom,
     studyReviewBusyAtom,
     studyReviewDoneAtom,
     studyReviewErrorAtom,
     studyReviewOnlyAtom,
+    studyViShownAtom,
     studyWordFilterAtom,
     studyWordQueryAtom,
 } from "./studysurfacestore";
@@ -45,16 +48,19 @@ import {
 import {
     boldWord,
     cardFront,
+    cardMeaning,
     cardTip,
     comesBack,
     filterWords,
     gradeChoices,
     isDue,
+    meaningLines,
     nextReviewLabel,
     reviewQueue,
     soonestDue,
     stageOf,
     strengthDots,
+    viShown,
     WORD_FILTERS,
 } from "./studywords";
 
@@ -116,9 +122,12 @@ function Sentence({ w }: { w: StudyWordEntry }) {
 function Row({ w, now }: { w: StudyWordEntry; now: number }) {
     const next = nextReviewLabel(w, now);
     const tags = w.tags ?? [];
+    // English first: the definition and its close word, the Vietnamese small under them; a word with no definition yet
+    // shows its Vietnamese as before
+    const meaning = meaningLines(w);
     return (
         <tr data-study-row={w.word} className="border-t border-border align-top">
-            <td className="w-[170px] py-[9px] pr-[12px]">
+            <td className="w-[210px] py-[9px] pr-[12px]">
                 <div data-study-row-word className="break-words">
                     {w.word}
                     {tags.includes("looked up") ? (
@@ -128,7 +137,28 @@ function Row({ w, now }: { w: StudyWordEntry; now: number }) {
                         </span>
                     ) : null}
                 </div>
-                {w.vi ? <div className="break-words text-[12px] text-muted">{w.vi}</div> : null}
+                {meaning.main !== "" ? (
+                    <div
+                        data-study-row-meaning
+                        className={cn(
+                            "break-words",
+                            meaning.english ? "text-[12.5px] text-ink-mid" : "text-[12px] text-muted"
+                        )}
+                    >
+                        {meaning.main}
+                        {meaning.close !== "" ? (
+                            <span data-study-row-syn className="text-muted">
+                                {" "}
+                                {meaning.close}
+                            </span>
+                        ) : null}
+                    </div>
+                ) : null}
+                {meaning.small !== "" ? (
+                    <div data-study-row-vi className="break-words text-[11.5px] text-muted">
+                        {meaning.small}
+                    </div>
+                ) : null}
             </td>
             <td data-study-row-sentence className="break-words py-[9px] pr-[12px] text-[12.5px] text-ink-mid">
                 <Sentence w={w} />
@@ -147,6 +177,132 @@ function Row({ w, now }: { w: StudyWordEntry; now: number }) {
     );
 }
 
+const FIELD =
+    "h-[32px] min-w-0 rounded-[8px] border border-edge-mid bg-surface-raised px-[10px] text-[13px] text-primary outline-none placeholder:text-ink-faint focus:border-accent read-only:text-ink-mid";
+
+// The + Add word box (spec 2026-12-10-study-five-features-design.md, decision 3): a word read outside arcterm, and the
+// sentence it came from when the person has it. Enter in either field adds. wavesrv saves the word at once and fills its
+// meaning in the background; addStudyWord says what happened in a toast. A text that is empty or has more than six words is
+// refused here with the line under the box and no call. Both fields are text fields, so the study keys stand down while
+// either has the cursor, as they do for the search box.
+function AddWordBox() {
+    const [word, setWord] = useState("");
+    const [sentence, setSentence] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [line, setLine] = useState("");
+    const wordRef = useRef<HTMLInputElement>(null);
+    const add = async () => {
+        if (busy) {
+            return;
+        }
+        const checked = checkAddWord(word);
+        if (checked.error !== "") {
+            setLine(checked.error);
+            return;
+        }
+        setLine("");
+        setBusy(true);
+        try {
+            const result = await addStudyWord({ word: checked.word, sentence, source: "hand" });
+            // a word that is in (just added, or there already) clears the box for the next one; a failed add keeps what
+            // was typed, so pressing Enter again tries it again
+            if (result.outcome === "added" || result.outcome === "existed") {
+                setWord("");
+                setSentence("");
+                wordRef.current?.focus();
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+    const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+        // a Vietnamese input method confirms a word with Enter: that is not an add
+        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (!e.repeat) {
+                void add();
+            }
+        }
+    };
+    return (
+        <section
+            data-study-add
+            data-study-add-state={busy ? "busy" : "idle"}
+            aria-label="Add a word"
+            className="flex flex-none flex-col gap-[6px]"
+        >
+            <div className="flex items-baseline gap-[8px] text-[12.5px]">
+                <span data-study-add-title className="text-primary">
+                    + Add word
+                </span>
+                <span className="text-[11.5px] text-muted">A word you read outside arcterm</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-[8px]">
+                <input
+                    ref={wordRef}
+                    type="text"
+                    data-study-add-word
+                    value={word}
+                    readOnly={busy}
+                    onChange={(e) => {
+                        setWord(e.target.value);
+                        setLine("");
+                    }}
+                    onKeyDown={onKeyDown}
+                    placeholder="A word or a short phrase"
+                    aria-label="Word to add"
+                    className={cn(FIELD, "w-[190px] flex-none")}
+                />
+                <input
+                    type="text"
+                    data-study-add-sentence
+                    value={sentence}
+                    readOnly={busy}
+                    onChange={(e) => setSentence(e.target.value)}
+                    onKeyDown={onKeyDown}
+                    placeholder="The sentence you read it in (optional)"
+                    aria-label="Sentence the word came from"
+                    className={cn(FIELD, "min-w-[200px] flex-1")}
+                />
+                <button
+                    type="button"
+                    data-study-add-submit
+                    aria-keyshortcuts="Enter"
+                    aria-disabled={busy}
+                    disabled={busy}
+                    onClick={() => void add()}
+                    className={cn(
+                        "flex h-[32px] flex-none cursor-pointer items-center gap-[6px] rounded-[8px] border border-edge-mid bg-transparent px-[12px] text-[12.5px] text-primary hover:bg-surface-hover disabled:cursor-default disabled:opacity-60",
+                        FOCUS_BTN
+                    )}
+                >
+                    {busy ? (
+                        <>
+                            <Loader2
+                                size={12}
+                                strokeWidth={2}
+                                aria-hidden
+                                className="animate-spin motion-reduce:animate-none"
+                            />
+                            <span data-study-add-busy>Adding</span>
+                        </>
+                    ) : (
+                        <>
+                            <Plus size={13} strokeWidth={2.2} aria-hidden />
+                            Add
+                        </>
+                    )}
+                </button>
+            </div>
+            {line !== "" ? (
+                <div data-study-add-line role="alert" className="break-words text-[12.5px] text-error">
+                    {line}
+                </div>
+            ) : null}
+        </section>
+    );
+}
+
 function WordList({ words, now, emptyLine }: { words: StudyWordEntry[]; now: number; emptyLine: string }) {
     const [filter, setFilter] = useAtom(studyWordFilterAtom);
     const [query, setQuery] = useAtom(studyWordQueryAtom);
@@ -155,6 +311,7 @@ function WordList({ words, now, emptyLine }: { words: StudyWordEntry[]; now: num
     const shown = all ? rows : rows.slice(0, SHOWN_ROWS);
     return (
         <section data-study-list aria-label="Word list" className="flex min-h-0 min-w-0 flex-col gap-[12px]">
+            <AddWordBox />
             <div className="flex flex-none flex-wrap items-center gap-[8px]">
                 <label className="flex h-[32px] min-w-[160px] flex-1 items-center gap-[8px] rounded-[8px] border border-edge-mid bg-surface-raised px-[10px] text-[13px] text-ink-faint focus-within:border-accent">
                     <Search size={14} strokeWidth={2} aria-hidden />
@@ -476,6 +633,7 @@ function UseItBox({ step, inputRef }: { step: UseItState; inputRef: RefObject<HT
 function Card({
     card,
     revealed,
+    viOpen,
     busy,
     step,
     now,
@@ -483,6 +641,8 @@ function Card({
 }: {
     card: StudyWordEntry;
     revealed: boolean;
+    /** Whether the person opened this card's Vietnamese (a tap, or V). */
+    viOpen: boolean;
     busy: boolean;
     /** The use-it step of this card (it was just graded Good or Easy), or null. */
     step: UseItState | null;
@@ -493,6 +653,9 @@ function Card({
     const choices = gradeChoices(card);
     const reveal = usePartMotion(springFoldHeight);
     const tip = cardTip(card.word);
+    // English first: the definition is the hint, and the Vietnamese waits behind a tap on the answer. A word with no
+    // definition yet hints with its Vietnamese, as the card always did.
+    const meaning = cardMeaning(card);
     // a graded card still shows its answer: the word stays in the gap while the step is open
     const shown = revealed || step != null;
     return (
@@ -521,12 +684,12 @@ function Card({
                 </div>
             ) : (
                 <div data-study-front className="break-words text-[16px] leading-[1.5] text-primary">
-                    {card.vi || "A word from your notebook"}
+                    {meaning.hint || "A word from your notebook"}
                 </div>
             )}
-            {front.kind === "gap" && card.vi ? (
+            {front.kind === "gap" && meaning.hint !== "" ? (
                 <div data-study-hint className="break-words text-[12.5px] text-muted">
-                    Gợi ý: {card.vi}
+                    {meaning.hintIsVi ? "Gợi ý" : "Hint"}: {meaning.hint}
                 </div>
             ) : null}
             <div className="h-px bg-border" />
@@ -560,11 +723,34 @@ function Card({
                                     </span>
                                 ) : null}
                             </div>
+                            {meaning.syn !== "" ? (
+                                <div data-study-answer-syn className="break-words text-[12.5px] text-ink-mid">
+                                    ≈ {meaning.syn}
+                                </div>
+                            ) : null}
                             {card.also ? (
                                 <div data-study-also className="break-words text-[12.5px] text-ink-mid">
                                     Also heard: {card.also}
                                 </div>
                             ) : null}
+                            {meaning.vi === "" ? null : viOpen ? (
+                                <div data-study-vi className="break-words text-[12.5px] text-ink-mid">
+                                    {meaning.vi}
+                                </div>
+                            ) : (
+                                <button
+                                    type="button"
+                                    data-study-vi-show
+                                    aria-keyshortcuts="v"
+                                    onClick={() => showCardVi(card.word)}
+                                    className={cn(
+                                        "cursor-pointer self-start rounded-[4px] border-0 bg-transparent p-0 text-[12px] text-accent hover:underline",
+                                        FOCUS_BTN
+                                    )}
+                                >
+                                    Show the Vietnamese
+                                </button>
+                            )}
                         </div>
                         {step != null ? (
                             <UseItBox step={step} inputRef={inputRef} />
@@ -619,6 +805,7 @@ function Card({
                     <>
                         <span>1 2 3 4 to grade</span>
                         <span>Space to show</span>
+                        {shown && meaning.vi !== "" && !viOpen ? <span>V for the Vietnamese</span> : null}
                     </>
                 )}
             </div>
@@ -683,9 +870,20 @@ function ReviewPane({ words, now }: { words: StudyWordEntry[]; now: number }) {
     const card = queue[0] ?? null;
     const step = useIt != null && card != null && card.word.toLowerCase() === useIt.word.toLowerCase() ? useIt : null;
     const revealed = card != null && revealedWord === card.word;
+    const viWord = useAtomValue(studyViShownAtom);
+    const setViWord = useSetAtom(studyViShownAtom);
+    const viOpen = card != null && viShown(viWord, card.word);
+    // the Vietnamese is out only while an answer shows: a card that comes back face down starts hidden again (the card
+    // after it is another word, so it starts hidden by itself)
+    const answerShowing = revealed || step != null;
+    useEffect(() => {
+        if (!answerShowing && viWord != null) {
+            setViWord(null);
+        }
+    }, [answerShowing, viWord, setViWord]);
     // the keys are built once; what they act on is read from here at the press
-    const live = useRef({ card, revealed, busy, step });
-    live.current = { card, revealed, busy, step };
+    const live = useRef({ card, revealed, busy, step, viOpen });
+    live.current = { card, revealed, busy, step, viOpen };
     const bindings = useMemo(
         () =>
             buildStudyBindings({
@@ -719,8 +917,16 @@ function ReviewPane({ words, now }: { words: StudyWordEntry[]; now: number }) {
                     el.focus();
                     return true;
                 },
-                // V shows the Vietnamese under the definition; nothing hides it yet, so the key passes
-                vi: () => false,
+                // V shows the card's Vietnamese, which the answer keeps back. It passes with no card, with no answer
+                // showing, with no Vietnamese to show (the word has none, or it is the hint already) and once it is out.
+                vi: () => {
+                    const { card: c, revealed: r, step: s, viOpen: open } = live.current;
+                    if (c == null || !(r || s != null) || open || cardMeaning(c).vi === "") {
+                        return false;
+                    }
+                    showCardVi(c.word);
+                    return true;
+                },
             }),
         []
     );
@@ -734,7 +940,15 @@ function ReviewPane({ words, now }: { words: StudyWordEntry[]; now: number }) {
                 </span>
             </div>
             {card != null ? (
-                <Card card={card} revealed={revealed} busy={busy != null} step={step} now={now} inputRef={inputRef} />
+                <Card
+                    card={card}
+                    revealed={revealed}
+                    viOpen={viOpen}
+                    busy={busy != null}
+                    step={step}
+                    now={now}
+                    inputRef={inputRef}
+                />
             ) : (
                 <Done words={words} now={now} named={only != null} />
             )}

@@ -5,6 +5,7 @@
 // Today and Notebook sub-tabs show, as plain functions of what wavesrv sent. Pure: no React, no Wave runtime.
 
 import { mistakeLabel } from "./studytips";
+import { meaningLines } from "./studywords";
 
 /** The items of a day's practice: the dot on the tab goes when all of them are done. */
 export const TODAY_TOTAL = 3;
@@ -27,6 +28,8 @@ export function studyTabDot(state: StudyState | null): boolean {
 
 export interface DailyRow {
     word: string;
+    /** The English definition; "" while the notebook entry has none yet. */
+    def: string;
     /** The Vietnamese meaning; "" when the entry has none. */
     vi: string;
     done: boolean;
@@ -37,7 +40,14 @@ export interface DailyRow {
 export function dailyWords(daily: StudyDailyWord[] | undefined): DailyRow[] {
     return (daily ?? [])
         .filter((w): w is StudyDailyWord & { word: string } => !!w.word)
-        .map((w) => ({ word: w.word, vi: w.vi ?? "", done: w.done === true }));
+        .map((w) => ({ word: w.word, def: w.def ?? "", vi: w.vi ?? "", done: w.done === true }));
+}
+
+/** A daily word's meaning as Today draws it (spec 2026-12-10-study-five-features-design.md, decision 1): the definition
+ *  after the word, the Vietnamese small under it; a word with no definition yet keeps its Vietnamese after the word. */
+export function dailyMeaning(row: Pick<DailyRow, "def" | "vi">): { main: string; small: string } {
+    const { main, small } = meaningLines(row);
+    return { main, small };
 }
 
 /** `Words of the day 3/10`: the words graded over the words in the list. */

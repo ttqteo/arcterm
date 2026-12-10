@@ -49,14 +49,69 @@ function fold(s: string): string {
     return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 }
 
-/** The search box: every word of the query appears in the word, its meaning or its sentence. */
+/** The search box: every word of the query appears in the word, its meaning (English or Vietnamese) or its sentence. */
 export function matchesQuery(w: StudyWordEntry, query: string): boolean {
     const terms = fold(query).split(/\s+/).filter(Boolean);
     if (terms.length === 0) {
         return true;
     }
-    const hay = fold(`${w.word} ${w.vi ?? ""} ${w.sentence ?? ""}`);
+    const hay = fold(`${w.word} ${w.def ?? ""} ${w.syn ?? ""} ${w.vi ?? ""} ${w.sentence ?? ""}`);
     return terms.every((t) => hay.includes(t));
+}
+
+// ---- English first (spec 2026-12-10-study-five-features-design.md, decision 1) ----
+
+/** What a row says about a word's meaning, in the order it is read. */
+export interface MeaningLines {
+    /** The line first: the English definition, or, for a word with no definition yet, its Vietnamese as before. */
+    main: string;
+    /** Whether `main` is the English definition (false: it is the Vietnamese, or empty). */
+    english: boolean;
+    /** `≈ synonym`, drawn quieter beside the definition; "" when the word has none (or has no definition yet). */
+    close: string;
+    /** The Vietnamese, small under the definition; "" when the word has no definition yet (it is `main` then). */
+    small: string;
+}
+
+/** The meaning lines of the Words list and of Today's daily words: the definition and its close word first, the Vietnamese
+ *  small under them. A word with no `def` yet (an old notebook word the backfill has not reached, or a fill that failed)
+ *  shows its Vietnamese as the main line, as the list always did. */
+export function meaningLines(w: { def?: string; syn?: string; vi?: string }): MeaningLines {
+    const def = (w.def ?? "").trim();
+    const syn = (w.syn ?? "").trim();
+    const vi = (w.vi ?? "").trim();
+    if (def === "") {
+        return { main: vi, english: false, close: "", small: "" };
+    }
+    return { main: def, english: true, close: syn === "" ? "" : `≈ ${syn}`, small: vi };
+}
+
+/** What the review card says about the meaning. */
+export interface CardMeaning {
+    /** The hint before the answer: the definition, or the Vietnamese when the word has no definition yet; "" with neither. */
+    hint: string;
+    /** Whether `hint` is the Vietnamese (a word with no definition yet): it is in front of the person already. */
+    hintIsVi: boolean;
+    /** The Vietnamese the answer keeps back until the person taps it or presses V; "" when there is none to keep back (the
+     *  word has none, or it is the hint already). */
+    vi: string;
+    /** The close word, drawn with the answer; "" when none. */
+    syn: string;
+}
+
+export function cardMeaning(w: Pick<StudyWordEntry, "def" | "syn" | "vi">): CardMeaning {
+    const def = (w.def ?? "").trim();
+    const vi = (w.vi ?? "").trim();
+    if (def === "") {
+        return { hint: vi, hintIsVi: vi !== "", vi: "", syn: "" };
+    }
+    return { hint: def, hintIsVi: false, vi, syn: (w.syn ?? "").trim() };
+}
+
+/** Whether `word`'s Vietnamese is out on the card. The atom (studyViShownAtom) holds the word whose Vietnamese the person
+ *  opened, so a card that comes up next starts hidden whatever the one before did. */
+export function viShown(shownWord: string | null, word: string): boolean {
+    return shownWord != null && shownWord.toLowerCase() === word.toLowerCase();
 }
 
 function matchesFilter(w: StudyWordEntry, filter: WordFilter, now: number): boolean {
