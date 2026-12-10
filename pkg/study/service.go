@@ -28,8 +28,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/wavetermdev/waveterm/pkg/sysmsg"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
+
+// isSystem says whether a block's agent was given a message arcterm sent itself, which no check corrects.
+var isSystem = sysmsg.Is
 
 const (
 	// the counts a (session, key, event) made once are remembered this long; a summary opened again after that counts again
@@ -292,6 +296,9 @@ func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (
 		return "", nil
 	}
 	kind, own, _, ok := Classify(d.Prompt)
+	// a message arcterm sent (a restart's nudge, a run's outcome) is no English of the person's: it keeps the line, so the
+	// reply is still in the level's English, but gets no correction, and its reply no summary
+	ok = ok && !isSystem(d.BlockId, d.Prompt)
 	s.setLastStudy(d.Session, ok)
 	if ok {
 		s.beginMessage(d.Session, d.Prompt, kind, own, st.Level)
@@ -344,6 +351,7 @@ func (s *Service) HookBegin(ctx context.Context, d wshrpc.CommandStudyHookBeginD
 	var note wshrpc.StudyNote
 	if d.Kind == wshrpc.StudyKind_User {
 		k, own, _, ok := Classify(d.Text)
+		ok = ok && !isSystem(d.BlockId, d.Text)
 		s.setLastStudy(d.Session, ok)
 		if !ok {
 			return none, nil

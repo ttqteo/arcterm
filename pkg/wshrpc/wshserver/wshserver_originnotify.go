@@ -14,6 +14,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/runqueue"
+	"github.com/wavetermdev/waveterm/pkg/sysmsg"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -68,8 +69,12 @@ var (
 		_, ok := conductor.IsConductorTab(tab.Meta)
 		return ok
 	}
-	// originWake wakes a sleeping origin and delivers the message once it has reported in.
-	originWake = wakeAgent
+	// originWake wakes a sleeping origin and delivers the message once it has reported in. The message is arcterm's own
+	// (a run's outcome, a worker's notice, a conductor's lines), so the study check passes it over.
+	originWake = func(ctx context.Context, row *agentRow, message string, fresh bool) error {
+		sysmsg.Note(row.blockId, message)
+		return wakeAgent(ctx, row, message, fresh)
+	}
 )
 
 var (
@@ -208,7 +213,7 @@ func notifyOrigins(ctx context.Context) {
 			if isConductor(run.OriginTabId) && compactConductorFirst(ctx, row, true) {
 				continue // its compaction is on its way: the notice goes on a pass after it has landed
 			}
-			deliverAgentMessage(row.blockId, msg)
+			deliverSystemMessage(row.blockId, msg)
 		}
 		stampOrigin(ctx, run)
 	}

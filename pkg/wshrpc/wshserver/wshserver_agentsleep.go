@@ -20,6 +20,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
+	"github.com/wavetermdev/waveterm/pkg/sysmsg"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wcore"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -339,6 +340,16 @@ func wakeText(blockId string, slept bool, message string) string {
 	return text
 }
 
+// noteWakeNudge notes what of a wake's text arcterm wrote (the crash and sleep nudges that come before message), so the
+// study check passes the delivery over (pkg/sysmsg). A wake with no nudge delivers message alone, which is noted only if
+// its sender noted it.
+func noteWakeNudge(blockId, text, message string) {
+	head := strings.TrimSpace(strings.TrimSuffix(text, message))
+	if head != "" {
+		sysmsg.Note(blockId, head)
+	}
+}
+
 // asleepOrWaking reports whether blockId's agent cannot take a line now: it is asleep (its sleeping mark is set and its
 // process is over), or a wake of it is in flight, which delivers its own text once the agent reports in. A line typed
 // into it then is lost, since typeWake only logs that the block took no input. A mark over a running process is stale
@@ -616,6 +627,7 @@ func wakeMarkedAwake(ctx context.Context, row *agentRow, message string) error {
 	}
 	// the process was restarted without a nudge, so this delivers it, with the answers held while the block slept
 	if text := wakeText(row.blockId, slept, message); text != "" {
+		noteWakeNudge(row.blockId, text, message)
 		deliverAgentMessage(row.blockId, text)
 	}
 	return nil
@@ -721,6 +733,7 @@ func runWake(ctx context.Context, row *agentRow, message string, fresh bool) err
 		// one delivery, as wakeText makes one: two back to back race the TUI's queued input
 		text = strings.TrimSuffix(crashNudge+"\n\n"+text, "\n\n")
 	}
+	noteWakeNudge(row.blockId, text, message)
 	if text != "" {
 		deliverAgentMessage(row.blockId, text)
 	}

@@ -421,7 +421,7 @@ func deliverIfAwake(ctx context.Context, blockId, line string) bool {
 	if asleepOrWaking(ctx, blockId) {
 		return false
 	}
-	deliverAgentMessage(blockId, line)
+	deliverSystemMessage(blockId, line)
 	return true
 }
 
@@ -582,7 +582,7 @@ func tickBrainstormSession(ctx context.Context, s brainstormSession, now int64) 
 			failBrainstormSession(ctx, s, fmt.Sprintf(k.writeFailed, path, err))
 			return true
 		}
-		deliverAgentMessage(s.BlockId, k.line(path))
+		deliverSystemMessage(s.BlockId, k.line(path))
 		if err := setBrainstormRecord(ctx, k, s.TabId, brainstormAnswered, now, s.RunId, s.ChannelId, ""); err != nil {
 			log.Printf("%s: %v", k.what, err)
 		}
