@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.2 — 2026-12-10
+
 ### Changed
 
 - What's new shows each feature as a card with a picture of it, two to a row, and no longer puts an icon on every line.
