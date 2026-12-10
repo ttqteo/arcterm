@@ -3691,6 +3691,8 @@ declare global {
         englishonly?: boolean;
         level?: string;
         snooze?: boolean;
+        projectoff?: string;
+        projecton?: string;
     };
 
     // wshrpc.CommandStudyTodayCheckData
@@ -7091,6 +7093,7 @@ declare global {
         offtoday?: boolean;
         hours?: string;
         daily?: StudyDailyWord[];
+        offprojects?: string[];
     };
 
     // wshrpc.StudyToday

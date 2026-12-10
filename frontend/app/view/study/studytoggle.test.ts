@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { englishOnlyFor, studyAppliesTo, studyToggleView } from "./studytoggle";
+import { englishOffInText, englishOnlyFor, offProjectFor, studyAppliesTo, studyToggleView } from "./studytoggle";
 
 const state = (patch: Partial<StudyState> = {}): StudyState => ({
     englishonly: false,
@@ -169,5 +169,43 @@ describe("englishOnlyFor", () => {
     it("is off for an agent the mode does not reach, though the toggle is on", () => {
         expect(englishOnlyFor({ agent: "claude", runId: "r1" }, state({ englishonly: true }))).toBe(false);
         expect(englishOnlyFor({ agent: "codex" }, state({ englishonly: true }))).toBe(false);
+    });
+});
+
+describe("a project English only leaves out", () => {
+    const off = ["mit-thesis"];
+
+    it("finds the project in any folder of the agent's path, or in its roster name, case ignored", () => {
+        expect(offProjectFor({ cwd: "D:\\work\\mit\\MIT-thesis\\paper" }, off)).toBe("mit-thesis");
+        expect(offProjectFor({ cwd: "/Users/q/mit-thesis" }, off)).toBe("mit-thesis");
+        expect(offProjectFor({ project: "mit-thesis" }, off)).toBe("mit-thesis");
+    });
+
+    it("leaves every other agent in", () => {
+        expect(offProjectFor({ cwd: "D:\\work\\mit\\mit-thesis-old", project: "arcterm" }, off)).toBeNull();
+        expect(offProjectFor({ project: "mit-thesis" }, undefined)).toBeNull();
+        expect(offProjectFor({ project: "mit-thesis" }, [])).toBeNull();
+    });
+
+    it("turns the placeholder's English off only for the agent in it", () => {
+        const on = state({ englishonly: true, offprojects: off });
+        expect(englishOnlyFor({ agent: "claude", project: "mit-thesis" }, on)).toBe(false);
+        expect(englishOnlyFor({ agent: "claude", project: "arcterm" }, on)).toBe(true);
+    });
+
+    it("draws the chip off, naming the project, and a click puts the project back", () => {
+        const view = studyToggleView(state({ englishonly: true }), "mit-thesis");
+        expect(view).toMatchObject({
+            on: false,
+            text: englishOffInText("mit-thesis"),
+            level: null,
+            project: "mit-thesis",
+        });
+        expect(view?.title).toMatch(/^English only is off in mit-thesis\n\n/);
+    });
+
+    it("says nothing of the project while the toggle is off for everyone", () => {
+        expect(studyToggleView(state(), "mit-thesis")).toMatchObject({ on: false, text: "English: off" });
+        expect(studyToggleView(state(), "mit-thesis")?.project).toBeUndefined();
     });
 });

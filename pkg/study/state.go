@@ -42,6 +42,8 @@ type VaultState struct {
 	// OffUntil is a date (YYYY-MM-DD): a turn-off inside the English hours keeps the schedule from turning the toggle on
 	// again before that day, on every machine (spec decision 16). Empty while on or when the off was not inside the hours.
 	OffUntil string `json:"offUntil"`
+	// OffProjects is the projects English only leaves alone, by folder name in lower case (projects.go)
+	OffProjects []string `json:"offProjects,omitempty"`
 }
 
 // Vault is the study folder in the vault. Now is the clock (time.Now when nil), which a test moves by hand.
@@ -220,6 +222,7 @@ func (v Vault) StateView(machineNotesDir string) wshrpc.StudyState {
 		Level:       st.Level,
 		LevelSince:  st.LevelSince,
 		NotesDir:    machineNotesDir,
+		OffProjects: st.OffProjects,
 	}
 	if !st.EnglishOnly && st.OffSince > 0 {
 		off := now.Sub(time.UnixMilli(st.OffSince))

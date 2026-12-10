@@ -25,6 +25,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **English only leaves a project out** (`pkg/study/projects.go`, `offProjectFor` in `studytoggle.ts`):
+  with English only on and `wsh study project off mit-thesis` run, an agent opened in `mit-thesis` (or a subfolder)
+  shows `English: off in mit-thesis` under the chat box, its placeholder is the Vietnamese one, and a message gets no
+  correction note and a reply with no English context. An arcterm agent still shows `English only · all agents`.
+  Clicking the chip in the thesis agent puts it back (`wsh study project list` then shows none). Check also an agent
+  whose roster project name differs from its folder: the chip may still say on while wavesrv leaves it out.
 - [ ] (arcterm) **The English check skips capital letters and the final full stop** (`skipFixRule` in
   `pkg/study/prompts.go`, `onlyCaseOrEndMark` in `pkg/study/parse.go`, commit 4c47fdf61; unit tests only, the dev
   wavesrv was not rebuilt). With English only on, send an agent `can you check why the build is failing` (small first

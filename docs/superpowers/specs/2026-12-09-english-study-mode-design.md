@@ -26,6 +26,11 @@ bằng tiếng Việt; chế độ này biến mỗi tin nhắn thành một bà
 - Khi bật, chữ gợi ý trong ô chat đổi sang tiếng Anh (`Write to [agent] in English. Stuck? Vietnamese is fine.`), và
   trong cuộc chat có một dòng mảnh đánh dấu chỗ bật/tắt (`English only on · Easy`).
 - Không đoán theo ngôn ngữ gõ: nút quyết định tất cả.
+- Ngoại lệ duy nhất là project bị loại (2026-12-10, `wsh study project off <thư mục>`): agent nào có một thư mục trong
+  đường dẫn trùng tên đó (không phân biệt hoa thường) được coi như nút tắt, không có dòng ngữ cảnh, bản sửa hay tóm
+  tắt. Danh sách nằm trong `state.json` của vault (`offProjects`, theo tên thư mục để khớp mọi máy). Nhãn ở agent đó
+  là `English: off in <project>`; bấm vào thì đưa project trở lại. Lý do: việc luận văn cần lập luận dài mà mức Easy
+  cắt câu dưới 15 từ.
 - Chống trôi về tiếng Việt: khi nút tắt quá 3 ngày, ô Study trên rail có chấm nhắc, và tab Today mở bằng một dòng mời
   bật lại (`Turn it back on` / `Not this week`).
 - Board: `Toggle.dc.html`.
