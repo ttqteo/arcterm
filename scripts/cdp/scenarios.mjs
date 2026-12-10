@@ -56055,15 +56055,32 @@ const agentListFlat = {
                 const started = await start(${q(ALF.arc1)});
                 const other = gaps().find((g) => g.getAttribute("data-tree-gap") === ${q("agent:" + ALF.gold)});
                 const own = gaps().find((g) => g.getAttribute("data-tree-gap") === ${q("agent:" + ALF.arc2)});
+                // over the body of arc2's row, 4px under its top edge and nowhere near a gap: the list's drop zone takes the
+                // gap nearest the pointer, so the line above arc2 lights
+                const body = rowOf(${q(ALF.arc2)});
+                let bodyOn = null;
+                if (body && own) {
+                    const r = body.getBoundingClientRect();
+                    body.dispatchEvent(
+                        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + 4 })
+                    );
+                    await nap(120);
+                    bodyOn = own.hasAttribute("data-tree-gap-on");
+                }
                 const refusedOn = other ? await over(other) : null;
                 const ownOn = own ? await over(own) : null;
-                return { started, hasOther: other != null, hasOwn: own != null, refusedOn, ownOn };`
+                return { started, hasOther: other != null, hasOwn: own != null, bodyOn, refusedOn, ownOn };`
             );
             await h.shot(ALF_SHOT(3, "Motion-Drag"));
             await AC.agentPage(h, `${ALF_DND} await finish(${q(ALF.arc1)}); return true;`);
             rec(
                 "3. Motion-Drag (By project): dragging an arcterm agent over a gap in another folder sets no data-tree-gap-on, over a gap in its own folder it does",
                 refused.started && refused.hasOther && refused.hasOwn && refused.refusedOn === false && refused.ownOn === true,
+                refused
+            );
+            rec(
+                "3c. Motion-Drag (By project): a drag over the body of a row, away from any gap, lights the nearest gap's line",
+                refused.started && refused.bodyOn === true,
                 refused
             );
 

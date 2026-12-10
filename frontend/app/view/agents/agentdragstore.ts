@@ -15,6 +15,10 @@ export const agentDragAtom = atom<{ id: string } | null>(null) as PrimitiveAtom<
 // while its drag is on. The drop gaps between the rows exist only while this is set.
 export const treeDragAtom = atom<TreeDragItem | null>(null) as PrimitiveAtom<TreeDragItem | null>;
 
+// The drop gap a list drag is over (its data-drop-gap id), set by the list's drop zone from the gap nearest the pointer.
+// Cleared with the drag, so the next one does not start with a line already lit.
+export const activeGapAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
 interface DragSource {
     dataTransfer: { setData(format: string, data: string): void; effectAllowed: string } | null;
     currentTarget?: EventTarget | null;
@@ -154,6 +158,7 @@ export function endAgentDrag(): void {
     pendingTree = null;
     globalStore.set(agentDragAtom, null);
     globalStore.set(treeDragAtom, null);
+    globalStore.set(activeGapAtom, null);
     undimSource();
     disarm?.();
 }

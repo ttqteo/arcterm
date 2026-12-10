@@ -245,3 +245,19 @@ export function applyDrop(stored: readonly string[], drag: { key: string; pinned
     }
     return moveKey(stored, drag.key, gap.before, gap.after);
 }
+
+/** Pure: the gap a drag over the list means, given each gap's line height on screen (`y`) and the pointer's: the nearest
+ *  one, so every point of the list means a gap, a row's body and the rows under an item (its workers, its terminal)
+ *  included, and the person never has to hit a thin line. The first of two at the same height wins. Null for no gaps. */
+export function nearestGap<T extends { y: number }>(gaps: readonly T[], y: number): T | null {
+    let best: T | null = null;
+    let bestDist = Infinity;
+    for (const g of gaps) {
+        const d = Math.abs(g.y - y);
+        if (d < bestDist) {
+            best = g;
+            bestDist = d;
+        }
+    }
+    return best;
+}
