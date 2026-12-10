@@ -7,6 +7,7 @@
 // inputs, and agentgroupstore.ts does the writes.
 
 import {
+    isFixedBlock,
     LABEL_PREFIX,
     moveChoices,
     OTHER_BLOCK,
@@ -79,54 +80,119 @@ export function handBlockAgents(
 /** The rows the helpers below read: a block divider carries its block, anything else none. */
 type DividerRow = { kind: string; block?: { key: string; label: string } };
 
-/** Pure: the non-Other block keys as the divider rows draw them, top to bottom: what `moveBlock` seeds its order from. */
+/** Pure: the block keys as the divider rows draw them, top to bottom, the rail's own (isFixedBlock) left out: what
+ *  `moveBlock` seeds its order from. */
 export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
     return rows.flatMap((r) =>
-        r.kind === "divider" && r.block != null && r.block.key !== OTHER_BLOCK ? [r.block.key] : []
+        r.kind === "divider" && r.block != null && !isFixedBlock(r.block.key) ? [r.block.key] : []
     );
 }
 
 // the rows that close a block's run of rows: the next divider, and the services and terminals of the list's tail
 const ENDS_BLOCK = new Set(["divider", "service", "terminal"]);
 
+// the kinds of row that head an item besides an agent's own top-level row; mirrors treeorder.ts treeItemKey, which needs
+// a whole row to name the item and so is not called here
+const ITEM_HEADS = new Set(["lead", "run", "board", "split", "council", "queuedentry", "startingrun", "parked"]);
+
+/** What foldMarks reads of a row: its kind, the block a divider opens, and of an agent's row how deep it sits and whether
+ *  it sleeps (`sleeping`, AgentVM's; one asleep while it waits on you, `asking`, still counts as awake). */
+export type FoldRow = {
+    kind: string;
+    block?: { key: string };
+    depth?: number;
+    nested?: boolean;
+    agent?: { sleeping?: { asking?: boolean } };
+};
+
+function headsItem(r: FoldRow): boolean {
+    // agenttreemodel.ts rowDepth, written out so this file stays clear of that module's imports
+    return r.kind === "parent" ? (r.depth ?? (r.nested ? 1 : 0)) === 0 : ITEM_HEADS.has(r.kind);
+}
+
+function sleeps(r: FoldRow): boolean {
+    return r.agent?.sleeping != null && r.agent.sleeping.asking !== true;
+}
+
 /** Pure: By work's rows with the blocks in `collapsed` folded, as the tree draws them: every row is kept, a folded
  *  block's divider is marked `folded`, and `shut[i]` is true for each row under it, up to the next divider or the tail:
- *  the rows the tree closes (foldmotion.ts shutVariants). A block not drawn is ignored. */
-export function foldMarks<R extends { kind: string; block?: { key: string } }>(
+ *  the rows the tree closes (foldmotion.ts shutVariants). Other folds only its sleepers: an item there is shut when it
+ *  holds agents and every one of them is asleep, the rest stay open, and its divider counts what it shut (`asleep`). A
+ *  block not drawn is ignored. */
+export function foldMarks<R extends FoldRow>(
     rows: readonly R[],
     collapsed: readonly string[]
 ): { rows: R[]; shut: boolean[] } {
     const out: R[] = [];
     const shut: boolean[] = [];
     let hiding = false;
+    // folding Other: the index of its divider in `out`, the rows of the item being read and whether all its agents sleep
+    let other = -1;
+    let asleep = 0;
+    let item: number[] = [];
+    let agents = 0;
+    let awake = false;
+    const closeItem = () => {
+        if (item.length > 0 && agents > 0 && !awake) {
+            for (const i of item) {
+                shut[i] = true;
+            }
+            asleep++;
+        }
+        item = [];
+        agents = 0;
+        awake = false;
+    };
+    const closeOther = () => {
+        closeItem();
+        if (other >= 0) {
+            const div = out[other];
+            out[other] = { ...div, block: { ...div.block, asleep } };
+        }
+        other = -1;
+        asleep = 0;
+    };
     for (const r of rows) {
         if (ENDS_BLOCK.has(r.kind)) {
             hiding = false;
+            closeOther();
         }
         if (r.kind === "divider" && r.block != null && collapsed.includes(r.block.key)) {
-            hiding = true;
+            hiding = r.block.key !== OTHER_BLOCK;
+            if (r.block.key === OTHER_BLOCK) {
+                other = out.length;
+            }
             out.push({ ...r, block: { ...r.block, folded: true } });
+            shut.push(false);
+        } else if (other >= 0) {
+            if (headsItem(r)) {
+                closeItem();
+            }
+            item.push(out.length);
+            if (r.agent != null) {
+                agents++;
+                awake ||= !sleeps(r);
+            }
+            out.push(r);
             shut.push(false);
         } else {
             out.push(r);
             shut.push(hiding);
         }
     }
+    closeOther();
     return { rows: out, shut };
 }
 
 /** Pure: foldMarks's rows without the shut ones: what the keys (j/k, the digits) step through. */
-export function foldBlocks<R extends { kind: string; block?: { key: string } }>(
-    rows: readonly R[],
-    collapsed: readonly string[]
-): R[] {
+export function foldBlocks<R extends FoldRow>(rows: readonly R[], collapsed: readonly string[]): R[] {
     const { rows: marked, shut } = foldMarks(rows, collapsed);
     return marked.filter((_, i) => !shut[i]);
 }
 
 /** A dragged item as the drop gaps read it: its key, whether it is a pinned agent, its folder, and in By work the session
  *  id that files it (`session`: absent for an item with no transcript yet, a run with no lead, a board) and the block it
- *  is drawn under (`block`: absent for a pinned item and for an item that is no agent's, a board). */
+ *  is drawn under (`block`: absent for a pinned item and for one drawn in no block). */
 export interface DraggedItem {
     key: string;
     pinned: boolean;
@@ -143,10 +209,11 @@ export interface ItemDropPlan {
 }
 
 /** Pure: whether a dragged item may land in a gap, and where it is filed. `canDrop` (pinned beside pinned, and in By
- *  project the item's own folder) comes first. Under By work (`drop` is the gap against the blocks) an item that is no
- *  agent's (a board) lands only among the others that are none, above the first divider; a pinned agent lands in the
- *  pinned block only; every other agent lands inside a block's rows, and into a block other than its own only when it
- *  has a session to file: that is `into`, which the caller hands to `moveToBlock`. Other modes pass no `drop`. */
+ *  project the item's own folder) comes first. Under By work (`drop` is the gap against the blocks) an item drawn in no
+ *  block lands only among the others that are in none, above the first divider; a pinned agent lands in the pinned
+ *  block only; every other item lands inside a block's rows, and into a block other than its own only when it has a
+ *  session to file: that is `into`, which the caller hands to `moveToBlock`. A board has none, so it stays in Boards.
+ *  Other modes pass no `drop`. */
 export function itemDropPlan(drag: DraggedItem, gap: DropGap, mode: TreeMode, drop?: BlockDrop): ItemDropPlan {
     if (!canDrop(drag, gap, mode)) {
         return { ok: false };
@@ -172,11 +239,11 @@ export function isLabelBlock(key: string): boolean {
     return key.startsWith(LABEL_PREFIX);
 }
 
-/** Pure: the blocks a block can be merged into: every other block the rows draw, Other left out (folding a block into
- *  the catch-all is not a merge). In drawn order. */
+/** Pure: the blocks a block can be merged into: every other block the rows draw, the rail's own left out (folding a
+ *  block into the catch-all is not a merge, and Boards and Councils hold no agent). In drawn order. */
 export function mergeTargets(rows: readonly DividerRow[], from: string): { key: string; label: string }[] {
     return rows.flatMap((r) =>
-        r.kind === "divider" && r.block != null && r.block.key !== from && r.block.key !== OTHER_BLOCK
+        r.kind === "divider" && r.block != null && r.block.key !== from && !isFixedBlock(r.block.key)
             ? [{ key: r.block.key, label: r.block.label }]
             : []
     );

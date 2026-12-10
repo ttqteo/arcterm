@@ -361,10 +361,16 @@ describe("itemDropPlan", () => {
         expect(itemDropPlan(member(), gap(), "work", blockDropTarget(rows, 11))).toEqual({ ok: false });
     });
 
-    it("lets an item that is no agent's reorder among the others, and never inside a block", () => {
-        const board = member({ key: "board:p/b", block: undefined, session: undefined });
-        expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 1))).toEqual({ ok: true });
-        expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: false });
+    it("lets an item drawn in no block reorder among the others, and never inside a block", () => {
+        const queued = member({ key: "queuedentry:q", block: undefined, session: undefined });
+        expect(itemDropPlan(queued, gap(), "work", blockDropTarget(rows, 1))).toEqual({ ok: true });
+        expect(itemDropPlan(queued, gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: false });
+    });
+
+    it("keeps a board in Boards: it has no session to file elsewhere", () => {
+        const board = member({ key: "board:p/b", block: "label:A", session: undefined });
+        expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: true });
+        expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 7))).toEqual({ ok: false });
     });
 
     it("leaves a pinned agent to the pinned/unpinned rule, whatever the blocks say", () => {
@@ -406,18 +412,52 @@ describe("foldBlocks", () => {
         expect(out[1].block).toEqual({ key: "label:A", folded: true });
     });
     it("stops a folded last block at the list's tail", () => {
-        expect(ids(foldBlocks(rows, [OTHER_BLOCK]))).toEqual([
-            "pin",
-            "label:A",
-            "a1",
-            "a1c",
-            OTHER_BLOCK,
-            "divider",
-            "t1",
-        ]);
+        expect(ids(foldBlocks(rows, ["label:A"]))).toContain("t1");
     });
     it("ignores a folded key no block holds", () => {
         expect(ids(foldBlocks(rows, ["label:Gone"]))).toEqual(ids(rows));
+    });
+});
+
+describe("foldMarks in Other", () => {
+    const sleeping = { sleeping: {} };
+    const rows = [
+        { kind: "divider", block: { key: OTHER_BLOCK } },
+        { kind: "parent", id: "awake", agent: {} },
+        { kind: "parent", id: "asleep", agent: sleeping },
+        { kind: "parent", id: "nest-asleep", agent: sleeping, depth: 1 },
+        { kind: "parent", id: "asks", agent: { sleeping: { asking: true } } },
+        { kind: "run", id: "run" },
+        { kind: "lead", id: "lead", agent: sleeping },
+        { kind: "worker", id: "w", agent: {}, depth: 1 },
+        { kind: "parent", id: "head-asleep", agent: sleeping },
+        { kind: "parent", id: "nest-awake", agent: {}, depth: 1 },
+        { kind: "divider" },
+        { kind: "terminal", id: "t" },
+    ];
+
+    it("shuts only the items whose agents all sleep, and counts them on the divider", () => {
+        const { rows: out, shut } = foldMarks(rows, [OTHER_BLOCK]);
+        expect(out[0].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 1 });
+        const closed = rows.filter((_, i) => shut[i]).map((r) => r.id);
+        // a sleeper with its nested sleeper goes; one asleep on a question, a run with an awake worker, a sleeper with an
+        // awake agent under it stay
+        expect(closed).toEqual(["asleep", "nest-asleep"]);
+    });
+    it("ends at the list's tail and leaves Other open when it is not folded", () => {
+        expect(foldMarks(rows, []).shut.every((s) => !s)).toBe(true);
+        expect(foldBlocks(rows, [OTHER_BLOCK]).map((r) => r.id ?? r.kind)).toEqual([
+            "divider",
+            "awake",
+            "asks",
+            "run",
+            "lead",
+            "w",
+            "head-asleep",
+            "nest-awake",
+            "divider",
+            "t",
+        ]);
     });
 });
 
@@ -436,7 +476,8 @@ describe("foldMarks", () => {
         const { rows: out, shut } = foldMarks(rows, ["label:A", OTHER_BLOCK]);
         expect(out).toHaveLength(rows.length);
         expect(out[1].block).toEqual({ key: "label:A", folded: true });
-        expect(out[4].block).toEqual({ key: OTHER_BLOCK, folded: true });
-        expect(shut).toEqual([false, false, true, true, false, true, false, false]);
+        // Other shuts only sleepers, and this one's row has no agent
+        expect(out[4].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 0 });
+        expect(shut).toEqual([false, false, true, true, false, false, false, false]);
     });
 });
