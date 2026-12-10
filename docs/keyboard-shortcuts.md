@@ -294,6 +294,7 @@ A link inside an item view does a full open, even with `Mod` held.
 | `q` | In Chat (an agent's or a council's), with text selected in the conversation and its ↩ Reply button up: quote the selection into the chat box, as the button does. Not while typing in a box |
 | `c` | In Chat (an agent's or a council's), with text selected in the conversation and its Copy button up (beside ↩ Reply): copy the selection, as the button does. Not while typing in a box |
 | `a` | In an agent's Chat, with text selected in the conversation and its Ask privately button up (beside ↩ Reply): open the right rail's Ask tab and put the selection on its box as a quote, to ask about it on Sonnet without sending the agent anything, as the button does. Not while typing in a box, and not in a council's chat or the File tab, whose menus have no Ask privately |
+| `w` | In an agent's Chat, with text selected in the conversation and its Add to words button up: save the selection (up to 6 words) to your words with the sentence around it, as the button does. A longer selection shows a toast and keeps the bar, to be shortened. Not while typing in a box, and not in a council's chat or the File tab, whose menus have no Add to words |
 | `Esc` | In the right rail's Ask tab, with a passage staged and the box empty: take the passage back (with no thread yet the tab closes with it and the panel goes back to Overview). With words typed in the box, the box keeps its own `Esc` |
 | `Alt`+`Q` | In the File tab's Source, quote the selection into the agent's chat box under its file and lines, the caret under it; also "Quote in chat" in the editor's right-click menu. Only while the agent shows Chat |
 | `Mod`+`Enter` | In the File tab: add the comment being written; outside a comment box, send the comments to the agent |
@@ -588,20 +589,30 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 
 ### Study
 
-The Overview (progress, the Monday recap), Words (the notebook and its review cards) and Tips (the study tips and your
-mistake table) tabs are buttons; `←` / `→` on the tab strip step between them (`Home` / `End` jump to the first and last).
-Tips has no keys of its own: a tip opened from elsewhere (a link in Chat or on the rail, or the address
-`study:tips#<tip>`) scrolls into view and is ringed once. The keys below are live on the Words tab only, and not while the
-search box or any text field has the focus.
+The Overview (progress, the Monday recap), Words (the notebook and its review cards), Tips (the study tips and your
+mistake table) and Test (the monthly level check, `study:test`) tabs are buttons; `←` / `→` on the tab strip step between
+them (`Home` / `End` jump to the first and last). Tips and Test have no keys of their own: a tip opened from elsewhere (a
+link in Chat or on the rail, or the address `study:tips#<tip>`) scrolls into view and is ringed once. The keys below are
+live on the Words tab only, and not while the search box or any text field has the focus.
 
 | Keys | Action |
 |---|---|
 | `Space` | Show the answer of the card on top. After a Good or an Easy, while the card's "Use it in a sentence" box shows, it skips the box and goes to the next card. With the answer already showing and no box it passes, so a focused button still gets its Space |
 | `1` / `2` / `3` / `4` | Grade the card Again / Hard / Good / Easy once its answer shows; each button names when the word would come back. Before the answer shows, and while the sentence box shows, they pass |
 | `W` | Put the cursor in the sentence box that follows a Good or an Easy (the box is not focused until you do, or click it). Passes when no box is open or it was already answered |
+| `V` | Show the Vietnamese under the English meaning of the card on top. The answer keeps it back until you press it (or tap Show the Vietnamese), so you think in English first. Passes before the answer shows, once the Vietnamese is out, and for a word with no Vietnamese to show |
 | `Enter` | In the sentence box: send the sentence to be checked (`Shift`+`Enter` is a new line). Once the correction shows, `Enter` or `Space` goes to the next card |
 | `Esc` in the sentence box | Leave the box without sending, so `Space` skips again; a second `Esc` goes back as below |
 | `Esc` | Back to the surface you jumped from, else the Cockpit |
+
+While the Study tour shows (the first time the Study surface opens, or Tips' **Take the tour again**), only its own keys
+act; the Jarvis tour's keys and these never meet, since each is gated on its own tour.
+
+| Keys | Action |
+|---|---|
+| `→` / `Enter` | While the Study tour shows: next step (the last step's button reads Done) |
+| `←` | While the Study tour shows: previous step |
+| `Esc` | While the Study tour shows: end the tour; it is not offered again on its own |
 
 ### Setup: Instructions tab
 
