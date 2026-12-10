@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     canCheck,
     dailyHeading,
+    dailyMeaning,
     dailyWords,
     dayOptions,
     doneSummary,
@@ -110,11 +111,19 @@ describe("words of the day", () => {
     ];
     it("lists the words with their meaning and whether they are done, dropping an entry with no word", () => {
         expect(dailyWords(list)).toEqual([
-            { word: "flaky", vi: "không ổn định", done: true },
-            { word: "strip", vi: "bỏ bớt", done: true },
-            { word: "heads-up", vi: "báo trước", done: true },
-            { word: "workaround", vi: "", done: false },
-            { word: "rollback", vi: "", done: false },
+            { word: "flaky", def: "", vi: "không ổn định", done: true },
+            { word: "strip", def: "", vi: "bỏ bớt", done: true },
+            { word: "heads-up", def: "", vi: "báo trước", done: true },
+            { word: "workaround", def: "", vi: "", done: false },
+            { word: "rollback", def: "", vi: "", done: false },
+        ]);
+    });
+    it("carries the definition when the entry has one", () => {
+        const rows = dailyWords([
+            { word: "bottleneck", def: "the one slow part that slows the whole system", vi: "nút thắt", done: false },
+        ]);
+        expect(rows).toEqual([
+            { word: "bottleneck", def: "the one slow part that slows the whole system", vi: "nút thắt", done: false },
         ]);
     });
     it("is empty with no list", () => {
@@ -126,6 +135,24 @@ describe("words of the day", () => {
         const ten = Array.from({ length: 10 }, (_, i) => ({ word: `w${i}`, done: i < 3 }));
         expect(dailyHeading(dailyWords(ten))).toBe("Words of the day 3/10");
         expect(dailyHeading(dailyWords(ten.map((w) => ({ ...w, done: true }))))).toBe("Words of the day 10/10");
+    });
+});
+
+describe("a daily word's meaning", () => {
+    it("puts the definition first and the Vietnamese small under it", () => {
+        expect(dailyMeaning({ def: "the one slow part that slows the whole system", vi: "nút thắt cổ chai" })).toEqual({
+            main: "the one slow part that slows the whole system",
+            small: "nút thắt cổ chai",
+        });
+    });
+    it("keeps the Vietnamese as the line for a word with no definition yet", () => {
+        expect(dailyMeaning({ def: "", vi: "quay lại bản trước" })).toEqual({ main: "quay lại bản trước", small: "" });
+    });
+    it("is empty for a word with neither", () => {
+        expect(dailyMeaning({ def: "", vi: "" })).toEqual({ main: "", small: "" });
+    });
+    it("shows a definition with no Vietnamese alone", () => {
+        expect(dailyMeaning({ def: "a plan B", vi: "" })).toEqual({ main: "a plan B", small: "" });
     });
 });
 
