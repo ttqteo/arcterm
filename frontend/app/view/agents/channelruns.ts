@@ -11,6 +11,24 @@
 // channels store, the router) can ask it without a cycle.
 export const RUN_GOAL_MAX = 300;
 
+// Whether a list row's goal still holds its whole first line (the title a run goes by: runTitle takes
+// `goal.trim().split("\n")[0]`). A goal under RUN_GOAL_MAX code points the server left whole (Go counts runes, and
+// iterating a JS string counts code points, so the two agree), and a goal at the cut may be one the server cut, but its
+// first line is whole when the trimmed goal has a line break, since that ends the line inside the row. False when it
+// cannot be told, so a caller that needs the whole title reads the run itself.
+export function goalHeadWhole(goal: string | undefined): boolean {
+    if (!goal) {
+        return true;
+    }
+    let points = 0;
+    for (const _ of goal) {
+        if (++points >= RUN_GOAL_MAX) {
+            return goal.trim().includes("\n");
+        }
+    }
+    return true;
+}
+
 // what the list holds, as the server compares it: run id -> row version
 export function knownRunVersions(runs: Run[]): Record<string, number> {
     return Object.fromEntries(runs.map((r) => [r.id, r.version]));

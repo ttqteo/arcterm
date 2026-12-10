@@ -142,17 +142,20 @@ const stageRunIdAtom: Atom<string | null> = atom((get) => {
     return resolveActiveRunId(get(activeChannelRunsAtom), get(activeRunIdAtom)[subject.id]) ?? null;
 });
 
-// The run the Stage is showing: the id above, as the run's own WOS object. The channel's run list is cut (a goal of 300
-// characters, no report, no evidence sections: channelsstore.ts), so a row of it is never what the Stage draws — it
-// would show a cut goal. The id resolves from the list; the run is read from its object, which this read starts
-// loading, as selectChannel loads the channel's. Until it lands there is no run, as there is none while the list is
-// still on its way, and the sheet draws what it draws then.
+// The run the Stage is showing: the id above, as the run's own WOS object once it is loaded, else the list row the id
+// was resolved from. The channel's run list is cut (a goal of 300 characters, no report, no evidence sections:
+// channelsstore.ts), so the row is not a run to draw a body from: a reader that paints a goal, a report or evidence
+// reads the object itself (the run sheet does: RunSheet's runAtom gate). The row stands for the run until the object
+// lands, for what a cut row keeps (id, status, mode, the ask keys, the position among the list): so the sheet's face is
+// the run's at once and does not flash the launcher for the one round trip getobject takes. Reading the object's atom
+// is what starts that load, as selectChannel loads the channel's. No run while the list is still on its way.
 export const stageRunAtom: Atom<Run | null> = atom((get) => {
     const id = get(stageRunIdAtom);
     if (id == null) {
         return null;
     }
-    return get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", id))) ?? null;
+    const whole = get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", id)));
+    return whole ?? get(activeChannelRunsAtom).find((r) => r.id === id) ?? null;
 });
 
 // A record's detail, keyed by dossier id — the ONLY cache of it. Both readers use this: the record

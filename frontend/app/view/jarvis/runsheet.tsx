@@ -88,6 +88,7 @@ import {
     sheetStatus,
     taskRow,
     taskSectionMeta,
+    withAheadTitle,
     type LandPlaceRead,
     type SheetBar,
     type SheetDagRead,
@@ -165,7 +166,9 @@ type SheetCtx = {
 
 // The sheet draws a run from the run's own WOS object and from nothing else: the channel's run list is cut (a goal of
 // 300 characters, no report, no evidence sections), so a row of it painted first would show a cut goal and no evidence.
-// Only the id of `run` is read. A run whose object has not landed draws nothing yet.
+// Only the id of `run` is read: the Stage hands it the object once it is loaded and the cut list row until then
+// (stageRunAtom), so the sheet's face and header are the run's from the first frame. A run whose object has not landed
+// draws no body yet.
 export function RunSheet({
     model,
     channel,
@@ -196,7 +199,13 @@ function LoadedRunSheet({
     const now = useAtomValue(model.nowAtom);
     // the sheet's channel is the active one, and a project's runs are all in its channel
     const channelRuns = useAtomValue(activeChannelRunsAtom);
-    const landPlace = run.land?.state === "queued" ? sheetLandPlace(run, channelRuns) : undefined;
+    const place = run.land?.state === "queued" ? sheetLandPlace(run, channelRuns) : undefined;
+    // the run ahead's title comes from its list row, which holds only the first 300 characters of its goal; when that
+    // may cut the first line the title is left out, and read from the run's own object (one object, for one run).
+    // The line says "In line to land: #N" until it lands, and a title is never drawn cut.
+    const aheadId = place?.aheadId != null && place.aheadTitle == null ? place.aheadId : undefined;
+    const ahead = useAtomValue((aheadId != null ? runAtom(aheadId) : NO_RUN_ATOM) as Atom<Run | undefined>);
+    const landPlace = withAheadTitle(place, ahead);
 
     // a done run shows its sealed evidence; one sealed before the feature existed is backfilled once, and the
     // mirrored update re-renders this with run.evidence present

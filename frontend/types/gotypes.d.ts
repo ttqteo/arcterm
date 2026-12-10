@@ -6224,6 +6224,7 @@ declare global {
         sleptms?: number;
         evidence?: RunEvidence;
         land?: RunLand;
+        reported?: boolean;
         verificationackts?: number;
         parentleadoref?: string;
         origintabid?: string;
