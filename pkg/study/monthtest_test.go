@@ -245,11 +245,10 @@ func (e *mtEnv) submit(t *testing.T, d wshrpc.CommandStudyTestSaveData) wshrpc.S
 	return tst
 }
 
-func mtHidden(t *testing.T, tst wshrpc.StudyTest) {
+// mtAnswersHidden checks the cockpit's copy of a test in progress: every right answer is -1. The listening text is not
+// checked here: it goes out (the page reads it aloud), see TestMonthTestHidesTheAnswersButSendsTheListeningText.
+func mtAnswersHidden(t *testing.T, tst wshrpc.StudyTest) {
 	t.Helper()
-	if tst.Listening != nil && tst.Listening.Text != "" {
-		t.Errorf("the listening text is %q before the test is done", tst.Listening.Text)
-	}
 	for _, part := range []*wshrpc.StudyTestPart{tst.Reading, tst.Listening} {
 		if part == nil {
 			continue
@@ -296,7 +295,7 @@ func TestMonthTestStartParsesAndSaves(t *testing.T) {
 			t.Errorf("question %+v, want 4 choices and nothing picked", q)
 		}
 	}
-	mtHidden(t, tst)
+	mtAnswersHidden(t, tst)
 	if w, g := e.sonnet.calls(); w != 1 || g != 0 {
 		t.Errorf("calls = %d writes, %d grades, want one write", w, g)
 	}
@@ -304,7 +303,7 @@ func TestMonthTestStartParsesAndSaves(t *testing.T) {
 		t.Errorf("test events = %d, want 1", n)
 	}
 
-	// the vault file keeps the right answers and the listening text, which the cockpit never got
+	// the vault file keeps the right answers, which the cockpit never got
 	disk := e.onDisk(t, "2026-12")
 	if disk.State != wshrpc.StudyTestState_InProgress || disk.Listening.Text == "" || disk.Reading.Questions[1].Answer != 1 || disk.Listening.Questions[2].Answer != 2 {
 		t.Errorf("file = %+v, want the answers and the listening text kept", disk)
@@ -416,7 +415,7 @@ func TestMonthTestSaveKeepsTheWritingAndThePicks(t *testing.T) {
 	if tst.Writing != "My text" || tst.Reading.Questions[3].Picked != 3 || tst.Reading.Questions[4].Picked != -1 || tst.Listening.Questions[0].Picked != 2 {
 		t.Errorf("save answered %+v", tst)
 	}
-	mtHidden(t, tst)
+	mtAnswersHidden(t, tst)
 	disk := e.onDisk(t, "2026-12")
 	if disk.Writing != "My text" || disk.Reading.Questions[2].Picked != 2 || disk.Listening.Questions[2].Picked != 1 {
 		t.Errorf("file = %+v, want the answers saved", disk)
@@ -458,18 +457,27 @@ func TestMonthTestSaveRefusesPicksOutOfRange(t *testing.T) {
 	}
 }
 
-func TestMonthTestHidesTheAnswersAndTheListeningTextUntilDone(t *testing.T) {
+// The right answers stay at -1 until the test is done; the listening text goes out while it is in progress, since the page
+// hands it to the voice (the Test tab never draws it before the test is done).
+func TestMonthTestHidesTheAnswersButSendsTheListeningText(t *testing.T) {
 	e := newMtEnv(t)
 	ctx := context.Background()
-	mtHidden(t, e.start(t))
+	started := e.start(t)
+	mtAnswersHidden(t, started)
+	if started.Listening == nil || !strings.Contains(started.Listening.Text, "Good morning, everyone") {
+		t.Errorf("start = %+v, want the listening text to read aloud", started.Listening)
+	}
 	read, err := e.svc.Test(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mtHidden(t, read)
+	mtAnswersHidden(t, read)
+	if read.Listening == nil || read.Listening.Text != started.Listening.Text {
+		t.Errorf("Test = %+v, want the same listening text as start", read.Listening)
+	}
 	raw, _ := json.Marshal(read)
-	if strings.Contains(string(raw), "Good morning, everyone") {
-		t.Errorf("the listening text went out in %s", raw)
+	if strings.Contains(string(raw), `"answer":0`) || strings.Contains(string(raw), `"answer":1`) || strings.Contains(string(raw), `"answer":2`) || strings.Contains(string(raw), `"answer":3`) {
+		t.Errorf("a right answer went out in %s", raw)
 	}
 
 	done := e.submit(t, wshrpc.CommandStudyTestSaveData{Writing: "Hi team.", Reading: mtRightPicks(5), Listening: mtRightPicks(3)})
