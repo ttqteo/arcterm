@@ -15,7 +15,7 @@
 //           A bump also closes CHANGELOG.md's Unreleased section under the new version and today's date, in the build
 //           and in the checkout (closeChangelog), so the lines that made this release do not make the next build one.
 //           `auto` picks it from the built commit's CHANGELOG.md Unreleased lines (release-bump.mjs: MIN_RELEASE_LINES
-//           lines, or MAX_BIG_LINES big ones -> minor, else none, the lines waiting for the next minor). A bump passed by hand that is smaller than those lines call for
+//           lines, or MAX_BIG_LINES big ones -> minor; fewer lines -> patch; none at all -> none). A bump passed by hand that is smaller than those lines call for
 //           stops the build before anything is written, unless --force. A bumped build of a commit is tagged
 //           v<version> on that commit (local, never pushed), so `git log v1.1.3..v1.1.4` is what 1.1.4 holds.
 // --from    the commit to build (default HEAD); `tree` builds the main checkout as it stands, uncommitted edits
@@ -184,9 +184,9 @@ let bump = requested;
 if (requested === "auto") {
     bump = suggested.bump;
     console.log(`BUMP=auto: CHANGELOG.md's Unreleased has ${describeCounts(suggested.counts)} -> ${bump}`);
-    if (bump === "none" && suggested.lines > 0) {
+    if (bump === "patch") {
         console.log(
-            `building without a bump: ${suggested.lines} line(s) wait in Unreleased until there are ${MIN_RELEASE_LINES}, or ${MAX_BIG_LINES} big ones`
+            `a patch: ${suggested.lines} line(s), fewer than the ${MIN_RELEASE_LINES} (or ${MAX_BIG_LINES} big ones) a minor needs`
         );
     } else if (bump === "none") {
         console.log("nothing a user would notice since the last release: building without a bump");

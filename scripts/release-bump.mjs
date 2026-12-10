@@ -5,11 +5,13 @@
 //
 //   minor  MIN_RELEASE_LINES lines or more of any kind, or as many big lines (`<!-- big -->`) as What's new has
 //          cards (MAX_BIG_LINES): one more would break its cap, so those lines ship first
-//   none   fewer lines: they wait in Unreleased for the next minor, a big line among them too (the person's ask,
-//          2026-11-22: versions went 1.7.0 to 1.14.0 in four days when one big line or 20 lines made a minor); also
-//          with no lines at all
+//   patch  fewer lines, at least one: each build the person installs gets its own number, so two builds of one day
+//          are told apart by version (the person's ask, 2026-12-10; before, such a build kept the version and its
+//          lines waited in Unreleased for the next minor)
+//   none   no lines at all: nothing a user would notice since the last release
 //
-// patch is never picked: a build for the person makes no patch release, fix-only lines ship under the next minor.
+// A minor still needs MIN_RELEASE_LINES (the person's ask of 2026-11-22, after 1.0.0 to 1.9.0 came out in 18 days
+// when one big line or 20 lines made a minor).
 //
 // major is never picked: whether a release breaks something for the person (a feature removed, a config format
 // changed without migrating it, a `wsh` command or hook contract that old agents rely on) is a judgement, so it is
@@ -73,7 +75,7 @@ export function suggestBump(changelog) {
         }
     }
     const lines = counts.added + counts.changed + counts.fixed + counts.other;
-    const bump = lines >= MIN_RELEASE_LINES || counts.big >= MAX_BIG_LINES ? "minor" : "none";
+    const bump = lines >= MIN_RELEASE_LINES || counts.big >= MAX_BIG_LINES ? "minor" : lines > 0 ? "patch" : "none";
     return { bump, counts, lines };
 }
 

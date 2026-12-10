@@ -48,9 +48,10 @@ commit the bump. An agent that builds for the person to install passes `BUMP=aut
 
 - `auto` reads the built commit's `CHANGELOG.md` Unreleased lines (`scripts/release-bump.mjs`). It makes a minor
   release when the Unreleased section holds 60 lines or more (`MIN_RELEASE_LINES`), whatever their sections, or 5
-  `<!-- big -->` lines (What's new's cards are full), and builds with no bump otherwise, the lines (a big one too)
-  waiting in Unreleased for the next minor. It never picks a patch (the person's standing ask, 2026-11-19, raised from
-  one big line or 20 lines on 2026-11-22 after 1.7.0 to 1.14.0 came out in four days).
+  `<!-- big -->` lines (What's new's cards are full). With fewer lines it makes a patch release, so every build the
+  person installs has its own number (their ask, 2026-12-10; from 2026-11-19 until then it built with no bump and the
+  lines waited for the next minor). With no lines at all it builds with no bump. The minor's bar was raised from one
+  big line or 20 lines on 2026-11-22, after 1.0.0 to 1.9.0 came out in 18 days.
 - Major is always by hand, for a release that breaks something for the person (a feature removed, a config or
   `wsh`/hook contract changed without migrating). A hand-picked bump smaller than the lines call for stops the build
   unless `FORCE=1`.
