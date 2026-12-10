@@ -38,6 +38,12 @@ func newDailyEnv(t *testing.T, decks []Deck) *dailyEnv {
 		MachineDir: t.TempDir(),
 		Decks:      func() []Deck { return decks },
 		Run: func(ctx context.Context, system, prompt string) (string, error) {
+			// the English meaning of a word (the fill of a word just added, the notebook's backfill of the words that have
+			// none) is asked of a learner's dictionary: it has no model here and the words stay as they are; any other
+			// call is not the words of the day's
+			if strings.Contains(system, "learner's dictionary") {
+				return "", fmt.Errorf("no model in this test")
+			}
 			t.Error("a words-of-the-day test made a model call")
 			return "", nil
 		},
