@@ -31,6 +31,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   correction note and a reply with no English context. An arcterm agent still shows `English only · all agents`.
   Clicking the chip in the thesis agent puts it back (`wsh study project list` then shows none). Check also an agent
   whose roster project name differs from its folder: the chip may still say on while wavesrv leaves it out.
+- [ ] (arcterm) **A brainstorm's sidebar row: Approve and Keep talking** (`brainstormrowline.tsx`, `rowApproveAction` in
+  `brainstormmodel.ts`; scenario `chat-brainstorm-review` steps 13b–13c saw the line open over several frames and both
+  buttons record their lines; its fold-out was seen gone, not watched, and a kickoff's Hand off was not tried). Bring a
+  brainstorm to its reviewed builder check and look at its row in the sidebar: under "review builder check" a third line
+  slides open with Approve and Keep talking. Press Approve: the run launcher opens, and the line folds away on the same
+  reveal while the agent writes. On a kickoff ready to hand off the row says Hand off, which hands it to the conductor.
 - [ ] (arcterm) **A brainstorm's run line is no message of yours, and its turn is never unread**
   (`brainstormsend.ts` openRunLauncher's `started` → `runqueuestore.ts` recordStartedBrainstorm; the hook's `notice`,
   `turnOutcome` in `cmd/wsh/cmd/wshcmd-agenthook-commit.go`, `unreadagents.ts` nextUnread, `unreadturns.ts` startsTurn;
