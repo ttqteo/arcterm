@@ -4,7 +4,9 @@
 // Package loadledger counts what wavesrv sends in its first minutes, by what it was (an RPC answer, an event, a service
 // call, an HTTP file) and to whom (the webview's tab and block routes, or a wsh process), and logs one summary when
 // the window closes. The cockpit's webview held ~600 MB of JS within three minutes of launch on 2026-11-29 and no
-// profiler reaches a release WKWebView, so this is how to see what it was handed.
+// profiler reaches a release WKWebView, so this is how to see what it was handed. After the window it goes on counting
+// for the whole run and logs a shorter summary every Period ("load 10m: ..."): on 2026-12-09/10 the renderer grew by
+// 200-750 MB within 10 minutes, hours after launch, and only answers of 2 MB or more said what it had been sent.
 package loadledger
 
 import (
@@ -23,6 +25,13 @@ const Window = 3 * time.Minute
 // summaryRows is how many of the biggest entries the summary lists.
 const summaryRows = 30
 
+// Period is how often the ledger logs what was sent since its last summary, once the launch window has closed: the
+// cockpit's census logs the renderer's memory on the same beat.
+const Period = 10 * time.Minute
+
+// periodRows is how many of the biggest entries a period's summary lists.
+const periodRows = 12
+
 type key struct{ kind, to, name string }
 
 type tally struct {
@@ -35,6 +44,7 @@ var (
 	mu      sync.Mutex
 	entries = map[key]*tally{}
 	details = map[key]*tally{} // rows that break one of entries' rows down; logged after it, not in the total
+	period  = map[key]*tally{} // what was sent since the last period summary, once the launch window closed
 	seen    = map[string]bool{}
 	closed  bool
 	once    sync.Once
@@ -53,17 +63,16 @@ func RouteKind(route string) string {
 	return kind
 }
 
-// Add counts n bytes of kind (rpc, event, service, http) sent to `to` (a route kind) under name.
+// Add counts n bytes of kind (rpc, event, service, http) sent to `to` (a route kind) under name: in the launch window
+// while it is open, in the current period after.
 func Add(kind, to, name string, n int) {
-	if time.Since(start) > Window {
-		return
-	}
 	mu.Lock()
 	defer mu.Unlock()
-	if closed {
+	if !closed && time.Since(start) <= Window {
+		count(entries, key{kind, to, name}, n)
 		return
 	}
-	count(entries, key{kind, to, name}, n)
+	count(period, key{kind, to, name}, n)
 }
 
 // Open reports whether the ledger still counts, so a caller can skip measuring what it would only throw away.
@@ -123,17 +132,37 @@ func flush() {
 	once.Do(func() {
 		mu.Lock()
 		closed = true
-		lines := append(summary(entries, summaryRows), detailLines(details)...)
+		lines := append(summary(entries, summaryRows, fmt.Sprintf("launch load (first %s)", Window), "launch load"), detailLines(details)...)
 		seen = nil
 		mu.Unlock()
 		for _, ln := range lines {
 			log.Print(ln)
 		}
+		time.AfterFunc(Period, logPeriod)
 	})
 }
 
-// summary is the log lines for es: a total, then the biggest rows by bytes.
-func summary(es map[key]*tally, rows int) []string {
+// takePeriod is the log lines for what was sent since the last call, and starts the next period; nil when nothing was.
+func takePeriod() []string {
+	mu.Lock()
+	es := period
+	period = map[key]*tally{}
+	mu.Unlock()
+	if len(es) == 0 {
+		return nil
+	}
+	return summary(es, periodRows, "load 10m", "load 10m")
+}
+
+func logPeriod() {
+	for _, ln := range takePeriod() {
+		log.Print(ln)
+	}
+	time.AfterFunc(Period, logPeriod)
+}
+
+// summary is the log lines for es: a total headed `title`, then the biggest rows by bytes, each headed `prefix`.
+func summary(es map[key]*tally, rows int, title, prefix string) []string {
 	type row struct {
 		k key
 		t tally
@@ -152,17 +181,17 @@ func summary(es map[key]*tally, rows int) []string {
 		}
 		return fmt.Sprint(all[i].k) < fmt.Sprint(all[j].k)
 	})
-	out := []string{fmt.Sprintf("launch load (first %s): %d sends, %.1f MB", Window, count, mb(total))}
+	out := []string{fmt.Sprintf("%s: %d sends, %.1f MB", title, count, mb(total))}
 	for i, r := range all {
 		if i == rows {
-			out = append(out, fmt.Sprintf("launch load: … %d more", len(all)-rows))
+			out = append(out, fmt.Sprintf("%s: … %d more", prefix, len(all)-rows))
 			break
 		}
 		to := r.k.to
 		if to == "" {
 			to = "-"
 		}
-		out = append(out, fmt.Sprintf("launch load: %-7s %-8s %-40s %5dx %8.2f MB", r.k.kind, to, r.k.name, r.t.count, mb(r.t.bytes)))
+		out = append(out, fmt.Sprintf("%s: %-7s %-8s %-40s %5dx %8.2f MB", prefix, r.k.kind, to, r.k.name, r.t.count, mb(r.t.bytes)))
 	}
 	return out
 }
@@ -199,7 +228,7 @@ func mb(n int64) float64 { return float64(n) / (1 << 20) }
 // counts itself by service and method.
 func HTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if time.Since(start) > Window || !strings.HasPrefix(r.URL.Path, "/wave/") || r.URL.Path == "/wave/service" {
+		if !strings.HasPrefix(r.URL.Path, "/wave/") || r.URL.Path == "/wave/service" {
 			next.ServeHTTP(w, r)
 			return
 		}
