@@ -16,7 +16,8 @@
 // and Model frame call this canvas directly (boardcommands.ts).
 //
 // A shape linked to another (boardlinks.ts) lights its target while the pointer is on it or on its link icon; a press
-// eases to the target's drawing and flashes the target, and Back (or Backspace) eases back to the view it left.
+// eases to the target's drawing and flashes the target, and Back (or Backspace) eases back to the view it left. A shape
+// linked to another board ("board:<project>/<boardId>") opens that board instead (onOpenBoard).
 //
 // A dense drawing fitted to the canvas shows its text at 6 or 7px, so it reads one part at a time (boardparts.ts): while
 // the text is too small to read, the part under the pointer shows a Read label, and a click on it (or → and ←, or the
@@ -71,7 +72,7 @@ import {
 } from "./boarddrawings";
 import { wrapEarlierIfDrawn } from "./boardearlier";
 import { BoardBack } from "./boardhistory";
-import { linkAt, linkDrawing, linkHoverAt, linkTarget, sceneAt, type BackSpot } from "./boardlinks";
+import { goAt, linkDrawing, linkGo, linkHoverAt, sceneAt, type BackSpot, type LinkGo } from "./boardlinks";
 import { facesToLoad, parseBoardFile, serializeBoard, withReadableFont, type BoardScene } from "./boardmodel";
 import {
     boardParts,
@@ -140,6 +141,8 @@ export interface BoardCanvasProps {
     onPart?: (part: number | null) => void;
     // the board's parts, again each time they change
     onParts?: (parts: BoardPart[]) => void;
+    // a press on a shape linked to another board: its router address, "board:<project>/<boardId>"
+    onOpenBoard?: (address: string) => void;
 }
 
 const easeFluid = cubicBezier(...MOTION.easeFluid);
@@ -219,7 +222,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
     return <OpenBoard key={`${props.project}/${props.boardId}`} {...props} />;
 }
 
-function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardCanvasProps) {
+function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBoard }: BoardCanvasProps) {
     const [initial, setInitial] = useState<BoardScene | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
@@ -683,6 +686,16 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         globalStore.set(boardFlashAtom(boardId), { ids: [target], ts: Date.now() });
     }
 
+    // A press on a link: a shape of this board is followed, another board opens
+    function go(to: LinkGo): void {
+        if (to.kind === "element") {
+            follow(to.id);
+            return;
+        }
+        unglowLink();
+        onOpenBoard?.(to.address);
+    }
+
     // A hover on a linked shape or its link icon outlines the shape the link goes to, where it is in view; let go as the
     // pointer leaves it, or the canvas
     const hoverLinkRef = useRef<string | null>(null);
@@ -727,9 +740,9 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             return;
         }
         const at = sceneAt(e.clientX, e.clientY, api.getAppState());
-        const target = linkAt(api.getSceneElements(), at.x, at.y);
-        if (target != null) {
-            follow(target);
+        const to = goAt(api.getSceneElements(), at.x, at.y);
+        if (to != null) {
+            go(to);
         }
     }
 
@@ -1246,12 +1259,13 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
                 <LazyExcalidraw
                     excalidrawAPI={onApi}
                     onChange={onChange}
-                    // a link to a shape or drawing of this board moves the view there instead of opening a page
+                    // a link to a shape or drawing of this board moves the view there, one to another board opens it,
+                    // instead of opening a page
                     onLinkOpen={(element, event) => {
-                        const target = linkTarget(element.link);
-                        if (target != null) {
+                        const to = linkGo(element.link);
+                        if (to != null) {
                             event.preventDefault();
-                            follow(target);
+                            go(to);
                         }
                     }}
                     theme={theme}

@@ -14,6 +14,8 @@
 // the other; closed, it saves its edits and the next look reads the file again.
 
 import { layerFade } from "@/app/element/motiontokens";
+import { openAddress } from "@/app/view/jarvis/openref";
+import { fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
@@ -131,7 +133,15 @@ function OpenCell({ model, split, onClose }: { model: AgentsViewModel; split: Bo
             {/* data-board-canvas-area: the canvas itself, without the header and the strip */}
             <div data-board-canvas-area className="relative min-h-0 min-w-0 flex-1">
                 {onAgentSurface ? (
-                    <BoardCanvas project={project} boardId={boardId} part={part} onPart={setPart} onParts={setParts} />
+                    <BoardCanvas
+                        project={project}
+                        boardId={boardId}
+                        part={part}
+                        onPart={setPart}
+                        onParts={setParts}
+                        // a shape linked to another board ("board:<project>/<boardId>") opens it through the router
+                        onOpenBoard={(address) => fireAndForget(() => openAddress(model, address))}
+                    />
                 ) : null}
                 {/* the parts pager floats at the canvas's foot, over it; it goes with the canvas */}
                 {onAgentSurface ? (
