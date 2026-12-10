@@ -35,6 +35,10 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   list: Open, Open chat · <chat> (when it reads one), Rename board, Copy name, Open in Library, Close, Delete board…. Rename opens
   a box in place of the name: Enter saves, Escape cancels, a name another board of the project has gives a toast.
   Delete asks first, then the row goes and the board is in ~/.arc/trash.
+- [ ] (arcterm) **A Library board row's menu** (`libraryboards.tsx` boardRowMenu, renamingBoardAtom). Right-click a
+  board in Library → Boards: Open on Agent (greyed with no live agent), Open chat · <agent> (only while it runs), Rename
+  board, Copy name, Delete board…. Rename on a row that is not the open one shows its overview with the title in edit,
+  focused; Escape keeps the name, and picking another board does not leave a box open on the first.
 - [ ] (arcterm) **A board bubble's menu** (`chatbubbleview.tsx` BubbleButton, `agenttree.tsx` bubbleMenuItems).
   Right-click a bubble in a board's corner: Open chat (Fold chat while its window is open), Show alone (the agent
   leaves the board and shows in the grid), Copy name, Copy id, Sleep/Wake, Remove from board, Close agent (asks).
