@@ -3,9 +3,10 @@
 
 package council
 
-// BriefSummaryRunes is how much of a summary's text a brief council keeps: its first 1,000 runes, which is what the
-// council-ended toast reads when the summary has no answer (councilnotify.ts endedNotice takes summary.answer, else the
-// first meaningful line of summary.text).
+// BriefSummaryRunes is how much of a summary's text a brief council keeps: its first 1,000 runes, which is the most any
+// list reader draws of it. No reader depends on the cut text being enough: the council-ended toast takes summary.answer,
+// else the first meaningful line of summary.text, and reads the whole council when the row has no answer and the line may
+// lie past the cut (councilnotify.ts noticeNeedsWhole). Keep it small: it is paid for in every council of every list.
 const BriefSummaryRunes = 1000
 
 // Brief is the council as a list row carries it: the same Council type with the bodies cut, so a list of every council
@@ -22,8 +23,9 @@ const BriefSummaryRunes = 1000
 //     briefcouncils.ts, railcouncil.ts, conversationrows.ts, projectoverviewmodel.ts, refmention.ts;
 //   - each proposal's and reply's id, author, ts, round, stance, label, flags and draft (councilLastAt reads the times,
 //     heldDrafts the drafts), but not their text, evidence, figures, runs, asks, attachments or revision;
-//   - the summary's at, answer (whole), outcomes and its text cut to BriefSummaryRunes (councilnotify.ts endedNotice,
-//     councilopened.ts endedAt, councilsummarymodel.ts reopenView), and each direction's rank, title, from, stances,
+//   - the summary's at, answer (whole), outcomes and its text cut to BriefSummaryRunes (councilopened.ts endedAt,
+//     councilsummarymodel.ts reopenView; councilnotify.ts endedNotice reads the answer and the cut text, and the toast
+//     reads the whole council when the cut text may not hold its line), and each direction's rank, title, from, stances,
 //     agreed and kind (projectoverviewmodel.ts councilPeek), but not their reasoning, first step, task, why or files, nor
 //     the summary's kept ideas and asks.
 //
