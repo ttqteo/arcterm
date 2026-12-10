@@ -32,6 +32,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.1 — 2026-12-10
+
 ### Added
 
 - The Study rail has a Translate card under Today and Notebook: type a word, see its Vietnamese, and add it to your
