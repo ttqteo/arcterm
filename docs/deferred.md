@@ -10,6 +10,19 @@ where it would plug in, and how to pick it back up. Append new entries at the to
 > Pruned 2026-10-05: 27 entries whose work shipped, was retired with its subsystem, or was superseded were
 > removed. Recover any of them with `git show c99f2041:docs/deferred.md`.
 
+## (arcterm) Words that appear often in agents' replies become words to learn (deferred 2026-12-10)
+
+Asked with the Study rail's Translate card (a word looked up 3 times goes into the notebook by itself,
+`frontend/app/view/agents/translatelookups.ts`): a word that shows up many times in the agents' replies to the person
+should become a word to learn too. Deferred to keep that change small.
+
+- **The cheap way, no tokens:** count, in code, the words of each agent reply that are on a fixed list (the 450 study
+  words of `pkg/study` decks, or a CEFR B2/C1 list), so common words never count. wavesrv already sees each reply in
+  English mode (`pkg/study` HookEnd / NoteAsk), so the count can live there, per word, in the vault like the notebook.
+  A word past a threshold (say 5 replies on 3 days) goes in as a lookup word does, with its own toast reason.
+- **Not this way:** asking a model which words of each reply are hard spends tokens on every reply.
+- Pick up: decide the list and the threshold with the person, then reuse `addStudyWord` with `auto` for the toast.
+
 ## (arcterm) Council: measure stance changes, and keep predictions to score later (ideas, 2026-11-04)
 
 Two ideas from reading the thesis council of 2026-11-04 (5 sonnet seats, opus coordinator, 7.1M tokens), kept as

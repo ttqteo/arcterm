@@ -23,6 +23,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { studyKey } from "@/app/view/study/studykey";
 import { invoke } from "@tauri-apps/api/core";
 import { floatModeAtom } from "./floatstore";
+import { AUTO_ADD_AT, LOOKUP_GAP_MS, LOOKUPS_KEY } from "./translatelookups";
 import {
     DEFAULT_PAIR,
     entryKey,
@@ -56,6 +57,7 @@ import {
     translateErrorAtom,
     translateHistoryAtom,
     translateLookupAtom,
+    translateLookupsAtom,
     translateOpenAtom,
     translatePairAtom,
     translateResultAtom,
@@ -853,5 +855,111 @@ describe("English study lookups", () => {
             expect(addRpc).not.toHaveBeenCalled();
             expect(pushToast).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe("a word looked up often", () => {
+    const card = { word: "anecdote", added: 1, due: 1, interval: 0, strength: 0, reps: 0, lapses: 0 };
+    const counts = () => globalStore.get(translateLookupsAtom);
+
+    // one lookup that settles into the history
+    async function lookUp(t: string) {
+        setTranslateText(t);
+        await vi.advanceTimersByTimeAsync(TRANSLATE_DEBOUNCE_MS);
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(HISTORY_SETTLE_MS);
+    }
+    // the next lookup of the same word, past the gap: the box is cleared and the word typed again later
+    async function lookUpLater(t: string) {
+        clearTranslate();
+        await vi.advanceTimersByTimeAsync(LOOKUP_GAP_MS);
+        await lookUp(t);
+    }
+
+    beforeEach(() => {
+        globalStore.set(translateLookupsAtom, {});
+        addRpc.mockResolvedValue({ word: card, existed: false });
+    });
+
+    it("is counted once its answer settles, and kept in localStorage", async () => {
+        const stored = new Map<string, string>();
+        vi.stubGlobal("localStorage", {
+            getItem: (k: string) => stored.get(k) ?? null,
+            setItem: (k: string, v: string) => void stored.set(k, v),
+        });
+        await lookUp("anecdote");
+        expect(counts().anecdote?.n).toBe(1);
+        expect(JSON.parse(stored.get(LOOKUPS_KEY) ?? "{}").anecdote.n).toBe(1);
+    });
+
+    it("is not counted for a half-typed word the next keystroke passes over", async () => {
+        setTranslateText("anec");
+        await vi.advanceTimersByTimeAsync(TRANSLATE_DEBOUNCE_MS);
+        await vi.advanceTimersByTimeAsync(0);
+        await lookUp("anecdote");
+        expect(counts().anec).toBeUndefined();
+        expect(counts().anecdote?.n).toBe(1);
+    });
+
+    it("is counted once when looked up again within the gap", async () => {
+        await lookUp("anecdote");
+        clearTranslate();
+        await lookUp("anecdote");
+        expect(counts().anecdote?.n).toBe(1);
+    });
+
+    it(`goes into the notebook by itself at its ${AUTO_ADD_AT}rd lookup, with a toast that says why`, async () => {
+        await lookUp("anecdote");
+        for (let i = 1; i < AUTO_ADD_AT; i++) {
+            expect(addRpc).not.toHaveBeenCalled();
+            await lookUpLater("anecdote");
+        }
+        expect(addRpc).toHaveBeenCalledTimes(1);
+        expect(addRpc.mock.calls[0][1]).toEqual({ word: "anecdote", vi: "vi:anecdote", source: "lookup" });
+        expect(pushToast).toHaveBeenCalledWith(
+            expect.objectContaining({ message: `You looked it up ${AUTO_ADD_AT} times.` })
+        );
+        expect(counts().anecdote?.added).toBe(true);
+        // the word on screen reads Added
+        expect(globalStore.get(translateAddAtom)).toEqual({ word: "anecdote", status: "added" });
+        // and it is never added by itself again
+        await lookUpLater("anecdote");
+        expect(addRpc).toHaveBeenCalledTimes(1);
+    });
+
+    it("is never added by itself once it was added by hand", async () => {
+        await lookUp("anecdote");
+        await addLookupToNotebook();
+        expect(addRpc).toHaveBeenCalledTimes(1);
+        for (let i = 1; i <= AUTO_ADD_AT; i++) {
+            await lookUpLater("anecdote");
+        }
+        expect(addRpc).toHaveBeenCalledTimes(1);
+    });
+
+    it("is due again at its next lookup when the add failed", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        addRpc.mockRejectedValueOnce(new Error("vault is read-only"));
+        await lookUp("anecdote");
+        for (let i = 1; i < AUTO_ADD_AT; i++) {
+            await lookUpLater("anecdote");
+        }
+        expect(addRpc).toHaveBeenCalledTimes(1);
+        expect(counts().anecdote?.added).toBeUndefined();
+        await lookUpLater("anecdote");
+        expect(addRpc).toHaveBeenCalledTimes(2);
+        expect(counts().anecdote?.added).toBe(true);
+        warn.mockRestore();
+    });
+
+    it("is only marked, with no toast, when the notebook has it already", async () => {
+        addRpc.mockResolvedValue({ word: card, existed: true });
+        await lookUp("anecdote");
+        for (let i = 1; i < AUTO_ADD_AT; i++) {
+            await lookUpLater("anecdote");
+        }
+        expect(addRpc).toHaveBeenCalledTimes(1);
+        expect(pushToast).not.toHaveBeenCalled();
+        expect(counts().anecdote?.added).toBe(true);
     });
 });

@@ -1,13 +1,16 @@
 // English study mode, five more features (docs/superpowers/specs/2026-12-10-study-five-features-design.md, decision 2 and
-// Builder's decisions): Add to words from Chat's selection (the `w` button, the right-click menu's item) and Quick translate's
-// Add to notebook, which goes through the same addStudyWord. One scenario, study-chat-add, in these steps:
+// Builder's decisions): Add to words from Chat's selection (the right-click menu's item; the floating bar no longer has a
+// button for it, canvas chat-word-meaning) and Quick translate's Add to notebook, which goes through the same addStudyWord.
+// One scenario, study-chat-add, in these steps:
 //
-//   1  the bar         a word selected in a reply raises the floating bar with a fourth button, Add to words w, after Ask
-//   2  the w key       sends StudyWordAdd{word, sentence: the reply's sentence around it, source chat}, toasts "Added …" and
-//                      takes the selection and the bar away
-//   3  the menu        the right-click menu lists Add to words (w) under Ask privately, and choosing it does the same for a
-//                      phrase, with the sentence the phrase sits in
-//   4  too long        a selection of 8 words shows the refusal toast, sends nothing and keeps the selection to be shortened
+//   1  the bar         a word selected in a reply raises the floating bar with three buttons, Reply q, Copy c, Ask a, and no
+//                      Add to words
+//   2  no w key        w with the word selected sends nothing: the bar has no w, and the selection and the bar stay
+//   3  the menu        the right-click menu lists Add to words (w) under Ask privately, and choosing it sends
+//                      StudyWordAdd{word, sentence: the reply's sentence around it, source chat} for a phrase and toasts
+//                      "Added …"
+//   4  too long        a selection of 8 words chosen in the menu shows the refusal toast, sends nothing and keeps the
+//                      selection to be shortened
 //   5  Quick translate Add to notebook sends source lookup with the Vietnamese and toasts "Added …"; the same word added
 //                      again after another one (the mock answers existed) toasts that it is already there
 //   6  your own words  a phrase selected in a message of yours, which is plain text and no paragraph, is added with the
@@ -385,60 +388,49 @@ export default function (kit) {
             );
             await polishNap(500);
 
-            // 1. a word selected in a reply raises the bar with its fourth button, Add to words, hinting w
+            // 1. a word selected in a reply raises the bar with three buttons: Reply, Copy and Ask, no Add to words
             await run("1. the bar", async (name) => {
                 await clean();
                 const sel = await h.ev(SELECT(proseWith(A, WORD), WORD));
                 const barUp = await until(BAR_UP);
                 await polishNap(300);
                 const bar = await h.ev(BAR);
+                const noAdd = await h.ev(`${ADD_BUTTON} == null`);
                 await shot(h, "1-bar");
                 const gaps = bar?.buttons.slice(1).map((b, i) => b.left - bar.buttons[i].right) ?? [];
-                const add = bar?.buttons[3];
                 rec(
-                    `${name}: selecting "${WORD}" in the reply raises the floating bar with four buttons side by side, ↩ q, Copy c, Ask privately a and Add to words w (each an icon and its hint, ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 4 + BTN_GAP * 3}px in all and inside the window; the new button's title names the key`,
+                    `${name}: selecting "${WORD}" in the reply raises the floating bar with three buttons side by side, ↩ q, Copy c and Ask privately a (each an icon and its hint, ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window, and no Add to words button`,
                     ready &&
                         sel &&
                         barUp &&
                         bar != null &&
-                        bar.buttons.map((b) => b.label).join() === "Reply,Copy,Ask privately,Add to words" &&
-                        bar.buttons.map((b) => b.hint).join() === "q,c,a,w" &&
+                        noAdd &&
+                        bar.buttons.map((b) => b.label).join() === "Reply,Copy,Ask privately" &&
+                        bar.buttons.map((b) => b.hint).join() === "q,c,a" &&
                         bar.buttons.every((b) => b.icon && b.width === BTN_W && b.top === bar.buttons[0].top) &&
-                        gaps.length === 3 &&
+                        gaps.length === 2 &&
                         gaps.every((g) => Math.abs(g - BTN_GAP) < 0.6) &&
-                        Math.abs(bar.width - (BTN_W * 4 + BTN_GAP * 3)) <= 1 &&
-                        bar.right <= bar.vw &&
-                        add != null &&
-                        add.title.startsWith("Add to words") &&
-                        /\(w\)$/i.test(add.title),
-                    { ready, sel, barUp, bar, gaps }
+                        Math.abs(bar.width - (BTN_W * 3 + BTN_GAP * 2)) <= 1 &&
+                        bar.right <= bar.vw,
+                    { ready, sel, barUp, bar, gaps, noAdd }
                 );
             });
 
-            // 2. w sends the word with the sentence of the reply around it, toasts that it was added and takes the bar away
-            await run("2. w adds the word", async (name) => {
+            // 2. w is no key of the bar's: it sends nothing, and the selection and the bar stay
+            await run("2. no w key", async (name) => {
                 await clean();
+                const before = (await adds(h)).length;
                 const sel = await h.ev(SELECT(proseWith(A, WORD), WORD));
                 const barUp = await until(BAR_UP);
                 await pressW(h);
-                const toasted = await until(TOAST_HOLDS(ADDED_TOAST(WORD)));
-                const toasts = await h.ev(TOASTS);
-                const sent = await adds(h);
-                const barGone = await until(`!(${BAR_UP})`);
+                await polishNap(600);
+                const after = (await adds(h)).length;
+                const stillUp = await h.ev(BAR_UP);
                 const selected = await h.ev(SELECTED_TEXT);
                 rec(
-                    `${name}: with "${WORD}" selected, w sends one StudyWordAdd{word "${WORD}", sentence "${S1}", source chat} (the sentence around the word, not the whole reply) and nothing else, shows the toast "${ADDED_TOAST(WORD)}", and the selection and the bar are gone`,
-                    sel &&
-                        barUp &&
-                        sent.length === 1 &&
-                        sent[0].word === WORD &&
-                        sent[0].sentence === S1 &&
-                        sent[0].source === "chat" &&
-                        Object.keys(sent[0]).sort().join() === "sentence,source,word" &&
-                        toasted &&
-                        barGone &&
-                        selected === "",
-                    { sel, barUp, sent, toasts, toasted, barGone, selected }
+                    `${name}: with "${WORD}" selected, w sends no StudyWordAdd (the call count stays ${before}), and the selection and the bar stay`,
+                    sel && barUp && after === before && stillUp && selected === WORD,
+                    { sel, barUp, before, after, stillUp, selected }
                 );
             });
 
@@ -478,34 +470,23 @@ export default function (kit) {
                 );
             });
 
-            // 4. eight words are no word: the refusal toast, nothing sent, and the selection stays to be shortened
+            // 4. eight words are no word: the menu's Add to words shows the refusal toast, sends nothing and the selection stays
             await run("4. eight words are refused", async (name) => {
                 await clean();
                 const before = (await adds(h)).length;
                 const sel = await h.ev(SELECT(proseWith(A, LONG), LONG));
                 const barUp = await until(BAR_UP);
-                await pressW(h);
+                await mouse(h, await h.ev(SELECTION_POINT), "right");
+                const menuUp = await until(`!!${ADD_ITEM}`);
+                const chose = await click(h, ADD_ITEM);
                 const toasted = await until(TOAST_HOLDS(REFUSAL));
                 const toasts = await h.ev(TOASTS);
                 const after = await adds(h);
                 const selected = await h.ev(SELECTED_TEXT);
-                const stillUp = await h.ev(BAR_UP);
-                // and the button does the same
-                await clearToasts(h);
-                await click(h, ADD_BUTTON);
-                const toastedAgain = await until(TOAST_HOLDS(REFUSAL));
-                const afterButton = await adds(h);
                 rec(
-                    `${name}: with 8 words selected, w shows the toast "${REFUSAL}" and sends no StudyWordAdd (the call count stays ${before}); the selection and the bar stay so it can be shortened, and the Add to words button gives the same toast and sends nothing either`,
-                    sel &&
-                        barUp &&
-                        toasted &&
-                        after.length === before &&
-                        selected === LONG &&
-                        stillUp &&
-                        toastedAgain &&
-                        afterButton.length === before,
-                    { sel, barUp, toasted, toasts, before, after: after.length, selected, stillUp, toastedAgain, afterButton: afterButton.length }
+                    `${name}: with 8 words selected, the menu's Add to words shows the toast "${REFUSAL}" and sends no StudyWordAdd (the call count stays ${before}); the selection stays so it can be shortened`,
+                    sel && barUp && menuUp && chose && toasted && after.length === before && selected === LONG,
+                    { sel, barUp, menuUp, chose, toasted, toasts, before, after: after.length, selected }
                 );
             });
 
@@ -590,11 +571,13 @@ export default function (kit) {
                 const before = (await adds(h)).length;
                 const sel = await h.ev(SELECT(YOUR_BUBBLE(A), YOURS));
                 const barUp = await until(BAR_UP);
-                await pressW(h);
+                await mouse(h, await h.ev(SELECTION_POINT), "right");
+                await until(`!!${ADD_ITEM}`);
+                await click(h, ADD_ITEM);
                 const toasted = await until(TOAST_HOLDS(ADDED_TOAST(YOURS)));
                 const sent = (await adds(h)).slice(before);
                 rec(
-                    `${name}: with "${YOURS}" selected in your own message, w sends one StudyWordAdd{word "${YOURS}", sentence the whole message (it holds no full stop), source chat} and shows its added toast`,
+                    `${name}: with "${YOURS}" selected in your own message, the menu's Add to words sends one StudyWordAdd{word "${YOURS}", sentence the whole message (it holds no full stop), source chat} and shows its added toast`,
                     sel &&
                         barUp &&
                         toasted &&
