@@ -1297,8 +1297,9 @@ export const councilTree = {
         );
 
         // 16. a plain click clears the picks and selects the one row; a single selected agent's menu has no Discuss together
-        await mouseOn(h, rowOf(witness));
-        const cleared = sameIds(await h.ev(PICKED), []);
+        // a plain click's switch, picks included, waits for the agent's Chat (capped at 1.5 s, focusswitch.ts)
+        const clickedRow = await mouseOn(h, rowOf(witness));
+        const cleared = await until(`document.querySelectorAll("[data-agent-picked]").length === 0`);
         const rightClicked = await mouseOn(h, rowOf(witness), { button: "right" });
         const single = await until(`${MENU_ITEMS}.includes("Rename")`);
         const singleItems = await h.ev(MENU_ITEMS);
@@ -1307,7 +1308,7 @@ export const councilTree = {
         rec(
             "16. a plain click on an agent row clears the picks, and the menu of that one selected agent offers no Discuss together",
             cleared && rightClicked && single && !singleItems.includes("Discuss together") && menuGone,
-            JSON.stringify({ cleared, rightClicked, single, singleItems, menuGone })
+            JSON.stringify({ clicked: clickedRow, cleared, rightClicked, single, singleItems, menuGone })
         );
 
         // 17. Shift+click ranges from that last clicked row to the one clicked
