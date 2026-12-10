@@ -116,17 +116,19 @@ export function removedEntryIds(
     return new Set(before.filter((e) => !listed.has(e.id) && !(e.id in started)).map((e) => e.id));
 }
 
-// Chat pairs the line wavesrv sends with the record Arc keeps of the lines it sent itself: the `run` line of a queued
-// entry is wavesrv's, so Arc writes the record here, as sendBrainstorm does for the launcher's own start. A brainstorm
-// attached in the approved one's place meanwhile is not the one that was approved. The line holds the run's id, which
-// did not exist before, so no earlier message can have the same text (`seen` 0).
-function recordStartedBrainstorm(b: StartedBrainstorm, now: number): void {
+/** Chat pairs the line wavesrv sends with the record Arc keeps of the lines it sent itself: the `run` line is wavesrv's
+ *  whether the run started from the queue (here) or from the launcher's Start now (brainstormsend's handback), so Arc
+ *  writes the record for it; without one the line draws as a message the person typed. A brainstorm attached in the
+ *  approved one's place meanwhile is not the one that was approved. The line holds the run's id, which did not exist
+ *  before, so no earlier message can have the same text (`seen` 0). */
+export function recordStartedBrainstorm(b: StartedBrainstorm, now: number = Date.now()): void {
     const state = getBrainstorm(b.tab);
     if (state == null || !sameRepoPath(state.path, b.path)) {
         return;
     }
     const records = brainstormAnswers(b.tab);
     // every mounted feed hears the event, and each looks the entry up in the list it holds: the first one has it
+    // (and a run the launcher started is recorded once, by its handback)
     if (records.some((r) => r.topic === state.topic && recordKind(r) === "run" && r.runId === b.runId)) {
         return;
     }

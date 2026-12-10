@@ -157,6 +157,7 @@ declare global {
         committed?: boolean;
         edited?: boolean;
         woken?: boolean;
+        notice?: boolean;
         transcriptpath?: string;
         ts: number;
         usage?: AgentUsage;
