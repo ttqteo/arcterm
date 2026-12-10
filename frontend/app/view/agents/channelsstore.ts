@@ -34,8 +34,11 @@ export const channelMessagesAtom = atom<Record<string, ChannelMessage[]>>({}) as
 //
 // The runs here are list rows, cut (`goalmax`): a goal of at most RUN_GOAL_MAX characters and no report or evidence
 // sections (the server's cutRun), 36 MB less at a launch. Its readers take status, land, ids, paths and timestamps and
-// name a run by its goal's first line; a view that shows a run's goal whole or its report or evidence reads the run's
-// own WOS object (runAtom), as the run sheet does through stageRunAtom (jarvissubjectstore.ts).
+// name a run by its goal's first line (goalHeadWhole says when a row's first line may be cut); a view that shows a run's
+// goal whole or its report or evidence reads the run's own WOS object (runAtom), as the run sheet's body does. The Stage
+// resolves a run's id from this list, and stageRunAtom (jarvissubjectstore.ts) is that run's object once it is loaded,
+// else the row, which the sheet's header and keys read only what a cut row keeps. A cut row that had a report says so
+// (`reported`).
 export const activeChannelRunsAtom = atom<Run[]>([]) as PrimitiveAtom<Run[]>;
 export const activeChannelMessagesAtom = atom<ChannelMessage[]>([]) as PrimitiveAtom<ChannelMessage[]>;
 

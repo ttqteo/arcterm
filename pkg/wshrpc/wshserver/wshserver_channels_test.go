@@ -289,6 +289,9 @@ func TestListedRunsCutLeavesOutReportAndEvidenceSections(t *testing.T) {
 	if r.Report != "" {
 		t.Errorf("report kept: %q", r.Report)
 	}
+	if !r.Reported {
+		t.Error("a cut row whose run had a filed report must say so (Reported): the palette's Open the diff reads it")
+	}
 	if r.Evidence == nil {
 		t.Fatal("evidence dropped whole; History reads its verification")
 	}
@@ -302,8 +305,30 @@ func TestListedRunsCutLeavesOutReportAndEvidenceSections(t *testing.T) {
 	if runs[0].Report != "# report" || runs[0].Evidence != ev || ev.Summary != "long summary" || ev.Dag == nil {
 		t.Fatal("leaving them out changed the stored run")
 	}
-	if whole := listedRuns(runs, false, 0); whole[0] != runs[0] {
-		t.Fatal("a list with no cut must carry the run whole")
+	if runs[0].Reported {
+		t.Fatal("Reported is set only on the cut copy, never on the stored run")
+	}
+	if whole := listedRuns(runs, false, 0); whole[0] != runs[0] || whole[0].Reported {
+		t.Fatal("a list with no cut must carry the run whole, and never sets Reported")
+	}
+
+	// a blank report is no filed report; whether or not the row has evidence to cut
+	for _, blank := range []string{"", "  \n\t "} {
+		runs := []*waveobj.Run{
+			{ID: "b1", Goal: "g", Report: blank, Evidence: ev},
+			{ID: "b2", Goal: strings.Repeat("g", 400), Report: blank},
+		}
+		for _, r := range listedRuns(runs, false, 300) {
+			if r.Reported || r.Report != "" {
+				t.Errorf("run %s with report %q: Reported=%v Report=%q, want a row that says no report", r.ID, blank, r.Reported, r.Report)
+			}
+		}
+	}
+
+	// a report alone, with no long goal and no evidence, is still cut and still marked
+	only := []*waveobj.Run{{ID: "c", Goal: "g", Report: "# done"}}
+	if got := listedRuns(only, false, 300); got[0].Report != "" || !got[0].Reported || only[0].Report != "# done" || only[0].Reported {
+		t.Fatalf("a run with only a report: cut %+v, stored %+v", got[0], only[0])
 	}
 }
 

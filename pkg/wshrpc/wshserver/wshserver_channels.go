@@ -141,6 +141,8 @@ func listedRuns(runs []*waveobj.Run, originOnly bool, goalMax int) []*waveobj.Ru
 // cutRun is the run as a list row carries it: the goal cut to goalMax runes, no report, and the evidence without its
 // sections (summary, files, verifs, artifacts, usage, dag), keeping its totals and the verification History counts.
 // Those sections and the report were 28 of a project's 35 MB of runs; a view that shows them reads the run itself.
+// A row that left out a report which was not blank says so (Reported), since the palette's Open the diff needs to know
+// a report was filed and reads no run whole; the report's text is never kept.
 func cutRun(r *waveobj.Run, goalMax int) *waveobj.Run {
 	longGoal := utf8.RuneCountInString(r.Goal) > goalMax
 	if !longGoal && r.Report == "" && r.Evidence == nil {
@@ -150,6 +152,7 @@ func cutRun(r *waveobj.Run, goalMax int) *waveobj.Run {
 	if longGoal {
 		cp.Goal = string([]rune(r.Goal)[:goalMax])
 	}
+	cp.Reported = strings.TrimSpace(r.Report) != ""
 	cp.Report = ""
 	if r.Evidence != nil {
 		ev := *r.Evidence

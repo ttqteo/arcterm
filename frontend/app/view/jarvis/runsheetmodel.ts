@@ -11,9 +11,10 @@
 // digest's figures are dated rather than presented as current.
 
 import type { AgentVM } from "../agents/agentsviewmodel";
+import { goalHeadWhole } from "../agents/channelruns";
 import { finalStageActivity } from "../agents/finalstage";
 import { landPlace, landSlotOfRun } from "../agents/landline";
-import { mergeGateLine, verifyFailLine, type RunInfo } from "../agents/runlineage";
+import { mergeGateLine, runTitle, verifyFailLine, type RunInfo } from "../agents/runlineage";
 import { canResume, currentPhaseIndex, isTerminal, leadWorker } from "../agents/runmodel";
 import { pausedLabel } from "../agents/runstage";
 import {
@@ -79,8 +80,9 @@ export type SheetDagRead = {
     groupRead: LinkedGroupRead;
 };
 
-// where a land in line stands among its project's, and the title of the land just ahead of it
-export type LandPlaceRead = { place: number; aheadTitle?: string };
+// where a land in line stands among its project's, the run whose land is just ahead of it, and that run's title (left
+// out when the list row it came from may hold only part of its first line: the sheet reads it from the run itself)
+export type LandPlaceRead = { place: number; aheadId?: string; aheadTitle?: string };
 
 export type SheetRead = {
     run: Run;
@@ -233,11 +235,41 @@ function doneStatus(read: SheetRead): SheetStatus {
     };
 }
 
-/** Pure: a queued run's place among the runs of its project, and the title of the land just ahead of it. Undefined for
- *  any other run, and for one whose place cannot be told (landPlace gives 0). */
+/** Pure: a queued run's place among the runs of its project, the run just ahead of it, and that run's title when the
+ *  list row it is read from holds its whole first line (goalHeadWhole): a title that may be cut is left out, for the
+ *  caller to read from the run itself, so a title is never drawn cut. Undefined for any other run, and for one whose
+ *  place cannot be told (landPlace gives 0). */
 export function sheetLandPlace(run: Run, projectRuns: Run[]): LandPlaceRead | undefined {
     const { place, ahead } = landPlace(landSlotOfRun(run), projectRuns.map(landSlotOfRun));
-    return place > 0 ? { place, aheadTitle: ahead?.title } : undefined;
+    if (place <= 0) {
+        return undefined;
+    }
+    if (ahead == null) {
+        return { place };
+    }
+    const row = projectRuns.find((r) => r.id === ahead.runId);
+    return goalHeadWhole(row?.goal)
+        ? { place, aheadId: ahead.runId, aheadTitle: ahead.title }
+        : { place, aheadId: ahead.runId };
+}
+
+/** Pure: a land place whose ahead run's title was left out (sheetLandPlace, for a list row that may hold only part of its
+ *  first line), named from that run's own object once it has landed. Until it does, the place is returned as it was, and
+ *  the dock reads "In line to land: #N" with no "behind". Any other place is returned as it was. */
+export function withAheadTitle(
+    place: LandPlaceRead | undefined,
+    ahead: Run | null | undefined
+): LandPlaceRead | undefined {
+    if (
+        place == null ||
+        place.aheadId == null ||
+        place.aheadTitle != null ||
+        ahead == null ||
+        ahead.id !== place.aheadId
+    ) {
+        return place;
+    }
+    return { ...place, aheadTitle: runTitle(ahead, undefined) };
 }
 
 export type LandDock =
@@ -943,16 +975,18 @@ export function sheetLead(run: Run, agents: AgentVM[]): AgentVM | undefined {
     return run.mode === "orchestrator" && !isTerminal(run.status) ? leadWorker(run, agents) : undefined;
 }
 
-// a done run's body: its filed report, else the sealed evidence (design L508, L539)
-export function doneBody(run: Pick<Run, "status" | "report">): "report" | "evidence" | null {
+// a done run's body: its filed report, else the sealed evidence (design L508, L539). A run list's cut row has no report
+// text, so it says it had one (`reported`, set by the server's cutRun); the palette reads that and the run sheet, which
+// only ever gets whole runs, never sees it set.
+export function doneBody(run: Pick<Run, "status" | "report" | "reported">): "report" | "evidence" | null {
     if (run.status !== "done") {
         return null;
     }
-    return (run.report ?? "").trim() !== "" ? "report" : "evidence";
+    return run.reported || (run.report ?? "").trim() !== "" ? "report" : "evidence";
 }
 
 // both bodies link the repository diff; evidence still sealing shows a placeholder without one
-export function doneBodyHasDiff(run: Pick<Run, "status" | "report" | "evidence">): boolean {
+export function doneBodyHasDiff(run: Pick<Run, "status" | "report" | "reported" | "evidence">): boolean {
     const body = doneBody(run);
     return body === "report" || (body === "evidence" && run.evidence != null);
 }

@@ -26,6 +26,7 @@ import {
     sheetStatus,
     taskRow,
     taskSectionMeta,
+    withAheadTitle,
     type SheetRead,
     type SheetRowInput,
 } from "./runsheetmodel";
@@ -604,8 +605,52 @@ describe("landDock and sheetLandPlace", () => {
         const a = withLand({ state: "pending" }, { id: "a", goal: "first goal\nmore" });
         const b = withLand({ state: "queued", queuedts: 10 }, { id: "b" });
         const elsewhere = withLand({ state: "pending" }, { id: "c", projectpath: "/other" });
-        expect(sheetLandPlace(b, [a, b, elsewhere])).toEqual({ place: 2, aheadTitle: "first goal" });
+        expect(sheetLandPlace(b, [a, b, elsewhere])).toEqual({ place: 2, aheadId: "a", aheadTitle: "first goal" });
         expect(sheetLandPlace(a, [a, b])).toBeUndefined();
+    });
+
+    it("names the run ahead but not its title when that row's first line may be cut", () => {
+        const head = "x".repeat(300); // a list row holds 300 code points of a goal: this one's first line may run on
+        const a = withLand({ state: "pending" }, { id: "a", goal: head });
+        const b = withLand({ state: "queued", queuedts: 10 }, { id: "b" });
+        const read = sheetLandPlace(b, [a, b]);
+        expect(read).toEqual({ place: 2, aheadId: "a" });
+        expect(read?.aheadTitle).toBeUndefined();
+        // a first line that ends inside the row is whole, however long the goal behind it is
+        const whole = withLand({ state: "pending" }, { id: "a", goal: `${"y".repeat(100)}\n${head}` });
+        expect(sheetLandPlace(b, [whole, b])).toEqual({ place: 2, aheadId: "a", aheadTitle: "y".repeat(100) });
+    });
+
+    it("names the run ahead from its own object once it lands, whole, and reads no title before", () => {
+        const long = "x".repeat(400);
+        const a = withLand({ state: "pending" }, { id: "a", goal: "x".repeat(300) });
+        const b = withLand({ state: "queued", queuedts: 10 }, { id: "b" });
+        const read = sheetLandPlace(b, [a, b]);
+        // unloaded: the place alone, so the line reads "In line to land: #2" with no behind
+        expect(landDock(b, withAheadTitle(read, undefined))).toEqual({ kind: "queued", text: "In line to land: #2" });
+        expect(landDock(b, withAheadTitle(read, null))).toEqual({ kind: "queued", text: "In line to land: #2" });
+        // loaded: the whole first line, never the cut one
+        const loaded = withLand({ state: "pending" }, { id: "a", goal: `${long}\nsecond line` });
+        expect(landDock(b, withAheadTitle(read, loaded))).toEqual({
+            kind: "queued",
+            text: `In line to land: #2, behind ${long}`,
+        });
+    });
+
+    it("leaves a place that already holds its title, has no run ahead, or names another run, as it was", () => {
+        const titled = { place: 2, aheadId: "a", aheadTitle: "first goal" };
+        expect(withAheadTitle(titled, run({ id: "a", goal: "other" }))).toBe(titled);
+        expect(withAheadTitle(undefined, run({ id: "a", goal: "g" }))).toBeUndefined();
+        const first = { place: 1 };
+        expect(withAheadTitle(first, run({ id: "a", goal: "g" }))).toBe(first);
+        const untitled = { place: 2, aheadId: "a" };
+        expect(withAheadTitle(untitled, run({ id: "elsewhere", goal: "g" }))).toBe(untitled);
+    });
+
+    it("has no run ahead for the first in line", () => {
+        const first = withLand({ state: "queued", queuedts: 5 }, { id: "a", goal: "x".repeat(300) });
+        const second = withLand({ state: "queued", queuedts: 10 }, { id: "b" });
+        expect(sheetLandPlace(first, [first, second])).toEqual({ place: 1 });
     });
 });
 
@@ -1015,6 +1060,14 @@ describe("doneBody", () => {
         expect(doneBody(run({ status: "done", report: "  " }))).toBe("evidence");
         expect(doneBody(run())).toBeNull();
     });
+    it("reads a cut list row that says it had a report as a filed report", () => {
+        expect(doneBody(run({ status: "done", reported: true }))).toBe("report");
+        expect(doneBody(run({ status: "done", reported: false }))).toBe("evidence");
+        expect(doneBody(run({ status: "done" }))).toBe("evidence");
+    });
+    it("is none before the run is done, reported or not", () => {
+        expect(doneBody(run({ status: "executing", reported: true }))).toBeNull();
+    });
 });
 
 describe("doneBodyHasDiff", () => {
@@ -1024,6 +1077,11 @@ describe("doneBodyHasDiff", () => {
     });
     it("offers it from a filed report", () => {
         expect(doneBodyHasDiff(run({ status: "done", report: "the lead's summary" }))).toBe(true);
+    });
+    it("offers it from a cut row that had a report, with no evidence", () => {
+        expect(doneBodyHasDiff(run({ status: "done", reported: true }))).toBe(true);
+        expect(doneBodyHasDiff(run({ status: "done", reported: true, evidence: undefined }))).toBe(true);
+        expect(doneBodyHasDiff(run({ status: "executing", reported: true }))).toBe(false);
     });
     it("offers none before the run is done", () => {
         expect(doneBodyHasDiff(run({ evidence: {} as RunEvidence }))).toBe(false);
