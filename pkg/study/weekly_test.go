@@ -552,3 +552,78 @@ func TestWeeklyOverviewDueLeavesWaitingWordsOut(t *testing.T) {
 		t.Errorf("Overview Due = %d on a day with no list, want all 4", ov.Due)
 	}
 }
+
+// The monthly test's results: every done month, oldest first, whatever range the charts show; an unfinished test of any
+// month is left out, since that month counts as not taken.
+func TestOverviewTestsListsEveryDoneMonthOldestFirst(t *testing.T) {
+	v, _ := newTestVault(t)
+	if ov := v.Overview(4); len(ov.Tests) != 0 {
+		t.Fatalf("Overview.Tests of an empty vault = %+v, want none", ov.Tests)
+	}
+	putMonthTest(t, v, "2026-11", wshrpc.StudyTestState_Done)
+	putMonthTest(t, v, "2026-09", wshrpc.StudyTestState_Done)
+	putMonthTest(t, v, "2026-10", wshrpc.StudyTestState_InProgress) // not taken
+	putMonthTest(t, v, "2026-12", wshrpc.StudyTestState_InProgress) // this month, not handed in yet
+	putMonthTest(t, v, "2025-12", wshrpc.StudyTestState_Done)       // a year ago: older than any chart range
+	// files that are no month's test
+	if err := os.WriteFile(filepath.Join(v.Dir, "tests", "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v.Dir, "tests", "2026-08.json"), []byte("???"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, weeks := range []int{4, 12, 0} {
+		ov := v.Overview(weeks)
+		var months []string
+		for _, r := range ov.Tests {
+			months = append(months, r.Month)
+		}
+		if got := fmt.Sprint(months); got != "[2025-12 2026-09 2026-11]" {
+			t.Errorf("Overview(%d).Tests = %s, want the done months oldest first", weeks, got)
+		}
+	}
+	first := v.Overview(0).Tests[1]
+	if first.Overall != wshrpc.StudyCefr_B1 || first.Reading != wshrpc.StudyCefr_B2 || first.ReadingRight != 4 || first.ReadingTotal != 5 || first.Submitted != 99 {
+		t.Errorf("a result = %+v, want the file's", first)
+	}
+}
+
+func TestOverviewTestsNamesAResultFromItsFileWhenTheResultHasNoMonth(t *testing.T) {
+	v, _ := newTestVault(t)
+	putMonthTest(t, v, "2026-11", wshrpc.StudyTestState_Done)
+	path := filepath.Join(v.Dir, "tests", "2026-11.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var test wshrpc.StudyTest
+	if err := json.Unmarshal(raw, &test); err != nil {
+		t.Fatal(err)
+	}
+	test.Result.Month = ""
+	raw, _ = json.Marshal(test)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ov := v.Overview(4); len(ov.Tests) != 1 || ov.Tests[0].Month != "2026-11" {
+		t.Errorf("Overview.Tests = %+v, want the month of the file's name", ov.Tests)
+	}
+}
+
+func TestOverviewTestsLeavesADoneFileWithNoResultOut(t *testing.T) {
+	v, _ := newTestVault(t)
+	putMonthTest(t, v, "2026-11", wshrpc.StudyTestState_Done)
+	path := filepath.Join(v.Dir, "tests", "2026-11.json")
+	raw, _ := os.ReadFile(path)
+	var test wshrpc.StudyTest
+	_ = json.Unmarshal(raw, &test)
+	test.Result = nil
+	raw, _ = json.Marshal(test)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ov := v.Overview(4); len(ov.Tests) != 0 {
+		t.Errorf("Overview.Tests = %+v, want a done file with no result left out", ov.Tests)
+	}
+}
