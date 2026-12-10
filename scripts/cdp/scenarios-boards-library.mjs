@@ -15,6 +15,7 @@
 //             [data-library-board-conversation], [data-library-board-open-stage] (Open on Agent) and the preview
 //             [data-library-board-preview="ready|none"], or [data-library-board-preview-missing] for a board with no shapes
 //   empty     [data-library-boards-empty]
+//   menu      a row's right-click: [data-context-menu] [data-menu-item="<label>"] (step 9c)
 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -640,11 +641,101 @@ export default function (kit) {
                         listed &&
                         taken.seeded === RENAMED &&
                         refused &&
-                        calls.length === before + 3 &&
+                        calls.length === before + 2 && // the rename and the refused one; the restore comes after
                         calls[before]?.name === RENAMED &&
                         calls[before]?.project === PROJECT &&
                         restored,
                     { cancel, cancelled, afterCancel, before, done, titled, listed, taken, refused, calls: calls.length, restored }
+                );
+            });
+
+            // --- 9c. a row's right-click menu: Open on Agent, Open chat (a live agent's board only), Rename, Copy name, Delete ---
+            await run("9c. a row's right-click menu holds Open on Agent, Open chat while its agent runs, Rename, Copy name and Delete; Rename edits that board's title, Delete asks", async (name) => {
+                const MENU_ITEM = (label) => `[data-context-menu] [data-menu-item=${q(label)}]`;
+                const MENU_LABELS = `[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((el) => ({ label: el.getAttribute("data-menu-item"), off: el.getAttribute("aria-disabled") === "true" }))`;
+                // a synthetic contextmenu event: a real right click would move the focus the rename box needs
+                const rightClick = (id) =>
+                    h.ev(`(() => {
+                        const el = document.querySelector('[data-library-board="${id}"]');
+                        if (!el) return false;
+                        const r = el.getBoundingClientRect();
+                        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 40, clientY: r.y + r.height / 2 }));
+                        return true;
+                    })()`);
+                const escape = async () => {
+                    for (const type of ["keyDown", "keyUp"]) {
+                        await h.cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+                    }
+                    await polishNap(300);
+                };
+                await h.goto("library");
+                await h.ev(`document.querySelector('[data-library-tab="boards"]')?.click()`);
+                await until(async () => (await count(`[data-library-board="${B_OLD}"]`)) === 1);
+                await click(`[data-library-board="${B_OLD}"]`);
+                await until(async () => (await count(OPEN(B_OLD))) === 1);
+
+                // the live agent's board: Open chat names its agent
+                await rightClick(B_LIVE);
+                const liveShown = await until(async () => (await count("[data-context-menu]")) === 1);
+                const liveItems = await h.ev(MENU_LABELS);
+                await shot("9c-menu-live");
+                await escape();
+                const liveClosed = (await count("[data-context-menu]")) === 0;
+
+                // an ended agent's board: no Open chat
+                await rightClick(B_OLD);
+                await until(async () => (await count("[data-context-menu]")) === 1);
+                const endedItems = await h.ev(MENU_LABELS);
+                await escape();
+
+                // Rename on a row that is not the open one: its overview shows, its title in edit and focused; Escape keeps it
+                await rightClick(B_LIVE);
+                await until(async () => (await count("[data-context-menu]")) === 1);
+                const renameClicked = await click(MENU_ITEM("Rename board"));
+                const BOX = `${OPEN(B_LIVE)} [data-library-board-rename]`;
+                const switched = await until(async () => (await count(OPEN(B_LIVE))) === 1);
+                const boxed = await until(() => h.ev(`document.activeElement === document.querySelector(${q(BOX)})`));
+                const seeded = await h.ev(`document.querySelector(${q(BOX)})?.value ?? null`);
+                await shot("9c-rename");
+                await escape();
+                const kept = (await count(BOX)) === 0 && (await text(`${OPEN(B_LIVE)} [data-library-board-title]`)) === N_LIVE;
+                // back on the board shown before: no box left open there
+                await click(`[data-library-board="${B_OLD}"]`);
+                await until(async () => (await count(OPEN(B_OLD))) === 1);
+                const noStaleBox = (await count(`${OPEN(B_OLD)} [data-library-board-rename]`)) === 0;
+
+                // Delete board… asks; Escape keeps the board
+                const deletesBefore = (await boardCalls(h, "BoardDeleteCommand")).length;
+                await rightClick(B_OLD);
+                await until(async () => (await count("[data-context-menu]")) === 1);
+                await click(MENU_ITEM("Delete board…"));
+                const asked = await until(() => h.ev(`document.querySelector('[role="dialog"]') != null`));
+                await escape();
+                const dismissed = await until(() => h.ev(`document.querySelector('[role="dialog"]') == null`));
+                const deletesAfter = (await boardCalls(h, "BoardDeleteCommand")).length;
+                const stillListed = (await count(`[data-library-board="${B_OLD}"]`)) === 1;
+
+                const labels = (items) => (items ?? []).map((i) => i.label).join("|");
+                const WANT_LIVE = "Open on Agent|Open chat · claude · jobqueue|Rename board|Copy name|Delete board…";
+                const WANT_ENDED = "Open on Agent|Rename board|Copy name|Delete board…";
+                rec(
+                    name,
+                    liveShown &&
+                        labels(liveItems) === WANT_LIVE &&
+                        liveItems.every((i) => !i.off) &&
+                        liveClosed &&
+                        labels(endedItems) === WANT_ENDED &&
+                        renameClicked &&
+                        switched &&
+                        boxed &&
+                        seeded === N_LIVE &&
+                        kept &&
+                        noStaleBox &&
+                        asked &&
+                        dismissed &&
+                        deletesAfter === deletesBefore &&
+                        stillListed,
+                    { liveItems, liveClosed, endedItems, renameClicked, switched, boxed, seeded, kept, noStaleBox, asked, dismissed, deletesBefore, deletesAfter, stillListed }
                 );
             });
 
