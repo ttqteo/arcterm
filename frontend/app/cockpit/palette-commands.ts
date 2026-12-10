@@ -74,6 +74,8 @@ export const GOTO_GROUP = "Go to";
 
 export interface ExtraDeps {
     openNewProject: () => void;
+    // starts the study agent, the English tutor in No folder (study/studyagent.ts)
+    newStudyAgent: () => void;
     openToolPicker: () => void;
     reloadWindow: () => void;
     // Jarvis is hidden for a while (pethide.ts): only then is there a Show Jarvis row
@@ -91,6 +93,7 @@ export function buildExtraItems(deps: ExtraDeps): CommandItem[] {
             ? [{ key: "cmd:show-jarvis", title: "Show Jarvis", group: "Global", run: deps.showJarvis }]
             : []),
         { key: "cmd:new-project", title: "New project", group: "Global", run: deps.openNewProject },
+        { key: "cmd:new-study-agent", title: "New study agent", group: "Global", run: deps.newStudyAgent },
         { key: "cmd:open-tool", title: "Open a tool…", group: "Global", run: deps.openToolPicker },
         { key: "cmd:reload-window", title: "Reload the window", group: "Global", run: deps.reloadWindow },
         { key: "cmd:theme", title: "Switch theme…", group: "Appearance", drill: "theme", run: () => {} },

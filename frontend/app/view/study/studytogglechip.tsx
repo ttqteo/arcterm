@@ -9,20 +9,36 @@
 // its own Fold, so this file does not import the footer back. It is not `studytoggle.tsx` because that name beside
 // studytoggle.ts (the pure label logic) would shadow the .tsx in every extensionless import.
 //
+// The study agent (studyagent.ts) is always in English mode: its block carries ARC_STUDY_AGENT=1 in its cmd:env, which this
+// file reads (the block's meta atom, by the agent's blockId). Its chip is the fixed pill `English · tutor`, drawn with no
+// click, since the switch does not decide for it, and its composer asks for English whatever the toggle says.
+//
 // The Chat that shows it is on the always-mounted Agent surface, so it is the one that keeps the study feed running; the
 // composer's placeholder reads the same atom through useEnglishOnly.
 
+import * as WOS from "@/app/store/wos";
 import { cn, fireAndForget } from "@/util/util";
-import { useAtomValue } from "jotai";
+import { atom, useAtomValue, type Atom } from "jotai";
 import { useEffect } from "react";
 import { setEnglishOnly, startStudyFeed, studyStateAtom } from "./studystore";
 import {
     englishOnlyFor,
+    isStudyAgentEnv,
     studyAppliesTo,
     studyToggleView,
     type StudyAgentFacts,
     type StudyToggleView,
 } from "./studytoggle";
+
+const NO_BLOCK: Atom<Block | undefined> = atom(undefined as Block | undefined);
+
+// whether the agent's block was launched as the study agent: the mark is in its cmd:env, set at launch
+function useStudyMark(agent: StudyAgentFacts): boolean {
+    const block = useAtomValue(
+        agent.blockId ? WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", agent.blockId)) : NO_BLOCK
+    );
+    return isStudyAgentEnv(block?.meta?.["cmd:env"]);
+}
 
 // the state wavesrv holds, kept current for as long as an agent the mode reaches is shown
 function useStudyState(agent: StudyAgentFacts): StudyState | null {
@@ -31,15 +47,19 @@ function useStudyState(agent: StudyAgentFacts): StudyState | null {
     return useAtomValue(studyStateAtom);
 }
 
-/** What the toggle draws for this agent; null for an agent the mode does not reach, and until the state is read. */
+/** What the toggle draws for this agent: the fixed English · tutor pill for the study agent; null for an agent the mode does
+ *  not reach, and until the state is read. */
 export function useStudyToggleView(agent: StudyAgentFacts): StudyToggleView | null {
+    const study = useStudyMark(agent);
     const state = useStudyState(agent);
-    return studyAppliesTo(agent) ? studyToggleView(state) : null;
+    return studyAppliesTo(agent) ? studyToggleView(state, { study }) : null;
 }
 
-/** Whether the composer asks for English: the toggle is on and this agent is one it reaches. */
+/** Whether the composer asks for English: this agent is one the mode reaches, and the toggle is on or it is the study agent. */
 export function useEnglishOnly(agent: StudyAgentFacts): boolean {
-    return englishOnlyFor(agent, useStudyState(agent));
+    const study = useStudyMark(agent);
+    const state = useStudyState(agent);
+    return englishOnlyFor({ agent: agent.agent, runId: agent.runId, kind: agent.kind, study }, state);
 }
 
 // plain text while off, as the model and mode chips are; the pill's accent tint is the only color in the row
@@ -47,6 +67,27 @@ const OFF = "rounded-[6px] px-1 text-muted hover:bg-surface-hover";
 const ON = "rounded-full bg-accentbg px-[9px] text-accent";
 
 export function StudyToggleChip({ view }: { view: StudyToggleView }) {
+    if (view.fixed) {
+        // always on: a label with the pill's look and no click, so it is no button and takes no focus
+        return (
+            <span
+                data-chat-study="on"
+                data-chat-study-fixed
+                title={view.title}
+                className={cn(
+                    "flex h-[22px] flex-none cursor-default items-center gap-1.5 whitespace-nowrap text-[12.5px]",
+                    ON
+                )}
+            >
+                <span data-chat-study-text>{view.text}</span>
+                {view.level != null ? (
+                    <span data-chat-study-level className="text-muted">
+                        {view.level}
+                    </span>
+                ) : null}
+            </span>
+        );
+    }
     return (
         <button
             type="button"
