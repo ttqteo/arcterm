@@ -9,8 +9,8 @@ the version dates it as that version and opens a new, empty `## Unreleased` abov
 (`scripts/release-build.mjs`); commit that with the bump.
 
 The section decides the version: `task tauri:build BUMP=auto` makes a minor release when it holds 60 lines or more,
-of any section, or 5 `<!-- big -->` lines; with fewer it builds without a bump and the lines, big ones too, wait in
-Unreleased for the next minor. It never picks a patch (AGENTS.md). A major bump is for a release that breaks something for
+of any section, or 5 `<!-- big -->` lines; with fewer lines it makes a patch release, so each build has its own number,
+and with none it builds without a bump. A major bump is for a release that breaks something for
 the person (a feature removed, a config, `wsh` or hook contract changed without migrating it) and is passed by hand.
 Each bumped build tags its commit `v<version>`.
 

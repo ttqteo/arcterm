@@ -57,10 +57,10 @@ describe("closeUnreleased", () => {
 describe("suggestBump", () => {
     const items = (n, prefix) => Array.from({ length: n }, (_, i) => `- ${prefix} ${i}`).join("\n");
 
-    it("waits when a few lines add something but none is big", () => {
+    it("is a patch when a few lines add something but none is big", () => {
         const md = `${HEADER}## Unreleased\n\n### Added\n\n- new thing\n\n### Fixed\n\n- a fix\n\n## 1.1.3 — 2026-11-14\n`;
         expect(suggestBump(md)).toEqual({
-            bump: "none",
+            bump: "patch",
             counts: { added: 1, changed: 0, fixed: 1, other: 0, big: 0 },
             lines: 2,
         });
@@ -70,13 +70,13 @@ describe("suggestBump", () => {
         const md = `## Unreleased\n\n### Changed\n\n${items(5, "c")}\n\n### Fixed\n\n${items(MIN_RELEASE_LINES - 5, "f")}\n`;
         expect(suggestBump(md)).toMatchObject({ bump: "minor", lines: MIN_RELEASE_LINES });
         const short = `## Unreleased\n\n### Added\n\n${items(MIN_RELEASE_LINES - 1, "a")}\n`;
-        expect(suggestBump(short)).toMatchObject({ bump: "none", lines: MIN_RELEASE_LINES - 1 });
+        expect(suggestBump(short)).toMatchObject({ bump: "patch", lines: MIN_RELEASE_LINES - 1 });
     });
 
-    it("waits on a big line below the threshold: it ships with the next minor", () => {
-        expect(suggestBump(`## Unreleased\n\n### Changed\n\n- reworked <!-- big -->\n`).bump).toBe("none");
+    it("is a patch on a big line below the threshold", () => {
+        expect(suggestBump(`## Unreleased\n\n### Changed\n\n- reworked <!-- big -->\n`).bump).toBe("patch");
         const four = `## Unreleased\n\n### Added\n\n${items(MAX_BIG_LINES - 1, "big <!-- big -->")}\n`;
-        expect(suggestBump(four).bump).toBe("none");
+        expect(suggestBump(four).bump).toBe("patch");
     });
 
     it("is minor once the big lines fill What's new's cards, below the threshold and even outside Added", () => {
@@ -88,10 +88,10 @@ describe("suggestBump", () => {
         expect(MIN_RELEASE_LINES).toBe(60);
     });
 
-    it("never picks patch, counting wrapped lines once", () => {
+    it("picks a patch for a few fixes, counting wrapped lines once", () => {
         const md = `## Unreleased\n\n### Changed\n\n- one\n  wrapped onto two\n\n### Fixed\n\n- two\n- three\n\n## 1.0.0 — 2026-11-04\n\n### Added\n\n- old\n`;
         expect(suggestBump(md)).toEqual({
-            bump: "none",
+            bump: "patch",
             counts: { added: 0, changed: 1, fixed: 2, other: 0, big: 0 },
             lines: 3,
         });
@@ -99,7 +99,7 @@ describe("suggestBump", () => {
 
     it("ignores the lines and big marks of an older release", () => {
         const md = `## Unreleased\n\n### Fixed\n\n- f\n\n## 1.1.3 — 2026-11-14\n\n### Added\n\n- old <!-- big -->\n${items(30, "o")}\n`;
-        expect(suggestBump(md)).toMatchObject({ bump: "none", lines: 1 });
+        expect(suggestBump(md)).toMatchObject({ bump: "patch", lines: 1 });
     });
 
     it("is none with nothing unreleased", () => {
@@ -109,7 +109,7 @@ describe("suggestBump", () => {
 
     it("reads the repo's own CHANGELOG.md", () => {
         const md = readFileSync(fileURLToPath(new URL("../CHANGELOG.md", import.meta.url)), "utf8");
-        expect(["none", "minor"]).toContain(suggestBump(md).bump);
+        expect(["none", "patch", "minor"]).toContain(suggestBump(md).bump);
     });
 });
 
