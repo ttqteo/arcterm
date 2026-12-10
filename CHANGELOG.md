@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Right-clicking a board in Library → Boards opens a menu: Open on Agent, Open chat, Rename board, Copy name and
+  Delete board….
+
 ## 1.18.3 — 2026-12-10
 
 ### Changed

@@ -8,13 +8,16 @@
 // on the stage (boardsplitstore.ts openBoard), with its agent as a bubble while it runs, else over the agent in focus, where
 // the board header's chat picker hands it to a chat. Delete board (the header, a row's hover) moves it to ~/.arc/trash
 // (boarddelete.ts); Rename board (the header's pencil, or a double-click on its title) edits the name in place
-// (boardrename.ts). The model is libraryboardsmodel.ts.
+// (boardrename.ts). A row's right-click menu holds the same: Open on Agent, Open chat, Rename board, Copy name and Delete
+// board…. The model is libraryboardsmodel.ts.
 
+import { ContextMenuModel } from "@/app/store/contextmenu";
+import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn } from "@/util/util";
-import { useAtomValue } from "jotai";
-import { ArrowUpRight, Pencil, RefreshCw, Search, Trash2 } from "lucide-react";
+import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
+import { ArrowUpRight, Copy, MessagesSquare, Pencil, PenTool, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentsViewModel } from "../agents/agents";
 import { sessionKey } from "../agents/sessionsruns";
@@ -22,6 +25,7 @@ import { BoardHistory } from "../boards/boardhistory";
 import { parseBoardFile } from "../boards/boardmodel";
 import { openBoard } from "../boards/boardsplitstore";
 import { loadBoardConvert, loadBoardList, useBoardList, useBoardTalk } from "../boards/boardstore";
+import { openTarget } from "../jarvis/openref";
 import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "./boarddelete";
 import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "./boardrename";
 import { boardRows, boardsEmptyText, boardsScope, boardsSelectionIn, type BoardRow } from "./libraryboardsmodel";
@@ -101,11 +105,20 @@ function Thumb({ row, large = false }: { row: BoardRow; large?: boolean }) {
 
 // --- the list
 
+// the key of the board whose overview title is in edit: the header's pencil, a double-click on the title, or a row's
+// Rename board (which shows that board's overview first). One at a time, so it lives here and not in the overview.
+const renamingBoardAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+// whether a live agent can hold the stage Open on Agent puts the board on
+function canOpenOnAgent(roster: readonly { blockId?: string }[]): boolean {
+    return roster.some((a) => a.blockId != null);
+}
+
 // Open on Agent: the board on the Agent surface's stage (openBoard), its agent (the tie) a bubble while it runs, and a row
 // of its own in the Agent tree while it stays open. In the overview's header; disabled with no live agent to hold the stage.
 function OpenButton({ model, row }: { model: AgentsViewModel; row: BoardRow }) {
     const roster = useAtomValue(model.agentsAtom);
-    const canOpen = roster.some((a) => a.blockId != null);
+    const canOpen = canOpenOnAgent(roster);
     const title = !canOpen
         ? "Start an agent first: the board opens on the Agent surface"
         : row.alive
@@ -146,6 +159,49 @@ function DeleteBoardButton({ model, row, className }: { model: AgentsViewModel; 
     );
 }
 
+// A row's right-click menu, built as it opens so it reads the roster of that moment: Open on Agent, the chat the board
+// is tied to while its agent runs, Rename board (in the overview's title), Copy name; Delete board… last, behind a confirm.
+function boardRowMenu(model: AgentsViewModel, row: BoardRow): ContextMenuItem[] {
+    const items: ContextMenuItem[] = [
+        {
+            label: "Open on Agent",
+            icon: <PenTool size={15} />,
+            enabled: canOpenOnAgent(globalStore.get(model.agentsAtom)),
+            click: () => openBoard(model, row.agentTabId !== "" ? row.agentTabId : undefined, row.project, row.id),
+        },
+    ];
+    if (row.alive && row.agentTabId !== "") {
+        items.push({
+            label: row.agent !== "" ? `Open chat · ${row.agent}` : "Open chat",
+            icon: <MessagesSquare size={15} />,
+            click: () => void openTarget(model, { kind: "agent", tabId: row.agentTabId }),
+        });
+    }
+    items.push(
+        {
+            label: RENAME_BOARD_LABEL,
+            icon: <Pencil size={15} />,
+            click: () => {
+                showLibraryBoard(model, row.project, row.id);
+                globalStore.set(renamingBoardAtom, row.key);
+            },
+        },
+        {
+            label: "Copy name",
+            icon: <Copy size={15} />,
+            click: () => void navigator.clipboard.writeText(row.name),
+        },
+        { type: "separator" },
+        {
+            label: `${DELETE_BOARD_LABEL}…`,
+            icon: <Trash2 size={15} />,
+            danger: true,
+            click: () => confirmDeleteBoard(model, { project: row.project, boardId: row.id }, row.name),
+        }
+    );
+    return items;
+}
+
 function BoardListRow({
     model,
     row,
@@ -168,6 +224,7 @@ function BoardListRow({
                 data-library-board-agent={row.agentState}
                 aria-current={selected ? "true" : undefined}
                 onClick={onSelect}
+                onContextMenu={(e) => ContextMenuModel.getInstance().showContextMenu(boardRowMenu(model, row), e)}
                 className={cn(
                     "flex w-full cursor-pointer gap-2.5 border-0 px-3.5 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
                     selected ? "bg-surface-selected" : "bg-transparent hover:bg-surface-hover"
@@ -323,7 +380,17 @@ function BoardOverview({ model, row }: { model: AgentsViewModel; row: BoardRow }
     const talk = useBoardTalk(row.project, row.id);
     const sessionId = talk?.agent?.sessionid;
     const missing = previewText(row);
-    const [renaming, setRenaming] = useState(false);
+    const renaming = useAtomValue(renamingBoardAtom) === row.key;
+    const setRenaming = (on: boolean) => globalStore.set(renamingBoardAtom, on ? row.key : null);
+    // leaving the board drops its edit, but never one a row's menu just set on the board shown next
+    useEffect(
+        () => () => {
+            if (globalStore.get(renamingBoardAtom) === row.key) {
+                globalStore.set(renamingBoardAtom, null);
+            }
+        },
+        [row.key]
+    );
     return (
         <div data-library-board-open={row.id} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex h-12 flex-none items-center gap-3 border-b border-edge-mid px-4 text-[12px]">
