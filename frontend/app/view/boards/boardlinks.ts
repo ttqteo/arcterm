@@ -4,8 +4,9 @@
 // Links between a board's shapes and drawings. A shape's link is Excalidraw's element link, "?element=<id>"; the drawer
 // writes the bare id, or "@new" for the drawing its answer adds, and resolveLinks turns those into links once the answer
 // has landed. A press on a linked shape (in view mode) or on its link icon goes to the drawing the target is in and
-// flashes the target, and the view left goes on the board's Back stack; a hover lights the target. Pure: no React, no
-// Excalidraw runtime.
+// flashes the target, and the view left goes on the board's Back stack; a hover lights the target. A shape may also link to
+// another board, "board:<project>/<boardId>" (the router's address, address.ts): a press opens that board, as an
+// outdated board points at the one that replaced it. Pure: no React, no Excalidraw runtime.
 
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
@@ -19,9 +20,27 @@ export function linkTo(id: string): string {
     return `?element=${encodeURIComponent(id)}`;
 }
 
-// the id a link goes to on the board, null for no link or a link elsewhere (a web page)
+// the prefix of a link to another board: the router's board address (address.ts BOARD_PREFIX)
+export const BOARD_LINK_PREFIX = "board:";
+
+export function boardLink(project: string, boardId: string): string {
+    return `${BOARD_LINK_PREFIX}${project}/${boardId}`;
+}
+
+// the board address a link opens, null for no link or a link that is not to a board
+export function boardLinkAddress(link: string | null | undefined): string | null {
+    const raw = link?.trim();
+    if (!raw?.startsWith(BOARD_LINK_PREFIX)) {
+        return null;
+    }
+    const rest = raw.slice(BOARD_LINK_PREFIX.length);
+    const slash = rest.lastIndexOf("/");
+    return slash > 0 && slash < rest.length - 1 ? raw : null;
+}
+
+// the id a link goes to on the board, null for no link or a link elsewhere (a web page, another board)
 export function linkTarget(link: string | null | undefined): string | null {
-    if (!link) {
+    if (!link || link.trim().startsWith(BOARD_LINK_PREFIX)) {
         return null;
     }
     const q = link.indexOf("?");
@@ -33,7 +52,7 @@ export function linkTarget(link: string | null | undefined): string | null {
 }
 
 // The named elements with the drawer's raw links made links: "@new" to the drawing the answer added (none when it added
-// no drawing: the link is dropped), a bare id to that id. A link already a link, or a web address, stays.
+// no drawing: the link is dropped), a bare id to that id. A link already a link, a web address or a board address stays.
 export function resolveLinks(
     elements: readonly ExcalidrawElement[],
     ids: ReadonlySet<string>,
@@ -41,7 +60,7 @@ export function resolveLinks(
 ): ExcalidrawElement[] {
     return elements.map((el) => {
         const raw = el.link?.trim();
-        if (!ids.has(el.id) || !raw || raw.includes("?") || raw.includes("://")) {
+        if (!ids.has(el.id) || !raw || raw.includes("?") || raw.includes("://") || raw.startsWith(BOARD_LINK_PREFIX)) {
             return el;
         }
         const target = raw === NEW_DRAWING_LINK ? newDrawingId : raw;
@@ -63,9 +82,21 @@ export function linkDrawing(elements: readonly ExcalidrawElement[], target: stri
     return frame != null ? frame.id : null;
 }
 
-// the link target of the topmost linked shape at scene point (x, y): a label counts as its box. Rotation is ignored, as
-// the drawer draws nothing rotated.
-export function linkAt(elements: readonly ExcalidrawElement[], x: number, y: number): string | null {
+// Where a press on a linked shape goes: a shape or drawing of this board, or another board by its address
+export type LinkGo = { kind: "element"; id: string } | { kind: "board"; address: string };
+
+export function linkGo(link: string | null | undefined): LinkGo | null {
+    const address = boardLinkAddress(link);
+    if (address != null) {
+        return { kind: "board", address };
+    }
+    const id = linkTarget(link);
+    return id != null ? { kind: "element", id } : null;
+}
+
+// where the topmost linked shape at scene point (x, y) goes: a label counts as its box, and a shape linked to a web page
+// is passed over. Rotation is ignored, as the drawer draws nothing rotated.
+export function goAt(elements: readonly ExcalidrawElement[], x: number, y: number): LinkGo | null {
     const byId = new Map(elements.map((el) => [el.id, el]));
     for (let i = elements.length - 1; i >= 0; i--) {
         let el = elements[i];
@@ -78,12 +109,19 @@ export function linkAt(elements: readonly ExcalidrawElement[], x: number, y: num
         if (el.type === "text" && el.containerId) {
             el = byId.get(el.containerId) ?? el;
         }
-        const target = linkTarget(el.link);
-        if (target != null) {
-            return target;
+        const go = linkGo(el.link);
+        if (go != null) {
+            return go;
         }
     }
     return null;
+}
+
+// the link target on this board of the topmost linked shape at scene point (x, y); null when that shape links to
+// another board
+export function linkAt(elements: readonly ExcalidrawElement[], x: number, y: number): string | null {
+    const go = goAt(elements, x, y);
+    return go?.kind === "element" ? go.id : null;
 }
 
 // a viewport point (relative to the page) as a scene point, as Excalidraw maps it

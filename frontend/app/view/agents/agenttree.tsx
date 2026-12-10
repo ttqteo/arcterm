@@ -61,6 +61,7 @@ import {
     Hourglass,
     LayoutDashboard,
     Library,
+    Link2,
     Loader2,
     MessageCircleQuestion,
     MessagesSquare,
@@ -98,6 +99,7 @@ import {
     standInForAtom,
 } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
+import { boardLink } from "../boards/boardlinks";
 import { dismissBoard, dockBubble, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "../library/boarddelete";
@@ -4227,7 +4229,8 @@ function boardRenameId(b: TreeBoard): string {
     return `board:${b.boardProject}/${b.boardId}`;
 }
 
-// A board row's menu: Open, the chat it reads, Rename (in place, as Library → Boards renames), Open in Library; then
+// A board row's menu: Open, the chat it reads, Rename (in place, as Library → Boards renames), Copy name, Copy link (the
+// address another board's shape links to), Open in Library; then
 // Close, which only lets the row go, and Delete board…, which asks first and moves the board to ~/.arc/trash.
 function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     const ref = { project: b.boardProject, boardId: b.boardId };
@@ -4252,6 +4255,12 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
             label: "Copy name",
             icon: <Copy size={15} />,
             click: () => void navigator.clipboard.writeText(b.name),
+        });
+        // the board's address: pasted as a shape's link (Ctrl+K in Edit) on another board, a press there opens this one
+        items.push({
+            label: "Copy link",
+            icon: <Link2 size={15} />,
+            click: () => void navigator.clipboard.writeText(boardLink(b.boardProject, b.boardId)),
         });
         items.push({
             label: "Open in Library",

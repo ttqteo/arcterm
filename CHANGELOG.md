@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A board can link to another board: Copy link on a board's row in the Agent list, paste it as a shape's link
+  (Ctrl+K in Edit) on another board, and a press on that shape opens the linked board, say from an outdated board to
+  the one that replaced it.
+
 ### Changed
 
 - Right-clicking a board in Library → Boards opens a menu: Open on Agent, Open chat, Rename board, Copy name and

@@ -32,9 +32,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   question) stay, and the divider reads "N asleep"; wake a hidden one and it slides back in. Press the fold twice fast:
   nothing stuck half-closed.
 - [ ] (arcterm) **A board row's menu** (`agenttree.tsx` useBoardActions, BoardRow). Right-click a board in the Agent
-  list: Open, Open chat · <chat> (when it reads one), Rename board, Copy name, Open in Library, Close, Delete board…. Rename opens
+  list: Open, Open chat · <chat> (when it reads one), Rename board, Copy name, Copy link, Open in Library, Close, Delete board…. Rename opens
   a box in place of the name: Enter saves, Escape cancels, a name another board of the project has gives a toast.
   Delete asks first, then the row goes and the board is in ~/.arc/trash.
+- [ ] (arcterm) **A link to another board** (`boardlinks.ts` goAt/linkGo, `boardcanvas.tsx` go, `boardsplit.tsx`
+  onOpenBoard). Copy link on board B's row, open board A, Edit, select a shape, Ctrl+K, paste, leave Edit. A press on the
+  shape (and on its corner link icon) opens B on the stage, no browser tab, no toast; a link to a deleted board gives the
+  router's toast. A link to a shape of A still eases within A.
 - [ ] (arcterm) **A Library board row's menu** (`libraryboards.tsx` boardRowMenu, renamingBoardAtom). Right-click a
   board in Library → Boards: Open on Agent (greyed with no live agent), Open chat · <agent> (only while it runs), Rename
   board, Copy name, Delete board…. Rename on a row that is not the open one shows its overview with the title in edit,

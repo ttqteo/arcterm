@@ -2,8 +2,12 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { describe, expect, it } from "vitest";
 import {
     type BackSpot,
+    boardLink,
+    boardLinkAddress,
+    goAt,
     linkAt,
     linkDrawing,
+    linkGo,
     linkHoverAt,
     linkTarget,
     linkTo,
@@ -43,6 +47,30 @@ describe("linkTo / linkTarget", () => {
     });
 });
 
+describe("board links", () => {
+    it("names another board by the router's board address", () => {
+        expect(boardLink("thesis", "timeline-phuong-phap")).toBe("board:thesis/timeline-phuong-phap");
+        expect(boardLinkAddress(" board:thesis/b1 ")).toBe("board:thesis/b1");
+        // a project name may hold "/" or ":": the board id is after the last "/"
+        expect(boardLinkAddress("board:a/b:c/b1")).toBe("board:a/b:c/b1");
+    });
+
+    it("reads no board from a link with no project or no id, or from another kind of link", () => {
+        expect(boardLinkAddress("board:b1")).toBeNull();
+        expect(boardLinkAddress("board:/b1")).toBeNull();
+        expect(boardLinkAddress("board:thesis/")).toBeNull();
+        expect(boardLinkAddress("?element=b1")).toBeNull();
+        expect(boardLinkAddress(null)).toBeNull();
+    });
+
+    it("tells a link to this board's shapes from one to another board", () => {
+        expect(linkGo("?element=f1")).toEqual({ kind: "element", id: "f1" });
+        expect(linkGo("board:thesis/b1")).toEqual({ kind: "board", address: "board:thesis/b1" });
+        expect(linkGo("https://example.com")).toBeNull();
+        expect(linkTarget("board:thesis/b1?element=f1")).toBeNull();
+    });
+});
+
 describe("resolveLinks", () => {
     it("makes @new the new drawing and a bare id a link, only on the named elements", () => {
         const els = [
@@ -51,14 +79,16 @@ describe("resolveLinks", () => {
             el({ id: "c", link: "f1" }),
             el({ id: "d", link: "?element=x" }),
             el({ id: "e", link: "https://example.com" }),
+            el({ id: "g", link: "board:thesis/b1" }),
         ];
-        const out = resolveLinks(els, new Set(["a", "b", "d", "e"]), "f9");
+        const out = resolveLinks(els, new Set(["a", "b", "d", "e", "g"]), "f9");
         expect(out.map((e) => e.link)).toEqual([
             "?element=f9",
             "?element=f1",
             "f1",
             "?element=x",
             "https://example.com",
+            "board:thesis/b1",
         ]);
         expect(out[2]).toBe(els[2]);
     });
@@ -100,6 +130,24 @@ describe("linkAt", () => {
     it("finds nothing on a box with no link, on a frame, or on empty canvas", () => {
         expect(linkAt(els, 250, 20)).toBeNull();
         expect(linkAt(els, 400, 400)).toBeNull();
+    });
+});
+
+describe("goAt", () => {
+    const els = [
+        el({ id: "box", x: 0, y: 0, width: 100, height: 50, link: "?element=f2" }),
+        el({ id: "note", x: 50, y: 0, width: 100, height: 50, link: "board:thesis/newer" }),
+        el({ id: "web", x: 200, y: 0, width: 100, height: 50, link: "https://example.com" }),
+        el({ id: "under", x: 200, y: 0, width: 100, height: 50, link: "board:thesis/under" }),
+    ];
+    it("goes where the topmost linked shape under the point links", () => {
+        expect(goAt(els, 20, 20)).toEqual({ kind: "element", id: "f2" });
+        expect(goAt(els, 80, 20)).toEqual({ kind: "board", address: "board:thesis/newer" });
+        // the board link on top hides the shape link under it: linkAt finds none there
+        expect(linkAt(els, 80, 20)).toBeNull();
+    });
+    it("passes over a shape linked to a web page", () => {
+        expect(goAt(els, 250, 20)).toEqual({ kind: "board", address: "board:thesis/under" });
     });
 });
 
