@@ -19,7 +19,7 @@ import (
 func useTempRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	t.Cleanup(UseRootForTest(root))
+	restoreAfterRuns(t, UseRootForTest(root))
 	return root
 }
 
@@ -34,7 +34,7 @@ func tickClock(t *testing.T) {
 		n++
 		return base.Add(time.Duration(n) * time.Second)
 	}
-	t.Cleanup(func() { now = prev })
+	restoreAfterRuns(t, func() { now = prev })
 }
 
 func sampleCouncil(id, project string) *Council {
