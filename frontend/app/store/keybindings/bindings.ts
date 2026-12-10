@@ -222,6 +222,7 @@ import {
     type LibraryTab,
 } from "@/app/view/library/librarystore";
 import { dagModalStateAtom } from "@/app/view/orchestrate/dagmodalstate";
+import { studyTourAtom } from "@/app/view/study/studytourstore";
 import { focusedTerminalBlockId, redrawTerminal } from "@/app/view/term/termwrap";
 import { isMacOS } from "@/util/platformutil";
 import { fireAndForget } from "@/util/util";
@@ -1381,15 +1382,18 @@ export function buildUsageBindings(handlers: {
 
 // The Study surface's Words tab (StudyWordsView activates them while it is mounted): Space shows the answer of the card
 // on top, or, while the card's use-it step shows (after a Good or an Easy), skips the step and goes on to the next card;
-// 1 2 3 4 grade it Again / Hard / Good / Easy; W puts the cursor in the use-it box. Each handler says whether it applied:
-// Space with the answer already showing and no step, a digit before the answer shows (or with no card left), and W with
-// no box to write in, pass, so a focused button still gets its Space. Not in a text field, so the search box takes its
-// digits and spaces and the use-it box its own W and Space (it handles Enter and Esc itself).
+// 1 2 3 4 grade it Again / Hard / Good / Easy; W puts the cursor in the use-it box; V shows the Vietnamese under the
+// definition of the card on top. Each handler says whether it applied: Space with the answer already showing and no
+// step, a digit before the answer shows (or with no card left), W with no box to write in and V with no Vietnamese to
+// show, pass, so a focused button still gets its Space. A handler a view leaves out (`vi`) lets its key pass. Not in a
+// text field, so the search box takes its digits and spaces and the use-it box its own W and Space (it handles Enter and
+// Esc itself).
 const STUDY_GRADE_LABEL = ["Again", "Hard", "Good", "Easy"] as const;
 export function buildStudyBindings(handlers: {
     reveal: () => boolean;
     grade: (digit: 1 | 2 | 3 | 4) => boolean;
     write: () => boolean;
+    vi?: () => boolean;
 }): Binding[] {
     const on = (ctx: KeyContext) => navigate(ctx) && ctx.surface === "study";
     return [
@@ -1421,6 +1425,15 @@ export function buildStudyBindings(handlers: {
             when: on,
             paletteHidden: true,
             run: () => handlers.write(),
+        },
+        {
+            id: "study:vi",
+            keys: "v",
+            group: "Study",
+            label: "Show the Vietnamese",
+            when: on,
+            paletteHidden: true,
+            run: () => (handlers.vi != null ? handlers.vi() : false),
         },
     ];
 }
@@ -3905,6 +3918,27 @@ export function buildJarvisTourBindings(handlers: { next(): void; back(): void; 
         id: `jarvis-tour:${id}`,
         keys,
         group: "Jarvis tour",
+        label,
+        when: open,
+        paletteHidden: true,
+        run,
+    });
+    return [
+        bind("next", "ArrowRight", "Next step", handlers.next),
+        bind("next-enter", "Enter", "Next step", handlers.next),
+        bind("back", "ArrowLeft", "Previous step", handlers.back),
+        bind("close", "Escape", "End the tour", handlers.close),
+    ];
+}
+
+// The Study surface's tour keys, registered by the tour while it shows. The same four keys as the Jarvis tour's, gated on
+// the study tour's own atom (which the dispatcher counts as modalOpen), so neither tour's keys act on the other.
+export function buildStudyTourBindings(handlers: { next(): void; back(): void; close(): void }): Binding[] {
+    const open = () => globalStore.get(studyTourAtom) != null;
+    const bind = (id: string, keys: string, label: string, run: () => void): Binding => ({
+        id: `study-tour:${id}`,
+        keys,
+        group: "Study tour",
         label,
         when: open,
         paletteHidden: true,

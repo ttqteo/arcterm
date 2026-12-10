@@ -63,7 +63,8 @@ func (v Vault) newestListBefore(date string) (dailyList, bool) {
 }
 
 // waitFunc says whether a notebook word waits behind the list: it is New and the list does not have it. With no list
-// (ok false) nothing waits.
+// (ok false) nothing waits, and a word tagged "you added" never waits: the person chose it, so it goes to review on its
+// due day whatever the day's list holds.
 func waitFunc(list dailyList, ok bool) func(wshrpc.StudyWordEntry) bool {
 	if !ok {
 		return func(wshrpc.StudyWordEntry) bool { return false }
@@ -73,7 +74,7 @@ func waitFunc(list dailyList, ok bool) func(wshrpc.StudyWordEntry) bool {
 		on[normWord(w)] = true
 	}
 	return func(e wshrpc.StudyWordEntry) bool {
-		return Stage(e) == StageNew && !on[normWord(e.Word)]
+		return Stage(e) == StageNew && !on[normWord(e.Word)] && !hasTag(e.Tags, TagYouAdded)
 	}
 }
 
@@ -149,7 +150,8 @@ func pickDaily(carry []string, recs []wordRec, decks []Deck, day int) (names []s
 					continue
 				}
 				fresh = append(fresh, wshrpc.StudyWord{
-					Word: word, Vi: dw.Vi, Pos: dw.Pos, Ipa: dw.Ipa, Sentence: dw.Sentence, Source: wshrpc.StudySource_List,
+					Word: word, Vi: dw.Vi, Def: dw.Def, Syn: dw.Syn, Pos: dw.Pos, Ipa: dw.Ipa, Sentence: dw.Sentence,
+					Source: wshrpc.StudySource_List,
 				})
 				take(word)
 			}
@@ -243,6 +245,6 @@ func (s *Service) dailyView(v *wshrpc.StudyState) {
 		if have {
 			word = e.Word
 		}
-		v.Daily = append(v.Daily, wshrpc.StudyDailyWord{Word: word, Vi: e.Vi, Done: have && Stage(e) != StageNew})
+		v.Daily = append(v.Daily, wshrpc.StudyDailyWord{Word: word, Vi: e.Vi, Def: e.Def, Done: have && Stage(e) != StageNew})
 	}
 }

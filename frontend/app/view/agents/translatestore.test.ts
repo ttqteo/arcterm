@@ -3,6 +3,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Add to notebook goes through addStudyWord, whose toasts are what the person sees of an add
+const pushToast = vi.hoisted(() => vi.fn());
+vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast }));
 vi.mock("@/app/store/wshclientapi", () => ({
     RpcApi: { TranslateCommand: vi.fn(), StudyCountCommand: vi.fn(), StudyWordAddCommand: vi.fn() },
 }));
@@ -797,6 +800,58 @@ describe("English study lookups", () => {
             out.resolve(answer("") as never);
             await done;
             expect(add()).toBeNull();
+        });
+    });
+
+    // the add is addStudyWord's (studyaddword.ts), so it shows the same toasts as Chat's and the Words tab's
+    describe("Add to notebook, through addStudyWord", () => {
+        const card = { word: "flaky", added: 1, due: 1, interval: 0, strength: 0, reps: 0, lapses: 0 };
+        const toasts = () => pushToast.mock.calls.map((c) => c[0].title);
+
+        it("shows the added toast, once, and sends the Vietnamese with the lookup source", async () => {
+            addRpc.mockResolvedValueOnce({ word: card, existed: false });
+            await translateText("flaky");
+            await addLookupToNotebook();
+            expect(toasts()).toEqual(["Added “flaky” to your words. Its meaning comes in a moment."]);
+            expect(addRpc.mock.calls[0][1]).toEqual({ word: "flaky", vi: "vi:flaky", source: "lookup" });
+            expect(add()).toEqual({ word: "flaky", status: "added" });
+        });
+        it("shows the already-there toast for a word the notebook has, and the button reads Added", async () => {
+            addRpc.mockResolvedValueOnce({ word: card, existed: true });
+            await translateText("flaky");
+            await addLookupToNotebook();
+            expect(toasts()).toEqual(["“flaky” is already in your words."]);
+            expect(add()).toEqual({ word: "flaky", status: "added" });
+        });
+        it("keeps the failed line under the button, from the returned error, and toasts the failure too", async () => {
+            vi.spyOn(console, "warn").mockImplementation(() => {});
+            addRpc.mockRejectedValueOnce(new Error("vault is read-only"));
+            await translateText("flaky");
+            await addLookupToNotebook();
+            expect(add()).toEqual({
+                word: "flaky",
+                status: "failed",
+                error: "Couldn't add to the notebook: vault is read-only. Try again.",
+            });
+            expect(pushToast).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    title: "Couldn't add “flaky”",
+                    message: "vault is read-only",
+                    level: "error",
+                })
+            );
+        });
+        it("sends a lookup with no Vietnamese as the word alone", async () => {
+            addRpc.mockResolvedValueOnce({ word: card, existed: false });
+            setPair({ source: "en", target: "fr" });
+            await translateText("flaky");
+            await addLookupToNotebook();
+            expect(addRpc.mock.calls[0][1]).toEqual({ word: "flaky", source: "lookup" });
+        });
+        it("sends nothing and toasts nothing with no lookup on screen", async () => {
+            await addLookupToNotebook();
+            expect(addRpc).not.toHaveBeenCalled();
+            expect(pushToast).not.toHaveBeenCalled();
         });
     });
 });

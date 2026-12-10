@@ -15,7 +15,7 @@ import { feed, studyWordsAtom } from "./studyrailstore";
 import { closeUseIt, startUseIt } from "./studyuseit";
 import type { Grade, WordFilter } from "./studywords";
 
-export type StudyTab = "overview" | "words" | "tips";
+export type StudyTab = "overview" | "words" | "tips" | "test";
 
 /** The tab the surface is on. The router writes it before the surface mounts (openStudyTab). */
 export const studyTabAtom = atom<StudyTab>("overview") as PrimitiveAtom<StudyTab>;
@@ -45,6 +45,11 @@ export const studyReviewDoneAtom = atom<string[]>([]) as PrimitiveAtom<string[]>
 /** The word whose answer is showing, or null. A word, not a flag: a card that changes under the person (a read that
  *  dropped it) never inherits another card's answer. */
 export const studyRevealedAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+/** The word whose Vietnamese the person opened (a tap on it, or V), or null. The answer keeps the Vietnamese back so the
+ *  meaning is read in English first (spec 2026-12-10-study-five-features-design.md, decision 1); a word, not a flag, so a
+ *  card that comes up next starts hidden whatever the one before did (studywords.ts viShown). */
+export const studyViShownAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
 /** The word being graded (a call to wavesrv), or null. */
 export const studyReviewBusyAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
@@ -103,6 +108,7 @@ export function openStudyTab(tab: StudyTab, tip?: string): void {
         globalStore.set(studyReviewDoneAtom, []);
     }
     globalStore.set(studyRevealedAtom, null);
+    globalStore.set(studyViShownAtom, null);
     globalStore.set(studyReviewErrorAtom, null);
     globalStore.set(studyTipFocusAtom, tab === "tips" && tip ? tip : null);
     globalStore.set(studyTabAtom, tab);
@@ -114,6 +120,7 @@ export function startReviewOf(words: string[]): void {
     globalStore.set(studyReviewOnlyAtom, words);
     globalStore.set(studyReviewDoneAtom, []);
     globalStore.set(studyRevealedAtom, null);
+    globalStore.set(studyViShownAtom, null);
     globalStore.set(studyReviewErrorAtom, null);
     globalStore.set(studyTabAtom, "words");
 }
@@ -124,11 +131,17 @@ export function endReviewRound(): void {
     globalStore.set(studyReviewOnlyAtom, null);
     globalStore.set(studyReviewDoneAtom, []);
     globalStore.set(studyRevealedAtom, null);
+    globalStore.set(studyViShownAtom, null);
 }
 
 /** `Space`: the answer of the card on top, which is `word`'s. */
 export function revealAnswer(word: string): void {
     globalStore.set(studyRevealedAtom, word);
+}
+
+/** A tap on the card's Vietnamese, or V: shows `word`'s Vietnamese under the answer. */
+export function showCardVi(word: string): void {
+    globalStore.set(studyViShownAtom, word);
 }
 
 /** Grades `word` (wavesrv schedules it and answers with the card as it now stands). The card moves on: the next one
@@ -157,6 +170,8 @@ export async function gradeWord(word: string, grade: Grade): Promise<void> {
                   }
         );
         globalStore.set(studyReviewDoneAtom, (done) => (done.includes(entry.word) ? done : [...done, entry.word]));
+        // the Vietnamese is not reset here: a graded card keeps its answer, Vietnamese included, while its use-it step is
+        // open; the Words tab drops it once no answer shows (ReviewPane)
         globalStore.set(studyRevealedAtom, null);
     } catch (e) {
         logStudyError("grade not saved", e);

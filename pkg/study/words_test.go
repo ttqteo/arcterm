@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -519,5 +520,133 @@ func TestWordsWaitingIsANewWordNotOnTodaysList(t *testing.T) {
 		if w.Waiting {
 			t.Errorf("%s waits on a day that has no list yet", w.Word)
 		}
+	}
+}
+
+// a word the person adds (the Words tab's box, Chat's Add to words) is tagged "you added" and is due from the start of the
+// next local day; a word the notebook has is left exactly as it is
+func TestWordsAddYouAddedTagsTheCardAndDuesItTomorrow(t *testing.T) {
+	v, clock := newTestVault(t)
+	existed, err := v.AddYouAdded(wshrpc.StudyWord{Word: "  Bottle   neck ", Sentence: "The database is the bottleneck.", Source: wshrpc.StudySource_Hand})
+	if err != nil || existed {
+		t.Fatalf("AddYouAdded = %v, %v", existed, err)
+	}
+	e := wordsOf(t, v)["Bottle neck"]
+	tomorrow := at(2026, time.December, 10, 0, 0).UnixMilli()
+	if strings.Join(e.Tags, ",") != TagYouAdded || e.Source != wshrpc.StudySource_Hand || e.Sentence != "The database is the bottleneck." ||
+		e.Due != tomorrow || e.Added != clock.Now().UnixMilli() || e.Reps != 0 || e.Seen != 0 {
+		t.Errorf("the card = %+v, want the tag %q, source hand, added now and due %d", e, TagYouAdded, tomorrow)
+	}
+	if Stage(e) != StageNew {
+		t.Errorf("stage = %v, want New", Stage(e))
+	}
+
+	// late in the evening it is still the next day's start, in the clock's own zone
+	clock.t = time.Date(2026, time.December, 9, 23, 59, 0, 0, time.FixedZone("ICT", 7*3600))
+	if _, err := v.AddYouAdded(wshrpc.StudyWord{Word: "late", Source: wshrpc.StudySource_Chat}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := wordsOf(t, v)["late"].Due, time.Date(2026, time.December, 10, 0, 0, 0, 0, time.FixedZone("ICT", 7*3600)).UnixMilli(); got != want {
+		t.Errorf("a word added at 23:59 is due %d, want the start of the next day %d", got, want)
+	}
+
+	// a word the notebook has (any spelling) changes nothing: not its sentence, its tags, its count of sightings
+	before := wordsOf(t, v)["Bottle neck"]
+	existed, err = v.AddYouAdded(wshrpc.StudyWord{Word: "bottle NECK", Sentence: "Another sentence.", Vi: "x", Source: wshrpc.StudySource_Chat})
+	if err != nil || !existed {
+		t.Fatalf("a second AddYouAdded = %v, %v, want existed", existed, err)
+	}
+	if !reflect.DeepEqual(wordsOf(t, v)["Bottle neck"], before) || len(v.Words()) != 2 {
+		t.Errorf("an existing word changed: %+v, was %+v", wordsOf(t, v)["Bottle neck"], before)
+	}
+	// even a word that came from a reply, that the notebook already holds, is left alone and gets no tag
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	if existed, err = v.AddYouAdded(wshrpc.StudyWord{Word: "flaky", Source: wshrpc.StudySource_Hand}); err != nil || !existed {
+		t.Fatalf("AddYouAdded of a reply word = %v, %v", existed, err)
+	}
+	if f := wordsOf(t, v)["flaky"]; len(f.Tags) != 0 || f.Source != wshrpc.StudySource_Reply {
+		t.Errorf("flaky = %+v, want it untouched", f)
+	}
+	// a blank word is an error and writes nothing
+	if _, err := v.AddYouAdded(wshrpc.StudyWord{Word: "  "}); err == nil {
+		t.Error("a blank word was added")
+	}
+}
+
+func TestWordsAddYouAddedNeverWaitsBehindTheDaysList(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "rollback", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.AddYouAdded(wshrpc.StudyWord{Word: "runbook", Source: wshrpc.StudySource_Hand}); err != nil {
+		t.Fatal(err)
+	}
+	writeDailyList(t, v, "2026-12-09", "something else")
+	got := wordsOf(t, v)
+	if !got["rollback"].Waiting || got["runbook"].Waiting {
+		t.Errorf("waiting: rollback %v, runbook %v, want only the word that came from a reply to wait", got["rollback"].Waiting, got["runbook"].Waiting)
+	}
+}
+
+// the fields a fill returned go onto the word the notebook has, and only into the ones it left empty
+func TestWordsSaveFillsOnlyFillsWhatIsEmpty(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{
+		{Word: "bottleneck", Vi: "điểm nghẽn", Sentence: "It is a bottleneck.", Source: wshrpc.StudySource_Reply},
+		{Word: "stale", Def: "old and no longer good", Source: wshrpc.StudySource_Reply},
+		{Word: "other", Source: wshrpc.StudySource_Reply},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := v.SaveFills([]wshrpc.StudyWord{
+		{Word: " BOTTLENECK ", Def: "the slow part", Syn: "choke point", Vi: "nút thắt", Pos: "noun", Ipa: "/ˈbɑːtlnek/", Sentence: "A different sentence.", Source: wshrpc.StudySource_Hand},
+		{Word: "stale", Def: "a second definition", Syn: "old"},
+		{Word: "nothing-here", Def: "a word the notebook does not have"},
+		{Word: "other"}, // nothing to save
+	})
+	if err != nil || saved != 2 {
+		t.Fatalf("SaveFills = %d, %v, want 2 words changed", saved, err)
+	}
+	got := wordsOf(t, v)
+	b := got["bottleneck"]
+	if b.Def != "the slow part" || b.Syn != "choke point" || b.Pos != "noun" || b.Ipa != "/ˈbɑːtlnek/" {
+		t.Errorf("bottleneck = %+v, want the empty fields filled", b)
+	}
+	if b.Vi != "điểm nghẽn" || b.Sentence != "It is a bottleneck." || b.Source != wshrpc.StudySource_Reply {
+		t.Errorf("bottleneck = %+v, want its meaning, sentence and source kept", b)
+	}
+	if s := got["stale"]; s.Def != "old and no longer good" || s.Syn != "old" {
+		t.Errorf("stale = %+v, want the definition it had and the close word it lacked", s)
+	}
+	if _, ok := got["nothing-here"]; ok || len(got) != 3 {
+		t.Errorf("SaveFills added a word the notebook did not have: %v", got)
+	}
+	// the same fills again change nothing
+	if saved, err := v.SaveFills([]wshrpc.StudyWord{{Word: "bottleneck", Def: "x", Syn: "y"}}); err != nil || saved != 0 {
+		t.Errorf("a second SaveFills = %d, %v, want 0", saved, err)
+	}
+}
+
+// AddWords of a word the notebook has gains a definition it lacked, as it gains a sentence
+func TestWordsAddWordsFillsTheDefinitionOfACardThatLacksOne(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Vi: "không ổn định", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky", Def: "sometimes fails", Syn: "unreliable", Vi: "khác", Source: wshrpc.StudySource_Paste}}); err != nil {
+		t.Fatal(err)
+	}
+	f := wordsOf(t, v)["flaky"]
+	if f.Def != "sometimes fails" || f.Syn != "unreliable" || f.Vi != "không ổn định" || f.Source != wshrpc.StudySource_Reply {
+		t.Errorf("flaky = %+v, want the definition and the close word added and the rest kept", f)
+	}
+	// and a word that arrives with a definition is kept with it
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "bottleneck", Def: "the slow part", Syn: "choke point", Source: wshrpc.StudySource_Paste}}); err != nil {
+		t.Fatal(err)
+	}
+	if b := wordsOf(t, v)["bottleneck"]; b.Def != "the slow part" || b.Syn != "choke point" {
+		t.Errorf("a new word's definition = %+v", b)
 	}
 }

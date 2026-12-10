@@ -256,5 +256,6 @@ func (v Vault) Overview(weeks int) wshrpc.StudyOverview {
 			}
 		}
 	}
+	ov.Tests = v.testResults()
 	return ov
 }

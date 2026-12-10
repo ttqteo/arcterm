@@ -288,6 +288,127 @@ func TestParseNoteWordLines(t *testing.T) {
 	}
 }
 
+// the WORD line of the English-first notebook: word | definition | close word | vi | pos | ipa | sentence
+func TestParseWordLineNewForm(t *testing.T) {
+	cases := []struct {
+		name string
+		val  string
+		want wshrpc.StudyWord
+		ok   bool
+	}{
+		{
+			"seven fields",
+			"flaky | sometimes works and sometimes fails | unreliable | không ổn định | adjective | /ˈfleɪki/ | The test is flaky.",
+			wshrpc.StudyWord{Word: "flaky", Def: "sometimes works and sometimes fails", Syn: "unreliable", Vi: "không ổn định", Pos: "adjective", Ipa: "/ˈfleɪki/", Sentence: "The test is flaky.", Source: "reply"},
+			true,
+		},
+		{
+			"the sentence holds a pipe",
+			"flaky | sometimes fails | unreliable | không ổn định | adjective | /ˈfleɪki/ | A | B sentence.",
+			wshrpc.StudyWord{Word: "flaky", Def: "sometimes fails", Syn: "unreliable", Vi: "không ổn định", Pos: "adjective", Ipa: "/ˈfleɪki/", Sentence: "A | B sentence.", Source: "reply"},
+			true,
+		},
+		{
+			"the pronunciation in brackets",
+			"flaky | sometimes fails | unreliable | không ổn định | adjective | [ˈfleɪki] | The test is flaky.",
+			wshrpc.StudyWord{Word: "flaky", Def: "sometimes fails", Syn: "unreliable", Vi: "không ổn định", Pos: "adjective", Ipa: "[ˈfleɪki]", Sentence: "The test is flaky.", Source: "reply"},
+			true,
+		},
+		{
+			"no pronunciation written is still the new form",
+			"TTL | how long data may stay in a cache | expiry | thời gian sống | noun | | Entries expire after their TTL.",
+			wshrpc.StudyWord{Word: "TTL", Def: "how long data may stay in a cache", Syn: "expiry", Vi: "thời gian sống", Pos: "noun", Sentence: "Entries expire after their TTL.", Source: "reply"},
+			true,
+		},
+		{
+			"a dash or none for the close word is no close word",
+			"flaky | sometimes fails | — | không ổn định | adjective | /ˈfleɪki/ | The test is flaky.",
+			wshrpc.StudyWord{Word: "flaky", Def: "sometimes fails", Vi: "không ổn định", Pos: "adjective", Ipa: "/ˈfleɪki/", Sentence: "The test is flaky.", Source: "reply"},
+			true,
+		},
+		{
+			"marks around the definition and the close word come off",
+			"flaky | **sometimes fails** | `unreliable` | không ổn định | adjective | /ˈfleɪki/ | The test is flaky.",
+			wshrpc.StudyWord{Word: "flaky", Def: "sometimes fails", Syn: "unreliable", Vi: "không ổn định", Pos: "adjective", Ipa: "/ˈfleɪki/", Sentence: "The test is flaky.", Source: "reply"},
+			true,
+		},
+		{"a word that is a whole sentence is none", "this is a whole sentence not a word | d | s | v | noun | /x/ | S.", wshrpc.StudyWord{}, false},
+	}
+	for _, c := range cases {
+		got, ok := parseWordLine(c.val, "reply")
+		if ok != c.ok || got != c.want {
+			t.Errorf("%s: parseWordLine(%q) = %#v %v, want %#v %v", c.name, c.val, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// an older model answer (the five-field line) still parses, with no definition; the new form is told from it by the sixth
+// part reading as a pronunciation, so an old line whose sentence holds pipes stays an old line
+func TestParseWordLineOldFormStillParses(t *testing.T) {
+	cases := []struct {
+		name string
+		val  string
+		want wshrpc.StudyWord
+	}{
+		{
+			"five fields",
+			"flaky | không ổn định | adjective | /ˈfleɪki/ | The test is flaky.",
+			wshrpc.StudyWord{Word: "flaky", Vi: "không ổn định", Pos: "adjective", Ipa: "/ˈfleɪki/", Sentence: "The test is flaky.", Source: "reply"},
+		},
+		{
+			"a sentence with one pipe",
+			"flaky | không ổn định | adjective | /ˈfleɪki/ | A | B sentence.",
+			wshrpc.StudyWord{Word: "flaky", Vi: "không ổn định", Pos: "adjective", Ipa: "/ˈfleɪki/", Sentence: "A | B sentence.", Source: "reply"},
+		},
+		{
+			"a sentence with two pipes makes seven parts and is still the old form",
+			"flaky | không ổn định | adjective | /ˈfleɪki/ | A | B | C sentence.",
+			wshrpc.StudyWord{Word: "flaky", Vi: "không ổn định", Pos: "adjective", Ipa: "/ˈfleɪki/", Sentence: "A | B | C sentence.", Source: "reply"},
+		},
+		{
+			"four fields, a sentence in place of the pronunciation",
+			"flaky | không ổn định | adjective | The test is flaky.",
+			wshrpc.StudyWord{Word: "flaky", Vi: "không ổn định", Pos: "adjective", Sentence: "The test is flaky.", Source: "reply"},
+		},
+		{
+			"an empty pronunciation in the old form",
+			"TTL | thời gian sống | noun | | Entries expire after their TTL.",
+			wshrpc.StudyWord{Word: "TTL", Vi: "thời gian sống", Pos: "noun", Sentence: "Entries expire after their TTL.", Source: "reply"},
+		},
+	}
+	for _, c := range cases {
+		got, ok := parseWordLine(c.val, "reply")
+		if !ok || got != c.want {
+			t.Errorf("%s: parseWordLine(%q) = %#v %v, want %#v", c.name, c.val, got, ok, c.want)
+		}
+	}
+}
+
+func TestParseWordLinesOfAReadingAndAReplyCarryTheDefinition(t *testing.T) {
+	reading := `OWN: Please read this.
+WORD: bottleneck | the slow part that slows down the whole system | choke point | điểm nghẽn | noun | /ˈbɑːtlnek/ | The database is the bottleneck.
+WORD: stale | cũ, hết hạn | adjective | /steɪl/ | An older model wrote this one.
+SHORT: s
+VI: v`
+	note, ok := ParseNote("reading", reading)
+	if !ok || len(note.Words) != 2 {
+		t.Fatalf("note = %#v %v", note, ok)
+	}
+	if w := note.Words[0]; w.Def != "the slow part that slows down the whole system" || w.Syn != "choke point" || w.Vi != "điểm nghẽn" ||
+		w.Pos != "noun" || w.Ipa != "/ˈbɑːtlnek/" || w.Sentence != "The database is the bottleneck." || w.Source != "paste" {
+		t.Errorf("the new line = %#v", w)
+	}
+	if w := note.Words[1]; w.Def != "" || w.Syn != "" || w.Vi != "cũ, hết hạn" || w.Ipa != "/steɪl/" {
+		t.Errorf("the old line = %#v, want no definition", w)
+	}
+
+	reply := "SHORT: s\nVI: v\nWORD: flaky | sometimes fails | unreliable | không ổn định | adjective | /ˈfleɪki/ | The test is flaky."
+	note, ok = ParseNote("reply", reply)
+	if !ok || len(note.Words) != 1 || note.Words[0].Def != "sometimes fails" || note.Words[0].Syn != "unreliable" || note.Words[0].Source != "reply" {
+		t.Errorf("a reply's words = %#v %v", note.Words, ok)
+	}
+}
+
 func TestParseNoteCutsALongSentence(t *testing.T) {
 	long := strings.Repeat("word ", 100)
 	note, ok := ParseNote("reply", "SHORT: s\nWORD: stale | cũ | adjective | /x/ | "+long)

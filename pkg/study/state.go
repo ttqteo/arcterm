@@ -213,7 +213,8 @@ func (v Vault) Snooze() error {
 
 // StateView is what StudyState returns: the stored toggle and level, how long it has been off, whether to nudge (off for
 // more than 3 days and not snoozed), the notebook's size and due count, and how many of today's three practice items are
-// done. machineNotesDir is the per-machine interview notes folder, which is not a vault fact.
+// done. TestDue is the Study rail's dot: this month's test is waiting (monthtest.go). machineNotesDir is the per-machine
+// interview notes folder, which is not a vault fact.
 func (v Vault) StateView(machineNotesDir string) wshrpc.StudyState {
 	st := v.loadState()
 	now := v.now()
@@ -231,6 +232,7 @@ func (v Vault) StateView(machineNotesDir string) wshrpc.StudyState {
 		}
 		view.Nudge = off > nudgeAfter && now.UnixMilli() >= st.SnoozeUntil
 	}
+	view.TestDue = v.testDue(now)
 	nowMs := now.UnixMilli()
 	words := v.readWords()
 	view.Words = len(words)

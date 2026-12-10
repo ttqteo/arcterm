@@ -1,5 +1,5 @@
 // English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md): the Study surface, its Overview,
-// Words and Tips tabs. The scenarios study-surface-overview and study-surface-words show the boards Dashboard.dc.html and
+// Words and Tips tabs (and the Test tab the tab strip ends with, which scenarios-study-test.mjs shows). The scenarios study-surface-overview and study-surface-words show the boards Dashboard.dc.html and
 // Words.dc.html; study-surface-tips shows the Tips tab of docs/superpowers/specs/2026-12-09-study-tips-design.md:
 //
 //   study-surface-overview: the Overview with a Monday recap. 1 recap: Easy → Medium with its reason, the top mistakes and
@@ -10,9 +10,12 @@
 //   with the week's and the range's counts, the ten words, and Review these 10 opening Words with exactly those cards. 5 empty:
 //   a first day with no data says where the numbers come from, and Turn on English only reaches StudySet.
 //
-//   study-surface-words: the notebook and its review card. 1 list: every word with its meaning, its sentence with the word in
-//   bold, four strength dots and when it comes back; the Due filter narrows it, and the search finds a word typed without
-//   its marks. 2 card: the first due card with a gap and its hint, a digit before the answer and a digit in the search box
+//   study-surface-words: the notebook and its review card. 1 list: every word with its meaning (the English definition and
+//   "≈ close word" first with the Vietnamese small under it, or the Vietnamese alone for a word with no definition yet), its
+//   sentence with the word in bold, four strength dots and when it comes back; the Due filter narrows it, and the search
+//   finds a word typed without its marks. 2 card: the first due card with a gap and its hint, which is the English
+//   definition (the Vietnamese is kept back behind the answer: a tap or V shows it, V before the answer does nothing, and the
+//   next card starts hidden again), a digit before the answer and a digit in the search box
 //   grading nothing, Space showing the answer, the four grades with their intervals, key 3 reaching StudyReview{grade: good};
 //   the graded card then stays with the "Use it in a sentence about your work" box, not focused, and Space goes on to the next
 //   card, which comes face down. 3 use it: after Easy, W focuses the box without typing, a failing check shows why and keeps the
@@ -137,8 +140,13 @@ const w = (word, vi, sentence, patch = {}) => ({
     lapses: 0,
     ...patch,
 });
+// flaky and bug triage carry an English definition and a close word (wavesrv's fill, or the lists' `def`/`syn`): their rows
+// and cards say it first and keep the Vietnamese small, or back until a tap. The other words have none yet, as an old
+// notebook's words do before the backfill: they show their Vietnamese as they always did.
 const NOTEBOOK = [
     w("flaky", "không ổn định, lúc được lúc không", "The Windows test is flaky: it fails about once in ten runs.", {
+        def: "a test that sometimes passes and sometimes fails for no clear reason",
+        syn: "unreliable",
         pos: "adj",
         ipa: "ˈfleɪ.ki",
         also: '"a flaky network", "the CI is flaky today"',
@@ -182,7 +190,14 @@ const NOTEBOOK = [
     w("blocker", "việc đang chặn", "The missing key is a blocker.", { dueIn: 2 * DAY, interval: 2, strength: 1, reps: 2 }),
     w("trade-off", "sự đánh đổi", "There is a trade-off between speed and size.", { source: "paste", dueIn: 3 * DAY, interval: 3, strength: 1, reps: 2 }),
     // the oldest review that is due, and not one of the recap's ten: the plain queue starts with it, the recap's round does not
-    w("bug triage", "phân loại lỗi", "We do bug triage every Monday.", { dueIn: -5 * DAY, interval: 2, strength: 1, reps: 2 }),
+    w("bug triage", "phân loại lỗi", "We do bug triage every Monday.", {
+        def: "sorting new bugs by how serious they are and who should fix them",
+        syn: "bug sorting",
+        dueIn: -5 * DAY,
+        interval: 2,
+        strength: 1,
+        reps: 2,
+    }),
 ];
 // the mistake log as wavesrv answers StudyWords: kind ids with the newest real example (wrong, right) of each, which the Tips
 // table shows in place of the catalogue's sample. `third-s` has a count and no example yet; `other` and a free-text kind have
@@ -354,6 +369,8 @@ const WORDS_READ = `(() => {
             word: r.getAttribute("data-study-row"),
             wordCell: flat(r.querySelector("[data-study-row-word]")),
             meaning: flat(r.querySelector("td")?.children[1]),
+            syn: r.querySelector("[data-study-row-syn]") ? flat(r.querySelector("[data-study-row-syn]")) : null,
+            viSmall: r.querySelector("[data-study-row-vi]") ? flat(r.querySelector("[data-study-row-vi]")) : null,
             lookedUp: !!r.querySelector("[data-study-looked-up]"),
             sentence: flat(r.querySelector("[data-study-row-sentence]")),
             bold: [...r.querySelectorAll("[data-study-row-sentence] span.text-primary")].map(flat),
@@ -377,6 +394,9 @@ const WORDS_READ = `(() => {
                   answerWord: text("[data-study-answer-word]"),
                   answerMeta: text("[data-study-answer-meta]"),
                   also: text("[data-study-also]"),
+                  syn: text("[data-study-answer-syn]"),
+                  vi: text("[data-study-vi]"),
+                  viShow: text("[data-study-vi-show]"),
                   grades: [...s.querySelectorAll("[data-study-grade]")].map((g) => ({ grade: g.getAttribute("data-study-grade"), text: flat(g), interval: flat(g.querySelector("[data-study-grade-interval]")), disabled: g.disabled })),
               }
             : null,
@@ -504,6 +524,7 @@ export default function (kit) {
     const pressSpace = (h) => key(h, " ", "Space", 32, " ");
     const pressDigit = (h, n) => key(h, String(n), `Digit${n}`, 48 + n, String(n));
     const pressW = (h) => key(h, "w", "KeyW", 87, "w");
+    const pressV = (h) => key(h, "v", "KeyV", 86, "v");
     const pressEnter = (h) => key(h, "Enter", "Enter", 13, "\r");
     const pressEscape = (h) => key(h, "Escape", "Escape", 27);
     // typed where the focus already is: the use-it box takes the cursor from W, not from this
@@ -828,10 +849,10 @@ export default function (kit) {
                 const levels = await menuLevels(h);
                 await closeMenu(h);
                 rec(
-                    `${name}: the header says English only is on for all agents at level Medium since 3 Dec, over a tab strip of three tabs (Overview selected, Words, Tips); the recap card reads "Monday recap · week of 1 Dec – 7 Dec", Easy → Medium, the Vietnamese reason, the top mistakes with their counts, the ten words and Review these 10, and offers Keep Easy and Change level; Keep Easy sends StudySet{level: Easy}, after which the card says "You set the level to Easy." and drops Keep; Change level opens the four levels`,
+                    `${name}: the header says English only is on for all agents at level Medium since 3 Dec, over a tab strip of four tabs (Overview selected, Words, Tips, Test); the recap card reads "Monday recap · week of 1 Dec – 7 Dec", Easy → Medium, the Vietnamese reason, the top mistakes with their counts, the ten words and Review these 10, and offers Keep Easy and Change level; Keep Easy sends StudySet{level: Easy}, after which the card says "You set the level to Easy." and drops Keep; Change level opens the four levels`,
                     drawn &&
                         top?.header === "English only is on for all agents · level Medium since 3 Dec" &&
-                        top.tabs.map((t) => t.id).join() === "overview,words,tips" &&
+                        top.tabs.map((t) => t.id).join() === "overview,words,tips,test" &&
                         top.tabs[0].selected === true &&
                         got?.recap != null &&
                         got.recap.label === "Monday recap · week of 1 Dec – 7 Dec" &&
@@ -1073,7 +1094,7 @@ export default function (kit) {
                 await resetSurface(h, "words");
                 await polishNap(300);
                 rec(
-                    `${name}: the header counts 11 words, 6 due today, and the Words tab wears "6 due"; the list holds the 11 words, due ones first, each with its meaning, its sentence with the word in bold, four strength dots (flaky 2 blue, heads-up 3, roll back 4 green, edge case none) and when it comes back (Due now in the accent, in 4 days, tomorrow, Known, New); workaround is tagged "looked up" and roll back "you wrote it"; the Due filter narrows to the 6 due, New to the 3 never reviewed, Known to roll back; the search finds heads-up from "bao truoc" and says "No word matches" for "zebra"`,
+                    `${name}: the header counts 11 words, 6 due today, and the Words tab wears "6 due"; the list holds the 11 words, due ones first, each with its meaning (flaky and bug triage: the English definition and "≈ close word" first, the Vietnamese small under it; heads-up, with no definition yet, its Vietnamese as before), its sentence with the word in bold, four strength dots (flaky 2 blue, heads-up 3, roll back 4 green, edge case none) and when it comes back (Due now in the accent, in 4 days, tomorrow, Known, New); workaround is tagged "looked up" and roll back "you wrote it"; the Due filter narrows to the 6 due, New to the 3 never reviewed, Known to roll back; the search finds heads-up from "bao truoc" and says "No word matches" for "zebra"`,
                     top?.header === "11 words · 6 due today · next review in each row" &&
                         top.tabs[1].selected === true &&
                         top.tabs[1].text === "Words6 due" &&
@@ -1081,7 +1102,14 @@ export default function (kit) {
                         all?.rows.length === 11 &&
                         all.filters.map((f) => f.text).join() === "All,Due,New,Learning,Known" &&
                         all.filters[0].pressed === true &&
-                        byWord.flaky?.meaning === "không ổn định, lúc được lúc không" &&
+                        byWord.flaky?.meaning === "a test that sometimes passes and sometimes fails for no clear reason ≈ unreliable" &&
+                        byWord.flaky.syn === "≈ unreliable" &&
+                        byWord.flaky.viSmall === "không ổn định, lúc được lúc không" &&
+                        byWord["bug triage"]?.meaning === "sorting new bugs by how serious they are and who should fix them ≈ bug sorting" &&
+                        byWord["bug triage"].viSmall === "phân loại lỗi" &&
+                        byWord["heads-up"]?.meaning === "báo trước" &&
+                        byWord["heads-up"].syn === null &&
+                        byWord["heads-up"].viSmall === null &&
                         byWord.flaky.sentence === '"The Windows test is flaky: it fails about once in ten runs."' &&
                         JSON.stringify(byWord.flaky.bold) === JSON.stringify(["flaky"]) &&
                         byWord.flaky.dots === 2 &&
@@ -1132,9 +1160,16 @@ export default function (kit) {
                 await resetSurface(h, "words");
                 await h.ev(`document.activeElement?.blur?.()`);
                 await polishNap(300);
+                // V before the answer shows nothing: the Vietnamese sits behind the answer
+                await pressV(h);
+                const vEarly = await read();
                 await pressSpace(h);
                 const revealed = await read();
                 await shot(h, "study-surface-words", "2-card-answer");
+                // the answer keeps the Vietnamese back; V shows it
+                await pressV(h);
+                const vShown = await read();
+                await shot(h, "study-surface-words", "2-card-vi");
                 await pressDigit(h, 3);
                 // a Good keeps the graded card on top with the use-it box, not focused
                 await until(`!!${SURF}?.querySelector("[data-study-useit]")`, WAIT_MS);
@@ -1150,18 +1185,27 @@ export default function (kit) {
                 // a grade that fails says so and leaves the card where it was
                 await h.ev(`(() => { window.${MOCK_KEY}.failReview = true; return true; })()`);
                 await pressSpace(h);
+                // the card after one whose Vietnamese was opened starts hidden again
+                const nextShown = await read();
+                // a tap on the button shows it as V does
+                const tapped = await click(h, `${SURF}?.querySelector("[data-study-vi-show]")`);
+                const nextTapped = await read();
                 await pressDigit(h, 1);
                 await until(`!!${SURF}?.querySelector("[data-study-review-error]")`, WAIT_MS);
                 const failed = await read();
                 await h.ev(`(() => { window.${MOCK_KEY}.failReview = false; return true; })()`);
                 const c = first?.card;
                 rec(
-                    `${name}: the first card is bug triage (the oldest due; 6 left): the sentence "We do bug triage every Monday." with a gap where the word was, the Vietnamese hint "Gợi ý: phân loại lỗi", and Show answer, no grade buttons; a 3 before the answer, and a Space or a digit typed in the search box, grade nothing; Space shows the answer (the word, its sentence's gap filled) with the four grades and when each would bring it back (Again today, Hard 2 days, Good 5 days, Easy 8 days); 3 sends StudyReview{word: bug triage, grade: good} and the graded card stays: "Saved. This word comes back in 5 days.", the sentence with the word in the gap, no grade buttons, and the box "Use it in a sentence about your work", empty, not focused, with Check disabled and 5 left; Space goes on and the next card, flaky, comes face down with 5 left (bug triage is due in 5 days: Good ×2.5 of 2); a failing grade shows "The grade did not save" and keeps the card`,
+                    `${name}: the first card is bug triage (the oldest due; 6 left): the sentence "We do bug triage every Monday." with a gap where the word was, the English hint "Hint: sorting new bugs by how serious they are and who should fix them" (the definition, not the Vietnamese), and Show answer, no grade buttons; a 3 before the answer, a V before the answer, and a Space or a digit typed in the search box, grade or show nothing; Space shows the answer (the word, "≈ bug sorting", its sentence's gap filled) with the Vietnamese kept back behind "Show the Vietnamese" and the keys line naming V, and the four grades and when each would bring it back (Again today, Hard 2 days, Good 5 days, Easy 8 days); V shows "phân loại lỗi" in place of the button; 3 sends StudyReview{word: bug triage, grade: good} and the graded card stays, its Vietnamese still showing: "Saved. This word comes back in 5 days.", the sentence with the word in the gap, no grade buttons, and the box "Use it in a sentence about your work", empty, not focused, with Check disabled and 5 left; Space goes on and the next card, flaky, comes face down with 5 left (bug triage is due in 5 days: Good ×2.5 of 2) and its own definition for the hint; its answer, shown by Space, keeps its Vietnamese back again (a new card starts hidden) until a click on "Show the Vietnamese" shows "không ổn định, lúc được lúc không"; a failing grade shows "The grade did not save" and keeps the card`,
                     first?.left === "6 left" &&
                         c?.word === "bug triage" &&
                         c.gap === true &&
                         /^"We do\s+every Monday\."$/.test(c.front ?? "") &&
-                        c.hint === "Gợi ý: phân loại lỗi" &&
+                        c.hint === "Hint: sorting new bugs by how serious they are and who should fix them" &&
+                        c.vi === null &&
+                        vEarly?.card?.word === "bug triage" &&
+                        vEarly.card.answer === false &&
+                        vEarly.card.vi === null &&
                         c.show === true &&
                         c.answer === false &&
                         c.grades.length === 0 &&
@@ -1172,6 +1216,14 @@ export default function (kit) {
                         revealed?.card?.answer === true &&
                         revealed.card.answerWord === "bug triage" &&
                         revealed.card.show === false &&
+                        revealed.card.syn === "≈ bug sorting" &&
+                        revealed.card.vi === null &&
+                        revealed.card.viShow === "Show the Vietnamese" &&
+                        revealed.keys === "1 2 3 4 to grade Space to show V for the Vietnamese" &&
+                        vShown?.card?.vi === "phân loại lỗi" &&
+                        vShown.card.viShow === null &&
+                        vShown.keys === "1 2 3 4 to grade Space to show" &&
+                        vShown.card.grades.length === 4 &&
                         JSON.stringify(revealed.card.grades.map((g) => [g.grade, g.interval])) ===
                             JSON.stringify([["again", "today"], ["hard", "2 days"], ["good", "5 days"], ["easy", "8 days"]]) &&
                         JSON.stringify(revealed.card.grades.map((g) => g.text.replace(g.interval, ""))) === JSON.stringify(["Again", "Hard", "Good", "Easy"]) &&
@@ -1182,6 +1234,7 @@ export default function (kit) {
                         /^"We do\s+bug triage\s+every Monday\."$/.test(graded.card.front ?? "") &&
                         graded.card.show === false &&
                         graded.card.grades.length === 0 &&
+                        graded.card.vi === "phân loại lỗi" &&
                         graded.useit?.state === "open" &&
                         graded.useit.label === "Use it in a sentence about your work" &&
                         graded.useit.input?.value === "" &&
@@ -1192,14 +1245,23 @@ export default function (kit) {
                         next?.useit == null &&
                         next?.card?.word === "flaky" &&
                         next.card.answer === false &&
+                        next.card.hint === "Hint: a test that sometimes passes and sometimes fails for no clear reason" &&
                         next.left === "5 left" &&
+                        nextShown?.card?.word === "flaky" &&
+                        nextShown.card.answer === true &&
+                        nextShown.card.syn === "≈ unreliable" &&
+                        nextShown.card.vi === null &&
+                        nextShown.card.viShow === "Show the Vietnamese" &&
+                        tapped === true &&
+                        nextTapped?.card?.vi === "không ổn định, lúc được lúc không" &&
+                        nextTapped.card.viShow === null &&
                         words?.strength === 2 &&
                         words.interval === 5 &&
                         failed?.error != null &&
                         failed.error.startsWith("The grade did not save: the review call failed") &&
                         failed.card?.word === "flaky" &&
                         failed.card.answer === true,
-                    { first: { left: first?.left, card: c }, early, inBox, revealed: revealed?.card, calls, graded: { card: graded?.card?.word, caption: graded?.caption, front: graded?.card?.front, grades: graded?.card?.grades?.length, useit: graded?.useit, left: graded?.left }, next: { card: next?.card?.word, left: next?.left, answer: next?.card?.answer }, words, failed: { error: failed?.error, card: failed?.card?.word, answer: failed?.card?.answer } }
+                    { first: { left: first?.left, card: c }, early, inBox, vEarly: vEarly?.card, revealed: revealed?.card, vShown: { card: vShown?.card, keys: vShown?.keys }, nextShown: nextShown?.card, calls, graded: { card: graded?.card?.word, caption: graded?.caption, front: graded?.card?.front, grades: graded?.card?.grades?.length, useit: graded?.useit, left: graded?.left }, next: { card: next?.card?.word, left: next?.left, answer: next?.card?.answer }, words, failed: { error: failed?.error, card: failed?.card?.word, answer: failed?.card?.answer } }
                 );
             });
 
@@ -1245,6 +1307,10 @@ export default function (kit) {
                 await polishNap(400);
                 const answered = await read();
                 await shot(h, "study-surface-words", "3-use-it-answer");
+                // the card with its definition, close word and Vietnamese button is tall: bring the chip to the middle of the
+                // column first, so the click does not land under the Jarvis orb that floats at the window's bottom right
+                await h.ev(`${SURF}?.querySelector("[data-study-useit-tip-chip]")?.scrollIntoView({ block: "center" })`);
+                await polishNap(300);
                 const chipClicked = await click(h, `${SURF}?.querySelector("[data-study-useit-tip-chip]")`);
                 const chipOpen = await read();
                 // Space, with no button focused, goes on to the next card
@@ -1507,11 +1573,11 @@ export default function (kit) {
                 const secs = got?.sections ?? [];
                 const mistakeIds = cat.tips.filter((t) => t.section === "mistakes").map((t) => t.id);
                 rec(
-                    `${name}: → on the tab strip steps Overview → Words → Tips (Tips is the third pill and takes the selection); the header reads "Five habits that make English stick" with no range buttons, the panel is labelled Tips; five sections in order (Reading Đọc, Learning words Học từ, Common mistakes Lỗi hay gặp, Writing and speaking Viết và nói, 20 minutes a day), which between them draw every tip of the catalogue with its title, Vietnamese explanation and English example (14 cards, and a row for each of the 7 mistake tips); nothing is ringed`,
+                    `${name}: → on the tab strip steps Overview → Words → Tips (Tips is the third of the four pills, Overview Words Tips Test, and takes the selection); the header reads "Five habits that make English stick" with no range buttons, the panel is labelled Tips; five sections in order (Reading Đọc, Learning words Học từ, Common mistakes Lỗi hay gặp, Writing and speaking Viết và nói, 20 minutes a day), which between them draw every tip of the catalogue with its title, Vietnamese explanation and English example (14 cards, and a row for each of the 7 mistake tips); nothing is ringed`,
                     second?.tab === "words" &&
                         second.tabs[1].selected === true &&
                         third?.tab === "tips" &&
-                        third.tabs.map((t) => t.id).join() === "overview,words,tips" &&
+                        third.tabs.map((t) => t.id).join() === "overview,words,tips,test" &&
                         third.tabs[2].selected === true &&
                         third.tabs[2].text === "Tips" &&
                         third.header === "Five habits that make English stick" &&

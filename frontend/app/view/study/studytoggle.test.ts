@@ -139,6 +139,7 @@ describe("studyAppliesTo", () => {
         expect(studyAppliesTo({})).toBe(true);
         expect(studyAppliesTo({ agent: "claude" })).toBe(true);
         expect(studyAppliesTo({ agent: "claude", kind: "agent" })).toBe(true);
+        expect(studyAppliesTo({ agent: "claude", blockId: "b-1", study: true })).toBe(true);
     });
 
     it("not another harness", () => {
@@ -170,6 +171,67 @@ describe("englishOnlyFor", () => {
         expect(englishOnlyFor({ agent: "claude", runId: "r1" }, state({ englishonly: true }))).toBe(false);
         expect(englishOnlyFor({ agent: "codex" }, state({ englishonly: true }))).toBe(false);
     });
+
+    it("is on for the study agent whatever the toggle says, and before the state is read", () => {
+        const tutor = { agent: "claude", blockId: "b-1", study: true };
+        expect(englishOnlyFor(tutor, state())).toBe(true);
+        expect(englishOnlyFor(tutor, state({ englishonly: true }))).toBe(true);
+        expect(englishOnlyFor(tutor, null)).toBe(true);
+    });
+
+    it("leaves an agent with the study flag false, or none, on the toggle", () => {
+        expect(englishOnlyFor({ agent: "claude", study: false }, state())).toBe(false);
+        expect(englishOnlyFor({ agent: "claude", blockId: "b-1" }, state())).toBe(false);
+    });
+
+    it("is still off for a study mark on an agent the mode does not reach", () => {
+        expect(englishOnlyFor({ agent: "codex", study: true }, state())).toBe(false);
+        expect(englishOnlyFor({ agent: "claude", runId: "r1", study: true }, state())).toBe(false);
+    });
+});
+
+describe("studyToggleView of the study agent", () => {
+    const tutor = { study: true };
+
+    it("is a fixed pill that reads English · tutor, whatever the toggle says", () => {
+        for (const s of [
+            state(),
+            state({ englishonly: true }),
+            state({ offtoday: true, hours: "mon-fri 09:00-18:00" }),
+        ]) {
+            const v = studyToggleView(s, tutor);
+            expect(v).toMatchObject({ on: true, fixed: true, text: "English · tutor" });
+        }
+    });
+
+    it("is drawn before the state is read, since it does not depend on it", () => {
+        expect(studyToggleView(null, tutor)).toMatchObject({
+            on: true,
+            fixed: true,
+            text: "English · tutor",
+            level: null,
+        });
+    });
+
+    it("carries the level wavesrv holds, as the on pill does, and none when it names none", () => {
+        expect(studyToggleView(state({ level: "Hard" }), tutor)?.level).toBe("Hard");
+        expect(studyToggleView(state({ level: "" }), tutor)?.level).toBeNull();
+    });
+
+    it("the tip says it is always on for this agent, and that the switch is not what decides", () => {
+        const v = studyToggleView(state(), tutor)!;
+        expect(v.title).toContain("\n\n");
+        expect(v.title).toMatch(/always on/i);
+        expect(v.title).toMatch(/this agent/i);
+        expect(v.title).not.toMatch(/click to turn/i);
+    });
+
+    it("leaves the toggle's own view alone for any other agent", () => {
+        expect(studyToggleView(state())).toMatchObject({ on: false, text: "English: off" });
+        expect(studyToggleView(state(), { study: false })).toMatchObject({ on: false, text: "English: off" });
+        expect(studyToggleView(state(), {})?.fixed).toBeUndefined();
+        expect(studyToggleView(state({ englishonly: true }))?.fixed).toBeUndefined();
+    });
 });
 
 describe("a project English only leaves out", () => {
@@ -194,7 +256,7 @@ describe("a project English only leaves out", () => {
     });
 
     it("draws the chip off, naming the project, and a click puts the project back", () => {
-        const view = studyToggleView(state({ englishonly: true }), "mit-thesis");
+        const view = studyToggleView(state({ englishonly: true }), undefined, "mit-thesis");
         expect(view).toMatchObject({
             on: false,
             text: englishOffInText("mit-thesis"),
@@ -205,7 +267,17 @@ describe("a project English only leaves out", () => {
     });
 
     it("says nothing of the project while the toggle is off for everyone", () => {
-        expect(studyToggleView(state(), "mit-thesis")).toMatchObject({ on: false, text: "English: off" });
-        expect(studyToggleView(state(), "mit-thesis")?.project).toBeUndefined();
+        expect(studyToggleView(state(), undefined, "mit-thesis")).toMatchObject({ on: false, text: "English: off" });
+        expect(studyToggleView(state(), undefined, "mit-thesis")?.project).toBeUndefined();
+    });
+
+    it("leaves the study agent in English mode, with its fixed pill, even in a project left out", () => {
+        const on = state({ englishonly: true, offprojects: off });
+        expect(englishOnlyFor({ agent: "claude", project: "mit-thesis", study: true }, on)).toBe(true);
+        expect(studyToggleView(on, { study: true }, "mit-thesis")).toMatchObject({
+            on: true,
+            fixed: true,
+            text: "English · tutor",
+        });
     });
 });

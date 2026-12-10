@@ -7,6 +7,7 @@
 package study_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -42,7 +43,8 @@ func TestStateDefaultsToEasyAndOff(t *testing.T) {
 		t.Fatalf("a fresh vault's state = %+v, want off at Easy", st)
 	}
 	view := v.StateView("/notes")
-	want := wshrpc.StudyState{Level: wshrpc.StudyLevel_Easy, NotesDir: "/notes"}
+	// a Wednesday of a month whose test nobody took: the Study rail's dot is on
+	want := wshrpc.StudyState{Level: wshrpc.StudyLevel_Easy, NotesDir: "/notes", TestDue: true}
 	if !reflect.DeepEqual(view, want) {
 		t.Fatalf("a fresh StateView = %+v, want %+v", view, want)
 	}
@@ -413,5 +415,112 @@ func TestStateCorruptTodayFileReadsAsMissing(t *testing.T) {
 	}
 	if view := v.StateView(""); view.TodayDone != 0 {
 		t.Errorf("TodayDone = %d from a corrupt file", view.TodayDone)
+	}
+}
+
+// putMonthTest writes a month's test file the way the Service keeps it (study/tests/YYYY-MM.json): the whole test, with
+// the right answers. A done one carries a result.
+func putMonthTest(t *testing.T, v Vault, month, state string) {
+	t.Helper()
+	q := wshrpc.StudyTestQuestion{Question: "Which?", Choices: []string{"a", "b", "c", "d"}, Answer: 1, Picked: -1}
+	test := wshrpc.StudyTest{
+		Month: month, State: state, Started: 1, WritingPrompt: "Write an email.",
+		Reading:   &wshrpc.StudyTestPart{Text: "A text.", Questions: []wshrpc.StudyTestQuestion{q}},
+		Listening: &wshrpc.StudyTestPart{Text: "A passage.", Questions: []wshrpc.StudyTestQuestion{q}},
+	}
+	if state == wshrpc.StudyTestState_Done {
+		test.Result = &wshrpc.StudyTestResult{
+			Month: month, Writing: wshrpc.StudyCefr_B1, Reading: wshrpc.StudyCefr_B2, Listening: wshrpc.StudyCefr_B1, Overall: wshrpc.StudyCefr_B1,
+			ReadingRight: 4, ReadingTotal: 5, ListeningRight: 1, ListeningTotal: 3, Level: wshrpc.StudyLevel_Medium, Submitted: 99,
+		}
+	}
+	raw, err := json.MarshalIndent(test, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(v.Dir, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v.Dir, "tests", month+".json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The Study rail's dot: from the first Monday-Friday day of the month, until that month's test is done (spec "Builder's
+// decisions", Monthly test).
+func TestStateViewTestDueFromTheFirstWorkingDay(t *testing.T) {
+	v, clock := newTestVault(t)
+	for _, c := range []struct {
+		name string
+		when time.Time
+		want bool
+	}{
+		{"a month starting on a Saturday, the 1st", at(2026, time.August, 1, 23, 59), false},
+		{"its Sunday", at(2026, time.August, 2, 12, 0), false},
+		{"its first Monday, at midnight", at(2026, time.August, 3, 0, 0), true},
+		{"its last day", at(2026, time.August, 31, 23, 59), true},
+		{"a month starting on a Sunday, the 1st", at(2026, time.November, 1, 12, 0), false},
+		{"its Monday", at(2026, time.November, 2, 8, 0), true},
+		{"a month starting on a Friday, the 1st", at(2026, time.May, 1, 8, 0), true},
+		{"a month starting on a Tuesday, the 1st", at(2026, time.December, 1, 0, 0), true},
+		{"a Saturday later in the month", at(2026, time.December, 12, 12, 0), true}, // the dot does not wait for a weekday
+	} {
+		clock.t = c.when
+		if got := v.StateView("").TestDue; got != c.want {
+			t.Errorf("%s (%s %s): testdue = %v, want %v", c.name, c.when.Weekday(), c.when.Format(dateLayoutForTests), got, c.want)
+		}
+	}
+	// what the table assumes about the calendar
+	for date, wd := range map[time.Time]time.Weekday{
+		at(2026, time.August, 1, 0, 0): time.Saturday, at(2026, time.November, 1, 0, 0): time.Sunday,
+		at(2026, time.May, 1, 0, 0): time.Friday, at(2026, time.December, 1, 0, 0): time.Tuesday,
+	} {
+		if date.Weekday() != wd {
+			t.Fatalf("%s is a %s, the table says %s", date.Format(dateLayoutForTests), date.Weekday(), wd)
+		}
+	}
+}
+
+const dateLayoutForTests = "2006-01-02"
+
+func TestStateViewTestDueStopsOnceThisMonthsTestIsDone(t *testing.T) {
+	v, clock := newTestVault(t) // 2026-12-09
+	if !v.StateView("").TestDue {
+		t.Fatal("the dot is off with no test taken")
+	}
+
+	// last month's tests, done or not, are not this month's
+	putMonthTest(t, v, "2026-11", wshrpc.StudyTestState_Done)
+	putMonthTest(t, v, "2026-10", wshrpc.StudyTestState_InProgress)
+	if !v.StateView("").TestDue {
+		t.Error("the dot went off for a test of an earlier month")
+	}
+
+	putMonthTest(t, v, "2026-12", wshrpc.StudyTestState_InProgress)
+	if !v.StateView("").TestDue {
+		t.Error("the dot went off with the test only in progress")
+	}
+
+	putMonthTest(t, v, "2026-12", wshrpc.StudyTestState_Done)
+	if v.StateView("").TestDue {
+		t.Error("the dot is on after the test was done")
+	}
+
+	clock.t = at(2027, time.January, 4, 9, 0) // a Monday; the new month has no test
+	if !v.StateView("").TestDue {
+		t.Error("the dot is off in the next month before its test")
+	}
+}
+
+func TestStateViewTestDueReadsADamagedTestFileAsNoTest(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := os.MkdirAll(filepath.Join(v.Dir, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v.Dir, "tests", "2026-12.json"), []byte("???"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !v.StateView("").TestDue {
+		t.Error("a damaged test file turned the dot off")
 	}
 }

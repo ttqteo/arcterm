@@ -25,6 +25,61 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **A real Sonnet writes and grades the monthly test** (`TestStart` and `TestSubmit` in
+  `pkg/study/monthtest.go`, its prompts `testWriteSystem` and `testGradeSystem`, commits e4c80d95f and 7b03de2b9; the Go
+  tests stub Sonnet and no scenario calls a model). On the Study surface's Test tab press Start the test: a "Writing your
+  test" card shows for about a minute, then the writing task, the reading text (5 questions, 4 choices each) and the
+  listening part (3 questions) are there. If the card says `study: the test paper: …` with Try again, the paper's JSON did
+  not parse: copy the line, since the prompt needs a fix. Close the app mid-test and reopen it: the same texts and your
+  answers are back. Answer everything and Submit: a "Grading your test" card shows for about a minute, then a level for
+  writing, reading, listening and overall, three rubric lines (grammar, words, clarity) and two things to work on; a
+  `study: the grade of the writing: …` line with Try again means the grade's JSON did not parse. The Study tab's dot is
+  gone, and Overview draws a point for each skill with "A rough level, not an official one". At about 600 px wide the Test
+  tab and both wait cards have no sideways scroll.
+- [ ] (arcterm) **The Listen voice reads the test's passage aloud** (`ListeningStep` in `studytestview.tsx`,
+  `playStudyTestPassage` in `studyteststore.ts`, the voice of `translatespeech.ts`, commit 7b03de2b9; the `study-test`
+  scenario never plays a voice). In a test's Listening part press Play: arcterm reads the passage in an English voice
+  and the passage text is nowhere on the page. The line under the button counts down, `1 play left.` and then `No plays
+  left. Answer from what you heard.`, and Play stays off after the second. Press Back mid-reading: the voice stops. On a
+  Mac the voice is WKWebView's own: it should read as clearly as Quick translate's Listen.
+- [ ] (arcterm) **The study agent opens and greets for real** (`startStudyAgent` and `tutorPrompt` in `studyagent.ts`,
+  `isStudyAgent` in `wshserver_study.go`, commit c3d977276; the `study-agent` scenario records the launch and opens no
+  agent). On the Study surface press New study agent, and once from the palette's New study agent row: a tab named
+  English tutor opens in No folder on Sonnet, and its first reply is one short greeting and one easy question about your
+  work or day, with no file read or written. Turn English only off, then answer it: it replies in English at your level, a
+  correction shows under your message, and its chip reads `English · tutor` and does not click. Another agent's chip still
+  follows the switch. Paste a short article into the tutor: it runs `/study`.
+- [ ] (arcterm) **A real haiku fill arrives after an add** (`WordAdd` and `fillWord` in `pkg/study/wordadd.go`,
+  `DefineWord` in `define.go`, commits ce605b7ed, 0a846a303 and 71688a214; the Go tests stub the model). In the Words tab's
+  + Add word box add `run` with the sentence `I run the nightly build`: the toast says its meaning comes in a moment, the
+  row is there at once, and 3 to 5 seconds later, with no reload, it shows an English definition of that sense of
+  `run`, one close word and the Vietnamese. Add `run` again from the box, from Chat's `w` and from Quick translate's Add
+  to notebook: each toast says it is already in your words and nothing changes. A word from the box or Chat's `w` comes back
+  for review the next day, not the same day; one from Quick translate is due at once.
+- [ ] (arcterm) **Old words get an English meaning in the background** (`startBackfill` and `backfill` in
+  `pkg/study/wordadd.go`, `DefineBatch` in `define.go`, commit ce605b7ed; the Go tests stub the model). On a vault with
+  words from before this update (a word with no English meaning), open Words: they show their Vietnamese at first, then,
+  20 at a time with no reload, each row gains its English meaning and close word within a minute or so; a word that has a
+  sentence gets the sense it has there. With `claude` unavailable the words keep their Vietnamese, no error shows, and
+  `waveapp.log` has `[study] filling the meanings`; opening Words again before 10 minutes have passed starts no new try.
+- [ ] (arcterm) **Add to words in Chat, in the real Tauri window on macOS** (`chatquotemenu.tsx`, `chatwordadd.ts`, commit
+  71688a214; the `study-chat-add` scenario runs on Chromium over CDP, so only WKWebView is untried). Select a phrase in an
+  agent's Chat: the bar shows Reply, Copy, Ask privately and Add to words. Press `w`: the toast reads `Added “…” to your
+  words. Its meaning comes in a moment.`, the bar goes, and the word is on the Words tab with its sentence. Select seven
+  words and press `w`: a toast refuses it and the bar and selection stay.
+- [ ] (arcterm) **The tour's spotlight steps from one control to the next without a flash** (`studytourview.tsx`, commit
+  e99f63d75; the `study-tour` scenario reads each step's end state, and the first spot step's first frames were not
+  watched). Open Study with the tour not yet offered (clear `study.tour.offered` in the window's local storage, or use
+  Tips' Take the tour again) and press Next through all 8 steps: the centered cards (toggle, correction, Say line,
+  Today) have a plain dim, then Words, Overview, Test and New study agent each light their own control with the card
+  beside it. The card never shows in a corner of the window for a frame before it moves next to the control, and neither
+  does the lit ring.
+- [ ] (arcterm) **The card's Vietnamese reveal on the Words tab** (`ReviewPane` in `studywordsview.tsx`, `showCardVi`,
+  commit 0a846a303; the `study-surface-words` and `study-words-add` scenarios read the end state only). Press Space on a
+  review card whose word has a Vietnamese meaning: the English meaning shows with Show the Vietnamese under it. Press `V`
+  (and, on the next card, click the button): the Vietnamese takes the button's place, and the grade buttons under it
+  move by one line at most, with no flash and no second fold-open of the answer. The next card hides the Vietnamese
+  again.
 - [ ] (arcterm) **English only leaves a project out** (`pkg/study/projects.go`, `offProjectFor` in `studytoggle.ts`):
   with English only on and `wsh study project off mit-thesis` run, an agent opened in `mit-thesis` (or a subfolder)
   shows `English: off in mit-thesis` under the chat box, its placeholder is the Vietnamese one, and a message gets no

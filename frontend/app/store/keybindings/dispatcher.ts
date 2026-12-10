@@ -19,6 +19,7 @@ import { finalShotsViewerOpenAtom } from "@/app/view/jarvis/finalshotsstore";
 import { tourAtom, tourMenuOpenAtom } from "@/app/view/jarvis/jarvistourstore";
 import { petPeekOpenAtom } from "@/app/view/jarvis/petstore";
 import { dagModalStateAtom } from "@/app/view/orchestrate/dagmodalstate";
+import { studyTourAtom } from "@/app/view/study/studytourstore";
 import * as keyutil from "@/util/keyutil";
 import { CHORD_TIMEOUT } from "@/util/sharedconst";
 import { telexBaseKey } from "@/util/telexkey";
@@ -134,6 +135,9 @@ export function deriveKeyContext(): KeyContext {
         // and its ? menu in the header: Escape closes the menu (useDismiss runs after this capture handler) and Enter
         // and j/k must not act on the list behind it
         globalStore.get(tourMenuOpenAtom) ||
+        // the Study tour over the Study surface: its arrows, Enter and Escape step the tour, not the Words tab's keys
+        // or the tab strip beneath it
+        globalStore.get(studyTourAtom) != null ||
         // the Agent rail's Uploads lightbox is a ModalShell too, opened from component state in uploadslist.tsx, which
         // mirrors it into this atom (ModalShell keeps no count the dispatcher could read); uncounted, Escape left the
         // surface with the lightbox still up, and j/k, the arrows, d and f acted behind it

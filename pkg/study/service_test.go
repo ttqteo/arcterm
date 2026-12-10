@@ -1035,25 +1035,33 @@ func TestServiceTheStateIsReadAgainWhenAnotherMachineChangesIt(t *testing.T) {
 func TestServiceWordAddAndReview(t *testing.T) {
 	e := newSvcEnv(t)
 	ctx := context.Background()
-	entry, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "  Flaky ", Vi: "không ổn định"})
+	added, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "  Flaky ", Vi: "không ổn định"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	entry := added.Word
 	if entry.Word != "Flaky" || entry.Vi != "không ổn định" || entry.Source != wshrpc.StudySource_Lookup ||
 		strings.Join(entry.Tags, ",") != "looked up" || entry.Due == 0 {
 		t.Errorf("the card = %+v", entry)
 	}
+	if added.Existed {
+		t.Error("a new word came back as existed")
+	}
 	if e.events.count(wshrpc.StudyPart_Words, "") != 1 {
 		t.Error("the new word was not published")
 	}
+	// a word the notebook has is not added twice and is not changed: it comes back as it is, with Existed
 	again, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "flaky", Sentence: "This test is flaky.", Source: wshrpc.StudySource_Lookup})
-	if err != nil || again.Word != "Flaky" || again.Sentence != "This test is flaky." || len(e.vault.Words()) != 1 {
-		t.Errorf("a second add = %+v, %v, %d words, want the one card to gain the sentence", again, err, len(e.vault.Words()))
+	if err != nil || again.Word.Word != "Flaky" || again.Word.Sentence != "" || len(e.vault.Words()) != 1 {
+		t.Errorf("a second add = %+v, %v, %d words, want the one card as it was", again, err, len(e.vault.Words()))
+	}
+	if !again.Existed {
+		t.Error("a word the notebook had came back as new")
 	}
 	if _, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "  "}); err == nil {
 		t.Error("a blank word was added")
 	}
-	if _, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "x", Source: "chat"}); err == nil {
+	if _, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "x", Source: "nope"}); err == nil {
 		t.Error("a source that is none was accepted")
 	}
 
@@ -1061,14 +1069,33 @@ func TestServiceWordAddAndReview(t *testing.T) {
 	if err != nil || reviewed.Strength != 1 || reviewed.Reps != 1 || reviewed.Interval != 4 {
 		t.Errorf("Review = %+v, %v, want a first Good: strength 1, 4 days", reviewed, err)
 	}
-	if e.events.count(wshrpc.StudyPart_Words, "") != 3 {
-		t.Errorf("events = %+v, want a words change for each of the two adds and the review", e.events.list)
+	if e.events.count(wshrpc.StudyPart_Words, "") != 2 {
+		t.Errorf("events = %+v, want a words change for the first add and the review, none for the add of a word the notebook had", e.events.list)
 	}
 	if _, err := e.svc.Review(ctx, wshrpc.CommandStudyReviewData{Word: "nothing", Grade: wshrpc.StudyGrade_Good}); err == nil {
 		t.Error("a word that is not in the notebook was reviewed")
 	}
 	if got := e.svc.Words().Words; len(got) != 1 || got[0].Strength != 1 {
 		t.Errorf("Words = %+v", got)
+	}
+}
+
+// the Words tab's box (hand) and Chat's Add to words (chat) are sources of a word; the sentence they came with is kept
+func TestServiceWordAddTakesTheHandAndChatSources(t *testing.T) {
+	e := newSvcEnv(t)
+	ctx := context.Background()
+	for _, src := range []string{wshrpc.StudySource_Hand, wshrpc.StudySource_Chat} {
+		word := "word-" + src
+		got, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: word, Sentence: "We run a " + word + " here.", Source: src})
+		if err != nil {
+			t.Fatalf("source %s: %v", src, err)
+		}
+		if got.Existed || got.Word.Word != word || got.Word.Source != src || got.Word.Sentence != "We run a "+word+" here." {
+			t.Errorf("source %s: %+v", src, got)
+		}
+	}
+	if n := len(e.vault.Words()); n != 2 {
+		t.Errorf("%d words in the notebook, want 2", n)
 	}
 }
 

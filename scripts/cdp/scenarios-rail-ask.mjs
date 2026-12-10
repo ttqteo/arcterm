@@ -7,7 +7,7 @@
 //   "Waiting for a slot" with no clock (3), an answered message with exactly one button that puts the answer into the
 //   agent's chat box (4), a failed turn drawing the red line with no Retry and the box ready (5), and the tab coming back
 //   after a page reload with the thread wavesrv answers the rail's read with (6). Step 1 is the way in, which comes first:
-//   a passage selected in Chat gives the floating bar three buttons (↩ q, Copy c, Ask a) and the right-click menu an Ask
+//   a passage selected in Chat gives the floating bar four buttons (↩ q, Copy c, Ask a, Add to words w) and the right-click menu an Ask
 //   privately item under Copy, and the Ask button and the `a` key (with the rail folded away) open the Ask tab with the
 //   passage above the box and the caret in it, writing no thread, and Esc is the way back out: with words in the box it is
 //   the box's own, with the box empty it takes the passage back (and with no thread the tab with it). Step 4 also checks
@@ -39,7 +39,7 @@ const KEYS = {
     enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 },
     escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
 };
-// the floating bar's three buttons side by side (chatquoteask.ts: BTN_W 38, BTN_GAP 2)
+// the floating bar's four buttons side by side (chatquoteask.ts: BTN_W 38, BTN_GAP 2)
 const BTN_W = 38;
 const BTN_GAP = 2;
 
@@ -477,8 +477,8 @@ export default function (kit) {
             // before anything is staged or asked the agent has no side chat, so the strip has no Ask tab
             const noTabYet = await h.ev(`${TAB} == null`);
 
-            // 1. The way in, and the only way in. With a passage selected in Chat the floating bar has three buttons, ↩ q,
-            // Copy c and Ask a, side by side, and the right-click menu lists Ask privately right after Copy. The Ask button
+            // 1. The way in, and the only way in. With a passage selected in Chat the floating bar has four buttons, ↩ q,
+            // Copy c, Ask a and Add to words w, side by side, and the right-click menu lists Ask privately right after Copy. The Ask button
             // opens the Ask tab with the passage above the box and the caret in it; with the rail folded away the a key
             // shows it again and opens the tab the same way. Neither writes a thread (nothing is asked), so taking the
             // passage back (Esc in the empty box) leaves no tab, and the step ends as it began: no staged passage, no thread,
@@ -497,7 +497,7 @@ export default function (kit) {
                     w: await width(),
                 });
 
-                // the bar: three buttons side by side with their key hints
+                // the bar: four buttons side by side with their key hints
                 await clean();
                 const sel = await h.ev(SELECT(proseWith(A, PASSAGE), PASSAGE));
                 const barUp = await polishWaitFor(h, `!!${ASK_BUTTON}`, SHORT_MS);
@@ -576,23 +576,23 @@ export default function (kit) {
 
                 const gaps = bar?.buttons.slice(1).map((b, i) => b.left - bar.buttons[i].right) ?? [];
                 rec(
-                    `${name} (the bar): with a passage of Chat selected the floating bar has three buttons side by side, ↩ q, Copy c and Ask a (each an icon and its hint, ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window`,
+                    `${name} (the bar): with a passage of Chat selected the floating bar has four buttons side by side, ↩ q, Copy c, Ask a and Add to words w (each an icon and its hint, ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 4 + BTN_GAP * 3}px in all and inside the window`,
                     sel &&
                         barUp &&
                         bar != null &&
-                        bar.buttons.map((b) => b.label).join() === "Reply,Copy,Ask privately" &&
-                        bar.buttons.map((b) => b.hint).join() === "q,c,a" &&
+                        bar.buttons.map((b) => b.label).join() === "Reply,Copy,Ask privately,Add to words" &&
+                        bar.buttons.map((b) => b.hint).join() === "q,c,a,w" &&
                         bar.buttons.every((b) => b.icon && b.width === BTN_W && b.top === bar.buttons[0].top) &&
-                        gaps.length === 2 &&
+                        gaps.length === 3 &&
                         gaps.every((g) => Math.abs(g - BTN_GAP) < 0.6) &&
-                        Math.abs(bar.width - (BTN_W * 3 + BTN_GAP * 2)) <= 1 &&
+                        Math.abs(bar.width - (BTN_W * 4 + BTN_GAP * 3)) <= 1 &&
                         bar.right <= bar.vw,
                     { sel, barUp, bar, gaps }
                 );
                 rec(
-                    `${name} (the menu): right-clicking the selection lists Reply, Copy, Ask privately, Save as idea, Save for later, Add note in that order, Ask privately wearing the a accel`,
+                    `${name} (the menu): right-clicking the selection lists Reply, Copy, Ask privately, Add to words, Save as idea, Save for later, Add note in that order, Ask privately wearing the a accel`,
                     menuUp &&
-                        JSON.stringify(menu.items) === JSON.stringify(["Reply", "Copy", "Ask privately", "Save as idea", "Save for later", "Add note"]) &&
+                        JSON.stringify(menu.items) === JSON.stringify(["Reply", "Copy", "Ask privately", "Add to words", "Save as idea", "Save for later", "Add note"]) &&
                         menu.askAccel === true &&
                         menuGone,
                     { menuUp, menu, menuGone }
