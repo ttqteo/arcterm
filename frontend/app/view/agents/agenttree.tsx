@@ -75,6 +75,7 @@ import {
     RotateCcw,
     Scale,
     Square,
+    SquareArrowOutUpRight,
     SquareTerminal,
     Sun,
     Terminal,
@@ -97,7 +98,7 @@ import {
     standInForAtom,
 } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
-import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
+import { dismissBoard, dockBubble, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "../library/boarddelete";
 import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/boardrename";
@@ -195,6 +196,7 @@ import { runStepView, runTreeText } from "./brainstormrunmodel";
 import { brainstormAtom, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
 import { canvasStateAtom } from "./canvasstore";
+import { bubbleOpenAtom, toggleBubble } from "./chatbubblestore";
 import { focusConversationSoon, focusReadOn } from "./chatfocusreadstore";
 import { requestChatJump } from "./chatjump";
 import { compactingNow } from "./chatmodel";
@@ -738,6 +740,42 @@ function agentRowMenuItems(
             // not while a wake relaunches it (confirmCloseSession refuses then too)
             enabled: !isWaking(agent.id),
             click: () => confirmCloseSession(agent, model, "tree menu"),
+        },
+    ];
+}
+
+// A board bubble's right-click menu (chatbubbleview.tsx BubbleStack): its chat window first (open or fold it, show the agent
+// alone off the board), then the agent's own items that make sense away from its tree row (no Rename: its box is the
+// row's), Remove from board, and Close agent last.
+export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
+    const open = globalStore.get(bubbleOpenAtom).has(agent.id);
+    return [
+        {
+            label: open ? "Fold chat" : "Open chat",
+            icon: <MessagesSquare size={15} />,
+            click: () => toggleBubble(agent.id),
+        },
+        {
+            label: "Show alone",
+            icon: <SquareArrowOutUpRight size={15} />,
+            click: () => dockBubble(model, agent.id),
+        },
+        { type: "separator" },
+        {
+            label: "Copy name",
+            icon: <Copy size={15} />,
+            click: () => void navigator.clipboard.writeText(agent.name),
+        },
+        idMenuItem(agent),
+        ...sleepMenuItems(agent),
+        ...boardMenuItems(model, agent),
+        { type: "separator" },
+        {
+            label: "Close agent",
+            icon: <X size={15} />,
+            danger: true,
+            enabled: !isWaking(agent.id),
+            click: () => confirmCloseSession(agent, model, "bubble menu"),
         },
     ];
 }

@@ -35,6 +35,9 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   list: Open, Open chat · <chat> (when it reads one), Rename board, Copy name, Open in Library, Close, Delete board…. Rename opens
   a box in place of the name: Enter saves, Escape cancels, a name another board of the project has gives a toast.
   Delete asks first, then the row goes and the board is in ~/.arc/trash.
+- [ ] (arcterm) **A board bubble's menu** (`chatbubbleview.tsx` BubbleButton, `agenttree.tsx` bubbleMenuItems).
+  Right-click a bubble in a board's corner: Open chat (Fold chat while its window is open), Show alone (the agent
+  leaves the board and shows in the grid), Copy name, Copy id, Sleep/Wake, Remove from board, Close agent (asks).
 - [ ] (arcterm) **What's new in two views** (`whatsnewsheet.tsx`, canvas whatsnew-highlights; the `whats-new`
   scenario was changed and not run). Click the version at the bottom right: the sheet opens on Features, two months of
   big features with their picture or icon, date and version, and Try it where one has a key. Show older features adds

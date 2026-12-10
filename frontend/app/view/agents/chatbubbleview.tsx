@@ -10,6 +10,7 @@
 
 import { springPop } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
+import { ContextMenuModel } from "@/app/store/contextmenu";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
@@ -20,6 +21,7 @@ import { boardKey, type BoardSplit } from "../boards/boardentries";
 import { STATE_COLOR, STATE_LABEL } from "./agentheader";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
+import { bubbleMenuItems } from "./agenttree";
 import { backgroundActivity, shownState, type ShownState } from "./bgactivity";
 import { bubbleBadge } from "./chatbubble";
 import { draftAttachKey, draftHasContent, draftWindowId } from "./chatbubbledraft";
@@ -116,11 +118,22 @@ function Bubble({ model, id }: { model: AgentsViewModel; id: string }) {
     if (agent == null) {
         return null;
     }
-    return <BubbleButton agent={agent} open={open} unread={unread} />;
+    return <BubbleButton model={model} agent={agent} open={open} unread={unread} />;
 }
 
-// Split from Bubble so the state hooks run only for an agent the roster holds.
-function BubbleButton({ agent, open, unread }: { agent: AgentVM; open: boolean; unread: number }) {
+// Split from Bubble so the state hooks run only for an agent the roster holds. A right-click raises the agent's menu
+// (agenttree.tsx bubbleMenuItems), built as it opens so it reads the chat window and the sleep state of that moment.
+function BubbleButton({
+    model,
+    agent,
+    open,
+    unread,
+}: {
+    model: AgentsViewModel;
+    agent: AgentVM;
+    open: boolean;
+    unread: number;
+}) {
     const shown = useShownState(agent);
     const badge = bubbleBadge(agent.state, unread);
     const words = `${agent.name}, ${STATE_LABEL[shown]}`;
@@ -132,6 +145,7 @@ function BubbleButton({ agent, open, unread }: { agent: AgentVM; open: boolean; 
             aria-label={words}
             title={words}
             onClick={() => toggleBubble(agent.id)}
+            onContextMenu={(e) => ContextMenuModel.getInstance().showContextMenu(bubbleMenuItems(model, agent), e)}
             className={cn(
                 "relative flex h-[48px] w-[48px] flex-none cursor-pointer items-center justify-center rounded-full bg-surface-raised hover:bg-surface-hover",
                 open ? "border-2 border-accent" : "border border-edge-strong",
