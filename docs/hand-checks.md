@@ -25,6 +25,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **The English check skips capital letters and the final full stop** (`skipFixRule` in
+  `pkg/study/prompts.go`, `onlyCaseOrEndMark` in `pkg/study/parse.go`, commit 4c47fdf61; unit tests only, the dev
+  wavesrv was not rebuilt). With English only on, send an agent `can you check why the build is failing` (small first
+  letter, no full stop): the box under it shows a good note, or fixes about other things, never one about the capital
+  letter or the full stop. The same for a typed answer on Today.
 - [ ] (arcterm) **`wsh runs close` closes a finished run's sessions** (`CloseRunsCommand` in
   `pkg/wshrpc/wshserver/wshserver_runclose.go`, `cmd/wsh/cmd/wshcmd-runsclose.go`, commit df50fa7bf; unit tests only, the
   app's wsh was not rebuilt). On a build with it, pick a landed orchestrator run whose rows still show in the Agent
