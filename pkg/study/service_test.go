@@ -1048,9 +1048,10 @@ func TestServiceWordAddAndReview(t *testing.T) {
 	if e.events.count(wshrpc.StudyPart_Words, "") != 1 {
 		t.Error("the new word was not published")
 	}
+	// a word the notebook has is not added twice and is not changed: it comes back as it is, with Existed
 	again, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "flaky", Sentence: "This test is flaky.", Source: wshrpc.StudySource_Lookup})
-	if err != nil || again.Word.Word != "Flaky" || again.Word.Sentence != "This test is flaky." || len(e.vault.Words()) != 1 {
-		t.Errorf("a second add = %+v, %v, %d words, want the one card to gain the sentence", again, err, len(e.vault.Words()))
+	if err != nil || again.Word.Word != "Flaky" || again.Word.Sentence != "" || len(e.vault.Words()) != 1 {
+		t.Errorf("a second add = %+v, %v, %d words, want the one card as it was", again, err, len(e.vault.Words()))
 	}
 	if !again.Existed {
 		t.Error("a word the notebook had came back as new")
@@ -1066,8 +1067,8 @@ func TestServiceWordAddAndReview(t *testing.T) {
 	if err != nil || reviewed.Strength != 1 || reviewed.Reps != 1 || reviewed.Interval != 4 {
 		t.Errorf("Review = %+v, %v, want a first Good: strength 1, 4 days", reviewed, err)
 	}
-	if e.events.count(wshrpc.StudyPart_Words, "") != 3 {
-		t.Errorf("events = %+v, want a words change for each of the two adds and the review", e.events.list)
+	if e.events.count(wshrpc.StudyPart_Words, "") != 2 {
+		t.Errorf("events = %+v, want a words change for the first add and the review, none for the add of a word the notebook had", e.events.list)
 	}
 	if _, err := e.svc.Review(ctx, wshrpc.CommandStudyReviewData{Word: "nothing", Grade: wshrpc.StudyGrade_Good}); err == nil {
 		t.Error("a word that is not in the notebook was reviewed")

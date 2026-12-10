@@ -25,6 +25,9 @@ const (
 	noteWordRunes     = 40
 	noteWordMaxTokens = 4
 	noteSentenceRunes = 240
+	// the definition and the close word of a word are a short line each, as a learner's dictionary writes them
+	noteDefRunes = 200
+	noteSynRunes = 60
 	// a reading tip's long sentence is long by choice, so it is cut later than a word's sentence; its subject and verb are
 	// a few words each
 	noteTipSentenceRunes = 500
@@ -256,14 +259,51 @@ func looksLikeIPA(s string) bool {
 	return len(s) >= 3 && ((s[0] == '/' && s[len(s)-1] == '/') || (s[0] == '[' && s[len(s)-1] == ']'))
 }
 
-// parseWordLine reads `word | vi | pos | ipa | sentence`. The sentence may hold a `|`. A line of four fields is
-// word, vi, pos and a sentence unless the last reads as a pronunciation. A word that is empty, long, or a sentence
-// itself is no word.
+// isNewWordLine says a WORD line is the English-first one (`word | def | syn | vi | pos | ipa | sentence`) and not the older
+// five-field one (`word | vi | pos | ipa | sentence`). Seven parts or more, and the sixth reads as a pronunciation (or is
+// empty: the model had none to give, as for an abbreviation): in the older line the sixth part is a piece of a sentence
+// that holds `|`, which is neither. So an older answer still parses exactly as it did.
+func isNewWordLine(parts []string) bool {
+	if len(parts) < 7 {
+		return false
+	}
+	ipa := strings.TrimSpace(parts[5])
+	return ipa == "" || looksLikeIPA(ipa)
+}
+
+// noText says a field the model filled in holds nothing: it is empty, a dash or "none".
+func noText(s string) bool {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(s), ".")) {
+	case "", "-", "–", "—", "none", "n/a", "no":
+		return true
+	}
+	return false
+}
+
+// parseWordLine reads `word | def | syn | vi | pos | ipa | sentence`, the line the prompts ask for (isNewWordLine says
+// which a line is), or the older `word | vi | pos | ipa | sentence`, which has no definition. The sentence may hold a `|`.
+// An older line of four fields is word, vi, pos and a sentence unless the last reads as a pronunciation. A word that is
+// empty, long, or a sentence itself is no word.
 func parseWordLine(val, source string) (wshrpc.StudyWord, bool) {
 	parts := strings.Split(val, "|")
 	w := wshrpc.StudyWord{Word: stripWrap(parts[0]), Source: source}
 	if w.Word == "" || len([]rune(w.Word)) > noteWordRunes || len(strings.Fields(w.Word)) > noteWordMaxTokens {
 		return wshrpc.StudyWord{}, false
+	}
+	if isNewWordLine(parts) {
+		if def := stripWrap(parts[1]); !noText(def) {
+			w.Def = clipRunes(def, noteDefRunes)
+		}
+		if syn := stripWrap(parts[2]); !noText(syn) {
+			w.Syn = clipRunes(syn, noteSynRunes)
+		}
+		w.Vi = strings.TrimSpace(parts[3])
+		w.Pos = strings.TrimSpace(parts[4])
+		if ipa := strings.TrimSpace(parts[5]); looksLikeIPA(ipa) {
+			w.Ipa = ipa
+		}
+		w.Sentence = clipRunes(stripWrap(strings.Join(parts[6:], "|")), noteSentenceRunes)
+		return w, true
 	}
 	if len(parts) > 1 {
 		w.Vi = strings.TrimSpace(parts[1])
