@@ -63,8 +63,12 @@ type Config struct {
 	// RunSonnet makes the headless sonnet calls of the monthly test (RunHeadlessSonnet in production, a stub in a test).
 	RunSonnet Runner
 	// StudyAgent says whether a block is a study agent, the English tutor launched with StudyAgentEnv in its environment:
-	// that agent is always in English mode, whatever the toggle says. Nil reads as false for every block.
+	// that agent is always in English mode, whatever the toggle or the project list says. Nil reads as false for every
+	// block.
 	StudyAgent func(blockId string) bool
+	// BlockDir is the working folder of a block's agent, which says whether it is in a project English only leaves alone
+	// (projects.go); nil or "" means in none.
+	BlockDir func(blockId string) string
 	// Publish sends the study:changed event; nil publishes nothing.
 	Publish func(wshrpc.StudyChangedData)
 	// Now is the clock (time.Now when nil).
@@ -100,6 +104,7 @@ type Service struct {
 	machineDir string
 	notesDir   func() string
 	hours      func() string // the setting study:hours; never nil
+	blockDir   func(blockId string) string
 	deckLists  func() []Deck // the Config's Decks; nil means the embedded ones (decks())
 	run        Runner
 	runSonnet  Runner
@@ -143,6 +148,7 @@ func New(cfg Config) *Service {
 		machineDir: cfg.MachineDir,
 		notesDir:   cfg.NotesDir,
 		hours:      cfg.Hours,
+		blockDir:   cfg.BlockDir,
 		deckLists:  cfg.Decks,
 		run:        cfg.Run,
 		runSonnet:  cfg.RunSonnet,
@@ -260,18 +266,19 @@ func (s *Service) beginMessage(session, text, kind, own, level string) (wshrpc.S
 	return note, true
 }
 
-// englishOn says whether English mode reaches the block now: the toggle is on, or the block is the study agent, which is
-// always in English mode (Config.StudyAgent). The func is asked only while the toggle is off, because it reads the block
-// from the store, and a study agent's session never gets the `off` line.
+// englishOn says whether English mode reaches the block now: English only reaches it (the toggle is on and the block is in
+// no project the list leaves alone, englishFor), or the block is the study agent, which is always in English mode
+// (Config.StudyAgent). The func is asked only when English only does not already reach the block, because it reads the
+// block from the store, and a study agent's session never gets the `off` line.
 func (s *Service) englishOn(st VaultState, blockId string) bool {
-	return st.EnglishOnly || (blockId != "" && s.studyAgent(blockId))
+	return s.englishFor(blockId, st) || (blockId != "" && s.studyAgent(blockId))
 }
 
 // Prompt is the UserPromptSubmit hook's ask: the context line for the next turn, "" when English mode is off for the block
-// (the toggle is off and the block is no study agent) or there is no block or session to keep a record under (the hook has
-// already left out a run's agent and a nested session). While on, a message worth a correction also gets its pending note
-// and the toggle line due on it. While off, the first message after a stretch with the toggle on gets the `off` line. A
-// record that cannot be made is logged and does not cost the line.
+// (the toggle is off, or the agent is in a project it leaves alone, and the block is no study agent) or there is no block
+// or session to keep a record under (the hook has already left out a run's agent and a nested session). While on, a
+// message worth a correction also gets its pending note and the toggle line due on it. While off, the first message after
+// a stretch with the toggle on gets the `off` line. A record that cannot be made is logged and does not cost the line.
 func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (string, error) {
 	if d.BlockId == "" || d.Session == "" || strings.TrimSpace(d.Prompt) == "" {
 		return "", nil
@@ -765,6 +772,12 @@ func (s *Service) Set(ctx context.Context, d wshrpc.CommandStudySetData) (wshrpc
 	}
 	if err == nil && d.Snooze {
 		err = s.vault.Snooze()
+	}
+	if err == nil && d.ProjectOff != "" {
+		err = s.vault.SetProjectOff(d.ProjectOff, true)
+	}
+	if err == nil && d.ProjectOn != "" {
+		err = s.vault.SetProjectOff(d.ProjectOn, false)
 	}
 	s.dropStateCache()
 	s.emit(wshrpc.StudyPart_State, "")

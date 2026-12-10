@@ -157,6 +157,7 @@ declare global {
         committed?: boolean;
         edited?: boolean;
         woken?: boolean;
+        notice?: boolean;
         transcriptpath?: string;
         ts: number;
         usage?: AgentUsage;
@@ -3691,6 +3692,8 @@ declare global {
         englishonly?: boolean;
         level?: string;
         snooze?: boolean;
+        projectoff?: string;
+        projecton?: string;
     };
 
     // wshrpc.CommandStudyTestSaveData
@@ -7107,6 +7110,7 @@ declare global {
         hours?: string;
         daily?: StudyDailyWord[];
         testdue?: boolean;
+        offprojects?: string[];
     };
 
     // wshrpc.StudyTest

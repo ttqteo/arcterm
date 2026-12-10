@@ -34,8 +34,9 @@ import { useWaking } from "./wakingstore";
 // 22 px, the prototype's size (A-third-line.dc.html)
 const BTN =
     "flex h-[22px] flex-none cursor-pointer items-center rounded-[5px] px-[10px] text-[11.5px] font-semibold disabled:cursor-default disabled:opacity-50";
-const ALLOW_BTN = cn(BTN, "bg-accent text-background hover:bg-accenthover");
-const DENY_BTN = cn(
+/** The third line's primary and secondary buttons (Allow and Deny here; a brainstorm's Approve and Keep talking). */
+export const ALLOW_BTN = cn(BTN, "bg-accent text-background hover:bg-accenthover");
+export const DENY_BTN = cn(
     BTN,
     "border border-edge-mid bg-surface-raised text-muted hover:border-edge-strong hover:bg-surface-hover"
 );
@@ -116,6 +117,60 @@ const stopOnButton = (e: React.SyntheticEvent) => {
     }
 };
 
+/** A click handler for a button of a row's third line: the press is the button's, never the row's, and a press aimed at
+ *  it while the row slides into place is dropped. */
+export function rowButtonClick(fn: () => void) {
+    return (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        if (!rowMoving(e.currentTarget)) {
+            fn();
+        }
+    };
+}
+
+/** A row's third line, under its second: `children` when there are any (null draws none), opening and closing on the tree's reveal motion.
+ *  `attrs` mark it for the scenarios. A press on one of its buttons never selects or opens the row, nor starts a drag. */
+export function RowButtonLine({
+    lineKey,
+    attrs,
+    children,
+}: {
+    lineKey: string;
+    attrs: Record<string, string>;
+    children: React.ReactNode;
+}) {
+    return (
+        <AnimatePresence initial={false}>
+            {children != null ? (
+                <motion.div
+                    key={lineKey}
+                    variants={composerReveal}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="overflow-hidden"
+                >
+                    {/* draggable only to cancel a drag begun here: the row is the drag source otherwise */}
+                    <div
+                        {...attrs}
+                        draggable
+                        onDragStart={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                        }}
+                        onClick={stopOnButton}
+                        onDoubleClick={stopOnButton}
+                        onMouseDown={stopOnButton}
+                        className="mt-[6px] flex min-w-0 items-center gap-[6px]"
+                    >
+                        {children}
+                    </div>
+                </motion.div>
+            ) : null}
+        </AnimatePresence>
+    );
+}
+
 /** The third line: Allow and Deny with the wait at the right, "Answer in chat" for a head the row may not allow, or the
  *  refusal line alone. It opens and closes on the tree's reveal motion. `now` is the tree's clock. */
 export function PermissionRowLine({
@@ -131,13 +186,7 @@ export function PermissionRowLine({
 }) {
     const { row, oref, busy, error } = perm;
     const waking = useWaking(perm.agent.id);
-    // a click aimed at the row's button while the row slides into place is dropped
-    const guarded = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => {
-        e.stopPropagation();
-        if (!rowMoving(e.currentTarget)) {
-            fn();
-        }
-    };
+    const guarded = rowButtonClick;
     const answer = (choice: PermissionChoice) => {
         if (oref != null && row?.kind === "answer") {
             const id = row.head.id;
@@ -242,33 +291,8 @@ export function PermissionRowLine({
         body = errorLine;
     }
     return (
-        <AnimatePresence initial={false}>
-            {body != null ? (
-                <motion.div
-                    key="perm"
-                    variants={composerReveal}
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
-                    className="overflow-hidden"
-                >
-                    {/* draggable only to cancel a drag begun here: the row is the drag source otherwise */}
-                    <div
-                        data-agent-perm-line={agentId}
-                        draggable
-                        onDragStart={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                        }}
-                        onClick={stopOnButton}
-                        onDoubleClick={stopOnButton}
-                        onMouseDown={stopOnButton}
-                        className="mt-[6px] flex min-w-0 items-center gap-[6px]"
-                    >
-                        {body}
-                    </div>
-                </motion.div>
-            ) : null}
-        </AnimatePresence>
+        <RowButtonLine lineKey="perm" attrs={{ "data-agent-perm-line": agentId }}>
+            {body}
+        </RowButtonLine>
     );
 }

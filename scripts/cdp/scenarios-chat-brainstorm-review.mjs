@@ -1318,6 +1318,89 @@ export default function (kit) {
                 );
             };
 
+            // 13b. the agent's sidebar row answers the approve as a permission row answers Allow and Deny: no line while a
+            // change waits on you; once Approve is on, a third line [data-agent-brainstorm-line] with Approve and Keep
+            // talking opens on the tree's reveal (several frames, not one). The row's Approve records the same line as the
+            // card's and opens the launcher; once the line is sent the row's line folds away
+            await run("13b. sidebar row: approve", async (name) => {
+                const ROW_LINE = `document.querySelector('[data-agent-brainstorm-line="${A}"]')`;
+                const rowBtn = (sel) => `(() => { const b = ${ROW_LINE}?.querySelector(${JSON.stringify(sel)}); return b ? { text: (b.textContent ?? "").trim(), disabled: b.disabled } : null; })()`;
+                await put(C3, { record: { state: "answered" }, ends: true });
+                await waitStage("review");
+                await polishNap(800);
+                const blockedLine = await h.ev(`!!${ROW_LINE}`);
+                // the line's height on every frame from the settled file until it is open
+                await h.ev(`(() => {
+                    const rec = { frames: [], stop: false };
+                    window.__rowLine = rec;
+                    const t0 = performance.now();
+                    const tick = () => {
+                        if (rec.stop || performance.now() - t0 > 8000) return;
+                        const el = ${ROW_LINE}?.parentElement;
+                        rec.frames.push(el ? el.getBoundingClientRect().height : -1);
+                        requestAnimationFrame(tick);
+                    };
+                    requestAnimationFrame(tick);
+                })()`);
+                await put(C4, { record: { state: "answered" }, ends: true });
+                const shown = await polishWaitFor(h, `!!${ROW_LINE}?.querySelector("[data-agent-brainstorm-approve]")`, WAIT_MS);
+                await polishNap(800);
+                const frames = await h.ev(`(() => { const r = window.__rowLine; if (!r) return []; r.stop = true; delete window.__rowLine; return r.frames; })()`);
+                const full = Math.max(0, ...frames);
+                const between = frames.filter((v) => v > 0.5 && v < full - 0.5).length;
+                const approve = await h.ev(rowBtn("[data-agent-brainstorm-approve]"));
+                const keep = await h.ev(rowBtn("[data-agent-brainstorm-keep-talking]"));
+                await h.ev(`${ROW_LINE}?.closest("[data-agent-row]")?.scrollIntoView({ block: "center" })`);
+                await shot("13b-row-approve");
+                const sent = await sendVia(() =>
+                    h.ev(`(() => { const b = ${ROW_LINE}?.querySelector("[data-agent-brainstorm-approve]"); if (!b) return "missing"; if (b.disabled) return "disabled"; b.click(); return "clicked"; })()`)
+                );
+                const launcher = await polishWaitFor(h, `!!${LAUNCHER}`, WAIT_MS);
+                await h.ev(ESCAPE);
+                const closed = await polishWaitFor(h, `!${LAUNCHER}`, SHORT_MS);
+                // the line is sent: the agent is writing, so Approve is off and the row's line goes
+                const gone = await polishWaitFor(h, `!${ROW_LINE}`, WAIT_MS);
+                const line = "brainstorm: approved";
+                const taken = await turn(line, { file: C4 });
+                rec(
+                    `${name}: no row line while a change waits; with Approve on the row shows Approve and Keep talking, opening over several frames; its Approve records "${line}", opens the launcher, and the line goes while the agent writes`,
+                    blockedLine === false &&
+                        shown &&
+                        full > 0 &&
+                        between >= 3 &&
+                        approve?.text === "Approve" &&
+                        approve.disabled === false &&
+                        keep?.text === "Keep talking" &&
+                        keep.disabled === false &&
+                        sent.clicked === "clicked" &&
+                        sent.text === line &&
+                        launcher &&
+                        closed &&
+                        gone &&
+                        taken,
+                    { blockedLine, shown, openFrames: frames.length, openFull: full, openBetween: between, approve, keep, sent, launcher, closed, gone, taken }
+                );
+            });
+
+            // 13c. the row's Keep talking records the same line as the card's
+            await run("13c. sidebar row: keep talking", async (name) => {
+                const ROW_LINE = `document.querySelector('[data-agent-brainstorm-line="${A}"]')`;
+                await put(C4, { record: { state: "answered" }, ends: true });
+                const shown = await polishWaitFor(h, `!!${ROW_LINE}?.querySelector("[data-agent-brainstorm-keep-talking]")`, WAIT_MS);
+                await polishNap(400);
+                const sent = await sendVia(() =>
+                    h.ev(`(() => { const b = ${ROW_LINE}?.querySelector("[data-agent-brainstorm-keep-talking]"); if (!b) return "missing"; if (b.disabled) return "disabled"; b.click(); return "clicked"; })()`)
+                );
+                const line = "brainstorm: keep talking";
+                const gone = await polishWaitFor(h, `!${ROW_LINE}`, WAIT_MS);
+                const taken = await turn(line, { file: F13 });
+                rec(
+                    `${name}: the row's Keep talking records "${line}" and its line goes`,
+                    shown && sent.clicked === "clicked" && sent.text === line && gone && taken,
+                    { shown, sent, gone, taken }
+                );
+            });
+
             // 14. the orchestrator run
             await run("14. orchestrator run card", (name) => runStep("orchestrator", "Orchestrator run", "14-run-orchestrator", name));
 

@@ -105,6 +105,7 @@ type svcEnv struct {
 	vault                          Vault
 	notes                          Notes
 	vaultDir, machineDir, notesDir string
+	blockDir                       string // the working folder of every block's agent
 	run                            *svcRunner
 	events                         *svcEvents
 }
@@ -150,6 +151,7 @@ func (e *svcEnv) service() *Service {
 		VaultDir:   e.vaultDir,
 		MachineDir: e.machineDir,
 		NotesDir:   func() string { return e.notesDir },
+		BlockDir:   func(string) string { return e.blockDir },
 		// no word lists, so a test of the notebook never finds the lists' words in it; a test that wants lists passes its own
 		Decks:      func() []Deck { return nil },
 		Run:        e.run.run,

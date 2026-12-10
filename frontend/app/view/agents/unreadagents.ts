@@ -16,7 +16,9 @@
 // task woke the agent for (`woken`: a Monitor event, a background shell or subagent ending) count as one while they
 // follow each other unread: a Monitor reporting a long job every minute made one agent 16 turns unread, most of them
 // "still running", and Chat opened 15 turns up. Chat folds such a run into one turn the same way (unreadturns.ts).
-// No React, no store.
+// Nor does a turn Arc's notice of a brainstorm's run started (`notice`: `brainstorm: run <id>`, `brainstorm: queued
+// <id>`): the agent only writes the id down, and the run's card already says it started. Chat folds that turn into the
+// one before it (unreadturns.ts). No React, no store.
 
 import type { CenterMode } from "./agentcenter";
 import type { GridState } from "./agentgrid";
@@ -30,6 +32,7 @@ export interface UnreadAgent {
     startError?: string;
     exitedBeforeSession?: true;
     woken?: boolean; // idle: a background task's <task-notification> started its last turn (agentsviewmodel.ts AgentVM)
+    notice?: boolean; // idle: Arc's notice of a brainstorm's run started its last turn (agentsviewmodel.ts AgentVM)
 }
 
 /** Pure: the agents whose turns never count: a run's workers and stage sessions, and a lead once its run has a dag.
@@ -92,8 +95,8 @@ export function compactingIds(agents: readonly { id: string; state: AgentState; 
 
 /** Pure: the unread counts after one roster snapshot, `prevStates` being each agent's state in the snapshot before and
  *  `prevCompacting` the agents compacting in it (compactingIds), whose move to idle adds nothing. A woken turn adds
- *  nothing to an agent whose last unread turn was woken too (`wokeLast`, nextWokeLast): the run counts as one.
- *  `nested` (nestedIds) and agents whose launch died (startError, exitedBeforeSession) are skipped, so a count one got
+ *  nothing to an agent whose last unread turn was woken too (`wokeLast`, nextWokeLast): the run counts as one. A turn
+ *  Arc's notice started (`notice`) adds nothing. `nested` (nestedIds) and agents whose launch died (startError, exitedBeforeSession) are skipped, so a count one got
  *  before the reading landed is dropped with it. Only agents with a count are in the map. */
 export function nextUnread(
     prev: ReadonlyMap<string, number>,
@@ -111,7 +114,7 @@ export function nextUnread(
         }
         const had = prev.get(a.id) ?? 0;
         const ended = a.state === "idle" && prevStates.get(a.id) === "working" && !prevCompacting.has(a.id);
-        const finished = ended && !(a.woken && had > 0 && wokeLast.has(a.id)) ? 1 : 0;
+        const finished = ended && !a.notice && !(a.woken && had > 0 && wokeLast.has(a.id)) ? 1 : 0;
         const n = had + finished;
         if (n > 0) {
             out.set(a.id, n);
@@ -121,7 +124,8 @@ export function nextUnread(
 }
 
 /** Pure: the agents whose last finished turn was woken (nextUnread's `wokeLast`), after one roster snapshot: an agent
- *  finishing a turn now is in it when that turn was woken, any other keeps what it had. */
+ *  finishing a turn now is in it when that turn was woken, any other keeps what it had. A notice's turn counted nothing,
+ *  so it leaves the set as it was. */
 export function nextWokeLast(
     prev: ReadonlySet<string>,
     prevStates: ReadonlyMap<string, AgentState>,
@@ -129,7 +133,7 @@ export function nextWokeLast(
 ): ReadonlySet<string> {
     const out = new Set<string>();
     for (const a of agents) {
-        const ended = a.state === "idle" && prevStates.get(a.id) === "working";
+        const ended = a.state === "idle" && prevStates.get(a.id) === "working" && !a.notice;
         if (ended ? a.woken === true : prev.has(a.id)) {
             out.add(a.id);
         }

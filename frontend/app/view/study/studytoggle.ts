@@ -31,6 +31,14 @@ export interface StudyToggleView {
     title: string;
     /** a pill that is always on and has no click: the study agent's. Absent on the toggle's own views. */
     fixed?: boolean;
+    /** set while the toggle is on but this agent's project is left out (`wsh study project off`): a click puts the
+     *  project back in, rather than turning the toggle off for every agent */
+    project?: string;
+}
+
+/** The words of the chip in a project English only leaves out. */
+export function englishOffInText(project: string): string {
+    return `English: off in ${project}`;
 }
 
 /** The start of the day's English hours (`09:00`) out of the resolved setting wavesrv sends (`mon-fri 09:00-18:00`);
@@ -48,10 +56,12 @@ function hoursStart(hours: string | undefined): string | null {
  *  tip says when the schedule turns it back on. Every other state keeps the labels it had before the schedule.
  *
  *  The study agent (`agent.study`) always gets the fixed pill `English · tutor`, whatever the toggle says and before the
- *  state is read: the pill does not depend on the state, only the level beside it does. */
+ *  state is read: the pill does not depend on the state, only the level beside it does. The study agent's pill wins over a
+ *  project English only leaves out (`offProject`), as wavesrv's englishOn does. */
 export function studyToggleView(
     state: Pick<StudyState, "englishonly" | "level" | "until" | "offtoday" | "hours"> | null,
-    agent?: Pick<StudyAgentFacts, "study">
+    agent?: Pick<StudyAgentFacts, "study">,
+    offProject: string | null = null
 ): StudyToggleView | null {
     if (agent?.study === true) {
         return {
@@ -64,6 +74,15 @@ export function studyToggleView(
     }
     if (state == null) {
         return null;
+    }
+    if (state.englishonly && offProject != null) {
+        return {
+            on: false,
+            text: englishOffInText(offProject),
+            level: null,
+            title: `English only is off in ${offProject}\n\nEvery other agent gets English replies and corrections; agents in ${offProject} do not. Click to turn it on here too, from your next message.`,
+            project: offProject,
+        };
     }
     if (!state.englishonly) {
         if (state.offtoday === true) {
@@ -109,6 +128,9 @@ export interface StudyAgentFacts {
     blockId?: string;
     /** the study agent: its block was launched with ARC_STUDY_AGENT=1 in its cmd:env (studyagent.ts) */
     study?: boolean;
+    /** the project name the roster gives it, and its working folder when known */
+    project?: string;
+    cwd?: string;
 }
 
 /** Whether study mode reaches this agent's Chat: a Claude agent the person opens and types into. An agent a run started
@@ -120,8 +142,30 @@ export function studyAppliesTo(agent: StudyAgentFacts): boolean {
     );
 }
 
-/** The flag the composer's placeholder takes: this agent is one the mode reaches, and either the toggle is on or it is the
- *  study agent, which is always in English mode whatever the toggle says. */
-export function englishOnlyFor(agent: StudyAgentFacts, state: Pick<StudyState, "englishonly"> | null): boolean {
-    return studyAppliesTo(agent) && (agent.study === true || state?.englishonly === true);
+/** The project English only leaves out that this agent is in, null when none. wavesrv decides the same from the agent's
+ *  folder (pkg/study/projects.go: any folder of the path named as listed, case ignored); the roster's project name is
+ *  matched too, since a Claude agent's row often has no folder. */
+export function offProjectFor(agent: StudyAgentFacts, offprojects: string[] | undefined): string | null {
+    if (offprojects == null || offprojects.length === 0) {
+        return null;
+    }
+    const names = (agent.cwd ?? "")
+        .split(/[\\/]/)
+        .concat(agent.project ?? "")
+        .map((p) => p.trim().toLowerCase())
+        .filter((p) => p !== "");
+    return offprojects.find((p) => names.includes(p)) ?? null;
+}
+
+/** The flag the composer's placeholder takes: this agent is one the mode reaches, and either it is the study agent, which
+ *  is always in English mode whatever the toggle or the project list says, or the toggle is on and its project is not
+ *  left out. */
+export function englishOnlyFor(
+    agent: StudyAgentFacts,
+    state: Pick<StudyState, "englishonly" | "offprojects"> | null
+): boolean {
+    if (!studyAppliesTo(agent)) {
+        return false;
+    }
+    return agent.study === true || (state?.englishonly === true && offProjectFor(agent, state.offprojects) == null);
 }

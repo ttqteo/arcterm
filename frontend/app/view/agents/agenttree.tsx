@@ -186,6 +186,7 @@ import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
 import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
+import { BrainstormRowLine } from "./brainstormrowline";
 import { runStepView, runTreeText } from "./brainstormrunmodel";
 import { brainstormAtom, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
@@ -1777,7 +1778,8 @@ function ParentRow({
     const review = asking ? parseDocReview(agent.ask) : null;
     // the roster overlay already turned a question the file asks, or a design waiting on confirms, into state "asking";
     // waitsOnUser says the wait is the brainstorm's, not a permission prompt
-    const brainstormFile = shownBrainstormFile(useAtomValue(brainstormAtom(agent.id)));
+    const brainstorm = useAtomValue(brainstormAtom(agent.id));
+    const brainstormFile = shownBrainstormFile(brainstorm);
     const mark = lead != null ? leadMark(lead.run, agent) : null;
     // its heavy command waiting its turn in the job queue, whose tag takes the working dot's place. Not on a lead's
     // row: its run's tag (RunSubline, runQueuedJobs) already counts the lead's jobs, and both drew the same "#1"
@@ -2260,6 +2262,17 @@ function ParentRow({
                         selectCellView(agent.id, "chat", Date.now());
                     }}
                 />
+                {/* a brainstorm reviewed and ready: Approve and Keep talking, as a permission prompt's Allow and Deny.
+                    Not on a lead's row, whose line is its run's; a held card keeps the row as it is */}
+                {brainstorm != null && brainstormFile != null && lead == null && !agent.ask?.hold ? (
+                    <BrainstormRowLine
+                        model={model}
+                        agent={agent}
+                        state={brainstorm}
+                        f={brainstormFile}
+                        waiting={asking && waitsOnUser(brainstormFile)}
+                    />
+                ) : null}
             </div>
             {/* subagent reveal: the children block expands/collapses via composerReveal (height+opacity).
                 It is not a layout node itself, so its height animation and the row-list reflow don't fight. */}

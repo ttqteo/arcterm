@@ -27,10 +27,28 @@ type turnGit struct {
 	// a background shell or subagent that finished), not a message from you or arcterm. Such turns after one already
 	// unread add nothing to the agent's unread count (unreadagents.ts nextUnread).
 	Woken bool
+	// Arc's notice started it: the line wavesrv or the launcher sends a brainstorm's agent with the id of the run its
+	// Approve started or queued (`brainstorm: run <id>`, `brainstorm: queued <id>`), which the agent only writes down.
+	// Such a turn never adds to the agent's unread count (unreadagents.ts nextUnread).
+	Notice bool
 }
 
 // the prompt Claude Code wakes an agent with when one of its background tasks reports
 const taskNotificationPrefix = "<task-notification>"
+
+// the notices Arc sends a brainstorm's agent once its Approve started or queued a run (brainstormmodel.ts brainstormLine)
+var arcNoticePrefixes = []string{"brainstorm: run ", "brainstorm: queued "}
+
+// isArcNotice reports whether a turn's prompt is one of Arc's notices (arcNoticePrefixes)
+func isArcNotice(text string) bool {
+	text = strings.TrimSpace(text)
+	for _, p := range arcNoticePrefixes {
+		if strings.HasPrefix(text, p) {
+			return true
+		}
+	}
+	return false
+}
 
 // turnOutcome reads turnGit from the current turn, which starts at the last user record that carries human prose, as
 // lastAssistantTurn reads it.
@@ -67,7 +85,10 @@ func turnOutcome(lines []string) turnGit {
 		switch rec.Type {
 		case "user":
 			if text := userText(rec.Message.Content); text != "" {
-				out, commitID, editedBefore = turnGit{Woken: strings.HasPrefix(text, taskNotificationPrefix)}, "", false
+				out, commitID, editedBefore = turnGit{
+					Woken:  strings.HasPrefix(text, taskNotificationPrefix),
+					Notice: isArcNotice(text),
+				}, "", false
 			}
 			for _, b := range blocks {
 				if b.Type == "tool_result" && b.IsError && b.ToolUseID != "" && b.ToolUseID == commitID {

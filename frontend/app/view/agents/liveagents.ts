@@ -99,6 +99,7 @@ export const liveAgentBaseAtom: Atom<AgentVM[]> = atom((get) => {
                 committed: status.committed,
                 edited: status.edited,
                 woken: status.woken,
+                notice: status.notice,
                 loginEmail: blockLoginEmail(block),
                 accountPick: blockAccountPick(block),
                 sleeping: sleepingOf(block?.meta),

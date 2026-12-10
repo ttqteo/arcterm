@@ -721,6 +721,20 @@ describe("openRunLauncher", () => {
         expect(io.calls).toEqual([]);
     });
 
+    // the line wavesrv sends drew as a message you typed: since wavesrv took the send over (51814fa5c), nothing kept the
+    // record Chat pairs it with
+    it("keeps the record of the run line wavesrv sends, once", async () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        openRunLauncher(fakeModel(), AGENT, getBrainstorm(AGENT.id)!, fakeIO());
+        const handback = globalStore.get(launcherPrefillAtom)!.handback!;
+        handback.started("run-42");
+        handback.started("run-42");
+        await flush();
+        expect(brainstormAnswers(AGENT.id)).toMatchObject([
+            { kind: "run", runId: "run-42", text: "brainstorm: run run-42", seen: 0 },
+        ]);
+    });
+
     // the duplicate run: CreateRun took ~20s, the approved line settled when the agent's turn ended, and Approve lit
     // again before the agent had heard the run's id
     it("keeps Approve off from the launcher's Start until the agent records the run", async () => {
