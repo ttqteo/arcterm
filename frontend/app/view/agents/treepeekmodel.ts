@@ -1,7 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pure model for the folded Agent tree's peek: the 20px strip it folds to shows a dot per agent and terminal, and a
+// Pure model for the folded Agent tree's peek: the 20px strip it folds to shows a dot per agent and terminal (a mark per
+// board the tree lists), and a
 // small card opens beside it (a pause on the strip, or Alt held) listing them by project, name and state only, to pick
 // one without unfolding the tree. Rows and digits follow the tree's own order (activeNavRows), so the card's numbers are
 // the Alt+1..9 the tree shows. No React, no Wave runtime imports.
@@ -27,6 +28,16 @@ export interface PeekRow {
     // the split it is a cell of (the split's project), with whether that split is the one on screen: the card frames a
     // split's rows together and the strip joins its dots, as the tree draws a split as one row
     split?: { key: string; shown: boolean };
+    // a board the tree lists (its row shows only the name): the card names it and a click opens it on the stage, the
+    // strip draws its mark. It takes no digit, as the tree's board row is no nav id.
+    board?: PeekBoard;
+}
+
+export interface PeekBoard {
+    key: string; // its boardKey, what stageShownAtom answers while it is the board in front
+    project: string;
+    boardId: string;
+    chatId: string; // the chat it reads, "" for none
 }
 
 export interface PeekGroup {
@@ -61,8 +72,8 @@ function dotOf(vm: AgentVM, unread: number): PeekDot {
  *  roster no longer knows (a service's tab) is left out but keeps its place in the digit count, so a row's digit is
  *  always the Alt+N that reaches it. A folded project folder lists no rows (the tree's order skips it too) and takes no
  *  digit: it is kept as a `folded` header while it holds anything, and left out when empty. A run nested under the agent
- *  that started it and a brainstorm's check session are left out too, keeping their digits. A board lists no row of
- *  its own, and its bubbles are listed like any other agent. `unread` is each agent's count of finished turns not read
+ *  that started it and a brainstorm's check session are left out too, keeping their digits. A board lists a row of
+ *  its own where the tree has it (its name, no digit), and its bubbles are listed like any other agent. `unread` is each agent's count of finished turns not read
  *  (unreadAgentsAtom). */
 export function peekGroups(
     rows: readonly ProjectTreeRow[],
@@ -121,6 +132,18 @@ export function peekGroups(
             groups.push(current);
         }
         if (r.kind === "board") {
+            const key = `${r.boardProject}/${r.boardId}`;
+            const id = `board:${key}`;
+            if (!seen.has(id)) {
+                seen.add(id);
+                current.rows.push({
+                    id,
+                    name: r.name,
+                    dot: "idle",
+                    terminal: false,
+                    board: { key, project: r.boardProject, boardId: r.boardId, chatId: r.chatId },
+                });
+            }
             continue;
         }
         if (r.kind !== "split") {
@@ -155,6 +178,7 @@ export interface PeekStripDot {
     id: string;
     dot: PeekDot;
     gapBefore: boolean;
+    board?: string; // a board's mark in place of a dot: its boardKey
 }
 
 // the strip's dots, grouped: one dot alone, or a split's dots together, which the strip draws joined
@@ -172,7 +196,12 @@ export function peekStripItems(groups: readonly PeekGroup[]): PeekStripItem[] {
     groups.forEach((g) =>
         g.rows.forEach((r, ri) => {
             // a folded group before this one drew no dots, so the gap is only between dots
-            const dot = { id: r.id, dot: r.dot, gapBefore: out.length > 0 && ri === 0 };
+            const dot = {
+                id: r.id,
+                dot: r.dot,
+                gapBefore: out.length > 0 && ri === 0,
+                ...(r.board != null ? { board: r.board.key } : {}),
+            };
             const last = out[out.length - 1];
             if (r.split != null && ri > 0 && last?.split?.key === r.split.key) {
                 last.dots.push(dot);

@@ -24,6 +24,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-11
+- [ ] (arcterm) **Folded Agent list shows boards** (`treepeek.tsx` BoardPeekRow, strip mark; end state checked by
+  boards-split 13b, motion not traced). Fold the Agent list, open a board with no bubble from Library: the strip's lit
+  tile glides from the agent's dot to the board's pen mark, and the mark brightens; pause on the strip: the card lists
+  the board by name, lit; click it on another board's row: that board opens, the card closes.
+
 ## 2026-12-10
 - [ ] (arcterm) **By work: Boards/Councils blocks, Other folds only sleepers** (`flatlist.ts` blockRows,
   `railblocks.ts` foldMarks, `agenttree.tsx` BlockDivider; not seen in the app). In the Agent list, By work: boards
