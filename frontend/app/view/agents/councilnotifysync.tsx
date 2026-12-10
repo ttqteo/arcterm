@@ -5,17 +5,43 @@
 // opens its Summary (when Settings → In-app toasts is on), and an unread dot on its row in the Agent tree
 // (councilUnreadAtom, whatever that setting says). Nothing for a council you are looking at, in Agent's centre column or
 // open in Library's Conversations, nor for those already done when the list first loads. councilnotify.ts decides what is
-// said; the toast's open goes through openCouncil, which picks the host (Agent for a council the tree keeps).
+// said; the toast's open goes through openCouncil, which picks the host (Agent for a council the tree keeps). The list rows
+// are brief, so a council that ends with no answer and a text (whose line may lie past the cut) is read whole before its
+// toast; the dot does not wait for that read.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { getSettingsKeyAtom } from "@/app/store/global";
+import { RpcApi } from "@/app/store/wshclientapi";
+import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { useAtom, useAtomValue } from "jotai";
 import { useEffect, useRef } from "react";
 import { libraryConvViewAtom, libraryCouncilSelAtom, libraryTabAtom, openCouncil } from "../library/librarystore";
 import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
-import { endedNotice, markRead, markUnread, noticeRoute, viewingCouncil, type LibraryShown } from "./councilnotify";
+import {
+    endedBody,
+    endedNotice,
+    markRead,
+    markUnread,
+    noticeNeedsWhole,
+    noticeRoute,
+    viewingCouncil,
+    type LibraryShown,
+} from "./councilnotify";
 import { councilSelAtom, councilUnreadAtom, councilViewAtom, useCouncils } from "./councilstore";
+
+// The toast body from the whole council, for a row whose text may be cut before the line the toast reads (the list rows are
+// brief: council.Brief). A failed read logs and answers the row's body, so the toast still fires, as it would have
+// before the read.
+async function wholeBody(id: string, rowBody: string): Promise<string> {
+    try {
+        const whole = await RpcApi.CouncilGetCommand(TabRpcClient, { id });
+        return whole != null ? endedBody(whole) : rowBody;
+    } catch (err) {
+        console.error(`reading council ${id} for its ended toast failed`, err);
+        return rowBody;
+    }
+}
 
 export function CouncilNotifySync({ model }: { model: AgentsViewModel }): null {
     const councils = useCouncils("");
@@ -60,12 +86,18 @@ export function CouncilNotifySync({ model }: { model: AgentsViewModel }): null {
                 setUnread((set) => markUnread(set, next.id));
             }
             if (route.toast) {
-                pushToast({
-                    title: notice.title,
-                    message: notice.body,
-                    level: next.state === "failed" ? "error" : "info",
-                    onOpen: () => openCouncil(model, next.id, "summary"),
-                });
+                const toast = (body: string) =>
+                    pushToast({
+                        title: notice.title,
+                        message: body,
+                        level: next.state === "failed" ? "error" : "info",
+                        onOpen: () => openCouncil(model, next.id, "summary"),
+                    });
+                if (noticeNeedsWhole(next)) {
+                    void wholeBody(next.id, notice.body).then(toast);
+                } else {
+                    toast(notice.body);
+                }
             }
         }
     }, [councils]);

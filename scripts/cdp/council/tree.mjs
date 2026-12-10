@@ -6,7 +6,8 @@
 // councils and a terminal; a second registered project holds a terminal and no council, and so no council rows. Nothing
 // here starts a council or calls a model: New council only opens Setup, and Remove from queue (a queued council, step 10)
 // and Pin / Unpin (the Report's tab bar and a council's row in Conversations under the Council chip, step 11) have their stop and
-// pin commands replaced in the page. Steps 11d to 11f (docs/superpowers/plans/2026-11-03-council-ux.md, Task 6) check the tree rule with two
+// pin commands replaced in the page. Step 8b (docs/superpowers/specs/2026-12-10-large-answers-fixups-design.md, decision 4)
+// refuses one councilget in the page, so a council that ends with no answer reaches the page as a brief list row. Steps 11d to 11f (docs/superpowers/plans/2026-11-03-council-ux.md, Task 6) check the tree rule with two
 // councils placed three days back and marked opened: the pinned one drawn at its folder's top, the unpinned one off the
 // tree, and Unpin from the Report taking the pinned one off too. Step 11g
 // (docs/superpowers/plans/2026-11-03-council-ux-fix-1.md) does the same for a pinned, stopped council with no summary,
@@ -505,6 +506,153 @@ export const councilTree = {
             "8. a council that ends while Setup shows raises a Council done toast and an unread dot; the toast opens its Summary and clears the dot",
             running && onSetup && toasted && dotted && clicked && summary && read,
             JSON.stringify({ running, onSetup, toasted, dotted, clicked, summary, read })
+        );
+
+        // 8b. a council that ends with no answer, its summary opening with more than 1,000 runes before the line the toast
+        // reads, reaches the page as a brief list row. The page's rpc client refuses every councilget for it until the page's
+        // list holds its ended row, so each change event's read (the announce below, and the one wavesrv's folder watch
+        // publishes for the file) fails and reloadChanged falls back to the brief list read, whose row cuts the text to 1,000
+        // runes. Refusing only the first councilget is not enough: the other event's read would then put the whole council
+        // in the list. A store subscription records the first row the list holds for it that says done, which is what the
+        // toast's notice is drawn from. The toast's own read (councilnotifysync.tsx wholeBody) comes after that row landed,
+        // so it goes through, and the toast says the line of the whole council, the one endedNotice gives for it (spec
+        // 2026-12-10-large-answers-fixups, decision 4), and not the feature the cut row alone would fall to.
+        const longEnd = `${COUNCIL_ID_PREFIX}ended-long`;
+        const longLine = "Ship the Stage fix first.";
+        // 1,800 runes of quote marks with nothing after them (lines that strip to nothing), then the line
+        const longText = `${"> \n".repeat(600)}${longLine} The rest waits on a measurement.`;
+        await seedCouncil(h, ctx, "round2", { id: longEnd });
+        const longRunning = await until(`${rowMeta(longEnd)} === "Running"`);
+        // step 8's toast, taken away by its click, is still in the page while it leaves: wait for it to go
+        const noneBefore = await until(`${toastsWith("Council done")}.length === 0`);
+        const watchFirstDone = `const S = await mod("app/view/agents/councilstore.ts");
+            window.__councilFirstDoneOff?.();
+            window.__councilFirstDone = null;
+            const read = () => (globalStore.get(S.councilListAtom("")) ?? []).find((c) => c.id === ${JSON.stringify(longEnd)});
+            window.__councilFirstDoneOff = globalStore.sub(S.councilListAtom(""), () => {
+                const row = read();
+                if (window.__councilFirstDone == null && row?.state === "done") {
+                    window.__councilFirstDone = { runes: [...(row.summary?.text ?? "")].length };
+                }
+            });
+            return true;`;
+        const unwatchFirstDone = `window.__councilFirstDoneOff?.(); delete window.__councilFirstDoneOff; true`;
+        const refuseUntilListed = `(() => {
+            const client = window.TabRpcClient;
+            if (client.__councilGetRefused) return false;
+            const orig = client.wshRpcCall;
+            client.__councilGetRefused = orig;
+            window.__councilGetSeen = { calls: 0, refused: 0 };
+            client.wshRpcCall = function (command, data, opts) {
+                if (command === "councilget" && data?.id === ${JSON.stringify(longEnd)}) {
+                    const seen = window.__councilGetSeen;
+                    seen.calls++;
+                    if (window.__councilFirstDone == null) {
+                        seen.refused++;
+                        return Promise.reject(new Error("cdp: councilget is refused until the list holds the ended row"));
+                    }
+                }
+                return orig.call(this, command, data, opts);
+            };
+            return true;
+        })()`;
+        const refuseOff = `(() => {
+            const client = window.TabRpcClient;
+            if (!client?.__councilGetRefused) return false;
+            client.wshRpcCall = client.__councilGetRefused;
+            delete client.__councilGetRefused;
+            return true;
+        })()`;
+        let longWritten = null;
+        let longRow = null;
+        let longFirst = null;
+        let longSeen = null;
+        let longBodies = [];
+        let longToasted = false;
+        let longDotted = false;
+        let longOpened = false;
+        let longRead = false;
+        let wrapped = false;
+        try {
+            await agentPage(h, watchFirstDone);
+            wrapped = await h.ev(refuseUntilListed);
+            writeCouncil(ctx, "done", {
+                id: longEnd,
+                edit: (c) => {
+                    delete c.summary.answer;
+                    c.summary.text = longText;
+                    longWritten = c;
+                },
+            });
+            await announceCouncil(h, ctx, longEnd);
+            longToasted = await until(`${toastsWith("Council done")}.length === 1`);
+            longDotted = await until(`${unreadDot(longEnd)} && ${rowMeta(longEnd)} === "Done"`);
+            // a second toast would come from the list changing again: none does
+            await sleep(NOTICE_SETTLE_MS);
+            longBodies = await h.ev(
+                `${toastsWith("Council done")}.map((t) => (t.children[1]?.textContent ?? "").trim())`
+            );
+            longSeen = await h.ev(`window.__councilGetSeen ?? null`);
+            // the first row the list held for it that said done: the brief row, its text cut to 1,000 runes
+            longFirst = await h.ev(`window.__councilFirstDone ?? null`);
+            // what the list holds for it now (a later read can have put the whole council in it)
+            longRow = await agentPage(
+                h,
+                `const S = await mod("app/view/agents/councilstore.ts");
+                const row = (globalStore.get(S.councilListAtom("")) ?? []).find((c) => c.id === ${JSON.stringify(longEnd)});
+                return { state: row?.state ?? null, runes: [...(row?.summary?.text ?? "")].length };`
+            );
+            await h.shot("cdp-shots/council-tree-ended-long.png");
+            // the toast's click opens its Summary and clears the dot, as in step 8; it also takes the toast away
+            await h.ev(`(() => {
+                const t = ${toastsWith("Council done")}[0];
+                if (!t) return false;
+                t.click();
+                return true;
+            })()`);
+            longOpened = await until(present("[data-council-summary]"));
+            longRead = await until(`!${unreadDot(longEnd)}`);
+        } finally {
+            await h.ev(refuseOff);
+            await h.ev(unwatchFirstDone);
+        }
+        const longWhole = await agentPage(
+            h,
+            `const N = await mod("app/view/agents/councilnotify.ts");
+            const next = ${JSON.stringify(longWritten)};
+            return N.endedNotice({ ...next, state: "running" }, next, false);`
+        );
+        rec(
+            "8b. a council that ends with no answer and a summary whose first line lies past 1,000 runes, reaching the page as a brief list row, raises one Council done toast whose body is that line, the one endedNotice gives for the whole council, and the toast opens its Summary",
+            longRunning &&
+                noneBefore &&
+                wrapped === true &&
+                longFirst?.runes === 1000 &&
+                longSeen?.refused >= 1 &&
+                longSeen.calls > longSeen.refused &&
+                longToasted &&
+                longDotted &&
+                longBodies.length === 1 &&
+                longBodies[0] === longLine &&
+                longWhole?.body === longLine &&
+                longBodies[0] === longWhole.body &&
+                longBodies[0] !== loadCouncilFixture("round2").feature.trim() &&
+                longOpened &&
+                longRead,
+            JSON.stringify({
+                longRunning,
+                noneBefore,
+                wrapped,
+                longFirst,
+                longRow,
+                longSeen,
+                longToasted,
+                longDotted,
+                longBodies,
+                longWhole,
+                longOpened,
+                longRead,
+            })
         );
 
         // 9. one that ends while you are looking at it says nothing
