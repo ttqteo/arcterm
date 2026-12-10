@@ -12,8 +12,11 @@ import (
 
 // The word lists (spec 2026-12-09-study-tips-design.md, decision 21): data files that ship inside wavesrv, which a day's
 // list of new words falls back on when the notebook has too few New words. No model is called to make them. Each is a
-// pkg/study/decks/<name>.json of {"name", "title", "words": [{"word", "vi", "pos", "ipa", "sentence"}]}: the sentence holds
-// the word as written (case aside) so the review card can bold it, the IPA is between slashes, and no word is in two lists.
+// pkg/study/decks/<name>.json of {"name", "title", "words": [{"word", "vi", "pos", "ipa", "sentence", "def", "syn"}]}: the
+// sentence holds the word as written (case aside) so the review card can bold it, the IPA is between slashes, and no word
+// is in two lists. The def is its meaning in a learner's dictionary's words (plain words, about 14 at most, none of the
+// headword's own family, and it fits the sense the sentence uses), the syn one close word or short phrase that is not the
+// headword; the Vietnamese comes second, under them (spec 2026-12-10-study-five-features-design.md, decision 1).
 // TestDecksWellFormed holds every file to that.
 
 //go:embed decks/*.json
@@ -30,6 +33,8 @@ type DeckWord struct {
 	Pos      string `json:"pos"`
 	Ipa      string `json:"ipa"`
 	Sentence string `json:"sentence"`
+	Def      string `json:"def"`
+	Syn      string `json:"syn"`
 }
 
 // Deck is one word list: Name is its file's name, Title what it is called.
