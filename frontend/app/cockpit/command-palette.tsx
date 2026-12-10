@@ -62,6 +62,7 @@ import { workOnInitiative } from "@/app/view/jarvis/initiativeworkaction";
 import { openAddress, openTarget } from "@/app/view/jarvis/openref";
 import { jarvisHiddenAtom, showJarvis } from "@/app/view/jarvis/pethidestore";
 import { taskListAtom } from "@/app/view/jarvis/tasksstore";
+import { startStudyAgent } from "@/app/view/study/studyagent";
 import { formatChordString } from "@/util/keysym";
 import { joinRepoPath, sameRepoPath } from "@/util/paths";
 import { isMacOS } from "@/util/platformutil";
@@ -570,6 +571,8 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
             ...buildCommandItems(bindings, postCloseContext(surface)),
             ...buildExtraItems({
                 openNewProject: () => globalStore.set(model.newProjectOpenAtom, true),
+                // the palette closes as the row runs; a launch that fails says why on a toast (startStudyAgent)
+                newStudyAgent: () => fireAndForget(() => startStudyAgent(model)),
                 openToolPicker: () => openToolPicker(model),
                 reloadWindow: () => window.location.reload(),
                 jarvisHidden,

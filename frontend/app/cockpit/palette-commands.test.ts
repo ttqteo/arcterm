@@ -121,6 +121,7 @@ describe("buildCommandItems", () => {
 describe("buildExtraItems", () => {
     const deps = () => ({
         openNewProject: vi.fn(),
+        newStudyAgent: vi.fn(),
         openToolPicker: vi.fn(),
         reloadWindow: vi.fn(),
         jarvisHidden: false,
@@ -131,6 +132,7 @@ describe("buildExtraItems", () => {
         const items = buildExtraItems(deps());
         expect(items.map((i) => [i.key, i.drill])).toEqual([
             ["cmd:new-project", undefined],
+            ["cmd:new-study-agent", undefined],
             ["cmd:open-tool", undefined],
             ["cmd:reload-window", undefined],
             ["cmd:theme", "theme"],
@@ -155,6 +157,16 @@ describe("buildExtraItems", () => {
         const d = deps();
         buildExtraItems(d)[0].run();
         expect(d.openNewProject).toHaveBeenCalled();
+    });
+    it("lists New study agent, a row with no chord, and starts the study agent from it", () => {
+        const d = deps();
+        const item = buildExtraItems(d).find((i) => i.key === "cmd:new-study-agent");
+        expect(item).toMatchObject({ title: "New study agent", group: "Global" });
+        expect(item?.keys).toBeUndefined();
+        expect(item?.drill).toBeUndefined();
+        item?.run();
+        expect(d.newStudyAgent).toHaveBeenCalledTimes(1);
+        expect(d.openNewProject).not.toHaveBeenCalled();
     });
     it("lists Show Jarvis only while Jarvis is hidden, and it shows Jarvis", () => {
         expect(buildExtraItems(deps()).some((i) => i.key === "cmd:show-jarvis")).toBe(false);

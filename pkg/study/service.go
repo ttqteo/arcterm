@@ -260,16 +260,24 @@ func (s *Service) beginMessage(session, text, kind, own, level string) (wshrpc.S
 	return note, true
 }
 
-// Prompt is the UserPromptSubmit hook's ask: the context line for the next turn, "" when the toggle is off or there is no
-// block or session to keep a record under (the hook has already left out a run's agent and a nested session). While on, a
-// message worth a correction also gets its pending note and the toggle line due on it. While off, the first message after
-// a stretch with the toggle on gets the `off` line. A record that cannot be made is logged and does not cost the line.
+// englishOn says whether English mode reaches the block now: the toggle is on, or the block is the study agent, which is
+// always in English mode (Config.StudyAgent). The func is asked only while the toggle is off, because it reads the block
+// from the store, and a study agent's session never gets the `off` line.
+func (s *Service) englishOn(st VaultState, blockId string) bool {
+	return st.EnglishOnly || (blockId != "" && s.studyAgent(blockId))
+}
+
+// Prompt is the UserPromptSubmit hook's ask: the context line for the next turn, "" when English mode is off for the block
+// (the toggle is off and the block is no study agent) or there is no block or session to keep a record under (the hook has
+// already left out a run's agent and a nested session). While on, a message worth a correction also gets its pending note
+// and the toggle line due on it. While off, the first message after a stretch with the toggle on gets the `off` line. A
+// record that cannot be made is logged and does not cost the line.
 func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (string, error) {
 	if d.BlockId == "" || d.Session == "" || strings.TrimSpace(d.Prompt) == "" {
 		return "", nil
 	}
 	st := s.vaultState()
-	if !st.EnglishOnly {
+	if !s.englishOn(st, d.BlockId) {
 		s.setLastStudy(d.Session, false)
 		if err := s.markOff(d.Session, d.Prompt, st.Level); err != nil {
 			log.Printf("[study] recording the off line: %v", err)
@@ -311,7 +319,8 @@ func (s *Service) markOff(session, prompt, level string) error {
 
 // HookBegin is the mod's ask for the call to run in the agent's own claude: the key to end it with, the system prompt and
 // the prompt. An empty Key means there is nothing to do: the toggle is off, the message is a command or too short, its
-// note is done already, or the reply follows a message that was no study message. With the toggle off it costs one stat.
+// note is done already, or the reply follows a message that was no study message. A study agent's block is on whatever the
+// toggle says. With the toggle off it costs one stat, and the read of a block with a message to look at.
 func (s *Service) HookBegin(ctx context.Context, d wshrpc.CommandStudyHookBeginData) (wshrpc.CommandStudyHookBeginRtnData, error) {
 	var none wshrpc.CommandStudyHookBeginRtnData
 	if d.BlockId == "" || d.Session == "" {
@@ -321,7 +330,7 @@ func (s *Service) HookBegin(ctx context.Context, d wshrpc.CommandStudyHookBeginD
 		return none, fmt.Errorf("study: a hook call is for a %q or a %q, not %q", wshrpc.StudyKind_User, wshrpc.StudyKind_Reply, d.Kind)
 	}
 	st := s.vaultState()
-	if !st.EnglishOnly || strings.TrimSpace(d.Text) == "" {
+	if strings.TrimSpace(d.Text) == "" || !s.englishOn(st, d.BlockId) {
 		return none, nil
 	}
 	kind, key := d.Kind, Key(d.Text)
@@ -552,7 +561,8 @@ func (s *Service) failedNote(session, key, kind string) wshrpc.StudyNote {
 // pending or has none, because someone is looking at it. A stored note, done or failed, is answered as it is. Otherwise
 // the mod's call is waited for (HookAppear to begin, HookMax to end), and when it does not come the headless claude runs
 // once; a second ask for the same note joins the first. A call that fails or runs late stores state failed. A message that
-// is no study message, or a note asked for while the toggle is off with none stored, is answered failed without a call.
+// is no study message, or a note asked for while English mode is off for the block (the toggle is off and the block is no
+// study agent) with none stored, is answered failed without a call.
 func (s *Service) NoteAsk(ctx context.Context, d wshrpc.CommandStudyNoteAskData) (wshrpc.StudyNote, error) {
 	if d.Session == "" || strings.TrimSpace(d.Text) == "" {
 		return wshrpc.StudyNote{}, errors.New("study: a note ask needs a session and the message's text")
@@ -576,7 +586,7 @@ func (s *Service) NoteAsk(ctx context.Context, d wshrpc.CommandStudyNoteAskData)
 	}
 	st := s.vaultState()
 	if !found {
-		if !st.EnglishOnly {
+		if !s.englishOn(st, d.BlockId) {
 			return s.failedNote(d.Session, key, kind), nil
 		}
 		if kind == wshrpc.StudyKind_Reply {
