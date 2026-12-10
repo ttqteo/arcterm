@@ -222,7 +222,7 @@ func notifyWorkerParents(ctx context.Context) {
 			if factsTabIsConductor(facts, parent.TabId) && compactConductorFirst(ctx, parent, false) {
 				continue
 			}
-			deliverAgentMessage(parent.blockId, workerNoticeLine(row, f.TurnEnd))
+			deliverSystemMessage(parent.blockId, workerNoticeLine(row, f.TurnEnd))
 			told[parent.TabId] = true
 			finishNotice(ctx, row, key, now, waveobj.MetaMapType{waveobj.MetaKey_AgentNoticeOwed: nil, waveobj.MetaKey_AgentNoticeTs: now.UnixMilli()})
 		case agentworker.NoticeWake:

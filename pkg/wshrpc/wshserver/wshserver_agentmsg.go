@@ -25,6 +25,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/brainstormcheck"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
+	"github.com/wavetermdev/waveterm/pkg/sysmsg"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -77,6 +78,13 @@ var loadAgentRosterFacts = readAgentRosterFacts
 
 // deliverAgentMessage hands a message to a session. A var so tests need no live session.
 var deliverAgentMessage = orchestrate.SendToSession
+
+// deliverSystemMessage hands a session a message arcterm wrote itself (a run's outcome, a worker's notice, a brainstorm
+// line), noted first so the study check knows it from what the person typed (pkg/sysmsg).
+func deliverSystemMessage(blockId, text string) {
+	sysmsg.Note(blockId, text)
+	deliverAgentMessage(blockId, text)
+}
 
 // blockTranscriptMeta is the transcript path a block's agent hook recorded on it. A var so tests need no block.
 var blockTranscriptMeta = readBlockTranscriptMeta

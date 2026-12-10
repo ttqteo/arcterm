@@ -19,6 +19,7 @@ import (
 	"time"
 
 	. "github.com/wavetermdev/waveterm/pkg/study"
+	"github.com/wavetermdev/waveterm/pkg/sysmsg"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -285,6 +286,32 @@ func TestServicePromptKeepsTheLineForWhatIsNoStudyMessage(t *testing.T) {
 		if line, err := e.svc.Prompt(context.Background(), d); line != "" || err != nil {
 			t.Errorf("Prompt(%+v) = %q, %v, want nothing", d, line, err)
 		}
+	}
+}
+
+func TestServiceAMessageArctermSentGetsNoCheck(t *testing.T) {
+	e := newSvcEnv(t)
+	e.on(t)
+	const nudge = "The app restarted while you were working. Check the working tree and carry on where you left off."
+	sysmsg.Note(svcBlock, nudge)
+	if line := e.prompt(t, nudge); line == "" {
+		t.Error("Prompt of arcterm's nudge gave no line: the reply is still in the level's English")
+	}
+	if call := e.begin(t, wshrpc.StudyKind_User, nudge); call.Key != "" {
+		t.Errorf("HookBegin of arcterm's nudge began a call: %+v", call)
+	}
+	if call := e.begin(t, wshrpc.StudyKind_Reply, "I checked the tree and the tests pass now."); call.Key != "" {
+		t.Errorf("the reply to arcterm's nudge began a call: %+v", call)
+	}
+	if list := e.notes.List(svcSession); len(list) != 0 {
+		t.Errorf("arcterm's nudge made notes: %+v", list)
+	}
+	if got := e.day().Messages; got != 0 {
+		t.Errorf("Messages = %d, want arcterm's nudge not counted", got)
+	}
+	// the person's own message after it is checked as ever
+	if call := e.begin(t, wshrpc.StudyKind_User, svcMsg); call.Key == "" {
+		t.Error("the person's message after the nudge got no call")
 	}
 }
 

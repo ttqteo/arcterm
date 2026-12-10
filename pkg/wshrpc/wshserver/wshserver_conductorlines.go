@@ -123,7 +123,7 @@ func notifyConductors(ctx context.Context) {
 				continue
 			}
 		} else {
-			deliverAgentMessage(row.blockId, message)
+			deliverSystemMessage(row.blockId, message)
 		}
 		forgetWorkerAbsence(key)
 	}

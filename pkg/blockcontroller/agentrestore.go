@@ -19,6 +19,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentsleep"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
+	"github.com/wavetermdev/waveterm/pkg/sysmsg"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
@@ -319,6 +320,8 @@ func restoreStartArgs(blockId string, meta waveobj.MetaMapType, args []string) [
 	if !ok {
 		return args
 	}
+	// the agent's first turn is arcterm's English, not the person's: the study check passes it over
+	sysmsg.Note(blockId, nudge)
 	return nudged
 }
 

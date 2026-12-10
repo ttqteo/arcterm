@@ -32,6 +32,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- English study no longer corrects the messages arcterm sends to an agent itself, such as the note after a restart, a
+  run's outcome or a worker's notice. Only what you type gets a correction.
+
 ## 1.18.0 — 2026-12-10
 
 ### Changed
