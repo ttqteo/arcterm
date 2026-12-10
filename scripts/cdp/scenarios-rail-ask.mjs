@@ -724,6 +724,8 @@ export default function (kit) {
                 const done = await turnShows(id, `t.state === "done" && t.line == null && !t.caret`);
                 const dotGone = !(await h.ev(TAB_DOT));
                 await shot(h, "2-done");
+                // What's new's picture of this feature (CHANGELOG's big line)
+                await h.whatsnewShot("rail-ask", { selector: 'aside[aria-label="Agent details"]', version: "1.17.0" }).catch((e) => console.log(`whatsnew shot rail-ask: ${e.message}`));
 
                 rec(
                     `${name} (staged): with no question asked the strip has no Ask tab; once the passage is staged and openRailAsk ran, the Ask tab is selected, the pane shows the passage above its box (${JSON.stringify(PASSAGE.slice(0, 24))}…) and the caret is in the box, empty and enabled, and the rail is at its wide width`,

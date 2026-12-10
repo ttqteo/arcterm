@@ -473,6 +473,8 @@ export default function (kit) {
             await run("1. fix", async (name) => {
                 const got = await read(U1);
                 await shot(h, "1-fix");
+                // What's new's picture of this feature (CHANGELOG's big line)
+                await h.whatsnewShot("study-fix", { selector: `[data-agent-chat="${A}"]`, version: "1.18.0" }).catch((e) => console.log(`whatsnew shot study-fix: ${e.message}`));
                 rec(
                     `${name}: under the message, [data-chat-study-box] holds Better (${U1_BETTER}), Fix (two mistakes, "is fail" struck through, "is failing" and the reason) and Also, in that order`,
                     drawn &&

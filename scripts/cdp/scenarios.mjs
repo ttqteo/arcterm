@@ -18359,6 +18359,8 @@ const railSessionToggles = {
             };
         })()`);
         await h.shot("cdp-shots/rail-session-toggles-open.png");
+        // What's new's picture of this feature (CHANGELOG's big line)
+        await h.whatsnewShot("session-toggles", { selector: "[data-rail-session-toggles]", version: "1.16.0", pad: 40 }).catch((e) => console.log(`whatsnew shot session-toggles: ${e.message}`));
         rec(
             "1. opening the breakdown asks the session, and its MCP servers and skills show with switches at its state",
             opened.ok === true &&
@@ -56008,6 +56010,8 @@ const agentListFlat = {
                 };
             })()`);
             await h.shot(ALF_SHOT(1, "Tree"));
+            // What's new's picture of this feature (CHANGELOG's big line)
+            await h.whatsnewShot("agent-list-flat", { selector: "[data-agent-tree]", version: "1.16.0", pad: 8, size: { width: 640, height: 320 } }).catch((e) => console.log(`whatsnew shot agent-list-flat: ${e.message}`));
             rec(
                 "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal in its line's muted ink, the agent with no project \"no folder\" fainter; portfolio-journal reads whole and its model gives way, arcterm keeps its model; each bubble names its project › its board; the board row and the run row name their projects",
                 up &&
@@ -68563,8 +68567,8 @@ const toolsWorktreeGone = {
 };
 
 // --- What's new (frontend/app/cockpit/whatsnewsheet.tsx) -------------------------------------------------------------
-// The footer's version opens the release notes read from CHANGELOG.md: the latest releases, each led by its highlights as
-// cards with every other note under one fold line, and Try it on a note lands on its feature.
+// The footer's version opens the release notes read from CHANGELOG.md: Features, every big note as a picture card, and
+// Releases, each release's notes as text under one fold line; Try it on a note lands on its feature.
 const whatsNew = {
     name: "whats-new",
     surface: "cockpit",
@@ -68603,13 +68607,15 @@ const whatsNew = {
             return {
                 months: [...document.querySelectorAll("[data-whats-new] [data-whats-new-month]")].map((m) => m.dataset.whatsNewMonth),
                 rows: rows.length,
-                led: rows.filter((r) => !!r.querySelector("img[data-whats-new-shot], [data-whats-new-icon] svg")).length,
+                pictured: rows.filter((r) => !!r.querySelector("img[data-whats-new-shot]")).length,
+                icons: document.querySelectorAll("[data-whats-new] [data-whats-new-icon]").length,
+                columns: rows.length > 1 && Math.round(rows[0].getBoundingClientRect().top) === Math.round(rows[1].getBoundingClientRect().top),
                 older: !!document.querySelector("[data-whats-new] [data-whats-new-older]"),
             };
         })()`);
         rec(
-            "3. the version opens What's new on Features: big notes under their months, each led by its picture or icon",
-            features.rows > 0 && features.months.length >= 1 && features.months.length <= 2 && features.led === features.rows,
+            "3. the version opens What's new on Features: big notes as cards in two columns under their months, pictures and no icons",
+            features.rows > 0 && features.months.length >= 1 && features.months.length <= 2 && features.pictured > 0 && features.icons === 0 && features.columns,
             JSON.stringify(features)
         );
         // a feature's picture is served from public/whatsnew; wait for the first to draw before the shot
@@ -68666,11 +68672,10 @@ const whatsNew = {
         const rows = await h.ev(`(() => {
             const r = document.querySelector("[data-whats-new] [data-release]");
             const lis = [...r.querySelectorAll("li")];
-            return { rows: lis.length, iconed: lis.filter((li) => !!li.querySelector("[data-whats-new-icon] svg")).length,
-                icons: [...new Set(lis.map((li) => li.querySelector("[data-whats-new-icon]")?.dataset.whatsNewIcon))].length,
+            return { rows: lis.length, icons: lis.filter((li) => !!li.querySelector("svg")).length,
                 tagged: r.querySelectorAll("[data-whats-new-feature-tag]").length };
         })()`);
-        rec("5b. every note leads with an icon, and they differ", rows.rows > 0 && rows.iconed === rows.rows && rows.icons > 1, JSON.stringify(rows));
+        rec("5b. the notes are text: no note leads with an icon", rows.rows > 0 && rows.icons === 0, JSON.stringify(rows));
 
         // a Try it may sit inside a fold: open them all
         await h.ev(`document.querySelectorAll('[data-whats-new] [data-whats-new-more][aria-expanded="false"]').forEach((b) => b.click())`);

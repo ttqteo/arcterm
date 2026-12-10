@@ -20,11 +20,12 @@ with `<!-- try: <id> -->`, the id of a global keybinding (`buildGlobalBindings` 
 runs it. `whatsnew.test.ts` fails on an id that is gone.
 
 A new feature someone would open the app to try ends with `<!-- big -->` (either order beside a try comment): What's
-new draws it as one of its release's cards and folds every other line under a count. At most 5 per release, and
-`whatsnew.test.ts` fails a release with more; a fix, a tweak or a rename is never big.
+new's Features view draws it as a card. At most 5 per release, and `whatsnew.test.ts` fails a release with more; a fix,
+a tweak or a rename is never big.
 
 A big line ends with `<!-- shot: <file> -->`, a picture of the feature in `public/whatsnew/` that its card shows above
-the title, or with `<!-- shot: none -->` when there is nothing to picture. Make the picture with the feature on screen
+the title, or with `<!-- shot: none -->` when there is nothing to picture (a `wsh` command, a behaviour): a feature
+with a screen gets its picture, since a card without one is only text. Make the picture with the feature on screen
 in the dev app: `node scripts/whatsnew-shot.mjs <topic> [--selector <css>]` writes a 2:1 WebP named
 `<version>-<topic>.webp` and prints the comment (a scenario calls `h.whatsnewShot(topic, { selector })`).
 `whatsnew.test.ts` fails a big line with neither (in Unreleased and from 1.9.0 on), a missing file, one over 120 KB,
@@ -34,8 +35,15 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- What's new shows each feature as a card with a picture of it, two to a row, and no longer puts an icon on every line.
+  The features from 1.15 to 1.18 now have their pictures.
 - In Chat, with text selected, Ctrl+C (⌘C on a Mac) copies it and shows the Copy button's check. A bare c no longer
   copies.
+
+### Fixed
+
+- The `/` command list in Chat no longer shows on top of What's new or another dialog opened while you type. It comes
+  back when the dialog closes.
 
 ## 1.18.1 — 2026-12-10
 
@@ -81,11 +89,11 @@ and a picture given to a line that is not big.
   spaced review, with the English words you look up in Quick translate through its new Add to notebook button. A Study
   tab, last in the Agent rail, gives you a typed interview question each day (from your own notes folder once you pick
   one) and your notebook; the Study surface, after Usage, shows your progress, your words and the Monday recap that moves
-  your level up or down. `/study` teaches a text you paste. <!-- big --> <!-- shot: none -->
+  your level up or down. `/study` teaches a text you paste. <!-- big --> <!-- shot: 1.18.0-study-fix.webp -->
 - **Tips tab**: the Study surface has a third tab, after Overview and Words, with five habits that make English stick
   (reading, learning words, the mistakes you repeat, writing, a 20-minute day). Its mistakes table lists each kind of
   slip with your own wrong and right sentence, the one you repeat most first; a tip anywhere else in the app opens this
-  tab at its row. <!-- big --> <!-- shot: none -->
+  tab at its row. <!-- big --> <!-- shot: 1.18.0-study-tips.webp -->
 - **Tips where you need them**: a correction that catches a kind of mistake that has a tip (articles, plurals,
   third-person -s, tense, word-for-word translation, prepositions, word order) shows one line of advice under the fix
   the first three times, then a small `tip` button that opens it. The Reading card for a long paste says how to read it:
@@ -113,7 +121,7 @@ and a picture given to a line that is not big.
   add it gets a short definition in plain English, one close word, the Vietnamese, how it is said and what part of
   speech it is, taken from your sentence, so "run" means what it means there. Every word now shows its English meaning
   first, with the Vietnamese small beneath it; on a review card the Vietnamese waits behind a tap (or `V`), so you think
-  in English first. <!-- big --> <!-- shot: none -->
+  in English first. <!-- big --> <!-- shot: 1.18.0-study-add-word.webp -->
 - **Monthly test**: a Test tab, last on the Study surface, checks your writing, reading and listening once a month, in
   about 25 minutes. You write a short email, read a text and answer 5 questions, then listen to a passage (arcterm reads
   it aloud, twice at most, and the text stays hidden) and answer 3. A new test is written for your work each month, and
@@ -121,12 +129,12 @@ and a picture given to a line that is not big.
   (A2 to C1, not an official one) with two things to work on, and Overview draws your levels month by month. The Study
   tab's dot shows from the first working day of the month until you have taken it. The test never changes your level
   by itself: when its result is two or more steps from your level it offers Change level, and you decide.
-  <!-- big --> <!-- shot: none -->
+  <!-- big --> <!-- shot: 1.18.0-study-test.webp -->
 - **New study agent**: a button on the Study surface, and a row in the command palette, opens an English tutor: a Claude
   agent in No folder, so it cannot touch your code. It greets you and asks one easy question about your work or your
   day, then goes on at your level. It always answers in English and corrects your messages, even when English only is
   off (its chip under the chat box reads `English · tutor`); your other agents still follow the switch. Paste a text any
-  time and it runs `/study`. <!-- big --> <!-- shot: none -->
+  time and it runs `/study`. <!-- big --> <!-- shot: 1.18.0-study-agent.webp -->
 - **Study tour**: the first time you open the Study surface, eight short steps with a spotlight and a card show how to
   use study mode and how often (every day, every week, every month). `→` or `Enter` goes on, `←` goes back and `Esc`
   ends it. Take the tour again is the first row on the Tips tab.
@@ -230,7 +238,7 @@ and a picture given to a line that is not big.
   merge it into another. Right-click an agent and pick Move to block to file it in another block, or New block… to start
   one of your own, which stays even with a single agent. Pinned agents stay at the top in a block of their own, five at
   most, and a sleeping agent with an unread turn keeps its row in its block. By work is the default for anyone who never
-  picked a list; No grouping and By project are still in Settings → Appearance → Agent list. <!-- big --> <!-- shot: none -->
+  picked a list; No grouping and By project are still in Settings → Appearance → Agent list. <!-- big --> <!-- shot: 1.17.0-rail-blocks.webp -->
 - On the Agent surface a button beside the project filter in the app bar sets how the rail is laid out (By work, No
   grouping or By project), and names the one in use; with no grouping it is just the panel icon. It writes the same
   setting as Settings → Appearance → Agent list, so turning grouping off is one click and so is turning it back on.
@@ -239,7 +247,7 @@ and a picture given to a line that is not big.
   nothing; when the session turns out to have work in it, it offers a spec, a brainstorm or a run at the end.
 - Select a passage in Chat and press `a` (or pick Ask privately in the selection's menu) to open the Ask tab on the
   right rail and ask about it on Sonnet without sending the agent anything. The answer flows in as it is written, and
-  one button puts it into the agent's chat box as a draft you edit and send. <!-- big --> <!-- shot: none -->
+  one button puts it into the agent's chat box as a draft you edit and send. <!-- big --> <!-- shot: 1.17.0-rail-ask.webp -->
 - Boards can be renamed: the pencil in Library → Boards, a double-click on the board's title, or
   `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 - When Claude's safeguards move an agent's session to Opus 4.8, its header and Chat's model chip say so: a shield
@@ -373,12 +381,12 @@ and a picture given to a line that is not big.
   round still opens to why it failed first), and a Final stage that passed shows it. The Final stage pane also draws
   `go test`, vitest and final-verify output as a Tests card above the output: passed, failed and skipped counts, and
   a row per failure with its name, where and message, five of them before "N more".
-- A live Claude agent's session breakdown in the Agent rail lists its MCP servers and skills, each with a switch: an MCP server turns on or off through Claude's own `/mcp`, a skill for this project (or, with the globe, every project) as `/skills` does, and each row shows what the session reports, with the reason when a change did not take. <!-- big --> <!-- shot: none -->
-- An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
+- A live Claude agent's session breakdown in the Agent rail lists its MCP servers and skills, each with a switch: an MCP server turns on or off through Claude's own `/mcp`, a skill for this project (or, with the globe, every project) as `/skills` does, and each row shows what the session reports, with the reason when a change did not take. <!-- big --> <!-- shot: 1.16.0-session-toggles.webp -->
+- An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: 1.16.0-conductor.webp -->
 - An autonomous initiative can land on its own branch and be merged once at the end, with Check and Verify on the merged result.
 - You can Pause an autonomous initiative (live runs finish, nothing new starts), and its conductor checks in with you when the initiative grows to twice the chunks it started with; Keep going, Stop, Resume and the done report are cards in Waiting on you, with the conductor's state and a control band on the initiative in Jarvis.
 - An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
-- The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
+- The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: 1.16.0-agent-list-flat.webp -->
 - The Jobs popover says how long a heavy command usually takes here ("usually ~1m", from its last runs), turns it
   into "longer than usual" once a run goes well past that, and tells the next job in line its turn ("turn in ~40s")
   when it waits on a busy slot. A wait on low memory shows no time: nothing in the queue can tell when RAM frees.
@@ -562,7 +570,7 @@ and a picture given to a line that is not big.
 - A chat window open over a board now steps aside while you work on the board: drag, scroll or press a tool key on the
   canvas and the window tucks into a slim strip beside the + button that shows the agent's name and state, never its
   messages. Click the strip or the bubble to bring the window back. The new Split button in the window's bar puts the
-  chat in a column beside the board instead, so it covers nothing; the board keeps your choice. <!-- big --> <!-- shot: none -->
+  chat in a column beside the board instead, so it covers nothing; the board keeps your choice. <!-- big --> <!-- shot: 1.15.0-board-chat-split.webp -->
 - A command an agent moved into `wsh detach` now shows under that agent in the Agent tree, so you can tell which agent started it. It reads `detached · running` with how long it has run and opens its log on a click. When the process exits the row stays as `detached · stopped` with the last line of its log, until you dismiss it. A plain terminal's detached commands show under that terminal.
 - When a builder check changed two or more decisions you had confirmed, its card in Chat has Keep all N changes beside
   Approve, as the Brainstorm tab's review does, so you no longer keep them one at a time.

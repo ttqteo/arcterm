@@ -481,6 +481,30 @@ export default function (kit) {
                 );
             });
 
+            // 4a. a dialog opened over the box hides the panel until it closes: the panel sits at z-80, above the dialogs'
+            // z-70, so the launcher's own box can show it; What's new opened from the footer drew under it (2026-12-10)
+            await run("4a. slash panel under a dialog", async (name) => {
+                await clearBox(h, A);
+                await typeInBox(h, A, "/");
+                const up = await polishWaitFor(h, `!!document.querySelector("[data-chat-suggest-panel] [data-chat-slash]")`, SHORT_MS);
+                await h.ev(`document.querySelector("[data-app-version]")?.click()`);
+                const dialog = await polishWaitFor(h, `!!document.querySelector("[data-whats-new]")`, 4000);
+                const hidden = await polishWaitFor(h, `!document.querySelector("[data-chat-suggest-panel]")`, SHORT_MS);
+                await shot(h, "4a-slash-under-dialog");
+                await key(h, KEYS.escape);
+                const shut = await polishWaitFor(h, `!document.querySelector("[data-whats-new]")`, 4000);
+                const back = await polishWaitFor(h, `!!document.querySelector("[data-chat-suggest-panel] [data-chat-slash]")`, SHORT_MS);
+                await key(h, KEYS.escape);
+                await polishWaitFor(h, `!document.querySelector("[data-chat-suggest-panel]")`, SHORT_MS);
+                await clearBox(h, A);
+                await toState("idle", SHORT_MS);
+                rec(
+                    `${name}: with / typed, clicking [data-app-version] opens [data-whats-new] and [data-chat-suggest-panel] goes; Escape shuts What's new and the panel comes back`,
+                    up && dialog && hidden && shut && back,
+                    { up, dialog, hidden, shut, back }
+                );
+            });
+
             // 4b. a command Chat answers itself runs on one click: /cont, then the context row, empties the box and draws the
             // context card, with nothing sent to the agent
             await run("4b. in-chat command runs on pick", async (name) => {

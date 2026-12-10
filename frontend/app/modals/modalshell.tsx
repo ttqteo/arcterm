@@ -93,7 +93,7 @@ export function ModalShell({
         if (!open) {
             return;
         }
-        const unregister = registerModal(shellId, variant);
+        const unregister = registerModal(shellId, variant, panelRef.current);
         const restore = isTopModal(shellId)
             ? takeModalFocus(panelRef.current, document.activeElement as HTMLElement | null)
             : null;

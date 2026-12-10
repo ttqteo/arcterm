@@ -186,6 +186,8 @@ const conductorStart = (kit) => {
                 const shown = await until(h, `!!${headOf(ctx.oids.plain)}?.querySelector("[data-jarvis-run-auto]")`, 5_000);
                 await sleep(300);
                 await h.shot("cdp-shots/conductor-start-head.png");
+                // What's new's picture of this feature (CHANGELOG's big line)
+                await h.whatsnewShot("conductor", { selector: SHEET, version: "1.16.0", align: "top" }).catch((e) => console.log(`whatsnew shot conductor: ${e.message}`));
                 const r = await readHead(h, ctx.oids.plain);
                 const problems = [];
                 if (!shown) problems.push("no Run autonomously in the head");

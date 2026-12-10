@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { clip2to1, clipUnits, nextMinor, pngSize, shippedShot, shotDir, shotSlug, toShotPixels } from "./whatsnewshot.mjs";
+import { clip2to1, clipUnits, EMAIL_RE, nextMinor, pngSize, shippedShot, shotDir, shotSlug, toShotPixels } from "./whatsnewshot.mjs";
 
 const VIEW = { width: 1600, height: 950 };
 
@@ -167,5 +167,13 @@ describe("shotSlug", () => {
 
     it("refuses a topic with no letters or digits", () => {
         expect(() => shotSlug("--")).toThrow(/no letters/);
+    });
+});
+
+describe("EMAIL_RE", () => {
+    const mask = (t) => t.replace(new RegExp(EMAIL_RE, "g"), "you@example.com");
+    it("finds the account chip's address, and leaves versions, times and mentions alone", () => {
+        expect(mask("signed in as some.one+x@mail.example.co")).toBe("signed in as you@example.com");
+        expect(mask("v1.18.1 · built 15:52 · @alice")).toBe("v1.18.1 · built 15:52 · @alice");
     });
 });

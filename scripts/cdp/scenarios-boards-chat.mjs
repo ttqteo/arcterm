@@ -1370,6 +1370,8 @@ export default function (kit) {
                 const colP = await parts();
                 const xtermCol = await sameXterm();
                 await shot("bubble-column");
+                // What's new's picture of this feature (CHANGELOG's big line)
+                await h.whatsnewShot("board-chat-split", { version: "1.15.0" }).catch((e) => console.log(`whatsnew shot board-chat-split: ${e.message}`));
                 // a drag in split mode leaves the column
                 await press(40);
                 await polishNap(300);

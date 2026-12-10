@@ -542,6 +542,8 @@ export default function (kit) {
                         };
                     })()`);
                     await shot(h, "3-heads-name-project");
+                    // What's new's picture of this feature (CHANGELOG's big line)
+                    await h.whatsnewShot("rail-blocks", { selector: "[data-agent-tree]", version: "1.17.0", pad: 8, size: { width: 640, height: 320 } }).catch((e) => console.log(`whatsnew shot rail-blocks: ${e.message}`));
                     rec(
                         "3. A board, a run head and a service still name their project under By work",
                         proj3.board === PROJECT && proj3.run === PROJECT && proj3.service === PROJECT,
