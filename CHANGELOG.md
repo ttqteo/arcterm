@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 - In the Agent list's By work, boards and councils each sit under a block of their own (Boards, Councils) instead of
   loose above the blocks.
 - Folding Other in By work now hides only its sleeping agents: the awake ones stay, and the divider says how many it hid.
+- A board's row in the Agent list has more on its right-click menu: Open chat, Rename board, Open in Library and
+  Delete board….
 
 ## 1.18.2 — 2026-12-10
 

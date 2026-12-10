@@ -31,6 +31,10 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   Boards. Fold Other: only items whose agents are all asleep close on the spring, the awake ones (and one asleep on a
   question) stay, and the divider reads "N asleep"; wake a hidden one and it slides back in. Press the fold twice fast:
   nothing stuck half-closed.
+- [ ] (arcterm) **A board row's menu** (`agenttree.tsx` useBoardActions, BoardRow). Right-click a board in the Agent
+  list: Open, Open chat · <chat> (when it reads one), Rename board, Open in Library, Close, Delete board…. Rename opens
+  a box in place of the name: Enter saves, Escape cancels, a name another board of the project has gives a toast.
+  Delete asks first, then the row goes and the board is in ~/.arc/trash.
 - [ ] (arcterm) **What's new in two views** (`whatsnewsheet.tsx`, canvas whatsnew-highlights; the `whats-new`
   scenario was changed and not run). Click the version at the bottom right: the sheet opens on Features, two months of
   big features with their picture or icon, date and version, and Try it where one has a key. Show older features adds
