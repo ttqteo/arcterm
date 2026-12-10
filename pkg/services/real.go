@@ -5,7 +5,9 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -80,6 +82,7 @@ func realDeps(state StateStore) Deps {
 		},
 		Sweep:    blockcontroller.StopLeftovers,
 		Procs:    procs,
+		Viewers:  viewers,
 		ReadLog:  readLog,
 		CloseTab: closeTab,
 		Publish: func(data wshrpc.ServicesData) {
@@ -146,6 +149,29 @@ func probe(ctx context.Context, url string) bool {
 	}
 	resp.Body.Close()
 	return true
+}
+
+// viewers asks a service's viewers url for {"viewers": N}. Anything but a 200 with that body, in time, is not an answer.
+func viewers(ctx context.Context, url string) (int, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, false
+	}
+	resp, err := probeClient.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, false
+	}
+	var body struct {
+		Viewers *int `json:"viewers"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body); err != nil || body.Viewers == nil {
+		return 0, false
+	}
+	return *body.Viewers, true
 }
 
 func freePort() (int, error) {

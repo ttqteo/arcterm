@@ -54,6 +54,9 @@ type harness struct {
 	blocks   []BlockRef
 	procs    map[string][]Proc // block id -> the process tree Procs reads
 	onProcs  func()            // runs inside each Procs read, which the supervisor makes without its lock
+	viewers  map[string]int    // viewers url -> the count it answers; a url not in it does not answer
+	asked    []string          // the viewers urls Viewers was asked, in order
+	onViewer func()            // runs inside each Viewers read, which the supervisor makes without its lock
 
 	ensures    []Def
 	starts     [][2]string
@@ -73,6 +76,7 @@ func newHarness(t *testing.T) *harness {
 		up:      map[string]bool{},
 		holders: map[int]string{},
 		procs:   map[string][]Proc{},
+		viewers: map[string]int{},
 	}
 	h.sup = New(h.deps())
 	return h
@@ -127,6 +131,14 @@ func (h *harness) deps() Deps {
 				h.onProcs()
 			}
 			return h.procs[blockId]
+		},
+		Viewers: func(_ context.Context, url string) (int, bool) {
+			h.asked = append(h.asked, url)
+			if h.onViewer != nil {
+				h.onViewer()
+			}
+			n, ok := h.viewers[url]
+			return n, ok
 		},
 		ReadLog:  func(string) string { return h.log },
 		CloseTab: func(_ context.Context, tabId string) error { h.closedTabs = append(h.closedTabs, tabId); return nil },
@@ -1386,5 +1398,154 @@ func TestOverlappingFirstOpensMakeOneTab(t *testing.T) {
 		if st.Id == "portfolio" && st.TabId != "tab-1" {
 			t.Errorf("the service's tab is %q, want tab-1", st.TabId)
 		}
+	}
+}
+
+const dashViewers = "http://127.0.0.1:8386/api/viewers"
+
+// watchedTool is the portfolio dashboard with its viewers count: a page open in a browser outside arcterm keeps it up.
+func watchedTool() arctools.Tool {
+	t := demandTool("portfolio", dashURL)
+	t.ViewersURL = "/api/viewers"
+	return t
+}
+
+func TestOpenInABrowserKeepsServiceUp(t *testing.T) {
+	h := newHarness(t)
+	h.boot(watchedTool())
+	h.seen("portfolio")
+	h.answer("portfolio", dashURL)
+
+	h.seen()
+	h.viewers[dashViewers] = 1 // a Safari tab on the dashboard
+	h.advance(IdleSleep)
+	h.wantState("portfolio", StateRunning)
+	h.advance(5 * IdleSleep)
+	h.wantState("portfolio", StateRunning)
+	if len(h.stops) != 0 {
+		t.Fatalf("stops = %v: stopped while open in a browser", h.stops)
+	}
+	if len(h.asked) != 6 || h.asked[0] != dashViewers {
+		t.Errorf("asked = %v, want %s once a minute", h.asked, dashViewers)
+	}
+
+	h.viewers[dashViewers] = 0 // the tab closed
+	h.advance(IdleSleep - time.Second)
+	h.wantState("portfolio", StateRunning)
+	h.advance(time.Second)
+	h.wantState("portfolio", StateSleeping)
+	if !slices.Equal(h.stops, []string{"blk-portfolio"}) {
+		t.Errorf("stops = %v, want one", h.stops)
+	}
+}
+
+func TestViewersAskedOnlyWhenTheMinuteIsUp(t *testing.T) {
+	h := newHarness(t)
+	h.boot(watchedTool())
+	h.seen("portfolio")
+	h.answer("portfolio", dashURL)
+	h.viewers[dashViewers] = 1
+
+	h.advance(10 * IdleSleep) // on screen: nothing is asked
+	h.seen()
+	h.advance(IdleSleep - time.Second)
+	if len(h.asked) != 0 {
+		t.Errorf("asked %v before the minute was up", h.asked)
+	}
+	h.advance(time.Second)
+	if len(h.asked) != 1 {
+		t.Errorf("asked %v when the minute was up, want once", h.asked)
+	}
+}
+
+func TestViewersThatDoNotAnswerCountAsNone(t *testing.T) {
+	h := newHarness(t)
+	h.boot(watchedTool())
+	h.seen("portfolio")
+	h.answer("portfolio", dashURL)
+
+	h.seen() // the dashboard has no /api/viewers yet, or it timed out: h.viewers has no entry
+	h.advance(IdleSleep)
+	h.wantState("portfolio", StateSleeping)
+	if len(h.asked) != 1 {
+		t.Errorf("asked = %v, want once", h.asked)
+	}
+}
+
+func TestNoViewersKeyAsksNothing(t *testing.T) {
+	h := newHarness(t)
+	h.boot(demandTool("portfolio", dashURL))
+	h.seen("portfolio")
+	h.answer("portfolio", dashURL)
+	h.viewers[dashViewers] = 3
+
+	h.seen()
+	h.advance(IdleSleep)
+	h.wantState("portfolio", StateSleeping)
+	if len(h.asked) != 0 {
+		t.Errorf("asked = %v for a service without viewers_url", h.asked)
+	}
+}
+
+func TestBusyServiceIsNotAskedForViewers(t *testing.T) {
+	h := newHarness(t)
+	h.boot(watchedTool())
+	h.seen("portfolio")
+	h.answer("portfolio", dashURL)
+	h.procs["blk-portfolio"] = []Proc{{Pid: 7, StartMs: h.status("portfolio").StartedMs + 1000}}
+
+	h.seen()
+	h.advance(IdleSleep)
+	h.wantState("portfolio", StateRunning)
+	if len(h.asked) != 0 {
+		t.Errorf("asked = %v: busy already keeps it up", h.asked)
+	}
+}
+
+func TestViewersOnAnAutoPortAskTheirPort(t *testing.T) {
+	h := newHarness(t)
+	tool := autoTool("notes")
+	tool.Autostart = false
+	tool.ViewersURL = "/api/viewers"
+	h.freePort = []int{51234}
+	h.boot(tool)
+	h.seen("notes")
+	h.answer("notes", "http://127.0.0.1:51234/")
+
+	h.seen()
+	h.advance(IdleSleep)
+	if !slices.Equal(h.asked, []string{"http://127.0.0.1:51234/api/viewers"}) {
+		t.Errorf("asked = %v, want the auto port's viewers url", h.asked)
+	}
+}
+
+func TestShownAgainWhileViewersAreAskedKeepsRunning(t *testing.T) {
+	h := newHarness(t)
+	h.boot(watchedTool())
+	h.seen("portfolio")
+	h.answer("portfolio", dashURL)
+
+	h.seen()
+	h.onViewer = func() { h.seen("portfolio") } // the person comes back while the count is read; it says none
+	h.advance(IdleSleep)
+	h.wantState("portfolio", StateRunning)
+	if len(h.stops) != 0 {
+		t.Errorf("stops = %v: a service that came back on screen was stopped", h.stops)
+	}
+}
+
+func TestStopWithViewersStopsAtOnce(t *testing.T) {
+	h := newHarness(t)
+	h.boot(watchedTool())
+	h.seen("portfolio")
+	h.answer("portfolio", dashURL)
+	h.viewers[dashViewers] = 2
+
+	if err := h.sup.Stop(context.Background(), "portfolio"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantState("portfolio", StateSleeping)
+	if len(h.asked) != 0 {
+		t.Errorf("asked = %v: Stop waited on viewers", h.asked)
 	}
 }

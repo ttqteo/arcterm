@@ -38,11 +38,21 @@ and a picture given to a line that is not big.
 - A board can link to another board: Copy link on a board's row in the Agent list, paste it as a shape's link
   (Ctrl+K in Edit) on another board, and a press on that shape opens the linked board, say from an outdated board to
   the one that replaced it.
+- A pinned app whose page is open in Chrome or Safari keeps running: give its `tools.json` entry a `viewers_url` (a
+  path such as `/api/viewers` that answers `{"viewers": N}`), and arcterm asks it before putting the app to sleep.
+- The Agent list ends with "N hidden apps" when you hid an app's row: a click lists them to show again. Setup → Tools
+  and the app's rail menu have Show in the Agent tree too.
 
 ### Changed
 
 - Right-clicking a board in Library → Boards opens a menu: Open on Agent, Open chat, Rename board, Copy name and
   Delete board….
+- Right-clicking a pinned app on the rail now has Stop, Restart, Keep running, Open in the browser and Edit in
+  Setup → Tools, as on its row in the Agent list.
+
+### Fixed
+
+- Opening a pinned app from the rail brings back its row in the Agent list if you had hidden it.
 
 ## 1.18.3 — 2026-12-10
 

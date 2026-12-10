@@ -7441,6 +7441,7 @@ declare global {
         dir?: string;
         port?: string;
         autostart?: boolean;
+        viewers_url?: string;
     };
 
     // arctools.ToolStatus
@@ -7461,6 +7462,7 @@ declare global {
         port?: string;
         autostart?: boolean;
         detected?: boolean;
+        viewers_url?: string;
         found: boolean;
         path?: string;
     };

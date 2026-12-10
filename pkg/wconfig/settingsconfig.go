@@ -207,6 +207,9 @@ type ToolKeywords struct {
 	Dir            string `json:"dir,omitempty"`       // the folder it runs in, in place of opensin; ~ is home
 	Port           string `json:"port,omitempty"`      // "auto": arcterm picks a free port and passes it to the command as PORT; any other value means nothing
 	Autostart      *bool  `json:"autostart,omitempty"` // Keep running: a service starts with arcterm and never sleeps; false unless this says true
+	// ViewersURL is a path on a service's own page server, e.g. "/api/viewers", that answers {"viewers": N}: how many
+	// tabs outside arcterm have its page open. A service with N > 0 does not sleep off screen
+	ViewersURL string `json:"viewers_url,omitempty"`
 }
 
 // CouncilRolesConfig is councilroles.json: the person's own Council roles and groups. A role of a built-in's id

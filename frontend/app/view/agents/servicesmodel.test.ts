@@ -7,6 +7,7 @@ import {
     canRestart,
     canStart,
     canStop,
+    hiddenFromTree,
     serviceHeaderLine,
     serviceMenuChoices,
     serviceRowWords,
@@ -288,6 +289,69 @@ describe("treeServiceInput", () => {
         const none = treeServiceInput([], "tab-x");
         expect(none.services).toEqual([]);
         expect(none.serviceTabs.size).toBe(0);
+    });
+});
+
+describe("hiddenFromTree", () => {
+    const ids = (list: ServiceStatus[], selected: string | null, hidden: string[]) =>
+        hiddenFromTree(list, selected, new Set(hidden)).map((s) => s.id);
+
+    it("is the services Hide took out of the tree, the ones treeServiceInput leaves out", () => {
+        const list = [
+            svc("sleeping", { id: "a", tabid: "tab-a" }),
+            svc("running", { id: "b", tabid: "tab-b" }),
+            svc("sleeping", { id: "c", tabid: "tab-c" }),
+        ];
+        expect(ids(list, null, ["a", "b"])).toEqual(["a", "b"]);
+        const shown = treeServiceInput(list, null, new Set(["a", "b"])).services.map((s) => s.id);
+        expect([...shown, ...ids(list, null, ["a", "b"])].sort()).toEqual(["a", "b", "c"]);
+    });
+
+    it("leaves out the selected one, which the tree lists, and one in trouble, which Hide does not apply to", () => {
+        const list = [svc("sleeping", { id: "a", tabid: "tab-a" }), svc("crashed", { id: "x", tabid: "tab-x" })];
+        expect(ids(list, "tab-a", ["a", "x"])).toEqual([]);
+    });
+
+    it("leaves out a sleeping one never opened: showing it again would add no row", () => {
+        expect(ids([svc("sleeping", { id: "a" })], null, ["a"])).toEqual([]);
+    });
+
+    it("forgets an id with no service", () => {
+        expect(ids([svc("running", { id: "b", tabid: "tab-b" })], null, ["gone", "b"])).toEqual(["b"]);
+    });
+});
+
+describe("serviceMenuChoices on the rail", () => {
+    const url = "http://127.0.0.1:8386/";
+    const rail = (s: ServiceStatus, hidden = false) =>
+        serviceMenuChoices(s, { pinned: true, railFull: false, place: "rail", hidden });
+
+    it("has the row's Stop, Restart, browser, Keep running and Edit, without Hide or Pin (the rail has Unpin)", () => {
+        expect(rail(svc("running", { url })).map((c) => c.key)).toEqual([
+            "stop",
+            "restart",
+            "separator",
+            "browser",
+            "keepRunning",
+            "separator",
+            "edit",
+        ]);
+    });
+
+    it("offers Show in the Agent tree for a hidden service", () => {
+        const keys = rail(svc("sleeping", { url, tabid: "tab-a" }), true).map((c) => c.key);
+        expect(keys).toEqual(["stop", "restart", "show", "separator", "browser", "keepRunning", "separator", "edit"]);
+        expect(rail(svc("sleeping", { tabid: "tab-a" }), true).find((c) => c.key === "show")).toMatchObject({
+            label: "Show in the Agent tree",
+            enabled: true,
+        });
+    });
+
+    it("the tree's menu is as before: hidden or not, no Show", () => {
+        const tree = serviceMenuChoices(svc("running", { url }), { pinned: false, railFull: false, hidden: true });
+        expect(tree.map((c) => c.key)).toContain("hide");
+        expect(tree.map((c) => c.key)).toContain("pin");
+        expect(tree.map((c) => c.key)).not.toContain("show");
     });
 });
 

@@ -39,7 +39,8 @@ import { ensureMemoryFeed, memoryToReviewAtom } from "./memorystore";
 import { navRailCollapsed } from "./navrailwidth";
 import { railDot, railItemTitle, railPins } from "./railapps";
 import { appSurfaceIdAtom, moveRailPin, railPinsAtom, setRailPinned } from "./railappsstore";
-import { ensureServicesFeed, servicesAtom } from "./servicesstore";
+import { serviceMenuItems } from "./servicemenu";
+import { ensureServicesFeed, servicesAtom, setServiceHidden } from "./servicesstore";
 import { focusSubagentAtom } from "./subagentsstore";
 import { surfaceChordDigit } from "./surfaceorder";
 import { PanelWeb } from "./themedecorview";
@@ -86,7 +87,8 @@ export const ITEMS = [...CORE_ITEMS, ...TOOL_ITEMS];
 const BADGE_FILL: Partial<Record<SurfaceKey, string>> = { agent: "bg-unread" };
 
 // One pinned app. It reads the 1s clock itself (the title says how long a crash has lasted), so the tick re-renders the
-// three pins, not the whole rail.
+// three pins, not the whole rail. A click opens it on the app surface, which counts as opening it again: a service the
+// person hid from the Agent tree comes back there. Its menu is Unpin and Move, then the service's own (servicemenu.tsx).
 function RailAppItem({
     model,
     s,
@@ -116,6 +118,8 @@ function RailAppItem({
                     enabled: at >= 0 && at < count - 1,
                     click: () => moveRailPin(s.id, 1),
                 },
+                { type: "separator" },
+                ...serviceMenuItems(model, s, "rail"),
             ],
             e
         );
@@ -125,6 +129,7 @@ function RailAppItem({
             type="button"
             data-nav-app={s.id}
             onClick={() => {
+                setServiceHidden(s.id, false);
                 setAppId(s.id);
                 setActive("app");
             }}

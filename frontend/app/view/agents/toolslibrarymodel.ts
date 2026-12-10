@@ -325,6 +325,9 @@ function keywordsFromTool(tool: ToolStatus): ToolKeywords {
     if ((tool.url || tool.port) && tool.autostart) {
         kw.autostart = true;
     }
+    if ((tool.url || tool.port) && tool.viewers_url) {
+        kw.viewers_url = tool.viewers_url;
+    }
     return kw;
 }
 
@@ -386,6 +389,7 @@ export interface ToolForm {
     dir: string; // the folder a pinned app runs in; empty follows Opens in
     autoPort: boolean; // arcterm picks the port (`port: "auto"`); the page is then empty
     autostart: boolean; // Keep running: the service starts with arcterm and never sleeps; off unless tools.json says true
+    viewersUrl: string; // tools.json's viewers_url, which the form does not show: kept so a save does not drop it
 }
 
 export function emptyForm(): ToolForm {
@@ -401,6 +405,7 @@ export function emptyForm(): ToolForm {
         dir: "",
         autoPort: false,
         autostart: false,
+        viewersUrl: "",
     };
 }
 
@@ -418,6 +423,7 @@ export function formFromTool(tool: ToolStatus, platform: string): ToolForm {
         // url wins over a free port when a tool carries both
         autoPort: tool.port === "auto" && !tool.url,
         autostart: tool.autostart ?? false,
+        viewersUrl: tool.viewers_url ?? "",
     };
 }
 
@@ -474,6 +480,9 @@ export function formKeywords(form: ToolForm, platform: string, keep: Install): T
     }
     if (form.autostart) {
         kw.autostart = true;
+    }
+    if ((form.autoPort || form.url.trim()) && form.viewersUrl) {
+        kw.viewers_url = form.viewersUrl;
     }
     return kw;
 }

@@ -64,10 +64,13 @@ type Deps struct {
 	Stop          func(blockId string)
 	Sweep         func(blockId string)
 	Procs         func(blockId string) []Proc // the service block's process tree; nil when it cannot be read, which counts as idle
-	ReadLog       func(blockId string) string
-	CloseTab      func(ctx context.Context, tabId string) error
-	Publish       func(data wshrpc.ServicesData)
-	State         StateStore
+	// Viewers asks a service's viewers url how many tabs outside arcterm show its page; ok false when it does not
+	// answer in time or answers something else, which counts as none. Nil: never asked
+	Viewers  func(ctx context.Context, url string) (n int, ok bool)
+	ReadLog  func(blockId string) string
+	CloseTab func(ctx context.Context, tabId string) error
+	Publish  func(data wshrpc.ServicesData)
+	State    StateStore
 }
 
 // exitIgnoreWindow is how long after a Stop its process's exit is still told apart from a crash.
@@ -313,8 +316,8 @@ func (s *Supervisor) cancelSleepLocked(v *svc) {
 }
 
 // sleepTick is the idle timer firing: a service that is still off screen without Keep running stops, unless it is
-// busy, in which case the timer is armed again for another IdleSleep. A service that comes back on screen meanwhile
-// keeps running. It starts again when shown.
+// busy or its page is open in a browser outside arcterm (its viewers url says so), in which case the timer is armed
+// again for another IdleSleep. A service that comes back on screen meanwhile keeps running. It starts again when shown.
 func (s *Supervisor) sleepTick(id string, tok int) {
 	s.mu.Lock()
 	v := s.svcs[id]
@@ -331,7 +334,10 @@ func (s *Supervisor) sleepTick(id string, tok int) {
 	// reading the tree takes a while: do it without the lock, then look again, since a Seen, a Stop or a crash may
 	// have come in meanwhile (the token tells a Seen)
 	blockId, upMs := v.blockId, v.startedMs
-	if v.state != StateRunning {
+	viewersAt := ""
+	if v.state == StateRunning {
+		viewersAt = ViewersAddress(v.pageURL(), v.tool.ViewersURL)
+	} else {
 		upMs = 0 // starting also stamps startedMs (the waiting card counts from it); only a page that answered is a baseline
 	}
 	s.mu.Unlock()
@@ -339,13 +345,25 @@ func (s *Supervisor) sleepTick(id string, tok int) {
 	if blockId != "" && s.d.Procs != nil {
 		procs = s.d.Procs(blockId)
 	}
+	busy := Busy(procs, upMs, s.d.Now().UnixMilli())
+	viewers := 0
+	if !busy && viewersAt != "" && s.d.Viewers != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), ProbeTimeout)
+		if n, ok := s.d.Viewers(ctx, viewersAt); ok {
+			viewers = n
+		}
+		cancel()
+	}
 	s.mu.Lock()
 	v = s.svcs[id]
 	if v == nil || v.sleepTok != tok || v.tool.Autostart || s.shown[id] || !sleepable(v.state) {
 		s.mu.Unlock()
 		return
 	}
-	if Busy(procs, upMs, s.d.Now().UnixMilli()) {
+	if busy || viewers > 0 {
+		if viewers > 0 {
+			log.Printf("[services] %s: open in %d tab(s) outside arcterm, not sleeping\n", id, viewers)
+		}
 		s.armSleepLocked(v) // ask again in IdleSleep
 		s.mu.Unlock()
 		return

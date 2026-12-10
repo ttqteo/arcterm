@@ -32,7 +32,21 @@ development they run the server another way), and never to be cut off in the mid
 4. **Keep running stays, off by default,** for an app with work of its own on a timer (the portfolio dashboard's
    ~15:05 build-macro). It starts with arcterm and never sleeps, as today. The person turns it on for the portfolio
    entry (their `tools.json`, outside the repo).
-5. **The app frame follows the server:** `APP_FRAME_IDLE_MS` 10 min → 1 min, so a page is not kept loaded over a
+5. **A page open in a browser outside arcterm counts as used** (added 2026-12-10). arcterm cannot see a Chrome or
+   Safari tab, so the app says: its `tools.json` entry may carry `viewers_url`, a path on its own page server (e.g.
+   `"/api/viewers"`) that answers `{"viewers": N}`, the number of tabs outside arcterm that show its page. When the
+   minute is up and the service is not busy, the supervisor asks that url (`Deps.Viewers`, at most `ProbeTimeout`,
+   without its lock, as the busy read); N > 0 waits another minute and asks again, as busy does. No key, a non-200,
+   a body without a number, or no answer in time count as none: the service sleeps as before. Only a path is kept
+   (`arctools.ViewersPath`: `/x`, not `//host/x` or a full url), resolved on the page's own server
+   (`services.ViewersAddress`, the fixed url's or the auto port's), so the count is never asked of anything else.
+   The app's side (the portfolio dashboard, outside this repo): a page loaded outside an iframe holds one SSE stream
+   (`/api/presence`), and `/api/viewers` counts the open streams. Its own frame inside arcterm does not count, or an
+   off-screen frame would keep it up. A TCP count of the port (`lsof`) was ruled out: Node closes an idle keep-alive
+   connection after 5 s, so an open tab that sends nothing looks like no one, and the arcterm frame and Safari share
+   one `com.apple.WebKit.Networking` process. A sleeping service is not woken by an outside tab: nothing serves the
+   tab's stream then, so the tab cannot say it is there.
+6. **The app frame follows the server:** `APP_FRAME_IDLE_MS` 10 min → 1 min, so a page is not kept loaded over a
    server that went to sleep.
 
 ## Where things live
@@ -53,6 +67,12 @@ development they run the server another way), and never to be cut off in the mid
   folder that would hold nothing else is not drawn (`projectTree`'s `services` input is filtered before it).
 - **The row's context menu** (`servicemenu.tsx`): Open in the browser, Stop and Restart while it runs, Keep running,
   Pin to the rail, Edit in Setup → Tools. Start goes: showing it starts it.
+- **The rail item's menu** (added 2026-12-10): Unpin, Move up and Move down, then the row menu's entries without Hide
+  and Pin (`serviceMenuChoices` with `place: "rail"`), plus Show in the Agent tree for a hidden service. A click on
+  the rail item opens the app and takes it off the hidden list: opening it from the rail is opening it again.
+- **Hidden apps can be found again** (added 2026-12-10): the tree's list ends with "N hidden apps"
+  (`hiddenFromTree`, in the filtered project only), whose click lists each to show again, and Setup → Tools has an
+  Agent tree row with Show in the Agent tree while the tool's service is hidden.
 - **The rail app surface** has no stopped card: a sleeping app shows the waiting card while it starts; the crashed,
   port-taken and no-page cards stay, with Restart.
 
@@ -65,9 +85,14 @@ development they run the server another way), and never to be cut off in the mid
 
 ## Testing
 
+- Go (`pkg/services`): the sleep tick postpones while the viewers url says N > 0 and sleeps once it says 0 or does
+  not answer; it asks only when the minute is up, never for a busy service or one without `viewers_url`, and on the
+  auto port's address; a Stop or a return to screen while it asks wins. `ViewersAddress` and the real read (a 200
+  with a number only) as their own tests; `arctools` keeps only a path.
 - Go (`pkg/services`): the supervisor's sleep tick postpones while `Busy` says true and sleeps once it says false;
   Stop is not remembered (a shown service starts after a Stop when it next shows); the baseline and the 30-minute
   age rule as a pure function over (the tree's processes with their start times, the baseline time, now).
+- vitest: `hiddenFromTree`, the rail's menu choices, and Setup's tool form keeping `viewers_url` through a save.
 - vitest: the tree's service filter (sleeping hidden, the selected one kept, an emptied folder gone); the footer's
   service badge; the menu and Setup → Tools choices as model functions; `railapps` with no stopped card.
 - CDP: `services-tree` (a sleeping service has no row; a running one does), `services-setup` (Pin, Keep running,
