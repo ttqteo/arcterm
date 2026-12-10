@@ -40,6 +40,10 @@ var (
 	slashCommandRe = regexp.MustCompile(`^/[A-Za-z][\w:.-]*(?:\s|$)`)
 	bashCommandRe  = regexp.MustCompile(`^!\s*[^\s!]`)
 	blankRunRe     = regexp.MustCompile(`\n{3,}`)
+	// a Markdown quote line (`> text`, `>text`, `   > text`; the text in group 1) and a code fence line (``` or ~~~, 3 or
+	// more, in group 1; what follows it in group 2)
+	mdQuoteLineRe = regexp.MustCompile(`^ {0,3}> ?(.*)$`)
+	mdFenceLineRe = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
 )
 
 // unwrapWholeMessage reads a prompt that is nothing but one paste block Claude Code wrapped (a multi-line message it was
@@ -60,8 +64,10 @@ func unwrapWholeMessage(text string) string {
 	return escapedPasteTagRe.ReplaceAllString(body, "<$1")
 }
 
-// splitPastedBlocks cuts a message into what the person typed and the bodies of its paste blocks, in order. A block that
-// never closes stays text.
+// splitPastedBlocks cuts a message into what the person typed and the bodies of its paste blocks: the `<pasted_content>`
+// blocks in order, then its Markdown quotes. A tag block that never closes stays text. A quote is someone else's words
+// too, so it is a paste (a long quoted article makes a reading as a long paste does), and a fenced code block is no
+// one's English, so it is dropped (quotesAndCode).
 func splitPastedBlocks(text string) (typed string, pastes []string) {
 	var rest strings.Builder
 	pos := 0
@@ -81,7 +87,44 @@ func splitPastedBlocks(text string) (typed string, pastes []string) {
 		pos = bodyStart + closeAt[1]
 	}
 	rest.WriteString(text[pos:])
-	return strings.TrimSpace(blankRunRe.ReplaceAllString(rest.String(), "\n\n")), pastes
+	typed, quotes := quotesAndCode(rest.String())
+	return strings.TrimSpace(blankRunRe.ReplaceAllString(typed, "\n\n")), append(pastes, quotes...)
+}
+
+// quotesAndCode takes the Markdown quotes and the fenced code blocks out of text, as Chat's bubble draws them: each run
+// of lines that open with `>` (up to 3 spaces before it) comes back as one quote with its marks taken off, and a block
+// from a ``` or ~~~ fence to the same fence (or to the end, when it never closes) is dropped. A line after a quote with
+// no `>` of its own is the person's again: Chat draws it outside the quote. A `>` inside a line is text.
+func quotesAndCode(text string) (typed string, quotes []string) {
+	var kept, quote []string
+	flush := func() {
+		if q := strings.TrimSpace(strings.Join(quote, "\n")); q != "" {
+			quotes = append(quotes, q)
+		}
+		quote = nil
+	}
+	fence := ""
+	for line := range strings.SplitSeq(text, "\n") {
+		if fence != "" {
+			if m := mdFenceLineRe.FindStringSubmatch(line); m != nil && strings.HasPrefix(m[1], fence) && strings.TrimSpace(m[2]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if m := mdFenceLineRe.FindStringSubmatch(line); m != nil {
+			flush()
+			fence = m[1]
+			continue
+		}
+		if m := mdQuoteLineRe.FindStringSubmatch(line); m != nil {
+			quote = append(quote, m[1])
+			continue
+		}
+		flush()
+		kept = append(kept, line)
+	}
+	flush()
+	return strings.Join(kept, "\n"), quotes
 }
 
 // Classify says what a prompt is for study: the kind of call it gets (`user`, or `reading` when one paste holds 80 words
@@ -193,7 +236,7 @@ Write 0 to 5 WORD lines: technical and office words worth learning, such as flak
 // BuildCall is the haiku call for a message or a reply: its system prompt and its prompt. kind is StudyKind_User,
 // StudyKind_Reading or StudyKind_Reply; any other kind is no call and comes back empty. For user and reading, text is the
 // whole message as the person sent it: BuildCall splits the paste blocks off with the rule Classify uses, so a user call
-// sends the typed text alone (a short paste is not theirs to correct) and a reading call sends the typed text and the
+// sends the typed text alone (a short paste, a quote or a code block is not theirs to correct) and a reading call sends the typed text and the
 // paste apart. For reply, text is the agent's reply. level is the person's level (StudyLevel_*): it sets how plain the
 // rewritten English and the chosen words are. The prompt never starts with the person's own text, so a message that
 // opens with "-" is no flag for the claude it is passed to.
@@ -202,10 +245,7 @@ func BuildCall(kind, text, level string) (system, prompt string) {
 	levelLine := "\n\nThe person's level is " + name + ": " + hint + "."
 	switch kind {
 	case wshrpc.StudyKind_User:
-		typed := strings.TrimSpace(text)
-		if own, pastes := splitPastedBlocks(unwrapWholeMessage(text)); len(pastes) > 0 {
-			typed = own
-		}
+		typed, _ := splitPastedBlocks(unwrapWholeMessage(text))
 		return userSystem + levelLine, "The message to correct:\n<message>\n" + clipRunes(typed, sendTypedRunes) + "\n</message>"
 	case wshrpc.StudyKind_Reading:
 		own, pastes := splitPastedBlocks(unwrapWholeMessage(text))
