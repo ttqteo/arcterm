@@ -32,12 +32,6 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
-### Fixed
-
-- Dragging an item in the Agent list to a new place is easier: drop it anywhere over a row and it lands at the nearest
-  line between items. Before, only a thin line between two items took the drop.
-- English study no longer corrects the messages arcterm sends to an agent itself, such as the note after a restart, a
-  run's outcome or a worker's notice. Only what you type gets a correction.
 ### Added
 
 - The Study rail has a Translate card under Today and Notebook: type a word, see its Vietnamese, and add it to your
@@ -51,6 +45,13 @@ and a picture given to a line that is not big.
 - Chat's selection bar is back to Reply, Copy and Ask. Add to words is still in the right-click menu.
 - In English mode, "In short" and "Tóm tắt tiếng Việt" now show only under answers. A turn of 5 or more tool steps gets
   them only when its final message is over 200 words, and no summary call is made for the others.
+
+### Fixed
+
+- Dragging an item in the Agent list to a new place is easier: drop it anywhere over a row and it lands at the nearest
+  line between items. Before, only a thin line between two items took the drop.
+- English study no longer corrects the messages arcterm sends to an agent itself, such as the note after a restart, a
+  run's outcome or a worker's notice. Only what you type gets a correction.
 
 ## 1.18.0 — 2026-12-10
 
