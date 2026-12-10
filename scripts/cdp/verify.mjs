@@ -84,6 +84,9 @@ await h.cdp("Emulation.setDeviceMetricsOverride", VERIFY_VIEWPORT);
 // the Jarvis tour's first-visit offer would sit under the header in every Jarvis scenario's shots; the
 // jarvis-tour scenario clears this itself to see the offer. The Brief reads it when it mounts (jarvistour.ts).
 await h.ev("localStorage.setItem('jarvis.tour.offered', 'true')").catch(() => {});
+// the Study tour shows itself on the Study surface's first mount, over every Study scenario's shots; the study-tour scenario
+// clears this itself to see it. The surface reads it when it mounts (studytour.ts).
+await h.ev("localStorage.setItem('study.tour.offered', 'true')").catch(() => {});
 // The Agent list is By work by default (treeviewstore.ts), and the scenarios written before it read the project
 // folders only By project draws (project-overview, tools-tree, pair-tree…): every scenario starts By project.
 // The page reads the mode once at boot, so a change reloads it; one that wants another mode sets it itself
