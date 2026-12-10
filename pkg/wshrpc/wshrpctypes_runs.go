@@ -20,6 +20,7 @@ type RunCommands interface {
 	SealRunEvidenceCommand(ctx context.Context, data CommandSealRunEvidenceData) error                                // derive+seal a done run's evidence if absent (idempotent backfill)
 	LandRunCommand(ctx context.Context, data CommandLandRunData) (*waveobj.RunLand, error)                            // merge a done branch-landed run's wave/<runId> back into its base, or hold it with the reason
 	AckRunCommand(ctx context.Context, data CommandAckRunData) error                                                  // acknowledge a done run's unverified outcome, which clears its attention item
+	CloseRunsCommand(ctx context.Context, data CommandCloseRunsData) (*CommandCloseRunsRtnData, error)                // close the open sessions of finished runs (named, or every landed one of a project) and ack them
 	RunAsksCommand(ctx context.Context, data CommandRunAskData) (*CommandDagAsksRtnData, error)                       // the pending question on a run's own session (a lead's, or a quick run's)
 	RunAnswerCommand(ctx context.Context, data CommandRunAnswerData) error                                            // answer a run's own pending question
 	ReportRunPhaseCommand(ctx context.Context, data CommandReportRunPhaseData) (*CommandReportRunPhaseRtnData, error) // lead self-reports hold/complete; resolves run/phase from its own oref; an engine lead's complete returns its land
@@ -147,6 +148,38 @@ type CommandAckRunData struct {
 	ChannelId string `json:"channelid"`
 	RunId     string `json:"runid"`
 	Land      bool   `json:"land,omitempty"` // dismiss the run's held land instead of its unverified outcome
+}
+
+// CommandCloseRunsData names the runs whose sessions close: RunIds (whole ids; a child run closes its lead), or every
+// landed run of ChannelId with Landed. Yes also closes sessions that still work or wait on a question.
+type CommandCloseRunsData struct {
+	RunIds    []string `json:"runids,omitempty"`
+	ChannelId string   `json:"channelid,omitempty"`
+	Landed    bool     `json:"landed,omitempty"`
+	Yes       bool     `json:"yes,omitempty"`
+}
+
+type CommandCloseRunsRtnData struct {
+	Runs []RunCloseResult `json:"runs"`
+}
+
+// RunCloseResult is what closing one run did. Refusal is set when nothing of the run closed (it is not over, or not
+// found); Refused names each session left open and why. Acked is set once every session it held is closed.
+type RunCloseResult struct {
+	RunId    string        `json:"runid"`             // the run that closed: the lead, for a named child run
+	NamedId  string        `json:"namedid,omitempty"` // the child run named, when it resolved to its lead RunId
+	Title    string        `json:"title,omitempty"`   // the run's goal, its first line
+	Closed   int           `json:"closed"`
+	Refusal  string        `json:"refusal,omitempty"`
+	Refused  []RunCloseTab `json:"refused,omitempty"`
+	Acked    bool          `json:"acked,omitempty"`
+	AckError string        `json:"ackerror,omitempty"`
+}
+
+type RunCloseTab struct {
+	TabId  string `json:"tabid"`
+	Name   string `json:"name,omitempty"`
+	Reason string `json:"reason"`
 }
 
 type CommandRunAskData struct {
