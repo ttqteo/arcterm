@@ -4211,6 +4211,11 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
             click: () => globalStore.set(renamingRowAtom, boardRenameId(b)),
         });
         items.push({
+            label: "Copy name",
+            icon: <Copy size={15} />,
+            click: () => void navigator.clipboard.writeText(b.name),
+        });
+        items.push({
             label: "Open in Library",
             icon: <Library size={15} />,
             click: () => showLibraryBoard(model, ref.project, ref.boardId),
