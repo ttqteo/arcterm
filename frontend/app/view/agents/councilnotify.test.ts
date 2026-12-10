@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { endedNotice, markRead, markUnread, noticeRoute, viewingCouncil } from "./councilnotify";
+import {
+    endedBody,
+    endedNotice,
+    markRead,
+    markUnread,
+    noticeNeedsWhole,
+    noticeRoute,
+    viewingCouncil,
+} from "./councilnotify";
 
 const council = (over: Partial<Council> = {}): Council => ({
     id: "c1",
@@ -67,7 +75,8 @@ describe("endedNotice", () => {
 });
 
 // The council list is brief: council.Brief (pkg/council/brief.go) keeps a summary's answer whole and cuts its text to the
-// first 1,000 runes, and the toast is drawn from that row (councilnotifysync.tsx reads useCouncils("")). Same rule here.
+// first 1,000 runes. councilnotifysync.tsx reads useCouncils("") and takes the body from that row, unless the row has no
+// answer and a text (noticeNeedsWhole), when it reads the whole council. Same rule here.
 const BRIEF_TEXT_RUNES = 1000;
 const briefOf = (c: Council): Council =>
     c.summary == null
@@ -132,6 +141,47 @@ describe("endedNotice on a brief council", () => {
         expect(endedNotice(council(), briefOf(failed), false)).toEqual(endedNotice(council(), failed, false));
         const bare = council({ state: "done" });
         expect(endedNotice(council(), briefOf(bare), false)).toEqual(endedNotice(council(), bare, false));
+    });
+});
+
+// The toast's line can lie past the brief row's cut (spec 2026-12-10-large-answers-fixups, decision 4): the row then says
+// "no line", and the sync reads the whole council for the body.
+describe("a brief row whose toast line lies past the cut", () => {
+    const sentence = "Use Redis for the cache. It is faster.";
+    // 1,800 runes of lines that strip to nothing, then the sentence: the cut keeps only the lines that say nothing
+    const quotes = "> \n".repeat(600);
+    const ended = (text: string, answer?: string) => council({ state: "done", summary: summary({ text, answer }) });
+
+    it("needs the whole council, and the whole council's body is that sentence", () => {
+        const whole = ended(quotes + sentence);
+        const row = briefOf(whole);
+        expect([...whole.summary!.text].length).toBeGreaterThan(BRIEF_TEXT_RUNES);
+        expect(noticeNeedsWhole(row)).toBe(true);
+        expect(endedBody(whole)).toBe("Use Redis for the cache.");
+        // the rule is the notice's own: the whole council's notice reads the same body
+        expect(endedNotice(council(), whole, false)?.body).toBe(endedBody(whole));
+        // the cut row alone falls to the feature, which is what the toast showed before the whole read
+        expect(endedNotice(council(), row, false)?.body).toBe("Pick a cache");
+    });
+
+    it("needs it when the cut leaves nothing but white space", () => {
+        const row = briefOf(ended("\n".repeat(BRIEF_TEXT_RUNES + 100) + sentence));
+        expect(row.summary?.text.trim()).toBe("");
+        expect(noticeNeedsWhole(row)).toBe(true);
+    });
+
+    it("needs it for any row with text and no answer, a whole one too", () => {
+        expect(noticeNeedsWhole(ended(sentence))).toBe(true);
+        expect(noticeNeedsWhole(ended(sentence, "   "))).toBe(true);
+    });
+
+    it("does not need it with an answer, which a brief row keeps whole", () => {
+        expect(noticeNeedsWhole(briefOf(ended(quotes + sentence, "Use Redis for the cache.")))).toBe(false);
+    });
+
+    it("does not need it with no summary or no text, where the whole council says nothing more", () => {
+        expect(noticeNeedsWhole(council({ state: "failed", error: "the coordinator timed out" }))).toBe(false);
+        expect(noticeNeedsWhole(ended(""))).toBe(false);
     });
 });
 

@@ -13,10 +13,25 @@ const ENDED_TITLE: Record<string, string> = {
     failed: "Council failed",
 };
 
+/** Pure: what a toast for an ended council says, the one rule for it: the answer, else the first sentence of the
+ *  summary's text, else the error (else the feature, so the toast is never empty). A brief row (council.Brief) cuts the
+ *  text, so a line past the cut is not found in it: `noticeNeedsWhole` says when to read the whole council instead. */
+export function endedBody(council: Council): string {
+    const answer = council.summary?.answer?.trim() ?? "";
+    return answer || answerLine(council.summary?.text ?? "") || (council.error ?? "").trim() || council.feature.trim();
+}
+
+/** Pure: whether the body of a notice for `council` should be read from the whole council, not from this one. True when
+ *  there is no answer (a brief row keeps it whole) and there is text (a brief row keeps only its first 1,000 runes, so
+ *  the line `endedBody` reads may lie past them). The text is not trimmed: a cut that holds only white space is still a
+ *  cut of a text that says more. */
+export function noticeNeedsWhole(council: Council): boolean {
+    return (council.summary?.answer?.trim() ?? "") === "" && (council.summary?.text ?? "") !== "";
+}
+
 /** Pure: the toast a council that just ended gets, or null. Only a council that was running or waiting on you and now
  *  is done, stopped or failed says anything, and not one the person is looking at (`viewing`); `prev` undefined is
- *  the first load, which says nothing. The body is the answer, else the first sentence of the summary, else the error
- *  (else the feature, so the toast is never empty). */
+ *  the first load, which says nothing. The body is `endedBody`'s. */
 export function endedNotice(
     prev: Council | undefined,
     next: Council,
@@ -26,9 +41,7 @@ export function endedNotice(
     if (prev == null || title == null || !LIVE.has(prev.state) || viewing) {
         return null;
     }
-    const answer = next.summary?.answer?.trim() ?? "";
-    const body = answer || answerLine(next.summary?.text ?? "") || (next.error ?? "").trim() || next.feature.trim();
-    return { title, body };
+    return { title, body: endedBody(next) };
 }
 
 /** Pure: what a notice does. The toast follows Settings → In-app toasts (`toastsOn`); the unread dot marks the council

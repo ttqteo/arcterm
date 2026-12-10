@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { knownRunVersions, mergeRunChanges } from "./channelruns";
+import { goalHeadWhole, knownRunVersions, mergeRunChanges, RUN_GOAL_MAX } from "./channelruns";
 
 function run(id: string, createdts: number, version = 1, status = "executing"): Run {
     return { otype: "run", oid: id, id, version, createdts, status, goal: id, meta: {} } as Run;
@@ -12,6 +12,39 @@ describe("knownRunVersions", () => {
     it("maps each held run to its row version", () => {
         expect(knownRunVersions([run("a", 1, 3), run("b", 2, 7)])).toEqual({ a: 3, b: 7 });
         expect(knownRunVersions([])).toEqual({});
+    });
+});
+
+describe("goalHeadWhole", () => {
+    const filler = (n: number) => "g".repeat(n);
+
+    it("is true for a goal shorter than the cut, which the server left whole", () => {
+        expect(goalHeadWhole("")).toBe(true);
+        expect(goalHeadWhole("ship the thing")).toBe(true);
+        expect(goalHeadWhole(filler(RUN_GOAL_MAX - 1))).toBe(true);
+    });
+
+    it("is false at the cut with no line break, where the first line may run on past it", () => {
+        expect(goalHeadWhole(filler(RUN_GOAL_MAX))).toBe(false);
+        expect(goalHeadWhole(filler(RUN_GOAL_MAX + 40))).toBe(false);
+    });
+
+    it("is true at the cut when a line break inside the trimmed goal ends the first line within it", () => {
+        expect(goalHeadWhole(`${filler(RUN_GOAL_MAX - 10)}\n${filler(9)}`)).toBe(true);
+        expect(goalHeadWhole(`  ${filler(RUN_GOAL_MAX - 12)}\n${filler(10)}`)).toBe(true);
+    });
+
+    it("does not count a line break trimmed off an end, which names no first line's end", () => {
+        expect(goalHeadWhole(`${filler(RUN_GOAL_MAX - 1)}\n`)).toBe(false);
+        expect(goalHeadWhole(`\n${filler(RUN_GOAL_MAX - 1)}`)).toBe(false);
+    });
+
+    it("counts a character outside the BMP as one, as the server counts runes", () => {
+        // 150 emoji are 300 UTF-16 units but 150 code points: under the cut, so whole
+        expect(goalHeadWhole("😀".repeat(RUN_GOAL_MAX / 2))).toBe(true);
+        // 299 code points of them plus one letter are 300: at the cut
+        expect(goalHeadWhole(`${"😀".repeat(RUN_GOAL_MAX - 1)}g`)).toBe(false);
+        expect(goalHeadWhole("😀".repeat(RUN_GOAL_MAX - 1))).toBe(true);
     });
 });
 
