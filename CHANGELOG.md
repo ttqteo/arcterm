@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.3 — 2026-12-10
+
 ### Changed
 
 - In the Agent list's By work, boards and councils each sit under a block of their own (Boards, Councils) instead of
