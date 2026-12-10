@@ -5,8 +5,9 @@ package study
 
 // The monthly test (docs/superpowers/specs/2026-12-10-study-five-features-design.md, decision 4): writing, reading and
 // listening, once a month, graded to a rough CEFR level. The vault keeps one file a month, study/tests/YYYY-MM.json, which
-// is a wshrpc.StudyTest with everything in it (the right answers, the listening text): the cockpit gets a copy with those
-// left out until the test is done.
+// is a wshrpc.StudyTest with everything in it (the right answers, the listening text): the cockpit gets a copy without the
+// right answers until the test is done. The listening text does go out: the page has to hand it to the voice, and only
+// draws it once the test is done.
 //
 // One Sonnet call writes the whole paper when the test starts and one grades the writing when it is handed in; reading and
 // listening are multiple choice, scored here with no model. A month's file is changed only under the Service's testMu, so
@@ -326,13 +327,14 @@ func (v Vault) testResults() []wshrpc.StudyTestResult {
 	return out
 }
 
-// cockpitTest is the test as the cockpit may see it: while it is in progress the right answers are -1 and the listening
-// text is empty (it stays hidden while the person listens); once it is done everything shows. The copy shares nothing with t.
+// cockpitTest is the test as the cockpit may see it: while it is in progress the right answers are -1; once it is done
+// everything shows. The listening text is sent either way, since the page reads it aloud (it never draws it before the test
+// is done). The copy shares nothing with t.
 func cockpitTest(t wshrpc.StudyTest) wshrpc.StudyTest {
 	done := t.State == wshrpc.StudyTestState_Done
 	out := t
-	out.Reading = cockpitPart(t.Reading, done, true)
-	out.Listening = cockpitPart(t.Listening, done, done)
+	out.Reading = cockpitPart(t.Reading, done)
+	out.Listening = cockpitPart(t.Listening, done)
 	if t.Result != nil {
 		r := *t.Result
 		r.Rubric = slices.Clone(r.Rubric)
@@ -342,14 +344,11 @@ func cockpitTest(t wshrpc.StudyTest) wshrpc.StudyTest {
 	return out
 }
 
-func cockpitPart(p *wshrpc.StudyTestPart, showAnswers, showText bool) *wshrpc.StudyTestPart {
+func cockpitPart(p *wshrpc.StudyTestPart, showAnswers bool) *wshrpc.StudyTestPart {
 	if p == nil {
 		return nil
 	}
-	out := wshrpc.StudyTestPart{Questions: make([]wshrpc.StudyTestQuestion, len(p.Questions))}
-	if showText {
-		out.Text = p.Text
-	}
+	out := wshrpc.StudyTestPart{Text: p.Text, Questions: make([]wshrpc.StudyTestQuestion, len(p.Questions))}
 	for i, q := range p.Questions {
 		q.Choices = slices.Clone(q.Choices)
 		if !showAnswers {
@@ -427,7 +426,7 @@ func scorePart(p *wshrpc.StudyTestPart) (right, total int) {
 	return right, len(p.Questions)
 }
 
-// Test is this month's test as the cockpit may see it (no right answers, no listening text before it is done). A month with
+// Test is this month's test as the cockpit may see it (no right answers before it is done). A month with
 // no test reads as state "". A test left in progress in an earlier month is not this month's: it stays in its file as it
 // is, and is never shown or graded.
 func (s *Service) Test(ctx context.Context) (wshrpc.StudyTest, error) {

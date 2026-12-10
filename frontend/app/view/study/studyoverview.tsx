@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Study surface's Overview tab (board Dashboard.dc.html; docs/superpowers/specs/2026-12-09-english-study-mode-design.md):
-// the Monday recap, the four numbers of the week, the two charts, the mistakes the person keeps making and the older
-// recaps. Everything is wavesrv's (StudyOverviewCommand); this draws it. What each line says is studywords.ts.
+// the Monday recap, the four numbers of the week, the two charts (and the monthly test's chart under them once there is a
+// result), the mistakes the person keeps making and the older recaps. Everything is wavesrv's (StudyOverviewCommand); this
+// draws it. What each line says is studywords.ts.
 
 import { MOTION, springFoldHeight } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
@@ -13,7 +14,7 @@ import { useAtomValue } from "jotai";
 import { ArrowRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type MouseEvent } from "react";
-import { LevelChart, MistakesChart } from "./studycharts";
+import { LevelChart, MistakesChart, TestChart } from "./studycharts";
 import { setEnglishOnly, setStudyLevel, STUDY_LEVELS, studyStateAtom } from "./studystore";
 import {
     loadStudyOverview,
@@ -302,6 +303,18 @@ function EmptyOverview() {
     );
 }
 
+// the monthly test's results, once there is one; as wide as one of the two charts above it, not the whole row
+function TestResults({ tests }: { tests: StudyTestResult[] | undefined }) {
+    if (tests == null || tests.length === 0) {
+        return null;
+    }
+    return (
+        <div data-study-test-chart className="max-w-[560px]">
+            <TestChart tests={tests} />
+        </div>
+    );
+}
+
 export function StudyOverviewView() {
     useEffect(() => startOverviewFeed(), []);
     const ov = useAtomValue(studyOverviewAtom);
@@ -323,7 +336,13 @@ export function StudyOverviewView() {
         );
     }
     if (isEmptyOverview(ov)) {
-        return <EmptyOverview />;
+        // a first test taken before any chat still draws its chart
+        return (
+            <div className="flex flex-col gap-[22px]">
+                <EmptyOverview />
+                <TestResults tests={ov.tests} />
+            </div>
+        );
     }
     const column = OVERVIEW_RANGES.find((r) => r.weeks === range)?.column ?? "All time";
     return (
@@ -340,6 +359,7 @@ export function StudyOverviewView() {
                 <MistakesChart weeks={ov.weeks} />
                 <LevelChart weeks={ov.weeks} />
             </div>
+            <TestResults tests={ov.tests} />
             <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-[12px]">
                 <MistakesTable rows={ov.mistakes} column={column} />
                 <PastRecaps ov={ov} />
