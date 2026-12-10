@@ -104,6 +104,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- After you approve a brainstorm and start its run, Chat no longer shows Arc's `brainstorm: run <id>` line as a message
+  you sent, and the agent's reply to it no longer marks the agent unread.
 - The English check no longer corrects text you quote (`> …` lines) or code blocks in your message: it corrects only
   what you wrote. A long quoted article now gets the reading help, as a long paste does.
 - The English check no longer marks a sentence that starts with a small letter, a small "i" or a missing full stop as a

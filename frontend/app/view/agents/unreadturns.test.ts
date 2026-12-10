@@ -47,6 +47,26 @@ describe("chatTurns", () => {
         ]);
     });
 
+    it("puts the reply to Arc's notice of a brainstorm's run in the turn before it, as the count leaves it out", () => {
+        const notice = (key: string, text: string): ChatItem => ({ kind: "you", key, text });
+        const items = [
+            you("y1"),
+            agent("a1"),
+            notice("r1", "brainstorm: run 63bdddb9-6ba6-4eb8-b385-dfeb28046571"),
+            agent("a2"),
+            notice("q1", "brainstorm: queued q-3f2a"),
+            agent("a3"),
+            notice("x1", "brainstorm: approved"),
+            agent("a4"),
+        ];
+        expect(chatTurns(items)).toEqual([
+            { start: "y1", end: "a3" },
+            { start: "x1", end: "a4" },
+        ]);
+        // nor is the notice your last message, which no unread turn may start above
+        expect(sinceYourLast(items.slice(0, 4), chatTurns(items.slice(0, 4)))).toEqual([{ start: "y1", end: "a2" }]);
+    });
+
     it("makes woken turns that follow each other one turn, as the unread count does", () => {
         const items = [
             you("y1"),

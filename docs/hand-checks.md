@@ -31,6 +31,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   correction note and a reply with no English context. An arcterm agent still shows `English only · all agents`.
   Clicking the chip in the thesis agent puts it back (`wsh study project list` then shows none). Check also an agent
   whose roster project name differs from its folder: the chip may still say on while wavesrv leaves it out.
+- [ ] (arcterm) **A brainstorm's run line is no message of yours, and its turn is never unread**
+  (`brainstormsend.ts` openRunLauncher's `started` → `runqueuestore.ts` recordStartedBrainstorm; the hook's `notice`,
+  `turnOutcome` in `cmd/wsh/cmd/wshcmd-agenthook-commit.go`, `unreadagents.ts` nextUnread, `unreadturns.ts` startsTurn;
+  unit tests only, the dev app was not run). Approve a brainstorm and pick Start now, then switch to another agent:
+  Chat of the brainstorm's agent shows no `brainstorm: run <id>` bubble, only the run card at its end, and the agent's
+  sidebar row gets no unread count from its "the run has started" reply. Once the run lands, the line's place shows the
+  ✓ "Run · <name> · Landed" row. Needs a wsh rebuilt for the hook.
 - [ ] (arcterm) **The English check skips capital letters and the final full stop** (`skipFixRule` in
   `pkg/study/prompts.go`, `onlyCaseOrEndMark` in `pkg/study/parse.go`, commit 4c47fdf61; unit tests only, the dev
   wavesrv was not rebuilt). With English only on, send an agent `can you check why the build is failing` (small first

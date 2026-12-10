@@ -31,6 +31,7 @@ import { sendRecord, type SentAnswer } from "./chatbrainstorm";
 import { brainstormAnswers, recordBrainstormAnswer } from "./chatbrainstormstore";
 import { userTextCount } from "./chatpending";
 import { openLauncher } from "./launcherstore";
+import { recordStartedBrainstorm } from "./runqueuestore";
 import { cachedTranscriptEntries } from "./transcriptviewcache";
 
 export type PromptIO = {
@@ -176,8 +177,12 @@ export function openRunLauncher(
                 void notifyQueued(agent, entryId, io);
             },
             handedOff: () => setStartingRun(agent.id, path, { runId: null }),
-            // wavesrv tells the agent the run's id (CreateRun carries the brainstorm) and checks it was recorded
-            started: (runId: string) => setStartingRun(agent.id, path, { runId }),
+            // wavesrv tells the agent the run's id (CreateRun carries the brainstorm) and checks it was recorded; Arc
+            // keeps the record of that line, so Chat draws it as the run's row rather than as a message you typed
+            started: (runId: string) => {
+                setStartingRun(agent.id, path, { runId });
+                recordStartedBrainstorm({ tab: agent.id, path, runId });
+            },
             stopped: () => setStartingRun(agent.id, path, null),
         },
     });

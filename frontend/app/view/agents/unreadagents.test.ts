@@ -65,6 +65,16 @@ describe("nextUnread", () => {
         );
     });
 
+    it("never counts a turn Arc's notice of a brainstorm's run started", () => {
+        const notice = [{ id: "a", state: "idle" as AgentState, notice: true }];
+        const working = states({ a: "working" });
+        expect(nextUnread(none, working, notice, noIds)).toEqual(none);
+        expect(nextUnread(counts({ a: 1 }), working, notice, noIds)).toEqual(counts({ a: 1 }));
+        // it leaves a run of woken turns as it was: the next wake still adds nothing
+        const woke = new Set(["a"]);
+        expect(nextWokeLast(woke, working, notice)).toEqual(woke);
+    });
+
     it("counts a wake when nothing is unread, even after a woken turn you read", () => {
         const out = nextUnread(
             none,
