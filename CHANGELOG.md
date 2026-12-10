@@ -46,6 +46,8 @@ and a picture given to a line that is not big.
 - English only can leave a project out: `wsh study project off mit-thesis` stops English replies and corrections for
   the agents in that folder, while every other agent keeps them. Their chat shows `English: off in mit-thesis`; click
   it to put the project back.
+- A brainstorm that is ready to approve shows **Approve** and **Keep talking** right on its agent's row in the
+  sidebar, like Allow and Deny on a permission prompt. A kickoff shows **Hand off** instead of Approve.
 - `wsh runs close <run-id>` closes the sessions a finished run left in the Agent tree, as its ✓ Close run does, and
   `wsh runs close --landed` closes every landed run of the project, so an agent can tidy them up when you ask.
 - **English study mode**: an English only switch under the chat box (one switch for every Claude agent you chat with;
