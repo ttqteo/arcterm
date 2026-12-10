@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In the Agent list's By work, boards and councils each sit under a block of their own (Boards, Councils) instead of
+  loose above the blocks.
+- Folding Other in By work now hides only its sleeping agents: the awake ones stay, and the divider says how many it hid.
+
 ## 1.18.2 — 2026-12-10
 
 ### Changed

@@ -100,7 +100,7 @@ import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../b
 import { useBoardList } from "../boards/boardstore";
 import { activeNavRows } from "./activenav";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
-import { blockDropTarget, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
+import { blockDropTarget, isFixedBlock, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
 import {
     centerModeAtom,
     heldSelAtom,
@@ -4803,7 +4803,9 @@ function BlockDivider({
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
 }) {
     const open = block.folded !== true;
-    const asking = block.asking ?? 0;
+    // a folded Other shuts only its sleepers, so the agents that ask are still drawn under it: no badge for them
+    const asking = block.key === OTHER_BLOCK ? 0 : (block.asking ?? 0);
+    const asleep = block.asleep ?? 0;
     return (
         <div
             data-block-divider={block.key}
@@ -4853,6 +4855,20 @@ function BlockDivider({
             <span data-block-count-text className="flex-none text-[11px] tabular-nums text-ink-faint">
                 {block.count}
             </span>
+            <AnimatePresence initial={false}>
+                {!open && asleep > 0 ? (
+                    <motion.span
+                        key="asleep"
+                        data-block-asleep={asleep}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        exit={{ opacity: 0, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        className="flex-none text-[11px] text-ink-faint"
+                    >
+                        {asleep} asleep
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
             <AnimatePresence initial={false}>
                 {!open && asking > 0 ? (
                     <motion.span
@@ -5373,17 +5389,15 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             const pinned = row.kind === "parent" && pinnedAgents.has(row.agent.id);
             // under By work the drop also needs the session that files the item and the block
             // it is drawn under (railblocks.ts itemDropPlan); a pinned agent has no block of its
-            // own to leave, and a board, a run with no lead or an agent with no transcript no
-            // session to file
+            // own to leave, and a board (it stays in Boards), a run with no lead or an agent with
+            // no transcript no session to file
             const head = row.kind === "parent" || row.kind === "lead" ? row.agent : undefined;
             const item: TreeItemDrag = {
                 key: itemKey,
                 pinned,
                 project: row.project,
                 ...(mode === "work" && head != null && !pinned ? { session: laterKey(head.transcriptPath) } : {}),
-                ...(mode === "work" && row.kind !== "board" && !pinned
-                    ? { block: blockDropTarget(rows, i).inside ?? undefined }
-                    : {}),
+                ...(mode === "work" && !pinned ? { block: blockDropTarget(rows, i).inside ?? undefined } : {}),
             };
             return (
                 <div
@@ -5477,7 +5491,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             renaming={renamingRow === blockRenameId(block.key)}
                             onMenu={isLabelBlock(block.key) ? (e) => openBlockMenu(block, e) : undefined}
                             drag={
-                                block.key === OTHER_BLOCK
+                                isFixedBlock(block.key)
                                     ? undefined
                                     : {
                                           start: (e) => beginTreeDrag(e, { divider: block.key }),
