@@ -129,12 +129,17 @@ var stampSpawnedWorker = func(ctx context.Context, workerTabORef, runORef, chann
 // t-3), so a store write that failed once left the tab on the slow path for its whole life. A var for tests.
 var stampRetryWaits = []time.Duration{100 * time.Millisecond, 400 * time.Millisecond}
 
-// retryStamp writes a spawned worker's stamp, trying again after each of stampRetryWaits while ctx lives.
+// retryStamp writes a spawned worker's stamp, trying again after each of stampRetryWaits while ctx lives. A tab that is
+// gone or an oref that names no tab fails at once: the spawn made and read back the tab before returning its oref, so
+// neither heals, and retrying held the spawn 500 ms for nothing.
 func retryStamp(ctx context.Context, stamp func(context.Context, string, string, string) error, worker, runORef, channelORef string) error {
 	err := stamp(ctx, worker, runORef, channelORef)
 	for _, wait := range stampRetryWaits {
 		if err == nil {
 			return nil
+		}
+		if errors.Is(err, wstore.ErrNotFound) || errors.Is(err, wstore.ErrBadWorkerORef) {
+			return err
 		}
 		select {
 		case <-ctx.Done():

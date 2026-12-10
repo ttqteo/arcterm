@@ -27,16 +27,19 @@ const GO_DIRS = /^(pkg|cmd|db|claude|skills)\//;
 // below it all but one run in seconds
 export const SHARD_MIN_TESTS = 100;
 // a sharded package runs this many of its test processes at once. pkg/orchestrate took ~100 s in one process, 37-52 s
-// in 4, and 33 s in 6 (2026-09-27, 546 tests); at 1,245 tests (2026-11-23) its tests add up to ~1,300 s
-export const SHARDS = 4;
+// in 4, and 33 s in 6 (2026-09-27, 546 tests). At 1,321 tests (2026-12-10) its tests add up to ~830 s, almost all of
+// it git launches (~15,000 a run); it took 215 s in 4 and 189 s in 6 on an idle machine, and 507 s and 463 s with 6
+// of the 12 cores kept busy. 6 still leaves MAX_TEST_PROCESSES to share when two packages overlap.
+export const SHARDS = 6;
 // a test process runs at most this many tests. go's 10-minute alarm is per process, and while one process ran a
 // quarter of pkg/orchestrate (~320 s on a lightly loaded machine, 2026-11-23) a merge Verify on a loaded one reached
 // it with no test hung: the test running at the alarm had been running 1 to 54 s, and the timeout failed the merge
 // with no test to rerun. A batch is ~20 s here, so the alarm again means a test hung. A process starts in ~130 ms.
 export const BATCH_TESTS = 20;
-// the sharded packages share this many test processes at once: two packages' shards overlap fully, and on this
-// 12-core machine the rest stays with the run's workers, which compete for the same cores
-export const MAX_TEST_PROCESSES = 2 * SHARDS;
+// the sharded packages share this many test processes at once: on this 12-core machine the rest stays with the run's
+// workers, which compete for the same cores. It stayed 8 when SHARDS went from 4 to 6 (2026-12-10), so a Verify never
+// runs more test processes than before; one package alone uses more of it.
+export const MAX_TEST_PROCESSES = 8;
 const TOP_LEVEL_TEST = /^func (Test[A-Z0-9_]\w*)\s*\(/gm;
 const LISTED_TEST = /^(Test|Example|Fuzz)\w*$/;
 
