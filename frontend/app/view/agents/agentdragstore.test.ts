@@ -3,7 +3,14 @@
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentDragAtom, beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAtom } from "./agentdragstore";
+import {
+    activeGapAtom,
+    agentDragAtom,
+    beginAgentDrag,
+    beginTreeDrag,
+    endAgentDrag,
+    treeDragAtom,
+} from "./agentdragstore";
 import { AGENT_DRAG_MIME, TREE_ITEM_MIME } from "./griddrop";
 
 const fakeEvent = () => ({ dataTransfer: { setData: vi.fn(), effectAllowed: "uninitialized" as string } });
@@ -104,6 +111,13 @@ describe("tree item drag", () => {
         vi.runAllTimers();
         endAgentDrag();
         expect(globalStore.get(treeDragAtom)).toBeNull();
+    });
+    it("clears the gap it was over, so the next drag starts with no line lit", () => {
+        beginTreeDrag(fakeEvent(), item);
+        vi.runAllTimers();
+        globalStore.set(activeGapAtom, "3");
+        endAgentDrag();
+        expect(globalStore.get(activeGapAtom)).toBeNull();
     });
 });
 

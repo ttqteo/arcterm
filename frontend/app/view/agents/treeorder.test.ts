@@ -7,6 +7,7 @@ import {
     canDrop,
     dropTarget,
     moveKey,
+    nearestGap,
     orderAnchors,
     reconcileOrder,
     treeItemKey,
@@ -296,5 +297,37 @@ describe("applyDrop", () => {
             "agent:c",
             "agent:b",
         ]);
+    });
+});
+
+describe("nearestGap", () => {
+    const gaps = [
+        { id: "a", y: 10 },
+        { id: "b", y: 40 },
+        { id: "c", y: 100 },
+    ];
+    it("takes the gap nearest the pointer, so a point in a row's body means a gap", () => {
+        expect(nearestGap(gaps, 22)?.id).toBe("a");
+        expect(nearestGap(gaps, 28)?.id).toBe("b");
+        expect(nearestGap(gaps, 69)?.id).toBe("b");
+        expect(nearestGap(gaps, 71)?.id).toBe("c");
+    });
+    it("takes the first or the last gap past either end of the list", () => {
+        expect(nearestGap(gaps, -50)?.id).toBe("a");
+        expect(nearestGap(gaps, 900)?.id).toBe("c");
+    });
+    it("keeps the first of two gaps at the same height", () => {
+        expect(
+            nearestGap(
+                [
+                    { id: "x", y: 5 },
+                    { id: "y", y: 5 },
+                ],
+                5
+            )?.id
+        ).toBe("x");
+    });
+    it("is null with no gaps", () => {
+        expect(nearestGap([], 5)).toBeNull();
     });
 });

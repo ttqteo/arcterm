@@ -110,7 +110,7 @@ import {
     showProjectOverview,
     showTerminal,
 } from "./agentcenter";
-import { beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAtom } from "./agentdragstore";
+import { activeGapAtom, beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAtom } from "./agentdragstore";
 import { placementStyle } from "./agentgrid";
 import {
     blockPlacesAtom,
@@ -372,6 +372,7 @@ import { useTreeMoveLog } from "./treemoveslog";
 import {
     applyDrop,
     dropTarget,
+    nearestGap,
     orderAnchors,
     reconcileOrder,
     treeItemKey,
@@ -4448,102 +4449,163 @@ function ElsewhereRow({ model, agents, asking }: { model: AgentsViewModel; agent
 // memo: a surface switch re-renders AgentSurface in the same commit that flips it to display:none, and a
 // render there has motion measure every layout="position" row at (0,0) and start sliding it there, so
 // returning within the ~400ms tween shows the whole list shrinking back into place.
-// A place between two rows of the list where a dragged item may land (treeorder.ts dropTarget). It is 6px of the row
-// wrapper's edge and exists only while an item is dragged: a 2px accent line shows when the drop would be taken, and
-// nothing shows (and the drop is refused) when canDrop says no. The line appears and goes at once, with no fade.
+// What a drop in each gap of the list does, by the gap's id (data-drop-gap), and whether it is taken. A gap registers
+// here while it is drawn; the list's drop zone (gapDropZone) picks the gap nearest the pointer and runs its drop.
+const gapDrops = new Map<string, { ok: boolean; drop: () => void }>();
+
+// Registers a gap's drop and says whether its line is lit: the drop zone has picked it and it takes the drop.
+function useGapDrop(id: string, ok: boolean, drop: () => void): boolean {
+    const entry = { ok, drop };
+    useLayoutEffect(() => {
+        gapDrops.set(id, entry);
+        return () => {
+            if (gapDrops.get(id) === entry) {
+                gapDrops.delete(id);
+            }
+        };
+    });
+    return useAtomValue(activeGapAtom) === id && ok;
+}
+
+// A gap is 6px of the row wrapper's edge that takes no pointer: the drop zone hit-tests by height, so it is only where
+// the line is drawn. `end` is the gap after the list's last row, which hangs off that row's bottom edge.
+const gapClass = (end?: boolean) =>
+    cn("pointer-events-none absolute inset-x-0 z-10 h-[6px]", end ? "bottom-[-3px]" : "top-[-3px]");
+const GapLine = () => <div className="absolute inset-x-[8px] top-[2px] h-[2px] bg-accent" />;
+
+// The gap a list drag over a part of the list means: the one whose line is nearest the pointer (treeorder.ts
+// nearestGap), so the whole height of every row takes the drop, the rows under an item (its workers, its terminal)
+// included, and not only the thin lines between the items. A gap shut under a folded block, or scrolled out of this
+// part, is not counted. A drag event aimed at a gap itself (the CDP scenarios fire them there) means that gap.
+function gapUnder(e: React.DragEvent<HTMLElement>): string | null {
+    const zone = e.currentTarget;
+    const hit = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-drop-gap]") : null;
+    if (hit != null && zone.contains(hit)) {
+        return hit.dataset.dropGap ?? null;
+    }
+    const box = zone.getBoundingClientRect();
+    const gaps: { id: string; y: number }[] = [];
+    zone.querySelectorAll<HTMLElement>("[data-drop-gap]").forEach((el) => {
+        if (el.checkVisibility?.({ checkVisibilityCSS: true }) === false) {
+            return;
+        }
+        const r = el.getBoundingClientRect();
+        const y = r.top + r.height / 2;
+        if (y >= box.top - r.height && y <= box.bottom + r.height) {
+            gaps.push({ id: el.dataset.dropGap ?? "", y });
+        }
+    });
+    return nearestGap(gaps, e.clientY)?.id ?? null;
+}
+
+// The drop zone of a part of the list (the pinned block, the scrolling rows). Over it a list drag lights the line of the
+// gap it means; when that gap refuses the item (canDrop), nothing lights and the drop is left unprevented, so the cursor
+// says no. The line appears and goes at once, with no fade.
+const gapDropZone: Pick<React.HTMLAttributes<HTMLDivElement>, "onDragOver" | "onDragLeave" | "onDrop"> = {
+    onDragOver: (e) => {
+        if (!isTreeItemDrag(e.dataTransfer?.types)) {
+            return;
+        }
+        const id = gapUnder(e);
+        if (globalStore.get(activeGapAtom) !== id) {
+            globalStore.set(activeGapAtom, id);
+        }
+        if (id == null || gapDrops.get(id)?.ok !== true) {
+            return;
+        }
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+    },
+    onDragLeave: (e) => {
+        // dragleave fires at every row the pointer crosses inside the zone too: only leaving the zone's box puts the line out
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom) {
+            globalStore.set(activeGapAtom, null);
+        }
+    },
+    onDrop: (e) => {
+        if (!isTreeItemDrag(e.dataTransfer?.types)) {
+            return;
+        }
+        const id = gapUnder(e);
+        globalStore.set(activeGapAtom, null);
+        const target = id != null ? gapDrops.get(id) : undefined;
+        if (target == null || !target.ok) {
+            return;
+        }
+        e.preventDefault();
+        target.drop();
+    },
+};
+
+// A place between two rows of the list where a dragged item may land (treeorder.ts dropTarget). It exists only while an
+// item is dragged: a 2px accent line shows when the drop zone picks it and the drop would be taken.
 //
 // Under By work `drop` is the gap against the blocks (agentblocks.ts blockDropTarget), and railblocks.ts's itemDropPlan
 // says what the drop does with them: an agent lands inside a block's rows only, and one dropped into another block is
 // filed there by hand (moveToBlock, stamped "hand", so no grouping turn files it again) as it takes its place in the order.
 function TreeGap({
+    id,
     gap,
     drag,
     mode,
     drop,
     end,
 }: {
+    id: string;
     gap: DropGap;
     drag: TreeItemDrag;
     mode: TreeMode;
     drop?: BlockDrop;
-    end?: boolean; // the gap after the list's last row: it hangs off that row's bottom edge
+    end?: boolean;
 }) {
-    const [over, setOver] = useState(false);
     const plan = itemDropPlan(drag, gap, mode, drop);
-    const ok = plan.ok;
+    const on = useGapDrop(id, plan.ok, () => {
+        // one write per drop: moveToBlock reads the places whole, so a second in the same tick would clobber it
+        if (plan.into != null && drag.session != null) {
+            void moveToBlock(drag.session, plan.into);
+        }
+        globalStore.set(treeOrderAtom, applyDrop(globalStore.get(treeOrderAtom), drag, gap));
+    });
     return (
         <div
+            data-drop-gap={id}
             data-tree-gap={gap.before ?? "end"}
-            data-tree-gap-on={over && ok ? "" : undefined}
-            onDragOver={(e) => {
-                if (!ok || !isTreeItemDrag(e.dataTransfer?.types)) {
-                    return;
-                }
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                setOver(true);
-            }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => {
-                setOver(false);
-                if (!ok || !isTreeItemDrag(e.dataTransfer?.types)) {
-                    return;
-                }
-                e.preventDefault();
-                // one write per drop: moveToBlock reads the places whole, so a second in the same tick would clobber it
-                if (plan.into != null && drag.session != null) {
-                    void moveToBlock(drag.session, plan.into);
-                }
-                globalStore.set(treeOrderAtom, applyDrop(globalStore.get(treeOrderAtom), drag, gap));
-            }}
-            className={cn("absolute inset-x-0 z-10 h-[6px]", end ? "bottom-[-3px]" : "top-[-3px]")}
+            data-tree-gap-on={on ? "" : undefined}
+            className={gapClass(end)}
         >
-            {over && ok ? (
-                <div className="pointer-events-none absolute inset-x-[8px] top-[2px] h-[2px] bg-accent" />
-            ) : null}
+            {on ? <GapLine /> : null}
         </div>
     );
 }
 
 // A place where a dragged block divider may land (agentblocks.ts blockDropTarget): right above a block's divider, or at the
-// end of the blocks. `before` is the key of the block it would go right before, null for the end. The same 6px edge and
+// end of the blocks. `before` is the key of the block it would go right before, null for the end. The same edge and
 // accent line as TreeGap; a drop reorders the blocks (blockOrderAtom) and leaves the agents inside them as they were.
 function BlockGap({
+    id,
     before,
     dragged,
     shown,
     end,
 }: {
+    id: string;
     before: string | null;
     dragged: string;
     shown: readonly string[]; // the block keys as drawn, which seed the order when the person never stored one
     end?: boolean;
 }) {
-    const [over, setOver] = useState(false);
+    const on = useGapDrop(id, true, () =>
+        globalStore.set(blockOrderAtom, moveBlock(globalStore.get(blockOrderAtom), dragged, before, shown))
+    );
     return (
         <div
+            data-drop-gap={id}
             data-block-gap={before ?? "end"}
-            data-block-gap-on={over ? "" : undefined}
-            onDragOver={(e) => {
-                if (!isTreeItemDrag(e.dataTransfer?.types)) {
-                    return;
-                }
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                setOver(true);
-            }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => {
-                setOver(false);
-                if (!isTreeItemDrag(e.dataTransfer?.types)) {
-                    return;
-                }
-                e.preventDefault();
-                globalStore.set(blockOrderAtom, moveBlock(globalStore.get(blockOrderAtom), dragged, before, shown));
-            }}
-            className={cn("absolute inset-x-0 z-10 h-[6px]", end ? "bottom-[-3px]" : "top-[-3px]")}
+            data-block-gap-on={on ? "" : undefined}
+            className={gapClass(end)}
         >
-            {over ? <div className="pointer-events-none absolute inset-x-[8px] top-[2px] h-[2px] bg-accent" /> : null}
+            {on ? <GapLine /> : null}
         </div>
     );
 }
@@ -5262,10 +5324,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 return (
                     <>
                         {top !== undefined ? (
-                            <BlockGap before={top} dragged={treeDrag.divider} shown={shownBlocks} />
+                            <BlockGap id={`b${at}`} before={top} dragged={treeDrag.divider} shown={shownBlocks} />
                         ) : null}
                         {last !== undefined ? (
-                            <BlockGap before={last} dragged={treeDrag.divider} shown={shownBlocks} end />
+                            <BlockGap id="bend" before={last} dragged={treeDrag.divider} shown={shownBlocks} end />
                         ) : null}
                     </>
                 );
@@ -5277,6 +5339,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 <>
                     {top != null ? (
                         <TreeGap
+                            id={`${at}`}
                             gap={top}
                             drag={treeDrag}
                             mode={mode}
@@ -5285,6 +5348,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     ) : null}
                     {last != null ? (
                         <TreeGap
+                            id="end"
                             gap={last}
                             drag={treeDrag}
                             mode={mode}
@@ -5701,7 +5765,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         {...pinnedBlockMotion}
                         className="flex max-h-[33%] flex-none flex-col border-b border-border bg-surface-raised"
                     >
-                        <div data-agent-pinned-scroll className="min-h-0 overflow-y-auto px-[8px] pb-[4px]">
+                        <div
+                            data-agent-pinned-scroll
+                            {...gapDropZone}
+                            className="min-h-0 overflow-y-auto px-[8px] pb-[4px]"
+                        >
                             <PinnedHeader count={pinCount(pinMarks, agents)} />
                             <div key={mode} data-agent-pinned-rows className="relative">
                                 <MotionConfig reducedMotion="user">
@@ -5714,7 +5782,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     </motion.div>
                 ) : null}
             </AnimatePresence>
-            <div data-agent-scroll className="min-h-0 flex-1 overflow-y-auto p-[8px]">
+            <div data-agent-scroll {...gapDropZone} className="min-h-0 flex-1 overflow-y-auto p-[8px]">
                 {/* the rows are this wrapper's direct children (AnimatePresence renders no element); relative so popLayout
                     pops an exiting row out of flow in this wrapper's own coordinates */}
                 {/* key={mode}: a switch between By work, Flat and By project remounts the list, so no row slides to its new

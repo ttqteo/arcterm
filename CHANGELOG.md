@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Dragging an item in the Agent list to a new place is easier: drop it anywhere over a row and it lands at the nearest
+  line between items. Before, only a thin line between two items took the drop.
 - English study no longer corrects the messages arcterm sends to an agent itself, such as the note after a restart, a
   run's outcome or a worker's notice. Only what you type gets a correction.
 ### Added
