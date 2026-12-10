@@ -322,3 +322,9 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   board (its second line reads `project › <board>`) and hover its row: the board's row further down takes the hover
   wash at once and loses it when the pointer leaves, with no fade trail across rows. The board in front (already
   selected) does not change; an agent on no board lights nothing.
+- [ ] (arcterm) **waveapp.log says every 10 minutes what lagged and what wavesrv sent** (`frontend/tauri/stallwatch.ts`
+  formatLagWindow, `pkg/loadledger` takePeriod; unit tests only, never run in the app). Use the installed build for 20
+  minutes with a few Chats opened. `%LOCALAPPDATA%\dev.arc.app\data\waveapp.log` gets a `[lag] last 10m:` line every
+  10 minutes (slow frames of 200 ms or more, their time split into script, layout and other, the JS heap and the
+  scripts that took longest, or "no slow frames"), and from 13 minutes after launch a `load 10m:` total with up to 12
+  rows of the RPCs, events and files sent since the last one. Neither line comes more often than every 10 minutes.

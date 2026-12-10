@@ -5,11 +5,21 @@
 // what ran in it. Every packaged launch from 2026-11-20 to 11-23 went 12 to 43 s silent right after "cockpit rendered";
 // the WebView read nothing meanwhile, and wavesrv's writes to it timed out and dropped the link. The packaged build has
 // no CDP to profile it, so its frames say it here. WebKit has no such entries: there it logs nothing.
+//
+// Every LAG_WINDOW_MIN it also logs one "[lag]" line summing the frames of LAG_FRAME_MS or more in that window: the
+// lag a person feels is mostly frames well under a second, which the [stall] lines leave out, and the census logs the
+// renderer's memory on the same beat.
 
 // a frame at least this long is a stall worth a line; a launch writes at most MAX_LINES of them
 const LONG_FRAME_MS = 1000;
 const MAX_LINES = 12;
 const TOP_SCRIPTS = 3;
+
+// a frame at least this long counts toward the window's [lag] line; the line comes every LAG_WINDOW_MIN minutes
+const LAG_FRAME_MS = 200;
+const LAG_WINDOW_MIN = 10;
+// a window keeps at most this many frames (a frozen machine would otherwise pile them up)
+const LAG_MAX_FRAMES = 2000;
 
 type ScriptTiming = {
     invoker?: string;
@@ -62,26 +72,77 @@ export function formatLongFrame(f: LongFrame): string {
     return parts.join(" ");
 }
 
-/** Watches for long frames from now on, writing each to `log`, up to MAX_LINES a launch. */
+const secs = (ms: number) => (ms / 1000).toFixed(2);
+
+/** Pure: the [lag] line for one window's slow frames: how many, their time in all and how it split (scripts, the
+ *  layout they forced, the frame's own style and layout, and the rest: paint, garbage collection, work outside JS),
+ *  the JS heap when known, then the scripts that took longest, summed by where they came from. */
+export function formatLagWindow(frames: LongFrame[], minutes: number, heapMB: number | undefined): string {
+    const head = `[lag] last ${minutes}m:`;
+    if (frames.length === 0) {
+        return `${head} no slow frames (>=${LAG_FRAME_MS}ms)`;
+    }
+    let total = 0;
+    let worst = 0;
+    let scriptMs = 0;
+    let forcedMs = 0;
+    let layoutMs = 0;
+    const by = new Map<string, number>();
+    for (const f of frames) {
+        total += f.duration;
+        worst = Math.max(worst, f.duration);
+        if (f.styleAndLayoutStart) {
+            layoutMs += Math.max(0, f.startTime + f.duration - f.styleAndLayoutStart);
+        }
+        for (const x of f.scripts ?? []) {
+            scriptMs += x.duration;
+            forcedMs += x.forcedStyleAndLayoutDuration ?? 0;
+            const k = `${x.invokerType ?? "?"}:${x.invoker ?? "?"} ${baseName(x.sourceURL)}:${x.sourceCharPosition ?? "?"} ${x.sourceFunctionName || "(anonymous)"}`;
+            by.set(k, (by.get(k) ?? 0) + x.duration);
+        }
+    }
+    const other = Math.max(0, total - scriptMs - layoutMs);
+    let line =
+        `${head} ${frames.length} slow frames (>=${LAG_FRAME_MS}ms), ${(total / 1000).toFixed(1)} s in all, worst ${Math.round(worst)}ms;` +
+        ` script ${secs(scriptMs)} s (forced layout ${secs(forcedMs)} s), style+layout ${secs(layoutMs)} s, other ${secs(other)} s`;
+    if (heapMB != null) {
+        line += `; js heap ${Math.round(heapMB)} MB`;
+    }
+    const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, TOP_SCRIPTS);
+    for (const [k, ms] of top) {
+        line += ` | ${secs(ms)} s ${k}`;
+    }
+    return line;
+}
+
+/** Watches for long frames from now on, writing each to `log`, up to MAX_LINES a launch, and a [lag] line every
+ *  LAG_WINDOW_MIN minutes. */
 export function installStallWatch(log: (msg: string) => void): void {
     const PO = (globalThis as any).PerformanceObserver;
     if (!PO || !(PO.supportedEntryTypes ?? []).includes("long-animation-frame")) {
         return;
     }
     let lines = 0;
+    let windowFrames: LongFrame[] = [];
     const obs = new PO((list: { getEntries(): LongFrame[] }) => {
         for (const f of list.getEntries()) {
-            if (f.duration < LONG_FRAME_MS) {
+            if (f.duration >= LAG_FRAME_MS && windowFrames.length < LAG_MAX_FRAMES) {
+                windowFrames.push(f);
+            }
+            if (f.duration < LONG_FRAME_MS || lines >= MAX_LINES) {
                 continue;
             }
             log(formatLongFrame(f));
             if (++lines >= MAX_LINES) {
                 log(`[stall] ${MAX_LINES} long frames logged, no more this launch`);
-                obs.disconnect();
-                return;
             }
         }
     });
+    setInterval(() => {
+        const heap = (performance as any).memory?.usedJSHeapSize;
+        log(formatLagWindow(windowFrames, LAG_WINDOW_MIN, heap == null ? undefined : heap / 1048576));
+        windowFrames = [];
+    }, LAG_WINDOW_MIN * 60_000);
     try {
         obs.observe({ type: "long-animation-frame", buffered: true });
     } catch {
