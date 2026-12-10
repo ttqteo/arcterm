@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { captureWhatsnewShot } from "./whatsnewshot.mjs";
 
-// SurfaceKey -> nav-rail label, mirrored from frontend/app/view/agents/navrail.tsx ITEMS. goto clicks
+// SurfaceKey -> nav-rail label, mirrored from frontend/app/view/agents/navitems.ts ITEMS. goto clicks
 // the nav button by label because globalStore/the agents model are NOT exposed on window (boot-core
 // exposes only globalAtoms/globalWS/TabRpcClient) — the nav click is the proven, app-change-free way
 // to switch surfaces. (agent-history step 14 in scenarios.mjs is the one place a scenario reads an atom: it imports the

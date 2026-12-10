@@ -36,6 +36,7 @@ import { DigitHint } from "./digithint";
 import { answeredAskIdsAcross } from "./jarvisderive";
 import { setupRailTitle } from "./memorymodel";
 import { ensureMemoryFeed, memoryToReviewAtom } from "./memorystore";
+import { CORE_ITEMS, TOOL_ITEMS } from "./navitems";
 import { navRailCollapsed } from "./navrailwidth";
 import { railDot, railItemTitle, railPins } from "./railapps";
 import { appSurfaceIdAtom, moveRailPin, railPinsAtom, setRailPinned } from "./railappsstore";
@@ -63,24 +64,7 @@ const ICON: Record<SurfaceKey, LucideIcon> = {
     app: AppWindow,
 };
 
-// the surfaces used all day, then the tools reached for now and then: the rail's visual order (RAIL_ORDER). Ctrl+1..8
-// follow SURFACE_ORDER instead, which moves Study and Library, fifth and sixth here, to the last two chords, so the
-// rail's digit hint reads that
-export const CORE_ITEMS: { key: SurfaceKey; label: string }[] = [
-    { key: "cockpit", label: "Cockpit" },
-    { key: "jarvis", label: "Jarvis" },
-    { key: "agent", label: "Agent" },
-    { key: "usage", label: "Usage" },
-    { key: "study", label: "Study" },
-    { key: "library", label: "Library" },
-];
-
-export const TOOL_ITEMS: { key: SurfaceKey; label: string }[] = [
-    { key: "code", label: "Code" },
-    { key: "files", label: "Diff" },
-];
-
-export const ITEMS = [...CORE_ITEMS, ...TOOL_ITEMS];
+// the rail's surfaces live in navitems.ts, a module with no component imports (why: its header)
 
 // a badge says the surface wants you (asking); Agent's says something finished that you have not read, which is news
 // rather than a request, so it takes the unread blue

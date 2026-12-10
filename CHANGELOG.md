@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- arcterm opens again: 1.18.4 showed only a black window, its cockpit stopped on a load-order error before drawing
+
 ## 1.18.4 — 2026-12-10
 
 ### Added

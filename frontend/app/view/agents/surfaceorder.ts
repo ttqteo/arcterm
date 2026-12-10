@@ -8,7 +8,7 @@
 
 import type { SurfaceKey } from "./agents";
 
-// The rail's visual order (navrail.tsx: CORE_ITEMS, then TOOL_ITEMS): the surfaces used all day, then the tools. `[` and
+// The rail's visual order (navitems.ts: CORE_ITEMS, then TOOL_ITEMS): the surfaces used all day, then the tools. `[` and
 // `]` and the start-surface options follow it, the order the person sees. Study and Library sit fifth and sixth, after
 // Usage, but their chords are the last two (SURFACE_ORDER), so Code and Diff keep Ctrl+5 and Ctrl+6.
 export const RAIL_ORDER: SurfaceKey[] = ["cockpit", "jarvis", "agent", "usage", "study", "library", "code", "files"];
