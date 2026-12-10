@@ -139,7 +139,18 @@ func readBytes(path string) ([]byte, error) {
 	}
 }
 
-// readFile reads a council from path. A missing file is an error that wraps fs.ErrNotExist.
+// parseError is a council file that was read but whose bytes are not a council, as against one that could not be read:
+// the first is a verdict on that version of the file, the second is not.
+type parseError struct {
+	path string
+	err  error
+}
+
+func (e *parseError) Error() string { return fmt.Sprintf("parse council %s: %v", e.path, e.err) }
+func (e *parseError) Unwrap() error { return e.err }
+
+// readFile reads a council from path. A missing file is an error that wraps fs.ErrNotExist, and one that does not
+// parse is a *parseError.
 func readFile(path string) (*Council, error) {
 	b, err := readBytes(path)
 	if err != nil {
@@ -147,7 +158,7 @@ func readFile(path string) (*Council, error) {
 	}
 	var c Council
 	if err := json.Unmarshal(b, &c); err != nil {
-		return nil, fmt.Errorf("parse council %s: %w", path, err)
+		return nil, &parseError{path: path, err: err}
 	}
 	return &c, nil
 }
@@ -185,6 +196,9 @@ func writeLocked(c *Council, stamp bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
 	}
+	// whatever the write did, List's copy of the file is out of date: dropped once the rename is done, so a List that
+	// read the old file cannot store it after this
+	defer forgetListed(path)
 	if err := fileutil.AtomicWriteFile(path, append(b, '\n'), 0o644); err != nil {
 		return fmt.Errorf("write council %s: %w", path, err)
 	}
@@ -266,6 +280,8 @@ func Remove(id string) error {
 	if _, err := os.Lstat(path); err != nil {
 		return fmt.Errorf("remove council %s: %w", id, err)
 	}
+	// the file is going: List's copy is dropped once this returns, however far the move got
+	defer forgetListed(path)
 	at := now()
 	trash := trashDir()
 	entry := filepath.Join(trash, fmt.Sprintf("%d-council-%s", at.UnixMilli(), id))
@@ -383,24 +399,119 @@ func samePath(a, b string) bool {
 	return a == b
 }
 
-// List returns the project's councils, newest Updated first; an empty project lists every council. It reads the
-// folder each call, with no cache. A file that does not parse is left out rather than hiding the others.
+// readCouncilFile is how List reads one council file: a seam, so a test can count the reads.
+var readCouncilFile = readFile
+
+// listedFile is what List holds of one council file: the size and modification time it had when it was read, and the
+// council parsed from it (nil when those bytes do not parse).
+type listedFile struct {
+	size  int64
+	mtime int64 // UnixNano
+	c     *Council
+}
+
+func (l listedFile) matches(info fs.FileInfo) bool {
+	return l.size == info.Size() && l.mtime == info.ModTime().UnixNano()
+}
+
+var (
+	// listMu guards listCache and listGen. The cache is keyed by full path, so a test's root never mixes with another.
+	listMu    sync.Mutex
+	listCache = map[string]listedFile{}
+	// listGen counts the writes (a Save or a Remove): a List stores what it read only when none came in between.
+	listGen uint64
+)
+
+// forgetListed drops List's copy of the council file at path, after a write replaced or removed it. The size and mtime
+// that List compares do not see every write: two saves of one council usually keep its size, and can land in one mtime
+// tick. It also bumps listGen, so a List that read the file before the write does not store that read after it.
+func forgetListed(path string) {
+	listMu.Lock()
+	defer listMu.Unlock()
+	delete(listCache, path)
+	listGen++
+}
+
+// councilAt is the council in the file at path, which a directory listing says is info: List's copy when the file's
+// size and mtime are what it was read at, else a fresh read, stored for the next List unless a write came in since gen
+// (the listGen the List began at). It is nil for a file that does not parse, held as such for that size and mtime and
+// logged once, and for one that could not be read, which is not held: the next List tries it again.
+func councilAt(path string, info fs.FileInfo, gen uint64) *Council {
+	listMu.Lock()
+	if l, ok := listCache[path]; ok && l.matches(info) {
+		listMu.Unlock()
+		return l.c
+	}
+	listMu.Unlock()
+
+	c, err := readCouncilFile(path)
+	var bad *parseError
+	if err != nil && !errors.As(err, &bad) {
+		return nil
+	}
+	l := listedFile{size: info.Size(), mtime: info.ModTime().UnixNano(), c: c}
+
+	listMu.Lock()
+	defer listMu.Unlock()
+	if gen != listGen {
+		return c
+	}
+	if held, ok := listCache[path]; ok && held.matches(info) {
+		// another List read the same version first, and logged it if it is broken
+		return held.c
+	}
+	listCache[path] = l
+	if bad != nil {
+		log.Printf("[council] left out of the list: %v", bad)
+	}
+	return c
+}
+
+// forgetListedBut drops List's copies of the files in dir that are not in seen: the councils that went.
+func forgetListedBut(dir string, seen map[string]bool) {
+	listMu.Lock()
+	defer listMu.Unlock()
+	for path := range listCache {
+		if filepath.Dir(path) == dir && !seen[path] {
+			delete(listCache, path)
+		}
+	}
+}
+
+// List returns the project's councils, newest Updated first; an empty project lists every council. A file that does not
+// parse is left out rather than hiding the others, and logged once per version of it.
+//
+// It lists the folder on every call but reads only the files whose size or modification time differ from what it holds
+// (a Save or a Remove also drops its file's copy, which those two do not always show). The councils it returns are
+// shared with every other caller and with the next List: do not modify them. Load is a fresh read.
 func List(project string) ([]*Council, error) {
-	entries, err := os.ReadDir(Dir())
+	dir := Dir()
+	listMu.Lock()
+	gen := listGen
+	listMu.Unlock()
+	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
+		forgetListedBut(dir, nil)
 		return []*Council{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", Dir(), err)
+		return nil, fmt.Errorf("read %s: %w", dir, err)
 	}
 	out := []*Council{}
+	seen := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, fileExt) || !idRe.MatchString(strings.TrimSuffix(name, fileExt)) {
 			continue
 		}
-		c, err := readFile(filepath.Join(Dir(), name))
+		path := filepath.Join(dir, name)
+		info, err := e.Info()
 		if err != nil {
+			continue // the file went since the listing
+		}
+		seen[path] = true
+		c := councilAt(path, info, gen)
+		if c == nil {
 			continue
 		}
 		if project != "" && !samePath(c.Project, project) {
@@ -408,6 +519,7 @@ func List(project string) ([]*Council, error) {
 		}
 		out = append(out, c)
 	}
+	forgetListedBut(dir, seen)
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Updated != out[j].Updated {
 			return out[i].Updated > out[j].Updated

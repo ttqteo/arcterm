@@ -15,7 +15,7 @@ import (
 func useDocDay(t *testing.T) {
 	t.Helper()
 	prev := DocDay
-	t.Cleanup(func() { DocDay = prev })
+	restoreAfterRuns(t, func() { DocDay = prev })
 	DocDay = func() time.Time { return time.Date(2026, 10, 21, 9, 0, 0, 0, time.Local) }
 }
 

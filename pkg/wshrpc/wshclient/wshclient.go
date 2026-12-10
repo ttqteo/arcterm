@@ -369,8 +369,14 @@ func BoardTalkCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardRefData, opts *
 	return resp, err
 }
 
+// command "boardundobegin", wshserver.BoardUndoBeginCommand
+func BoardUndoBeginCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardRefData, opts *wshrpc.RpcOpts) (*wshrpc.BoardUndo, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.BoardUndo](w, "boardundobegin", data, opts)
+	return resp, err
+}
+
 // command "boardundodone", wshserver.BoardUndoDoneCommand
-func BoardUndoDoneCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardTurnData, opts *wshrpc.RpcOpts) error {
+func BoardUndoDoneCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardUndoDoneData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "boardundodone", data, opts)
 	return err
 }
@@ -2515,6 +2521,12 @@ func StudyTodayCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudyTo
 // command "studytodaycheck", wshserver.StudyTodayCheckCommand
 func StudyTodayCheckCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyTodayCheckData, opts *wshrpc.RpcOpts) (*wshrpc.StudyToday, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyToday](w, "studytodaycheck", data, opts)
+	return resp, err
+}
+
+// command "studyuseit", wshserver.StudyUseItCommand
+func StudyUseItCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyUseItData, opts *wshrpc.RpcOpts) (*wshrpc.CommandStudyUseItRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandStudyUseItRtnData](w, "studyuseit", data, opts)
 	return resp, err
 }
 

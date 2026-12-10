@@ -106,13 +106,15 @@ func checkTurnEnd(scope string, ts int64) {
 // Notification idle replaces a Stop. So the end is stamped when the idle that ends it is published.
 
 // endsWorkerTurn says cur is the idle that ends a turn, given the report prev it replaces: not a SessionStart (a start, a
-// resume, a compaction), and the report before it was the agent's own (its session id or transcript is set: the
+// resume, a compaction) nor a compaction's idle from pi (AgentHook_Compaction: a typed /compact reports working, then
+// idle), and the report before it was the agent's own (its session id or transcript is set: the
 // working placeholder SpawnPlainAgent publishes at the start carries neither, and pi's session_start idle with no hook
 // follows it) and was not idle. A working, a waiting and an asking all count as in a turn: one that ends after a denied
 // permission goes waiting, then Stop. That covers claude's Stop, StopFailure and TranscriptTurnEnd and pi's
-// agent_settled. Pure.
+// agent_settled, and the idle a process exit publishes (AgentHook_ProcessExit) after a turn it cut off: the parent is
+// told then that the worker stopped (workerNoticeLine), not that its turn ended. Pure.
 func endsWorkerTurn(prev, cur baseds.AgentStatusData) bool {
-	if cur.State != baseds.AgentState_Idle || cur.Hook == baseds.AgentHook_SessionStart {
+	if cur.State != baseds.AgentState_Idle || cur.Hook == baseds.AgentHook_SessionStart || cur.Hook == baseds.AgentHook_Compaction {
 		return false
 	}
 	if prev.State == "" || prev.State == baseds.AgentState_Idle {
@@ -134,10 +136,22 @@ func previousAgentStatus(ev *wps.WaveEvent) (baseds.AgentStatusData, bool) {
 	return baseds.AgentStatusData{}, false
 }
 
+// stampsTurnEnd says a worker block's turn ends are stamped: one a parent handed a turn (agent:noticeowed) or told of
+// one (agent:noticets), and an orphan (agent:orphants) or one the person acknowledged (agent:orphanack), whose hour close
+// must see a turn the person typed into it. Pure.
+func stampsTurnEnd(meta waveobj.MetaMapType) bool {
+	for _, key := range []string{waveobj.MetaKey_AgentNoticeOwed, waveobj.MetaKey_AgentNoticeTs, waveobj.MetaKey_AgentOrphanTs, waveobj.MetaKey_AgentOrphanAck} {
+		if metaMillis(meta, key) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // noteWorkerTurnEnd stamps agent:turnend on a worker's block with the Ts of the idle report that ends a turn (endsWorkerTurn).
 // It is called by publishEvent for a report about to be published, which passed the stale and out-of-turn filters, so
 // the scope's history still holds the previous one. Only a worker's block is written: a block in the set of worker
-// blocks whose meta holds agent:noticeowed or agent:noticets, the only workers that carry either. A machine with no
+// blocks whose meta stampsTurnEnd accepts, the only workers that carry those marks. A machine with no
 // worker, and a report that is no turn's end, read nothing. A failed write is logged: that turn's notice then waits for
 // the next turn's end.
 func noteWorkerTurnEnd(ctx context.Context, ev *wps.WaveEvent) {
@@ -163,7 +177,7 @@ func noteWorkerTurnEnd(ctx context.Context, ev *wps.WaveEvent) {
 		log.Printf("agent workers: reading block %s to stamp the end of its turn: %v\n", blockId, err)
 		return
 	}
-	if metaMillis(meta, waveobj.MetaKey_AgentNoticeOwed) <= 0 && metaMillis(meta, waveobj.MetaKey_AgentNoticeTs) <= 0 {
+	if !stampsTurnEnd(meta) {
 		return
 	}
 	if err := updateBlockMeta(ctx, blockId, waveobj.MetaMapType{waveobj.MetaKey_AgentTurnEnd: data.Ts}); err != nil {

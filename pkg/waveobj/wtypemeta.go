@@ -133,6 +133,7 @@ type MetaTSType struct {
 	AgentTurnEnd    int64  `json:"agent:turnend,omitempty"`    // block (the status Ts of the worker's last finished turn, unix ms, stamped when the idle that ends it is published; the notice is due when it is newer than agent:noticeowed)
 	AgentOrphanTs   int64  `json:"agent:orphants,omitempty"`   // block (unix ms the worker's answer became an orphan item, its parent's tab gone; cleared on Acknowledge)
 	AgentOrphanLine string `json:"agent:orphanline,omitempty"` // block (the first line of that answer; cleared on Acknowledge)
+	AgentOrphanAck  int64  `json:"agent:orphanack,omitempty"`  // block (unix ms the person acknowledged the orphan's answer; its hour close counts from it, as a worker's counts from agent:noticets)
 
 	Count int `json:"count,omitempty"` // temp for cpu plot. will remove later
 }

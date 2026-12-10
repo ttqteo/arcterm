@@ -475,6 +475,52 @@ func TestParseAnswerModelBoardHasNoCaps(t *testing.T) {
 	}
 }
 
+// the turn that starts a model (--model on a board with none yet) is drawn under model rules: its scene has no Model
+// frame, but ModelTurn lifts the caps the same way, so 201 entries and a move of 201 drawings pass; the same scene
+// without ModelTurn is an ordinary board and still refuses them
+func TestParseAnswerModelTurnHasNoCaps(t *testing.T) {
+	scene := bigScene(MaxShapes)
+	if scene.Model != "" || scene.ModelBoard() {
+		t.Fatalf("an ordinary scene is no model board: %+v", scene)
+	}
+	over := answerWith(`,"add":` + manyAdds(MaxShapes+1))
+	if _, err := ParseAnswer(over, scene, "", true); err == nil || !strings.Contains(err.Error(), "201 entries") {
+		t.Errorf("201 adds on an ordinary board: %v", err)
+	}
+	scene.ModelTurn = true
+	if !scene.ModelBoard() {
+		t.Errorf("a ModelTurn scene is a model board")
+	}
+	if a, err := ParseAnswer(over, scene, "", true); err != nil || a.Added != MaxShapes+1 {
+		t.Errorf("201 adds in the turn that starts the model must pass: %+v %v", a, err)
+	}
+	// an edit of an existing drawing, 100 updates and 101 adds
+	upd := make([]string, 100)
+	for i := range upd {
+		upd[i] = fmt.Sprintf(`{"id":"s%d","x":1}`, i)
+	}
+	edit := answerWith(`,"edit":true,"drawing":"f1","add":` + manyAdds(101) + `,"update":[` + strings.Join(upd, ",") + `]`)
+	if a, err := ParseAnswer(edit, scene, "", true); err != nil || a.Added+a.Changed != 201 || a.DrawingId != "f1" {
+		t.Errorf("201 entries of an edit in the turn that starts the model must pass: %+v %v", a, err)
+	}
+
+	crowded := Scene{Types: map[string]string{}, Frames: map[string]string{}, FrameOf: map[string]string{}}
+	moves := make([]string, 0, MaxShapes+1)
+	for i := 0; i <= MaxShapes; i++ {
+		id := fmt.Sprintf("f%d", i)
+		crowded.Types[id], crowded.Frames[id] = "frame", fmt.Sprintf("Part %d", i)
+		moves = append(moves, fmt.Sprintf(`{"drawing":%q,"x":%d,"y":0}`, id, i*400))
+	}
+	move := `{"title":"in a row","move":[` + strings.Join(moves, ",") + `]}`
+	if _, err := ParseAnswer(move, crowded, "", true); err == nil || !strings.Contains(err.Error(), "moves 201 drawings") {
+		t.Errorf("moving 201 drawings on an ordinary board: %v", err)
+	}
+	crowded.ModelTurn = true
+	if a, err := ParseAnswer(move, crowded, "", true); err != nil || a.Changed != MaxShapes+1 {
+		t.Errorf("moving %d drawings in the turn that starts the model must pass: %+v %v", MaxShapes+1, a, err)
+	}
+}
+
 // a shape the person locked is off limits: an answer that updates or removes it is refused, an add beside it and a move of
 // its drawing whole are not
 func TestParseAnswerRefusesLockedShapes(t *testing.T) {

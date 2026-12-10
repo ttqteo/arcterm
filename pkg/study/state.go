@@ -39,6 +39,9 @@ type VaultState struct {
 	OffSince      int64  `json:"offSince"`      // when the toggle went off; 0 while on or never on
 	SnoozeUntil   int64  `json:"snoozeUntil"`   // the nudge stays off until then
 	LastRecapWeek string `json:"lastRecapWeek"` // the ISO week (YYYY-Www) of the newest Monday recap this machine made
+	// OffUntil is a date (YYYY-MM-DD): a turn-off inside the English hours keeps the schedule from turning the toggle on
+	// again before that day, on every machine (spec decision 16). Empty while on or when the off was not inside the hours.
+	OffUntil string `json:"offUntil"`
 }
 
 // Vault is the study folder in the vault. Now is the clock (time.Now when nil), which a test moves by hand.
@@ -99,13 +102,24 @@ func (v Vault) State() VaultState {
 }
 
 // SetEnglish turns the toggle on or off. Setting the value it already has changes nothing, so a second "off" does not
-// restart the off clock. Turning on clears the nudge and starts Easy's clock the first time.
+// restart the off clock. Turning on clears the nudge, the off-until day and starts Easy's clock the first time. Turning
+// off leaves an off-until day as it is: only TurnOffUntil writes one.
 func (v Vault) SetEnglish(on bool) error {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
-	st := v.loadState()
+	_, err := v.setEnglishLocked(v.loadState(), on)
+	return err
+}
+
+// setEnglishLocked is SetEnglish on a state read under vaultMu. It says whether it wrote state.json. A turn-on that finds
+// the toggle already on still clears an off-until day, which has no meaning while on.
+func (v Vault) setEnglishLocked(st VaultState, on bool) (wrote bool, err error) {
 	if st.EnglishOnly == on {
-		return nil
+		if on && st.OffUntil != "" {
+			st.OffUntil = ""
+			return true, v.saveState(st)
+		}
+		return false, nil
 	}
 	nowMs := v.now().UnixMilli()
 	st.EnglishOnly = on
@@ -113,13 +127,58 @@ func (v Vault) SetEnglish(on bool) error {
 	if on {
 		st.OffSince = 0
 		st.SnoozeUntil = 0
+		st.OffUntil = ""
 		if st.LevelSince == 0 {
 			st.LevelSince = nowMs
 		}
 	} else {
 		st.OffSince = nowMs
 	}
+	return true, v.saveState(st)
+}
+
+// TurnOffUntil is a manual turn-off inside the English hours: the toggle goes off, and the schedule will not turn it on
+// again before the date until (the next working day). It is for every machine, since state.json syncs. A toggle that is
+// off already keeps its off clock and only gains the day.
+func (v Vault) TurnOffUntil(until string) error {
+	if _, err := time.Parse(dateLayout, until); err != nil {
+		return fmt.Errorf("study: %q is not a date to stay off until", until)
+	}
+	vaultMu.Lock()
+	defer vaultMu.Unlock()
+	st := v.loadState()
+	if !st.EnglishOnly && st.OffUntil == until {
+		return nil
+	}
+	if st.EnglishOnly {
+		nowMs := v.now().UnixMilli()
+		st.EnglishOnly = false
+		st.ChangedAt = nowMs
+		st.OffSince = nowMs
+	}
+	st.OffUntil = until
 	return v.saveState(st)
+}
+
+// offUntilAfter says whether the off-until day is a real date later than today (both YYYY-MM-DD, which order as text).
+func offUntilAfter(offUntil, today string) bool {
+	if _, err := time.Parse(dateLayout, offUntil); err != nil {
+		return false
+	}
+	return offUntil > today
+}
+
+// applySchedule is the schedule's start (on) or end (off) of the hours, as one step under vaultMu so a manual turn-off
+// that lands between the read and the write is not undone. A start before the off-until day changes nothing. It says
+// whether it wrote state.json.
+func (v Vault) applySchedule(on bool, today string) (wrote bool, err error) {
+	vaultMu.Lock()
+	defer vaultMu.Unlock()
+	st := v.loadState()
+	if on && offUntilAfter(st.OffUntil, today) {
+		return false, nil
+	}
+	return v.setEnglishLocked(st, on)
 }
 
 // SetLevel is the manual change (Keep / Change level) and what the Monday run uses: a level that is not one of Levels is

@@ -5,8 +5,10 @@ package projectscan
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -28,6 +30,25 @@ func touch(t *testing.T, parts ...string) {
 	}
 	if err := os.WriteFile(p, nil, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// linkDir makes link point at the folder target. A symlink where the OS allows one; on Windows, which needs a privilege
+// for a symlink, a directory junction instead: it needs none, and it is the link Find meets most often there (worktrees
+// junction node_modules). It fails the test rather than skipping it, so the link a test relies on is never quietly
+// dropped.
+func linkDir(t *testing.T, target, link string) {
+	t.Helper()
+	err := os.Symlink(target, link)
+	if err == nil {
+		return
+	}
+	if runtime.GOOS != "windows" {
+		t.Fatalf("cannot make a symlink %s -> %s: %v", link, target, err)
+	}
+	out, jerr := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
+	if jerr != nil {
+		t.Fatalf("cannot make a symlink or a junction %s -> %s: symlink: %v; junction: %v %s", link, target, err, jerr, out)
 	}
 }
 
@@ -116,9 +137,7 @@ func TestFind(t *testing.T) {
 	touch(t, root, "app.worktrees", "feature", "package.json")
 	other := mkdir(t, t.TempDir(), "linked")
 	touch(t, other, "package.json")
-	if err := os.Symlink(other, filepath.Join(root, "link")); err != nil {
-		t.Fatal(err)
-	}
+	linkDir(t, other, filepath.Join(root, "link")) // a linked folder is never walked into
 	if err := os.Chtimes(deep, old, old); err != nil {
 		t.Fatal(err)
 	}

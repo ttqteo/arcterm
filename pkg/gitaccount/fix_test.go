@@ -155,19 +155,17 @@ func TestFixRewritesAndBacksUp(t *testing.T) {
 
 func TestFixLeavesAReadOnlyRepoReported(t *testing.T) {
 	e := newTestEnv(t)
-	if os.Geteuid() == 0 {
-		t.Skip("root writes anywhere")
-	}
 	ctx := context.Background()
 	e.mustAdd("work-user", workToken, e.dir("work"), "personal")
 	locked := e.repo("work", "locked")
 	e.git(locked, "remote", "add", "origin", "https://"+leakedToken+"@github.com/org/l.git")
 	fine := e.repo("work", "fine")
 	e.git(fine, "remote", "add", "origin", "https://"+leakedToken+"@github.com/org/f.git")
-	if err := os.Chmod(filepath.Join(locked, ".git"), 0o555); err != nil {
+	// git takes config.lock before it writes a config, and fails while another holder has it, on every OS and as
+	// root too. (A read-only .git does not stop a write on Windows, where chmod only sets a file's read-only bit.)
+	if err := os.WriteFile(filepath.Join(locked, ".git", "config.lock"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(filepath.Join(locked, ".git"), 0o755) })
 
 	rtn, err := Fix(ctx, wshrpc.CommandGitAccountFixData{Login: "work-user", TokenRepos: []string{locked, fine}})
 	if err != nil {

@@ -1668,25 +1668,80 @@ func TestPreviewChatAnswers(t *testing.T) {
 	}
 }
 
-// waitChunks waits until sink holds n chunks and gives them.
-func waitChunks(t *testing.T, sink *previewSink, n int) []remotemode.TranscriptChunk {
+// waitStreamEnd waits until the chunks sink holds reach byte offset end, and gives them.
+func waitStreamEnd(t *testing.T, sink *previewSink, end int64) []remotemode.TranscriptChunk {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		sink.mu.Lock()
 		got := slices.Clone(sink.chunks)
 		sink.mu.Unlock()
-		if len(got) >= n {
+		if n := len(got); n > 0 && got[n-1].End >= end {
 			return got
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("want %d chunks, got %d", n, len(got))
+			var reached int64
+			if n := len(got); n > 0 {
+				reached = got[n-1].End
+			}
+			t.Fatalf("want the stream to reach byte %d, it reached %d in %d chunks", end, reached, len(got))
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
 }
 
-// the held lines come after the backlog, one chunk each, and not before their time
+// timedSink is a previewSink that notes when each chunk arrived: at[i] is when chunks[i] did. Read at only once the
+// stream has returned.
+type timedSink struct {
+	previewSink
+	at []time.Time
+}
+
+func (s *timedSink) Lines(c remotemode.TranscriptChunk) error {
+	s.mu.Lock()
+	s.at = append(s.at, time.Now())
+	s.mu.Unlock()
+	return s.previewSink.Lines(c)
+}
+
+// gatedSink keeps the stream in its backlog's Lines call from closing in until open is closed: a sink that takes
+// its time is how a test makes the stream wake late, whatever else the machine is doing.
+type gatedSink struct {
+	timedSink
+	in   chan struct{}
+	open chan struct{}
+}
+
+func (g *gatedSink) Lines(c remotemode.TranscriptChunk) error {
+	if c.Backlog {
+		close(g.in)
+		<-g.open
+	}
+	return g.timedSink.Lines(c)
+}
+
+// checkHeldChunks fails unless held, the chunks after a backlog that ended at line from, carry the lines all[from:]
+// once each and in order: every chunk is whole lines that start where the last one ended, with the cursor and the
+// end the stream's event ids are, and the last ends at the transcript's end. How the lines divide into chunks is
+// not checked: a stream that wakes late sends together the lines that came due meanwhile, as the real tail sends a
+// chunk per batch, and the page appends whatever chunk arrives.
+func checkHeldChunks(t *testing.T, held []remotemode.TranscriptChunk, all []string, offs []int64, from int) {
+	t.Helper()
+	n := from
+	for i, c := range held {
+		end := n + len(c.Lines)
+		if c.Backlog || len(c.Lines) == 0 || end > len(all) || !slices.Equal(c.Lines, all[n:end]) || c.Cursor != offs[n] || c.End != offs[end] {
+			t.Fatalf("held chunk %d: backlog %v, %d lines, cursor %d end %d; want whole lines from line %d, cursor %d, none beyond line %d",
+				i, c.Backlog, len(c.Lines), c.Cursor, c.End, n, offs[n], len(all))
+		}
+		n = end
+	}
+	if n != len(all) {
+		t.Fatalf("the held chunks stop after line %d, want the transcript's %d", n, len(all))
+	}
+}
+
+// the held lines come after the backlog, in order and once each, and none before its time
 func TestPreviewStreamSendsHeldLinesAfterBacklog(t *testing.T) {
 	p, _ := newTestPreview(t, fixtureChat)
 	p.holdStep = 15 * time.Millisecond
@@ -1699,14 +1754,10 @@ func TestPreviewStreamSendsHeldLinesAfterBacklog(t *testing.T) {
 
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	sink := &previewSink{}
+	sink := &timedSink{}
 	done := make(chan error, 1)
-	start := time.Now()
 	go func() { done <- p.stream(sctx, "fx-stream", -1, sink) }()
-	chunks := waitChunks(t, sink, 13)
-	if elapsed := time.Since(start); elapsed < 12*p.holdStep {
-		t.Fatalf("the 12 held lines came after %v, want one per %v", elapsed, p.holdStep)
-	}
+	chunks := waitStreamEnd(t, &sink.previewSink, offs[len(all)])
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("a stream ends nil when the page leaves, got %v", err)
@@ -1718,24 +1769,70 @@ func TestPreviewStreamSendsHeldLinesAfterBacklog(t *testing.T) {
 		t.Fatalf("backlog: %d lines (backlog %v), cursor %d end %d; want lines 48..248 from %d to %d",
 			len(first.Lines), first.Backlog, first.Cursor, first.End, offs[48], offs[248])
 	}
-	// then each held line alone, in order, each chunk starting where the last ended
-	if len(chunks) != 13 {
-		t.Fatalf("want the backlog and 12 held lines, got %d chunks", len(chunks))
+	// then lines 248 to 260 once each and in order, each chunk starting where the last ended, the last at the end
+	checkHeldChunks(t, chunks[1:], all, offs, 248)
+	// a line comes no earlier than its turn: the k-th held line is due k steps after the stream's clock started, so a
+	// chunk is due when its last line is. A late wake only moves a chunk later, so this holds however busy the machine is.
+	p.mu.Lock()
+	clock, stamped := p.heldStart["fx-stream"]
+	p.mu.Unlock()
+	if !stamped {
+		t.Fatal("the stream must stamp the held lines' clock")
 	}
+	end := 248
 	for i, c := range chunks[1:] {
-		n := 248 + i
-		if c.Backlog || len(c.Lines) != 1 || c.Lines[0] != all[n] || c.Cursor != offs[n] || c.End != offs[n+1] {
-			t.Fatalf("held chunk %d: %+v, want line %d from %d to %d", i, c, n, offs[n], offs[n+1])
+		end += len(c.Lines)
+		if due := time.Duration(end-248) * p.holdStep; sink.at[i+1].Sub(clock) < due {
+			t.Fatalf("held chunk %d, up to line %d, came %v after the clock started, before its last line's turn at %v",
+				i, end-1, sink.at[i+1].Sub(clock), due)
 		}
-	}
-	if chunks[12].End != offs[260] {
-		t.Fatalf("the last chunk must end at the transcript's end %d, got %d", offs[260], chunks[12].End)
 	}
 	// the older page before the backlog is there as ever
 	page, err := p.transcript(ctx, "fx-stream", first.Cursor)
 	if err != nil || page.Cursor != 0 || !slices.Equal(page.Lines, all[:48]) {
 		t.Fatalf("page before the backlog: cursor %d with %d lines, %v", page.Cursor, len(page.Lines), err)
 	}
+}
+
+// a stream that wakes late sends the lines that came due meanwhile in one chunk, whole and in order, and loses none:
+// the sink holds the stream for 4 steps, so lines 248 to 251 are due when it goes on
+func TestPreviewStreamLateWakeSendsDueLinesTogether(t *testing.T) {
+	p, _ := newTestPreview(t, fixtureChat)
+	const step = 15 * time.Millisecond
+	p.holdStep = step
+	ctx := context.Background()
+	all := p.transcripts["fx-stream"]
+	offs := lineOffsets(all)
+	if err := p.take(ctx, "fx-stream"); err != nil {
+		t.Fatal(err)
+	}
+
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sink := &gatedSink{in: make(chan struct{}), open: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- p.stream(sctx, "fx-stream", -1, sink) }()
+	// the stream stamped its clock before it reached the sink, so a sleep of 4 steps from here is 4 steps on its clock
+	<-sink.in
+	time.Sleep(4 * step)
+	close(sink.open)
+	chunks := waitStreamEnd(t, &sink.previewSink, offs[len(all)])
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("a stream ends nil when the page leaves, got %v", err)
+	}
+
+	if first := chunks[0]; !first.Backlog || first.End != offs[248] {
+		t.Fatalf("backlog: %d lines (backlog %v), end %d; want it to end at %d", len(first.Lines), first.Backlog, first.End, offs[248])
+	}
+	if len(chunks) < 2 || len(chunks[1].Lines) < 4 {
+		var sizes []int
+		for _, c := range chunks {
+			sizes = append(sizes, len(c.Lines))
+		}
+		t.Fatalf("the 4 lines due while the stream waited on its sink must come in one chunk, got chunks of %v lines", sizes)
+	}
+	checkHeldChunks(t, chunks[1:], all, offs, 248)
 }
 
 // a reconnect resumes at its last id with the lines that exist by then; a fresh take starts the held lines over

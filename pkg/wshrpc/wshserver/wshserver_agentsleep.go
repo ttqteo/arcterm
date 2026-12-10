@@ -339,6 +339,33 @@ func wakeText(blockId string, slept bool, message string) string {
 	return text
 }
 
+// asleepOrWaking reports whether blockId's agent cannot take a line now: it is asleep (its sleeping mark is set and its
+// process is over), or a wake of it is in flight, which delivers its own text once the agent reports in. A line typed
+// into it then is lost, since typeWake only logs that the block took no input. A mark over a running process is stale
+// and does not count (sleepAgent sleeps over it). A caller that delivers on false holds sleepMu across the look and the
+// delivery, so no sleep ends the process in between.
+func asleepOrWaking(ctx context.Context, blockId string) bool {
+	if blockId == "" {
+		return false
+	}
+	wakeMu.Lock()
+	_, waking := wakeCalls[blockId]
+	wakeMu.Unlock()
+	if waking {
+		return true
+	}
+	meta, err := readBlockMeta(ctx, blockId)
+	if err != nil {
+		log.Printf("agent sleep: cannot tell whether block %s sleeps, so a line is delivered to it as to an awake agent: %v\n", blockId, err)
+		return false
+	}
+	if metaMillis(meta, waveobj.MetaKey_AgentSleeping) <= 0 {
+		return false
+	}
+	exited, _ := controllerExited(blockId)
+	return exited
+}
+
 // sleepAgent puts an idle agent, or one that waits on the person (awaitsPerson), to sleep: its process ends and its RAM
 // is freed, and its tab and conversation stay. An agent that waits on the person sleeps with its ask kept: the block is
 // marked (agent:sleepasking) so its wake sends a nudge, and its pending ask is suspended before the tree goes, so it

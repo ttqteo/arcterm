@@ -150,6 +150,8 @@ func (e *svcEnv) service() *Service {
 		VaultDir:   e.vaultDir,
 		MachineDir: e.machineDir,
 		NotesDir:   func() string { return e.notesDir },
+		// no word lists, so a test of the notebook never finds the lists' words in it; a test that wants lists passes its own
+		Decks:      func() []Deck { return nil },
 		Run:        e.run.run,
 		Publish:    e.events.add,
 		Now:        e.clock.Now,
@@ -362,8 +364,9 @@ func TestServiceBeginAndEndStoreTheNoteTheMistakesAndTheCounters(t *testing.T) {
 		t.Errorf("counters = %+v, want 1 English message and 2 mistakes", d)
 	}
 	log, err := os.ReadFile(filepath.Join(e.vaultDir, "mistakes", "2026-12.jsonl"))
-	if err != nil || strings.Count(string(log), "\n") != 2 || !strings.Contains(string(log), "is + verb") {
-		t.Errorf("the mistake log = %q, %v, want one line per FIX", log, err)
+	// the kinds the model wrote are logged as the fixed ids: "is + verb" is literal, "modal verbs" belongs to none
+	if err != nil || strings.Count(string(log), "\n") != 2 || !strings.Contains(string(log), `"kind":"literal"`) || !strings.Contains(string(log), `"kind":"other"`) {
+		t.Errorf("the mistake log = %q, %v, want one line per FIX, with the fixed kinds", log, err)
 	}
 	if got := e.svc.Words().Mistakes; len(got) != 2 || got[0].Total != 1 {
 		t.Errorf("Words().Mistakes = %+v, want the two patterns from the log", got)
@@ -959,6 +962,26 @@ func TestServiceStateDoesNotRecapAWeekBeforeTheFirstUse(t *testing.T) {
 	}
 }
 
+// Set answers the state the way State does, from the one view: the cockpit keeps Set's answer in the atom State's goes in.
+func TestServiceSetAnswersWhatStateAnswers(t *testing.T) {
+	e := newSvcEnv(t)
+	ctx := context.Background()
+	yes := true
+	set, err := e.svc.Set(ctx, wshrpc.CommandStudySetData{EnglishOnly: &yes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := e.svc.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(set)
+	b, _ := json.Marshal(state)
+	if string(a) != string(b) || !set.EnglishOnly {
+		t.Errorf("Set answered %s, State answers %s, want one view with the toggle on", a, b)
+	}
+}
+
 func TestServiceSetChangesTheToggleTheLevelAndTheSnooze(t *testing.T) {
 	e := newSvcEnv(t)
 	ctx := context.Background()
@@ -1242,7 +1265,7 @@ func TestServiceTodayCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last.Summary != "Done for today. Most common slip: is + verb." {
+	if last.Summary != "Done for today. Most common slip: Word-for-word translation." { // the label of the id literal
 		t.Errorf("Summary = %q", last.Summary)
 	}
 	if got := e.day().Practice; got != 3 {
@@ -1266,6 +1289,210 @@ func TestServiceTodayCheck(t *testing.T) {
 	}
 	if done.Summary != "Done for today." {
 		t.Errorf("Summary = %q", done.Summary)
+	}
+}
+
+func TestServiceTodaySummaryNamesTheKindByItsLabel(t *testing.T) {
+	e := newSvcEnv(t)
+	ctx := context.Background()
+	// three answers whose fixes are the ids and free text; the article kind is met most often
+	e.run.check = "FIX: a engineer => an engineer | x | article\nFIX: a apple => an apple | x | missing the\nFIX: he work => he works | x | third-s\nALOUD: Fine."
+	var last wshrpc.StudyToday
+	for i := range 3 {
+		var err error
+		if last, err = e.svc.TodayCheck(ctx, wshrpc.CommandStudyTodayCheckData{Index: i, Answer: "I am a engineer and a apple."}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if last.Summary != "Done for today. Most common slip: Articles (a/the)." {
+		t.Errorf("Summary = %q", last.Summary)
+	}
+}
+
+// svcSayAnswer is the model's answer to a mixed message: the English message, and one SAY line per Vietnamese phrase.
+func svcSayAnswer(better string, lines ...string) string {
+	return "BETTER: " + better + "\n" + strings.Join(lines, "\n") + "\nALSO: Could you tidy this up?"
+}
+
+func TestServiceTipModesAreStoredOnTheFixesOfTheNote(t *testing.T) {
+	e := newSvcEnv(t)
+	e.on(t)
+	const article = "FIX: fix bug => fix a bug | Thiếu mạo từ. | missing the"
+	answers := []string{
+		// two article fixes in one message count once; the third fix's kind is other, which has no tip and no count
+		"BETTER: x\n" + article + "\nFIX: in parser => in the parser | Thiếu \"the\". | article\nFIX: can you => could you | Lịch sự hơn. | modal verbs",
+		"BETTER: x\n" + article,
+		"BETTER: x\n" + article,
+		"BETTER: x\n" + article,
+		"BETTER: x\n" + article,
+	}
+	for i, answer := range answers {
+		text := svcMsg + " " + string(rune('a'+i))
+		call := e.begin(t, wshrpc.StudyKind_User, text)
+		e.end(t, call.Key, answer)
+		note := e.note(t, wshrpc.StudyKind_User, text) // the stored note, as Chat reads it
+		want := "full"
+		if i >= 3 {
+			want = "chip"
+		}
+		for j, f := range note.Fixes {
+			wantTip := want
+			if f.Kind == "other" {
+				wantTip = ""
+			}
+			if f.Tip != wantTip {
+				t.Errorf("message %d, fix %d (%s) has tip %q, want %q", i+1, j+1, f.Kind, f.Tip, wantTip)
+			}
+		}
+		if i == 0 && len(note.Fixes) != 3 {
+			t.Fatalf("the first note = %+v, want 3 fixes", note)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(e.vaultDir, "tips.json"))
+	var f struct {
+		Shown map[string]int `json:"shown"`
+	}
+	if err != nil || json.Unmarshal(data, &f) != nil || len(f.Shown) != 1 || f.Shown["article"] != 5 {
+		t.Errorf("tips.json = %q (%v), want article counted once per message: 5", data, err)
+	}
+}
+
+func TestServiceTipModesAreNotCountedForNotesWithNoFix(t *testing.T) {
+	e := newSvcEnv(t)
+	e.on(t)
+	for _, c := range []struct{ kind, text, answer string }{
+		{wshrpc.StudyKind_User, svcMsg, svcUserGood},
+		{wshrpc.StudyKind_User, svcMsg + " again", "INEN: Check why the build fails.\nFIX: a => b | x | article"},
+		{wshrpc.StudyKind_User, svcMsg + " once more", "BETTER: Check why the build fails."},
+		{wshrpc.StudyKind_Reply, "The build failed. One test is flaky.", svcReply},
+	} {
+		if c.kind == wshrpc.StudyKind_Reply {
+			e.prompt(t, svcMsg)
+		}
+		call := e.begin(t, c.kind, c.text)
+		if call.Key == "" {
+			t.Fatalf("no call for %q", c.text)
+		}
+		e.end(t, call.Key, c.answer)
+	}
+	if _, err := os.Stat(filepath.Join(e.vaultDir, "tips.json")); !os.IsNotExist(err) {
+		t.Errorf("tips.json after notes with no fix: %v", err)
+	}
+}
+
+func TestServiceAMixedMessageStoresItsSaysKeepsThemOutOfTheCountersAndNotebooksTheShortOnes(t *testing.T) {
+	const msg = "please clean up this function, ý là gộp 2 hàm lại"
+	const better = "Please clean up this function: merge the two functions into one."
+	sixty, sixtyOne := strings.Repeat("b", 60), strings.Repeat("c", 61)
+	e := newSvcEnv(t)
+	e.on(t)
+	call := e.begin(t, wshrpc.StudyKind_User, msg)
+	if call.Key == "" {
+		t.Fatal("no call for a mixed message")
+	}
+	words := e.events.count(wshrpc.StudyPart_Words, "")
+	e.end(t, call.Key, svcSayAnswer(better,
+		"SAY: gộp 2 hàm lại => merge the two functions",
+		"SAY: sáu từ => one two three four five six",
+		"SAY: bảy từ => one two three four five six seven",
+		"SAY: sáu mươi chữ => "+sixty,
+		"SAY: sáu mươi mốt chữ => "+sixtyOne,
+	))
+	note := e.note(t, wshrpc.StudyKind_User, msg)
+	if note.State != "done" || note.Verdict != wshrpc.StudyVerdict_Fix || len(note.Fixes) != 0 || note.Better != better || len(note.Says) != 5 {
+		t.Fatalf("the note = %+v, want verdict fix, no fixes, Better and the five says (every say is shown)", note)
+	}
+	if note.Says[2] != (wshrpc.StudySay{Vi: "bảy từ", En: "one two three four five six seven"}) {
+		t.Errorf("the 7-word say = %+v, want it shown", note.Says[2])
+	}
+
+	// the notebook has the short ones: at most 6 words and 60 characters; the Vietnamese is the meaning, BETTER the sentence
+	got := map[string]wshrpc.StudyWordEntry{}
+	for _, w := range e.vault.Words() {
+		got[w.Word] = w
+	}
+	for _, en := range []string{"merge the two functions", "one two three four five six", sixty} {
+		w, ok := got[en]
+		if !ok || w.Source != wshrpc.StudySource_Say || w.Sentence != better || w.Vi == "" {
+			t.Errorf("the notebook entry of %q = %+v (found %v), want source say, BETTER as its sentence and the Vietnamese as its meaning", en, w, ok)
+		}
+	}
+	if w := got["merge the two functions"]; w.Vi != "gộp 2 hàm lại" || w.Reps != 0 {
+		t.Errorf("merge the two functions = %+v, want the phrase as its meaning and a card that is new", w)
+	}
+	if len(got) != 3 {
+		t.Errorf("the notebook holds %d words (%v), want the 3 short ones: the 7-word and the 61-character phrases are shown, not kept", len(got), got)
+	}
+	if e.events.count(wshrpc.StudyPart_Words, "") != words+1 {
+		t.Error("the words the say lines added were not published")
+	}
+
+	// a say is no mistake: nothing in the log, no mistake counted, no tip counted
+	if d := e.day(); d.Mistakes != 0 {
+		t.Errorf("Mistakes = %d, want 0 (a say is no mistake)", d.Mistakes)
+	}
+	if _, err := os.Stat(filepath.Join(e.vaultDir, "mistakes")); !os.IsNotExist(err) {
+		t.Errorf("the mistake log was written for a message of says: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.vaultDir, "tips.json")); !os.IsNotExist(err) {
+		t.Errorf("the tip counter was written for a message of says: %v", err)
+	}
+	if mistakes := e.svc.Words().Mistakes; len(mistakes) != 0 {
+		t.Errorf("Words().Mistakes = %+v, want none", mistakes)
+	}
+}
+
+func TestServiceAMixedMessageWithAFixCountsTheFixAndNotTheSay(t *testing.T) {
+	const msg = "please clean up this function, ý là gộp 2 hàm lại"
+	const better = "Please clean up this function and merge the two functions."
+	e := newSvcEnv(t)
+	e.on(t)
+	call := e.begin(t, wshrpc.StudyKind_User, msg)
+	e.end(t, call.Key, svcSayAnswer(better,
+		"SAY: gộp 2 hàm lại => merge the two functions",
+		"FIX: clean up this function => clean up this function | x | article", // same sides: no fix
+		"FIX: please clean up this function, => please clean this function up | vì | word order",
+	))
+	note := e.note(t, wshrpc.StudyKind_User, msg)
+	if note.Verdict != wshrpc.StudyVerdict_Fix || len(note.Fixes) != 1 || len(note.Says) != 1 || note.Fixes[0].Kind != "word-order" || note.Fixes[0].Tip != "full" {
+		t.Fatalf("the note = %+v, want the one fix (with its tip) and the one say", note)
+	}
+	if d := e.day(); d.Mistakes != 1 || d.English != 1 {
+		t.Errorf("counters = %+v, want 1 mistake (the fix, not the say)", d)
+	}
+	log, err := os.ReadFile(filepath.Join(e.vaultDir, "mistakes", "2026-12.jsonl"))
+	if err != nil || strings.Count(string(log), "\n") != 1 || !strings.Contains(string(log), `"kind":"word-order"`) || strings.Contains(string(log), "gộp") {
+		t.Errorf("the mistake log = %q, %v, want the one fix and no say", log, err)
+	}
+	data, _ := os.ReadFile(filepath.Join(e.vaultDir, "tips.json"))
+	var f struct {
+		Shown map[string]int `json:"shown"`
+	}
+	if json.Unmarshal(data, &f) != nil || len(f.Shown) != 1 || f.Shown["word-order"] != 1 {
+		t.Errorf("tips.json = %q, want word-order 1 and nothing for the say", data)
+	}
+	if w := svcWordOf(t, e.vault, "merge the two functions"); w.Source != wshrpc.StudySource_Say || w.Sentence != better {
+		t.Errorf("the say's word = %+v", w)
+	}
+}
+
+func TestServiceASayPhraseAlreadyInTheNotebookKeepsItsCard(t *testing.T) {
+	const msg = "please clean up this function, ý là gộp 2 hàm lại"
+	e := newSvcEnv(t)
+	e.on(t)
+	if err := e.vault.AddWords([]wshrpc.StudyWord{{Word: "Merge the two functions", Vi: "hợp nhất", Sentence: "We merge the two functions.", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.vault.Review("merge the two functions", wshrpc.StudyGrade_Good); err != nil {
+		t.Fatal(err)
+	}
+	call := e.begin(t, wshrpc.StudyKind_User, msg)
+	e.end(t, call.Key, svcSayAnswer("Please merge the two functions.", "SAY: gộp 2 hàm lại => merge the two functions"))
+	if n := len(e.vault.Words()); n != 1 {
+		t.Fatalf("the notebook holds %d words, want the one it had", n)
+	}
+	if w := svcWordOf(t, e.vault, "merge the two functions"); w.Vi != "hợp nhất" || w.Sentence != "We merge the two functions." || w.Source != wshrpc.StudySource_Reply || w.Reps != 1 {
+		t.Errorf("the card = %+v, want what the notebook had, review state included", w)
 	}
 }
 

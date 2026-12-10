@@ -113,4 +113,5 @@ const (
 	ConfigKey_BugReportRepo = "bugreport:repo"
 
 	ConfigKey_StudyNotesDir = "study:notesdir"
+	ConfigKey_StudyHours    = "study:hours"
 )
