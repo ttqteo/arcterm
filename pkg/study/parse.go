@@ -147,10 +147,20 @@ func parseFixLine(val string) (wshrpc.StudyFix, bool) {
 			fix.Kind = CategorizeKind(kind)
 		}
 	}
-	if wrong == "" || right == "" || strings.EqualFold(wrong, right) {
+	if wrong == "" || right == "" || onlyCaseOrEndMark(wrong, right) {
 		return wshrpc.StudyFix{}, false
 	}
 	return fix, true
+}
+
+// onlyCaseOrEndMark says whether a fix changes nothing but capital letters and the mark that ends the span (`fix it` =>
+// `Fix it.`): the person types fast at a computer, so the prompts tell the model to skip those, and this drops the lines
+// it writes anyway, before they reach the box or the Monday mistake count.
+func onlyCaseOrEndMark(wrong, right string) bool {
+	norm := func(s string) string {
+		return strings.ToLower(strings.TrimRight(strings.TrimSpace(s), ".!? "))
+	}
+	return norm(wrong) == norm(right)
 }
 
 // parseFixes is the FIX lines of a scan, at most max.

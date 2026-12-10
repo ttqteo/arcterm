@@ -111,6 +111,7 @@ Answer with tagged lines, one per line, and nothing else (no greeting, no explan
 FIX: wrong => right | why | kind
 ALOUD: the answer made smooth, to read aloud
 Write 0 to 5 FIX lines, the main mistakes only. "wrong" is a short span copied exactly from the answer and "right" is its correction. "why" is one short sentence in Vietnamese. ` + kindPromptSection() + `
+` + skipFixRule + `
 ALOUD is the person's own answer with the mistakes fixed and the phrasing smoothed, in the first person and in spoken style, keeping their points, at most 60 words.`
 
 // limitWords cuts s to at most max words, at the end of a sentence when one falls in its second half, else after the

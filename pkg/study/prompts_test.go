@@ -259,6 +259,12 @@ func TestBuildCallTheFixPromptsListEveryKindID(t *testing.T) {
 			t.Errorf("%s still asks for a free-text kind: %q", name, system)
 		}
 	}
+	// both skip capital letters and the end mark: the person types fast at a computer
+	for name, system := range map[string]string{"userSystem": user, "checkSystem": checkSystem} {
+		if !strings.Contains(system, skipFixRule) {
+			t.Errorf("%s does not tell the model to skip capital letters and the full stop", name)
+		}
+	}
 	if len(KindIDs()) != 8 || KindIDs()[7] != "other" {
 		t.Errorf("KindIDs = %v, want the eight ids with other last", KindIDs())
 	}
