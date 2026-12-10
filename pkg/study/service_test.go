@@ -31,8 +31,8 @@ type svcRunner struct {
 	delay   time.Duration
 	err     error
 	// the answer of each kind of call
-	user, reading, reply, questions, check string
-	tags                                   func(prompt string) string
+	user, reading, reply, questions, check, report string
+	tags                                           func(prompt string) string
 }
 
 func (r *svcRunner) run(ctx context.Context, system, prompt string) (string, error) {
@@ -51,6 +51,8 @@ func (r *svcRunner) run(ctx context.Context, system, prompt string) (string, err
 		return "", err
 	}
 	switch {
+	case strings.Contains(system, "the note at the end of a day's English report"):
+		return r.report, nil
 	case strings.Contains(system, "who writes to a coding agent"):
 		return r.user, nil
 	case strings.Contains(system, "long English text pasted"):

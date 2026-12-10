@@ -2508,6 +2508,12 @@ export class RpcApiType {
         return client.wshRpcCall("studyprompt", data, opts);
     }
 
+    // command "studyreportretry" [call]
+    StudyReportRetryCommand(client: WshClient, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyreportretry", null, opts);
+        return client.wshRpcCall("studyreportretry", null, opts);
+    }
+
     // command "studyreview" [call]
     StudyReviewCommand(client: WshClient, data: CommandStudyReviewData, opts?: RpcOpts): Promise<StudyWordEntry> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyreview", data, opts);

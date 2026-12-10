@@ -134,6 +134,10 @@ type Service struct {
 	counted   map[string]int64 // session|key|event -> when, the counts made once
 	todayMu   sync.Mutex
 	weeklyMu  sync.Mutex
+	// the day's report (report.go): held while one is made or its note saved; reportDay is the day this wavesrv made or
+	// found a report for, so the minute tick does not look again
+	reportMu  sync.Mutex
+	reportDay string
 	weeklyDay string
 
 	words  wordsBg    // the notebook's background work (wordadd.go)
@@ -740,6 +744,7 @@ func (s *Service) stateView() wshrpc.StudyState {
 	v := s.vault.StateView(s.notesFolder())
 	s.scheduleView(&v)
 	s.dailyView(&v)
+	v.Report = s.vault.LatestReport(s.now())
 	return v
 }
 

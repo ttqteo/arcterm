@@ -42,6 +42,9 @@ and a picture given to a line that is not big.
 
 - The Study rail has a Translate card under Today and Notebook: type a word, see its Vietnamese, and add it to your
   notebook. A word you look up 3 times goes into your notebook by itself, and the card shows how often you looked it up.
+- A daily English report at 17:30 on your English-hours days: a toast, and a card at the top of the Study tab's Today
+  with the day's messages, mistakes, your two most common mistakes with their tip, the new words, and a short note for
+  tomorrow. A day with no English messages gets no report.
 
 ### Changed
 

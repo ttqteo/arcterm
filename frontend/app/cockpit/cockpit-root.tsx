@@ -11,43 +11,44 @@ import { initKeybindingDispatcher } from "@/app/store/keybindings/dispatcher";
 import { useKeybindings } from "@/app/store/keybindings/store";
 import { getTabModelByTabId } from "@/app/store/tab-model";
 import { AgentsViewModel } from "@/app/view/agents/agents";
-import { bootSurface, lastSurfaceAtom, rememberSurface, startupSurfaceAtom } from "@/app/view/agents/cockpitprefsstore";
-import { setupJudgeRequests } from "@/app/view/agents/pairlaunch";
-import { useApplyCockpitTheme } from "@/app/view/agents/themestore";
-import { useApplyCockpitFonts } from "@/app/view/agents/fontstore";
-import { CockpitShell } from "@/app/view/agents/cockpitshell";
-import { SnowLayer } from "@/app/view/agents/christmassnowview";
-import { XmasTreeNotifier } from "@/app/view/agents/xmastreenotifier";
-import { ConsumersPanel } from "@/app/view/agents/consumerspanel";
-import { MachineServersPanel } from "@/app/view/agents/machineserverspanel";
-import { NowTicker } from "@/app/view/agents/nowticker";
-import { setPathLinkModel } from "@/app/view/agents/pathlinkroute";
-import { setCodeRunModel } from "@/app/view/agents/coderunstore";
-import { BackgroundAgentsPoller } from "@/app/view/agents/backgroundagentspoller";
-import { AttentionPoller } from "@/app/view/agents/attentionpoller";
-import { BrainstormPoller } from "@/app/view/agents/brainstormpoller";
-import { BoardsFeed } from "@/app/view/boards/boardsfeed";
-import { LauncherModal } from "@/app/view/agents/launchermodal";
 import { setupMouseHistoryButtons, setupPageChordKeys, setupPageReloadKey } from "@/app/view/agents/appstore";
+import { AttentionPoller } from "@/app/view/agents/attentionpoller";
+import { BackgroundAgentsPoller } from "@/app/view/agents/backgroundagentspoller";
+import { BrainstormPoller } from "@/app/view/agents/brainstormpoller";
+import { SnowLayer } from "@/app/view/agents/christmassnowview";
+import { bootSurface, lastSurfaceAtom, rememberSurface, startupSurfaceAtom } from "@/app/view/agents/cockpitprefsstore";
+import { CockpitShell } from "@/app/view/agents/cockpitshell";
+import { setCodeRunModel } from "@/app/view/agents/coderunstore";
+import { ConsumersPanel } from "@/app/view/agents/consumerspanel";
 import { floatMiniAtom, floatModeAtom, setupFloatMode } from "@/app/view/agents/floatstore";
-import { NewInitiativeHost } from "@/app/view/jarvis/newinitiativecontrol";
-import { InitiativeProjectPicker } from "@/app/view/jarvis/initiativeprojectpicker";
+import { useApplyCockpitFonts } from "@/app/view/agents/fontstore";
+import { LauncherModal } from "@/app/view/agents/launchermodal";
+import { MachineServersPanel } from "@/app/view/agents/machineserverspanel";
 import { NewProjectModal } from "@/app/view/agents/newprojectmodal";
+import { NowTicker } from "@/app/view/agents/nowticker";
+import { setupJudgeRequests } from "@/app/view/agents/pairlaunch";
+import { setPathLinkModel } from "@/app/view/agents/pathlinkroute";
 import { trackRecentTabs } from "@/app/view/agents/tabswitcherstore";
 import { TabSwitcher } from "@/app/view/agents/tabswitcherview";
+import { useApplyCockpitTheme } from "@/app/view/agents/themestore";
 import { TranslateFloatPanel } from "@/app/view/agents/translatepanel";
 import { translateOpenAtom } from "@/app/view/agents/translatestore";
+import { XmasTreeNotifier } from "@/app/view/agents/xmastreenotifier";
+import { BoardsFeed } from "@/app/view/boards/boardsfeed";
+import { InitiativeProjectPicker } from "@/app/view/jarvis/initiativeprojectpicker";
+import { NewInitiativeHost } from "@/app/view/jarvis/newinitiativecontrol";
 import { PetSources } from "@/app/view/jarvis/petsources";
 import { PetView } from "@/app/view/jarvis/petview";
+import { setupStudyReportToasts } from "@/app/view/study/studyreporttoast";
 import { WaveEnv, WaveEnvContext } from "@/app/waveenv/waveenv";
 import { makeWaveEnvImpl } from "@/app/waveenv/waveenvimpl";
 import { cn } from "@/util/util";
 import { Provider, useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef } from "react";
 import { CockpitAppBar } from "./app-bar";
-import { CommandPalette } from "./command-palette";
-import { FloatBar } from "./float-bar";
+import { BugReportBox } from "./bugreportbox";
 import "./cockpit.scss";
+import { CommandPalette } from "./command-palette";
 import { ctrlHeldAtom, nextCtrlHeld } from "./ctrlheld";
 import {
     digitHintAtom,
@@ -57,19 +58,19 @@ import {
     shownDigitHint,
     type HintEvent,
 } from "./digithints";
-import { BugReportBox } from "./bugreportbox";
-import { ShortcutsCheatSheet } from "./shortcuts-cheatsheet";
-import { WhatsNewSheet } from "./whatsnewsheet";
-import { SproutMini } from "./sprout-mini";
-import { makeSyntheticNodeModel } from "./synthetic-node-model";
+import { FloatBar } from "./float-bar";
 import { FloatLedge } from "./float-ledge";
 import { HintsFooter } from "./hints-footer";
 import { JobQueuePanel } from "./jobqueuepanel";
-import { setupOpenFileSubscription } from "./openfilestore";
-import { setupUiClient } from "./uiclient";
 import { NotificationToasts } from "./notificationtoasts";
+import { setupOpenFileSubscription } from "./openfilestore";
 import { RemoteStatusPoller } from "./remotereadout";
 import { startResMonPolling } from "./resmonstore";
+import { ShortcutsCheatSheet } from "./shortcuts-cheatsheet";
+import { SproutMini } from "./sprout-mini";
+import { makeSyntheticNodeModel } from "./synthetic-node-model";
+import { setupUiClient } from "./uiclient";
+import { WhatsNewSheet } from "./whatsnewsheet";
 
 const AgentsBlockId = "cockpit-agents";
 
@@ -124,6 +125,8 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
     // a judge an agent asked for (wsh pair start) opens at that agent's turn end
     useEffect(() => setupJudgeRequests(model), [model]);
     useEffect(() => setupFloatMode(model), [model]);
+    // the day's English report is toasted once at 17:30, whatever surface is up
+    useEffect(() => setupStudyReportToasts(model), [model]);
     useEffect(() => setupPageReloadKey(), []);
     useEffect(() => setupMouseHistoryButtons(), []);
     useEffect(() => setupPageChordKeys(), []);
@@ -273,5 +276,3 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
         </div>
     );
 }
-
-

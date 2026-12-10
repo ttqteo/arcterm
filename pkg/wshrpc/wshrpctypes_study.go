@@ -42,6 +42,8 @@ type StudyCommands interface {
 	StudyTestStartCommand(ctx context.Context) (*StudyTest, error)
 	StudyTestSaveCommand(ctx context.Context, data CommandStudyTestSaveData) (*StudyTest, error)
 	StudyTestSubmitCommand(ctx context.Context, data CommandStudyTestSaveData) (*StudyTest, error)
+	// the day's English report (pkg/study/report.go): its note for tomorrow written again after a failed call
+	StudyReportRetryCommand(ctx context.Context) error
 }
 
 // the levels (StudyState.Level), easiest first
@@ -140,6 +142,8 @@ const (
 	StudyPart_Today    = "today"
 	StudyPart_Overview = "overview"
 	StudyPart_Test     = "test"
+	// a new day's report was made (StudyState.Report carries it): the cockpit toasts it once
+	StudyPart_Report = "report"
 )
 
 // StudyChangedData is the event study:changed: which part of the study facts changed, and for the notes part the session
@@ -177,6 +181,31 @@ type StudyState struct {
 	TestDue bool `json:"testdue,omitempty"`
 	// OffProjects is the projects English only leaves alone, by folder name in lower case (pkg/study/projects.go)
 	OffProjects []string `json:"offprojects,omitempty"`
+	// Report is the newest day's English report of the last week, nil for none (pkg/study/report.go)
+	Report *StudyReport `json:"report,omitempty"`
+}
+
+// the states of StudyReport.NoteState
+const (
+	StudyReportNote_Pending = "pending"
+	StudyReportNote_Done    = "done"
+	StudyReportNote_Failed  = "failed"
+)
+
+// StudyReport is one day's English report, made at 17:30 on a day of the English hours that had English study messages:
+// the day's numbers, its most common mistakes (Top, each one's Week being its count that day), the words added that day,
+// the reviewed words due by the end of tomorrow, and haiku's short note for tomorrow, written after the numbers.
+type StudyReport struct {
+	Day         string              `json:"day"` // YYYY-MM-DD
+	MadeAt      int64               `json:"madeat"`
+	Messages    int                 `json:"messages"` // study messages written in English
+	Mistakes    int                 `json:"mistakes"`
+	Top         []StudyMistakeCount `json:"top,omitempty"`
+	NewWords    int                 `json:"newwords"`
+	Words       []string            `json:"words,omitempty"` // up to 10 of the words added that day, oldest first
+	DueTomorrow int                 `json:"duetomorrow"`
+	Note        string              `json:"note,omitempty"`
+	NoteState   string              `json:"notestate"` // StudyReportNote_*
 }
 
 // StudyDailyWord is one of the day's new words to learn: the word, its English definition and Vietnamese meaning, and

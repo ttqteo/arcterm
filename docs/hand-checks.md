@@ -25,6 +25,14 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **The 17:30 daily English report** (`pkg/study/report.go`, `studyreportcard.tsx`,
+  `studyreporttoast.ts`; canvas study-daily-report; Go tests stub haiku, no scenario covers the card). On a weekday with
+  English mode on and a few English messages sent, wait for 17:30: a toast "Your English today: N messages, N mistakes"
+  shows once with Open, and Open shows the focused agent's Study tab. The card is at the top of Today with three
+  numbers, up to two mistakes with their tip, the new words, and "Writing your note for tomorrow…" that turns into 2-3
+  sentences within a minute. `<vault>/study/reports/<day>.json` holds the same. Restart arcterm after 18:00: no second
+  toast and no second haiku call. On a day with no English message no report is made. Check the card at the rail's
+  300px with a long note and long words.
 - [ ] (arcterm) **An Agent list drag lands anywhere over a row** (`agenttree.tsx` gapDropZone, `treeorder.ts`
   nearestGap; scenarios fire synthetic drag events, no real mouse drag was watched). With the mouse, drag an agent
   slowly down the list, over row bodies and an agent's workers: the 2px accent line always shows at the nearest place
