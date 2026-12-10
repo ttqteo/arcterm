@@ -8,6 +8,7 @@ package arctools
 import (
 	"net/url"
 	"sort"
+	"strings"
 
 	"github.com/wavetermdev/waveterm/pkg/wconfig"
 )
@@ -34,6 +35,9 @@ type Tool struct {
 	Port      string  `json:"port,omitempty"`      // PortAuto: arcterm picks the port of a service whose page has no fixed url
 	Autostart bool    `json:"autostart,omitempty"` // Keep running: a service starts with arcterm and never sleeps (false unless tools.json says true)
 	Detected  bool    `json:"detected,omitempty"`  // from Detected(): suggested once its command is found, a library tool once added
+	// ViewersURL is the path on a service's page server that says how many browser tabs outside arcterm show its page
+	// ({"viewers": N}); while N > 0 the service does not sleep off screen. Empty: arcterm does not ask
+	ViewersURL string `json:"viewers_url,omitempty"`
 }
 
 const (
@@ -261,5 +265,15 @@ func override(base Tool, u wconfig.ToolKeywords) Tool {
 	} else {
 		base.Autostart = false
 	}
+	// only a path on the page's own server: a full url or another host is dropped, so the count is never asked of
+	// anything but the app itself
+	if ViewersPath(u.ViewersURL) {
+		base.ViewersURL = u.ViewersURL
+	}
 	return base
+}
+
+// ViewersPath reports whether p is a viewers_url arcterm asks: an absolute path ("/api/viewers"), not "//host/...".
+func ViewersPath(p string) bool {
+	return strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//")
 }

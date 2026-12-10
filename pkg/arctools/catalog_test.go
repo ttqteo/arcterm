@@ -315,3 +315,25 @@ func TestMergeCommandlessBuiltinEntry(t *testing.T) {
 		t.Error("IsCatalogId takes an id the catalog does not have")
 	}
 }
+
+// viewers_url is a path on the page's own server; anything else (a full url, another host) is dropped
+func TestMergeViewersURL(t *testing.T) {
+	merge := func(v string) Tool {
+		return Merge(nil, map[string]wconfig.ToolKeywords{
+			"svc": {Command: "npm", Url: "http://127.0.0.1:8386/", ViewersURL: v},
+		})[0]
+	}
+	cases := map[string]string{
+		"/api/viewers":                      "/api/viewers",
+		"/api/viewers?tab=1":                "/api/viewers?tab=1",
+		"api/viewers":                       "",
+		"//evil.example.com/api/viewers":    "",
+		"http://127.0.0.1:8386/api/viewers": "",
+		"":                                  "",
+	}
+	for in, want := range cases {
+		if got := merge(in).ViewersURL; got != want {
+			t.Errorf("viewers_url %q = %q, want %q", in, got, want)
+		}
+	}
+}

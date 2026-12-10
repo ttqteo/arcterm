@@ -365,6 +365,7 @@ describe("the add and edit form", () => {
             dir: "",
             autoPort: false,
             autostart: false,
+            viewersUrl: "",
         });
         expect(emptyForm().autostart).toBe(false);
     });
@@ -392,6 +393,7 @@ describe("the add and edit form", () => {
             dir: "",
             autoPort: false,
             autostart: false,
+            viewersUrl: "",
         });
         expect(formFromTool(mine, "darwin").install).toBe("brew install gh");
     });
@@ -456,6 +458,25 @@ describe("the add and edit form", () => {
     it("keeps the purpose an edit started with", () => {
         const form = { ...emptyForm(), id: "pr", name: "PR", command: "gh", purpose: "prs" };
         expect(formKeywords(form, "win32", {})).toMatchObject({ purpose: "prs" });
+    });
+
+    it("keeps a page's viewers_url, which the form does not show, through an edit and a Setup change", () => {
+        const app = tool("portfolio", {
+            category: "Yours",
+            user: true,
+            command: "npm",
+            args: "run dash",
+            url: "http://127.0.0.1:8386/",
+            viewers_url: "/api/viewers",
+        });
+        expect(formKeywords(formFromTool(app, "darwin"), "darwin", {})).toMatchObject({
+            viewers_url: "/api/viewers",
+        });
+        expect(overrideKeywords(app, undefined, { shows: "panel" })).toMatchObject({ viewers_url: "/api/viewers" });
+        // a tool without a page has nothing to count
+        const plain = tool("pr", { category: "Yours", user: true, command: "gh", viewers_url: "/api/viewers" });
+        expect(formKeywords(formFromTool(plain, "darwin"), "darwin", {})).not.toHaveProperty("viewers_url");
+        expect(overrideKeywords(plain, undefined, { shows: "panel" })).not.toHaveProperty("viewers_url");
     });
 
     it("writes port auto and no url for a free port", () => {

@@ -148,3 +148,19 @@ func TestBusy(t *testing.T) {
 		t.Error("a service that never answered is never busy")
 	}
 }
+
+func TestViewersAddress(t *testing.T) {
+	cases := []struct{ page, path, want string }{
+		{"http://127.0.0.1:8386/", "/api/viewers", "http://127.0.0.1:8386/api/viewers"},
+		{"http://127.0.0.1:8386/dash/", "/api/viewers", "http://127.0.0.1:8386/api/viewers"},
+		{"http://127.0.0.1:51234/", "/api/viewers?x=1", "http://127.0.0.1:51234/api/viewers?x=1"},
+		{"http://127.0.0.1:8386/", "", ""},
+		{"", "/api/viewers", ""},
+		{"http://127.0.0.1:8386/", "//other:80/x", ""},
+	}
+	for _, c := range cases {
+		if got := ViewersAddress(c.page, c.path); got != c.want {
+			t.Errorf("ViewersAddress(%q, %q) = %q, want %q", c.page, c.path, got, c.want)
+		}
+	}
+}

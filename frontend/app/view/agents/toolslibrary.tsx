@@ -34,7 +34,15 @@ import { appUrlFor, folderName, type ScriptSuggestion } from "./appsuggest";
 import { suggestForFolder } from "./appsuggeststore";
 import { railPinsAtom, setRailPinned } from "./railappsstore";
 import type { ServiceTone } from "./servicesmodel";
-import { ensureServicesFeed, restartService, servicesAtom, setServiceAutostart, stopService } from "./servicesstore";
+import {
+    ensureServicesFeed,
+    hiddenServicesAtom,
+    restartService,
+    servicesAtom,
+    setServiceAutostart,
+    setServiceHidden,
+    stopService,
+} from "./servicesstore";
 import { Toggle } from "./settingsui";
 import { installEndedAtom, selectedToolAtom, toolFormAtom, toolsSearchAtom, watchInstallEnds } from "./setupstore";
 import { StateDot as ServiceStateDot } from "./terminalpaneheadview";
@@ -512,6 +520,8 @@ function ToolDetail({ model, row }: { model: AgentsViewModel; row: LibraryRow })
     const pinIds = useAtomValue(railPinsAtom);
     const services = useAtomValue(servicesAtom);
     const rail = toolRailPin(tool.id, pinIds, services);
+    // hidden from the Agent tree by its row's Hide: the row below says so and takes it off the list
+    const hiddenInTree = useAtomValue(hiddenServicesAtom).has(tool.id);
 
     const guard = async (fn: () => Promise<string | null>) => {
         setNotice(null);
@@ -688,6 +698,18 @@ function ToolDetail({ model, row }: { model: AgentsViewModel; row: LibraryRow })
                             onToggle={() => fireAndForget(toggleAutostart)}
                             label={`Keep ${tool.name} running`}
                         />
+                    </SettingRow>
+                ) : null}
+                {hasPage && hiddenInTree ? (
+                    <SettingRow label="Agent tree" sub="Hidden from the tree by its row's Hide">
+                        <button
+                            type="button"
+                            data-tool-tree-show
+                            onClick={() => setServiceHidden(tool.id, false)}
+                            className={BTN_SECONDARY}
+                        >
+                            Show in the Agent tree
+                        </button>
                     </SettingRow>
                 ) : null}
                 {hasPage ? (

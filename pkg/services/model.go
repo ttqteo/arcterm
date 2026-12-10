@@ -6,6 +6,7 @@
 package services
 
 import (
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -62,6 +63,23 @@ func Busy(procs []Proc, upMs, nowMs int64) bool {
 		}
 	}
 	return false
+}
+
+// ViewersAddress is the url a service's viewers count is asked at: path (its tools.json viewers_url) on the server of
+// page (its page url, a fixed one or the auto port's). "" when either is missing or path is not a path on that server.
+func ViewersAddress(page, path string) string {
+	if page == "" || !arctools.ViewersPath(path) {
+		return ""
+	}
+	base, err := url.Parse(page)
+	if err != nil {
+		return ""
+	}
+	ref, err := url.Parse(path)
+	if err != nil {
+		return ""
+	}
+	return base.ResolveReference(ref).String()
 }
 
 // Backoff is the wait before restart number crash (1-based): 1 s, 2 s, 4 s, 8 s, 16 s, then 16 s again.

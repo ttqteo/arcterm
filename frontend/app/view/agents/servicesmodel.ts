@@ -154,40 +154,75 @@ export function treeServiceInput(
     return { services, serviceTabs };
 }
 
-export type ServiceMenuKey = "stop" | "restart" | "hide" | "browser" | "keepRunning" | "pin" | "edit";
+/** Pure: the services the person's Hide takes out of the tree now, in list order: the ones treeServiceInput leaves out
+ *  for being hidden, and that showing again would put back (one that sleeps without ever being opened has no row
+ *  either way). The tree's "N hidden apps" line lists them. */
+export function hiddenFromTree(
+    list: readonly ServiceStatus[],
+    selectedTab: string | null,
+    hidden: ReadonlySet<string>
+): ServiceStatus[] {
+    return list.filter(
+        (s) =>
+            hidden.has(s.id) &&
+            canHide(s) &&
+            !(s.tabid != null && s.tabid === selectedTab) &&
+            (s.state !== "sleeping" || s.tabid != null)
+    );
+}
+
+export type ServiceMenuKey = "stop" | "restart" | "hide" | "show" | "browser" | "keepRunning" | "pin" | "edit";
 export type ServiceMenuChoice =
     | { key: "separator" }
     | { key: ServiceMenuKey; label: string; enabled: boolean; checked?: boolean; title?: string };
 
 const HIDE_TROUBLE_TITLE = "A service in trouble stays in the tree until it is fixed or restarted";
 
-/** Pure: a service row's context menu, in order. There is no Start: showing the service starts it. `pinned` is
- *  whether it sits on the rail, `railFull` whether the rail holds its three. Hide takes the row out of the tree until
- *  the service is opened again (servicesstore's hidden list, and the click moves the selection off it): an up one is
- *  stopped first; one in trouble keeps its row, so its Hide is off. */
+/** Pure: a service's context menu, in order. There is no Start: showing the service starts it. `pinned` is whether
+ *  it sits on the rail, `railFull` whether the rail holds its three. On a tree row (`place` "tree", the default) Hide
+ *  takes the row out of the tree until the service is opened again (servicesstore's hidden list, and the click moves
+ *  the selection off it): an up one is stopped first; one in trouble keeps its row, so its Hide is off. On a rail item
+ *  (`place` "rail") Hide and Pin go (the rail has its own Unpin and Move), and a service on the hidden list (`hidden`)
+ *  gets Show in the Agent tree, which takes it off. */
 export function serviceMenuChoices(
     s: ServiceStatus,
-    { pinned, railFull }: { pinned: boolean; railFull: boolean }
+    {
+        pinned,
+        railFull,
+        place = "tree",
+        hidden = false,
+    }: { pinned: boolean; railFull: boolean; place?: "tree" | "rail"; hidden?: boolean }
 ): ServiceMenuChoice[] {
     const hideable = canHide(s);
+    const onRail = place === "rail";
     return [
         { key: "stop", label: "Stop", enabled: canStop(s) },
         { key: "restart", label: "Restart", enabled: canRestart(s) },
-        {
-            key: "hide",
-            label: canStop(s) ? "Stop and hide" : "Hide",
-            enabled: hideable,
-            ...(!hideable ? { title: HIDE_TROUBLE_TITLE } : {}),
-        },
+        ...(onRail
+            ? hidden
+                ? [{ key: "show" as const, label: "Show in the Agent tree", enabled: true }]
+                : []
+            : [
+                  {
+                      key: "hide" as const,
+                      label: canStop(s) ? "Stop and hide" : "Hide",
+                      enabled: hideable,
+                      ...(!hideable ? { title: HIDE_TROUBLE_TITLE } : {}),
+                  },
+              ]),
         { key: "separator" },
         ...(s.url ? [{ key: "browser" as const, label: "Open in the browser", enabled: true }] : []),
         { key: "keepRunning", label: "Keep running", enabled: true, checked: s.autostart },
-        {
-            key: "pin",
-            label: pinned ? "Unpin from the rail" : "Pin to the rail",
-            enabled: pinned || !railFull,
-            ...(!pinned && railFull ? { title: RAIL_FULL_TITLE } : {}),
-        },
+        ...(onRail
+            ? []
+            : [
+                  {
+                      key: "pin" as const,
+                      label: pinned ? "Unpin from the rail" : "Pin to the rail",
+                      enabled: pinned || !railFull,
+                      ...(!pinned && railFull ? { title: RAIL_FULL_TITLE } : {}),
+                  },
+              ]),
         { key: "separator" },
         { key: "edit", label: "Edit in Setup → Tools", enabled: true },
     ];
