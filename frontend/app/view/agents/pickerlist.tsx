@@ -20,10 +20,11 @@
 // own outermost element (the frosted look's motion.div, the plain look's box or list), under no ancestor that fades or filters.
 
 import { springPop } from "@/app/element/motiontokens";
+import { modalCovers, modalStackVersion, subscribeModalStack } from "@/app/modals/modalstack";
 import { cn } from "@/util/util";
 import { autoUpdate, flip, FloatingPortal, size as floatingSize, offset, shift, useFloating } from "@floating-ui/react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { Fragment, useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { EditorLike } from "./chateditor";
 
 const LIST_MIN_WIDTH = 360;
@@ -41,6 +42,14 @@ export type PickerSide = "below" | "above";
 
 /** The look of a picker's list: the plain dropdown (nothing passed) or Chat's frosted suggestion panel. */
 export type PickerLook = "frosted";
+
+/** Whether a modal opened over the box covers it (modalstack.ts modalCovers), read again on every open and close. */
+function useCoveredByModal(anchor: RefObject<EditorLike | null>): boolean {
+    useSyncExternalStore(subscribeModalStack, modalStackVersion);
+    const box = anchor.current;
+    const node = box == null ? null : box instanceof Node ? box : (box.contextElement ?? null);
+    return modalCovers(node);
+}
 
 /** The floating setup of a picker's list: anchored to the box itself, so the list starts at the text and follows the
  *  box as it grows. `shown` mounts it. `wide` lets it take the whole width of the box (no 560 px cap) and publishes the
@@ -154,7 +163,7 @@ export interface PickerGroup {
  *  move of `at` scrolls its row into view (with its group's header when it is the group's first row); a hover does not. */
 export function PickerList<T>({
     anchor,
-    shown,
+    shown: wanted,
     note,
     items,
     at,
@@ -200,6 +209,10 @@ export function PickerList<T>({
     /** the frosted panel stands over this element (the message box) and takes its width; without it, over `anchor` */
     frame?: RefObject<HTMLElement | null>;
 }) {
+    // a dialog opened over the box (What's new over the chat box) hides the list until it closes: at z-80 it would draw
+    // over the dialog
+    const covered = useCoveredByModal(anchor);
+    const shown = wanted && !covered;
     const frosted = look === "frosted";
     const boxed = groups != null || footer != null;
     const { setFloating, floatingStyles } = usePickerFloating(

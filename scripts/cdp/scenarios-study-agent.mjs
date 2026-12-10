@@ -416,6 +416,8 @@ export default function (kit) {
                 const tutor = await read(T);
                 const toggleBefore = await toggleState(h);
                 await shot(h, "4-pill");
+                // What's new's picture of this feature (CHANGELOG's big line)
+                await h.whatsnewShot("study-agent", { selector: `[data-agent-chat="${T}"]`, version: "1.18.0" }).catch((e) => console.log(`whatsnew shot study-agent: ${e.message}`));
                 // a click on a pill that is no switch sends nothing and changes nothing
                 const clicked = await click(h, chipOf(T));
                 await polishNap(300);

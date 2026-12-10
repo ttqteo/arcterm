@@ -464,6 +464,8 @@ export default function (kit) {
                 await until(`[...(${SURF}?.querySelectorAll("[data-study-row]") ?? [])].some((r) => r.getAttribute("data-study-row") === "bottleneck" && r.querySelector("[data-study-row-vi]"))`, WAIT_MS);
                 await polishNap(300);
                 await shot(h, "5-row-with-definition");
+                // What's new's picture of this feature (CHANGELOG's big line)
+                await h.whatsnewShot("study-add-word", { selector: "[data-study-surface]", version: "1.18.0", align: "top" }).catch((e) => console.log(`whatsnew shot study-add-word: ${e.message}`));
                 const rows = await h.ev(ROWS_READ);
                 const byWord = Object.fromEntries(rows.map((r) => [r.word, r]));
                 rec(

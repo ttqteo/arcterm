@@ -1570,6 +1570,8 @@ export default function (kit) {
                 const got = await read();
                 const cat = await readCatalogue(h);
                 await shot(h, "study-surface-tips", "1-tab");
+                // What's new's picture of this feature (CHANGELOG's big line)
+                await h.whatsnewShot("study-tips", { selector: "[data-study-surface]", version: "1.18.0", align: "top" }).catch((e) => console.log(`whatsnew shot study-tips: ${e.message}`));
                 const secs = got?.sections ?? [];
                 const mistakeIds = cat.tips.filter((t) => t.section === "mistakes").map((t) => t.id);
                 rec(

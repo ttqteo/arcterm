@@ -102,13 +102,43 @@ export function toShotPixels(box, ratio) {
     return { x: box.x * ratio, y: box.y * ratio, width: box.width * ratio, height: box.height * ratio };
 }
 
+// An email address on screen (the account chip under a chat box shows the person's own) never goes into a picture that
+// ships inside the app: maskEmails swaps every one in the page's text for a stand-in while the picture is taken, and
+// hands back the call that puts them back.
+export const EMAIL_RE = String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`;
+const MASK_EMAILS = `(() => {
+    const re = new RegExp(${JSON.stringify(EMAIL_RE)}, "g");
+    const swapped = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n != null; n = walk.nextNode()) {
+        if (re.test(n.nodeValue)) {
+            swapped.push([n, n.nodeValue]);
+            n.nodeValue = n.nodeValue.replace(re, "you@example.com");
+        }
+        re.lastIndex = 0;
+    }
+    window.__whatsnewMasked = swapped;
+    return swapped.length;
+})()`;
+const UNMASK_EMAILS = `(() => { for (const [n, v] of window.__whatsnewMasked ?? []) n.nodeValue = v; delete window.__whatsnewMasked; return true; })()`;
+
 // Captures the picture through h (an attach.mjs handle) and writes it under root's public/whatsnew. opts: selector (the
-// element to centre on, padded by pad CSS px; none for the whole window), align ("top" to read a tall element from its
-// head, see clip2to1), version (default: the next minor after root's package.json), replace (write into the tree even
+// element to centre on, padded by pad CSS px; none for the whole window), size ({ width, height } in CSS px: the area
+// from the element's top-left corner, less pad, instead of the element's box, for a tall list whose head is the
+// feature), align ("top" to read a tall element from its head, see clip2to1), version (default: the next minor after root's package.json), replace (write into the tree even
 // when CHANGELOG already ships a picture for the topic: scripts/whatsnew-shot.mjs, a retake asked for by hand). Returns
 // the file name, where it was written (path), the picture CHANGELOG already ships (shipped, null when this one is new)
 // and the comment the CHANGELOG line ends with.
-export async function captureWhatsnewShot(h, topic, { selector, pad = 24, align, version, replace = false, root = process.cwd() } = {}) {
+export async function captureWhatsnewShot(h, topic, opts = {}) {
+    await h.ev(MASK_EMAILS);
+    try {
+        return await capture(h, topic, opts);
+    } finally {
+        await h.ev(UNMASK_EMAILS);
+    }
+}
+
+async function capture(h, topic, { selector, pad = 24, size, align, version, replace = false, root = process.cwd() }) {
     const ver = version ?? nextMinor(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version);
     const slug = shotSlug(topic);
     const file = `${ver}-${slug}.webp`;
@@ -140,7 +170,9 @@ export async function captureWhatsnewShot(h, topic, { selector, pad = 24, align,
             const el = document.querySelector(${JSON.stringify(selector)});
             if (!el) return null;
             const r = el.getBoundingClientRect();
-            return { x: r.x - ${pad}, y: r.y - ${pad}, width: r.width + ${pad * 2}, height: r.height + ${pad * 2} };
+            return ${size != null}
+                ? { x: r.x - ${pad}, y: r.y - ${pad}, width: ${size?.width ?? 0}, height: ${size?.height ?? 0} }
+                : { x: r.x - ${pad}, y: r.y - ${pad}, width: r.width + ${pad * 2}, height: r.height + ${pad * 2} };
         })()`);
         if (box == null) throw new Error(`no element matches ${selector}`);
     }

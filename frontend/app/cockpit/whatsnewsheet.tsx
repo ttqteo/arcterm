@@ -4,9 +4,9 @@
 // The release notes, opened from the footer's version, in two views (canvas whatsnew-highlights). Features lists every
 // big entry of every release, newest first by month, so the things worth trying are easy to follow; Releases shows the
 // last releases in Claude Desktop's shape, the date as the title, the version as a chip, New / Improved / Fixed, the
-// first notes of a long release and the rest under one fold. An entry that names a binding gets a Try button.
+// first notes of a long release and the rest under one fold. An entry that names a binding gets a Try button. A feature
+// shows its picture, never an icon: a column of icons read as clutter, and an icon tells nothing a picture would.
 
-import { JarvisReactor } from "@/app/element/jarvisicon";
 import { Segmented } from "@/app/element/segmented";
 import { ModalShell } from "@/app/modals/modalshell";
 import { displayKeys } from "@/app/store/keybindings/matcher";
@@ -20,52 +20,7 @@ import { SproutSvg } from "@/app/view/jarvis/sproutsvg";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import {
-    AppWindow,
-    ArrowRight,
-    AtSign,
-    Bell,
-    Bookmark,
-    Bot,
-    Brain,
-    Bug,
-    ChevronRight,
-    FileDiff,
-    Files,
-    FileText,
-    FolderCode,
-    Gauge,
-    Gift,
-    GitBranch,
-    History,
-    Image,
-    Keyboard,
-    Layers,
-    LayoutGrid,
-    Lightbulb,
-    ListChecks,
-    ListTree,
-    ListX,
-    MessageCircleQuestion,
-    Moon,
-    NotebookPen,
-    Paintbrush,
-    Palette,
-    PanelLeft,
-    PartyPopper,
-    RefreshCw,
-    Rocket,
-    Search,
-    SlidersHorizontal,
-    Sparkles,
-    Sprout,
-    SquarePlus,
-    SquareTerminal,
-    Target,
-    UserRound,
-    WandSparkles,
-    type LucideIcon,
-} from "lucide-react";
+import { ArrowRight, Bug, ChevronRight, PartyPopper, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { formatBuildTime, versionInfoAtom } from "./versioninfo";
 import {
@@ -75,7 +30,6 @@ import {
     featureMonths,
     formatReleaseDate,
     inlineSpans,
-    noteIcon,
     releaseDateTitle,
     releaseHead,
     releasesToShow,
@@ -83,66 +37,10 @@ import {
     shotUrl,
     type Entry,
     type Feature,
-    type NoteIcon,
-    type NoteTone,
     type Release,
     type SectionKind,
 } from "./whatsnew";
 import { closeWhatsNew, loadReleases, runTry, tryBinding, whatsNewOpenAtom } from "./whatsnewstore";
-
-const NOTE_ICONS: Record<NoteIcon, LucideIcon> = {
-    palette: Palette,
-    gift: Gift,
-    sprout: Sprout,
-    jarvis: JarvisReactor,
-    theme: Paintbrush,
-    user: UserRound,
-    wand: WandSparkles,
-    lightbulb: Lightbulb,
-    target: Target,
-    diff: FileDiff,
-    check: ListChecks,
-    sync: RefreshCw,
-    terminal: SquareTerminal,
-    folder: FolderCode,
-    branch: GitBranch,
-    moon: Moon,
-    rocket: Rocket,
-    layers: Layers,
-    gauge: Gauge,
-    keyboard: Keyboard,
-    at: AtSign,
-    question: MessageCircleQuestion,
-    close: ListX,
-    bookmark: Bookmark,
-    image: Image,
-    outline: ListTree,
-    doc: FileText,
-    note: NotebookPen,
-    file: Files,
-    settings: SlidersHorizontal,
-    sidebar: PanelLeft,
-    window: AppWindow,
-    new: SquarePlus,
-    search: Search,
-    bell: Bell,
-    model: Brain,
-    grid: LayoutGrid,
-    history: History,
-    bot: Bot,
-    bug: Bug,
-    sparkles: Sparkles,
-};
-
-// spelled out whole so Tailwind sees each class
-const TONE_TILE: Record<NoteTone, string> = {
-    1: "bg-graphlane-1/15 text-graphlane-1",
-    2: "bg-graphlane-2/15 text-graphlane-2",
-    3: "bg-graphlane-3/15 text-graphlane-3",
-    4: "bg-graphlane-4/15 text-graphlane-4",
-    5: "bg-graphlane-5/15 text-graphlane-5",
-    6: "bg-graphlane-6/15 text-graphlane-6",
-};
 
 const SECTION_ICON: Record<SectionKind, { Icon: LucideIcon; tint: string }> = {
     Added: { Icon: Sparkles, tint: "text-graphlane-2" },
@@ -171,7 +69,7 @@ export function WhatsNewSheet({ model }: { model: AgentsViewModel }) {
         <ModalShell
             open={open}
             onClose={closeWhatsNew}
-            className="flex w-[min(640px,93vw)] max-h-[76vh] flex-col"
+            className="flex w-[min(720px,93vw)] max-h-[80vh] flex-col"
             topClass="pt-[10vh]"
         >
             {open ? (
@@ -235,9 +133,9 @@ function FeaturesView({ features, model }: { features: Feature[]; model: AgentsV
             {shownMonths.map((m) => (
                 <section key={m.month} data-whats-new-month={m.month} className="flex flex-col">
                     <div className="pt-3 pb-1.5 text-[12px] font-semibold text-secondary">{m.month}</div>
-                    <ul className="flex flex-col gap-1">
+                    <ul className="m-0 grid list-none grid-cols-1 gap-x-2 gap-y-3 p-0 sm:grid-cols-2">
                         {m.features.map((f, i) => (
-                            <FeatureRow key={`${f.version}-${i}`} feature={f} index={i} model={model} />
+                            <FeatureCard key={`${f.version}-${i}`} feature={f} model={model} />
                         ))}
                     </ul>
                 </section>
@@ -256,35 +154,37 @@ function FeaturesView({ features, model }: { features: Feature[]; model: AgentsV
     );
 }
 
-// One feature: its picture (or its icon), its title, two lines of what it does, when it came, and Try it.
-function FeatureRow({ feature, index, model }: { feature: Feature; index: number; model: AgentsViewModel }) {
+// One feature: its picture, its title, when it came, a few lines of what it does, and Try it. A feature with no picture
+// is its text alone, given the lines the picture would have taken.
+function FeatureCard({ feature, model }: { feature: Feature; model: AgentsViewModel }) {
     const { entry } = feature;
     const tryIt = useTryBinding(entry, model);
-    const { icon, tone } = noteIcon(entry.text, index);
+    const pictured = entry.shot != null;
     return (
-        <li data-whats-new-feature className="flex gap-3 rounded-[8px] px-2 py-2 hover:bg-surface-hover">
-            {entry.shot != null ? (
+        <li data-whats-new-feature className="flex flex-col gap-2 rounded-[10px] p-2 hover:bg-surface-hover">
+            {pictured ? (
                 <img
                     data-whats-new-shot={entry.shot}
-                    src={shotUrl(entry.shot)}
+                    src={shotUrl(entry.shot!)}
                     alt=""
                     loading="lazy"
-                    className="aspect-[2/1] w-[112px] shrink-0 self-start rounded-[6px] border border-edge-mid bg-surface-code object-cover object-top"
+                    className="aspect-[2/1] w-full rounded-[7px] border border-edge-mid bg-surface-code object-cover object-top"
                 />
-            ) : (
-                <NoteTile icon={icon} tone={tone} size="card" />
-            )}
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex min-w-0 items-baseline gap-2">
-                    <span className="min-w-0 text-[13.5px] leading-[1.4] font-semibold text-primary">
-                        <NoteText text={feature.title} />
-                    </span>
-                    <span className="ml-auto shrink-0 text-[11.5px] tabular-nums text-muted">
-                        {formatReleaseDate(feature.date)} · {feature.version}
-                    </span>
-                </div>
+            ) : null}
+            <div className="flex min-w-0 flex-col gap-1 px-0.5">
+                <span className="line-clamp-2 text-[13.5px] leading-[1.4] font-semibold text-primary">
+                    <NoteText text={feature.title} />
+                </span>
+                <span className="text-[11.5px] tabular-nums text-muted">
+                    {formatReleaseDate(feature.date)} · {feature.version}
+                </span>
                 {feature.body !== "" ? (
-                    <div className="line-clamp-2 text-[12.5px] leading-[1.5] text-secondary">
+                    <div
+                        className={cn(
+                            "text-[12.5px] leading-[1.5] text-secondary",
+                            pictured ? "line-clamp-3" : "line-clamp-6"
+                        )}
+                    >
                         <NoteText text={feature.body} />
                     </div>
                 ) : null}
@@ -319,7 +219,7 @@ function ReleaseNotes({ release, latest, model }: { release: Release; latest: bo
             {sections.map((s) => (
                 <div key={s.kind}>
                     <SectionLabel kind={s.kind} />
-                    <EntryList entries={s.entries} kind={s.kind} model={model} />
+                    <EntryList entries={s.entries} model={model} />
                 </div>
             ))}
             {head.more > 0 ? (
@@ -360,54 +260,25 @@ function SectionLabel({ kind }: { kind: SectionKind }) {
     );
 }
 
-// a note's icon on its tint: a card's leads its title, a row's sits where the row's chevron was
-function NoteTile({ icon, tone, size }: { icon: NoteIcon; tone: NoteTone; size: "card" | "row" }) {
-    const Icon = NOTE_ICONS[icon];
-    return (
-        <div
-            aria-hidden
-            data-whats-new-icon={icon}
-            className={cn(
-                "flex shrink-0 items-center justify-center",
-                size === "card" ? "size-8 rounded-[8px]" : "mt-[1px] size-5 rounded-[5px]",
-                TONE_TILE[tone]
-            )}
-        >
-            <Icon size={size === "card" ? 17 : 12} strokeWidth={size === "card" ? 1.8 : 2} />
-        </div>
-    );
-}
-
-function EntryList({ entries, kind, model }: { entries: Entry[]; kind: SectionKind; model: AgentsViewModel }) {
+function EntryList({ entries, model }: { entries: Entry[]; model: AgentsViewModel }) {
     return (
         <ul className="flex flex-col">
             {entries.map((e, i) => (
-                <EntryRow key={i} entry={e} index={i} kind={kind} model={model} />
+                <EntryRow key={i} entry={e} model={model} />
             ))}
         </ul>
     );
 }
 
-// Headlines first: an entry shows its icon and its bold lead alone (one without a lead, its first two lines), and a
+// Headlines first: an entry shows its bold lead alone (one without a lead, its first two lines), and a
 // click opens the whole note. An entry with nothing more to show (no lead, and it fits its two lines) takes no click.
-function EntryRow({
-    entry,
-    index,
-    kind,
-    model,
-}: {
-    entry: Entry;
-    index: number;
-    kind: SectionKind;
-    model: AgentsViewModel;
-}) {
+function EntryRow({ entry, model }: { entry: Entry; model: AgentsViewModel }) {
     const [open, setOpen] = useState(false);
     const textRef = useRef<HTMLSpanElement>(null);
     const lead = entryLead(entry.text);
     const clamped = useClamped(textRef, lead == null && !open);
     const tryIt = useTryBinding(entry, model);
     const expandable = lead != null || clamped;
-    const { icon, tone } = noteIcon(entry.text, index, kind);
     return (
         <li className="flex items-start gap-3">
             <button
@@ -420,7 +291,7 @@ function EntryRow({
                     expandable && "cursor-pointer"
                 )}
             >
-                <NoteTile icon={icon} tone={tone} size="row" />
+                <span aria-hidden className="mt-[9px] size-[4px] shrink-0 rounded-full bg-ink-faint" />
                 <span
                     ref={textRef}
                     className={cn(

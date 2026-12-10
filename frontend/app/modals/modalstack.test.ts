@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { isTopModal, ownsFocus, popId, pushId, registerModal, topId } from "./modalstack";
+import { coversNode, isTopModal, ownsFocus, popId, pushId, registerModal, topId } from "./modalstack";
 
 describe("modalstack", () => {
     it("the last opened modal is the topmost", () => {
@@ -49,5 +49,31 @@ describe("modalstack", () => {
         // of the dialog the user is looking at
         expect(ownsFocus(["peek", "confirm"], "peek")).toBe(false);
         expect(ownsFocus([], "peek")).toBe(false);
+    });
+    describe("coversNode", () => {
+        const box = {} as Node;
+        const holds = (n: Node | null) => n === box;
+        const panels: Record<string, { contains(n: Node | null): boolean }> = {
+            launcher: { contains: holds },
+            whatsnew: { contains: () => false },
+        };
+        const panelOf = (id: string) => panels[id];
+
+        it("covers nothing while no modal is open", () => {
+            expect(coversNode([], panelOf, box)).toBe(false);
+        });
+
+        it("leaves a box inside the top modal uncovered (the launcher's own box)", () => {
+            expect(coversNode(["launcher"], panelOf, box)).toBe(false);
+        });
+
+        it("covers a box a dialog opened over (What's new over the chat box)", () => {
+            expect(coversNode(["whatsnew"], panelOf, box)).toBe(true);
+            expect(coversNode(["launcher", "whatsnew"], panelOf, box)).toBe(true);
+        });
+
+        it("covers everything under a modal that named no panel", () => {
+            expect(coversNode(["bugreport"], panelOf, box)).toBe(true);
+        });
     });
 });

@@ -680,6 +680,8 @@ export default function (kit) {
                 const sent = await mockCalls(h, "studytestsubmit");
                 const savedMeanwhile = await mockCalls(h, "studytestsave");
                 await shot(h, "study-test", "5-result");
+                // What's new's picture of this feature (CHANGELOG's big line)
+                await h.whatsnewShot("study-test", { selector: "[data-study-surface]", version: "1.18.0", align: "top" }).catch((e) => console.log(`whatsnew shot study-test: ${e.message}`));
                 const r = got?.result;
                 rec(
                     `${name}: the Submit step lists Writing, Reading and Listening as done with "7 words", "5 of 5 answered" and "3 of 3 answered" and offers Submit the test; Submit shows "Grading your test" and sends the whole draft once; the result then shows Overall B1, Writing B1, Reading B1 (3 of 5 right) and Listening B2 (2 of 3 right), the three rubric lines, the two work-on lines, "A rough level, not an official one.", the passage (now on the page), and no suggestion`,
