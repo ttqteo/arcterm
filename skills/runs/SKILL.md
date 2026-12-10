@@ -1,6 +1,6 @@
 ---
 name: runs
-description: Use when the person asks you to create, open or start an agent ("tạo agent bên <project> và làm …", "open an agent in X") — that is an arcterm agent with its own tab, a quick run via `wsh runs start --project <dir>`, never the Agent tool; or when you need to start an arcterm run (quick, or orchestrator from a goal or a plan file), check on or cancel a run, or see what is waiting on the user — via `wsh runs`; or message a live agent tab, read its answer, or wait until it stops working — via `wsh agents`; or start a worker of your own (an agent in its own tab, nested under you, that takes a prompt as its first turn) or close one — via `wsh agents start` and `wsh agents close`; or read what an id the person names holds (a live agent, a run, a council, a judge pair, a past conversation, an initiative: "đọc agent <hash> rồi …") — via `wsh read`; or clean up what arcterm and its runs left on disk (run trees, old sessions, logs, build output) — via `wsh storage`.
+description: Use when the person asks you to create, open or start an agent ("tạo agent bên <project> và làm …", "open an agent in X") — that is an arcterm agent with its own tab, a quick run via `wsh runs start --project <dir>`, never the Agent tool; or when you need to start an arcterm run (quick, or orchestrator from a goal or a plan file), check on, cancel or close a run, or see what is waiting on the user — via `wsh runs`; or message a live agent tab, read its answer, or wait until it stops working — via `wsh agents`; or start a worker of your own (an agent in its own tab, nested under you, that takes a prompt as its first turn) or close one — via `wsh agents start` and `wsh agents close`; or read what an id the person names holds (a live agent, a run, a council, a judge pair, a past conversation, an initiative: "đọc agent <hash> rồi …") — via `wsh read`; or clean up what arcterm and its runs left on disk (run trees, old sessions, logs, build output) — via `wsh storage`.
 ---
 
 # arcterm runs from the command line
@@ -31,6 +31,11 @@ does not see this conversation.
 - `wsh runs show <run-id>` shows status, route, commits, the task digest and the sealed report.
 - `wsh runs answer <run-id> '<answers-json>'` answers the run's own pending question (a lead's AskUserQuestion), which `wsh runs show` prints with numbered options.
 - `wsh runs cancel <run-id>` cancels a run.
+- `wsh runs close <run-id>...` closes every session a finished run still holds in the Agent tree (lead, workers,
+  reviewers, verifier), as the ✓ Close run does, and acks it; each conversation stays in Library. A task or reviewer
+  run's id closes its lead's whole run. `--landed` closes every landed run of this project that still has a session
+  open. A run not over is refused whole; a session still working or asking stays open unless `--yes`. Only when the
+  person asks.
 - `wsh runs pause <run-id>` pauses a top-level run: every agent and command under it stops and its RAM comes back,
   while their sessions, worktrees and commits are kept. Take the exact id `wsh runs list` prints.
 - `wsh runs resume <run-id>` resumes a paused run: every agent reopens in its own session, where it was. Take the exact

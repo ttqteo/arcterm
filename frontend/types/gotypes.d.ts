@@ -1423,6 +1423,19 @@ declare global {
         allowguarded?: boolean;
     };
 
+    // wshrpc.CommandCloseRunsData
+    type CommandCloseRunsData = {
+        runids?: string[];
+        channelid?: string;
+        landed?: boolean;
+        yes?: boolean;
+    };
+
+    // wshrpc.CommandCloseRunsRtnData
+    type CommandCloseRunsRtnData = {
+        runs: RunCloseResult[];
+    };
+
     // wshrpc.CommandConsultData
     type CommandConsultData = {
         channelid: string;
@@ -6283,6 +6296,25 @@ declare global {
         pause?: RunPause;
         pausedunder?: string;
         lastresumedts?: number;
+    };
+
+    // wshrpc.RunCloseResult
+    type RunCloseResult = {
+        runid: string;
+        namedid?: string;
+        title?: string;
+        closed: number;
+        refusal?: string;
+        refused?: RunCloseTab[];
+        acked?: boolean;
+        ackerror?: string;
+    };
+
+    // wshrpc.RunCloseTab
+    type RunCloseTab = {
+        tabid: string;
+        name?: string;
+        reason: string;
     };
 
     // waveobj.RunEffortRef

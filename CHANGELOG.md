@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
   Memory tab's Fix all fixes them with headless Claude, with Undo.
 ### Added
 
+- `wsh runs close <run-id>` closes the sessions a finished run left in the Agent tree, as its ✓ Close run does, and
+  `wsh runs close --landed` closes every landed run of the project, so an agent can tidy them up when you ask.
 - **English study mode**: an English only switch under the chat box (one switch for every Claude agent you chat with;
   `English: off` when it is off) makes your agents write at your level, Easy first and then Medium, Hard and Native,
   from your next message. Each message you send gets a correction under its bubble (a better version, the one to three

@@ -582,6 +582,12 @@ export class RpcApiType {
         return client.wshRpcCall("cleanstorage", data, opts);
     }
 
+    // command "closeruns" [call]
+    CloseRunsCommand(client: WshClient, data: CommandCloseRunsData, opts?: RpcOpts): Promise<CommandCloseRunsRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "closeruns", data, opts);
+        return client.wshRpcCall("closeruns", data, opts);
+    }
+
     // command "consult" [responsestream]
 	ConsultCommand(client: WshClient, data: CommandConsultData, opts?: RpcOpts): AsyncGenerator<ConsultChunk, void, boolean> {
         if (this.mockClient) return this.mockClient.mockWshRpcStream(client, "consult", data, opts);

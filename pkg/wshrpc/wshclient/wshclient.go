@@ -579,6 +579,12 @@ func CleanStorageCommand(w *wshutil.WshRpc, data wshrpc.CommandCleanStorageData,
 	return resp, err
 }
 
+// command "closeruns", wshserver.CloseRunsCommand
+func CloseRunsCommand(w *wshutil.WshRpc, data wshrpc.CommandCloseRunsData, opts *wshrpc.RpcOpts) (*wshrpc.CommandCloseRunsRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandCloseRunsRtnData](w, "closeruns", data, opts)
+	return resp, err
+}
+
 // command "consult", wshserver.ConsultCommand
 func ConsultCommand(w *wshutil.WshRpc, data wshrpc.CommandConsultData, opts *wshrpc.RpcOpts) chan wshrpc.RespOrErrorUnion[wshrpc.ConsultChunk] {
 	return sendRpcRequestResponseStreamHelper[wshrpc.ConsultChunk](w, "consult", data, opts)
