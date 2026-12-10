@@ -12,7 +12,7 @@ export const BTN_W = 38;
 export const BTN_GAP = 2;
 
 /** Pure: the floating bar's width with `buttons` buttons side by side: two (Reply, Copy) in the menu of a council's chat
- *  and the File tab, three where Ask is offered, four in Chat with Add to words. */
+ *  and the File tab, three where Ask is offered (Chat). */
 export function barWidth(buttons: number): number {
     return buttons <= 0 ? 0 : BTN_W * buttons + BTN_GAP * (buttons - 1);
 }

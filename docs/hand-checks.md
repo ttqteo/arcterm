@@ -29,6 +29,20 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   English only on, restart arcterm while an agent is mid-turn: its first turn "The app restarted while you were
   working…" shows in Chat with no Better/Fix box and no "Checking" line, and the reply under it has no summary. Then
   type a sentence of your own to the same agent: it still gets its correction box.
+- [ ] (arcterm) **The Study rail's Translate card** (`frontend/app/view/study/studytranslatecard.tsx`, canvas
+  chat-word-meaning; no scenario covers it yet). Open a Claude agent's Study tab: the card sits under Today / Notebook
+  and stays when you switch between them. Type `anecdote`: the Vietnamese shows under the box with the word class and
+  phonetic, and Add to notebook under them. Open the Translate panel (`Ctrl+Shift+D`): it holds the same word, since the
+  two share one state. Clear it with ×. Look at a long Vietnamese answer and a failed one (go offline): the card grows
+  and the error line wraps inside the 300px rail.
+- [ ] (arcterm) **A word looked up 3 times goes into the notebook by itself** (`translatelookups.ts`,
+  `translatestore.ts` settleLookup). Look up a new English word in the card, clear it, and look it up again more than
+  10 minutes later, three times in all (a second lookup within 10 minutes is the same one). After the second the card
+  says "looked up 2 times"; after the third a toast says "Added “…” to your words" with "You looked it up 3 times."
+  under it, the button reads Added and the word is in Notebook. A fourth lookup adds nothing.
+- [ ] (arcterm) **Chat's selection bar has three buttons** (`chatquotemenu.tsx`; scenarios `rail-ask` and
+  `study-chat-add` were changed to expect it and not run). Select a word in a Chat reply: the bar shows Reply q, Copy c
+  and Ask a, and `w` does nothing. Right-click the selection: Add to words is still under Ask privately and adds the word.
 - [ ] (arcterm) **A real Sonnet writes and grades the monthly test** (`TestStart` and `TestSubmit` in
   `pkg/study/monthtest.go`, its prompts `testWriteSystem` and `testGradeSystem`, commits e4c80d95f and 7b03de2b9; the Go
   tests stub Sonnet and no scenario calls a model). On the Study surface's Test tab press Start the test: a "Writing your

@@ -3,8 +3,8 @@
 //
 // The Agent panel's Study tab (board Study.dc.html; docs/superpowers/specs/2026-12-09-english-study-mode-design.md): the
 // daily typed interview practice (Today) and the words and slips English only has gathered (Notebook), on the rail's
-// fixed 300px. Nothing here is the agent's: the practice and the notebook are the person's, read from wavesrv, so the
-// tab is the same for every Claude agent.
+// fixed 300px, with the Translate card (studytranslatecard.tsx) under the strip on both. Nothing here is the agent's:
+// the practice and the notebook are the person's, read from wavesrv, so the tab is the same for every Claude agent.
 
 import { nextTab } from "@/app/view/agents/agentrailtabs";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
@@ -16,6 +16,7 @@ import { studyRailSubAtom, type StudyRailSub } from "./studyrailstore";
 import { startStudyFeed, studyStateAtom } from "./studystore";
 import { studyTabDot } from "./studytoday";
 import { StudyTodayView } from "./studytodayview";
+import { StudyTranslateCard } from "./studytranslatecard";
 
 /** Whether the Study tab wears its dot, and the read that keeps it right: the strip (and the folded rail's icon) mount
  *  this, whichever tab is on show, since the dot is the tab's reason to be looked at. `on` is false for an agent that has
@@ -96,6 +97,10 @@ export function StudyRail({ model }: { model: AgentsViewModel }) {
                 <SubTab id="notebook" selected={sub === "notebook"} onSelect={setSub}>
                     Notebook
                 </SubTab>
+            </div>
+            {/* under the strip, so it is there on Today and Notebook alike */}
+            <div className="flex-none border-b border-edge-faint px-[14px] py-[10px]">
+                <StudyTranslateCard />
             </div>
             <div
                 id="study-sub-panel"

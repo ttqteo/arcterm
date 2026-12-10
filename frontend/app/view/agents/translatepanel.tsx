@@ -186,8 +186,9 @@ function TranslateHistory() {
 
 /** English study mode: the button under the translation of an English word or phrase that puts it in the notebook, and
  *  reads Added once it is there. A failure shows its line under the button, which stays to try again. aria-disabled, not
- *  disabled: the button keeps the keyboard when it turns into Added, so Esc still reaches the panel. */
-function AddToNotebook({ add }: { add: NotebookAdd | null }) {
+ *  disabled: the button keeps the keyboard when it turns into Added, so Esc still reaches the panel. The Study rail's Translate card
+ *  shows it too. */
+export function AddToNotebook({ add }: { add: NotebookAdd | null }) {
     const added = add?.status === "added";
     const busy = add?.status === "adding";
     return (

@@ -95,6 +95,31 @@ describe("addStudyWord", () => {
         );
     });
 
+    it("says why an add nobody asked for happened, and sends the reason nowhere else", async () => {
+        addRpc.mockResolvedValue({ word: card("anecdote"), existed: false });
+        const res = await addStudyWord({
+            word: "anecdote",
+            vi: "giai thoại",
+            source: "lookup",
+            auto: "You looked it up 3 times.",
+        });
+        expect(res).toEqual({ outcome: "added" });
+        expect(addRpc.mock.calls[0][1]).toEqual({ word: "anecdote", vi: "giai thoại", source: "lookup" });
+        expect(pushToast).toHaveBeenCalledWith(
+            expect.objectContaining({
+                title: "Added “anecdote” to your words. Its meaning comes in a moment.",
+                message: "You looked it up 3 times.",
+            })
+        );
+    });
+
+    it("shows no toast when an add nobody asked for finds the word already there", async () => {
+        addRpc.mockResolvedValue({ word: card("anecdote"), existed: true });
+        const res = await addStudyWord({ word: "anecdote", source: "lookup", auto: "You looked it up 3 times." });
+        expect(res).toEqual({ outcome: "existed" });
+        expect(pushToast).not.toHaveBeenCalled();
+    });
+
     it("gives the reason when the add failed, in the toast and in the result", async () => {
         addRpc.mockRejectedValue(new Error("study: the vault is read-only"));
         const res = await addStudyWord({ word: "flaky", source: "hand" });

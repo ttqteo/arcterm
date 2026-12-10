@@ -177,6 +177,9 @@ Cockpit and surfaces:
   lives 5 minutes (`consult.go:80`). Measure the gap between rounds once that has settled, then decide whether
   resuming the session pays; source `docs/superpowers/specs/2026-11-03-council-stronger-design.md` ("Not in this
   change").
+- **(arcterm) Words that appear often in agents' replies become words to learn** (2026-12-10) — the Translate card
+  adds a word looked up 3 times; counting words of agents' replies on a fixed list (no model call) waits. Notes in
+  `docs/deferred.md`.
 - **(arcterm) Translate's starred words sent to Lingua** (2026-10-31) — starred words stay in arcterm's localStorage;
   sending them to Lingua (its course shelf, or a personal word list it can drill) waits on the person's ask. Notes in
   `docs/deferred.md`.

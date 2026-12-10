@@ -21,8 +21,10 @@
 // quote and opens the Ask tab with the caret in its box, and writes nothing to the store: the thread is made by the first
 // question sent, so pressing a and changing your mind leaves no tab behind.
 //
-// Add to words (English study mode, studyaddword.ts) is Chat's too: ChatQuoteMenu gives QuoteMenu an `addWord`, which adds a
-// fourth button (the w key) and an item under Ask privately. It saves the selection, a word or a phrase of up to six words,
+// Add to words (English study mode, studyaddword.ts) is Chat's too: ChatQuoteMenu gives QuoteMenu an `addWord`, which adds an
+// item under Ask privately in the right-click menu (w while the menu is open). The floating bar stays Reply, Copy and Ask:
+// four buttons over a selection were too many, and the Study rail's Translate card is the everyday way to keep a word.
+// It saves the selection, a word or a phrase of up to six words,
 // to the notebook with the sentence around it in the message (chatwordadd.ts), so its meaning is filled for that use of
 // the word; a longer selection shows the refusal toast, sends nothing and keeps the selection to be shortened. A council's
 // chat and the File tab get no `addWord`.
@@ -453,14 +455,14 @@ export function QuoteMenu({
     /** Ask privately about the passage (Chat's only): a third button, the a key and an item under Copy. Left out, the
      *  menu is Reply and Copy as it was. */
     ask?: (text: string) => void;
-    /** Add the passage to the English notebook with the sentence around it (Chat's only): a button after Ask, the w key
-     *  and an item under Ask privately. Given the passage and the sentence; a passage that is too long to be a word is
+    /** Add the passage to the English notebook with the sentence around it (Chat's only): an item under Ask privately in
+     *  the right-click menu. Given the passage and the sentence; a passage that is too long to be a word is
      *  given with no sentence, for the refusal toast. */
     addWord?: (word: string, sentence: string) => void;
 }) {
     const [at, setAt] = useState<{ top: number; left: number } | null>(null);
-    // Reply and Copy, and Ask and Add to words where they are offered
-    const barW = barWidth(2 + (ask != null ? 1 : 0) + (addWord != null ? 1 : 0));
+    // Reply and Copy, and Ask where it is offered
+    const barW = barWidth(2 + (ask != null ? 1 : 0));
     // the pickers Save for later (at the menu's pointer) and its toast's Move to… (at the button pressed) open
     const [laterAt, setLaterAt] = useState<{ x: number; y: number; text: string; open: boolean } | null>(null);
     const [moveAt, setMoveAt] = useState<(LaterMove & { open: boolean }) | null>(null);
@@ -665,15 +667,6 @@ export function QuoteMenu({
         }
         setAt(null);
     };
-    const pressAdd = () => {
-        const root = rootRef.current;
-        const p = root != null && addWord != null ? picked(root, target) : null;
-        // a refused passage keeps its selection and the bar, to be shortened
-        if (p != null && addWord != null && !addToWords(addWord, root, p)) {
-            return;
-        }
-        setAt(null);
-    };
     // the copy button shows a check for a moment after a copy; the selection and both buttons stay
     const [copied, setCopied] = useState(false);
     useEffect(() => {
@@ -695,8 +688,8 @@ export function QuoteMenu({
         );
         return true;
     }, [rootRef, target]);
-    // q replies, c copies and (where they are offered) a asks and w adds to words too, while the buttons show: never from a
-    // box being typed in, which takes the letter
+    // q replies, c copies and (where it is offered) a asks too, while the buttons show: never from a box being typed in,
+    // which takes the letter
     const shown = at != null;
     useEffect(() => {
         if (!shown) {
@@ -706,10 +699,7 @@ export function QuoteMenu({
         }
         const onKey = (e: globalThis.KeyboardEvent) => {
             if (
-                (e.key !== "q" &&
-                    e.key !== "c" &&
-                    !(e.key === "a" && ask != null) &&
-                    !(e.key === "w" && addWord != null)) ||
+                (e.key !== "q" && e.key !== "c" && !(e.key === "a" && ask != null)) ||
                 e.ctrlKey ||
                 e.metaKey ||
                 e.altKey ||
@@ -734,12 +724,7 @@ export function QuoteMenu({
             }
             e.preventDefault();
             e.stopPropagation();
-            if (e.key === "w" && addWord != null) {
-                // a refused passage keeps its selection and the bar, to be shortened
-                if (!addToWords(addWord, root, p)) {
-                    return;
-                }
-            } else if (e.key === "a" && ask != null) {
+            if (e.key === "a" && ask != null) {
                 askAbout(ask, p);
             } else {
                 reply(target, p);
@@ -749,7 +734,7 @@ export function QuoteMenu({
         // capture: before the cockpit's single-letter keys see it
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
-    }, [shown, rootRef, target, copy, ask, addWord]);
+    }, [shown, rootRef, target, copy, ask]);
     const closeLater = () => setLaterAt((p) => (p != null ? { ...p, open: false } : p));
     const closeMove = () => setMoveAt((p) => (p != null ? { ...p, open: false } : p));
     return (
@@ -854,23 +839,6 @@ export function QuoteMenu({
                                   <MessageCircleQuestion size={13} strokeWidth={2.2} aria-hidden />
                                   <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
                                       {formatChordString("a")}
-                                  </span>
-                              </button>
-                          ) : null}
-                          {addWord != null ? (
-                              <button
-                                  type="button"
-                                  data-chat-quote-add
-                                  title={`Add to words: save the selection to your English notebook with its sentence (${formatChordString("w")})`}
-                                  aria-label="Add to words"
-                                  onMouseDown={(e) => e.preventDefault()}
-                                  onClick={pressAdd}
-                                  style={{ width: BTN_W, height: BTN }}
-                                  className={BTN_CLASS}
-                              >
-                                  <BookPlus size={13} strokeWidth={2.2} aria-hidden />
-                                  <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
-                                      {formatChordString("w")}
                                   </span>
                               </button>
                           ) : null}

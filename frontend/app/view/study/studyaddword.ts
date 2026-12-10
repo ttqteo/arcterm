@@ -44,6 +44,9 @@ export interface AddWordRequest {
     source: AddWordSource;
     /** A Vietnamese meaning the caller already has (Quick translate's lookup). */
     vi?: string;
+    /** Why the word is added when the person did not ask (a word looked up often): the added toast's second line, and a
+     *  word already in the notebook is then no news, so it shows no toast. */
+    auto?: string;
 }
 
 export type AddWordOutcome = "added" | "existed" | "refused" | "failed";
@@ -77,12 +80,15 @@ export async function addStudyWord(req: AddWordRequest): Promise<AddWordResult> 
             ...(vi ? { vi } : {}),
         });
         if (rtn?.existed) {
+            if (req.auto) {
+                return { outcome: "existed" };
+            }
             pushToast({ title: `“${word}” is already in your words.`, message: "", level: "info" });
             return { outcome: "existed" };
         }
         pushToast({
             title: `Added “${word}” to your words. Its meaning comes in a moment.`,
-            message: "",
+            message: req.auto ?? "",
             level: "info",
             check: true,
         });

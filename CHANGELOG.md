@@ -36,6 +36,14 @@ and a picture given to a line that is not big.
 
 - English study no longer corrects the messages arcterm sends to an agent itself, such as the note after a restart, a
   run's outcome or a worker's notice. Only what you type gets a correction.
+### Added
+
+- The Study rail has a Translate card under Today and Notebook: type a word, see its Vietnamese, and add it to your
+  notebook. A word you look up 3 times goes into your notebook by itself, and the card shows how often you looked it up.
+
+### Changed
+
+- Chat's selection bar is back to Reply, Copy and Ask. Add to words is still in the right-click menu.
 
 ## 1.18.0 — 2026-12-10
 

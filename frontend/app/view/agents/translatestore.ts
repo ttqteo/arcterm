@@ -12,7 +12,9 @@
 // English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md, Lookups) listens here: an answer
 // for an English word or phrase counts one lookup toward the Monday numbers and offers Add to notebook. wavesrv's
 // pkg/study owns both facts; this only sends them. Add to notebook goes through addStudyWord (studyaddword.ts), the one
-// add that Chat's Add to words and the Words tab's box use too, so every add shows the same toasts.
+// add that Chat's Add to words and the Words tab's box use too, so every add shows the same toasts. A lookup that settles
+// into the history is also counted per word (translatelookups.ts), and a word looked up AUTO_ADD_AT times goes into the
+// notebook by itself. The Study rail's Translate card (studytranslatecard.tsx) is a second view of this same state.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -23,6 +25,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { atom, type PrimitiveAtom } from "jotai";
 import { floatModeAtom } from "./floatstore";
 import { translate } from "./translateengine";
+import {
+    countLookup as countWordLookup,
+    LOOKUPS_KEY,
+    markAdded,
+    parseLookups,
+    type LookupCounts,
+} from "./translatelookups";
 import {
     HISTORY_KEY,
     HISTORY_SETTLE_MS,
@@ -120,8 +129,74 @@ export const translateHistoryAtom = atom(
 // which rows the list shows under an empty box; for this launch only
 export const translateHistoryFilterAtom = atom<HistoryFilter>("all") as PrimitiveAtom<HistoryFilter>;
 
-// the entry the last answer makes, waiting HISTORY_SETTLE_MS for the text to stand still
+// ---- lookups per word ----
+
+/** The counts out of localStorage, none when storage is unavailable or holds nothing usable. */
+export function readStoredLookups(): LookupCounts {
+    try {
+        return parseLookups(localStorage.getItem(LOOKUPS_KEY));
+    } catch {
+        return {};
+    }
+}
+
+const lookupsBaseAtom = atom<LookupCounts>(readStoredLookups());
+
+// how often each English word was looked up; writing it remembers it for the next launch
+export const translateLookupsAtom = atom(
+    (get) => get(lookupsBaseAtom),
+    (_get, set, next: LookupCounts) => {
+        set(lookupsBaseAtom, next);
+        try {
+            localStorage.setItem(LOOKUPS_KEY, JSON.stringify(next));
+        } catch {
+            // storage unavailable or full: the counts hold for this session
+        }
+    }
+);
+
+function noteAdded(word: string): void {
+    const counts = globalStore.get(translateLookupsAtom);
+    const next = markAdded(counts, word, Date.now());
+    if (next !== counts) {
+        globalStore.set(translateLookupsAtom, next);
+    }
+}
+
+// A word looked up often enough goes into the notebook with no press. Its toast says why; a word that is there already
+// is only marked. The button under the answer reads Added when the word is the one on screen. A failed add is toasted
+// by addStudyWord and left unmarked, so the word is due again at its next lookup.
+async function autoAddLookup(lookup: CommandStudyWordAddData, n: number): Promise<void> {
+    const res = await addStudyWord({
+        word: lookup.word,
+        vi: lookup.vi,
+        source: "lookup",
+        auto: `You looked it up ${n} times.`,
+    });
+    if (res.outcome !== "added" && res.outcome !== "existed") {
+        return;
+    }
+    noteAdded(lookup.word);
+    if (globalStore.get(translateLookupAtom)?.word === lookup.word) {
+        globalStore.set(translateAddAtom, { word: lookup.word, status: "added" });
+    }
+}
+
+// counts the lookup that just settled into the history, and adds the word once it is due
+function settleLookup(lookup: CommandStudyWordAddData): void {
+    const r = countWordLookup(globalStore.get(translateLookupsAtom), lookup.word, Date.now());
+    if (r.counts !== globalStore.get(translateLookupsAtom)) {
+        globalStore.set(translateLookupsAtom, r.counts);
+    }
+    if (r.autoAdd) {
+        void autoAddLookup(lookup, r.n);
+    }
+}
+
+// the entry the last answer makes, waiting HISTORY_SETTLE_MS for the text to stand still, and the English lookup it is
+// (null for none), counted when the entry is recorded
 let pending: HistoryEntry | null = null;
+let pendingLookup: CommandStudyWordAddData | null = null;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
 function dropPending(): void {
@@ -130,21 +205,32 @@ function dropPending(): void {
         settleTimer = null;
     }
     pending = null;
+    pendingLookup = null;
 }
 
 // records the waiting entry now: the answer has stood still, or the person moved on from it (close, ×, ⇄, a new pair)
 function flushPending(): void {
     const entry = pending;
+    const lookup = pendingLookup;
     dropPending();
     if (entry != null) {
         globalStore.set(translateHistoryAtom, recordEntry(globalStore.get(translateHistoryAtom), entry));
+        if (lookup != null) {
+            settleLookup(lookup);
+        }
     }
 }
 
-function holdForHistory(text: string, pair: Pair, result: TranslateResult): void {
+function holdForHistory(
+    text: string,
+    pair: Pair,
+    result: TranslateResult,
+    lookup: CommandStudyWordAddData | null
+): void {
     dropPending();
     pending = historyEntryFor(text, pair, result, Date.now());
     if (pending != null) {
+        pendingLookup = lookup;
         settleTimer = setTimeout(flushPending, HISTORY_SETTLE_MS);
     }
 }
@@ -224,7 +310,7 @@ function send(): void {
                 const lookup = notebookEntryFor(req.text, pair, result);
                 setAnswer(result, lookup);
                 globalStore.set(translateErrorAtom, null);
-                holdForHistory(req.text, pair, result);
+                holdForHistory(req.text, pair, result, lookup);
                 if (lookup != null) {
                     void countLookup(lookup.word);
                 }
@@ -263,6 +349,7 @@ export async function addLookupToNotebook(): Promise<void> {
     // kept here for the line under the button.
     const res = await addStudyWord({ word: lookup.word, vi: lookup.vi, sentence: lookup.sentence, source: "lookup" });
     if (res.outcome === "added" || res.outcome === "existed") {
+        noteAdded(lookup.word);
         finish({ word: lookup.word, status: "added" });
     } else {
         finish({ word: lookup.word, status: "failed", error: notebookErrorLine(res.error ?? "") });
