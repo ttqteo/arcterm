@@ -4,9 +4,11 @@
 package study
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -19,6 +21,7 @@ const (
 	TagLookedUp   = "looked up"    // the person looked the word up in Quick translate
 	TagYouWroteIt = "you wrote it" // the person used the word right in a message of their own
 	TagWordList   = "word list"    // the word came from a word list (decks.go) when a day's list of new words needed it
+	TagYouAdded   = "you added"    // the person added the word by hand or from Chat; it is never held back behind the day's list
 )
 
 // wordRec is a notebook entry as the file keeps it: the entry the RPC returns, plus the day a use of it was last credited
@@ -76,6 +79,7 @@ func fill(dst *wshrpc.StudyWord, src wshrpc.StudyWord) bool {
 		src string
 	}{
 		{&dst.Vi, src.Vi}, {&dst.Pos, src.Pos}, {&dst.Ipa, src.Ipa}, {&dst.Also, src.Also},
+		{&dst.Def, src.Def}, {&dst.Syn, src.Syn},
 		{&dst.Sentence, src.Sentence}, {&dst.Source, src.Source},
 	} {
 		if *f.dst == "" && f.src != "" {
@@ -93,6 +97,57 @@ func (v Vault) AddWords(words []wshrpc.StudyWord) error {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
 	return v.addWords(words, false)
+}
+
+// AddYouAdded adds one word the person chose themselves, in the Words tab's box or with Chat's Add to words (source hand
+// or chat, as w says): a new card with the tag "you added", due from the start of the next local day (the person met it
+// today; review begins tomorrow) and never held back behind the day's list (waitFunc). A word the notebook already has
+// is left exactly as it is: existed says so, and nothing is written.
+func (v Vault) AddYouAdded(w wshrpc.StudyWord) (existed bool, err error) {
+	w.Word = strings.Join(strings.Fields(w.Word), " ")
+	key := normWord(w.Word)
+	if key == "" {
+		return false, errors.New("study: there is no word to add")
+	}
+	vaultMu.Lock()
+	defer vaultMu.Unlock()
+	recs := v.readWords()
+	for _, r := range recs {
+		if normWord(r.Word) == key {
+			return true, nil
+		}
+	}
+	now := v.now()
+	year, month, day := now.Date()
+	nextDay := time.Date(year, month, day+1, 0, 0, 0, 0, now.Location())
+	recs = append(recs, wordRec{StudyWordEntry: wshrpc.StudyWordEntry{
+		StudyWord: w, Added: now.UnixMilli(), Due: nextDay.UnixMilli(), Tags: []string{TagYouAdded},
+	}})
+	return false, v.writeWords(recs)
+}
+
+// SaveFills puts the meaning a call found (define.go) onto the cards the notebook has: each fill's definition, close word,
+// Vietnamese, part of speech and pronunciation, but only into the fields the card has none of, so what the person or an
+// earlier fill set stays. A fill for a word the notebook does not have is skipped. It answers how many cards changed and
+// writes the notebook once.
+func (v Vault) SaveFills(fills []wshrpc.StudyWord) (int, error) {
+	vaultMu.Lock()
+	defer vaultMu.Unlock()
+	recs := v.readWords()
+	at := make(map[string]int, len(recs))
+	for i, r := range recs {
+		at[normWord(r.Word)] = i
+	}
+	saved := 0
+	for _, f := range fills {
+		if i, have := at[normWord(f.Word)]; have && fill(&recs[i].StudyWord, f) {
+			saved++
+		}
+	}
+	if saved == 0 {
+		return 0, nil
+	}
+	return saved, v.writeWords(recs)
 }
 
 // AddLookup adds one word the person looked up in Quick translate: a new card with source lookup and the tag "looked

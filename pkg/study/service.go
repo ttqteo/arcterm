@@ -40,6 +40,11 @@ const (
 	memoryCap = 2000
 )
 
+// StudyAgentEnv is the environment variable (value "1") the study agent is launched with in its block's cmd:env: the mark
+// wavesrv reads, through Config.StudyAgent, to treat that agent as always in English mode. The cockpit sets the same name
+// (frontend/app/view/study/studyagent.ts).
+const StudyAgentEnv = "ARC_STUDY_AGENT"
+
 // Config is what a Service needs from its host.
 type Config struct {
 	// VaultDir is `<vault>/study` (syncs between machines); MachineDir is `<wave data dir>/study` (this machine's only).
@@ -55,6 +60,12 @@ type Config struct {
 	Decks func() []Deck
 	// Run makes the headless haiku calls (RunHeadless in production, a stub in a test).
 	Run Runner
+	// RunSonnet makes the headless sonnet calls of the monthly test (RunHeadlessSonnet in production, a stub in a test).
+	RunSonnet Runner
+	// StudyAgent says whether a block is a study agent, the English tutor launched with StudyAgentEnv in its environment:
+	// that agent is always in English mode, whatever the toggle or the project list says. Nil reads as false for every
+	// block.
+	StudyAgent func(blockId string) bool
 	// BlockDir is the working folder of a block's agent, which says whether it is in a project English only leaves alone
 	// (projects.go); nil or "" means in none.
 	BlockDir func(blockId string) string
@@ -96,6 +107,8 @@ type Service struct {
 	blockDir   func(blockId string) string
 	deckLists  func() []Deck // the Config's Decks; nil means the embedded ones (decks())
 	run        Runner
+	runSonnet  Runner
+	studyAgent func(blockId string) bool // the Config's StudyAgent; never nil
 	publish    func(wshrpc.StudyChangedData)
 	now        func() time.Time
 	hooks      *Hooks
@@ -118,6 +131,9 @@ type Service struct {
 	todayMu   sync.Mutex
 	weeklyMu  sync.Mutex
 	weeklyDay string
+
+	words  wordsBg    // the notebook's background work (wordadd.go)
+	testMu sync.Mutex // one step of the monthly test at a time (monthtest.go)
 }
 
 // New makes the Service of one wavesrv.
@@ -135,6 +151,8 @@ func New(cfg Config) *Service {
 		blockDir:   cfg.BlockDir,
 		deckLists:  cfg.Decks,
 		run:        cfg.Run,
+		runSonnet:  cfg.RunSonnet,
+		studyAgent: cfg.StudyAgent,
 		publish:    cfg.Publish,
 		now:        now,
 		hooks:      NewHooks(),
@@ -153,6 +171,12 @@ func New(cfg Config) *Service {
 	}
 	if s.run == nil {
 		s.run = RunHeadless
+	}
+	if s.runSonnet == nil {
+		s.runSonnet = RunHeadlessSonnet
+	}
+	if s.studyAgent == nil {
+		s.studyAgent = func(string) bool { return false }
 	}
 	if s.hours == nil {
 		s.hours = func() string { return "" }
@@ -242,8 +266,17 @@ func (s *Service) beginMessage(session, text, kind, own, level string) (wshrpc.S
 	return note, true
 }
 
-// Prompt is the UserPromptSubmit hook's ask: the context line for the next turn, "" when the toggle is off (or the agent
-// is in a project it leaves alone, which reads as off) or there is no block or session to keep a record under (the hook has already left out a run's agent and a nested session). While on, a
+// englishOn says whether English mode reaches the block now: English only reaches it (the toggle is on and the block is in
+// no project the list leaves alone, englishFor), or the block is the study agent, which is always in English mode
+// (Config.StudyAgent). The func is asked only when English only does not already reach the block, because it reads the
+// block from the store, and a study agent's session never gets the `off` line.
+func (s *Service) englishOn(st VaultState, blockId string) bool {
+	return s.englishFor(blockId, st) || (blockId != "" && s.studyAgent(blockId))
+}
+
+// Prompt is the UserPromptSubmit hook's ask: the context line for the next turn, "" when English mode is off for the block
+// (the toggle is off, or the agent is in a project it leaves alone, and the block is no study agent) or there is no block
+// or session to keep a record under (the hook has already left out a run's agent and a nested session). While on, a
 // message worth a correction also gets its pending note and the toggle line due on it. While off, the first message after
 // a stretch with the toggle on gets the `off` line. A record that cannot be made is logged and does not cost the line.
 func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (string, error) {
@@ -251,7 +284,7 @@ func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (
 		return "", nil
 	}
 	st := s.vaultState()
-	if !s.englishFor(d.BlockId, st) {
+	if !s.englishOn(st, d.BlockId) {
 		s.setLastStudy(d.Session, false)
 		if err := s.markOff(d.Session, d.Prompt, st.Level); err != nil {
 			log.Printf("[study] recording the off line: %v", err)
@@ -293,7 +326,8 @@ func (s *Service) markOff(session, prompt, level string) error {
 
 // HookBegin is the mod's ask for the call to run in the agent's own claude: the key to end it with, the system prompt and
 // the prompt. An empty Key means there is nothing to do: the toggle is off, the message is a command or too short, its
-// note is done already, or the reply follows a message that was no study message. With the toggle off it costs one stat.
+// note is done already, or the reply follows a message that was no study message. A study agent's block is on whatever the
+// toggle says. With the toggle off it costs one stat, and the read of a block with a message to look at.
 func (s *Service) HookBegin(ctx context.Context, d wshrpc.CommandStudyHookBeginData) (wshrpc.CommandStudyHookBeginRtnData, error) {
 	var none wshrpc.CommandStudyHookBeginRtnData
 	if d.BlockId == "" || d.Session == "" {
@@ -303,7 +337,7 @@ func (s *Service) HookBegin(ctx context.Context, d wshrpc.CommandStudyHookBeginD
 		return none, fmt.Errorf("study: a hook call is for a %q or a %q, not %q", wshrpc.StudyKind_User, wshrpc.StudyKind_Reply, d.Kind)
 	}
 	st := s.vaultState()
-	if !s.englishFor(d.BlockId, st) || strings.TrimSpace(d.Text) == "" {
+	if strings.TrimSpace(d.Text) == "" || !s.englishOn(st, d.BlockId) {
 		return none, nil
 	}
 	kind, key := d.Kind, Key(d.Text)
@@ -534,7 +568,8 @@ func (s *Service) failedNote(session, key, kind string) wshrpc.StudyNote {
 // pending or has none, because someone is looking at it. A stored note, done or failed, is answered as it is. Otherwise
 // the mod's call is waited for (HookAppear to begin, HookMax to end), and when it does not come the headless claude runs
 // once; a second ask for the same note joins the first. A call that fails or runs late stores state failed. A message that
-// is no study message, or a note asked for while the toggle is off with none stored, is answered failed without a call.
+// is no study message, or a note asked for while English mode is off for the block (the toggle is off and the block is no
+// study agent) with none stored, is answered failed without a call.
 func (s *Service) NoteAsk(ctx context.Context, d wshrpc.CommandStudyNoteAskData) (wshrpc.StudyNote, error) {
 	if d.Session == "" || strings.TrimSpace(d.Text) == "" {
 		return wshrpc.StudyNote{}, errors.New("study: a note ask needs a session and the message's text")
@@ -558,7 +593,7 @@ func (s *Service) NoteAsk(ctx context.Context, d wshrpc.CommandStudyNoteAskData)
 	}
 	st := s.vaultState()
 	if !found {
-		if !s.englishFor(d.BlockId, st) {
+		if !s.englishOn(st, d.BlockId) {
 			return s.failedNote(d.Session, key, kind), nil
 		}
 		if kind == wshrpc.StudyKind_Reply {
@@ -750,42 +785,6 @@ func (s *Service) Set(ctx context.Context, d wshrpc.CommandStudySetData) (wshrpc
 		return wshrpc.StudyState{}, err
 	}
 	return s.stateView(), nil
-}
-
-// Words is the notebook and the mistakes the person keeps making (all of them, most repeated first; the Notebook tab shows
-// the ones met more than once).
-func (s *Service) Words() wshrpc.CommandStudyWordsRtnData {
-	s.ensureDaily()
-	return wshrpc.CommandStudyWordsRtnData{Words: s.vault.Words(), Mistakes: s.vault.MistakeCounts(0)}
-}
-
-// WordAdd adds a word by hand, Quick translate's Add to notebook: source lookup (the default) gives the card the tag
-// looked up. It answers the card as the notebook has it, which keeps what an earlier card of the word had.
-func (s *Service) WordAdd(ctx context.Context, d wshrpc.CommandStudyWordAddData) (wshrpc.StudyWordEntry, error) {
-	word := strings.Join(strings.Fields(d.Word), " ")
-	if word == "" {
-		return wshrpc.StudyWordEntry{}, errors.New("study: there is no word to add")
-	}
-	w := wshrpc.StudyWord{Word: word, Vi: strings.TrimSpace(d.Vi), Sentence: strings.TrimSpace(d.Sentence), Source: d.Source}
-	var err error
-	switch d.Source {
-	case "", wshrpc.StudySource_Lookup:
-		err = s.vault.AddLookup(w)
-	case wshrpc.StudySource_Reply, wshrpc.StudySource_Paste:
-		err = s.vault.AddWords([]wshrpc.StudyWord{w})
-	default:
-		err = fmt.Errorf("study: %q is not a source of a word", d.Source)
-	}
-	if err != nil {
-		return wshrpc.StudyWordEntry{}, err
-	}
-	s.emit(wshrpc.StudyPart_Words, "")
-	for _, e := range s.vault.Words() {
-		if normWord(e.Word) == normWord(word) {
-			return e, nil
-		}
-	}
-	return wshrpc.StudyWordEntry{}, fmt.Errorf("study: %q is not in the notebook after adding it", word)
 }
 
 // Review grades one review of a word and answers the card as it is now.

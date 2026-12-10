@@ -37,6 +37,7 @@ import { dailyTip, type Tip } from "./studytips";
 import {
     canCheck,
     dailyHeading,
+    dailyMeaning,
     dailyWords,
     dayOptions,
     doneSummary,
@@ -181,32 +182,47 @@ function WordsOfDay({ rows, onLearn }: { rows: DailyRow[]; onLearn: () => void }
                 {dailyHeading(rows)}
             </div>
             <ul className="m-0 flex list-none flex-col gap-[6px] p-0">
-                {rows.map((w) => (
-                    <li
-                        key={w.word}
-                        data-study-daily-word={w.word}
-                        data-study-daily-done={w.done ? "true" : "false"}
-                        className="flex items-start gap-[8px] text-[12.5px] leading-[1.4]"
-                    >
-                        {w.done ? (
-                            <Check
-                                size={13}
-                                strokeWidth={2.4}
-                                aria-label="Done"
-                                className="mt-[2px] shrink-0 text-success"
-                            />
-                        ) : (
-                            <span
-                                aria-hidden
-                                className="mt-[2px] box-border h-[13px] w-[13px] shrink-0 rounded-full border-[1.5px] border-edge-strong"
-                            />
-                        )}
-                        <span className={cn("min-w-0 break-words", w.done ? "text-secondary" : "text-primary")}>
-                            {w.word}
-                            {w.vi !== "" ? <span className="text-muted"> · {w.vi}</span> : null}
-                        </span>
-                    </li>
-                ))}
+                {rows.map((w) => {
+                    // the definition after the word and the Vietnamese small under it; no definition yet, the Vietnamese
+                    // after the word as before
+                    const meaning = dailyMeaning(w);
+                    return (
+                        <li
+                            key={w.word}
+                            data-study-daily-word={w.word}
+                            data-study-daily-done={w.done ? "true" : "false"}
+                            className="flex items-start gap-[8px] text-[12.5px] leading-[1.4]"
+                        >
+                            {w.done ? (
+                                <Check
+                                    size={13}
+                                    strokeWidth={2.4}
+                                    aria-label="Done"
+                                    className="mt-[2px] shrink-0 text-success"
+                                />
+                            ) : (
+                                <span
+                                    aria-hidden
+                                    className="mt-[2px] box-border h-[13px] w-[13px] shrink-0 rounded-full border-[1.5px] border-edge-strong"
+                                />
+                            )}
+                            <span className={cn("min-w-0 break-words", w.done ? "text-secondary" : "text-primary")}>
+                                {w.word}
+                                {meaning.main !== "" ? (
+                                    <span data-study-daily-meaning className="text-muted">
+                                        {" "}
+                                        · {meaning.main}
+                                    </span>
+                                ) : null}
+                                {meaning.small !== "" ? (
+                                    <span data-study-daily-vi className="block text-[11.5px] leading-[1.4] text-muted">
+                                        {meaning.small}
+                                    </span>
+                                ) : null}
+                            </span>
+                        </li>
+                    );
+                })}
             </ul>
             {left ? (
                 <button

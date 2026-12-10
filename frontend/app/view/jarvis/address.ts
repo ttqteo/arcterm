@@ -37,9 +37,9 @@ export type OpenTarget =
     | { kind: "sessionideas" }
     // the Clean Slate in force: its report dialog (openref.ts); no id, like the ideas region, since only one is ever in force
     | { kind: "cleanslate" }
-    // the Study surface on one of its three tabs (openref.ts); the rail's Review N cards opens Words. `tip` is a tip of the
+    // the Study surface on one of its four tabs (openref.ts); the rail's Review N cards opens Words. `tip` is a tip of the
     // Tips tab (an id of studytips.ts) it scrolls to and rings; only Tips takes one
-    | { kind: "study"; tab: "overview" | "words" | "tips"; tip?: string };
+    | { kind: "study"; tab: "overview" | "words" | "tips" | "test"; tip?: string };
 
 export type Unsupported = { kind: "unsupported"; message: string };
 
@@ -129,7 +129,7 @@ function parseStudy(id: string): OpenTarget | Unsupported {
     if (rest.length > 0 || (tip != null && (tab !== "tips" || !TIP_ID.test(tip)))) {
         return { kind: "unsupported", message: CANNOT_OPEN };
     }
-    if (tab === "overview" || tab === "words") {
+    if (tab === "overview" || tab === "words" || tab === "test") {
         return { kind: "study", tab };
     }
     if (tab === "tips") {

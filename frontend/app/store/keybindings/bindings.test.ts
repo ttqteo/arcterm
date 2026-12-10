@@ -126,6 +126,7 @@ import {
     type LibraryTab,
 } from "@/app/view/library/librarystore";
 import { dagModalStateAtom } from "@/app/view/orchestrate/dagmodalstate";
+import { studyTourAtom } from "@/app/view/study/studytourstore";
 import { focusedTerminalBlockId, redrawTerminal } from "@/app/view/term/termwrap";
 import { setPlatform } from "@/util/platformutil";
 import { invoke } from "@tauri-apps/api/core";
@@ -148,6 +149,7 @@ import {
     buildLibraryBindings,
     buildListNavBindings,
     buildStudyBindings,
+    buildStudyTourBindings,
     buildUsageBindings,
     closeTarget,
 } from "./bindings";
@@ -1683,7 +1685,8 @@ describe("study surface bindings", () => {
     const reveal = vi.fn(() => true);
     const grade = vi.fn((_digit: 1 | 2 | 3 | 4) => true);
     const write = vi.fn(() => true);
-    const bindings = () => buildStudyBindings({ reveal, grade, write });
+    const showVi = vi.fn(() => true);
+    const bindings = () => buildStudyBindings({ reveal, grade, write, vi: showVi });
     const find = (id: string) => {
         const b = bindings().find((x) => x.id === id);
         if (b == null) {
@@ -1697,9 +1700,10 @@ describe("study surface bindings", () => {
         reveal.mockClear();
         grade.mockClear();
         write.mockClear();
+        showVi.mockClear();
     });
 
-    it("binds Space to show the answer (or skip the sentence box), 1-4 to grade and W to write, and nothing else", () => {
+    it("binds Space to show the answer (or skip the sentence box), 1-4 to grade, W to write and V for the Vietnamese, and nothing else", () => {
         expect(bindings().map((b) => [b.id, b.keys])).toEqual([
             ["study:reveal", "Space"],
             ["study:grade-1", "1"],
@@ -1707,7 +1711,18 @@ describe("study surface bindings", () => {
             ["study:grade-3", "3"],
             ["study:grade-4", "4"],
             ["study:write", "w"],
+            ["study:vi", "v"],
         ]);
+    });
+
+    it("runs V's handler, and lets the key pass when a view gave none", () => {
+        expect(find("study:vi").run(study)).toBe(true);
+        expect(showVi).toHaveBeenCalledTimes(1);
+        showVi.mockReturnValueOnce(false);
+        expect(find("study:vi").run(study)).toBe(false);
+        const noVi = buildStudyBindings({ reveal, grade, write }).find((b) => b.id === "study:vi")!;
+        expect(noVi.run(study)).toBe(false);
+        expect(showVi).toHaveBeenCalledTimes(2);
     });
 
     it("runs the handlers, each digit grading by its own number", () => {
@@ -2645,6 +2660,46 @@ describe("jarvis tour bindings", () => {
         expect(bindings.some((b) => b.when!(ctx("jarvis")))).toBe(false);
         globalStore.set(tourAtom, { track: "brief", index: 0 });
         expect(bindings.every((b) => b.when!({ ...ctx("jarvis"), modalOpen: true }))).toBe(true);
+    });
+});
+
+describe("study tour bindings", () => {
+    afterEach(() => globalStore.set(studyTourAtom, null));
+
+    function build() {
+        const calls: string[] = [];
+        const bindings = buildStudyTourBindings({
+            next: () => calls.push("next"),
+            back: () => calls.push("back"),
+            close: () => calls.push("close"),
+        });
+        return { bindings, calls };
+    }
+
+    it("maps →, Enter, ← and Escape onto their handlers", () => {
+        const { bindings, calls } = build();
+        const byKey = new Map(bindings.map((b) => [b.keys, b]));
+        for (const key of ["ArrowRight", "Enter", "ArrowLeft", "Escape"]) {
+            byKey.get(key)!.run(ctx("study"));
+        }
+        expect(calls).toEqual(["next", "next", "back", "close"]);
+        expect(bindings).toHaveLength(4);
+    });
+
+    it("is active only while the study tour shows, whatever the context says", () => {
+        const { bindings } = build();
+        expect(bindings.some((b) => b.when!(ctx("study")))).toBe(false);
+        globalStore.set(studyTourAtom, 0);
+        expect(bindings.every((b) => b.when!({ ...ctx("study"), modalOpen: true }))).toBe(true);
+        globalStore.set(studyTourAtom, null);
+        expect(bindings.some((b) => b.when!({ ...ctx("study"), modalOpen: true }))).toBe(false);
+    });
+
+    it("answers to the study tour's atom and not the Jarvis tour's", () => {
+        const { bindings } = build();
+        globalStore.set(tourAtom, { track: "brief", index: 0 });
+        expect(bindings.some((b) => b.when!(ctx("jarvis")))).toBe(false);
+        globalStore.set(tourAtom, null);
     });
 });
 

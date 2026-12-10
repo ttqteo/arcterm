@@ -7,1050 +7,1350 @@
             "vi": "hãy giới thiệu về bản thân",
             "pos": "phrase",
             "ipa": "/tel miː əˈbaʊt jɔːrˈself/",
-            "sentence": "Let's start with a classic: tell me about yourself."
+            "sentence": "Let's start with a classic: tell me about yourself.",
+            "def": "a common first question asking you to describe who you are and your work",
+            "syn": "introduce yourself"
         },
         {
             "word": "walk me through",
             "vi": "trình bày cho tôi từng bước",
             "pos": "phrase",
             "ipa": "/ˈwɔːk miː ˈθruː/",
-            "sentence": "Could you walk me through your last project from start to finish?"
+            "sentence": "Could you walk me through your last project from start to finish?",
+            "def": "to explain something step by step, from the beginning to the end",
+            "syn": "explain step by step"
         },
         {
             "word": "background",
             "vi": "nền tảng học vấn và kinh nghiệm",
             "pos": "noun",
             "ipa": "/ˈbækɡraʊnd/",
-            "sentence": "I have a background in backend engineering and cloud infrastructure."
+            "sentence": "I have a background in backend engineering and cloud infrastructure.",
+            "def": "your education, experience and the things you have done before",
+            "syn": "experience"
         },
         {
             "word": "résumé",
             "vi": "sơ yếu lý lịch",
             "pos": "noun",
             "ipa": "/ˈrezəmeɪ/",
-            "sentence": "I updated my résumé the night before the interview."
+            "sentence": "I updated my résumé the night before the interview.",
+            "def": "a short document that lists your education and work experience",
+            "syn": "CV"
         },
         {
             "word": "cover letter",
             "vi": "thư xin việc",
             "pos": "noun phrase",
             "ipa": "/ˈkʌvər ˌletər/",
-            "sentence": "My cover letter explains why I want to move into product work."
+            "sentence": "My cover letter explains why I want to move into product work.",
+            "def": "a short message sent with a job application to explain why you want it",
+            "syn": "application letter"
         },
         {
             "word": "job description",
             "vi": "bản mô tả công việc",
             "pos": "noun phrase",
             "ipa": "/ˈdʒɑːb dɪˌskrɪpʃn/",
-            "sentence": "The job description mentions experience with distributed systems."
+            "sentence": "The job description mentions experience with distributed systems.",
+            "def": "a written list of the duties and skills that a position needs",
+            "syn": "role summary"
         },
         {
             "word": "hiring manager",
             "vi": "người quản lý tuyển dụng",
             "pos": "noun phrase",
             "ipa": "/ˈhaɪərɪŋ ˌmænɪdʒər/",
-            "sentence": "The hiring manager asked me how I handle disagreements."
+            "sentence": "The hiring manager asked me how I handle disagreements.",
+            "def": "the future boss of a new employee, who decides who gets the position",
+            "syn": "future boss"
         },
         {
             "word": "recruiter",
             "vi": "chuyên viên tuyển dụng",
             "pos": "noun",
             "ipa": "/rɪˈkruːtər/",
-            "sentence": "A recruiter called me on Monday to set up a first conversation."
+            "sentence": "A recruiter called me on Monday to set up a first conversation.",
+            "def": "a person whose work is to find and contact people for jobs",
+            "syn": "headhunter"
         },
         {
             "word": "referral",
             "vi": "sự giới thiệu từ người quen",
             "pos": "noun",
             "ipa": "/rɪˈfɜːrəl/",
-            "sentence": "I got this interview through a referral from a former teammate."
+            "sentence": "I got this interview through a referral from a former teammate.",
+            "def": "a recommendation from someone who knows you, which helps you get a job",
+            "syn": "recommendation"
         },
         {
             "word": "candidate",
             "vi": "ứng viên",
             "pos": "noun",
             "ipa": "/ˈkændɪdət/",
-            "sentence": "The strongest candidate gave a clear example for every answer."
+            "sentence": "The strongest candidate gave a clear example for every answer.",
+            "def": "a person who is applying for a job",
+            "syn": "applicant"
         },
         {
             "word": "shortlist",
             "vi": "danh sách rút gọn những ứng viên được chọn",
             "pos": "noun",
             "ipa": "/ˈʃɔːrtlɪst/",
-            "sentence": "I heard that I made the shortlist for the final round."
+            "sentence": "I heard that I made the shortlist for the final round.",
+            "def": "the small group of best applicants who stay in the competition",
+            "syn": "final group"
         },
         {
             "word": "panel interview",
             "vi": "buổi phỏng vấn với nhiều người cùng lúc",
             "pos": "noun phrase",
             "ipa": "/ˈpænl ˌɪntərvjuː/",
-            "sentence": "I had a panel interview with four people from three different teams."
+            "sentence": "I had a panel interview with four people from three different teams.",
+            "def": "a meeting where several people ask you questions together",
+            "syn": "group interview"
         },
         {
             "word": "mock interview",
             "vi": "buổi phỏng vấn thử",
             "pos": "noun phrase",
             "ipa": "/ˈmɑːk ˌɪntərvjuː/",
-            "sentence": "A mock interview with a friend showed me which answers were too long."
+            "sentence": "A mock interview with a friend showed me which answers were too long.",
+            "def": "a practice job meeting where someone pretends to be the employer",
+            "syn": "practice interview"
         },
         {
             "word": "elevator pitch",
             "vi": "phần tự giới thiệu ngắn trong khoảng 30 giây",
             "pos": "noun phrase",
             "ipa": "/ˈelɪveɪtər ˌpɪtʃ/",
-            "sentence": "Prepare an elevator pitch that fits into thirty seconds."
+            "sentence": "Prepare an elevator pitch that fits into thirty seconds.",
+            "def": "a very short speech that explains who you are or what your idea is",
+            "syn": "short introduction"
         },
         {
             "word": "rehearse",
             "vi": "tập dượt",
             "pos": "verb",
             "ipa": "/rɪˈhɜːrs/",
-            "sentence": "I rehearse my answers out loud so I don't ramble."
+            "sentence": "I rehearse my answers out loud so I don't ramble.",
+            "def": "to practise something several times before you do it for real",
+            "syn": "practise"
         },
         {
             "word": "rapport",
             "vi": "sự hòa hợp, mối quan hệ tốt",
             "pos": "noun",
             "ipa": "/ræˈpɔːr/",
-            "sentence": "I tried to build rapport with the interviewers in the first five minutes."
+            "sentence": "I tried to build rapport with the interviewers in the first five minutes.",
+            "def": "a friendly connection in which people understand each other well",
+            "syn": "connection"
         },
         {
             "word": "first impression",
             "vi": "ấn tượng đầu tiên",
             "pos": "noun phrase",
             "ipa": "/ˌfɜːrst ɪmˈpreʃn/",
-            "sentence": "You only get one chance to make a good first impression."
+            "sentence": "You only get one chance to make a good first impression.",
+            "def": "the opinion that people form about you the moment they meet you",
+            "syn": "initial opinion"
         },
         {
             "word": "punctual",
             "vi": "đúng giờ",
             "pos": "adjective",
             "ipa": "/ˈpʌŋktʃuəl/",
-            "sentence": "Being punctual shows that you respect the interviewer's time."
+            "sentence": "Being punctual shows that you respect the interviewer's time.",
+            "def": "arriving at the exact time that was agreed",
+            "syn": "on time"
         },
         {
             "word": "dress code",
             "vi": "quy định về trang phục",
             "pos": "noun phrase",
             "ipa": "/ˈdres ˌkoʊd/",
-            "sentence": "I asked the recruiter whether there was a dress code for the interview."
+            "sentence": "I asked the recruiter whether there was a dress code for the interview.",
+            "def": "the rules about what clothes you should wear at work or at an event",
+            "syn": "clothing rules"
         },
         {
             "word": "eye contact",
             "vi": "giao tiếp bằng mắt",
             "pos": "noun phrase",
             "ipa": "/ˈaɪ ˌkɑːntækt/",
-            "sentence": "Keep eye contact when you answer, and don't stare at your notes."
+            "sentence": "Keep eye contact when you answer, and don't stare at your notes.",
+            "def": "looking straight at the face of the person you are speaking to",
+            "syn": "direct gaze"
         },
         {
             "word": "body language",
             "vi": "ngôn ngữ cơ thể",
             "pos": "noun phrase",
             "ipa": "/ˈbɑːdi ˌlæŋɡwɪdʒ/",
-            "sentence": "Open body language makes you look calm and friendly."
+            "sentence": "Open body language makes you look calm and friendly.",
+            "def": "the messages you send through your posture, face and movements, not words",
+            "syn": "non-verbal signals"
         },
         {
             "word": "nervous",
             "vi": "lo lắng, hồi hộp",
             "pos": "adjective",
             "ipa": "/ˈnɜːrvəs/",
-            "sentence": "It is normal to feel nervous before an interview."
+            "sentence": "It is normal to feel nervous before an interview.",
+            "def": "worried and a little afraid about something that is going to happen",
+            "syn": "anxious"
         },
         {
             "word": "confident",
             "vi": "tự tin",
             "pos": "adjective",
             "ipa": "/ˈkɑːnfɪdənt/",
-            "sentence": "After weeks of practice, I felt confident about the technical round."
+            "sentence": "After weeks of practice, I felt confident about the technical round.",
+            "def": "feeling sure that you can do something well",
+            "syn": "self-assured"
         },
         {
             "word": "reschedule",
             "vi": "dời lịch",
             "pos": "verb",
             "ipa": "/ˌriːˈskedʒuːl/",
-            "sentence": "Could we reschedule the interview to Thursday afternoon?"
+            "sentence": "Could we reschedule the interview to Thursday afternoon?",
+            "def": "to move something to a new time or date",
+            "syn": "set a new time"
         },
         {
             "word": "portfolio",
             "vi": "bộ hồ sơ các sản phẩm đã làm",
             "pos": "noun",
             "ipa": "/pɔːrtˈfoʊlioʊ/",
-            "sentence": "I brought a portfolio with three of my best projects."
+            "sentence": "I brought a portfolio with three of my best projects.",
+            "def": "a collection of your best work that you show to employers",
+            "syn": "work samples"
         },
         {
             "word": "reference",
             "vi": "người giới thiệu, thư giới thiệu",
             "pos": "noun",
             "ipa": "/ˈrefrəns/",
-            "sentence": "I can give you a reference from my previous manager."
+            "sentence": "I can give you a reference from my previous manager.",
+            "def": "a person or letter that tells an employer good things about you",
+            "syn": "recommendation"
         },
         {
             "word": "hands-on",
             "vi": "thực tế, trực tiếp làm",
             "pos": "adjective",
             "ipa": "/ˌhændz ˈɑːn/",
-            "sentence": "I have hands-on experience running services on Kubernetes."
+            "sentence": "I have hands-on experience running services on Kubernetes.",
+            "def": "gained by doing the work yourself, not by reading about it",
+            "syn": "practical"
         },
         {
             "word": "end-to-end",
             "vi": "toàn trình, từ đầu đến cuối",
             "pos": "adjective",
             "ipa": "/ˌend tuː ˈend/",
-            "sentence": "I owned the feature end-to-end, from the first sketch to the release."
+            "sentence": "I owned the feature end-to-end, from the first sketch to the release.",
+            "def": "covering the whole process from the first step to the last",
+            "syn": "complete"
         },
         {
             "word": "from scratch",
             "vi": "từ con số không",
             "pos": "phrase",
             "ipa": "/frʌm ˈskrætʃ/",
-            "sentence": "My team built the whole billing system from scratch in six months."
+            "sentence": "My team built the whole billing system from scratch in six months.",
+            "def": "starting from the very beginning, without using anything made earlier",
+            "syn": "from nothing"
         },
         {
             "word": "spearhead",
             "vi": "đi đầu, dẫn dắt",
             "pos": "verb",
             "ipa": "/ˈspɪrhed/",
-            "sentence": "I volunteered to spearhead the move to a new payment provider."
+            "sentence": "I volunteered to spearhead the move to a new payment provider.",
+            "def": "to take the main role in starting and guiding an important effort",
+            "syn": "drive"
         },
         {
             "word": "lead a team",
             "vi": "dẫn dắt một nhóm",
             "pos": "phrase",
             "ipa": "/ˈliːd ə ˈtiːm/",
-            "sentence": "In my last job, I got to lead a team of five engineers."
+            "sentence": "In my last job, I got to lead a team of five engineers.",
+            "def": "to be in charge of a group of people and guide their work",
+            "syn": "manage a group"
         },
         {
             "word": "cross-functional",
             "vi": "liên phòng ban",
             "pos": "adjective",
             "ipa": "/ˌkrɔːs ˈfʌŋkʃənl/",
-            "sentence": "I worked with a cross-functional group of designers, testers and analysts."
+            "sentence": "I worked with a cross-functional group of designers, testers and analysts.",
+            "def": "made up of people from different departments or with different abilities",
+            "syn": "interdepartmental"
         },
         {
             "word": "track record",
             "vi": "thành tích đã đạt được",
             "pos": "noun phrase",
             "ipa": "/ˈtræk ˌrekərd/",
-            "sentence": "I have a solid track record of delivering projects on time."
+            "sentence": "I have a solid track record of delivering projects on time.",
+            "def": "all the things someone has done before, and how well they went",
+            "syn": "past results"
         },
         {
             "word": "responsibility",
             "vi": "trách nhiệm, phần việc phụ trách",
             "pos": "noun",
             "ipa": "/rɪˌspɑːnsəˈbɪləti/",
-            "sentence": "My main responsibility was keeping the checkout service reliable."
+            "sentence": "My main responsibility was keeping the checkout service reliable.",
+            "def": "a duty or task that you are in charge of",
+            "syn": "duty"
         },
         {
             "word": "contribution",
             "vi": "đóng góp",
             "pos": "noun",
             "ipa": "/ˌkɑːntrɪˈbjuːʃn/",
-            "sentence": "My biggest contribution was cutting the build time in half."
+            "sentence": "My biggest contribution was cutting the build time in half.",
+            "def": "something you give or do to help a shared goal succeed",
+            "syn": "input"
         },
         {
             "word": "accomplishment",
             "vi": "thành tựu",
             "pos": "noun",
             "ipa": "/əˈkɑːmplɪʃmənt/",
-            "sentence": "My proudest accomplishment is helping two interns become full-time engineers."
+            "sentence": "My proudest accomplishment is helping two interns become full-time engineers.",
+            "def": "something difficult that you finished successfully",
+            "syn": "achievement"
         },
         {
             "word": "measurable",
             "vi": "đo lường được",
             "pos": "adjective",
             "ipa": "/ˈmeʒərəbl/",
-            "sentence": "I like to show measurable results, such as a thirty percent faster page load."
+            "sentence": "I like to show measurable results, such as a thirty percent faster page load.",
+            "def": "possible to count in numbers, so that you can see the size of it",
+            "syn": "quantifiable"
         },
         {
             "word": "streamline",
             "vi": "tinh gọn (quy trình)",
             "pos": "verb",
             "ipa": "/ˈstriːmlaɪn/",
-            "sentence": "I wanted to streamline our release process, so I automated the manual steps."
+            "sentence": "I wanted to streamline our release process, so I automated the manual steps.",
+            "def": "to make a process simpler and faster by removing extra steps",
+            "syn": "simplify"
         },
         {
             "word": "pivot",
             "vi": "chuyển hướng",
             "pos": "verb",
             "ipa": "/ˈpɪvət/",
-            "sentence": "When the market changed, we had to pivot quickly."
+            "sentence": "When the market changed, we had to pivot quickly.",
+            "def": "to change your plan or direction completely and quickly",
+            "syn": "switch course"
         },
         {
             "word": "scale up",
             "vi": "mở rộng quy mô",
             "pos": "phrasal verb",
             "ipa": "/ˌskeɪl ˈʌp/",
-            "sentence": "My team had to scale up the service for ten times more users."
+            "sentence": "My team had to scale up the service for ten times more users.",
+            "def": "to make something bigger so that it can handle more",
+            "syn": "expand"
         },
         {
             "word": "launch",
             "vi": "ra mắt",
             "pos": "verb",
             "ipa": "/ˈlɔːntʃ/",
-            "sentence": "I helped launch the mobile app in three countries."
+            "sentence": "I helped launch the mobile app in three countries.",
+            "def": "to start something new, such as a product, and make it available",
+            "syn": "release"
         },
         {
             "word": "turn around",
             "vi": "xoay chuyển tình thế",
             "pos": "phrasal verb",
             "ipa": "/ˌtɜːrn əˈraʊnd/",
-            "sentence": "I helped turn around a project that was three months behind."
+            "sentence": "I helped turn around a project that was three months behind.",
+            "def": "to make a bad situation start to improve",
+            "syn": "reverse"
         },
         {
             "word": "move the needle",
             "vi": "tạo ra thay đổi đáng kể",
             "pos": "idiom",
             "ipa": "/ˌmuːv ðə ˈniːdl/",
-            "sentence": "I want a role where I can really move the needle on product quality."
+            "sentence": "I want a role where I can really move the needle on product quality.",
+            "def": "to cause a clear, important change in the results",
+            "syn": "make a difference"
         },
         {
             "word": "day-to-day",
             "vi": "hằng ngày",
             "pos": "adjective",
             "ipa": "/ˌdeɪ tə ˈdeɪ/",
-            "sentence": "Could you describe the day-to-day work of this role?"
+            "sentence": "Could you describe the day-to-day work of this role?",
+            "def": "ordinary and regular, as part of normal work",
+            "syn": "routine"
         },
         {
             "word": "proficient",
             "vi": "thành thạo",
             "pos": "adjective",
             "ipa": "/prəˈfɪʃnt/",
-            "sentence": "I'm proficient in Go and TypeScript, and I'm learning Rust."
+            "sentence": "I'm proficient in Go and TypeScript, and I'm learning Rust.",
+            "def": "able to do something well because of training and practice",
+            "syn": "skilled"
         },
         {
             "word": "familiar with",
             "vi": "quen thuộc với",
             "pos": "phrase",
             "ipa": "/fəˈmɪljər wɪð/",
-            "sentence": "I'm familiar with agile methods from my last two jobs."
+            "sentence": "I'm familiar with agile methods from my last two jobs.",
+            "def": "knowing something well because you have seen or used it before",
+            "syn": "acquainted with"
         },
         {
             "word": "exposure",
             "vi": "sự tiếp xúc, trải nghiệm bước đầu",
             "pos": "noun",
             "ipa": "/ɪkˈspoʊʒər/",
-            "sentence": "I had some exposure to machine learning during my internship."
+            "sentence": "I had some exposure to machine learning during my internship.",
+            "def": "contact with something, which gives you some experience of it",
+            "syn": "contact"
         },
         {
             "word": "internship",
             "vi": "kỳ thực tập",
             "pos": "noun",
             "ipa": "/ˈɪntɜːrnʃɪp/",
-            "sentence": "My internship at a small startup taught me how a real team works."
+            "sentence": "My internship at a small startup taught me how a real team works.",
+            "def": "a short period of work at a company, done to gain experience",
+            "syn": "work placement"
         },
         {
             "word": "freelance",
             "vi": "làm việc tự do",
             "pos": "adjective",
             "ipa": "/ˈfriːlæns/",
-            "sentence": "I did freelance web design for two years before joining a company."
+            "sentence": "I did freelance web design for two years before joining a company.",
+            "def": "working for different clients and not for one employer",
+            "syn": "self-employed"
         },
         {
             "word": "fresh graduate",
             "vi": "sinh viên mới tốt nghiệp",
             "pos": "noun phrase",
             "ipa": "/ˌfreʃ ˈɡrædʒuət/",
-            "sentence": "As a fresh graduate, I'm eager to learn from senior engineers."
+            "sentence": "As a fresh graduate, I'm eager to learn from senior engineers.",
+            "def": "a person who has just finished their studies at a university",
+            "syn": "recent graduate"
         },
         {
             "word": "entry-level",
             "vi": "cấp mới vào nghề",
             "pos": "adjective",
             "ipa": "/ˈentri ˌlevl/",
-            "sentence": "This is an entry-level role, so we don't expect you to know everything yet."
+            "sentence": "This is an entry-level role, so we don't expect you to know everything yet.",
+            "def": "suitable for a person who has little or no experience",
+            "syn": "junior"
         },
         {
             "word": "career change",
             "vi": "chuyển đổi nghề nghiệp",
             "pos": "noun phrase",
             "ipa": "/kəˈrɪr ˌtʃeɪndʒ/",
-            "sentence": "My career change from teaching to software started with an evening course."
+            "sentence": "My career change from teaching to software started with an evening course.",
+            "def": "moving from one type of profession to a completely different one",
+            "syn": "new profession"
         },
         {
             "word": "employment gap",
             "vi": "khoảng thời gian không đi làm",
             "pos": "noun phrase",
             "ipa": "/ɪmˈplɔɪmənt ˌɡæp/",
-            "sentence": "I'm happy to explain the employment gap on my résumé."
+            "sentence": "I'm happy to explain the employment gap on my résumé.",
+            "def": "a period in your history when you did not have a paid job",
+            "syn": "break from work"
         },
         {
             "word": "strength",
             "vi": "điểm mạnh",
             "pos": "noun",
             "ipa": "/streŋkθ/",
-            "sentence": "My greatest strength is breaking a big problem into small steps."
+            "sentence": "My greatest strength is breaking a big problem into small steps.",
+            "def": "a quality or skill that you are good at",
+            "syn": "strong point"
         },
         {
             "word": "weakness",
             "vi": "điểm yếu",
             "pos": "noun",
             "ipa": "/ˈwiːknəs/",
-            "sentence": "My biggest weakness used to be saying yes to every request."
+            "sentence": "My biggest weakness used to be saying yes to every request.",
+            "def": "a quality or skill that you are not good at",
+            "syn": "weak point"
         },
         {
             "word": "collaborate",
             "vi": "hợp tác",
             "pos": "verb",
             "ipa": "/kəˈlæbəreɪt/",
-            "sentence": "I like to collaborate with the design team early."
+            "sentence": "I like to collaborate with the design team early.",
+            "def": "to work together with other people to produce something",
+            "syn": "cooperate"
         },
         {
             "word": "initiative",
             "vi": "sáng kiến, tính chủ động",
             "pos": "noun",
             "ipa": "/ɪˈnɪʃətɪv/",
-            "sentence": "I took the initiative to write the missing documentation."
+            "sentence": "I took the initiative to write the missing documentation.",
+            "def": "the energy and willingness to start something without being told",
+            "syn": "drive"
         },
         {
             "word": "resilient",
             "vi": "kiên cường, bền bỉ",
             "pos": "adjective",
             "ipa": "/rɪˈzɪliənt/",
-            "sentence": "I stay resilient under pressure and learn from every setback."
+            "sentence": "I stay resilient under pressure and learn from every setback.",
+            "def": "able to recover quickly after something difficult",
+            "syn": "tough"
         },
         {
             "word": "proactive",
             "vi": "chủ động",
             "pos": "adjective",
             "ipa": "/proʊˈæktɪv/",
-            "sentence": "I'm proactive about raising risks before they become problems."
+            "sentence": "I'm proactive about raising risks before they become problems.",
+            "def": "acting early to prevent problems, not waiting for them",
+            "syn": "forward-thinking"
         },
         {
             "word": "self-motivated",
             "vi": "tự có động lực",
             "pos": "adjective",
             "ipa": "/ˌself ˈmoʊtɪveɪtɪd/",
-            "sentence": "I'm self-motivated, so I don't need close supervision."
+            "sentence": "I'm self-motivated, so I don't need close supervision.",
+            "def": "able to work hard on your own, without anyone pushing you",
+            "syn": "driven"
         },
         {
             "word": "self-starter",
             "vi": "người tự giác bắt tay vào việc",
             "pos": "noun",
             "ipa": "/ˌself ˈstɑːrtər/",
-            "sentence": "As a self-starter, I don't wait for someone to hand me tasks."
+            "sentence": "As a self-starter, I don't wait for someone to hand me tasks.",
+            "def": "a person who begins work without needing to be told what to do",
+            "syn": "independent worker"
         },
         {
             "word": "detail-oriented",
             "vi": "tỉ mỉ, chú ý đến chi tiết",
             "pos": "adjective",
             "ipa": "/ˌdiːteɪl ˈɔːrientɪd/",
-            "sentence": "I'm detail-oriented, which helps me catch bugs before users do."
+            "sentence": "I'm detail-oriented, which helps me catch bugs before users do.",
+            "def": "careful to notice and check even the smallest points",
+            "syn": "thorough"
         },
         {
             "word": "meticulous",
             "vi": "kỹ lưỡng, cẩn thận từng chi tiết",
             "pos": "adjective",
             "ipa": "/məˈtɪkjələs/",
-            "sentence": "I'm meticulous about checking my work twice before I share it."
+            "sentence": "I'm meticulous about checking my work twice before I share it.",
+            "def": "very careful and exact about small points",
+            "syn": "precise"
         },
         {
             "word": "adaptable",
             "vi": "dễ thích nghi",
             "pos": "adjective",
             "ipa": "/əˈdæptəbl/",
-            "sentence": "I'm adaptable, so I pick up new tools quickly."
+            "sentence": "I'm adaptable, so I pick up new tools quickly.",
+            "def": "able to adjust easily to new situations",
+            "syn": "flexible"
         },
         {
             "word": "reliable",
             "vi": "đáng tin cậy",
             "pos": "adjective",
             "ipa": "/rɪˈlaɪəbl/",
-            "sentence": "My teammates describe me as calm and reliable."
+            "sentence": "My teammates describe me as calm and reliable.",
+            "def": "someone you can trust to do what they promise",
+            "syn": "dependable"
         },
         {
             "word": "accountable",
             "vi": "sẵn sàng chịu trách nhiệm",
             "pos": "adjective",
             "ipa": "/əˈkaʊntəbl/",
-            "sentence": "I hold myself accountable for the quality of my work."
+            "sentence": "I hold myself accountable for the quality of my work.",
+            "def": "responsible for your actions and ready to explain them",
+            "syn": "answerable"
         },
         {
             "word": "resourceful",
             "vi": "tháo vát, biết tìm cách giải quyết",
             "pos": "adjective",
             "ipa": "/rɪˈsɔːrsfl/",
-            "sentence": "When the vendor went silent, I was resourceful and found another way."
+            "sentence": "When the vendor went silent, I was resourceful and found another way.",
+            "def": "clever at finding ways to solve a problem with whatever you have",
+            "syn": "inventive"
         },
         {
             "word": "team player",
             "vi": "người biết làm việc nhóm",
             "pos": "noun phrase",
             "ipa": "/ˈtiːm ˌpleɪər/",
-            "sentence": "I'm a team player who shares credit and welcomes feedback."
+            "sentence": "I'm a team player who shares credit and welcomes feedback.",
+            "def": "someone who works well with others for the good of the whole group",
+            "syn": "collaborator"
         },
         {
             "word": "quick learner",
             "vi": "người học nhanh",
             "pos": "noun phrase",
             "ipa": "/ˌkwɪk ˈlɜːrnər/",
-            "sentence": "I'm a quick learner, and I picked up a new language in one month."
+            "sentence": "I'm a quick learner, and I picked up a new language in one month.",
+            "def": "a person who understands and remembers new things fast",
+            "syn": "fast study"
         },
         {
             "word": "fast-paced",
             "vi": "nhịp độ nhanh",
             "pos": "adjective",
             "ipa": "/ˌfæst ˈpeɪst/",
-            "sentence": "I enjoy a fast-paced environment where priorities change often."
+            "sentence": "I enjoy a fast-paced environment where priorities change often.",
+            "def": "full of activity, with things happening and changing quickly",
+            "syn": "busy"
         },
         {
             "word": "thrive",
             "vi": "phát triển tốt, làm việc hiệu quả",
             "pos": "verb",
             "ipa": "/θraɪv/",
-            "sentence": "I thrive in small teams where everyone helps everyone."
+            "sentence": "I thrive in small teams where everyone helps everyone.",
+            "def": "to grow strongly and do very well",
+            "syn": "flourish"
         },
         {
             "word": "wear many hats",
             "vi": "đảm nhận nhiều vai trò",
             "pos": "idiom",
             "ipa": "/wer ˈmeni ˈhæts/",
-            "sentence": "At an early-stage startup, you often wear many hats."
+            "sentence": "At an early-stage startup, you often wear many hats.",
+            "def": "to do several different jobs or roles at the same time",
+            "syn": "multitask"
         },
         {
             "word": "ambitious",
             "vi": "có hoài bão, tham vọng",
             "pos": "adjective",
             "ipa": "/æmˈbɪʃəs/",
-            "sentence": "I'm ambitious, but I know I still have a lot to learn from others."
+            "sentence": "I'm ambitious, but I know I still have a lot to learn from others.",
+            "def": "having a strong wish to succeed and achieve great things",
+            "syn": "determined"
         },
         {
             "word": "passionate",
             "vi": "đam mê",
             "pos": "adjective",
             "ipa": "/ˈpæʃənət/",
-            "sentence": "I'm passionate about building tools that developers enjoy using."
+            "sentence": "I'm passionate about building tools that developers enjoy using.",
+            "def": "having very strong feelings of enthusiasm for something",
+            "syn": "keen"
         },
         {
             "word": "curious",
             "vi": "ham tìm hiểu",
             "pos": "adjective",
             "ipa": "/ˈkjʊriəs/",
-            "sentence": "I'm curious by nature, and I always ask why a system works the way it does."
+            "sentence": "I'm curious by nature, and I always ask why a system works the way it does.",
+            "def": "wanting to know or find out about things",
+            "syn": "inquisitive"
         },
         {
             "word": "empathy",
             "vi": "sự đồng cảm",
             "pos": "noun",
             "ipa": "/ˈempəθi/",
-            "sentence": "Empathy helps me understand what users really need."
+            "sentence": "Empathy helps me understand what users really need.",
+            "def": "the ability to understand how another person feels",
+            "syn": "understanding"
         },
         {
             "word": "perfectionist",
             "vi": "người cầu toàn",
             "pos": "noun",
             "ipa": "/pərˈfekʃənɪst/",
-            "sentence": "I used to be a perfectionist, but now I focus on what matters most."
+            "sentence": "I used to be a perfectionist, but now I focus on what matters most.",
+            "def": "a person who is never satisfied unless everything is exactly right",
+            "syn": "stickler"
         },
         {
             "word": "soft skills",
             "vi": "kỹ năng mềm",
             "pos": "noun phrase",
             "ipa": "/ˈsɔːft ˌskɪlz/",
-            "sentence": "Technical skills matter, but soft skills decide how well a team works."
+            "sentence": "Technical skills matter, but soft skills decide how well a team works.",
+            "def": "personal qualities, such as communication and cooperation, that help you work with people",
+            "syn": "people skills"
         },
         {
             "word": "transferable skills",
             "vi": "kỹ năng có thể dùng ở công việc khác",
             "pos": "noun phrase",
             "ipa": "/trænsˈfɜːrəbl ˌskɪlz/",
-            "sentence": "My teaching years gave me transferable skills in communication and planning."
+            "sentence": "My teaching years gave me transferable skills in communication and planning.",
+            "def": "abilities that are useful in many different jobs, not just one",
+            "syn": "general abilities"
         },
         {
             "word": "behavioral question",
             "vi": "câu hỏi hành vi (hỏi về tình huống đã xảy ra)",
             "pos": "noun phrase",
             "ipa": "/bɪˈheɪvjərəl ˌkwestʃən/",
-            "sentence": "Almost every interview includes at least one behavioral question."
+            "sentence": "Almost every interview includes at least one behavioral question.",
+            "def": "an interview prompt asking how you acted in a real situation in the past",
+            "syn": "past-experience prompt"
         },
         {
             "word": "STAR method",
             "vi": "phương pháp STAR: tình huống, nhiệm vụ, hành động, kết quả",
             "pos": "noun phrase",
             "ipa": "/ˈstɑːr ˌmeθəd/",
-            "sentence": "I use the STAR method to keep my stories short and clear."
+            "sentence": "I use the STAR method to keep my stories short and clear.",
+            "def": "a way to answer by describing the situation, task, action and result",
+            "syn": "story structure"
         },
         {
             "word": "describe a time",
             "vi": "hãy kể về một lần mà...",
             "pos": "phrase",
             "ipa": "/dɪˈskraɪb ə ˈtaɪm/",
-            "sentence": "Describe a time when you disagreed with a teammate."
+            "sentence": "Describe a time when you disagreed with a teammate.",
+            "def": "a request to tell a story about something that happened to you before",
+            "syn": "recall an event"
         },
         {
             "word": "give an example",
             "vi": "đưa ra một ví dụ",
             "pos": "phrase",
             "ipa": "/ɡɪv ən ɪɡˈzæmpl/",
-            "sentence": "Can you give an example of how you handled a tight schedule?"
+            "sentence": "Can you give an example of how you handled a tight schedule?",
+            "def": "to name a real case that makes your point clear",
+            "syn": "cite a case"
         },
         {
             "word": "conflict",
             "vi": "xung đột, mâu thuẫn",
             "pos": "noun",
             "ipa": "/ˈkɑːnflɪkt/",
-            "sentence": "I once had a conflict with a teammate over how to design the API."
+            "sentence": "I once had a conflict with a teammate over how to design the API.",
+            "def": "a serious disagreement between people",
+            "syn": "clash"
         },
         {
             "word": "disagreement",
             "vi": "sự bất đồng ý kiến",
             "pos": "noun",
             "ipa": "/ˌdɪsəˈɡriːmənt/",
-            "sentence": "We had a disagreement about priorities, so we talked it through."
+            "sentence": "We had a disagreement about priorities, so we talked it through.",
+            "def": "a situation in which people have different opinions",
+            "syn": "difference of opinion"
         },
         {
             "word": "common ground",
             "vi": "tiếng nói chung",
             "pos": "noun phrase",
             "ipa": "/ˌkɑːmən ˈɡraʊnd/",
-            "sentence": "We found common ground and agreed on a smaller first version."
+            "sentence": "We found common ground and agreed on a smaller first version.",
+            "def": "ideas or interests that two sides share",
+            "syn": "shared position"
         },
         {
             "word": "compromise",
             "vi": "sự thỏa hiệp",
             "pos": "noun",
             "ipa": "/ˈkɑːmprəmaɪz/",
-            "sentence": "We reached a compromise that protected both the deadline and the quality."
+            "sentence": "We reached a compromise that protected both the deadline and the quality.",
+            "def": "an agreement in which each side gives up something",
+            "syn": "middle way"
         },
         {
             "word": "constructive criticism",
             "vi": "góp ý mang tính xây dựng",
             "pos": "noun phrase",
             "ipa": "/kənˌstrʌktɪv ˈkrɪtɪsɪzəm/",
-            "sentence": "I welcome constructive criticism because it helps me improve."
+            "sentence": "I welcome constructive criticism because it helps me improve.",
+            "def": "helpful comments that point out problems and show how to do better",
+            "syn": "useful feedback"
         },
         {
             "word": "setback",
             "vi": "trở ngại, thất bại tạm thời",
             "pos": "noun",
             "ipa": "/ˈsetbæk/",
-            "sentence": "A failed launch was a setback, but we learned a lot from it."
+            "sentence": "A failed launch was a setback, but we learned a lot from it.",
+            "def": "a problem that delays or reverses your progress",
+            "syn": "obstacle"
         },
         {
             "word": "lesson learned",
             "vi": "bài học rút ra",
             "pos": "noun phrase",
             "ipa": "/ˌlesn ˈlɜːrnd/",
-            "sentence": "The main lesson learned was to ask for help sooner."
+            "sentence": "The main lesson learned was to ask for help sooner.",
+            "def": "a useful thing you understand after an experience",
+            "syn": "takeaway"
         },
         {
             "word": "hindsight",
             "vi": "sự nhìn lại sau khi sự việc đã xảy ra",
             "pos": "noun",
             "ipa": "/ˈhaɪndsaɪt/",
-            "sentence": "In hindsight, I should have raised the risk earlier."
+            "sentence": "In hindsight, I should have raised the risk earlier.",
+            "def": "understanding something only after it has already happened",
+            "syn": "looking back"
         },
         {
             "word": "own up to",
             "vi": "thừa nhận (lỗi), nhận trách nhiệm",
             "pos": "phrasal verb",
             "ipa": "/ˌoʊn ˈʌp tuː/",
-            "sentence": "I own up to my mistakes and fix them quickly."
+            "sentence": "I own up to my mistakes and fix them quickly.",
+            "def": "to say honestly that you are responsible for a mistake",
+            "syn": "admit"
         },
         {
             "word": "learn from my mistakes",
             "vi": "rút kinh nghiệm từ sai lầm của mình",
             "pos": "phrase",
             "ipa": "/lɜːrn frʌm maɪ mɪˈsteɪks/",
-            "sentence": "I learn from my mistakes and write down what I would change."
+            "sentence": "I learn from my mistakes and write down what I would change.",
+            "def": "to get better by thinking about what went wrong before",
+            "syn": "improve from errors"
         },
         {
             "word": "go the extra mile",
             "vi": "nỗ lực nhiều hơn mức được yêu cầu",
             "pos": "idiom",
             "ipa": "/ˌɡoʊ ði ˈekstrə ˈmaɪl/",
-            "sentence": "I like to go the extra mile when a customer is stuck."
+            "sentence": "I like to go the extra mile when a customer is stuck.",
+            "def": "to make more effort than people expect",
+            "syn": "do more than required"
         },
         {
             "word": "take ownership",
             "vi": "nhận trách nhiệm làm chủ vấn đề",
             "pos": "phrase",
             "ipa": "/ˌteɪk ˈoʊnərʃɪp/",
-            "sentence": "I like to take ownership of a problem instead of waiting to be told."
+            "sentence": "I like to take ownership of a problem instead of waiting to be told.",
+            "def": "to accept that something is your duty and deal with it fully",
+            "syn": "accept responsibility"
         },
         {
             "word": "take the lead",
             "vi": "đứng ra dẫn dắt",
             "pos": "idiom",
             "ipa": "/ˌteɪk ðə ˈliːd/",
-            "sentence": "When nobody else volunteered, I decided to take the lead."
+            "sentence": "When nobody else volunteered, I decided to take the lead.",
+            "def": "to begin guiding others and be the one in charge",
+            "syn": "take charge"
         },
         {
             "word": "step up",
             "vi": "đứng ra đảm nhận",
             "pos": "phrasal verb",
             "ipa": "/ˌstep ˈʌp/",
-            "sentence": "When our lead left, I had to step up and run the daily meetings."
+            "sentence": "When our lead left, I had to step up and run the daily meetings.",
+            "def": "to accept more responsibility when it is needed",
+            "syn": "take on more"
         },
         {
             "word": "bring to the table",
             "vi": "mang lại giá trị, đóng góp",
             "pos": "idiom",
             "ipa": "/ˈbrɪŋ tə ðə ˈteɪbl/",
-            "sentence": "I'd like to explain what I can bring to the table."
+            "sentence": "I'd like to explain what I can bring to the table.",
+            "def": "to offer useful skills, ideas or experience",
+            "syn": "contribute"
         },
         {
             "word": "tight deadline",
             "vi": "hạn chót gấp",
             "pos": "noun phrase",
             "ipa": "/ˌtaɪt ˈdedlaɪn/",
-            "sentence": "We finished the migration on a tight deadline without losing any data."
+            "sentence": "We finished the migration on a tight deadline without losing any data.",
+            "def": "a very short time limit for finishing work",
+            "syn": "time pressure"
         },
         {
             "word": "meet a deadline",
             "vi": "kịp hạn chót",
             "pos": "phrase",
             "ipa": "/ˌmiːt ə ˈdedlaɪn/",
-            "sentence": "I always try to meet a deadline, and I tell the team early if I can't."
+            "sentence": "I always try to meet a deadline, and I tell the team early if I can't.",
+            "def": "to finish work by the day that was agreed",
+            "syn": "finish on time"
         },
         {
             "word": "juggle",
             "vi": "xoay xở nhiều việc cùng lúc",
             "pos": "verb",
             "ipa": "/ˈdʒʌɡl/",
-            "sentence": "At that time I had to juggle three projects at once."
+            "sentence": "At that time I had to juggle three projects at once.",
+            "def": "to try to do several different tasks at the same time",
+            "syn": "balance"
         },
         {
             "word": "prioritize",
             "vi": "sắp xếp thứ tự ưu tiên",
             "pos": "verb",
             "ipa": "/praɪˈɔːrətaɪz/",
-            "sentence": "I prioritize tasks by urgency and by what the customer needs most."
+            "sentence": "I prioritize tasks by urgency and by what the customer needs most.",
+            "def": "to decide which things are most important and do them first",
+            "syn": "rank"
         },
         {
             "word": "under pressure",
             "vi": "dưới áp lực",
             "pos": "phrase",
             "ipa": "/ˌʌndər ˈpreʃər/",
-            "sentence": "I stay calm under pressure and focus on one thing at a time."
+            "sentence": "I stay calm under pressure and focus on one thing at a time.",
+            "def": "in a situation with a lot of stress or strong demands on you",
+            "syn": "in stressful conditions"
         },
         {
             "word": "burnout",
             "vi": "tình trạng kiệt sức vì công việc",
             "pos": "noun",
             "ipa": "/ˈbɜːrnaʊt/",
-            "sentence": "After a year of burnout, I learned to set healthier limits."
+            "sentence": "After a year of burnout, I learned to set healthier limits.",
+            "def": "a state of complete tiredness caused by working too hard for too long",
+            "syn": "exhaustion"
         },
         {
             "word": "work-life balance",
             "vi": "cân bằng giữa công việc và cuộc sống",
             "pos": "noun phrase",
             "ipa": "/ˌwɜːrk ˈlaɪf ˌbæləns/",
-            "sentence": "Work-life balance is important to me, and it keeps me productive."
+            "sentence": "Work-life balance is important to me, and it keeps me productive.",
+            "def": "a healthy split of your hours and energy between career and personal time",
+            "syn": "healthy split"
         },
         {
             "word": "challenge",
             "vi": "thử thách",
             "pos": "noun",
             "ipa": "/ˈtʃælɪndʒ/",
-            "sentence": "I'm ready for a new challenge after four years at my last company."
+            "sentence": "I'm ready for a new challenge after four years at my last company.",
+            "def": "something difficult that tests your ability",
+            "syn": "difficult task"
         },
         {
             "word": "mission",
             "vi": "sứ mệnh",
             "pos": "noun",
             "ipa": "/ˈmɪʃn/",
-            "sentence": "I'm excited by your mission to make healthcare simpler."
+            "sentence": "I'm excited by your mission to make healthcare simpler.",
+            "def": "the main purpose of a company or a person's work",
+            "syn": "purpose"
         },
         {
             "word": "core values",
             "vi": "giá trị cốt lõi",
             "pos": "noun phrase",
             "ipa": "/ˌkɔːr ˈvæljuːz/",
-            "sentence": "Your core values of openness and respect match how I like to work."
+            "sentence": "Your core values of openness and respect match how I like to work.",
+            "def": "the basic beliefs that guide how a company or person behaves",
+            "syn": "guiding principles"
         },
         {
             "word": "company culture",
             "vi": "văn hóa công ty",
             "pos": "noun phrase",
             "ipa": "/ˈkʌmpəni ˌkʌltʃər/",
-            "sentence": "How would you describe the company culture here?"
+            "sentence": "How would you describe the company culture here?",
+            "def": "the shared attitudes and habits of the people at a business",
+            "syn": "workplace atmosphere"
         },
         {
             "word": "good fit",
             "vi": "người hoặc vị trí phù hợp",
             "pos": "noun phrase",
             "ipa": "/ˌɡʊd ˈfɪt/",
-            "sentence": "I believe I'd be a good fit for this team."
+            "sentence": "I believe I'd be a good fit for this team.",
+            "def": "a person who suits a team or a job well",
+            "syn": "right match"
         },
         {
             "word": "align with",
             "vi": "phù hợp, trùng khớp với",
             "pos": "phrasal verb",
             "ipa": "/əˈlaɪn wɪð/",
-            "sentence": "My goals align with where the product is heading."
+            "sentence": "My goals align with where the product is heading.",
+            "def": "to be in agreement with something, so that both go the same way",
+            "syn": "match"
         },
         {
             "word": "career path",
             "vi": "lộ trình sự nghiệp",
             "pos": "noun phrase",
             "ipa": "/kəˈrɪr ˌpæθ/",
-            "sentence": "I'd like to hear about the career path for this role."
+            "sentence": "I'd like to hear about the career path for this role.",
+            "def": "the series of jobs and steps a person can follow over their working life",
+            "syn": "progression"
         },
         {
             "word": "room for growth",
             "vi": "chỗ để phát triển",
             "pos": "noun phrase",
             "ipa": "/ˌruːm fər ˈɡroʊθ/",
-            "sentence": "I'm looking for a role with room for growth."
+            "sentence": "I'm looking for a role with room for growth.",
+            "def": "chances to develop, learn and move up to bigger jobs",
+            "syn": "chance to advance"
         },
         {
             "word": "long-term goals",
             "vi": "mục tiêu dài hạn",
             "pos": "noun phrase",
             "ipa": "/ˌlɔːŋ tɜːrm ˈɡoʊlz/",
-            "sentence": "My long-term goals include becoming a technical lead."
+            "sentence": "My long-term goals include becoming a technical lead.",
+            "def": "things you hope to achieve many years from now",
+            "syn": "future ambitions"
         },
         {
             "word": "relocate",
             "vi": "chuyển nơi ở hoặc nơi làm việc",
             "pos": "verb",
             "ipa": "/ˌriːˈloʊkeɪt/",
-            "sentence": "I'm willing to relocate for the right opportunity."
+            "sentence": "I'm willing to relocate for the right opportunity.",
+            "def": "to go and live or work in a new place",
+            "syn": "move"
         },
         {
             "word": "on-site",
             "vi": "làm việc tại văn phòng",
             "pos": "adjective",
             "ipa": "/ˌɑːn ˈsaɪt/",
-            "sentence": "Is the role on-site, hybrid or fully remote?"
+            "sentence": "Is the role on-site, hybrid or fully remote?",
+            "def": "at the actual place of work, not at home",
+            "syn": "in the office"
         },
         {
             "word": "hybrid",
             "vi": "kết hợp văn phòng và làm từ xa",
             "pos": "adjective",
             "ipa": "/ˈhaɪbrɪd/",
-            "sentence": "We follow a hybrid schedule with three days in the office."
+            "sentence": "We follow a hybrid schedule with three days in the office.",
+            "def": "combining work in the office with work at home",
+            "syn": "mixed"
         },
         {
             "word": "fully remote",
             "vi": "làm việc từ xa hoàn toàn",
             "pos": "adjective",
             "ipa": "/ˌfʊli rɪˈmoʊt/",
-            "sentence": "I've worked fully remote for three years, and I'm comfortable with it."
+            "sentence": "I've worked fully remote for three years, and I'm comfortable with it.",
+            "def": "doing all your work away from the office, usually at home",
+            "syn": "work from home"
         },
         {
             "word": "flexible hours",
             "vi": "giờ giấc linh hoạt",
             "pos": "noun phrase",
             "ipa": "/ˌfleksəbl ˈaʊərz/",
-            "sentence": "Does the team offer flexible hours?"
+            "sentence": "Does the team offer flexible hours?",
+            "def": "a job arrangement where you can choose when you start and finish work",
+            "syn": "adjustable schedule"
         },
         {
             "word": "commute",
             "vi": "quãng đường đi làm hằng ngày",
             "pos": "noun",
             "ipa": "/kəˈmjuːt/",
-            "sentence": "My commute would be only twenty minutes by bus."
+            "sentence": "My commute would be only twenty minutes by bus.",
+            "def": "the regular journey between home and work",
+            "syn": "travel to work"
         },
         {
             "word": "overtime",
             "vi": "làm thêm giờ",
             "pos": "noun",
             "ipa": "/ˈoʊvərtaɪm/",
-            "sentence": "How often is overtime expected around a big release?"
+            "sentence": "How often is overtime expected around a big release?",
+            "def": "work done after your normal working hours are finished",
+            "syn": "extra hours"
         },
         {
             "word": "salary",
             "vi": "lương",
             "pos": "noun",
             "ipa": "/ˈsæləri/",
-            "sentence": "What is the salary range for this position?"
+            "sentence": "What is the salary range for this position?",
+            "def": "the fixed money you receive every month for your job",
+            "syn": "pay"
         },
         {
             "word": "salary expectations",
             "vi": "mức lương mong muốn",
             "pos": "noun phrase",
             "ipa": "/ˈsæləri ˌekspekˈteɪʃnz/",
-            "sentence": "My salary expectations are close to the market for this level."
+            "sentence": "My salary expectations are close to the market for this level.",
+            "def": "the amount of money you hope to be paid for a job",
+            "syn": "desired pay"
         },
         {
             "word": "base salary",
             "vi": "lương cơ bản",
             "pos": "noun phrase",
             "ipa": "/ˌbeɪs ˈsæləri/",
-            "sentence": "The base salary is fixed, and the rest depends on performance."
+            "sentence": "The base salary is fixed, and the rest depends on performance.",
+            "def": "the fixed part of your pay, before any bonus is added",
+            "syn": "basic pay"
         },
         {
             "word": "market rate",
             "vi": "mức lương thị trường",
             "pos": "noun phrase",
             "ipa": "/ˈmɑːrkɪt ˌreɪt/",
-            "sentence": "From my research, the market rate for this role is a bit higher."
+            "sentence": "From my research, the market rate for this role is a bit higher.",
+            "def": "the usual amount of money that employers pay for a certain job",
+            "syn": "going rate"
         },
         {
             "word": "compensation package",
             "vi": "gói đãi ngộ",
             "pos": "noun phrase",
             "ipa": "/ˌkɑːmpenˈseɪʃn ˌpækɪdʒ/",
-            "sentence": "I look at the whole compensation package, not only the base."
+            "sentence": "I look at the whole compensation package, not only the base.",
+            "def": "all the money and extra rewards you get for doing a job",
+            "syn": "total pay"
         },
         {
             "word": "benefits package",
             "vi": "gói phúc lợi",
             "pos": "noun phrase",
             "ipa": "/ˈbenɪfɪts ˌpækɪdʒ/",
-            "sentence": "The benefits package includes health insurance and paid leave."
+            "sentence": "The benefits package includes health insurance and paid leave.",
+            "def": "the extra things an employer gives you besides pay, such as insurance and holidays",
+            "syn": "perks"
         },
         {
             "word": "health insurance",
             "vi": "bảo hiểm y tế",
             "pos": "noun phrase",
             "ipa": "/ˈhelθ ɪnˌʃʊrəns/",
-            "sentence": "Does the company cover health insurance for my family?"
+            "sentence": "Does the company cover health insurance for my family?",
+            "def": "a paid plan that covers your medical bills if you get ill",
+            "syn": "medical cover"
         },
         {
             "word": "paid leave",
             "vi": "nghỉ phép có lương",
             "pos": "noun phrase",
             "ipa": "/ˌpeɪd ˈliːv/",
-            "sentence": "The offer includes twenty days of paid leave per year."
+            "sentence": "The offer includes twenty days of paid leave per year.",
+            "def": "days off work for which you still get money",
+            "syn": "time off"
         },
         {
             "word": "bonus",
             "vi": "tiền thưởng",
             "pos": "noun",
             "ipa": "/ˈboʊnəs/",
-            "sentence": "Is there a yearly bonus tied to team performance?"
+            "sentence": "Is there a yearly bonus tied to team performance?",
+            "def": "extra money given as a reward for good work",
+            "syn": "reward"
         },
         {
             "word": "signing bonus",
             "vi": "tiền thưởng khi nhận việc",
             "pos": "noun phrase",
             "ipa": "/ˈsaɪnɪŋ ˌboʊnəs/",
-            "sentence": "They offered a signing bonus to make up for what I would lose by leaving."
+            "sentence": "They offered a signing bonus to make up for what I would lose by leaving.",
+            "def": "extra money given to you when you agree to join a company",
+            "syn": "joining payment"
         },
         {
             "word": "stock options",
             "vi": "quyền chọn mua cổ phiếu",
             "pos": "noun phrase",
             "ipa": "/ˈstɑːk ˌɑːpʃnz/",
-            "sentence": "The offer also includes stock options for early employees."
+            "sentence": "The offer also includes stock options for early employees.",
+            "def": "the right to buy shares of a company at a fixed price",
+            "syn": "share rights"
         },
         {
             "word": "equity",
             "vi": "cổ phần trong công ty",
             "pos": "noun",
             "ipa": "/ˈekwəti/",
-            "sentence": "At an early-stage startup, I would accept less cash for more equity."
+            "sentence": "At an early-stage startup, I would accept less cash for more equity.",
+            "def": "a share of the ownership of a company",
+            "syn": "company shares"
         },
         {
             "word": "vest",
             "vi": "được trao quyền sở hữu dần theo thời gian",
             "pos": "verb",
             "ipa": "/vest/",
-            "sentence": "The shares vest in equal parts over four years."
+            "sentence": "The shares vest in equal parts over four years.",
+            "def": "to become fully yours, as a right, after a set period",
+            "syn": "be earned"
         },
         {
             "word": "raise",
             "vi": "việc tăng lương",
             "pos": "noun",
             "ipa": "/reɪz/",
-            "sentence": "I earned a ten percent raise after leading the launch."
+            "sentence": "I earned a ten percent raise after leading the launch.",
+            "def": "an increase in the pay you get for your job",
+            "syn": "pay rise"
         },
         {
             "word": "promotion",
             "vi": "sự thăng chức",
             "pos": "noun",
             "ipa": "/prəˈmoʊʃn/",
-            "sentence": "Leading the migration helped me win a promotion to senior engineer."
+            "sentence": "Leading the migration helped me win a promotion to senior engineer.",
+            "def": "a move to a better, higher job in the same company",
+            "syn": "advancement"
         },
         {
             "word": "performance review",
             "vi": "buổi đánh giá hiệu quả làm việc",
             "pos": "noun phrase",
             "ipa": "/pərˈfɔːrməns rɪˌvjuː/",
-            "sentence": "How often is a performance review held, and who gives the feedback?"
+            "sentence": "How often is a performance review held, and who gives the feedback?",
+            "def": "a meeting where a manager says how well you have done your work",
+            "syn": "appraisal"
         },
         {
             "word": "job offer",
             "vi": "lời mời nhận việc",
             "pos": "noun phrase",
             "ipa": "/ˈdʒɑːb ˌɔːfər/",
-            "sentence": "I was thrilled to receive the job offer on Friday."
+            "sentence": "I was thrilled to receive the job offer on Friday.",
+            "def": "a company's formal message saying that you can have the position",
+            "syn": "employment proposal"
         },
         {
             "word": "offer letter",
             "vi": "thư mời nhận việc",
             "pos": "noun phrase",
             "ipa": "/ˈɔːfər ˌletər/",
-            "sentence": "Could you send the offer letter so I can read the details?"
+            "sentence": "Could you send the offer letter so I can read the details?",
+            "def": "an official document that lists the conditions of a job you are given",
+            "syn": "written proposal"
         },
         {
             "word": "counteroffer",
             "vi": "đề nghị đáp lại khi thương lượng",
             "pos": "noun",
             "ipa": "/ˈkaʊntərˌɔːfər/",
-            "sentence": "I'd like to make a counteroffer with a slightly higher base."
+            "sentence": "I'd like to make a counteroffer with a slightly higher base.",
+            "def": "a different proposal that you make after someone's first proposal",
+            "syn": "alternative proposal"
         },
         {
             "word": "negotiate",
             "vi": "thương lượng",
             "pos": "verb",
             "ipa": "/nɪˈɡoʊʃieɪt/",
-            "sentence": "I'd like to negotiate the start date and the salary."
+            "sentence": "I'd like to negotiate the start date and the salary.",
+            "def": "to discuss something in order to reach an agreement",
+            "syn": "bargain"
         },
         {
             "word": "notice period",
             "vi": "thời gian báo trước khi nghỉ việc",
             "pos": "noun phrase",
             "ipa": "/ˈnoʊtɪs ˌpɪriəd/",
-            "sentence": "My notice period is one month, so I could start in early March."
+            "sentence": "My notice period is one month, so I could start in early March.",
+            "def": "the time you must keep working after you tell your employer you are leaving",
+            "syn": "waiting time before leaving"
         },
         {
             "word": "probation period",
             "vi": "thời gian thử việc",
             "pos": "noun phrase",
             "ipa": "/proʊˈbeɪʃn ˌpɪriəd/",
-            "sentence": "The probation period is two months, and then the contract becomes permanent."
+            "sentence": "The probation period is two months, and then the contract becomes permanent.",
+            "def": "the first months of a job, when the employer decides if you are suitable",
+            "syn": "trial phase"
         },
         {
             "word": "accept the offer",
             "vi": "nhận lời mời làm việc",
             "pos": "phrase",
             "ipa": "/əkˈsept ði ˈɔːfər/",
-            "sentence": "I'm delighted to accept the offer, and I can start in two weeks."
+            "sentence": "I'm delighted to accept the offer, and I can start in two weeks.",
+            "def": "to say yes to the job that you were given",
+            "syn": "say yes"
         },
         {
             "word": "sleep on it",
             "vi": "suy nghĩ qua đêm rồi mới trả lời",
             "pos": "idiom",
             "ipa": "/ˈsliːp ɑːn ɪt/",
-            "sentence": "Thank you for the offer. Could I sleep on it and reply tomorrow?"
+            "sentence": "Thank you for the offer. Could I sleep on it and reply tomorrow?",
+            "def": "to wait until the next day before you make a decision",
+            "syn": "think it over"
         },
         {
             "word": "next steps",
             "vi": "các bước tiếp theo",
             "pos": "noun phrase",
             "ipa": "/ˈnekst ˌsteps/",
-            "sentence": "Could you tell me what the next steps in the process are?"
+            "sentence": "Could you tell me what the next steps in the process are?",
+            "def": "the actions that will happen after this point",
+            "syn": "what comes after"
         },
         {
             "word": "hiring process",
             "vi": "quy trình tuyển dụng",
             "pos": "noun phrase",
             "ipa": "/ˈhaɪərɪŋ ˌprɑːses/",
-            "sentence": "How long does the hiring process usually take?"
+            "sentence": "How long does the hiring process usually take?",
+            "def": "all the stages a company goes through to choose a new employee",
+            "syn": "recruitment"
         },
         {
             "word": "coding challenge",
             "vi": "bài kiểm tra lập trình",
             "pos": "noun phrase",
             "ipa": "/ˈkoʊdɪŋ ˌtʃælɪndʒ/",
-            "sentence": "I finished the coding challenge in about two hours."
+            "sentence": "I finished the coding challenge in about two hours.",
+            "def": "a programming exercise you must solve as part of a job application",
+            "syn": "programming test"
         },
         {
             "word": "thank-you note",
             "vi": "thư cảm ơn sau buổi phỏng vấn",
             "pos": "noun phrase",
             "ipa": "/ˈθæŋk juː ˌnoʊt/",
-            "sentence": "I sent a thank-you note to each interviewer the same day."
+            "sentence": "I sent a thank-you note to each interviewer the same day.",
+            "def": "a short message to show you are grateful for someone's time",
+            "syn": "appreciation message"
         },
         {
             "word": "look forward to",
             "vi": "mong chờ",
             "pos": "phrase",
             "ipa": "/lʊk ˈfɔːrwərd tuː/",
-            "sentence": "I look forward to hearing from you soon."
+            "sentence": "I look forward to hearing from you soon.",
+            "def": "to feel happy and excited about something that will happen",
+            "syn": "anticipate"
         }
     ]
 }

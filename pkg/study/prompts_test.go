@@ -321,6 +321,31 @@ func TestBuildCallForAReply(t *testing.T) {
 	}
 }
 
+// the reading and the reply prompts ask for the English-first WORD line, and say what each field is
+func TestBuildCallWordLineAsksForTheDefinitionAndACloseWord(t *testing.T) {
+	article := "Cache invalidation is hard. " + promptWords(90)
+	reading, _ := BuildCall("reading", "read this\n\n"+promptPaste(article), "Easy")
+	reply, _ := BuildCall("reply", "The build is flaky on Windows.", "Easy")
+	for name, system := range map[string]string{"reading": reading, "reply": reply} {
+		line := "WORD: word | short English definition | one close word | meaning in Vietnamese | part of speech | IPA | "
+		if !strings.Contains(system, line) {
+			t.Errorf("the %s system prompt does not ask for the seven-field WORD line:\n%s", name, system)
+		}
+		if strings.Contains(system, "WORD: word | meaning in Vietnamese | part of speech") {
+			t.Errorf("the %s system prompt still asks for the old five-field line", name)
+		}
+		for _, want := range []string{"never the word itself", "close word", "IPA between slashes", "seven fields"} {
+			if !strings.Contains(system, want) {
+				t.Errorf("the %s system prompt lacks %q", name, want)
+			}
+		}
+	}
+	// the sentence of the line is still the one from the text
+	if !strings.Contains(reading, "the sentence from the paste that holds the word") || !strings.Contains(reply, "the sentence from the reply that holds the word") {
+		t.Error("the WORD line no longer names where its sentence comes from")
+	}
+}
+
 func TestBuildCallCutsALongReplyInTheMiddle(t *testing.T) {
 	head := strings.Repeat("a", sendReplyHead)
 	tail := strings.Repeat("z", sendReplyTail)

@@ -2526,6 +2526,30 @@ export class RpcApiType {
         return client.wshRpcCall("studystate", null, opts);
     }
 
+    // command "studytest" [call]
+    StudyTestCommand(client: WshClient, opts?: RpcOpts): Promise<StudyTest> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studytest", null, opts);
+        return client.wshRpcCall("studytest", null, opts);
+    }
+
+    // command "studytestsave" [call]
+    StudyTestSaveCommand(client: WshClient, data: CommandStudyTestSaveData, opts?: RpcOpts): Promise<StudyTest> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studytestsave", data, opts);
+        return client.wshRpcCall("studytestsave", data, opts);
+    }
+
+    // command "studyteststart" [call]
+    StudyTestStartCommand(client: WshClient, opts?: RpcOpts): Promise<StudyTest> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyteststart", null, opts);
+        return client.wshRpcCall("studyteststart", null, opts);
+    }
+
+    // command "studytestsubmit" [call]
+    StudyTestSubmitCommand(client: WshClient, data: CommandStudyTestSaveData, opts?: RpcOpts): Promise<StudyTest> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studytestsubmit", data, opts);
+        return client.wshRpcCall("studytestsubmit", data, opts);
+    }
+
     // command "studytoday" [call]
     StudyTodayCommand(client: WshClient, opts?: RpcOpts): Promise<StudyToday> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studytoday", null, opts);
@@ -2545,7 +2569,7 @@ export class RpcApiType {
     }
 
     // command "studywordadd" [call]
-    StudyWordAddCommand(client: WshClient, data: CommandStudyWordAddData, opts?: RpcOpts): Promise<StudyWordEntry> {
+    StudyWordAddCommand(client: WshClient, data: CommandStudyWordAddData, opts?: RpcOpts): Promise<CommandStudyWordAddRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studywordadd", data, opts);
         return client.wshRpcCall("studywordadd", data, opts);
     }

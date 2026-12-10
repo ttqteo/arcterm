@@ -216,6 +216,7 @@ describe("parseAddress", () => {
             expect(parseAddress("study:overview")).toEqual({ kind: "study", tab: "overview" });
             expect(parseAddress("study:words")).toEqual({ kind: "study", tab: "words" });
             expect(parseAddress("study:tips")).toEqual({ kind: "study", tab: "tips" });
+            expect(parseAddress("study:test")).toEqual({ kind: "study", tab: "test" });
         });
 
         // the tip id round-trips: the id in the address is the id in the target, and the router writes it as the focus
@@ -252,6 +253,7 @@ describe("parseAddress", () => {
             "study:tips#../x",
             // only Tips has rows to land on
             "study:words#read-skim",
+            "study:test#read-skim",
             "study:overview#read-skim",
         ])("refuses %s", (address) => {
             expect(parseAddress(address)).toEqual({ kind: "unsupported", message: CANNOT_OPEN });

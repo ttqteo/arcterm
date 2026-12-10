@@ -6,6 +6,7 @@ package study_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,6 +38,12 @@ func newDailyEnv(t *testing.T, decks []Deck) *dailyEnv {
 		MachineDir: t.TempDir(),
 		Decks:      func() []Deck { return decks },
 		Run: func(ctx context.Context, system, prompt string) (string, error) {
+			// the English meaning of a word (the fill of a word just added, the notebook's backfill of the words that have
+			// none) is asked of a learner's dictionary: it has no model here and the words stay as they are; any other
+			// call is not the words of the day's
+			if strings.Contains(system, "learner's dictionary") {
+				return "", fmt.Errorf("no model in this test")
+			}
 			t.Error("a words-of-the-day test made a model call")
 			return "", nil
 		},
@@ -104,9 +111,48 @@ func testDeck(name string, n int) Deck {
 	d := Deck{Name: name, Title: strings.ToUpper(name)}
 	for i := 1; i <= n; i++ {
 		w := fmt.Sprintf("%s-%02d", name, i)
-		d.Words = append(d.Words, DeckWord{Word: w, Vi: "nghĩa " + w, Pos: "noun", Ipa: "/" + w + "/", Sentence: "We use " + w + " every day."})
+		d.Words = append(d.Words, DeckWord{Word: w, Vi: "nghĩa " + w, Pos: "noun", Ipa: "/" + w + "/", Sentence: "We use " + w + " every day.",
+			Def: "a thing the test calls " + w, Syn: "like " + w})
 	}
 	return d
+}
+
+// A list word that a day's list adds to the notebook brings its English definition and synonym with it, and the day's
+// words on Today carry the definition: the list word's own, and a notebook word's once it has been filled.
+func TestDailyListWordsCarryTheirEnglishMeaning(t *testing.T) {
+	e := newDailyEnv(t, []Deck{testDeck("office", 12)})
+	// a word the notebook already has, with its definition filled, is taken before the list words
+	if err := e.vault.AddWords([]wshrpc.StudyWord{{Word: "runbook", Vi: "sổ tay xử lý sự cố", Def: "a guide for fixing a known problem", Syn: "playbook", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	// and one that has no definition yet shows none, rather than the Vietnamese in its place
+	if err := e.vault.AddWords([]wshrpc.StudyWord{{Word: "flaky", Vi: "không ổn định", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+
+	st := e.state(t)
+	byWord := map[string]wshrpc.StudyDailyWord{}
+	for _, d := range st.Daily {
+		byWord[d.Word] = d
+	}
+	if got := byWord["office-01"]; got.Def != "a thing the test calls office-01" || got.Vi != "nghĩa office-01" {
+		t.Errorf("Daily word office-01 = %+v, want the list word's definition and its Vietnamese", got)
+	}
+	if got := byWord["runbook"]; got.Def != "a guide for fixing a known problem" {
+		t.Errorf("Daily word runbook = %+v, want the definition the notebook holds", got)
+	}
+	if got := byWord["flaky"]; got.Def != "" || got.Vi != "không ổn định" {
+		t.Errorf("Daily word flaky = %+v, want no definition and its Vietnamese", got)
+	}
+
+	w := e.words(t)["office-01"]
+	if w.Def != "a thing the test calls office-01" || w.Syn != "like office-01" || w.Source != wshrpc.StudySource_List {
+		t.Errorf("office-01 in the notebook = %+v, want the deck's definition and synonym on a list word", w)
+	}
+	// the notebook words a list did not bring are left as they were
+	if got := e.words(t)["runbook"]; got.Def != "a guide for fixing a known problem" || got.Syn != "playbook" {
+		t.Errorf("runbook in the notebook = %+v, want its own definition and synonym untouched", got)
+	}
 }
 
 // 2026-12-09 is day 20796 since the epoch, 20796 % 3 = 0: the first of three lists.
@@ -412,6 +458,64 @@ func TestDailyIsMadeOnceADayAndAWordAddedLaterWaits(t *testing.T) {
 	}
 	if e.words(t)["flaky"].Waiting {
 		t.Error("flaky still waits on the day it was chosen")
+	}
+}
+
+// tagWord puts a tag on a notebook word by editing words.json, as the add path of a later task will when it makes one.
+func (e *dailyEnv) tagWord(t *testing.T, word, tag string) {
+	t.Helper()
+	path := filepath.Join(e.dir, "words.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recs []map[string]any
+	if err := json.Unmarshal(raw, &recs); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range recs {
+		if r["word"] == word {
+			r["tags"] = []string{tag}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("%q is not in words.json", word)
+	}
+	raw, err = json.Marshal(recs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDailyAWordYouAddedNeverWaitsBehindTheList(t *testing.T) {
+	e := newDailyEnv(t, []Deck{testDeck("office", 12)})
+	first := dailyWords(e.state(t))
+	if len(first) != 10 {
+		t.Fatalf("the day's list = %v, want ten", first)
+	}
+	// two New words the list does not have: one looked up (tag "looked up"), one the person added (tag "you added")
+	if err := e.vault.AddWords([]wshrpc.StudyWord{{Word: "flaky", Source: wshrpc.StudySource_Reply}, {Word: "runbook", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	e.tagWord(t, "flaky", TagLookedUp)
+	e.tagWord(t, "runbook", TagYouAdded)
+	words := e.words(t)
+	if !words["flaky"].Waiting {
+		t.Errorf("flaky = %+v, want it waiting behind the list", words["flaky"])
+	}
+	if words["runbook"].Waiting {
+		t.Errorf("runbook = %+v, a word tagged %q waits behind the list", words["runbook"], TagYouAdded)
+	}
+	if st := e.state(t); st.Due != 11 {
+		t.Errorf("Due = %d, want the ten of the list and runbook, not flaky", st.Due)
+	}
+	if got := dailyWords(e.state(t)); !reflect.DeepEqual(got, first) {
+		t.Errorf("the list changed during the day: %v then %v", first, got)
 	}
 }
 
