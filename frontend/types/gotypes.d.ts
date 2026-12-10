@@ -7088,6 +7088,20 @@ declare global {
         words?: string[];
     };
 
+    // wshrpc.StudyReport
+    type StudyReport = {
+        day: string;
+        madeat: number;
+        messages: number;
+        mistakes: number;
+        top?: StudyMistakeCount[];
+        newwords: number;
+        words?: string[];
+        duetomorrow: number;
+        note?: string;
+        notestate: string;
+    };
+
     // wshrpc.StudySay
     type StudySay = {
         vi?: string;
@@ -7111,6 +7125,7 @@ declare global {
         daily?: StudyDailyWord[];
         testdue?: boolean;
         offprojects?: string[];
+        report?: StudyReport;
     };
 
     // wshrpc.StudyTest

@@ -248,3 +248,8 @@ func (ws *WshServer) StudyTestSubmitCommand(ctx context.Context, data wshrpc.Com
 	}
 	return &test, nil
 }
+
+func (ws *WshServer) StudyReportRetryCommand(ctx context.Context) error {
+	_, err := studyDo("StudyReportRetry", func() (struct{}, error) { return struct{}{}, studyService().ReportRetry(ctx) })
+	return err
+}

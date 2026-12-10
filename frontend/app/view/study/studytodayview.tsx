@@ -32,6 +32,7 @@ import {
     studyTodayPickAtom,
     studyWordsAtom,
 } from "./studyrailstore";
+import { StudyReportCard } from "./studyreportcard";
 import { setEnglishOnly, snoozeStudyNudge, studyStateAtom } from "./studystore";
 import { dailyTip, type Tip } from "./studytips";
 import {
@@ -91,6 +92,8 @@ export function StudyTodayView({ model }: { model: AgentsViewModel }) {
     return (
         <div data-study-today className="flex flex-col gap-[14px]">
             {state?.nudge ? <Nudge offDays={state.offdays} /> : null}
+            {/* the day's report (studyreportcard.tsx), from 17:30 until the next one */}
+            <StudyReportCard report={state?.report} model={model} />
             {tip != null ? (
                 <motion.div key={tip.id} {...FADE}>
                     <TipLine

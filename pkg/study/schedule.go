@@ -287,7 +287,8 @@ func (s *Service) scheduleTick(now time.Time) bool {
 	return wrote
 }
 
-// StartSchedule starts the loop that applies the newest start or end of the hours to the toggle. It returns at once. The
+// StartSchedule starts the loop that applies the newest start or end of the hours to the toggle, and makes the day's
+// report when it is due (ReportTick). It returns at once. The
 // loop ticks when it starts (so a launch inside the hours does not wait for the next minute) and then on each whole minute,
 // until ctx ends. A panic in a tick is logged and the loop goes on.
 func (s *Service) StartSchedule(ctx context.Context) {
@@ -312,4 +313,6 @@ func (s *Service) StartSchedule(ctx context.Context) {
 func (s *Service) safeScheduleTick() {
 	defer func() { panichandler.PanicHandler("study:scheduleTick", recover()) }()
 	s.scheduleTick(s.now())
+	// the day's report rides on the same minute (report.go)
+	s.ReportTick(s.now())
 }
