@@ -60,6 +60,7 @@ import {
     Hash,
     Hourglass,
     LayoutDashboard,
+    Library,
     Loader2,
     MessageCircleQuestion,
     MessagesSquare,
@@ -98,6 +99,9 @@ import {
 import { openBoardsAtom } from "../boards/boardentries";
 import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
+import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "../library/boarddelete";
+import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/boardrename";
+import { showLibraryBoard } from "../library/librarystore";
 import { activeNavRows } from "./activenav";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
 import { blockDropTarget, isFixedBlock, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
@@ -4180,6 +4184,13 @@ function QueuedEntryRow({ model, row }: { model: AgentsViewModel; row: QueuedRow
 // What a board's row does. A click opens the board on the stage (openBoard): it shows alone, the chat it reads (its tie,
 // from the loaded board list) among its bubbles. Its menu: Open, Close (dismissBoard: the row goes too). A board
 // is no cell of a split and no drag source: an agent is dragged onto it, never the other way.
+// the id a board row's name box goes by in `renamingRowAtom`, apart from every tab id and block id
+function boardRenameId(b: TreeBoard): string {
+    return `board:${b.boardProject}/${b.boardId}`;
+}
+
+// A board row's menu: Open, the chat it reads, Rename (in place, as Library → Boards renames), Open in Library; then
+// Close, which only lets the row go, and Delete board…, which asks first and moves the board to ~/.arc/trash.
 function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     const ref = { project: b.boardProject, boardId: b.boardId };
     const key = `${b.boardProject}/${b.boardId}`;
@@ -4187,9 +4198,32 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     const show = () => openBoard(model, b.chatId !== "" ? b.chatId : undefined, ref.project, ref.boardId);
     const onContextMenu = (e: React.MouseEvent) => {
         const items: ContextMenuItem[] = [{ label: "Open", icon: <PenTool size={15} />, click: show }];
+        if (b.chatId !== "") {
+            items.push({
+                label: b.chat !== "" ? `Open chat · ${b.chat}` : "Open chat",
+                icon: <MessagesSquare size={15} />,
+                click: () => openTarget(model, { kind: "agent", tabId: b.chatId }),
+            });
+        }
+        items.push({
+            label: RENAME_BOARD_LABEL,
+            icon: <Pencil size={15} />,
+            click: () => globalStore.set(renamingRowAtom, boardRenameId(b)),
+        });
+        items.push({
+            label: "Open in Library",
+            icon: <Library size={15} />,
+            click: () => showLibraryBoard(model, ref.project, ref.boardId),
+        });
         items.push({ type: "separator" });
         // the row goes too, until the board is drawn on again or opened; the board itself stays, in Library → Boards
         items.push({ label: "Close", icon: <X size={15} />, click: () => dismissBoard(model, ref, b.activets) });
+        items.push({
+            label: `${DELETE_BOARD_LABEL}…`,
+            icon: <Trash2 size={15} />,
+            danger: true,
+            click: () => confirmDeleteBoard(model, ref, b.name),
+        });
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
     return { show, onContextMenu, selected: onStage };
@@ -4208,6 +4242,7 @@ function BoardRow({
     showProject?: boolean; // the Flat list names the project the board is in, on its second line
 }) {
     const { show, onContextMenu, selected: open } = useBoardActions(model, row);
+    const renaming = useAtomValue(renamingRowAtom) === boardRenameId(row);
     const where = showProject ? rowProjectLabel(row.project) : "";
     // lit while the pointer is on one of its bubbles' rows (bubbleHoverProps); only this row redraws when it changes
     const key = `${row.boardProject}/${row.boardId}`;
@@ -4234,12 +4269,30 @@ function BoardRow({
                 <Slot>
                     <PenTool size={12} aria-hidden className={open ? "text-secondary" : "text-muted"} />
                 </Slot>
-                <span
-                    data-tree-board-name
-                    className={cn("min-w-0 flex-1 truncate text-[12px]", open ? "text-ink-hi" : "text-secondary")}
-                >
-                    {row.name}
-                </span>
+                {renaming ? (
+                    // wavesrv refuses a blank name or one another board of the project has, in a toast; the row reloads
+                    // with the new name on the board:update the rename sends
+                    <BlockNameBox
+                        id={boardRenameId(row)}
+                        initial={row.name}
+                        placeholder="Name this board"
+                        ariaLabel="Board name"
+                        attrs={{ "data-tree-board-rename": row.boardId }}
+                        commit={(text) => {
+                            const name = boardRenameTo(text, row.name);
+                            if (name != null) {
+                                void renameBoard(row.boardProject, row.boardId, name);
+                            }
+                        }}
+                    />
+                ) : (
+                    <span
+                        data-tree-board-name
+                        className={cn("min-w-0 flex-1 truncate text-[12px]", open ? "text-ink-hi" : "text-secondary")}
+                    >
+                        {row.name}
+                    </span>
+                )}
             </div>
             {/* line 2, the Flat list's only: the project the board is in, as every Flat row has it */}
             {where !== "" ? (
