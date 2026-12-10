@@ -86,6 +86,12 @@ describe("studyTabDot", () => {
     it("stays on for the practice even when every word is done", () => {
         expect(studyTabDot(state({ todaydone: 1, daily: [{ word: "flaky", done: true }] }))).toBe(true);
     });
+    it("is on for the month's test alone, and goes once it is taken", () => {
+        const done = { todaydone: 3, nudge: false, daily: [{ word: "flaky", done: true }] };
+        expect(studyTabDot(state({ ...done, testdue: true }))).toBe(true);
+        expect(studyTabDot(state({ ...done, testdue: false }))).toBe(false);
+        expect(studyTabDot(state({ ...done, testdue: undefined }))).toBe(false);
+    });
     it("reads no list, an empty one and an entry with no word as no words left", () => {
         expect(studyTabDot(state({ todaydone: 3, daily: undefined }))).toBe(false);
         expect(studyTabDot(state({ todaydone: 3, daily: [] }))).toBe(false);

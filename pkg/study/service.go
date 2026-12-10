@@ -40,6 +40,11 @@ const (
 	memoryCap = 2000
 )
 
+// StudyAgentEnv is the environment variable (value "1") the study agent is launched with in its block's cmd:env: the mark
+// wavesrv reads, through Config.StudyAgent, to treat that agent as always in English mode. The cockpit sets the same name
+// (frontend/app/view/study/studyagent.ts).
+const StudyAgentEnv = "ARC_STUDY_AGENT"
+
 // Config is what a Service needs from its host.
 type Config struct {
 	// VaultDir is `<vault>/study` (syncs between machines); MachineDir is `<wave data dir>/study` (this machine's only).
@@ -55,6 +60,11 @@ type Config struct {
 	Decks func() []Deck
 	// Run makes the headless haiku calls (RunHeadless in production, a stub in a test).
 	Run Runner
+	// RunSonnet makes the headless sonnet calls of the monthly test (RunHeadlessSonnet in production, a stub in a test).
+	RunSonnet Runner
+	// StudyAgent says whether a block is a study agent, the English tutor launched with StudyAgentEnv in its environment:
+	// that agent is always in English mode, whatever the toggle says. Nil reads as false for every block.
+	StudyAgent func(blockId string) bool
 	// Publish sends the study:changed event; nil publishes nothing.
 	Publish func(wshrpc.StudyChangedData)
 	// Now is the clock (time.Now when nil).
@@ -92,6 +102,8 @@ type Service struct {
 	hours      func() string // the setting study:hours; never nil
 	deckLists  func() []Deck // the Config's Decks; nil means the embedded ones (decks())
 	run        Runner
+	runSonnet  Runner
+	studyAgent func(blockId string) bool // the Config's StudyAgent; never nil
 	publish    func(wshrpc.StudyChangedData)
 	now        func() time.Time
 	hooks      *Hooks
@@ -114,6 +126,9 @@ type Service struct {
 	todayMu   sync.Mutex
 	weeklyMu  sync.Mutex
 	weeklyDay string
+
+	words  wordsBg    // the notebook's background work (wordadd.go)
+	testMu sync.Mutex // one step of the monthly test at a time (monthtest.go)
 }
 
 // New makes the Service of one wavesrv.
@@ -130,6 +145,8 @@ func New(cfg Config) *Service {
 		hours:      cfg.Hours,
 		deckLists:  cfg.Decks,
 		run:        cfg.Run,
+		runSonnet:  cfg.RunSonnet,
+		studyAgent: cfg.StudyAgent,
 		publish:    cfg.Publish,
 		now:        now,
 		hooks:      NewHooks(),
@@ -148,6 +165,12 @@ func New(cfg Config) *Service {
 	}
 	if s.run == nil {
 		s.run = RunHeadless
+	}
+	if s.runSonnet == nil {
+		s.runSonnet = RunHeadlessSonnet
+	}
+	if s.studyAgent == nil {
+		s.studyAgent = func(string) bool { return false }
 	}
 	if s.hours == nil {
 		s.hours = func() string { return "" }
@@ -739,42 +762,6 @@ func (s *Service) Set(ctx context.Context, d wshrpc.CommandStudySetData) (wshrpc
 		return wshrpc.StudyState{}, err
 	}
 	return s.stateView(), nil
-}
-
-// Words is the notebook and the mistakes the person keeps making (all of them, most repeated first; the Notebook tab shows
-// the ones met more than once).
-func (s *Service) Words() wshrpc.CommandStudyWordsRtnData {
-	s.ensureDaily()
-	return wshrpc.CommandStudyWordsRtnData{Words: s.vault.Words(), Mistakes: s.vault.MistakeCounts(0)}
-}
-
-// WordAdd adds a word by hand, Quick translate's Add to notebook: source lookup (the default) gives the card the tag
-// looked up. It answers the card as the notebook has it, which keeps what an earlier card of the word had.
-func (s *Service) WordAdd(ctx context.Context, d wshrpc.CommandStudyWordAddData) (wshrpc.StudyWordEntry, error) {
-	word := strings.Join(strings.Fields(d.Word), " ")
-	if word == "" {
-		return wshrpc.StudyWordEntry{}, errors.New("study: there is no word to add")
-	}
-	w := wshrpc.StudyWord{Word: word, Vi: strings.TrimSpace(d.Vi), Sentence: strings.TrimSpace(d.Sentence), Source: d.Source}
-	var err error
-	switch d.Source {
-	case "", wshrpc.StudySource_Lookup:
-		err = s.vault.AddLookup(w)
-	case wshrpc.StudySource_Reply, wshrpc.StudySource_Paste:
-		err = s.vault.AddWords([]wshrpc.StudyWord{w})
-	default:
-		err = fmt.Errorf("study: %q is not a source of a word", d.Source)
-	}
-	if err != nil {
-		return wshrpc.StudyWordEntry{}, err
-	}
-	s.emit(wshrpc.StudyPart_Words, "")
-	for _, e := range s.vault.Words() {
-		if normWord(e.Word) == normWord(word) {
-			return e, nil
-		}
-	}
-	return wshrpc.StudyWordEntry{}, fmt.Errorf("study: %q is not in the notebook after adding it", word)
 }
 
 // Review grades one review of a word and answers the card as it is now.

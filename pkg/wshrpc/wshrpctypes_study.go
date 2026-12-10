@@ -27,7 +27,7 @@ type StudyCommands interface {
 	StudyCountCommand(ctx context.Context, data CommandStudyCountData) error
 	// the notebook
 	StudyWordsCommand(ctx context.Context) (*CommandStudyWordsRtnData, error)
-	StudyWordAddCommand(ctx context.Context, data CommandStudyWordAddData) (*StudyWordEntry, error)
+	StudyWordAddCommand(ctx context.Context, data CommandStudyWordAddData) (*CommandStudyWordAddRtnData, error)
 	StudyReviewCommand(ctx context.Context, data CommandStudyReviewData) (*StudyWordEntry, error)
 	// the daily typed practice
 	StudyTodayCommand(ctx context.Context) (*StudyToday, error)
@@ -36,6 +36,12 @@ type StudyCommands interface {
 	StudyOverviewCommand(ctx context.Context, data CommandStudyOverviewData) (*StudyOverview, error)
 	// a sentence about the person's own work with a word of the notebook, corrected by the Chat correction (one haiku call)
 	StudyUseItCommand(ctx context.Context, data CommandStudyUseItData) (*CommandStudyUseItRtnData, error)
+	// the monthly test (docs/superpowers/specs/2026-12-10-study-five-features-design.md, decision 4): the month's test as
+	// the cockpit may see it, one started (or resumed), the answers saved as they go, and the answers handed in to be graded
+	StudyTestCommand(ctx context.Context) (*StudyTest, error)
+	StudyTestStartCommand(ctx context.Context) (*StudyTest, error)
+	StudyTestSaveCommand(ctx context.Context, data CommandStudyTestSaveData) (*StudyTest, error)
+	StudyTestSubmitCommand(ctx context.Context, data CommandStudyTestSaveData) (*StudyTest, error)
 }
 
 // the levels (StudyState.Level), easiest first
@@ -70,13 +76,16 @@ const (
 )
 
 // the sources of a word (StudyWord.Source): say is the English a SAY line gave for a Vietnamese phrase the person put into
-// an English sentence, list a word of the built-in word lists that filled a day's list
+// an English sentence, list a word of the built-in word lists that filled a day's list, hand a word typed into the Words
+// tab's + Add word box, chat a word picked in Chat with Add to words
 const (
 	StudySource_Reply  = "reply"
 	StudySource_Paste  = "paste"
 	StudySource_Lookup = "lookup"
 	StudySource_Say    = "say"
 	StudySource_List   = "list"
+	StudySource_Hand   = "hand"
+	StudySource_Chat   = "chat"
 )
 
 // the fixed kinds of a mistake (StudyFix.Kind, StudyMistakeCount.Kind): pkg/study CategorizeKind maps whatever the model
@@ -100,6 +109,21 @@ const (
 	StudyEvent_Lookup      = "lookup"
 )
 
+// the CEFR levels of the monthly test (StudyTestResult.Writing, Reading, Listening, Overall), easiest first: A2 reads as
+// Easy, B1 as Medium, B2 as Hard and C1 as Native
+const (
+	StudyCefr_A2 = "A2"
+	StudyCefr_B1 = "B1"
+	StudyCefr_B2 = "B2"
+	StudyCefr_C1 = "C1"
+)
+
+// the states of a monthly test (StudyTest.State); a month with no test file reads as ""
+const (
+	StudyTestState_InProgress = "in-progress"
+	StudyTestState_Done       = "done"
+)
+
 // the grades of CommandStudyReviewData
 const (
 	StudyGrade_Again = "again"
@@ -115,6 +139,7 @@ const (
 	StudyPart_Words    = "words"
 	StudyPart_Today    = "today"
 	StudyPart_Overview = "overview"
+	StudyPart_Test     = "test"
 )
 
 // StudyChangedData is the event study:changed: which part of the study facts changed, and for the notes part the session
@@ -148,12 +173,15 @@ type StudyState struct {
 	OffToday    bool             `json:"offtoday,omitempty"`
 	Hours       string           `json:"hours,omitempty"`
 	Daily       []StudyDailyWord `json:"daily,omitempty"`
+	// TestDue says this month's test is waiting: from the first Monday-Friday day of the month until it is submitted
+	TestDue bool `json:"testdue,omitempty"`
 }
 
-// StudyDailyWord is one of the day's new words to learn: the word, its Vietnamese meaning, and whether it has been graded
-// once (left New), which is what done means for the day.
+// StudyDailyWord is one of the day's new words to learn: the word, its English definition and Vietnamese meaning, and
+// whether it has been graded once (left New), which is what done means for the day.
 type StudyDailyWord struct {
 	Word string `json:"word,omitempty"`
+	Def  string `json:"def,omitempty"`
 	Vi   string `json:"vi,omitempty"`
 	Done bool   `json:"done,omitempty"`
 }
@@ -214,9 +242,13 @@ type StudyFix struct {
 	Tip   string `json:"tip,omitempty"`
 }
 
-// StudyWord is a word worth learning with the sentence it came from. Source is StudySource_*.
+// StudyWord is a word worth learning with the sentence it came from. Source is StudySource_*. Def is its meaning in short,
+// simple English and Syn one close word for it; both are empty until they are filled, and Vi is then the meaning the card
+// shows (the Vietnamese comes second, once Def is there).
 type StudyWord struct {
 	Word     string `json:"word"`
+	Def      string `json:"def,omitempty"`
+	Syn      string `json:"syn,omitempty"`
 	Vi       string `json:"vi,omitempty"`
 	Pos      string `json:"pos,omitempty"`
 	Ipa      string `json:"ipa,omitempty"`
@@ -334,12 +366,20 @@ type CommandStudyWordsRtnData struct {
 	Mistakes []StudyMistakeCount `json:"mistakes"`
 }
 
-// CommandStudyWordAddData adds a word by hand (Quick translate's Add to notebook).
+// CommandStudyWordAddData adds a word by hand: the Words tab's + Add word box, Chat's Add to words and Quick translate's
+// Add to notebook.
 type CommandStudyWordAddData struct {
 	Word     string `json:"word"`
 	Vi       string `json:"vi,omitempty"`
 	Sentence string `json:"sentence,omitempty"`
 	Source   string `json:"source,omitempty"` // StudySource_*; empty is lookup
+}
+
+// CommandStudyWordAddRtnData is the card as the notebook has it after the add. Existed says the notebook already had the
+// word, so nothing new was added ("already there" is not an error).
+type CommandStudyWordAddRtnData struct {
+	Word    StudyWordEntry `json:"word"`
+	Existed bool           `json:"existed,omitempty"`
 }
 
 // CommandStudyReviewData grades one review of a word: again, hard, good or easy.
@@ -413,6 +453,8 @@ type StudyOverview struct {
 	Recaps             []StudyRecap        `json:"recaps"`
 	Learned            int                 `json:"learned"`
 	Due                int                 `json:"due"`
+	// Tests are the finished monthly tests' results, oldest first (the Overview's level lines); empty with none
+	Tests []StudyTestResult `json:"tests,omitempty"`
 }
 
 // CommandStudyOverviewData picks the range of the Overview's charts and lists: 4 or 12 weeks, 0 for all.
@@ -434,4 +476,65 @@ type CommandStudyUseItRtnData struct {
 	Good    string     `json:"good,omitempty"`
 	Fixes   []StudyFix `json:"fixes,omitempty"`
 	Used    bool       `json:"used,omitempty"`
+}
+
+// StudyTestQuestion is one multiple-choice question of the monthly test's reading or listening part. Answer is the index
+// of the right choice and Picked the index the person chose; the cockpit gets Answer as -1 until the test is submitted,
+// and Picked is -1 while the question is unanswered.
+type StudyTestQuestion struct {
+	Question string   `json:"question"`
+	Choices  []string `json:"choices"`
+	Answer   int      `json:"answer"`
+	Picked   int      `json:"picked"`
+}
+
+// StudyTestPart is the reading or the listening part: its text and its questions. The cockpit gets the listening text
+// empty until the test is submitted (the text stays hidden while the person listens).
+type StudyTestPart struct {
+	Text      string              `json:"text"`
+	Questions []StudyTestQuestion `json:"questions"`
+}
+
+// StudyTestResult is a graded monthly test. Writing, Reading, Listening and Overall are CEFR levels (StudyCefr_*); the
+// reading and listening levels come from the share of right answers, the writing level from the model's grading. Rubric
+// is one line each on grammar, words and clarity, WorkOn two lines on what to work on. Level is the person's level at
+// submit and Suggest the level (StudyLevel_*) the result points to, set only when Overall is two or more steps from Level:
+// the result never changes the level by itself. Submitted is Unix ms.
+type StudyTestResult struct {
+	Month          string   `json:"month"` // YYYY-MM
+	Writing        string   `json:"writing"`
+	Reading        string   `json:"reading"`
+	Listening      string   `json:"listening"`
+	Overall        string   `json:"overall"`
+	ReadingRight   int      `json:"readingright"`
+	ReadingTotal   int      `json:"readingtotal"`
+	ListeningRight int      `json:"listeningright"`
+	ListeningTotal int      `json:"listeningtotal"`
+	Rubric         []string `json:"rubric,omitempty"`
+	WorkOn         []string `json:"workon,omitempty"`
+	Level          string   `json:"level,omitempty"`
+	Suggest        string   `json:"suggest,omitempty"`
+	Submitted      int64    `json:"submitted"`
+}
+
+// StudyTest is one month's test as the cockpit sees it (the vault file study/tests/YYYY-MM.json with the answers hidden).
+// State is StudyTestState_*, "" when the month has no test yet. Writing is the person's text so far; Reading and Listening
+// hold the questions with Picked filled in; Result is set once the state is done.
+type StudyTest struct {
+	Month         string           `json:"month"` // YYYY-MM
+	State         string           `json:"state,omitempty"`
+	Started       int64            `json:"started,omitempty"`
+	WritingPrompt string           `json:"writingprompt,omitempty"`
+	Writing       string           `json:"writing,omitempty"`
+	Reading       *StudyTestPart   `json:"reading,omitempty"`
+	Listening     *StudyTestPart   `json:"listening,omitempty"`
+	Result        *StudyTestResult `json:"result,omitempty"`
+}
+
+// CommandStudyTestSaveData is the answers so far (save) or the final ones (submit): the writing text and, per question,
+// the index of the choice picked in the reading and listening parts (-1 for a question left blank).
+type CommandStudyTestSaveData struct {
+	Writing   string `json:"writing"`
+	Reading   []int  `json:"reading"`
+	Listening []int  `json:"listening"`
 }

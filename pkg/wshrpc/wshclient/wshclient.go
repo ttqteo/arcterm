@@ -2518,6 +2518,30 @@ func StudyStateCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudySt
 	return resp, err
 }
 
+// command "studytest", wshserver.StudyTestCommand
+func StudyTestCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudyTest, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyTest](w, "studytest", nil, opts)
+	return resp, err
+}
+
+// command "studytestsave", wshserver.StudyTestSaveCommand
+func StudyTestSaveCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyTestSaveData, opts *wshrpc.RpcOpts) (*wshrpc.StudyTest, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyTest](w, "studytestsave", data, opts)
+	return resp, err
+}
+
+// command "studyteststart", wshserver.StudyTestStartCommand
+func StudyTestStartCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudyTest, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyTest](w, "studyteststart", nil, opts)
+	return resp, err
+}
+
+// command "studytestsubmit", wshserver.StudyTestSubmitCommand
+func StudyTestSubmitCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyTestSaveData, opts *wshrpc.RpcOpts) (*wshrpc.StudyTest, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyTest](w, "studytestsubmit", data, opts)
+	return resp, err
+}
+
 // command "studytoday", wshserver.StudyTodayCommand
 func StudyTodayCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudyToday, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyToday](w, "studytoday", nil, opts)
@@ -2537,8 +2561,8 @@ func StudyUseItCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyUseItData, opt
 }
 
 // command "studywordadd", wshserver.StudyWordAddCommand
-func StudyWordAddCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyWordAddData, opts *wshrpc.RpcOpts) (*wshrpc.StudyWordEntry, error) {
-	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyWordEntry](w, "studywordadd", data, opts)
+func StudyWordAddCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyWordAddData, opts *wshrpc.RpcOpts) (*wshrpc.CommandStudyWordAddRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandStudyWordAddRtnData](w, "studywordadd", data, opts)
 	return resp, err
 }
 

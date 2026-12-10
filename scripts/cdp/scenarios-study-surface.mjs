@@ -1,5 +1,5 @@
 // English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md): the Study surface, its Overview,
-// Words and Tips tabs. The scenarios study-surface-overview and study-surface-words show the boards Dashboard.dc.html and
+// Words and Tips tabs (and the Test tab the tab strip ends with, which scenarios-study-test.mjs shows). The scenarios study-surface-overview and study-surface-words show the boards Dashboard.dc.html and
 // Words.dc.html; study-surface-tips shows the Tips tab of docs/superpowers/specs/2026-12-09-study-tips-design.md:
 //
 //   study-surface-overview: the Overview with a Monday recap. 1 recap: Easy → Medium with its reason, the top mistakes and
@@ -828,10 +828,10 @@ export default function (kit) {
                 const levels = await menuLevels(h);
                 await closeMenu(h);
                 rec(
-                    `${name}: the header says English only is on for all agents at level Medium since 3 Dec, over a tab strip of three tabs (Overview selected, Words, Tips); the recap card reads "Monday recap · week of 1 Dec – 7 Dec", Easy → Medium, the Vietnamese reason, the top mistakes with their counts, the ten words and Review these 10, and offers Keep Easy and Change level; Keep Easy sends StudySet{level: Easy}, after which the card says "You set the level to Easy." and drops Keep; Change level opens the four levels`,
+                    `${name}: the header says English only is on for all agents at level Medium since 3 Dec, over a tab strip of four tabs (Overview selected, Words, Tips, Test); the recap card reads "Monday recap · week of 1 Dec – 7 Dec", Easy → Medium, the Vietnamese reason, the top mistakes with their counts, the ten words and Review these 10, and offers Keep Easy and Change level; Keep Easy sends StudySet{level: Easy}, after which the card says "You set the level to Easy." and drops Keep; Change level opens the four levels`,
                     drawn &&
                         top?.header === "English only is on for all agents · level Medium since 3 Dec" &&
-                        top.tabs.map((t) => t.id).join() === "overview,words,tips" &&
+                        top.tabs.map((t) => t.id).join() === "overview,words,tips,test" &&
                         top.tabs[0].selected === true &&
                         got?.recap != null &&
                         got.recap.label === "Monday recap · week of 1 Dec – 7 Dec" &&
@@ -1507,11 +1507,11 @@ export default function (kit) {
                 const secs = got?.sections ?? [];
                 const mistakeIds = cat.tips.filter((t) => t.section === "mistakes").map((t) => t.id);
                 rec(
-                    `${name}: → on the tab strip steps Overview → Words → Tips (Tips is the third pill and takes the selection); the header reads "Five habits that make English stick" with no range buttons, the panel is labelled Tips; five sections in order (Reading Đọc, Learning words Học từ, Common mistakes Lỗi hay gặp, Writing and speaking Viết và nói, 20 minutes a day), which between them draw every tip of the catalogue with its title, Vietnamese explanation and English example (14 cards, and a row for each of the 7 mistake tips); nothing is ringed`,
+                    `${name}: → on the tab strip steps Overview → Words → Tips (Tips is the third of the four pills, Overview Words Tips Test, and takes the selection); the header reads "Five habits that make English stick" with no range buttons, the panel is labelled Tips; five sections in order (Reading Đọc, Learning words Học từ, Common mistakes Lỗi hay gặp, Writing and speaking Viết và nói, 20 minutes a day), which between them draw every tip of the catalogue with its title, Vietnamese explanation and English example (14 cards, and a row for each of the 7 mistake tips); nothing is ringed`,
                     second?.tab === "words" &&
                         second.tabs[1].selected === true &&
                         third?.tab === "tips" &&
-                        third.tabs.map((t) => t.id).join() === "overview,words,tips" &&
+                        third.tabs.map((t) => t.id).join() === "overview,words,tips,test" &&
                         third.tabs[2].selected === true &&
                         third.tabs[2].text === "Tips" &&
                         third.header === "Five habits that make English stick" &&

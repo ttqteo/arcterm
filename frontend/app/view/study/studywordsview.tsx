@@ -719,6 +719,8 @@ function ReviewPane({ words, now }: { words: StudyWordEntry[]; now: number }) {
                     el.focus();
                     return true;
                 },
+                // V shows the Vietnamese under the definition; nothing hides it yet, so the key passes
+                vi: () => false,
             }),
         []
     );

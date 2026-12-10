@@ -3693,6 +3693,13 @@ declare global {
         snooze?: boolean;
     };
 
+    // wshrpc.CommandStudyTestSaveData
+    type CommandStudyTestSaveData = {
+        writing: string;
+        reading: number[];
+        listening: number[];
+    };
+
     // wshrpc.CommandStudyTodayCheckData
     type CommandStudyTodayCheckData = {
         index: number;
@@ -3720,6 +3727,12 @@ declare global {
         vi?: string;
         sentence?: string;
         source?: string;
+    };
+
+    // wshrpc.CommandStudyWordAddRtnData
+    type CommandStudyWordAddRtnData = {
+        word: StudyWordEntry;
+        existed?: boolean;
     };
 
     // wshrpc.CommandStudyWordsRtnData
@@ -6988,6 +7001,7 @@ declare global {
     // wshrpc.StudyDailyWord
     type StudyDailyWord = {
         word?: string;
+        def?: string;
         vi?: string;
         done?: boolean;
     };
@@ -7048,6 +7062,7 @@ declare global {
         recaps: StudyRecap[];
         learned: number;
         due: number;
+        tests?: StudyTestResult[];
     };
 
     // wshrpc.StudyReadTip
@@ -7091,6 +7106,51 @@ declare global {
         offtoday?: boolean;
         hours?: string;
         daily?: StudyDailyWord[];
+        testdue?: boolean;
+    };
+
+    // wshrpc.StudyTest
+    type StudyTest = {
+        month: string;
+        state?: string;
+        started?: number;
+        writingprompt?: string;
+        writing?: string;
+        reading?: StudyTestPart;
+        listening?: StudyTestPart;
+        result?: StudyTestResult;
+    };
+
+    // wshrpc.StudyTestPart
+    type StudyTestPart = {
+        text: string;
+        questions: StudyTestQuestion[];
+    };
+
+    // wshrpc.StudyTestQuestion
+    type StudyTestQuestion = {
+        question: string;
+        choices: string[];
+        answer: number;
+        picked: number;
+    };
+
+    // wshrpc.StudyTestResult
+    type StudyTestResult = {
+        month: string;
+        writing: string;
+        reading: string;
+        listening: string;
+        overall: string;
+        readingright: number;
+        readingtotal: number;
+        listeningright: number;
+        listeningtotal: number;
+        rubric?: string[];
+        workon?: string[];
+        level?: string;
+        suggest?: string;
+        submitted: number;
     };
 
     // wshrpc.StudyToday
@@ -7123,6 +7183,8 @@ declare global {
     // wshrpc.StudyWord
     type StudyWord = {
         word: string;
+        def?: string;
+        syn?: string;
         vi?: string;
         pos?: string;
         ipa?: string;
@@ -7134,6 +7196,8 @@ declare global {
     // wshrpc.StudyWordEntry
     type StudyWordEntry = {
         word: string;
+        def?: string;
+        syn?: string;
         vi?: string;
         pos?: string;
         ipa?: string;

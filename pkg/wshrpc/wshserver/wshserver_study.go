@@ -8,14 +8,17 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/memroots"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/study"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wps"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
 var _ wshrpc.StudyCommands = (*WshServer)(nil)
@@ -31,9 +34,29 @@ var studyService = sync.OnceValue(func() *study.Service {
 		NotesDir:   func() string { return wconfig.GetWatcher().GetFullConfig().Settings.StudyNotesDir },
 		Hours:      func() string { return wconfig.GetWatcher().GetFullConfig().Settings.StudyHours },
 		Run:        study.RunHeadless,
+		RunSonnet:  study.RunHeadlessSonnet,
+		StudyAgent: isStudyAgent,
 		Publish:    publishStudyChanged,
 	})
 })
+
+// isStudyAgent says whether the block is the English tutor: it was launched with ARC_STUDY_AGENT=1 in its cmd:env, which
+// the Service reads only when the toggle is off, so a missing block or a failed read (false, logged) costs nothing while
+// English only is on.
+func isStudyAgent(blockId string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	block, err := wstore.DBGet[*waveobj.Block](ctx, blockId)
+	if err != nil {
+		log.Printf("[study] reading block %s for the study agent mark: %v", blockId, err)
+		return false
+	}
+	if block == nil {
+		log.Printf("[study] block %s is not in the store, so it is no study agent", blockId)
+		return false
+	}
+	return block.Meta.GetStringMap(waveobj.MetaKey_CmdEnv, false)[study.StudyAgentEnv] == "1"
+}
 
 // StartStudySchedule starts the English hours loop (pkg/study Service.StartSchedule): every minute the newest start or end
 // of the hours in the machine setting study:hours is applied to the shared English only toggle, so the toggle changes on
@@ -129,12 +152,12 @@ func (ws *WshServer) StudyWordsCommand(ctx context.Context) (*wshrpc.CommandStud
 	return &words, nil
 }
 
-func (ws *WshServer) StudyWordAddCommand(ctx context.Context, data wshrpc.CommandStudyWordAddData) (*wshrpc.StudyWordEntry, error) {
-	entry, err := studyDo("StudyWordAdd", func() (wshrpc.StudyWordEntry, error) { return studyService().WordAdd(ctx, data) })
+func (ws *WshServer) StudyWordAddCommand(ctx context.Context, data wshrpc.CommandStudyWordAddData) (*wshrpc.CommandStudyWordAddRtnData, error) {
+	rtn, err := studyDo("StudyWordAdd", func() (wshrpc.CommandStudyWordAddRtnData, error) { return studyService().WordAdd(ctx, data) })
 	if err != nil {
 		return nil, err
 	}
-	return &entry, nil
+	return &rtn, nil
 }
 
 func (ws *WshServer) StudyReviewCommand(ctx context.Context, data wshrpc.CommandStudyReviewData) (*wshrpc.StudyWordEntry, error) {
@@ -175,4 +198,36 @@ func (ws *WshServer) StudyUseItCommand(ctx context.Context, data wshrpc.CommandS
 		return nil, err
 	}
 	return &rtn, nil
+}
+
+func (ws *WshServer) StudyTestCommand(ctx context.Context) (*wshrpc.StudyTest, error) {
+	test, err := studyDo("StudyTest", func() (wshrpc.StudyTest, error) { return studyService().Test(ctx) })
+	if err != nil {
+		return nil, err
+	}
+	return &test, nil
+}
+
+func (ws *WshServer) StudyTestStartCommand(ctx context.Context) (*wshrpc.StudyTest, error) {
+	test, err := studyDo("StudyTestStart", func() (wshrpc.StudyTest, error) { return studyService().TestStart(ctx) })
+	if err != nil {
+		return nil, err
+	}
+	return &test, nil
+}
+
+func (ws *WshServer) StudyTestSaveCommand(ctx context.Context, data wshrpc.CommandStudyTestSaveData) (*wshrpc.StudyTest, error) {
+	test, err := studyDo("StudyTestSave", func() (wshrpc.StudyTest, error) { return studyService().TestSave(ctx, data) })
+	if err != nil {
+		return nil, err
+	}
+	return &test, nil
+}
+
+func (ws *WshServer) StudyTestSubmitCommand(ctx context.Context, data wshrpc.CommandStudyTestSaveData) (*wshrpc.StudyTest, error) {
+	test, err := studyDo("StudyTestSubmit", func() (wshrpc.StudyTest, error) { return studyService().TestSubmit(ctx, data) })
+	if err != nil {
+		return nil, err
+	}
+	return &test, nil
 }
