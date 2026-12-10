@@ -29,6 +29,14 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   watches the frames). Reload arcterm, then open a channel whose live run you have not opened since (its project in the
   Brief). The sheet's header (the run's id and "orchestrator run") is there at once and the body fills in a beat later;
   the launcher ("run this in <project>", the goal field) never shows between them.
+- [ ] (arcterm) **Chat goes back to your place in a part-read unread turn** (`returnsToKeptPlace`, `unreadOpenedAt`;
+  unit tests cover the choice only). Let an agent finish a long reply while you look at another agent. Open it: Chat
+  opens at the "1 new turn" rule. Scroll half way down the reply, switch to another agent, then come back: you are
+  where you left off, not at the rule, and the log says `[chat-unread] back at the turn already opened at`. Read to the
+  end, let it finish a new turn while away, come back: Chat opens at the new rule.
+- [ ] (arcterm) **Find why a turn counts as read too early** (`[chat-read]` diagnostic in `chatunread.ts`). If an
+  agent's unread badge goes away while its reply still runs on below the view, grep `waveapp.log` for `[chat-read]`:
+  the line gives the end item's bottom, the view's bottom and whether it read as at the end.
 - [ ] (arcterm) **A judge that fails while its agent sleeps tells it after the wake** (`failBrainstormSession`,
   `deliverWhenAwake`; unit tests drive the tick and the hold, never a real sleep). In a brainstorm, start the judge on an
   approach question, put the agent to sleep, and make the judge fail (stop its session's tab, or let it run past its

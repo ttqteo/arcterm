@@ -9,6 +9,7 @@
 // are one turn here, as they are one in the count (unreadagents.ts nextUnread). No React, no DOM.
 
 import type { ChatItem } from "./chatmodel";
+import type { PlaceAnchor } from "./transcriptplace";
 
 /** One turn of a conversation, by item key: the item that set the agent working, and the last item of its reply. */
 export interface ChatTurn {
@@ -135,6 +136,18 @@ export function turnsRead(
  *  never found goes with them), else `count` less `read`. */
 export function countAfterRead(count: number, found: number, read: number): number {
     return read >= found ? 0 : Math.max(0, count - read);
+}
+
+/** Pure: whether Chat, on screen again with unread turns, goes back to the reader's kept place rather than up to the
+ *  first unread turn: it already opened at that same turn once (`opened`, the anchor of the turn it went to; `first`,
+ *  the first unread turn's now) and the reader left a place since, not the end. A turn read only part way stays unread,
+ *  so each return used to throw the reader back up to its start (2026-12-10). */
+export function returnsToKeptPlace(
+    opened: PlaceAnchor | undefined,
+    first: PlaceAnchor | undefined,
+    hasPlace: boolean
+): boolean {
+    return hasPlace && opened != null && first != null && opened.uuid === first.uuid && opened.back === first.back;
 }
 
 /** Pure: the rule's label over the first unread turn, in the conversation's language (chatsuggest.ts writesVietnamese). */

@@ -7,6 +7,7 @@ import {
     chatTurns,
     countAfterRead,
     LAST_LINE_PX,
+    returnsToKeptPlace,
     scrollsDown,
     sinceYourLast,
     turnsFromItem,
@@ -198,5 +199,27 @@ describe("scrollsDown", () => {
     it("reads Shift+Space as a scroll up", () => {
         expect(scrollsDown(" ", true)).toBe(false);
         expect(scrollsDown("PageDown", true)).toBe(true);
+    });
+});
+
+describe("returnsToKeptPlace", () => {
+    const turn = { uuid: "u1", back: 0 };
+
+    it("goes back to the kept place on the turn Chat already opened at", () => {
+        expect(returnsToKeptPlace(turn, { uuid: "u1", back: 0 }, true)).toBe(true);
+    });
+
+    it("jumps when the first unread turn is another one", () => {
+        expect(returnsToKeptPlace(turn, { uuid: "u2", back: 0 }, true)).toBe(false);
+        expect(returnsToKeptPlace(turn, { uuid: "u1", back: 1 }, true)).toBe(false);
+    });
+
+    it("jumps when Chat never opened at an unread turn, or none was found", () => {
+        expect(returnsToKeptPlace(undefined, turn, true)).toBe(false);
+        expect(returnsToKeptPlace(turn, undefined, true)).toBe(false);
+    });
+
+    it("jumps when the reader left no place", () => {
+        expect(returnsToKeptPlace(turn, turn, false)).toBe(false);
     });
 });
