@@ -13,6 +13,11 @@
 //      BoardUndoDoneCommand, and the row reads undone
 //   4. the same with the board closed: the answer lands in the file with no canvas mounted, and Undo from History takes
 //      it back in the file under the rev it read
+//   5. an Undo pressed while a turn waits is refused by wavesrv's begin: the error toast gives its reason, no
+//      BoardUndoDoneCommand is sent (nothing was held) and the file is as it was
+//
+// An Undo goes through the stubbed BoardUndoBeginCommand (the snapshot, with the board held until the done) and
+// BoardUndoDoneCommand (boards-fixtures.mjs), so steps 3 and 4 pass through both calls.
 //
 // One fixture claude agent over a real tab (no controller, so nothing runs) and a mock roster for it. The board commands are
 // stubbed in the page (boards-fixtures.mjs): no real drawer runs and wavesrv holds no board. An answer is left in the
@@ -23,12 +28,14 @@ import * as AC from "./agent-page-fixtures.mjs";
 import {
     boardCalls,
     boardFile,
+    boardPage,
     boxElements,
     feedBoardUpdate,
     installBoardStubs,
     putAnswer,
     putBoard,
     putTurns,
+    putUndo,
     rectElement,
     removeBoardStubs,
 } from "./boards-fixtures.mjs";
@@ -384,6 +391,63 @@ export default function (kit) {
                         marked &&
                         stillClosed,
                     { unmounted, acked, error: ack?.error, landed, reads: [reads0, reads1, reads2], saves: [saves0, saves1, saves2, saves.length], model, detail, offered, restored, done, calls, marked, stillClosed }
+                );
+            });
+
+            // --- 5. an Undo pressed while a turn waits: wavesrv refuses the begin, and nothing changes ---
+            await run("5. an Undo pressed while a turn waits is refused: the toast says why, no BoardUndoDoneCommand, the file unchanged", async (name) => {
+                const reason = "a turn is drawing on this board: undo once its drawing has landed";
+                // the board as a drawn turn left it, with the snapshot of that turn, and the agent's next request waiting. The
+                // History button is hidden then (undoableTurn), so Undo is called as a view that still showed it would
+                const target = (await fileElements()).find((e) => e.id === "m-a" && !e.isDeleted);
+                if (target == null) throw new Error("the fixture file has lost m-a");
+                await putTurns(h, BOARD_ID, [
+                    { id: "t-drawn", ts: Date.now() - 9000, kind: "request", question: "add the cache", state: "answered", startedts: Date.now() - 9000, answeredts: Date.now() - 8000, added: 1, shapeids: ["m-a"] },
+                    { id: "t-queued", ts: Date.now() - 2000, kind: "request", question: "add the retry log", state: "waiting" },
+                ]);
+                // were the undo to run, it would delete m-a: the version it landed at is the file's own
+                await putUndo(h, BOARD_ID, "t-drawn", { added: [{ id: "m-a", version: target.version }], changed: [] });
+                await AC.agentPage(
+                    h,
+                    `const N = await mod("app/cockpit/notificationstore.ts");
+                    globalStore.set(N.toastsAtom, []);
+                    return true;`
+                );
+                // a cleared toast stays in the DOM while its slot plays its exit (AnimatePresence): wait for the stack to be empty,
+                // so any "Undid the turn" toast read below can only be this Undo's, not steps 3 and 4's still leaving
+                const cleared = await until(async () => (await toasts()).length === 0);
+                const before = await boardFile(h, BOARD_ID);
+                const begins0 = (await boardCalls(h, "BoardUndoBeginCommand")).length;
+                const dones0 = (await boardCalls(h, "BoardUndoDoneCommand")).length;
+                await boardPage(
+                    h,
+                    `const { undoBoardTurn } = await mod("app/view/boards/boardapplier.ts");
+                    await undoBoardTurn(${q(PROJECT)}, ${q(BOARD_ID)});
+                    return true;`
+                );
+                const toasted = await until(async () => (await toasts()).some((t) => t.includes("Couldn't undo the turn") && t.includes(reason)));
+                await shot("undo-refused");
+                const begins = await boardCalls(h, "BoardUndoBeginCommand");
+                const dones = await boardCalls(h, "BoardUndoDoneCommand");
+                const after = await boardFile(h, BOARD_ID);
+                const held = await boardPage(h, `return fx.held?.[${q(BOARD_ID)}] != null;`);
+                const all = await toasts();
+                rec(
+                    name,
+                    cleared &&
+                        toasted &&
+                        begins.length === begins0 + 1 &&
+                        begins.at(-1)?.boardid === BOARD_ID &&
+                        // no done: a refused begin holds nothing, so there is nothing to hand back
+                        dones.length === dones0 &&
+                        !held &&
+                        // the file is as it was: not saved at all, and m-a still there
+                        before != null &&
+                        after?.rev === before.rev &&
+                        sigOf(after?.elements) === sigOf(before.elements) &&
+                        after.elements.some((e) => e.id === "m-a" && !e.isDeleted) &&
+                        !all.some((t) => t.includes("Undid the turn")),
+                    { cleared, toasted, begins: begins.length - begins0, dones: dones.length - dones0, held, rev: [before?.rev, after?.rev], toasts: all }
                 );
             });
 

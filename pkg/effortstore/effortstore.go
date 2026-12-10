@@ -34,7 +34,7 @@ const (
 type cacheEntry struct {
 	modTime time.Time
 	size    int64
-	effort  *waveobj.Effort // never handed out; callers get a clone
+	effort  *waveobj.Effort // never modified once cached: Get and GetAll hand out clones, GetAllShared the object itself
 }
 
 var (
@@ -107,7 +107,8 @@ func notFound(oid string) error {
 }
 
 // load returns the cached effort for path, re-parsing only when the file's mtime or size changed.
-// Callers hold the path lock and must clone the result before handing it out.
+// Callers hold the path lock and must not modify the result; a caller handing it out clones it, except GetAllShared,
+// whose callers only read.
 func load(path, oid string) (*waveobj.Effort, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -143,8 +144,9 @@ func dropCache(path string) {
 	stateMu.Unlock()
 }
 
-// write replaces path with e atomically (temp file + rename), then caches e and pokes the sync loop.
-// Callers hold the path lock and the vault lock, so it never interleaves with a sync.
+// write replaces path with e atomically (temp file + rename), then caches e and pokes the sync loop. e becomes the
+// cached object, which readers share (GetAllShared): the caller passes one nobody else holds, a clone, and never
+// touches it again. Callers hold the path lock and the vault lock, so it never interleaves with a sync.
 func write(path string, e *waveobj.Effort) error {
 	b, err := wavevault.MarshalEffort(e)
 	if err != nil {
@@ -219,8 +221,23 @@ func Get(ctx context.Context, oid string) (*waveobj.Effort, error) {
 	return clone(e), nil
 }
 
-// GetAll returns every readable effort, newest-updated first. A malformed file is logged and skipped.
+// GetAll returns every readable effort, newest-updated first. A malformed file is logged and skipped. The efforts
+// are copies the caller may change.
 func GetAll(ctx context.Context) ([]*waveobj.Effort, error) {
+	return getAll(false)
+}
+
+// GetAllShared is GetAll for a caller that only reads: the efforts are the cached objects, not copies, so a poll that
+// finds the files unchanged copies nothing (GetAll's clone of every effort was 6 GB of a gather's allocations in the
+// 2026-12-10 profile). The efforts are shared and must not be modified: not a field, not an element of a slice or
+// map inside one. The slice itself is new on each call, so a caller may sort it. An effort whose file changed is a
+// new object; a held one is never edited, so a reader keeps a consistent view of what it read.
+func GetAllShared(ctx context.Context) ([]*waveobj.Effort, error) {
+	return getAll(true)
+}
+
+// getAll is the body GetAll and GetAllShared share; share skips the clone.
+func getAll(share bool) ([]*waveobj.Effort, error) {
 	dir := filepath.Join(vaultRoot(), wavevault.EffortsDir)
 	// not filepath.Glob: glob metacharacters in the vault path (a "vault [work]" folder) would match nothing
 	entries, err := os.ReadDir(dir)
@@ -239,7 +256,7 @@ func GetAll(ctx context.Context) ([]*waveobj.Effort, error) {
 		oid := strings.TrimSuffix(filepath.Base(path), effortExt)
 		unlock := lockPath(path)
 		e, err := load(path, oid)
-		if err == nil {
+		if err == nil && !share {
 			e = clone(e)
 		}
 		unlock()
@@ -303,7 +320,9 @@ func update(oid string, fn func(*waveobj.Effort) error, keepTs bool) error {
 	if !keepTs {
 		e.UpdatedTs = time.Now().UnixMilli()
 	}
-	return write(path, e)
+	// the cache gets its own copy: fn was handed e and may have kept it, and GetAllShared hands the cached object to
+	// readers, who must never see it change
+	return write(path, clone(e))
 }
 
 // Delete removes the effort's file. A missing effort is not an error, as with wstore.DBDelete. The efforts linked

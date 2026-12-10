@@ -34,12 +34,23 @@ const meterRosterEvery = 10 * time.Second
 var meterProc = procOf
 
 // JobMeterConfig wires pkg/jobmeter to wavesrv: it watches the agents the roster lists, and records each measured
-// command's peak in jobpeaks.Default under its pattern and its project.
+// command's peak in jobpeaks.Default under its pattern and its project. It measures only a command recordJobPeak can
+// keep: memgate.Pattern depends on the command string alone, so a compound command, a `wsh protect` line or a program
+// memgate rules light is known at discovery to be thrown away, and sampling it on every poll would be work whose result
+// is discarded.
 func JobMeterConfig() jobmeter.Config {
 	return jobmeter.Config{
 		Agents: newMeterAgents(time.Now),
 		OnDone: recordJobPeak,
+		Wants:  meterWants,
 	}
+}
+
+// meterWants is the meter's Wants: the commands memgate.Pattern gives a pattern. recordJobPeak keeps its own checks,
+// since the peak-dependent one (jobpeaks.Ran) cannot be decided ahead.
+func meterWants(command string) bool {
+	_, _, ok := memgate.Pattern(command)
+	return ok
 }
 
 // newMeterAgents is the meter's Agents: the live agent blocks as GetConsumersCommand finds them (the roster's rows, each

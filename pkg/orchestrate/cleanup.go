@@ -131,12 +131,13 @@ const blockMetaRunID = "agent:runid"
 // reapTreeHolders stops the engine sessions working in one of trees, skipping the runs in reaped. This dag's runs
 // are found by path - reviewers, whose ReviewRunID is cleared once their verdict applies, and replacements - and
 // every engine-launched block by its cwd, the source `wsh agents list` reads: a session can outlive its run's
-// record and still hold the tree.
+// record and still hold the tree. A cancel calls this once per task tree, so the runs and blocks are read shared (a row
+// is decoded only when it changed since the last read); nothing here writes into either.
 func reapTreeHolders(ctx context.Context, g *waveobj.TaskGroup, trees []string, reaped map[string]bool) {
 	if len(trees) == 0 {
 		return
 	}
-	if runs, err := wstore.GetChannelRuns(ctx, g.ChannelId); err != nil {
+	if runs, err := wstore.GetChannelRunsShared(ctx, g.ChannelId); err != nil {
 		log.Printf("dag %s: listing runs to reap %v: %v", g.OID, trees, err)
 	} else {
 		for _, run := range runs {
@@ -145,7 +146,7 @@ func reapTreeHolders(ctx context.Context, g *waveobj.TaskGroup, trees []string, 
 			}
 		}
 	}
-	blocks, err := wstore.DBGetAllObjsByType[*waveobj.Block](ctx, waveobj.OType_Block)
+	blocks, err := wstore.DBGetAllObjsByTypeShared[*waveobj.Block](ctx, waveobj.OType_Block)
 	if err != nil {
 		log.Printf("dag %s: listing sessions to reap %v: %v", g.OID, trees, err)
 		return

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"sync"
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -20,7 +19,9 @@ func resetWorkerBlocks(t *testing.T) {
 		workerBlocksMu.Lock()
 		workerBlocks = map[string]struct{}{}
 		workerBlocksMu.Unlock()
-		workerBlocksSeedOnce = sync.Once{}
+		workerBlocksSeedMu.Lock()
+		workerBlocksSeeded = false
+		workerBlocksSeedMu.Unlock()
 	}
 	reset()
 	oldLoad := workerBlocksLoadTabs
@@ -98,5 +99,33 @@ func TestWorkerBlocksSeedFailureLeavesTheSetEmpty(t *testing.T) {
 	workerBlocksAdd("b-after")
 	if got := workerBlocksList(); !slices.Equal(got, []string{"b-after"}) {
 		t.Errorf("list = %v, want [b-after]", got)
+	}
+}
+
+// a scan that fails is tried again on the next call, and once one succeeds the set holds the workers an earlier wavesrv
+// left open; after that success no call scans again
+func TestWorkerBlocksSeedRetriesAfterAFailedScan(t *testing.T) {
+	resetWorkerBlocks(t)
+	calls := 0
+	workerBlocksLoadTabs = func(context.Context) ([]*waveobj.Tab, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("the store is busy")
+		}
+		return []*waveobj.Tab{
+			{OID: "t-worker", BlockIds: []string{"b-w"}, Meta: waveobj.MetaMapType{waveobj.MetaKey_AgentParentTab: "t-parent"}},
+		}, nil
+	}
+	workerBlocksSeed(context.Background())
+	if workerBlocksAny() {
+		t.Fatalf("a failed scan left %v in the set", workerBlocksList())
+	}
+	workerBlocksSeed(context.Background())
+	if got := workerBlocksList(); !slices.Equal(got, []string{"b-w"}) {
+		t.Fatalf("after the retry the set is %v, want [b-w]", got)
+	}
+	workerBlocksSeed(context.Background())
+	if calls != 2 {
+		t.Errorf("the tab scan ran %d times, want 2: one failure, one success, then none", calls)
 	}
 }

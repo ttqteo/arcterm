@@ -24,6 +24,14 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-10
+- [ ] (arcterm) **A judge that fails while its agent sleeps tells it after the wake** (`failBrainstormSession`,
+  `deliverWhenAwake`; unit tests drive the tick and the hold, never a real sleep). In a brainstorm, start the judge on an
+  approach question, put the agent to sleep, and make the judge fail (stop its session's tab, or let it run past its
+  timeout). Wake the agent: after the wake's own message it gets one `brainstorm: judge failed: …` line, and the
+  judge's session was stopped only once (one stop in `waveapp.log`).
+- [ ] (arcterm) **An Undo's done hands back its own hold** (`BoardUndo.HoldId`, `Drawer.ReleaseUndo`). On a live
+  wavesrv, press Undo on a drawn turn, then at once ask the drawer for another drawing: it runs and lands (the done named
+  the hold, so the board was handed back at once, not a minute later by `no one ended its undo hold`).
 
 ### Study tips
 - [ ] (arcterm) Tips tab: a deep link rings its row once (`studytipsview.tsx`, `studyTipFocusAtom`; the `study-surface-tips` scenario reads the end state, never the motion). From a correction's `More`, the Reading card's tip, a Words card's tip or the Today tip line, open a tip: Study switches to Tips, the row scrolls smoothly into view and a ring fades in, holds about 2 s and fades out; leaving Tips and coming back does not ring it again. With reduced motion on the scroll is instant and the ring does not fade. Watch it with `node scripts/cdp/motion-trace.mjs` or by eye: no jump, no ring stuck on.
@@ -66,6 +74,16 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   list refreshes at once. Count: the git.exe children of wavesrv over 3 minutes with 6 agents fell from ~200 (2026-12-10).
 
 ## 2026-12-09
+- [ ] (arcterm) **An older Chat card's Undo leaves when a later turn draws** (`chatboardcard.tsx`, its Undo under
+  `AnimatePresence` with `microFade`; the scenarios `boards-chat` and `board-model-frame` check the end state only, never
+  the exit). In an agent's Chat, have it draw on a board (its card offers Undo), then have it draw on the same board
+  again: the older card's Undo fades out in about 140 ms, and the older card's row (name, facts, Open) does not jump or
+  shift sideways as it goes. With the OS set to reduce motion it just disappears.
+- [ ] (arcterm) **An Undo holds the board on the real drawer** (`Drawer.UndoBegin` / `UndoDone`, `undoBoardTurn`; the
+  scenarios `boards-chat` 6b and `board-model-frame` 3 and 5 run it against stubs, never a live wavesrv). On a board
+  whose agent drew a turn: press Undo in History: the drawing goes, the row reads undone and the toast says "Undid the
+  turn". Right after, ask the drawer for another drawing: it runs (the board was handed back) and lands. In
+  `waveapp.log` no line `no one ended its undo hold` appears.
 - [ ] (arcterm) **File subjects and routed calls stay flat** (`wps.ts` `publishFileEvent`, `global.ts`,
   `wshrpcutil-base.ts`; unit tests only, never run in the app). With 8 agents working for two hours, the
   `[census] wiring` line in `waveapp.log` keeps `file subjects` equal to the census's terminal count (one more while the
@@ -391,6 +409,12 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
   every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
   the box and the row folds back to the last used.
+- [ ] (arcterm) **Agent worker follow-ups (Kael sync chunks 26-33), not tried in the app.** Run `node
+  scripts/cdp/final-verify.mjs agent-workers` (steps 1-2: the orphan item draws the worker's name once, its sub line
+  reads `Worker <8 characters>`, Acknowledge stamps `agent:orphanack`). By hand: an orphan you Acknowledge closes about
+  an hour later on its own; a `/compact` typed into a pi worker whose parent handed it a turn sends the parent no
+  notice; killing a worker mid-turn (close its process) tells its parent "stopped before the turn you gave it ended";
+  under a project filter, an orphan whose tab slept still shows in the Needs you strip.
 - [ ] (arcterm) **Jobs popover: a capped RAM figure says "capped"** (`sizeLabel` in `frontend/app/cockpit/jobqueue.ts`,
   `jobpeaks.RAMShare`, branch `fix/jobqueue-idle-head`). With a command whose kept peaks × 1.2 pass a quarter of the
   RAM queued (record one with a big peak, or wait for one), its row reads "<quarter of RAM> capped", the tag sits

@@ -260,7 +260,7 @@ func newVerifyRig(t *testing.T) *verifyRig {
 		return func() { g.mu.Lock(); g.released++; g.mu.Unlock() }, nil
 	}
 	verifyNow = func() int64 { clock += 10; return clock }
-	t.Cleanup(func() { runVerifyCmd, holdSlot, verifyTimeout, verifyNow = prevRun, prevHold, prevTimeout, prevNow })
+	restoreAfterRuns(t, func() { runVerifyCmd, holdSlot, verifyTimeout, verifyNow = prevRun, prevHold, prevTimeout, prevNow })
 	return g
 }
 

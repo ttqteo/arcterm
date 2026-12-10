@@ -376,8 +376,9 @@ func (p *preview) shown(tab string, n int, now time.Time) (int, time.Time) {
 // the last 200 lines on a first connection (from below 0) and the lines from byte offset from on after a
 // reconnect, as the real stream has it; either way it carries the offsets of its first line and its end, so
 // the page's cursor and Last-Event-ID are real. A tab with held lines (the chat fixture's fx-stream and fx-kinds) leaves
-// them out until their time, then sends each as a chunk of its own after the backlog; its backlog and a
-// reconnect's hold only the lines that exist by then.
+// them out until their time, then sends them after the backlog as they come due: a line alone when the stream wakes
+// on time, the lines that came due together when it wakes late, as the real tail sends a chunk per batch and the
+// page appends whatever chunk arrives. Its backlog and a reconnect's hold only the lines that exist by then.
 func (p *preview) stream(ctx context.Context, tab string, from int64, sink remotemode.StreamSink) error {
 	a, err := p.lookup(tab)
 	if err != nil {

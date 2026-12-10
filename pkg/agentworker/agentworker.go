@@ -63,3 +63,11 @@ func NoticeLine(tabId, name string) string {
 	short := tabId[:min(8, len(tabId))]
 	return fmt.Sprintf("Worker %s (%q) is idle after the turn you gave it. Read its answer: wsh agents read %s", short, name, short)
 }
+
+// StoppedNoticeLine is the line a parent is told in NoticeLine's place when its worker's process exited before the turn
+// it gave ended (killed, crashed): the worker stopped, it did not finish, so the line says so and points at what it
+// wrote before it stopped.
+func StoppedNoticeLine(tabId, name string) string {
+	short := ShortTab(tabId)
+	return fmt.Sprintf("Worker %s (%q) stopped before the turn you gave it ended: its process exited. Read what it wrote: wsh agents read %s", short, name, short)
+}

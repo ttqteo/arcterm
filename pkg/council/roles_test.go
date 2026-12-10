@@ -30,7 +30,7 @@ func useTempConfig(t *testing.T) string {
 	}
 	prev := wavebase.ConfigHome_VarCache
 	wavebase.ConfigHome_VarCache = dir
-	t.Cleanup(func() { wavebase.ConfigHome_VarCache = prev })
+	restoreAfterRuns(t, func() { wavebase.ConfigHome_VarCache = prev })
 	rolesDir := filepath.Join(vaultDir, wconfig.VaultConfigDir)
 	if err := os.MkdirAll(rolesDir, 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", rolesDir, err)
