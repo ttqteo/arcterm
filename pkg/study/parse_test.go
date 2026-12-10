@@ -25,8 +25,9 @@ ALSO: Any idea why the Windows build keeps failing? Looks like zig isn't on PATH
 		Better: "Can you check why the Windows build is failing? I think it can't find zig.",
 		Also:   "Any idea why the Windows build keeps failing? Looks like zig isn't on PATH.",
 		Fixes: []wshrpc.StudyFix{
-			{Wrong: "is fail", Right: "is failing", Why: `Sau "is" dùng V-ing cho việc đang xảy ra.`, Kind: "is + verb"},
-			{Wrong: "zig is not found", Right: "it can't find zig", Why: "Câu chủ động nghe tự nhiên hơn.", Kind: "passive voice"},
+			// the kinds the model wrote are the fixed ids by now: "is + verb" is literal, "passive voice" belongs to no kind
+			{Wrong: "is fail", Right: "is failing", Why: `Sau "is" dùng V-ing cho việc đang xảy ra.`, Kind: "literal"},
+			{Wrong: "zig is not found", Right: "it can't find zig", Why: "Câu chủ động nghe tự nhiên hơn.", Kind: "other"},
 		},
 	}
 	if !reflect.DeepEqual(note, want) {
@@ -62,7 +63,7 @@ func TestParseNoteIsTolerantOfProseBulletsAndCase(t *testing.T) {
 		t.Fatalf("note = %#v %v", note, ok)
 	}
 	if len(note.Fixes) != 2 || note.Fixes[0].Right != "can you review" || note.Fixes[1].Wrong != "PR today" || note.Fixes[1].Right != "the PR today" ||
-		note.Fixes[1].Kind != "missing the" {
+		note.Fixes[1].Kind != "article" || note.Fixes[0].Kind != "other" { // "modal + verb" is no kind
 		t.Fatalf("fixes = %#v", note.Fixes)
 	}
 }
@@ -114,8 +115,8 @@ func TestParseNoteFixLinesNeedAnArrowAndTwoDifferentSides(t *testing.T) {
 	}
 	want := []wshrpc.StudyFix{
 		{Wrong: "build is fail", Right: "build is failing"},
-		{Wrong: "a", Right: "b", Why: "one | two | three", Kind: "kind"},
-		{Wrong: "c", Right: "d", Why: "vì", Kind: "kind"},
+		{Wrong: "a", Right: "b", Why: "one | two | three", Kind: "other"},
+		{Wrong: "c", Right: "d", Why: "vì", Kind: "other"},
 	}
 	if !reflect.DeepEqual(note.Fixes, want) {
 		t.Fatalf("fixes = %#v, want %#v (3 at most)", note.Fixes, want)
@@ -290,5 +291,170 @@ func TestParseNoteCutsALongSentence(t *testing.T) {
 	note, ok := ParseNote("reply", "SHORT: s\nWORD: stale | cũ | adjective | /x/ | "+long)
 	if !ok || len([]rune(note.Words[0].Sentence)) > noteSentenceRunes+1 {
 		t.Fatalf("sentence of %d runes", len([]rune(note.Words[0].Sentence)))
+	}
+}
+
+func TestParseNoteKindsPassThroughCategorizeKind(t *testing.T) {
+	cases := []struct{ line, kind string }{
+		{"FIX: a => b | vì | article", "article"},                // an id is itself
+		{"FIX: a => b | vì | third-s", "third-s"},                // an id with a dash
+		{"FIX: a => b | vì | Word-Order", "word-order"},          // in any case
+		{"FIX: a => b | vì | missing the", "article"},            // free text goes through the keyword table
+		{"FIX: a => b | vì | past tense in stories", "tense"},    //
+		{"FIX: a => b | vì | subject-verb agreement", "third-s"}, //
+		{"FIX: a => b | vì | modal verbs", "other"},              // no row knows it
+		{"FIX: a => b | vì |  ", ""},                             // no kind written: none made up
+		{"FIX: a => b | vì", ""},
+		{"FIX: a => b", ""},
+	}
+	for _, c := range cases {
+		note, ok := ParseNote("user", "BETTER: x\n"+c.line)
+		if !ok || len(note.Fixes) != 1 || note.Fixes[0].Kind != c.kind {
+			t.Errorf("%q: fixes = %#v (ok %v), want the kind %q", c.line, note.Fixes, ok, c.kind)
+		}
+		if note.Fixes[0].Tip != "" {
+			t.Errorf("%q: the parser set a tip mode %q: that is the service's call", c.line, note.Fixes[0].Tip)
+		}
+	}
+}
+
+func TestParseNoteAMixedMessageHasSaysAndVerdictFixWithNoFixes(t *testing.T) {
+	answer := `BETTER: Please clean up this function: merge the two functions into one.
+SAY: gộp 2 hàm lại => merge the two functions
+ALSO: Could you tidy this up? I want the two functions merged.`
+	note, ok := ParseNote("user", answer)
+	if !ok {
+		t.Fatal("not ok")
+	}
+	want := wshrpc.StudyNote{
+		Kind: "user", State: "done", Verdict: "fix",
+		Better: "Please clean up this function: merge the two functions into one.",
+		Also:   "Could you tidy this up? I want the two functions merged.",
+		Says:   []wshrpc.StudySay{{Vi: "gộp 2 hàm lại", En: "merge the two functions"}},
+	}
+	if !reflect.DeepEqual(note, want) {
+		t.Fatalf("note = %#v\nwant   %#v", note, want)
+	}
+	// SAY alone, with no BETTER, still makes a fix: the phrase is the correction
+	note, ok = ParseNote("user", "SAY: gộp 2 hàm lại => merge the two functions")
+	if !ok || note.Verdict != "fix" || note.Better != "" || len(note.Says) != 1 {
+		t.Errorf("SAY alone = %#v %v, want verdict fix with the say", note, ok)
+	}
+}
+
+func TestParseNoteSayLines(t *testing.T) {
+	answer := strings.Join([]string{
+		"BETTER: Please clean up this function and merge the two functions. It should not break the build.",
+		"SAY: “gộp 2 hàm lại” → “merge the two functions”", // the arrows and quotes a FIX line takes
+		"- **SAY:** không làm hỏng build => `not break the build`",
+		"SAY: no arrow here",
+		"SAY:  => merge",
+		"SAY: gộp =>  ",
+		"SAY: same => Same",
+		"say: chạy thử -> try it out",
+		"FIX: it should not breaks => it should not break | Sau \"should not\" dùng động từ nguyên mẫu. | tense",
+		"ALSO: Merge them, and keep the build green.",
+	}, "\n")
+	note, ok := ParseNote("user", answer)
+	if !ok || note.Verdict != "fix" || len(note.Fixes) != 1 {
+		t.Fatalf("note = %#v %v, want verdict fix with the one FIX", note, ok)
+	}
+	want := []wshrpc.StudySay{
+		{Vi: "gộp 2 hàm lại", En: "merge the two functions"},
+		{Vi: "không làm hỏng build", En: "not break the build"},
+		{Vi: "chạy thử", En: "try it out"},
+	}
+	if !reflect.DeepEqual(note.Says, want) {
+		t.Errorf("says = %#v\nwant  %#v (a line with no arrow, an empty side or two equal sides is dropped)", note.Says, want)
+	}
+	if note.Fixes[0].Kind != "tense" {
+		t.Errorf("the FIX beside the SAY lines = %#v", note.Fixes[0])
+	}
+}
+
+func TestParseNoteSayWinsOverGoodAndInenWinsOverSay(t *testing.T) {
+	// a say is a correction: the message is no "good" one
+	note, ok := ParseNote("user", "BETTER: Merge the two functions.\nGOOD: nice\nSAY: gộp 2 hàm => merge the two functions")
+	if !ok || note.Verdict != "fix" || note.Good != "" || len(note.Says) != 1 || len(note.Fixes) != 0 {
+		t.Errorf("SAY and GOOD = %#v %v, want verdict fix", note, ok)
+	}
+	// the answer of the Vietnamese shape holds no say
+	note, ok = ParseNote("user", "INEN: Merge the two functions.\nSAY: gộp 2 hàm => merge the two functions")
+	if !ok || note.Verdict != "vi" || note.InEN != "Merge the two functions." || note.Says != nil {
+		t.Errorf("INEN and SAY = %#v %v, want verdict vi with no says", note, ok)
+	}
+	// SAY lines that name nothing make no fix
+	if note, ok := ParseNote("user", "SAY: no arrow\nSAY: a => A"); ok {
+		t.Errorf("SAY lines with nothing in them = %#v, want not ok", note)
+	}
+	// a note with no SAY has none, not an empty list
+	if note, _ := ParseNote("user", "BETTER: x\nFIX: a => b | v | article"); note.Says != nil {
+		t.Errorf("Says = %#v on a note with no SAY line, want nil", note.Says)
+	}
+}
+
+func TestParseNoteAReadingTip(t *testing.T) {
+	body := "OWN: Read this.\nSHORT: s\nVI: v\n"
+	cases := []struct {
+		name, line string
+		want       *wshrpc.StudyReadTip
+	}{
+		{"skim", "TIP: skim", &wshrpc.StudyReadTip{Id: "read-skim"}},
+		{"long sentence", "TIP: long-sentence | s | subj | verb",
+			&wshrpc.StudyReadTip{Id: "read-long-sentence", Sentence: "s", Subject: "subj", Verb: "verb"}},
+		{"the ids in full, any case", "**Tip:** READ-SKIM", &wshrpc.StudyReadTip{Id: "read-skim"}},
+		{"spaces for dashes", "TIP: long sentence | The build, which we cache, fails. | The build | fails",
+			&wshrpc.StudyReadTip{Id: "read-long-sentence", Sentence: "The build, which we cache, fails.", Subject: "The build", Verb: "fails"}},
+		{"a sentence with a bar in it", "TIP: long-sentence | a | b sentence | subj | verb",
+			&wshrpc.StudyReadTip{Id: "read-long-sentence", Sentence: "a | b sentence", Subject: "subj", Verb: "verb"}},
+		{"no subject or verb", "TIP: long-sentence | A very long sentence.",
+			&wshrpc.StudyReadTip{Id: "read-long-sentence", Sentence: "A very long sentence."}},
+		{"skim with extra fields", "TIP: skim | ignored", &wshrpc.StudyReadTip{Id: "read-skim"}},
+		{"an unknown tip", "TIP: banana", nil},
+		{"a long sentence with no sentence", "TIP: long-sentence", nil},
+		{"a long sentence with an empty sentence", "TIP: long-sentence |  | subj | verb", nil},
+		{"no tip line", "ALSO: nothing", nil},
+	}
+	for _, c := range cases {
+		note, ok := ParseNote("reading", body+c.line)
+		if !ok || note.Own != "Read this." || note.Short != "s" || note.Vi != "v" {
+			t.Errorf("%s: a bad or good TIP made the note %#v %v, want it ok and whole", c.name, note, ok)
+			continue
+		}
+		if !reflect.DeepEqual(note.Tip, c.want) {
+			t.Errorf("%s: tip = %#v, want %#v", c.name, note.Tip, c.want)
+		}
+	}
+	// a bad TIP before a good one: the good one is taken
+	note, _ := ParseNote("reading", body+"TIP: banana\nTIP: skim")
+	if note.Tip == nil || note.Tip.Id != "read-skim" {
+		t.Errorf("a bad TIP then a good one = %#v", note.Tip)
+	}
+	// the first good one wins
+	note, _ = ParseNote("reading", body+"TIP: skim\nTIP: long-sentence | s | a | b")
+	if note.Tip == nil || note.Tip.Id != "read-skim" {
+		t.Errorf("two good TIP lines = %#v", note.Tip)
+	}
+	// a TIP is no reason for a note: with none of the four lines the note is still not ok
+	if note, ok := ParseNote("reading", "TIP: skim"); ok {
+		t.Errorf("a TIP alone = %#v, want not ok", note)
+	}
+	// the other kinds take no TIP
+	if note, _ := ParseNote("reply", "SHORT: s\nTIP: skim"); note.Tip != nil {
+		t.Errorf("a reply with a TIP line = %#v", note.Tip)
+	}
+}
+
+func TestParseNoteATipsFieldsAreCut(t *testing.T) {
+	long := strings.Repeat("word ", 300)
+	note, ok := ParseNote("reading", "SHORT: s\nTIP: long-sentence | "+long+" | "+long+" | "+long)
+	if !ok || note.Tip == nil {
+		t.Fatalf("note = %#v %v", note, ok)
+	}
+	if n := len([]rune(note.Tip.Sentence)); n > noteTipSentenceRunes+1 {
+		t.Errorf("the tip's sentence has %d runes, want at most %d", n, noteTipSentenceRunes)
+	}
+	if len([]rune(note.Tip.Subject)) > noteTipPartRunes+1 || len([]rune(note.Tip.Verb)) > noteTipPartRunes+1 {
+		t.Errorf("the tip's subject and verb have %d and %d runes, want at most %d", len([]rune(note.Tip.Subject)), len([]rune(note.Tip.Verb)), noteTipPartRunes)
 	}
 }

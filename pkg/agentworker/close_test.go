@@ -97,3 +97,46 @@ func TestDueClose(t *testing.T) {
 		}
 	}
 }
+
+// An orphan has no notice: its answer reached the person, whose Acknowledge (agent:orphanack) stands in for the notice.
+// It was put to sleep when it became an orphan, before the Acknowledge, so its hour counts from the later of the two.
+func TestDueCloseAnAcknowledgedOrphan(t *testing.T) {
+	const minute = int64(60_000)
+	orphaned := int64(1_000_000_000_000)
+	ack := orphaned + 30*minute
+	// asleep since it became an orphan, its marks cleared by the Acknowledge, never told a parent
+	acked := CloseFacts{Sleeping: orphaned + 1_000, TurnEnd: orphaned - 5_000, OrphanAck: ack}
+	with := func(f CloseFacts, edit func(*CloseFacts)) CloseFacts {
+		edit(&f)
+		return f
+	}
+
+	cases := []struct {
+		name  string
+		facts CloseFacts
+		now   time.Time
+		want  bool
+	}{
+		{"an hour after the Acknowledge", acked, time.UnixMilli(ack).Add(CloseAfter), true},
+		{"a minute short of an hour after the Acknowledge, though asleep longer", acked, time.UnixMilli(ack).Add(CloseAfter - time.Minute), false},
+		{"re-slept after the Acknowledge: an hour from the new sleep",
+			with(acked, func(f *CloseFacts) { f.Sleeping = ack + 10*minute }), time.UnixMilli(ack + 10*minute).Add(CloseAfter), true},
+		{"re-slept after the Acknowledge, an hour from the Acknowledge only",
+			with(acked, func(f *CloseFacts) { f.Sleeping = ack + 10*minute }), time.UnixMilli(ack).Add(CloseAfter), false},
+		{"awake", with(acked, func(f *CloseFacts) { f.Sleeping = 0 }), time.UnixMilli(ack).Add(2 * CloseAfter), false},
+		{"its process runs", with(acked, func(f *CloseFacts) { f.ProcessRunning = true }), time.UnixMilli(ack).Add(2 * CloseAfter), false},
+		{"the person typed a turn into it after the Acknowledge",
+			with(acked, func(f *CloseFacts) { f.TurnEnd = ack + minute; f.Sleeping = ack + 2*minute }), time.UnixMilli(ack).Add(24 * time.Hour), false},
+		{"a new turn is owed", with(acked, func(f *CloseFacts) { f.NoticeOwed = ack + minute }), time.UnixMilli(ack).Add(2 * CloseAfter), false},
+		{"orphaned again and not yet acknowledged",
+			with(acked, func(f *CloseFacts) { f.OrphanTs = ack + minute }), time.UnixMilli(ack).Add(2 * CloseAfter), false},
+		// a notice delivered after the Acknowledge (a turn handed and told since) is the newer: the worker's own rule reads it
+		{"a notice newer than the Acknowledge, the sleep before it",
+			with(acked, func(f *CloseFacts) { f.NoticeTs = ack + minute }), time.UnixMilli(ack).Add(2 * CloseAfter), false},
+	}
+	for _, c := range cases {
+		if got := DueClose(c.facts, c.now); got != c.want {
+			t.Errorf("%s: DueClose = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

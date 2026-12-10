@@ -29,6 +29,47 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   watches the frames). Reload arcterm, then open a channel whose live run you have not opened since (its project in the
   Brief). The sheet's header (the run's id and "orchestrator run") is there at once and the body fills in a beat later;
   the launcher ("run this in <project>", the goal field) never shows between them.
+- [ ] (arcterm) **A judge that fails while its agent sleeps tells it after the wake** (`failBrainstormSession`,
+  `deliverWhenAwake`; unit tests drive the tick and the hold, never a real sleep). In a brainstorm, start the judge on an
+  approach question, put the agent to sleep, and make the judge fail (stop its session's tab, or let it run past its
+  timeout). Wake the agent: after the wake's own message it gets one `brainstorm: judge failed: …` line, and the
+  judge's session was stopped only once (one stop in `waveapp.log`).
+- [ ] (arcterm) **An Undo's done hands back its own hold** (`BoardUndo.HoldId`, `Drawer.ReleaseUndo`). On a live
+  wavesrv, press Undo on a drawn turn, then at once ask the drawer for another drawing: it runs and lands (the done named
+  the hold, so the board was handed back at once, not a minute later by `no one ended its undo hold`).
+
+### Study tips
+- [ ] (arcterm) Tips tab: a deep link rings its row once (`studytipsview.tsx`, `studyTipFocusAtom`; the `study-surface-tips` scenario reads the end state, never the motion). From a correction's `More`, the Reading card's tip, a Words card's tip or the Today tip line, open a tip: Study switches to Tips, the row scrolls smoothly into view and a ring fades in, holds about 2 s and fades out; leaving Tips and coming back does not ring it again. With reduced motion on the scroll is instant and the ring does not fade. Watch it with `node scripts/cdp/motion-trace.mjs` or by eye: no jump, no ring stuck on.
+- [ ] (arcterm) The `tip` chip unfolds under a fix (`chatstudyview.tsx`; `study-chat` checks the end state only). Make the same kind of mistake in four messages (a missing `the`, say): the first three corrections show the tip line under the fix, from the fourth a small `tip` button sits beside the kind. Click it: the line opens in place and eases open instead of jumping, the correction box grows with it and the messages below move with it; a second click folds it the same way; `More` on it opens Tips at that kind's row. A correction and a Reading card arriving with the new rows (Say, tip) should still fade in as before.
+- [ ] (arcterm) The use-it box after Good or Easy (`studywordsview.tsx`, `studyuseit.ts`; the scenario reads end states). On Study → Words grade a card Good or Easy: the box `Use it in a sentence about your work` appears in place of the grade buttons without taking focus, `Space` goes on to the next card, `W` or a click focuses it. `Esc` with the cursor in the box: the box loses focus and the Study surface stays (the textarea only calls React `stopPropagation`, which does not help if the global keydown dispatcher listens below the React root, so watch that the surface does not also go back); a second `Esc` then does the normal surface back. Send a sentence with the word (`Enter`): it shows it is working during the 3-5 s haiku call, then the Better line, any fixes with their tip and `You used it right` fold open under the box (`springFoldHeight`) with no jump of the card, and the cursor moves to `Next card` unless you had clicked into another field meanwhile; `Space` or `Enter` then goes on.
+- [ ] (arcterm) Words of the day (`daily.go`, `studytodayview.tsx`; the scenarios stub `daily`, so the real list was never read). On the first read of a new day open the Study tab's Today: `Words of the day 0/10` lists ten words with their meaning (your New notebook words first, then the built-in lists). The block fades in when the state read arrives, not before. Grade one in Words: its check appears, the count reads 1/10, and the tab's dot stays until the typed practice and all ten are done. `Learn them` opens the Words review (older due cards come first, then the day's new words). New words outside the list read `waits for a day's list` in Words and are not in the review queue; on a second machine over the synced vault the same ten words show.
+- [ ] (arcterm) The switch label at 9:00 and 18:00 in the real app (`pkg/study/schedule.go` `StartSchedule`, `studytoggle.ts`; unit tests call the tick with a time of their own, and the scenario only stubs `until` and `offtoday`). With the default hours (Mon–Fri 9:00–18:00) and Chat open on a Claude agent, change nothing across 9:00 on a working day: the switch turns on by itself and reads `English only · all agents · until 18:00`; across 18:00 it turns off and reads `English: off`. Turn it off at 10:00: it reads `English: off for today` and stays off until 9:00 of the next working day; click it and it is on again. A sleeping laptop that wakes at 19:00 must come up off. The first launch of this build on a working day inside the hours (no `schedule.json` yet) turns English only on at once, even for someone who never used it: check that this is acceptable. The pill's width grows and shrinks as `· until 18:00` appears and goes while its fill fades; the text swap between `English: off` and `English: off for today` does not jump; at a narrow Chat width the longer pill does not push the footer out.
+- [ ] (arcterm) The rail Today's tip line and English hours editor (`studytodayview.tsx`, `studyrailstore.ts`; `study-rail` steps 11 to 17 read end states only, and at 300 px nothing was looked at). Tip of the day: the line sits above the questions and fades over 120 ms when the tip changes; a click opens Tips at it. English hours: `English hours: Mon–Fri 9:00–18:00 · Change` swaps with the editor by a fade; the `Off` switch's knob slides; Save writes the setting (Mon–Sat 8:30–17:30: the row reads it back, and an end not after the start is refused); focus returns to `Change` after Save, Cancel and `Esc`, and `Esc` with a select's popup open closes only the popup. Check the layout at the rail's narrowest width.
+- [ ] (arcterm) A real haiku answers the SAY and TIP lines (`prompts.go` `userSystem` and `readingSystem`, `parse.go`; every test uses a stub answer, so the prompts' wording never met the model). With English only on, send `Please clean up this function, ý là gộp 2 hàm lại`: the correction gives the whole sentence in English and a Say line `“gộp 2 hàm lại” → “merge the two functions”` (or the model's wording), no mistake is counted, and the English phrase is in the notebook. Paste a text of several paragraphs: the Reading card shows the skim tip; paste one very long sentence: it shows the sentence with its subject and verb in bold. Also check that Fix kinds come back as the fixed ids (a missing article reads `Articles (a/the)`, not `Other`).
+- [ ] (arcterm) Take the Tips tab's What's new picture (`CHANGELOG.md` has `<!-- shot: none -->` on its line because a run agent cannot take it). With the dev app on Study → Tips and some mistakes in the log, run `node scripts/whatsnew-shot.mjs study-tips` (`CDP_PORT` for a worktree app; add `--selector` if the tab is too tall), then swap the Tips tab line's `<!-- shot: none -->` for the comment it prints; `whatsnew.test.ts` checks the file's size.
+- [ ] (arcterm) word list: office "per my last email" — the Vietnamese says it sounds curt ("nghe hơi gắt"); a Vietnamese reader to confirm that nuance and that the gloss is not stronger than the English.
+- [ ] (arcterm) word list: office "bus factor" — no standard Vietnamese term; check that "số người tối thiểu mà nếu họ cùng nghỉ thì dự án đình trệ" reads as a clear paraphrase.
+- [ ] (arcterm) word list: office "story point" — the gloss writes "điểm story"; check whether Vietnamese teams keep "story point" untranslated, and say so in the gloss if they do.
+- [ ] (arcterm) word list: office "velocity" — the gloss paraphrases the agile sense ("lượng việc xong mỗi sprint"); a Vietnamese engineer to confirm it is the sense they use.
+- [ ] (arcterm) word list: office "tribal knowledge" — the gloss "kiến thức truyền miệng trong nhóm" is my paraphrase; check it does not read as folk tradition.
+- [ ] (arcterm) word list: office "bikeshedding" — check "tranh cãi mãi về chuyện vụn vặt" carries the point (a long argument over a trivial choice, because everyone can have an opinion on it).
+- [ ] (arcterm) word list: office "rebase" — the gloss was reworded to "chuyển các commit của một nhánh lên đầu nhánh khác"; check it is clear to a Vietnamese engineer, not only literal.
+- [ ] (arcterm) word list: office "test coverage" — a new entry that replaced "walk through" (a near-duplicate of interview "walk me through"); check "độ phủ của test" is the term Vietnamese teams use.
+- [ ] (arcterm) word list: office "triage" — the IPA /triˈɑːʒ/ stresses the second syllable (the verb); dictionaries also give /ˈtriːɑːʒ/; pick one if the stress should match the noun.
+- [ ] (arcterm) word list: academic "administrate" — a rare verb ("administer" is the usual one; this is the Academic Word List headword); check the sentence reads naturally.
+- [ ] (arcterm) word list: academic "consequent" — used mostly before a noun ("the consequent fall") or in "consequent upon"; check the gloss "kéo theo, do đó mà có" fits that use.
+- [ ] (arcterm) word list: academic "evaluate" — reworded to "thẩm định, đánh giá giá trị hoặc chất lượng" so it no longer matches "assess" ("đánh giá, ước định"); check the pair can be told apart.
+- [ ] (arcterm) word list: interview "behavioral question" — the gloss is "câu hỏi hành vi"; check a Vietnamese reader does not expect "câu hỏi tình huống" (the situational question).
+- [ ] (arcterm) word list: interview "STAR method" — the gloss spells S-T-A-R out in Vietnamese (tình huống, nhiệm vụ, hành động, kết quả); check that is the usual wording.
+- [ ] (arcterm) word list: interview "fresh graduate" — common in Vietnam, but native speakers more often say "recent graduate" or "new grad"; decide whether to keep it or swap it.
+- [ ] (arcterm) word list: interview "vest" — the gloss "được trao quyền sở hữu dần theo thời gian"; check it reads as the stock-option sense.
+- [ ] (arcterm) word list: interview "résumé" — `normWord` does not fold accents, so a notebook word `resume` is not seen as the same word and the daily list will not skip it; decide whether to fold accents or keep the plain spelling.
+- [ ] (arcterm) **Off-screen draw loops stop while the window shows** (`onscreen.ts`, `hologramview.tsx`,
+  `petview.tsx` walker, `cockpitoffice.tsx` frame clock; unit counters only, no CDP in the run). Form = hologram: fold to
+  Sprout and back; the corner hologram is moving the moment the window unfolds, with no blank or frozen frame. Sprout as
+  the pet: fold and unfold; he walks on from where he stood. Office view with someone nodding: switch to Jarvis and back;
+  the nod is running at once. The startup loader's assembling hologram plays as before. In a CDP trace while folded,
+  the hologram rAF loop (was 323 frames / 25 s) is gone.
 - [ ] (arcterm) **Fewer git processes, and nothing stale when you look** (`cardgitstore.ts`, `agentchanges.ts`
   `readAgentCounts`, `pollWhileShown` in `pagehidden.ts`, `devserversstore.ts`, `pkg/gitinfo/rangecache.go`; unit tests
   only, needs a build). With a few claude agents editing: their cards' `+N −M` pills still move as they edit. Minimize
@@ -38,6 +79,16 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   list refreshes at once. Count: the git.exe children of wavesrv over 3 minutes with 6 agents fell from ~200 (2026-12-10).
 
 ## 2026-12-09
+- [ ] (arcterm) **An older Chat card's Undo leaves when a later turn draws** (`chatboardcard.tsx`, its Undo under
+  `AnimatePresence` with `microFade`; the scenarios `boards-chat` and `board-model-frame` check the end state only, never
+  the exit). In an agent's Chat, have it draw on a board (its card offers Undo), then have it draw on the same board
+  again: the older card's Undo fades out in about 140 ms, and the older card's row (name, facts, Open) does not jump or
+  shift sideways as it goes. With the OS set to reduce motion it just disappears.
+- [ ] (arcterm) **An Undo holds the board on the real drawer** (`Drawer.UndoBegin` / `UndoDone`, `undoBoardTurn`; the
+  scenarios `boards-chat` 6b and `board-model-frame` 3 and 5 run it against stubs, never a live wavesrv). On a board
+  whose agent drew a turn: press Undo in History: the drawing goes, the row reads undone and the toast says "Undid the
+  turn". Right after, ask the drawer for another drawing: it runs (the board was handed back) and lands. In
+  `waveapp.log` no line `no one ended its undo hold` appears.
 - [ ] (arcterm) **File subjects and routed calls stay flat** (`wps.ts` `publishFileEvent`, `global.ts`,
   `wshrpcutil-base.ts`; unit tests only, never run in the app). With 8 agents working for two hours, the
   `[census] wiring` line in `waveapp.log` keeps `file subjects` equal to the census's terminal count (one more while the
@@ -363,6 +414,12 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
   every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
   the box and the row folds back to the last used.
+- [ ] (arcterm) **Agent worker follow-ups (Kael sync chunks 26-33), not tried in the app.** Run `node
+  scripts/cdp/final-verify.mjs agent-workers` (steps 1-2: the orphan item draws the worker's name once, its sub line
+  reads `Worker <8 characters>`, Acknowledge stamps `agent:orphanack`). By hand: an orphan you Acknowledge closes about
+  an hour later on its own; a `/compact` typed into a pi worker whose parent handed it a turn sends the parent no
+  notice; killing a worker mid-turn (close its process) tells its parent "stopped before the turn you gave it ended";
+  under a project filter, an orphan whose tab slept still shows in the Needs you strip.
 - [ ] (arcterm) **Jobs popover: a capped RAM figure says "capped"** (`sizeLabel` in `frontend/app/cockpit/jobqueue.ts`,
   `jobpeaks.RAMShare`, branch `fix/jobqueue-idle-head`). With a command whose kept peaks × 1.2 pass a quarter of the
   RAM queued (record one with a big peak, or wait for one), its row reads "<quarter of RAM> capped", the tag sits

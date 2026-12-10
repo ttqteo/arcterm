@@ -161,7 +161,8 @@ export function diffEvents(prev: NotifySnapshot | null, next: NotifySnapshot): N
                 // text (the reason) leaves out
                 const due = i.kind === "chunk-due";
                 const plan = i.kind === "plan-review";
-                // the orphan's text names the worker and carries the first line of its answer; its source, the worker, is the body
+                // the orphan's text names the worker and carries the first line of its answer; its source, the worker's short
+                // tab ("Worker <8 characters>"), is the body
                 const orphan = i.kind === "worker-orphan";
                 // a conductor's item names its initiative as the source, and its text says what waits
                 const label = INITIATIVE_LABEL[i.kind];

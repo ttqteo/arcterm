@@ -53,7 +53,8 @@ const DETAIL_KINDS = new Set([
     "session-ideas",
     // the source is just "Clean Slate": its text ("2 runs paused, 5 agents asleep") is what it stopped
     "clean-slate",
-    // the source is the worker's name: its text ("<name>: its parent ended. <first line of its answer>") is the answer
+    // the source is the worker's short tab ("Worker <8 characters>"): its text ("<name>: its parent ended. <first line of its
+    // answer>") names it and is the answer
     "worker-orphan",
     // the source is the initiative's title: the check-in's text ("4 chunks, twice the 2 planned") is the count, and the
     // finished one's is the first line of its report, and the review's is its branch line ("wave/init-e1 → main · 3 chunks ·

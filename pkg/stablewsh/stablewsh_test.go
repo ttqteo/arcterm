@@ -21,6 +21,24 @@ func writeTestFile(t *testing.T, path, body string) {
 	}
 }
 
+// statNow returns the file's identity read at once. On Windows os.Stat returns a FileInfo without the volume and file
+// index, and os.SameFile loads them later by opening the path again: after a replace the path names the new file, so a
+// FileInfo taken before it compares equal to one taken after. (*os.File).Stat fills them from the open handle. The
+// handle is closed before returning, since an open one would block the rename over the file.
+func statNow(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("opening %s: %v", path, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		t.Fatalf("stat %s: %v", path, err)
+	}
+	return info
+}
+
 func TestSync_copiesThenLeavesAnIdenticalCopyAlone(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "wsh-0.14.11-windows.x64.exe")
@@ -58,10 +76,7 @@ func TestSync_replacesAnIdenticalCopyThatCannotRun(t *testing.T) {
 	writeTestFile(t, src, "build 19")
 	dst := Path(filepath.Join(dir, "home"))
 	writeTestFile(t, dst, "build 19")
-	before, err := os.Stat(dst)
-	if err != nil {
-		t.Fatalf("stat before sync: %v", err)
-	}
+	before := statNow(t, dst)
 	prev := Runs
 	Runs = func(string) bool { return false }
 	t.Cleanup(func() { Runs = prev })
@@ -69,10 +84,7 @@ func TestSync_replacesAnIdenticalCopyThatCannotRun(t *testing.T) {
 	if err := Sync(src, dst); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	after, err := os.Stat(dst)
-	if err != nil {
-		t.Fatalf("stat after sync: %v", err)
-	}
+	after := statNow(t, dst)
 	if os.SameFile(before, after) {
 		t.Fatalf("an identical copy that cannot run was kept; want a new file in its place")
 	}
@@ -180,20 +192,14 @@ func TestHeal_replacesACopyThatNoLongerRuns(t *testing.T) {
 	writeTestFile(t, src, "build 19")
 	dst := Path(filepath.Join(dir, "home"))
 	writeTestFile(t, dst, "build 19")
-	before, err := os.Stat(dst)
-	if err != nil {
-		t.Fatalf("stat before heal: %v", err)
-	}
+	before := statNow(t, dst)
 	stubRuns(t, false)
 
 	healed, err := Heal(src, dst)
 	if err != nil || !healed {
 		t.Fatalf("Heal = %v, %v; want a replaced copy", healed, err)
 	}
-	after, err := os.Stat(dst)
-	if err != nil {
-		t.Fatalf("stat after heal: %v", err)
-	}
+	after := statNow(t, dst)
 	if os.SameFile(before, after) {
 		t.Fatalf("the killed copy was kept; want a new file in its place")
 	}

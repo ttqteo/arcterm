@@ -1759,3 +1759,64 @@ func TestReadAgentTranscriptBeforeTurns(t *testing.T) {
 		t.Errorf("no runtime: start %d, want the MaxLines read", rtn.Start)
 	}
 }
+
+// A tail or earlier read keeps the raw text of its sliding window and formats (outgoingLine) only the lines it returns:
+// formatting every line it passed was 4 GB of the 7.3 GB tail reads allocated, almost all of it on lines the window then
+// dropped. The lines, start, total and end are the same as when every line was formatted.
+func TestReadTranscriptTurnsFormatsOnlyReturnedLines(t *testing.T) {
+	const total, maxLines = 2000, 50
+	// a prompt, except every fourth line, a tool result with a screenshot (outgoingLine empties its base64)
+	raw := make([]string, total)
+	for i := range raw {
+		if i%4 == 3 {
+			raw[i] = fmt.Sprintf(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t%d","content":[{"type":"image","source":{"type":"base64","data":"U0hPVA==","media_type":"image/png"}}]}]}}`, i)
+		} else {
+			raw[i] = fmt.Sprintf(`{"type":"user","message":{"content":"p%d"}}`, i)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	content := strings.Join(raw, "\n") + "\n"
+	writeFile(t, path, content)
+
+	formatted := 0
+	orig := formatOutgoing
+	formatOutgoing = func(ln string) string {
+		formatted++
+		return outgoingLine(ln)
+	}
+	t.Cleanup(func() { formatOutgoing = orig })
+
+	check := func(name string, data wshrpc.CommandGetAgentTranscriptData, start, count int) {
+		t.Helper()
+		data.Path = path
+		formatted = 0
+		rtn := readAgentTranscriptOK(t, data)
+		if rtn.Start != start || len(rtn.Lines) != count || rtn.Total != total || rtn.End != int64(len(content)) || rtn.Partial {
+			t.Fatalf("%s: start %d, %d lines, total %d, end %d, partial %v; want start %d, %d lines, total %d, end %d",
+				name, rtn.Start, len(rtn.Lines), rtn.Total, rtn.End, rtn.Partial, start, count, total, len(content))
+		}
+		changed := 0
+		for i, ln := range rtn.Lines {
+			if want := outgoingLine(raw[start+i]); ln != want {
+				t.Fatalf("%s: line %d is %q, want %q", name, start+i, ln, want)
+			}
+			if ln != raw[start+i] {
+				changed++
+			}
+		}
+		if count >= 4 && changed == 0 {
+			t.Errorf("%s: no returned line was formatted, so the comparison shows nothing", name)
+		}
+		if formatted > len(rtn.Lines) {
+			t.Errorf("%s: formatted %d lines to return %d", name, formatted, len(rtn.Lines))
+		}
+	}
+
+	check("tail", wshrpc.CommandGetAgentTranscriptData{MaxLines: maxLines}, total-maxLines, maxLines)
+	check("before", wshrpc.CommandGetAgentTranscriptData{MaxLines: maxLines, Before: 1000}, 1000-maxLines, maxLines)
+	check("fromstart", wshrpc.CommandGetAgentTranscriptData{MaxLines: maxLines, FromStart: true}, 0, maxLines)
+	// the three turns before line 1000 start at line 996 (997 and 998 are prompts, 999 a tool result)
+	check("beforeturns", wshrpc.CommandGetAgentTranscriptData{MaxLines: maxLines, Before: 1000, BeforeTurns: 3, Runtime: "claude"}, 996, 4)
+	// every line, as Pi's full-history read asks: all of them are returned, so all are formatted
+	check("whole", wshrpc.CommandGetAgentTranscriptData{MaxLines: -1}, 0, total)
+}

@@ -7,6 +7,7 @@
 // is useHologramCanvas, which the startup loader (startuploader.tsx) draws its own hologram with.
 
 import { MOTION } from "@/app/element/motiontokens";
+import { whileOnScreen } from "@/app/element/onscreen";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { attentionAtom, cockpitWaitingCount, splitAttention } from "@/app/view/agents/attentionstore";
 import { channelMessagesAtom } from "@/app/view/agents/channelsstore";
@@ -79,9 +80,6 @@ export interface HologramCanvasInputs {
     reduce: boolean;
     // no GL context, or it was lost: the caller shows Sprout instead of an empty space
     onFail: () => void;
-    // false while the canvas is not on screen (a surface kept mounted under display:none): no scene is built and
-    // nothing draws until it is
-    shown?: boolean;
     // build the HUD part by part from the first frame (hologramscene.ts) instead of showing it whole
     assemble?: boolean;
     // false when the person is not looking at it (another surface than Jarvis, or the window without focus): it then
@@ -90,18 +88,24 @@ export interface HologramCanvasInputs {
 }
 
 // The size and `assemble` are read once, when the scene is built: a caller keys its canvas by the size, so a new size is
-// a new canvas. The loop starts once per mount and reads the rest through a ref, so a pose change never rebuilds the GL
-// context.
+// a new canvas. The loop reads the rest through a ref, so a pose change never rebuilds the GL context. It runs only while
+// the canvas is on screen (onscreen.ts whileOnScreen): the page shows, and the canvas has a box in view. Folded to
+// Sprout, the corner hologram sits under display:none and drew 323 frames in 25 s for nobody (2026-12-01 trace); no
+// scene is built and nothing draws until the canvas is seen, and it picks up the moment it is.
 export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>, inputs: HologramCanvasInputs) {
     const live = useRef(inputs);
     live.current = inputs;
 
     useEffect(() => {
+        const canvas = canvasRef.current;
+        if (canvas == null) {
+            return;
+        }
         let disposed = false;
-        let mod: typeof import("./hologramscene") | null = null;
         let scene: HologramScene | null = null;
         let raf = 0;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let stopWatching: (() => void) | undefined;
         let t = 0;
         let lastDraw = -Infinity;
         let mix: number = live.current.pose.asking;
@@ -111,90 +115,94 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
                 live.current.onFail();
             }
         };
-        // the next frame, after a sleep (hologrammodel.ts hologramWaitMs): never one at every refresh
-        const next = (waitMs: number) => {
-            if (waitMs <= 0) {
-                raf = requestAnimationFrame(frame);
-                return;
-            }
-            timer = setTimeout(() => {
-                timer = undefined;
-                raf = requestAnimationFrame(frame);
-            }, waitMs);
+        const halt = () => {
+            cancelAnimationFrame(raf);
+            clearTimeout(timer);
+            timer = undefined;
         };
-        const frame = (now: number) => {
-            const { pose: p, reduce: still, shown = true } = live.current;
-            const canvas = canvasRef.current;
-            if (document.hidden || mod == null || canvas == null || !shown) {
-                lastDraw = now;
-                // a still frame is drawn again when it shows again
-                stillKey = "";
-                next(hologramWaitMs("off", 0, 0));
-                return;
-            }
-            if (scene == null) {
-                // the declaration is live, so a theme picked since still reads through on the next mount
-                const rootStyle = getComputedStyle(document.documentElement);
-                const colours = mod.readHologramColours((name) => rootStyle.getPropertyValue(name).trim());
-                scene = mod.HologramScene.create(canvas, live.current.sizePx, colours, fail, live.current.assemble);
-                if (scene == null) {
-                    fail();
+        const loop = (mod: typeof import("./hologramscene")) => {
+            // the next frame, after a sleep (hologrammodel.ts hologramWaitMs): never one at every refresh
+            const next = (waitMs: number) => {
+                if (waitMs <= 0) {
+                    raf = requestAnimationFrame(frame);
                     return;
                 }
-            }
-            if (still) {
-                // no motion: the form the pose asks for, drawn once per change
-                mix = p.asking;
-                // the still HUD dims when quiet, so a change of either draws it again
-                const key = `${p.asking}|${p.quiet}`;
-                if (key !== stillKey) {
-                    stillKey = key;
-                    scene.draw(HOLOGRAM_STILL_T, hudFrame(p, true, mix));
+                timer = setTimeout(() => {
+                    timer = undefined;
+                    raf = requestAnimationFrame(frame);
+                }, waitMs);
+            };
+            const frame = (now: number) => {
+                const { pose: p, reduce: still } = live.current;
+                if (scene == null) {
+                    // the declaration is live, so a theme picked since still reads through on the next mount
+                    const rootStyle = getComputedStyle(document.documentElement);
+                    const colours = mod.readHologramColours((name) => rootStyle.getPropertyValue(name).trim());
+                    scene = mod.HologramScene.create(canvas, live.current.sizePx, colours, fail, live.current.assemble);
+                    if (scene == null) {
+                        fail();
+                        return;
+                    }
                 }
-                next(hologramWaitMs("still", 0, 0));
-                return;
-            }
-            const pace = hologramPace(p, mix, live.current.watched ?? true);
-            if (pace === "frozen") {
-                // held where it stands, not snapped to HOLOGRAM_STILL_T: a switch off Jarvis must not make it jump. The clock
-                // follows, so it moves on from here, not from a 100 ms step, when it draws again.
+                if (still) {
+                    // no motion: the form the pose asks for, drawn once per change
+                    mix = p.asking;
+                    // the still HUD dims when quiet, so a change of either draws it again
+                    const key = `${p.asking}|${p.quiet}`;
+                    if (key !== stillKey) {
+                        stillKey = key;
+                        scene.draw(HOLOGRAM_STILL_T, hudFrame(p, true, mix));
+                    }
+                    next(hologramWaitMs("still", 0, 0));
+                    return;
+                }
+                const pace = hologramPace(p, mix, live.current.watched ?? true);
+                if (pace === "frozen") {
+                    // held where it stands, not snapped to HOLOGRAM_STILL_T: a switch off Jarvis must not make it jump. The
+                    // clock follows, so it moves on from here, not from a 100 ms step, when it draws again.
+                    lastDraw = now;
+                    const key = `frozen|${p.asking}|${p.quiet}`;
+                    if (key !== stillKey) {
+                        stillKey = key;
+                        scene.draw(t, hudFrame(p, false, easeMix(mix)));
+                    }
+                    next(hologramWaitMs("still", 0, 0));
+                    return;
+                }
+                stillKey = "";
+                const fps = pace === "full" ? hologramFps(p, mix) : HOLOGRAM_AMBIENT_FPS;
+                const dt = now - lastDraw;
+                if (dt < 1000 / fps - 1) {
+                    // woken a refresh early: the next one is the draw's
+                    next(0);
+                    return;
+                }
                 lastDraw = now;
-                const key = `frozen|${p.asking}|${p.quiet}`;
-                if (key !== stillKey) {
-                    stillKey = key;
-                    scene.draw(t, hudFrame(p, false, easeMix(mix)));
-                }
-                next(hologramWaitMs("still", 0, 0));
-                return;
-            }
-            stillKey = "";
-            const fps = pace === "full" ? hologramFps(p, mix) : HOLOGRAM_AMBIENT_FPS;
-            const dt = now - lastDraw;
-            if (dt < 1000 / fps - 1) {
-                // woken a refresh early: the next one is the draw's
-                next(0);
-                return;
-            }
-            lastDraw = now;
-            const step = Math.min(dt, 1000 / HOLOGRAM_AMBIENT_FPS + 25);
-            t += step / 1000;
-            mix = stepMix(mix, p.asking, step);
-            scene.draw(t, hudFrame(p, false, easeMix(mix)));
-            next(hologramWaitMs("moving", pace === "full" ? hologramFps(p, mix) : HOLOGRAM_AMBIENT_FPS, 0));
+                const step = Math.min(dt, 1000 / HOLOGRAM_AMBIENT_FPS + 25);
+                t += step / 1000;
+                mix = stepMix(mix, p.asking, step);
+                scene.draw(t, hudFrame(p, false, easeMix(mix)));
+                next(hologramWaitMs("moving", pace === "full" ? hologramFps(p, mix) : HOLOGRAM_AMBIENT_FPS, 0));
+            };
+            return () => {
+                // the clock follows, so the form moves on from where it stood; a still or frozen frame is drawn again
+                lastDraw = performance.now();
+                stillKey = "";
+                raf = requestAnimationFrame(frame);
+                return halt;
+            };
         };
         import("./hologramscene")
-            .then((loaded) => {
-                if (disposed) {
-                    return;
+            .then((mod) => {
+                if (!disposed) {
+                    stopWatching = whileOnScreen(canvas, loop(mod));
                 }
-                mod = loaded;
-                raf = requestAnimationFrame(frame);
             })
             .catch(fail);
         return () => {
             disposed = true;
-            cancelAnimationFrame(raf);
-            clearTimeout(timer);
+            stopWatching?.();
+            halt();
             scene?.dispose();
         };
     }, []);

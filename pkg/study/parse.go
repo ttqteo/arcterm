@@ -25,6 +25,17 @@ const (
 	noteWordRunes     = 40
 	noteWordMaxTokens = 4
 	noteSentenceRunes = 240
+	// a reading tip's long sentence is long by choice, so it is cut later than a word's sentence; its subject and verb are
+	// a few words each
+	noteTipSentenceRunes = 500
+	noteTipPartRunes     = 80
+)
+
+// the reading tips a note may carry (StudyReadTip.Id), which are ids of the frontend's tips catalogue (studytips.ts); the
+// model writes them without the "read-"
+const (
+	readTipSkim         = "read-skim"
+	readTipLongSentence = "read-long-sentence"
 )
 
 var (
@@ -115,7 +126,9 @@ func firstTagged(lines []taggedLine, tag string) string {
 
 // parseFixLine reads `wrong => right | why | kind`. A line with no arrow, or with nothing on one side of it, or whose two
 // sides are the same, names no mistake. The why and the kind may be missing; with more than three `|` parts the last is
-// the kind and the ones between are the why.
+// the kind and the ones between are the why. A kind the model wrote comes back as one of the fixed kinds (CategorizeKind:
+// an id is itself, free text goes through the keyword table, and what no row knows is other); a line with no kind
+// written keeps none, since there is nothing to categorize.
 func parseFixLine(val string) (wshrpc.StudyFix, bool) {
 	loc := noteArrowRe.FindStringIndex(val)
 	if loc == nil {
@@ -130,7 +143,9 @@ func parseFixLine(val string) (wshrpc.StudyFix, bool) {
 		fix.Why = strings.TrimSpace(parts[1])
 	case len(parts) >= 3:
 		fix.Why = strings.TrimSpace(strings.Join(parts[1:len(parts)-1], "|"))
-		fix.Kind = strings.TrimSpace(parts[len(parts)-1])
+		if kind := stripWrap(parts[len(parts)-1]); kind != "" {
+			fix.Kind = CategorizeKind(kind)
+		}
 	}
 	if wrong == "" || right == "" || strings.EqualFold(wrong, right) {
 		return wshrpc.StudyFix{}, false
@@ -150,6 +165,80 @@ func parseFixes(lines []taggedLine, max int) []wshrpc.StudyFix {
 		}
 	}
 	return fixes
+}
+
+// parseSayLine reads `<Vietnamese phrase as written> => <the English used for it>`, with the arrows a FIX line takes. A
+// line with no arrow, with nothing on one side of it, or whose two sides are the same, names no phrase.
+func parseSayLine(val string) (wshrpc.StudySay, bool) {
+	loc := noteArrowRe.FindStringIndex(val)
+	if loc == nil {
+		return wshrpc.StudySay{}, false
+	}
+	say := wshrpc.StudySay{Vi: stripWrap(val[:loc[0]]), En: stripWrap(val[loc[1]:])}
+	if say.Vi == "" || say.En == "" || strings.EqualFold(say.Vi, say.En) {
+		return wshrpc.StudySay{}, false
+	}
+	return say, true
+}
+
+// parseSays is the SAY lines of a scan, in order, with no limit: each is one Vietnamese phrase of the message. Nil when
+// there is none.
+func parseSays(lines []taggedLine) []wshrpc.StudySay {
+	var says []wshrpc.StudySay
+	for _, l := range lines {
+		if l.tag != "SAY" {
+			continue
+		}
+		if say, ok := parseSayLine(l.val); ok {
+			says = append(says, say)
+		}
+	}
+	return says
+}
+
+// parseTipLine reads the value of a TIP line of a reading: `skim`, or `long-sentence | <the sentence> | <its subject> |
+// <its main verb>` (the id may carry the "read-", any case, spaces for the dashes). An unknown tip, and a long-sentence tip
+// with no sentence, are none. A sentence with a `|` in it is whole: the last two parts are the subject and the verb, and
+// with only one part after the id it is the sentence.
+func parseTipLine(val string) (wshrpc.StudyReadTip, bool) {
+	parts := strings.Split(val, "|")
+	id := strings.NewReplacer(" ", "-", "_", "-").Replace(strings.ToLower(stripWrap(parts[0])))
+	switch strings.TrimPrefix(id, "read-") {
+	case "skim":
+		return wshrpc.StudyReadTip{Id: readTipSkim}, true
+	case "long-sentence":
+		var sentence, subject, verb string
+		switch {
+		case len(parts) >= 4:
+			sentence, subject, verb = strings.Join(parts[1:len(parts)-2], "|"), parts[len(parts)-2], parts[len(parts)-1]
+		case len(parts) == 3:
+			sentence, subject = parts[1], parts[2]
+		case len(parts) == 2:
+			sentence = parts[1]
+		}
+		tip := wshrpc.StudyReadTip{
+			Id:       readTipLongSentence,
+			Sentence: clipRunes(stripWrap(sentence), noteTipSentenceRunes),
+			Subject:  clipRunes(stripWrap(subject), noteTipPartRunes),
+			Verb:     clipRunes(stripWrap(verb), noteTipPartRunes),
+		}
+		return tip, tip.Sentence != ""
+	}
+	return wshrpc.StudyReadTip{}, false
+}
+
+// parseReadTip is the first TIP line of a scan that names a tip, nil when none does: a bad TIP line is no reason to fail
+// the note, nor to lose a good one after it.
+func parseReadTip(lines []taggedLine) *wshrpc.StudyReadTip {
+	for _, l := range lines {
+		if l.tag != "TIP" {
+			continue
+		}
+		if tip, ok := parseTipLine(l.val); ok {
+			return &tip
+		}
+	}
+	return nil
 }
 
 // looksLikeIPA says a field is a pronunciation: between slashes or brackets.
@@ -207,26 +296,29 @@ func parseWords(lines []taggedLine, source string, max int) []wshrpc.StudyWord {
 // in state done; the session, key and time are the caller's. ok is false when the answer holds nothing to draw (the
 // model broke the format, or the kind is none of the three), so no note is stored.
 //
-//   - user: INEN is the Vietnamese shape (verdict vi). Else any FIX line makes verdict fix, with BETTER if it came.
-//     With no FIX line, BETTER and a GOOD line make verdict good (Good and Also), and BETTER alone is verdict fix.
-//     A GOOD line alone is verdict good.
+//   - user: INEN is the Vietnamese shape (verdict vi, and no says). Else any FIX or SAY line makes verdict fix, with BETTER
+//     if it came: the SAY lines are the Vietnamese phrases of a mostly English message with the English used for each
+//     (Says), and a message of says with no mistake is a fix with no Fixes. With no FIX or SAY line, BETTER and a GOOD
+//     line make verdict good (Good and Also), and BETTER alone is verdict fix. A GOOD line alone is verdict good. The
+//     kind of each FIX is one of the fixed kinds.
 //   - reading: Own is the OWN line, or the INEN line when they typed Vietnamese; Words (source paste, 10 at most), Short
-//     and Vi. Ok when any of the four came.
+//     and Vi, and Tip, the reading tip the TIP line names (nil when it names none, which never fails the note). Ok when
+//     any of the four came.
 //   - reply: Short, Vi and Words (source reply, 5 at most; none is fine). Ok when Short or Vi came: the words of an
 //     answer with neither would fill the notebook with a summary nobody can open.
 func ParseNote(kind, answer string) (wshrpc.StudyNote, bool) {
 	note := wshrpc.StudyNote{Kind: kind, State: wshrpc.StudyNoteState_Done}
 	switch kind {
 	case wshrpc.StudyKind_User:
-		lines := scanTagged(answer, tagSet("BETTER", "FIX", "GOOD", "INEN", "ALSO"))
+		lines := scanTagged(answer, tagSet("BETTER", "FIX", "GOOD", "INEN", "ALSO", "SAY"))
 		note.Also = firstTagged(lines, "ALSO")
 		inEN, better, good := firstTagged(lines, "INEN"), firstTagged(lines, "BETTER"), firstTagged(lines, "GOOD")
-		fixes := parseFixes(lines, noteMaxFixes)
+		fixes, says := parseFixes(lines, noteMaxFixes), parseSays(lines)
 		switch {
 		case inEN != "":
 			note.Verdict, note.InEN = wshrpc.StudyVerdict_Vi, inEN
-		case len(fixes) > 0:
-			note.Verdict, note.Better, note.Fixes = wshrpc.StudyVerdict_Fix, better, fixes
+		case len(fixes) > 0 || len(says) > 0:
+			note.Verdict, note.Better, note.Fixes, note.Says = wshrpc.StudyVerdict_Fix, better, fixes, says
 		case better != "" && good != "":
 			note.Verdict, note.Good = wshrpc.StudyVerdict_Good, good
 		case better != "":
@@ -238,7 +330,7 @@ func ParseNote(kind, answer string) (wshrpc.StudyNote, bool) {
 		}
 		return note, true
 	case wshrpc.StudyKind_Reading:
-		lines := scanTagged(answer, tagSet("OWN", "INEN", "WORD", "SHORT", "VI"))
+		lines := scanTagged(answer, tagSet("OWN", "INEN", "WORD", "SHORT", "VI", "TIP"))
 		note.Own = firstTagged(lines, "OWN")
 		if note.Own == "" {
 			note.Own = firstTagged(lines, "INEN")
@@ -248,6 +340,7 @@ func ParseNote(kind, answer string) (wshrpc.StudyNote, bool) {
 		if note.Own == "" && note.Short == "" && note.Vi == "" && len(note.Words) == 0 {
 			return wshrpc.StudyNote{}, false
 		}
+		note.Tip = parseReadTip(lines)
 		return note, true
 	case wshrpc.StudyKind_Reply:
 		lines := scanTagged(answer, tagSet("SHORT", "VI", "WORD"))

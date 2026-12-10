@@ -29,6 +29,37 @@ func frontmatterName(t *testing.T, doc string) string {
 	return ""
 }
 
+// frontmatterDescription returns the `description:` line of a SKILL.md, "" when it has none.
+func frontmatterDescription(doc string) string {
+	for line := range strings.SplitSeq(strings.ReplaceAll(doc, "\r\n", "\n"), "\n") {
+		if d, ok := strings.CutPrefix(line, "description:"); ok {
+			return strings.TrimSpace(d)
+		}
+	}
+	return ""
+}
+
+// maxDescription is the longest skill description the harnesses load (the Agent Skills limit).
+const maxDescription = 1024
+
+// TestRunsSkillDescriptionNamesWorkers pins that the runs skill's description, the only text skill matching reads,
+// names starting and closing a worker: the body teaches both, and an agent that never loads the skill never learns them.
+func TestRunsSkillDescriptionNamesWorkers(t *testing.T) {
+	doc, err := fs.ReadFile(FS, "runs/SKILL.md")
+	if err != nil {
+		t.Fatalf("runs/SKILL.md is not embedded: %v", err)
+	}
+	desc := frontmatterDescription(string(doc))
+	for _, want := range []string{"wsh agents start", "wsh agents close", "worker"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("runs' description does not mention %q", want)
+		}
+	}
+	if n := len([]rune(desc)); n > maxDescription {
+		t.Errorf("runs' description is %d characters, over the %d a harness loads", n, maxDescription)
+	}
+}
+
 // canvasIndexExample is the one-line canvas.json shape the design skill documents (the code span that opens with {"v":).
 var canvasIndexExample = regexp.MustCompile("`(\\{\"v\":[^`]*)`")
 
@@ -132,13 +163,7 @@ func TestGrillMeSkill(t *testing.T) {
 	}
 	// the description is the whole guard: Claude reads it to decide whether to load the skill, and every other
 	// shipped skill's description invites that. This one has to refuse first and say what the trigger is.
-	desc := ""
-	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		if d, ok := strings.CutPrefix(line, "description:"); ok {
-			desc = strings.TrimSpace(d)
-			break
-		}
-	}
+	desc := frontmatterDescription(text)
 	if desc == "" {
 		t.Fatalf("grill-me/SKILL.md has no description in its frontmatter")
 	}

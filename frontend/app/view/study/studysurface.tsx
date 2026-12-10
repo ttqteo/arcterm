@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Study surface (boards Dashboard.dc.html and Words.dc.html; docs/superpowers/specs/2026-12-09-english-study-mode-design.md):
-// how the English practice is going (Overview) and the notebook with its review cards (Words). The state of the toggle
+// how the English practice is going (Overview), the notebook with its review cards (Words) and the study tips with the
+// person's own mistake table (Tips; docs/superpowers/specs/2026-12-09-study-tips-design.md). The state of the toggle
 // and the level is wavesrv's, read through studystore.ts; this surface unmounts on a switch, so what the person had
 // open (the tab, the range, a search, a half-done review) lives in studysurfacestore.ts.
 
@@ -13,10 +14,12 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import { StudyOverviewView } from "./studyoverview";
 import { startStudyFeed, studyStateAtom } from "./studystore";
 import { openStudyTab, setStudyRange, studyRangeAtom, studyTabAtom, type StudyTab } from "./studysurfacestore";
+import { StudyTipsView, TIPS_LINE } from "./studytipsview";
 import { headerLine, OVERVIEW_RANGES, wordsLine } from "./studywords";
 import { StudyWordsView } from "./studywordsview";
 
-const TABS: readonly StudyTab[] = ["overview", "words"];
+const TABS: readonly StudyTab[] = ["overview", "words", "tips"];
+const TAB_LABEL: Record<StudyTab, string> = { overview: "Overview", words: "Words", tips: "Tips" };
 
 const PILL =
     "flex h-[28px] cursor-pointer items-center rounded-full border-0 px-[11px] text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
@@ -53,7 +56,7 @@ export function StudySurface() {
                 <div className="flex min-w-0 flex-col gap-[2px]">
                     <h1 className="m-0 text-title font-medium">Study</h1>
                     <div data-study-header className="text-[12.5px] text-muted">
-                        {tab === "overview" ? headerLine(state) : wordsLine(state)}
+                        {tab === "overview" ? headerLine(state) : tab === "words" ? wordsLine(state) : TIPS_LINE}
                     </div>
                 </div>
                 <div className="flex items-center gap-[4px]">
@@ -92,6 +95,17 @@ export function StudySurface() {
                                 </span>
                             ) : null}
                         </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            data-study-tab-btn="tips"
+                            aria-selected={tab === "tips"}
+                            tabIndex={tab === "tips" ? 0 : -1}
+                            onClick={() => openStudyTab("tips")}
+                            className={cn(PILL, tab === "tips" ? ON : OFF)}
+                        >
+                            Tips
+                        </button>
                     </div>
                     {tab === "overview" ? (
                         <>
@@ -116,14 +130,14 @@ export function StudySurface() {
             </header>
             <div
                 role="tabpanel"
-                aria-label={tab === "overview" ? "Overview" : "Words"}
+                aria-label={TAB_LABEL[tab]}
                 className={cn(
                     "flex min-h-0 flex-1 flex-col overflow-y-auto px-[36px] pb-[28px] [scrollbar-gutter:stable]",
                     // two columns on a wide window keep the card still and scroll the list inside its own column
                     tab === "words" && "lg:overflow-hidden"
                 )}
             >
-                {tab === "overview" ? <StudyOverviewView /> : <StudyWordsView />}
+                {tab === "overview" ? <StudyOverviewView /> : tab === "words" ? <StudyWordsView /> : <StudyTipsView />}
             </div>
         </div>
     );

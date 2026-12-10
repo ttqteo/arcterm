@@ -145,7 +145,7 @@ func TestABatchOfOneFailsWithoutBisecting(t *testing.T) {
 }
 
 func TestBisectBlamesTheLastLaneWhenOnlyItBreaks(t *testing.T) {
-	newFakeLead(t)
+	lead := newFakeLead(t)
 	f := threeLaneBatch(t, "")
 	calls := stubVerifyBreaksOn(t, "t-2.txt", "", nil)
 	await := awaitVerify(t)
@@ -155,11 +155,14 @@ func TestBisectBlamesTheLastLaneWhenOnlyItBreaks(t *testing.T) {
 
 	want := []string{TaskState_Done, TaskState_Done, TaskState_VerifyFailed}
 	if got := states(f.dag(t)); !reflect.DeepEqual(got, want) {
-		t.Fatalf("states = %v, want %v", got, want)
+		t.Fatalf("states = %v, want %v\nwake: %q", got, want, lead.sends)
 	}
-	// every prefix passed, so the whole batch runs once more in the clean tree, where t-2 breaks it again
+	// every prefix passed, so the whole batch runs once more in the clean tree, where t-2 breaks it again. Under load
+	// this saw 3 runs with the same states (2026-11-23): a bisect that stops on a tree step before its last Verify
+	// (moving the tree failed) blames t-2 too. The wake names that step's error; it was not kept, nor reproduced in
+	// 120 runs alone, 40 of its batch and two whole-package runs under a 6-8 core hog (2026-12-10).
 	if n := len(calls.list()); n != 4 {
-		t.Fatalf("one batch run, two bisect steps and the whole batch in the clean tree, got %d", n)
+		t.Fatalf("one batch run, two bisect steps and the whole batch in the clean tree, got %d\nwake: %q", n, lead.sends)
 	}
 }
 

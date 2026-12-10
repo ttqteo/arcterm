@@ -64,6 +64,10 @@ type Runner struct {
 	// the pick is saved: a pass that finds the reply still pending waits on it rather than make a second call. Guarded by
 	// mu, and made on first use.
 	routing map[string]chan struct{}
+	// work counts the goroutines the runner starts: its runs, and the router calls it starts outside a run. They save
+	// to whatever root the store points at when they get to it, so a caller that moves the store waits on work first
+	// (the tests' harness does, before the next test's root).
+	work sync.WaitGroup
 }
 
 const (
@@ -703,7 +707,7 @@ func (r *Runner) launchLocked(parent context.Context, id string, persist func() 
 		cancel()
 		return nil, nil, err
 	}
-	return c, func() { go r.drive(ctx, rn, id, w) }, nil
+	return c, func() { r.work.Go(func() { r.drive(ctx, rn, id, w) }) }, nil
 }
 
 // drive is the goroutine of one run: the work, then, while the person has replies nobody answered, an answers pass,
@@ -2686,7 +2690,7 @@ func (r *Runner) ReplyWith(id string, in ReplyIn) (*Council, error) {
 		return nil, err
 	}
 	if pr := findReply(saved, replyId); pr != nil && awaitsRoute(*pr) {
-		inBackground(func(ctx context.Context) { r.routeReply(ctx, id, replyId) })
+		r.inBackground(func(ctx context.Context) { r.routeReply(ctx, id, replyId) })
 	}
 	return saved, nil
 }
@@ -2698,12 +2702,12 @@ func (r *Runner) ReplyWith(id string, in ReplyIn) (*Council, error) {
 const routeTimeout = 2 * time.Minute
 
 // inBackground runs fn on a goroutine of its own, outside any run, under routeTimeout.
-func inBackground(fn func(ctx context.Context)) {
-	go func() {
+func (r *Runner) inBackground(fn func(ctx context.Context)) {
+	r.work.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), routeTimeout)
 		defer cancel()
 		fn(ctx)
-	}()
+	})
 }
 
 // awaitsRoute says pr is a message of the person's the router has not answered yet: its To is empty until it does.
@@ -3682,7 +3686,7 @@ func (r *Runner) MarkStale() {
 	}
 	for _, c := range list {
 		if slices.ContainsFunc(c.Replies, awaitsRoute) {
-			inBackground(func(ctx context.Context) { r.routePending(ctx, c.Id) })
+			r.inBackground(func(ctx context.Context) { r.routePending(ctx, c.Id) })
 		}
 	}
 }

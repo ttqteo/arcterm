@@ -44,6 +44,10 @@ type Config struct {
 	Agents func(t memusage.Table) []Agent // the agents to watch, given this poll's table
 	OnDone func(Done)                     // a measured command ended; called outside any lock
 	Poll   time.Duration                  // 0 is 2 s
+	// Wants says whether a command's peak is worth measuring; a command it refuses is never sampled and never reported.
+	// It is asked once per shell, when the shell is first found under an agent, with the command Done.Command would
+	// carry. nil measures every command.
+	Wants func(command string) bool
 }
 
 // seams is everything one poll reads from the machine besides the process table, so a test scripts a poll with no
@@ -95,11 +99,15 @@ type shell struct {
 // meter is the state kept between polls. One goroutine (Run) uses it.
 type meter struct {
 	shells map[int32]*shell
-	argvs  map[int32][]string // each process's argv, read once
+	// refused are the Bash-tool shells wants turned away, by pid, each with the agent it was found under: never
+	// sampled and never reported, and kept so wants is not asked about the same shell on every poll.
+	refused map[int32]int32
+	argvs   map[int32][]string        // each process's argv, read once
+	wants   func(command string) bool // Config.Wants; nil wants every command
 }
 
 func newMeter() *meter {
-	return &meter{shells: map[int32]*shell{}, argvs: map[int32][]string{}}
+	return &meter{shells: map[int32]*shell{}, refused: map[int32]int32{}, argvs: map[int32][]string{}}
 }
 
 // argvOf is pid's argv. It is read once and kept until pid leaves the process table; a read that found nothing (the
@@ -117,7 +125,8 @@ func (m *meter) argvOf(pid int32, s seams) []string {
 
 // step is one poll over the process table t: it finds the Bash-tool shells newly under agents, adds up each
 // shell's tree, and returns the commands whose shell has gone since the last poll, in shell pid order. A command
-// that was never sampled is not returned.
+// that was never sampled is not returned. A shell whose command m.wants turns away is asked about once, when it is
+// found, and then left alone: no footprint, no MSYS table, no Done.
 func (m *meter) step(t memusage.Table, agents []Agent, s seams) []Done {
 	for pid := range m.argvs {
 		if !t.Has(pid) {
@@ -137,10 +146,19 @@ func (m *meter) step(t memusage.Table, agents []Agent, s seams) []Done {
 			done = append(done, Done{BlockId: sh.block, Command: sh.command, Peak: sh.peak})
 		}
 	}
+	// a refused shell ends by the same rule, and reports nothing
+	for pid, agent := range m.refused {
+		if parent, ok := t.Parent(pid); !ok || parent != agent {
+			delete(m.refused, pid)
+		}
+	}
 
 	for _, a := range agents {
 		for _, kid := range t.Children(a.Pid) {
 			if _, ok := m.shells[kid]; ok {
+				continue
+			}
+			if _, ok := m.refused[kid]; ok {
 				continue
 			}
 			argv := m.argvOf(kid, s)
@@ -150,6 +168,10 @@ func (m *meter) step(t memusage.Table, agents []Agent, s seams) []Done {
 			}
 			command = resmon.HeldOriginal(command)
 			if strings.TrimSpace(command) == "" {
+				continue
+			}
+			if m.wants != nil && !m.wants(command) {
+				m.refused[kid] = a.Pid
 				continue
 			}
 			m.shells[kid] = &shell{block: a.BlockId, agent: a.Pid, command: command}
@@ -258,6 +280,7 @@ func Run(ctx context.Context, cfg Config) {
 		every = defaultPoll
 	}
 	m := newMeter()
+	m.wants = cfg.Wants
 	s := liveSeams(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()

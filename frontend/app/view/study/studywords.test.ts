@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     boldWord,
     cardFront,
+    cardTip,
     chartLevelRows,
     chartTicks,
     comesBack,
@@ -48,6 +49,16 @@ const DUE = word({ word: "flaky", vi: "không ổn định", due: NOW - DAY, str
 const LEARNING = word({ word: "strip", vi: "bỏ bớt", due: NOW + 4 * DAY, strength: 2 });
 const KNOWN = word({ word: "rollback", vi: "quay về bản trước", due: NOW + 30 * DAY, strength: 3, reps: 5 });
 const AGAIN = word({ word: "blocker", due: NOW + 5 * 60_000, interval: 0, strength: 0, reps: 3, lapses: 1 });
+// a New word a list added that today's list did not pick: wavesrv's `waiting`, due time already past
+const WAITING = word({
+    word: "stakeholder",
+    added: NOW - 2000,
+    due: NOW - 2000,
+    interval: 0,
+    strength: 0,
+    reps: 0,
+    waiting: true,
+});
 
 describe("stageOf", () => {
     it("mirrors pkg/study Stage: Known at strength 3, New while never reviewed, Learning in between", () => {
@@ -72,6 +83,11 @@ describe("isDue", () => {
         expect(isDue(word({ word: "x", due: NOW }), NOW)).toBe(true);
         expect(isDue(LEARNING, NOW)).toBe(false);
         expect(isDue(AGAIN, NOW)).toBe(false);
+    });
+
+    it("is never due for a waiting word, whatever its due time (D19: it waits for a day's list)", () => {
+        expect(isDue(WAITING, NOW)).toBe(false);
+        expect(isDue({ ...WAITING, waiting: false }, NOW)).toBe(true);
     });
 });
 
@@ -146,6 +162,20 @@ describe("filterWords", () => {
         filterWords(given, "all", "", NOW);
         expect(given.map((w) => w.word)).toEqual(["rollback", "flaky"]);
     });
+
+    it("lists a waiting word under All and New, after every word that has a time, and not under Due", () => {
+        const withWaiting = [...all, WAITING];
+        expect(filterWords(withWaiting, "all", "", NOW).map((w) => w.word)).toEqual([
+            "flaky",
+            "scope",
+            "blocker",
+            "strip",
+            "rollback",
+            "stakeholder",
+        ]);
+        expect(filterWords(withWaiting, "new", "", NOW).map((w) => w.word)).toEqual(["scope", "stakeholder"]);
+        expect(filterWords(withWaiting, "due", "", NOW).map((w) => w.word)).toEqual(["flaky", "scope"]);
+    });
 });
 
 describe("strengthDots", () => {
@@ -168,6 +198,10 @@ describe("nextReviewLabel", () => {
 
     it("says Due now once the time has come", () => {
         expect(nextReviewLabel(DUE, NOW)).toEqual({ text: "Due now", due: true });
+    });
+
+    it("says a waiting word waits for a day's list, not New and not Due now (D19)", () => {
+        expect(nextReviewLabel(WAITING, NOW)).toEqual({ text: "waits for a day's list", due: false });
     });
 
     it("says Known for a known word that is not due", () => {
@@ -273,11 +307,55 @@ describe("reviewQueue", () => {
         const graded = { ...DUE, due: NOW + 4 * DAY };
         expect(reviewQueue([graded, NEW], NOW, null, new Set(["flaky"])).map((w) => w.word)).toEqual(["scope"]);
     });
+
+    it("keeps a waiting word out of the plain queue (it is not due)", () => {
+        expect(reviewQueue([...all, WAITING], NOW).map((w) => w.word)).toEqual(["old", "flaky", "scope"]);
+    });
+
+    it("keeps the word whose use-it step is open on top, graded and no longer due, ahead of the rest", () => {
+        const graded = { ...DUE, due: NOW + 4 * DAY };
+        const q = reviewQueue([NEW, graded, LEARNING], NOW, null, new Set(["flaky"]), "flaky");
+        expect(q.map((w) => w.word)).toEqual(["flaky", "scope"]);
+    });
+
+    it("keeps that word on top of a named round too, though it is in the done set, and does not repeat it", () => {
+        const q = reviewQueue(all, NOW, ["strip", "flaky", "rollback"], new Set(["strip", "flaky"]), "Strip");
+        expect(q.map((w) => w.word)).toEqual(["strip", "rollback"]);
+        const again = reviewQueue(all, NOW, null, new Set(), "flaky");
+        expect(again.filter((w) => w.word === "flaky")).toHaveLength(1);
+        expect(again[0].word).toBe("flaky");
+    });
+
+    it("ignores a held word the notebook no longer holds", () => {
+        expect(reviewQueue([DUE], NOW, null, new Set(), "gone").map((w) => w.word)).toEqual(["flaky"]);
+    });
+});
+
+describe("cardTip", () => {
+    it("is one of the Words tips, and the same one for the same word every time", () => {
+        const ids = new Set(["words-chunks", "words-sentence", "words-spaced", "words-own-sentence"]);
+        for (const w of ["flaky", "scope", "rollback", "stakeholder", "Flaky"]) {
+            const tip = cardTip(w);
+            expect(ids.has(tip.id)).toBe(true);
+            expect(cardTip(w).id).toBe(tip.id);
+        }
+        expect(cardTip("Flaky").id).toBe(cardTip("flaky").id);
+    });
+
+    it("does not give every word the same tip", () => {
+        const words = ["flaky", "scope", "rollback", "stakeholder", "blocker", "strip", "heads-up", "deploy", "merge"];
+        expect(new Set(words.map((w) => cardTip(w).id)).size).toBeGreaterThan(1);
+    });
 });
 
 describe("soonestDue", () => {
     it("names the word that comes up next, the one not due yet", () => {
         expect(soonestDue([DUE, LEARNING, KNOWN, AGAIN], NOW)?.word).toBe("blocker");
+    });
+
+    it("does not name a waiting word: it has no time to come back at", () => {
+        expect(soonestDue([WAITING, LEARNING], NOW)?.word).toBe("strip");
+        expect(soonestDue([WAITING], NOW)).toBeNull();
     });
 
     it("is null when nothing waits", () => {

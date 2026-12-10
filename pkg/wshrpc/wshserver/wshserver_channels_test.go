@@ -5,6 +5,7 @@ package wshserver
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -86,6 +87,63 @@ func TestGetChannelRunCommandsLeaveOutABrainstormSession(t *testing.T) {
 	chgRtn, err = ws.GetChannelRunChangesCommand(ctx, wshrpc.CommandGetChannelRunChangesData{ChannelId: ch.OID, Known: held})
 	if err != nil || !slices.Equal(chgRtn.RunIds, want) || len(chgRtn.Runs) != 0 {
 		t.Fatalf("GetChannelRunChanges with the rest held = ids %v rows %v err=%v, want ids %v and no rows", chgRtn.RunIds, idsOf(chgRtn.Runs), err, want)
+	}
+}
+
+// A view polls a channel's run list, and a project's channel holds thousands of runs, so the command reads the shared
+// list: a full decode of every row on each poll was 9.7 GB of allocation in four hours. What it returns is what the
+// full-decode read returned, whole or cut to goalmax, and it writes into no run it was handed.
+func TestGetChannelRunsCommandLeavesSharedRunsUnmodified(t *testing.T) {
+	ctx := context.Background()
+	ws := &WshServer{}
+	ch, err := wstore.CreateChannel(ctx, "rpc-shared", "/p")
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	for i, run := range []waveobj.Run{
+		{ID: "gcr-long", Goal: strings.Repeat("goal ", 20), Report: "# report", Status: "done",
+			Evidence: &waveobj.RunEvidence{Hash: "h", Summary: "long summary", AddTotal: 3, Files: []waveobj.EvidenceFile{{}}}},
+		{ID: "gcr-plain", Goal: "short", Status: "planning"},
+		{ID: "gcr-check", Goal: "check", Status: "done", StageRole: jarvis.UsageRole_BuilderCheck},
+	} {
+		run.CreatedTs = int64(i + 1)
+		if err := wstore.AppendRun(ctx, ch.OID, run); err != nil {
+			t.Fatalf("append %s: %v", run.ID, err)
+		}
+	}
+
+	for _, goalMax := range []int{0, 20} {
+		rtn, err := ws.GetChannelRunsCommand(ctx, wshrpc.CommandGetChannelRunsData{ChannelId: ch.OID, GoalMax: goalMax})
+		if err != nil {
+			t.Fatalf("goalmax %d: %v", goalMax, err)
+		}
+		// what the full-decode read gave: every run but the brainstorm session's, whole or cut
+		fresh, err := wstore.GetChannelRuns(ctx, ch.OID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept, _ := withoutBrainstormSessions(fresh)
+		if want := listedRuns(kept, false, goalMax); !reflect.DeepEqual(rtn.Runs, want) || len(want) != 2 {
+			t.Fatalf("goalmax %d: GetChannelRuns = %+v, want %+v", goalMax, rtn.Runs, want)
+		}
+
+		shared, err := wstore.GetChannelRunsShared(ctx, ch.OID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(shared, fresh) {
+			t.Fatalf("goalmax %d: a shared run differs from its row after the call:\nshared %+v\nfresh  %+v", goalMax, shared, fresh)
+		}
+		byID := map[string]*waveobj.Run{}
+		for _, r := range shared {
+			byID[r.ID] = r
+		}
+		for _, r := range rtn.Runs {
+			cut := goalMax > 0 && r.ID == "gcr-long"
+			if cut == (byID[r.ID] == r) {
+				t.Errorf("goalmax %d: run %s: a cut run must be a copy, and an uncut one the shared run itself; the command read with GetChannelRuns, a full decode", goalMax, r.ID)
+			}
+		}
 	}
 }
 

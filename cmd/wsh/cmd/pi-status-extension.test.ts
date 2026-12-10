@@ -111,6 +111,21 @@ describe("registerWavetermStatus", () => {
         expect(pi.exec).toHaveBeenLastCalledWith("wsh", expect.arrayContaining(["--state", "idle"]));
     });
 
+    // a typed /compact's idle must not read as a turn's end (a worker's parent would be told of it): every compaction
+    // report carries --compaction, and a turn's own idle does not
+    it("marks every compaction report with --compaction, and no turn's", async () => {
+        const pi = fakePi();
+        registerWavetermStatus(pi, "wsh");
+        for (const ev of ["session_before_compact", "session_compact", "session_compact_failed"]) {
+            await pi.handlers.get(ev)![0]({ reason: "manual" }, sessionCtx());
+            expect(pi.exec).toHaveBeenLastCalledWith("wsh", expect.arrayContaining(["--compaction"]));
+        }
+        await pi.handlers.get("agent_start")![0]({}, sessionCtx());
+        expect(pi.exec.mock.lastCall[1]).not.toContain("--compaction");
+        await pi.handlers.get("agent_settled")![0]({}, sessionCtx());
+        expect(pi.exec.mock.lastCall[1]).not.toContain("--compaction");
+    });
+
     it("keeps a turn working across a compaction inside it", async () => {
         const pi = fakePi();
         registerWavetermStatus(pi, "wsh");

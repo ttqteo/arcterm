@@ -608,6 +608,23 @@ describe("buildNeedsYouRows: an initiative item's own project", () => {
         expect(rowsOf([orphan], "beta", { roster })).toHaveLength(1);
         expect(rowsOf([orphan], "alpha", { roster })).toHaveLength(0);
     });
+
+    // an orphan whose tab is asleep or gone from the roster is scoped by the folder the server names
+    // (pkg/jarvis/attention.go workerOrphanItems: the worker's main checkout), not hidden by every project filter
+    it("scopes an orphaned worker off the roster by its project folder", () => {
+        const orphan = item({
+            kind: "worker-orphan",
+            key: "worker-orphan:tab-w",
+            channelid: "",
+            runid: "",
+            taskid: "",
+            oref: "tab:tab-w",
+            projectpath: "/work/beta",
+        });
+        const pathProject = new Map([["/work/beta", "beta"]]);
+        expect(rowsOf([orphan], "beta", { roster: [], pathProject })).toHaveLength(1);
+        expect(rowsOf([orphan], "alpha", { roster: [], pathProject })).toHaveLength(0);
+    });
 });
 
 describe("kindLabel", () => {

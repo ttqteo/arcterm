@@ -19,8 +19,6 @@ import (
 // The mistake log: mistakes/YYYY-MM.jsonl, one line per FIX of a corrected message (ts, kind, wrong, right). A month a
 // file keeps two machines off one growing file. A line that does not parse (a torn write) is skipped.
 
-const otherKind = "other"
-
 type mistakeRow struct {
 	Ts    int64  `json:"ts"`
 	Kind  string `json:"kind"`
@@ -28,13 +26,10 @@ type mistakeRow struct {
 	Right string `json:"right"`
 }
 
-// normKind is the label mistakes are grouped by: lower-cased, spaces folded; a fix with no kind is "other".
+// normKind is the kind mistakes are grouped by: one of the fixed kinds (kinds.go). A row written before the fixed list
+// holds free text and is sorted into a kind each time it is read; a fix with no kind is "other".
 func normKind(kind string) string {
-	k := strings.ToLower(strings.Join(strings.Fields(kind), " "))
-	if k == "" {
-		return otherKind
-	}
-	return k
+	return CategorizeKind(kind)
 }
 
 // LogMistakes appends one line per fix to this month's file. A fix with neither a wrong nor a right span is skipped, and
@@ -95,7 +90,8 @@ func (v Vault) readMistakes(sinceMonth string) []mistakeRow {
 }
 
 // aggregate groups rows by kind. Total counts the rows at or after winFrom (all of them when winFrom is zero), Week the
-// ones in [weekFrom, weekTo); Example is the newest fix of the kind as "wrong → right". The most repeated come first.
+// ones in [weekFrom, weekTo); Example is the newest fix of the kind as "wrong → right", with Wrong and Right the same two
+// spans apart. The most repeated come first.
 func aggregate(rows []mistakeRow, loc *time.Location, winFrom, weekFrom, weekTo time.Time) []wshrpc.StudyMistakeCount {
 	type group struct {
 		count  wshrpc.StudyMistakeCount
@@ -121,7 +117,9 @@ func aggregate(rows []mistakeRow, loc *time.Location, winFrom, weekFrom, weekTo 
 		if !g.hasEg || r.Ts >= g.newest {
 			g.newest = r.Ts
 			g.hasEg = true
-			g.count.Example = strings.TrimSpace(r.Wrong) + " → " + strings.TrimSpace(r.Right)
+			g.count.Wrong = strings.TrimSpace(r.Wrong)
+			g.count.Right = strings.TrimSpace(r.Right)
+			g.count.Example = g.count.Wrong + " → " + g.count.Right
 		}
 	}
 	out := make([]wshrpc.StudyMistakeCount, 0, len(groups))

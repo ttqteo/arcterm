@@ -7,6 +7,8 @@
 
 export const ENGLISH_OFF_TEXT = "English: off";
 export const ENGLISH_ON_TEXT = "English only · all agents";
+/** Off after a turn-off inside the English hours: the schedule leaves it off until the next working day (decision 17). */
+export const ENGLISH_OFF_TODAY_TEXT = "English: off for today";
 
 export interface StudyToggleView {
     on: boolean;
@@ -18,13 +20,36 @@ export interface StudyToggleView {
     title: string;
 }
 
+/** The start of the day's English hours (`09:00`) out of the resolved setting wavesrv sends (`mon-fri 09:00-18:00`);
+ *  null for `off`, an empty or an unreadable one, so a tip never names a time it was not given. */
+function hoursStart(hours: string | undefined): string | null {
+    const m = /^[a-z]{3}-[a-z]{3} (\d{2}:\d{2})-\d{2}:\d{2}$/.exec(hours ?? "");
+    return m != null ? m[1] : null;
+}
+
 /** What the toggle shows for the state wavesrv holds; null until a read has succeeded, so a label that is still loading
- *  never flashes `English: off` at someone who has it on. */
-export function studyToggleView(state: Pick<StudyState, "englishonly" | "level"> | null): StudyToggleView | null {
+ *  never flashes `English: off` at someone who has it on.
+ *
+ *  Decision 17: on inside the English hours (`until` is the end of them) the pill adds `until 18:00`; off after a
+ *  turn-off inside them (`offtoday`, only sent while off with the schedule on) reads `English: off for today`, and its
+ *  tip says when the schedule turns it back on. Every other state keeps the labels it had before the schedule. */
+export function studyToggleView(
+    state: Pick<StudyState, "englishonly" | "level" | "until" | "offtoday" | "hours"> | null
+): StudyToggleView | null {
     if (state == null) {
         return null;
     }
     if (!state.englishonly) {
+        if (state.offtoday === true) {
+            const start = hoursStart(state.hours);
+            const back = start != null ? `at ${start} on your next working day` : "when your English hours next start";
+            return {
+                on: false,
+                text: ENGLISH_OFF_TODAY_TEXT,
+                level: null,
+                title: `English only is off for today\n\nYou turned it off during your English hours, so it stays off until your next working day. It turns back on ${back}. Click to turn it on now: replies in English at your level, your messages corrected, from your next message.`,
+            };
+        }
         return {
             on: false,
             text: ENGLISH_OFF_TEXT,
@@ -32,10 +57,19 @@ export function studyToggleView(state: Pick<StudyState, "englishonly" | "level">
             title: "English only is off\n\nTurn it on for every agent: replies in English at your level, your messages corrected, from your next message.",
         };
     }
+    const level = state.level !== "" ? state.level : null;
+    if (state.until != null && state.until !== "") {
+        return {
+            on: true,
+            text: `${ENGLISH_ON_TEXT} · until ${state.until}`,
+            level,
+            title: `English only is on for every agent\n\nReplies in English at your level, your messages corrected. It stays on until your English hours end at ${state.until}. The level changes every Monday. Click to turn it off: it then stays off until your next working day.`,
+        };
+    }
     return {
         on: true,
         text: ENGLISH_ON_TEXT,
-        level: state.level !== "" ? state.level : null,
+        level,
         title: "English only is on for every agent\n\nReplies in English at your level, your messages corrected. The level changes every Monday. Click to turn it off.",
     };
 }
