@@ -32,6 +32,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.0 — 2026-12-10
+
 ### Changed
 
 - On Windows, arcterm does much less work while its window is minimized or closed to the tray: it stops drawing until
