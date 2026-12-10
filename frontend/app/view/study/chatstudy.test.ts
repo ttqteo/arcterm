@@ -2,21 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { ChatItem } from "../agents/chatmodel";
+import type { AgentPart, ChatItem } from "../agents/chatmodel";
 import {
     ASK_AFTER_MS,
     askDecision,
     FRESH_MS,
     isFresh,
+    LONG_REPLY_WORDS,
     markLabel,
     markSentence,
     matchStudy,
     noteDraw,
     OWED_REPLY_MS,
     PENDING_LIFE_MS,
+    replyWorthSummary,
     sameTargets,
     studyTargets,
+    turnToolSteps,
     wakeAt,
+    WORK_TURN_TOOLS,
 } from "./chatstudy";
 import { tipById } from "./studytips";
 
@@ -70,10 +74,53 @@ describe("studyTargets", () => {
             parts: [
                 { kind: "prose", text: "early" },
                 { kind: "prose", text: "final answer" },
-                { kind: "work", work: {} as never },
+                { kind: "work", work: { actions: [] } as never },
             ],
         };
         expect(studyTargets([item])).toEqual([{ itemKey: "agent:1", role: "reply", text: "final answer" }]);
+    });
+
+    // a turn whose work stretches hold `steps` tool steps in all, split over two stretches, ending in `reply`
+    const turn = (steps: number, reply: string): ChatItem => {
+        const first = Math.floor(steps / 2);
+        const stretch = (n: number) => ({ kind: "work" as const, work: { actions: Array(n).fill({}) } as never });
+        return {
+            kind: "agent",
+            key: "agent:1",
+            parts: [
+                stretch(first),
+                { kind: "prose", text: "between" },
+                stretch(steps - first),
+                { kind: "prose", text: reply },
+            ],
+        };
+    };
+
+    it(`keeps the reply of an answer, a turn of fewer than ${WORK_TURN_TOOLS} tool steps`, () => {
+        const answer = turn(WORK_TURN_TOOLS - 1, "It is fixed.") as { parts: AgentPart[] };
+        expect(turnToolSteps(answer.parts)).toBe(WORK_TURN_TOOLS - 1);
+        expect(studyTargets([answer as ChatItem])).toHaveLength(1);
+    });
+
+    it(`leaves out a work turn's short reply (${WORK_TURN_TOOLS} tool steps or more, ${LONG_REPLY_WORDS} words or fewer)`, () => {
+        expect(studyTargets([turn(WORK_TURN_TOOLS, "Done. The build is green.")])).toEqual([]);
+        expect(studyTargets([turn(30, Array(LONG_REPLY_WORDS).fill("word").join(" "))])).toEqual([]);
+    });
+
+    it(`keeps a work turn's reply of more than ${LONG_REPLY_WORDS} words`, () => {
+        const long = Array(LONG_REPLY_WORDS + 1)
+            .fill("word")
+            .join(" ");
+        expect(studyTargets([turn(30, long)])).toEqual([{ itemKey: "agent:1", role: "reply", text: long }]);
+    });
+});
+
+describe("replyWorthSummary", () => {
+    it("counts words as runs of non-space, across lines", () => {
+        const words = (n: number) => Array(n).fill("w").join("\n ");
+        expect(replyWorthSummary(WORK_TURN_TOOLS, words(LONG_REPLY_WORDS))).toBe(false);
+        expect(replyWorthSummary(WORK_TURN_TOOLS, words(LONG_REPLY_WORDS + 1))).toBe(true);
+        expect(replyWorthSummary(0, "")).toBe(true);
     });
 });
 

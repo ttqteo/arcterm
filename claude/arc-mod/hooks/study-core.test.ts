@@ -3,6 +3,7 @@ import {
     beginArgs,
     beginPayload,
     endArgs,
+    LONG_REPLY_WORDS,
     parseBegin,
     STUDY_EFFORT,
     STUDY_MAX_TOKENS,
@@ -10,6 +11,8 @@ import {
     STUDY_TIMEOUT_MS,
     wantsStudy,
     wantsStudyReply,
+    wordCount,
+    WORK_TURN_TOOLS,
 } from "./study-core";
 
 describe("the model call", () => {
@@ -59,6 +62,31 @@ describe("wantsStudyReply", () => {
         expect(wantsStudyReply({ ...answered, reason: "aborted" }, true, false)).toBe(false);
         expect(wantsStudyReply({ ...answered, reason: "error" }, true, false)).toBe(false);
         expect(wantsStudyReply({ ...answered, answer: " \n" }, true, false)).toBe(false);
+    });
+
+    it(`is an answer: a turn of fewer than ${WORK_TURN_TOOLS} tool steps`, () => {
+        expect(wantsStudyReply(answered, true, false, 0)).toBe(true);
+        expect(wantsStudyReply(answered, true, false, WORK_TURN_TOOLS - 1)).toBe(true);
+    });
+
+    it(`is no work turn's (${WORK_TURN_TOOLS} tool steps or more) short reply, but is its reply of over ${LONG_REPLY_WORDS} words`, () => {
+        expect(wantsStudyReply(answered, true, false, WORK_TURN_TOOLS)).toBe(false);
+        const long = {
+            ...answered,
+            answer: Array(LONG_REPLY_WORDS + 1)
+                .fill("word")
+                .join(" "),
+        };
+        const edge = { ...answered, answer: Array(LONG_REPLY_WORDS).fill("word").join(" ") };
+        expect(wantsStudyReply(long, true, false, 40)).toBe(true);
+        expect(wantsStudyReply(edge, true, false, 40)).toBe(false);
+    });
+});
+
+describe("wordCount", () => {
+    it("counts runs of non-space, across lines and tabs", () => {
+        expect(wordCount("  Done.\n\nThe build\tis green. ")).toBe(5);
+        expect(wordCount(" \n ")).toBe(0);
     });
 });
 
