@@ -695,6 +695,27 @@ export function treeLineAsks(f: BrainstormFile, asking: boolean): boolean {
     return asking && f.run == null;
 }
 
+/** Pure: the quick button a brainstorm's sidebar row offers beside its line (brainstormrowline.tsx), as a permission
+ *  prompt's row offers Allow and Deny: `approve` once the builder check is answered and reviewed, `handoff` for a
+ *  kickoff ready to hand off (no builder check), each only while Approve is on (approveBlocker). Null for anything
+ *  else the brainstorm waits on (a question, a builder question, decisions to confirm), the agent writing, and a run
+ *  starting, queued or started. `waiting`: the row's agent asks and the file waits on the user, as its tree line reads. */
+export function rowApproveAction(
+    f: BrainstormFile,
+    waiting: boolean,
+    starting: StartingRunMark | null = null,
+    queued: QueuedForBrainstorm | null = null
+): "approve" | "handoff" | null {
+    if (!waiting || f.run != null || f.starting === true || f.queued === true || f.question != null) {
+        return null;
+    }
+    const reviewed = f.check != null ? f.check.yours.every((y) => y.a != null) : kickoffReady(f);
+    if (!reviewed || approveBlocker(f, starting, queued) != null) {
+        return null;
+    }
+    return f.check == null ? "handoff" : "approve";
+}
+
 // runText is what Arc knows of the brainstorm's run
 export function treeLine(f: BrainstormFile, asking: boolean, runText?: string): TreeLine {
     if (f.run != null) {

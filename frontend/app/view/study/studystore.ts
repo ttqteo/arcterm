@@ -63,6 +63,12 @@ export function setEnglishOnly(on: boolean): Promise<void> {
     return applyStudySet({ englishonly: on });
 }
 
+/** Puts a project English only left out back in (the chip `English: off in <project>`); `wsh study project off` leaves
+ *  one out. */
+export function setStudyProjectOn(project: string): Promise<void> {
+    return applyStudySet({ projecton: project });
+}
+
 /** A manual level change (`Keep Easy` / `Change level` on the Monday recap). */
 export function setStudyLevel(level: string): Promise<void> {
     return applyStudySet({ level });

@@ -80,6 +80,25 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   (and, on the next card, click the button): the Vietnamese takes the button's place, and the grade buttons under it
   move by one line at most, with no flash and no second fold-open of the answer. The next card hides the Vietnamese
   again.
+- [ ] (arcterm) **English only leaves a project out** (`pkg/study/projects.go`, `offProjectFor` in `studytoggle.ts`):
+  with English only on and `wsh study project off mit-thesis` run, an agent opened in `mit-thesis` (or a subfolder)
+  shows `English: off in mit-thesis` under the chat box, its placeholder is the Vietnamese one, and a message gets no
+  correction note and a reply with no English context. An arcterm agent still shows `English only · all agents`.
+  Clicking the chip in the thesis agent puts it back (`wsh study project list` then shows none). Check also an agent
+  whose roster project name differs from its folder: the chip may still say on while wavesrv leaves it out.
+- [ ] (arcterm) **A brainstorm's sidebar row: Approve and Keep talking** (`brainstormrowline.tsx`, `rowApproveAction` in
+  `brainstormmodel.ts`; scenario `chat-brainstorm-review` steps 13b–13c saw the line open over several frames and both
+  buttons record their lines; its fold-out was seen gone, not watched, and a kickoff's Hand off was not tried). Bring a
+  brainstorm to its reviewed builder check and look at its row in the sidebar: under "review builder check" a third line
+  slides open with Approve and Keep talking. Press Approve: the run launcher opens, and the line folds away on the same
+  reveal while the agent writes. On a kickoff ready to hand off the row says Hand off, which hands it to the conductor.
+- [ ] (arcterm) **A brainstorm's run line is no message of yours, and its turn is never unread**
+  (`brainstormsend.ts` openRunLauncher's `started` → `runqueuestore.ts` recordStartedBrainstorm; the hook's `notice`,
+  `turnOutcome` in `cmd/wsh/cmd/wshcmd-agenthook-commit.go`, `unreadagents.ts` nextUnread, `unreadturns.ts` startsTurn;
+  unit tests only, the dev app was not run). Approve a brainstorm and pick Start now, then switch to another agent:
+  Chat of the brainstorm's agent shows no `brainstorm: run <id>` bubble, only the run card at its end, and the agent's
+  sidebar row gets no unread count from its "the run has started" reply. Once the run lands, the line's place shows the
+  ✓ "Run · <name> · Landed" row. Needs a wsh rebuilt for the hook.
 - [ ] (arcterm) **The English check skips capital letters and the final full stop** (`skipFixRule` in
   `pkg/study/prompts.go`, `onlyCaseOrEndMark` in `pkg/study/parse.go`, commit 4c47fdf61; unit tests only, the dev
   wavesrv was not rebuilt). With English only on, send an agent `can you check why the build is failing` (small first

@@ -5,7 +5,8 @@
 // Toggle.dc.html): plain words `English: off`, or an accent pill `English only · all agents` with the level. The English
 // hours add `· until 18:00` to the pill inside them, and `English: off for today` after a turn-off inside them (the words
 // and the tip come from studytoggle.ts). A click flips it for every agent at once (wavesrv holds the one flag), and while
-// it is off for today turns it on, in force from the next message. ChatFooter draws the chip inside
+// it is off for today turns it on, in force from the next message. In a project left out (`English: off in <project>`)
+// a click puts that project back in instead. ChatFooter draws the chip inside
 // its own Fold, so this file does not import the footer back. It is not `studytoggle.tsx` because that name beside
 // studytoggle.ts (the pure label logic) would shadow the .tsx in every extensionless import.
 //
@@ -20,10 +21,11 @@ import * as WOS from "@/app/store/wos";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type Atom } from "jotai";
 import { useEffect } from "react";
-import { setEnglishOnly, startStudyFeed, studyStateAtom } from "./studystore";
+import { setEnglishOnly, setStudyProjectOn, startStudyFeed, studyStateAtom } from "./studystore";
 import {
     englishOnlyFor,
     isStudyAgentEnv,
+    offProjectFor,
     studyAppliesTo,
     studyToggleView,
     type StudyAgentFacts,
@@ -52,14 +54,15 @@ function useStudyState(agent: StudyAgentFacts): StudyState | null {
 export function useStudyToggleView(agent: StudyAgentFacts): StudyToggleView | null {
     const study = useStudyMark(agent);
     const state = useStudyState(agent);
-    return studyAppliesTo(agent) ? studyToggleView(state, { study }) : null;
+    return studyAppliesTo(agent) ? studyToggleView(state, { study }, offProjectFor(agent, state?.offprojects)) : null;
 }
 
-/** Whether the composer asks for English: this agent is one the mode reaches, and the toggle is on or it is the study agent. */
+/** Whether the composer asks for English: this agent is one the mode reaches, and it is the study agent, or the toggle is
+ *  on and its project is not left out. */
 export function useEnglishOnly(agent: StudyAgentFacts): boolean {
     const study = useStudyMark(agent);
     const state = useStudyState(agent);
-    return englishOnlyFor({ agent: agent.agent, runId: agent.runId, kind: agent.kind, study }, state);
+    return englishOnlyFor({ ...agent, study }, state);
 }
 
 // plain text while off, as the model and mode chips are; the pill's accent tint is the only color in the row
@@ -94,7 +97,9 @@ export function StudyToggleChip({ view }: { view: StudyToggleView }) {
             data-chat-study={view.on ? "on" : "off"}
             aria-pressed={view.on}
             title={view.title}
-            onClick={() => fireAndForget(() => setEnglishOnly(!view.on))}
+            onClick={() =>
+                fireAndForget(() => (view.project != null ? setStudyProjectOn(view.project) : setEnglishOnly(!view.on)))
+            }
             className={cn(
                 "flex h-[22px] flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
                 view.on ? ON : OFF

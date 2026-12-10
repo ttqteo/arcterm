@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/memroots"
+	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/study"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
@@ -33,6 +34,7 @@ var studyService = sync.OnceValue(func() *study.Service {
 		MachineDir: filepath.Join(wavebase.GetWaveDataDir(), "study"),
 		NotesDir:   func() string { return wconfig.GetWatcher().GetFullConfig().Settings.StudyNotesDir },
 		Hours:      func() string { return wconfig.GetWatcher().GetFullConfig().Settings.StudyHours },
+		BlockDir:   studyBlockDir,
 		Run:        study.RunHeadless,
 		RunSonnet:  study.RunHeadlessSonnet,
 		StudyAgent: isStudyAgent,
@@ -41,8 +43,8 @@ var studyService = sync.OnceValue(func() *study.Service {
 })
 
 // isStudyAgent says whether the block is the English tutor: it was launched with ARC_STUDY_AGENT=1 in its cmd:env, which
-// the Service reads only when the toggle is off, so a missing block or a failed read (false, logged) costs nothing while
-// English only is on.
+// the Service reads only when English only does not already reach the block (the toggle is off, or the block is in a
+// project it leaves alone), so a missing block or a failed read (false, logged) costs nothing otherwise.
 func isStudyAgent(blockId string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -56,6 +58,21 @@ func isStudyAgent(blockId string) bool {
 		return false
 	}
 	return block.Meta.GetStringMap(waveobj.MetaKey_CmdEnv, false)[study.StudyAgentEnv] == "1"
+}
+
+// studyBlockDir is the working folder of a block's agent: the newest one its hooks reported, else the folder it was
+// started in. "" when neither is known.
+func studyBlockDir(blockId string) string {
+	if cwd := orchestrate.LatestAgentStatus(blockId, "").Cwd; cwd != "" {
+		return cwd
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	block, err := wstore.DBGet[*waveobj.Block](ctx, blockId)
+	if err != nil || block == nil {
+		return ""
+	}
+	return block.Meta.GetString(waveobj.MetaKey_CmdCwd, "")
 }
 
 // StartStudySchedule starts the English hours loop (pkg/study Service.StartSchedule): every minute the newest start or end

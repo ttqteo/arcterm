@@ -78,6 +78,31 @@ func TestTurnOutcomeWoken(t *testing.T) {
 	}
 }
 
+// a turn Arc's notice of a brainstorm's run started is a Notice; one you started is not, nor one that only names a run
+func TestTurnOutcomeNotice(t *testing.T) {
+	prompt := `{"type":"user","message":{"content":"tell me about brainstorm: run ids"}}`
+	run := `{"type":"user","message":{"content":"brainstorm: run 63bdddb9-6ba6-4eb8-b385-dfeb28046571"}}`
+	queued := `{"type":"user","message":{"content":"brainstorm: queued q-3f2a"}}`
+	approved := `{"type":"user","message":{"content":"brainstorm: approved"}}`
+	done := `{"type":"assistant","message":{"content":[{"type":"text","text":"Recorded."}]}}`
+	cases := []struct {
+		name  string
+		lines []string
+		want  bool
+	}{
+		{"your prompt", []string{prompt, done}, false},
+		{"the run notice", []string{prompt, done, run, done}, true},
+		{"the queued notice", []string{queued, done}, true},
+		{"an approve you pressed", []string{approved, done}, false},
+		{"your prompt after a notice", []string{run, done, prompt, done}, false},
+	}
+	for _, c := range cases {
+		if got := turnOutcome(c.lines).Notice; got != c.want {
+			t.Errorf("%s: Notice = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // a turn whose commit is followed by more tool output than the 64 KB the other transcript readers take: the commit
 // must still be found, since the window is read back to the turn's prompt
 func TestReadTurnOutcomePastTheTail(t *testing.T) {

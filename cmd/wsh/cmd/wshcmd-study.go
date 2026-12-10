@@ -49,6 +49,18 @@ var studyEndCmd = &cobra.Command{
 	DisableFlagsInUseLine: true,
 }
 
+var studyProjectCmd = &cobra.Command{
+	Use:   "project off|on|list [folder]",
+	Short: "leave a project out of English only (off), put it back (on), or list the projects left out",
+	Long: "English only is one toggle for every agent. A project turned off here is the exception: its agents get no English\n" +
+		"replies and no corrections, as if the toggle were off. A project is named by its folder name (mit-thesis), so it\n" +
+		"matches on every machine; an agent in any subfolder of it is in it too. With no folder, the current folder's name.",
+	Args:                  cobra.RangeArgs(1, 2),
+	PreRunE:               preRunSetupRpcClient,
+	RunE:                  studyProjectRun,
+	DisableFlagsInUseLine: true,
+}
+
 var (
 	studyEndKey    string
 	studyEndFailed bool
@@ -57,7 +69,7 @@ var (
 func init() {
 	studyEndCmd.Flags().StringVar(&studyEndKey, "key", "", "the key begin printed")
 	studyEndCmd.Flags().BoolVar(&studyEndFailed, "failed", false, "the mod got no answer; stdin is not read")
-	studyCmd.AddCommand(studyBeginCmd, studyEndCmd)
+	studyCmd.AddCommand(studyBeginCmd, studyEndCmd, studyProjectCmd)
 	rootCmd.AddCommand(studyCmd)
 }
 
@@ -159,4 +171,47 @@ func studyEndRun(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	return wshclient.StudyHookEndCommand(RpcClient, data, &wshrpc.RpcOpts{Timeout: studyEndTimeoutMs})
+}
+
+// studyProjectRun is `wsh study project off|on|list [folder]`.
+func studyProjectRun(cmd *cobra.Command, args []string) error {
+	action := args[0]
+	if action == "list" {
+		if len(args) > 1 {
+			return errors.New("list takes no folder")
+		}
+		st, err := wshclient.StudyStateCommand(RpcClient, nil)
+		if err != nil {
+			return fmt.Errorf("reading English only: %w", err)
+		}
+		printStudyOffProjects(cmd.OutOrStdout(), st.OffProjects)
+		return nil
+	}
+	if action != "off" && action != "on" {
+		return fmt.Errorf("%q is not off, on or list", action)
+	}
+	name := ""
+	if len(args) > 1 {
+		name = args[1]
+	} else if wd, err := os.Getwd(); err == nil {
+		name = wd
+	}
+	data := wshrpc.CommandStudySetData{ProjectOn: name}
+	if action == "off" {
+		data = wshrpc.CommandStudySetData{ProjectOff: name}
+	}
+	st, err := wshclient.StudySetCommand(RpcClient, data, nil)
+	if err != nil {
+		return fmt.Errorf("changing English only: %w", err)
+	}
+	printStudyOffProjects(cmd.OutOrStdout(), st.OffProjects)
+	return nil
+}
+
+func printStudyOffProjects(w io.Writer, off []string) {
+	if len(off) == 0 {
+		fmt.Fprintln(w, "English only reaches every project.")
+		return
+	}
+	fmt.Fprintf(w, "English only leaves out: %s\n", strings.Join(off, ", "))
 }

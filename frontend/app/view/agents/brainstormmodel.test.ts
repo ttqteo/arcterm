@@ -96,6 +96,7 @@ import {
     resumeLaunch,
     resumePrompt,
     reviewHead,
+    rowApproveAction,
     runLine,
     runPrefill,
     runTitle,
@@ -1954,6 +1955,42 @@ function kickoff(over: Partial<Kickoff> = {}): Kickoff {
         ...over,
     };
 }
+
+describe("rowApproveAction", () => {
+    const yours = [part("a", "yours"), part("b", "yours")];
+    const answered = { yours: [{ q: "q1", a: "yes" }], calls: [], answered: [] };
+    const reviewed = file({ parts: yours, check: answered, done: true });
+
+    it("offers Approve once the builder check is answered and nothing is left for you", () => {
+        expect(rowApproveAction(reviewed, true)).toBe("approve");
+    });
+
+    it("offers Hand off for a kickoff ready to hand off", () => {
+        expect(rowApproveAction(file({ parts: yours, done: true, kickoff: kickoff() }), true)).toBe("handoff");
+    });
+
+    it("offers nothing while the brainstorm waits on something else, or not on you", () => {
+        expect(rowApproveAction(reviewed, false)).toBeNull();
+        // a builder question still open, a talk question, a decision to confirm
+        expect(rowApproveAction({ ...reviewed, check: { ...answered, yours: [{ q: "q1" }] } }, true)).toBeNull();
+        expect(rowApproveAction({ ...reviewed, question: { n: 3, text: "Q", part: "a" } }, true)).toBeNull();
+        expect(rowApproveAction({ ...reviewed, parts: [part("a", "guess")] }, true)).toBeNull();
+        // no builder check yet: that is Confirm the design, not Approve
+        expect(rowApproveAction({ ...reviewed, check: null }, true)).toBeNull();
+        // a kickoff whose landing is not chosen yet
+        const noLanding = file({ parts: yours, done: true, kickoff: kickoff({ landing: null }) });
+        expect(rowApproveAction(noLanding, true)).toBeNull();
+    });
+
+    it("offers nothing once a run is started, starting or queued, or the agent writes", () => {
+        expect(rowApproveAction({ ...reviewed, run: "r1" }, true)).toBeNull();
+        expect(rowApproveAction({ ...reviewed, starting: true }, true)).toBeNull();
+        expect(rowApproveAction({ ...reviewed, queued: true }, true)).toBeNull();
+        expect(rowApproveAction({ ...reviewed, working: "w" }, true)).toBeNull();
+        expect(rowApproveAction(reviewed, true, { runId: null })).toBeNull();
+        expect(rowApproveAction(reviewed, true, null, { state: "waiting" })).toBeNull();
+    });
+});
 
 describe("the kickoff record", () => {
     const withKickoff = (k: unknown) => raw({ kickoff: k });

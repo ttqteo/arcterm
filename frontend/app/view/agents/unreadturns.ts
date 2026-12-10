@@ -17,13 +17,21 @@ export interface ChatTurn {
     end: string;
 }
 
+// Arc's notice of a brainstorm's run (`brainstorm: run <id>`, `brainstorm: queued <id>`; brainstormmodel.ts
+// brainstormLine): the agent only writes the id down, and its turn never counts as unread (unreadagents.ts nextUnread)
+const ARC_NOTICE_RE = /^brainstorm: (?:run|queued) \S+$/;
+
 // what sets the agent working: a message you typed, one arcterm typed, or a finished background task that woke it. A
 // command that starts no turn (`!` bash, /btw's side answer, a panel only Claude Code's screen drew) is no boundary;
-// one that prints and starts nothing (/model) bounds a stretch with no reply, which is no turn
+// one that prints and starts nothing (/model) bounds a stretch with no reply, which is no turn. Arc's notice of a
+// brainstorm's run is no boundary either: its reply goes with the turn before it, as the count leaves it out
 function startsTurn(item: ChatItem): boolean {
     switch (item.kind) {
         case "you":
-            return !("command" in item) || !(item.command.startsWith("!") || item.terminal || item.btw != null);
+            if (!("command" in item)) {
+                return !ARC_NOTICE_RE.test(item.text.trim());
+            }
+            return !(item.command.startsWith("!") || item.terminal || item.btw != null);
         case "sent":
             return true;
         case "marker":
