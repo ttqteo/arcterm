@@ -13,16 +13,19 @@ import {
     compareVersions,
     entryBody,
     entryLead,
-    foldLabel,
-    foldParts,
+    featureList,
+    featureMonths,
+    featureParts,
     formatReleaseDate,
     inlineSpans,
     MAX_HIGHLIGHTS,
+    monthOf,
     noteIcon,
     parseChangelog,
+    releaseDateTitle,
+    releaseHead,
     releasesToShow,
     SHOTS_REQUIRED_FROM,
-    splitHighlights,
     tryIds,
     type Entry,
 } from "./whatsnew";
@@ -132,51 +135,10 @@ describe("parseChangelog", () => {
     it.each(parseChangelog(changelog, { unreleased: true }).map((r) => [r.version, r] as const))(
         "%s marks at most MAX_HIGHLIGHTS lines big",
         (_v, r) => {
-            expect(splitHighlights(r).highlights.length).toBeLessThanOrEqual(MAX_HIGHLIGHTS);
+            const big = r.sections.flatMap((s) => s.entries).filter((e) => e.big);
+            expect(big.length).toBeLessThanOrEqual(MAX_HIGHLIGHTS);
         }
     );
-});
-
-describe("splitHighlights", () => {
-    const releases = parseChangelog(MD);
-
-    it("lifts the big entries out, in Added, Changed, Fixed order, and drops a section left empty", () => {
-        const { highlights, rest } = splitHighlights(releases[0]);
-        expect(highlights.map((e) => e.text)).toEqual([
-            "**A tool library**: lists tools and installs one.",
-            "**A fix**: and how.",
-        ]);
-        expect(rest.map((s) => [s.kind, s.entries.length])).toEqual([
-            ["Added", 1],
-            ["Changed", 2],
-        ]);
-    });
-
-    it("leaves a release with no big entries whole", () => {
-        const { highlights, rest } = splitHighlights(releases[1]);
-        expect(highlights).toEqual([]);
-        expect(rest).toEqual(releases[1].sections);
-    });
-});
-
-describe("foldLabel", () => {
-    const sec = (kind: "Added" | "Changed" | "Fixed", n: number) => ({ kind, entries: Array(n).fill({ text: "x" }) });
-
-    it("counts changes and fixes, saying more when cards sit above", () => {
-        expect(foldLabel([sec("Added", 40), sec("Changed", 18), sec("Fixed", 12)], true)).toBe(
-            "58 more changes · 12 fixes"
-        );
-        expect(foldLabel([sec("Added", 1), sec("Fixed", 1)], false)).toBe("1 change · 1 fix");
-        expect(foldLabel([sec("Fixed", 3)], true)).toBe("3 more fixes");
-        expect(foldLabel([], true)).toBe("");
-    });
-
-    it("splits into parts so each count draws beside its icon", () => {
-        expect(foldParts([sec("Added", 2), sec("Fixed", 1)], true)).toEqual([
-            { kind: "changes", text: "2 more changes" },
-            { kind: "fixes", text: "1 fix" },
-        ]);
-    });
 });
 
 describe("noteIcon", () => {
@@ -359,5 +321,65 @@ describe("CHANGELOG.md try ids", () => {
         const b = bindings.find((x) => x.id === id);
         expect(b, `no global binding "${id}"`).toBeDefined();
         expect(b!.when == null || b!.when(postCloseContext("cockpit"))).toBe(true);
+    });
+});
+
+describe("the Features and Releases views", () => {
+    const md = `## 1.18.1 — 2026-12-10
+
+### Added
+
+- **Daily report**: at 17:30 a card sums up the day. <!-- big --> <!-- shot: none -->
+- A small thing.
+
+### Fixed
+
+- A fix.
+
+## 1.17.0 — 2026-11-28
+
+### Added
+
+- English study mode. It corrects your messages. <!-- big --> <!-- shot: none -->
+`;
+    const releases = parseChangelog(md);
+
+    it("lists every big entry, newest release first, up to the running build", () => {
+        const all = featureList(releases, "1.18.1");
+        expect(all.map((f) => [f.title, f.version])).toEqual([
+            ["Daily report", "1.18.1"],
+            ["English study mode.", "1.17.0"],
+        ]);
+        expect(all[0].body).toBe("at 17:30 a card sums up the day.");
+        expect(all[1].body).toBe("It corrects your messages.");
+        expect(featureList(releases, "1.17.0").map((f) => f.version)).toEqual(["1.17.0"]);
+    });
+
+    it("titles a feature by its bold lead, else by its first sentence", () => {
+        expect(featureParts("**Lead**: the rest.")).toEqual({ title: "Lead", body: "the rest." });
+        expect(featureParts("One sentence only")).toEqual({ title: "One sentence only", body: "" });
+    });
+
+    it("groups features by month", () => {
+        expect(monthOf("2026-12-10")).toBe("December 2026");
+        const months = featureMonths(featureList(releases, "1.18.1"));
+        expect(months.map((m) => [m.month, m.features.length])).toEqual([
+            ["December 2026", 1],
+            ["November 2026", 1],
+        ]);
+    });
+
+    it("titles a release by its date in full", () => {
+        expect(releaseDateTitle("2026-12-10")).toBe("December 10, 2026");
+    });
+
+    it("shows a release's first notes and counts the rest", () => {
+        const r = releases[0];
+        expect(releaseHead(r, 2)).toEqual({
+            sections: [{ kind: "Added", entries: r.sections[0].entries }],
+            more: 1,
+        });
+        expect(releaseHead(r, 8).more).toBe(0);
+        expect(releaseHead(r, 8).sections.map((s) => s.kind)).toEqual(["Added", "Fixed"]);
     });
 });
