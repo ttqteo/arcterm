@@ -132,6 +132,57 @@ func TestClassifyAPasteThatNeverClosesStaysText(t *testing.T) {
 	}
 }
 
+func TestClassifyTakesQuotesAndCodeOutOfTheTypedText(t *testing.T) {
+	cases := []struct {
+		name, prompt string
+		kind, own    string
+		pastes       []string
+		ok           bool
+	}{
+		{"a quote before the reply",
+			"> Yes. arcterm checks your English every Monday.\nbut should we do a test?",
+			"user", "but should we do a test?", []string{"Yes. arcterm checks your English every Monday."}, true},
+		{"two quotes, each answered",
+			"> first point here\n\nI agree with this one\n>second point\n>  and its next line\n\nbut not this one please",
+			"user", "I agree with this one\n\nbut not this one please", []string{"first point here", "second point\n and its next line"}, true},
+		{"a quote alone is no message", "> the agent wrote this sentence", "", "", []string{"the agent wrote this sentence"}, false},
+		{"an indented quote", "   > quoted text here\nwhat does it mean", "user", "what does it mean", []string{"quoted text here"}, true},
+		{"a > inside a line is text", "the count is > 5 on windows", "user", "the count is > 5 on windows", nil, true},
+		{"four spaces is no quote", "    > not a quote\nfix it now", "user", "> not a quote\nfix it now", nil, true},
+		{"a code block is dropped",
+			"why does this fail on windows\n```go\nfunc main() { panic(\"x\") }\n```\nplease check it",
+			"user", "why does this fail on windows\nplease check it", nil, true},
+		{"a tilde fence and a > inside code",
+			"look at this\n~~~\n> not a quote\n```\n~~~\nwhat is wrong here",
+			"user", "look at this\nwhat is wrong here", nil, true},
+		{"a fence that never closes runs to the end", "check this log now\n```\nerror one\nerror two", "user", "check this log now", nil, true},
+		{"code alone is no message", "```\nnpm run build --watch\n```", "", "", nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			kind, own, pastes, ok := Classify(c.prompt)
+			if kind != c.kind || own != c.own || ok != c.ok || !reflect.DeepEqual(pastes, c.pastes) {
+				t.Fatalf("Classify(%q) = %q %q %q %v, want %q %q %q %v", c.prompt, kind, own, pastes, ok, c.kind, c.own, c.pastes, c.ok)
+			}
+		})
+	}
+}
+
+func TestClassifyALongQuoteIsAReading(t *testing.T) {
+	article := promptWords(100)
+	kind, own, pastes, ok := Classify("> " + article + "\n\nwhat does this mean for us")
+	if !ok || kind != "reading" || own != "what does this mean for us" || !reflect.DeepEqual(pastes, []string{article}) {
+		t.Fatalf("a long quote = %q %q %v %v, want a reading", kind, own, len(pastes), ok)
+	}
+}
+
+func TestBuildCallSendsNoQuoteOrCodeOfAUserMessage(t *testing.T) {
+	_, prompt := BuildCall("user", "> V/R: how often you opened it\nif you track this, does it affect RAM?\n```\nwsh study\n```", "Easy")
+	if !strings.Contains(prompt, "<message>\nif you track this, does it affect RAM?\n</message>") {
+		t.Errorf("the quote and the code are not the person's to correct: %q", prompt)
+	}
+}
+
 func TestBuildCallForAUserMessage(t *testing.T) {
 	system, prompt := BuildCall("user", "can you check why the build is fail", "Easy")
 	for _, tag := range []string{"BETTER:", "FIX:", "GOOD:", "INEN:", "ALSO:", "Vietnamese", "not over-polite", "never a request to you"} {
