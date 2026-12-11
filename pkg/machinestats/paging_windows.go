@@ -51,12 +51,14 @@ func RunPaging(ctx context.Context) {
 	}
 	// a rate counter needs a collect before the first reading
 	procPdhCollectQueryData.Call(uintptr(query))
+	var tokens tokenPoolReader
 	read := func() (PagingSample, bool) {
 		vm, err := mem.NewExWindows().VirtualMemory()
 		if err != nil {
 			return PagingSample{}, false
 		}
 		s := PagingSample{Commit: vm.CommitTotal, Phys: vm.PhysTotal, Avail: vm.PhysAvail}
+		s.Tokens, s.TokensOk = tokens.read()
 		if r, _, _ := procPdhCollectQueryData.Call(uintptr(query)); r == 0 {
 			if inOk {
 				s.PagesIn, s.PagesInOk = counterValue(pagesIn)

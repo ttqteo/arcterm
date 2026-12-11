@@ -29,14 +29,17 @@ const (
 const slowReadMs = 50
 
 // PagingSample is one reading: the commit rule's three numbers, the pages read from disk to resolve hard faults per
-// second (\Memory\Pages Input/sec), and the pagefile disk's average read latency (\LogicalDisk(X:)\Avg. Disk
-// sec/Read). ok is false for a counter the reading could not take.
+// second (\Memory\Pages Input/sec), the pagefile disk's average read latency (\LogicalDisk(X:)\Avg. Disk
+// sec/Read), and the kernel pool token objects hold (pooltags.go). ok is false for a counter the reading could not
+// take.
 type PagingSample struct {
 	Commit, Phys, Avail uint64
 	PagesIn             float64
 	PagesInOk           bool
 	ReadMs              float64
 	ReadMsOk            bool
+	Tokens              TokenPool
+	TokensOk            bool
 }
 
 // pagingWindow sums up the samples of one PagingWindow.
@@ -48,9 +51,14 @@ type pagingWindow struct {
 	inN, latN      int
 	inSum, inMax   float64
 	latSum, latMax float64
+	tokens         TokenPool // the window's last reading of the token pool
+	tokensOk       bool
 }
 
 func (w *pagingWindow) add(s PagingSample) {
+	if s.TokensOk {
+		w.tokens, w.tokensOk = s.Tokens, true
+	}
 	if p := jobqueue.PressureFromCommit(s.Commit, s.Phys, s.Avail); p > w.worst {
 		w.worst = p
 	}
@@ -77,7 +85,7 @@ func (w *pagingWindow) worth() bool {
 }
 
 // line is the window's log line, e.g. "[paging] critical: commit 45.6 GB on 31.8 GB RAM, 6.0 GB free (min 5.9 GB);
-// pages in 700/s avg, 1200 max; C: read 3 ms avg, 25 ms max".
+// pages in 700/s avg, 1200 max; C: read 3 ms avg, 25 ms max; kernel tokens 4.2 GB in 2.09M".
 func (w *pagingWindow) line(drive string) string {
 	level := PressureWord(w.worst)
 	if level == "" {
@@ -91,6 +99,9 @@ func (w *pagingWindow) line(drive string) string {
 	if w.latN > 0 {
 		fmt.Fprintf(&b, "; %s read %.0f ms avg, %.0f ms max", drive, w.latSum/float64(w.latN), w.latMax)
 	}
+	if w.tokensOk {
+		fmt.Fprintf(&b, "; kernel tokens %s in %s", gb(w.tokens.Bytes), count(w.tokens.Count))
+	}
 	return b.String()
 }
 
@@ -99,11 +110,12 @@ func gb(n uint64) string {
 }
 
 // WatchPaging samples read every interval until ctx ends, and at the end of each window logs its line when the
-// window is worth it. A failed read (ok false) is skipped.
+// window is worth it, and the token warning (tokenWarning) when it is due. A failed read (ok false) is skipped.
 func WatchPaging(ctx context.Context, read func() (PagingSample, bool), interval, window time.Duration, drive string, logf func(string)) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	var w pagingWindow
+	var warned time.Time
 	start := time.Now()
 	for {
 		select {
@@ -118,6 +130,10 @@ func WatchPaging(ctx context.Context, read func() (PagingSample, bool), interval
 			}
 			if w.worth() {
 				logf(w.line(drive))
+			}
+			if line, ok := tokenWarning(w.tokens, w.tokensOk, warned, now); ok {
+				logf(line)
+				warned = now
 			}
 			w, start = pagingWindow{}, now
 		}
