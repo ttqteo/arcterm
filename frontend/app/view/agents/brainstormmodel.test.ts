@@ -97,6 +97,7 @@ import {
     resumePrompt,
     reviewHead,
     rowApproveAction,
+    rowCheckOffered,
     runLine,
     runPrefill,
     runTitle,
@@ -1989,6 +1990,37 @@ describe("rowApproveAction", () => {
         expect(rowApproveAction({ ...reviewed, working: "w" }, true)).toBeNull();
         expect(rowApproveAction(reviewed, true, { runId: null })).toBeNull();
         expect(rowApproveAction(reviewed, true, null, { state: "waiting" })).toBeNull();
+    });
+});
+
+describe("rowCheckOffered", () => {
+    const ready = file({ parts: [part("a", "yours"), part("b", "yours")], done: true });
+    const none = { kind: "none" } as const;
+    const idle = { state: "idle" } as const;
+
+    it("offers Check with a builder once every decision is yours and the agent's turn is over", () => {
+        expect(rowCheckOffered(ready, none, idle)).toBe(true);
+        expect(rowCheckOffered(ready, none, { state: "asking" })).toBe(true);
+        expect(rowCheckOffered(ready, none, { state: "working", atPrompt: true })).toBe(true);
+    });
+
+    it("offers nothing before the design is ready: not done, a question open, a guess left, or a kickoff", () => {
+        expect(rowCheckOffered({ ...ready, done: false }, none, idle)).toBe(false);
+        expect(rowCheckOffered({ ...ready, question: { n: 3, text: "Q", part: "a" } }, none, idle)).toBe(false);
+        expect(rowCheckOffered({ ...ready, parts: [part("a", "guess")] }, none, idle)).toBe(false);
+        expect(rowCheckOffered({ ...ready, kickoff: kickoff() }, none, idle)).toBe(false);
+    });
+
+    it("offers nothing while a check is under way or done, the agent works, or a run is on its way", () => {
+        expect(rowCheckOffered(ready, { kind: "pending", stage: "reading", text: "t" }, idle)).toBe(false);
+        expect(rowCheckOffered(ready, { kind: "failed", reason: "r" }, idle)).toBe(false);
+        const answered = { yours: [{ q: "q1", a: "yes" }], calls: [], answered: [] };
+        expect(rowCheckOffered({ ...ready, check: answered }, none, idle)).toBe(false);
+        expect(rowCheckOffered(ready, none, { state: "working" })).toBe(false);
+        expect(rowCheckOffered({ ...ready, working: "w" }, none, idle)).toBe(false);
+        expect(rowCheckOffered({ ...ready, run: "r1" }, none, idle)).toBe(false);
+        expect(rowCheckOffered({ ...ready, starting: true }, none, idle)).toBe(false);
+        expect(rowCheckOffered({ ...ready, queued: true }, none, idle)).toBe(false);
     });
 });
 

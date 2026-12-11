@@ -189,6 +189,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   brainstorm to its reviewed builder check and look at its row in the sidebar: under "review builder check" a third line
   slides open with Approve and Keep talking. Press Approve: the run launcher opens, and the line folds away on the same
   reveal while the agent writes. On a kickoff ready to hand off the row says Hand off, which hands it to the conductor.
+- [ ] (arcterm) **A brainstorm's sidebar row: Check with a builder** (`brainstormrowline.tsx`, `rowCheckOffered` in
+  `brainstormmodel.ts`; unit tests and a new assert in scenario `chat-brainstorm-review` step 6, which was not run).
+  Bring a brainstorm to "every decision is yours" with the agent's turn over: its sidebar row slides open a third line
+  with Check with a builder. Press it: the line folds away while the builder reads, and the Brainstorm tab shows "A
+  builder is reading the design.". The row offers nothing while the agent works or a check is failed (Try again is on
+  the tab).
 - [ ] (arcterm) **A brainstorm's run line is no message of yours, and its turn is never unread**
   (`brainstormsend.ts` openRunLauncher's `started` → `runqueuestore.ts` recordStartedBrainstorm; the hook's `notice`,
   `turnOutcome` in `cmd/wsh/cmd/wshcmd-agenthook-commit.go`, `unreadagents.ts` nextUnread, `unreadturns.ts` startsTurn;
