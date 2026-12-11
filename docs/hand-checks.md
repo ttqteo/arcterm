@@ -82,6 +82,9 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   Chat in front for ten minutes and read the `[lag] ... in focus` lines: `long frames (>=50ms)` should be well under
   the same work before (compare with an agent working on 1.18.6). Commit: perf(agents): project live transcripts
   when read.
+- [ ] (arcterm) **The [lag] line splits focus** (`stallwatch.ts`). Use arcterm for ten minutes, then leave it behind
+  another window for ten: the first `[lag]` line reads `in focus` with its slow frames, the second has few in focus
+  and its frames under `out of focus`. Commit: feat(stallwatch): the [lag] line counts frames in focus apart.
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
