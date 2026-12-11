@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
   on its name opens it.
 - Chat keeps your place when its width changes: opening a file in the side panel (or resizing the window) no longer
   throws the conversation far up or down from what you were reading.
+- A long message you sent that starts with a code block folds to its first lines again: the block's Wrap and Copy bar
+  no longer slides down over its first line and leaves a blank strip above it.
 
 ## 1.18.6 — 2026-12-10
 
