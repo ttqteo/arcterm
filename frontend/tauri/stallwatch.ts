@@ -74,13 +74,41 @@ export function formatLongFrame(f: LongFrame): string {
 
 const secs = (ms: number) => (ms / 1000).toFixed(2);
 
+/** Frames of a window counted apart from its slow ones: every long frame (the API reports those of 50 ms or more)
+ *  while the window had focus, and the slow frames while it did not. */
+export type LagCounts = { busy: { count: number; ms: number }; away: { count: number; ms: number } };
+
+/** Pure: whether the window had focus at `t`, by the focus changes noted so far (oldest first). */
+export function focusedAt(changes: readonly { t: number; focused: boolean }[], t: number): boolean {
+    let focused = changes[0]?.focused ?? true;
+    for (const c of changes) {
+        if (c.t > t) {
+            break;
+        }
+        focused = c.focused;
+    }
+    return focused;
+}
+
 /** Pure: the [lag] line for one window's slow frames: how many, their time in all and how it split (scripts, the
  *  layout they forced, the frame's own style and layout, and the rest: paint, garbage collection, work outside JS),
- *  the JS heap when known, then the scripts that took longest, summed by where they came from. */
-export function formatLagWindow(frames: LongFrame[], minutes: number, heapMB: number | undefined): string {
-    const head = `[lag] last ${minutes}m:`;
+ *  the JS heap when known, then the scripts that took longest, summed by where they came from. With `counts`, the
+ *  slow frames are those while the window had focus, the lag a person feels: a window behind others still makes
+ *  frames, each held ~400 ms (98% of a day's slow-frame time on 2026-12-11), and those are counted apart. */
+export function formatLagWindow(
+    frames: LongFrame[],
+    minutes: number,
+    heapMB: number | undefined,
+    counts?: LagCounts
+): string {
+    const head = counts == null ? `[lag] last ${minutes}m:` : `[lag] last ${minutes}m, in focus:`;
+    const tail =
+        counts == null
+            ? ""
+            : `; long frames (>=50ms) ${counts.busy.count}, ${secs(counts.busy.ms)} s` +
+              `; out of focus ${counts.away.count} slow frames, ${(counts.away.ms / 1000).toFixed(1)} s`;
     if (frames.length === 0) {
-        return `${head} no slow frames (>=${LAG_FRAME_MS}ms)`;
+        return `${head} no slow frames (>=${LAG_FRAME_MS}ms)${tail}`;
     }
     let total = 0;
     let worst = 0;
@@ -104,7 +132,8 @@ export function formatLagWindow(frames: LongFrame[], minutes: number, heapMB: nu
     const other = Math.max(0, total - scriptMs - layoutMs);
     let line =
         `${head} ${frames.length} slow frames (>=${LAG_FRAME_MS}ms), ${(total / 1000).toFixed(1)} s in all, worst ${Math.round(worst)}ms;` +
-        ` script ${secs(scriptMs)} s (forced layout ${secs(forcedMs)} s), style+layout ${secs(layoutMs)} s, other ${secs(other)} s`;
+        ` script ${secs(scriptMs)} s (forced layout ${secs(forcedMs)} s), style+layout ${secs(layoutMs)} s, other ${secs(other)} s` +
+        tail;
     if (heapMB != null) {
         line += `; js heap ${Math.round(heapMB)} MB`;
     }
@@ -124,10 +153,29 @@ export function installStallWatch(log: (msg: string) => void): void {
     }
     let lines = 0;
     let windowFrames: LongFrame[] = [];
+    const newCounts = (): LagCounts => ({ busy: { count: 0, ms: 0 }, away: { count: 0, ms: 0 } });
+    let counts = newCounts();
+    // the window's focus changes, by time, so a frame counts as one the person felt or not; kept short
+    const focusChanges: { t: number; focused: boolean }[] = [{ t: performance.now(), focused: document.hasFocus() }];
+    const noteFocus = () => {
+        focusChanges.push({ t: performance.now(), focused: document.hasFocus() });
+        if (focusChanges.length > 200) {
+            focusChanges.splice(0, focusChanges.length - 100);
+        }
+    };
+    window.addEventListener("focus", noteFocus);
+    window.addEventListener("blur", noteFocus);
     const obs = new PO((list: { getEntries(): LongFrame[] }) => {
         for (const f of list.getEntries()) {
-            if (f.duration >= LAG_FRAME_MS && windowFrames.length < LAG_MAX_FRAMES) {
-                windowFrames.push(f);
+            if (focusedAt(focusChanges, f.startTime)) {
+                counts.busy.count++;
+                counts.busy.ms += f.duration;
+                if (f.duration >= LAG_FRAME_MS && windowFrames.length < LAG_MAX_FRAMES) {
+                    windowFrames.push(f);
+                }
+            } else if (f.duration >= LAG_FRAME_MS) {
+                counts.away.count++;
+                counts.away.ms += f.duration;
             }
             if (f.duration < LONG_FRAME_MS || lines >= MAX_LINES) {
                 continue;
@@ -140,8 +188,9 @@ export function installStallWatch(log: (msg: string) => void): void {
     });
     setInterval(() => {
         const heap = (performance as any).memory?.usedJSHeapSize;
-        log(formatLagWindow(windowFrames, LAG_WINDOW_MIN, heap == null ? undefined : heap / 1048576));
+        log(formatLagWindow(windowFrames, LAG_WINDOW_MIN, heap == null ? undefined : heap / 1048576, counts));
         windowFrames = [];
+        counts = newCounts();
     }, LAG_WINDOW_MIN * 60_000);
     try {
         obs.observe({ type: "long-animation-frame", buffered: true });
