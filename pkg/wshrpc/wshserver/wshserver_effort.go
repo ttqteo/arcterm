@@ -296,7 +296,7 @@ func (ws *WshServer) EffortChunkDriftCommand(ctx context.Context, data wshrpc.Co
 			base = hist.InferredBase(c, written)
 		}
 		if base == "" && written > 0 {
-			base, _ = gitinfo.CommitBefore(ctx, dir, written/1000)
+			base, _ = gitinfo.CommitBefore(ctx, dir, "HEAD", written/1000)
 		}
 		if base == "" {
 			return &wshrpc.CommandEffortChunkDriftRtnData{}, nil

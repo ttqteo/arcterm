@@ -716,20 +716,20 @@ func samePath(a, b string) bool {
 	return err == nil && os.SameFile(ai, bi)
 }
 
-// CommitBefore resolves the commit that was HEAD at the given time — the newest first-parent commit
-// on HEAD's history with committer-date at or before beforeUnixSec. It anchors an agent's live diff
+// CommitBefore resolves the commit that was rev at the given time — the newest first-parent commit
+// on rev's history with committer-date at or before beforeUnixSec. It anchors an agent's live diff
 // to its session start, so the diff reflects only that session's work (commits since start +
 // uncommitted), not the branch's whole divergence. Returns "" (no error) when cwd is not a repo,
 // HEAD is unborn, or no commit precedes the time (a brand-new session) — every caller treats "" as
 // "fall back to the live working-tree-vs-HEAD diff".
-func CommitBefore(ctx context.Context, cwd string, beforeUnixSec int64) (string, error) {
+func CommitBefore(ctx context.Context, cwd, rev string, beforeUnixSec int64) (string, error) {
 	if beforeUnixSec <= 0 {
 		return "", nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	before := time.Unix(beforeUnixSec, 0).UTC().Format(time.RFC3339)
-	out, err := run(ctx, cwd, "rev-list", "-1", "--first-parent", "--before="+before, "HEAD")
+	out, err := run(ctx, cwd, "rev-list", "-1", "--first-parent", "--before="+before, rev)
 	if err != nil {
 		return "", nil // not a repo / unborn HEAD — no anchor
 	}
