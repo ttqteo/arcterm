@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Double-clicking an agent of the board on screen shows its Chat at the end of the conversation, not where you last
+  read or at its first unread turn.
 - Remove from board keeps the board on screen: it no longer jumps to the removed agent's own view.
 - A board opens on its newest drawing again: on the first open after starting arcterm it could land on a drawing in
   the middle of the board (8 of 15) instead.

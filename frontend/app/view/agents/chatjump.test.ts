@@ -51,6 +51,27 @@ describe("requestChatJump", () => {
         off();
     });
 
+    it("keeps the jump for a Chat that is mounted but not seen (a bubble's, hidden under its board)", () => {
+        let jumped = 0;
+        let seen = false;
+        const off = registerChatJump(
+            "b4",
+            () => {
+                jumped++;
+                return true;
+            },
+            () => seen
+        );
+        requestChatJump("b4", 1000);
+        expect(jumped).toBe(0);
+        expect(takePendingChatJump("b4", 1000)).toBe(true);
+        seen = true;
+        requestChatJump("b4", 1000);
+        expect(jumped).toBe(1);
+        expect(takePendingChatJump("b4", 1000)).toBe(false);
+        off();
+    });
+
     it("keeps the jump for the Chat that opens next, once, until it lapses", () => {
         requestChatJump("b2", 1000);
         expect(takePendingChatJump("b2", 1000 + PENDING_JUMP_MS)).toBe(true);
