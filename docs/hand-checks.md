@@ -25,6 +25,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **Code block head in a btw answer and a subagent result** (`chatconversation.tsx` btw card,
+  `narrationtimeline.tsx` subagent result: overflow-clip; the folded bubble is checked by chat-bubble-fold 5). Ask a
+  `/btw` whose answer has a code block, scroll so the pinned prompt band shows, and stop with the block below it: its
+  Wrap/Copy bar sits on the block's top, over no line, and sticks under the band as the block scrolls up. Same for a
+  subagent's result with a code block opened in the Activity view. The card's round corners still clip.
 - [ ] (arcterm) **Hidden apps in the list's menu** (`railmodebutton.tsx` Hidden apps part; end state checked by
   rail-mode 9, motion not traced). Hide a running app from its row in the Agent list: the row leaves, and no line
   appears at the list's foot. Open By work ▾: the menu opens on its usual reveal with a Hidden apps part under the
