@@ -75,7 +75,7 @@ Worker Codex khác các worker còn lại ở ba điểm:
 
 Một run orchestrator có bốn route, chọn ở hộp New (**Lead**, **Workers**, **Reviewers**, **Light reviewers**) và điền sẵn từ [profile](jarvis.md#profile-mặc-định-của-run-và-nguyên-tắc):
 
-- **Lead**: brainstorm, viết spec và plan, và về sau xét các wake. Đây là model mà nếu xét sai thì chạy lại không cứu được.
+- **Lead**: brainstorm, viết spec và plan, và về sau xét các wake. Đây là model mà nếu xét sai thì chạy lại không cứu được. Lead Claude Code luôn chạy với `--effort xhigh` (`jarvis.LeadEffort`), cao hơn mặc định của bạn, kể cả khi mở lại trong tab mới; worker (kể cả **Same as lead**) và reviewer giữ mặc định của bạn. Harness khác không nhận cờ này.
 - **Workers**, một trong ba:
   - **Same as lead** (mặc định): mọi task chạy trên route của lead.
   - **một route**: mọi task chạy trên route đó.

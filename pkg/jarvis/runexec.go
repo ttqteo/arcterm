@@ -76,6 +76,9 @@ func RunWorkerSpecWithOptions(cap runroute.Capability, opts RunWorkerOptions, pr
 		if opts.NoSlashCommands {
 			args = append(args, "--disable-slash-commands")
 		}
+		if opts.Effort != "" {
+			args = append(args, "--effort", opts.Effort)
+		}
 	case "pi":
 		args = nil
 	case "agy":
@@ -217,6 +220,20 @@ type RunWorkerOptions struct {
 	// person talks to: a claude one is launched with CLAUDE_CODE_ENTRYPOINT=EngineEntrypoint, which keeps it out
 	// of Claude Desktop's Import of CLI sessions.
 	EngineSession bool
+	// Effort, when set, launches a claude session with --effort at that level (LeadEffort for an orchestrator's
+	// lead). Other runtimes name effort their own way and get nothing.
+	Effort string
+}
+
+// LeadEffort is the reasoning effort an orchestrator run's claude lead works at, above the person's own default:
+// the lead writes the spec and the plan every worker follows, so a gap it misses costs a whole round of fix tasks
+// and a new Verify. Workers and reviewers keep the person's default.
+const LeadEffort = "xhigh"
+
+// LeadOptions is the launch options of an orchestrator run's lead beyond those every run worker shares.
+func LeadOptions(opts RunWorkerOptions) RunWorkerOptions {
+	opts.Effort = LeadEffort
+	return opts
 }
 
 // EngineEntrypoint is the CLAUDE_CODE_ENTRYPOINT an engine session's claude runs under. Claude Code records a preset
@@ -543,6 +560,9 @@ func EnsureWorkers(ctx context.Context, run *waveobj.Run, cap runroute.Capabilit
 		// without a session id the evidence seal can only guess the transcript from the worker's cwd, where
 		// another agent's session may be newer
 		opts := RunWorkerOptions{KeepOnExit: run.Mode == RunMode_Orchestrator, SessionId: WorkerSessionId(cap.Runtime), RunId: run.ID}
+		if run.Mode == RunMode_Orchestrator {
+			opts = LeadOptions(opts)
+		}
 		if run.Mode == RunMode_Orchestrator || len(workerPrompt) > maxInlinePromptBytes {
 			// named after its run: its ai-title would come from its first prompt, which on a plan run is a wake,
 			// and for a prompt too long for a command line is the pointer to the file holding it
