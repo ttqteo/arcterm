@@ -71,6 +71,11 @@ whose memory has a change to review.
   (`terminaldock.ts`) is never a cell. Re-parenting a pane or rendering the stack conditionally remounts the xterm and
   replays the TUI. Panes refit through `term.tsx`'s ResizeObserver, so keep the tracks `minmax(0, 1fr)`, the cells
   `min-w-0 min-h-0`, and nothing animating a cell's size.
+- **A box around transcript content clips with `overflow-clip`, never `overflow-hidden` or a scroller.** A code
+  block's head and an opened step row are sticky below the pinned prompt band (`top: var(--pinned-prompt-h)`); a box
+  that hides or scrolls becomes their scroller, so they pin that far down inside the box, over its first line. This
+  holds for a fold, a reveal, a card, and a height animation's inline `overflow` (set `clip`, or let it end
+  `visible`). `scripts/cdp/stickyheads.mjs` checks it after every CDP scenario.
 - **Inside the Agent surface, `model` is a copy that holds the roster and the clocks while the surface is off screen**
   (`offscreenmodel.ts` `agentSurfaceModel`, made in `cockpitshell.tsx`): `agentsAtom`, `terminalsAtom`, the lineage and
   `nowAtom` / `structuralNowAtom` move on there only when the roster changes shape (an agent or terminal that came, left,

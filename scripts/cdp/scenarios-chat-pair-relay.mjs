@@ -406,7 +406,7 @@ export default function (kit) {
                     const fold = await h.ev(`(async () => {
                         const layer = ${layerOf(w)};
                         const toggle = layer?.querySelector("[data-chat-relay-brief-toggle]");
-                        const boxH = () => layer?.querySelector("[data-chat-relay-brief] .overflow-hidden")?.getBoundingClientRect().height ?? null;
+                        const boxH = () => layer?.querySelector("[data-chat-relay-brief] .overflow-clip")?.getBoundingClientRect().height ?? null;
                         const full = boxH();
                         const t0 = performance.now();
                         toggle?.click();

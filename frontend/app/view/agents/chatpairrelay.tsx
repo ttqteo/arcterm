@@ -133,7 +133,9 @@ function Reveal({ open, className, children }: { open: boolean; className?: stri
     return (
         <AnimatePresence initial={false}>
             {open ? (
-                <motion.div key="open" {...reveal} className={cn("overflow-hidden", className)}>
+                // -clip, not -hidden: a code block inside (the relayed text, the brief) pins its head to Chat's scroller,
+                // not to this box (codeblock.tsx)
+                <motion.div key="open" {...reveal} className={cn("overflow-clip", className)}>
                     {children}
                 </motion.div>
             ) : null}

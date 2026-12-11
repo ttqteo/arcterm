@@ -522,7 +522,9 @@ function PairMessage({
             data-side={row.side}
             data-user-prompt={pinned ? "" : undefined}
             {...arrive}
-            className={cn("flex overflow-hidden", row.side === "right" ? "justify-end" : "justify-start")}
+            // overflow-clip, not -hidden: -hidden makes the row a scroller, and a code block's sticky head in the message
+            // (codeblock.tsx) then pins below the pinned prompt's height inside the row, over the block's first line
+            className={cn("flex overflow-clip", row.side === "right" ? "justify-end" : "justify-start")}
         >
             <article
                 className={cn(
