@@ -8,7 +8,8 @@
 //
 // It does no work while no page is live. A page is live from its `hello` until the host's `sidecar:closed`; it
 // re-sends `hello` every 2 s until its first snapshot arrives, so either launch order works. The stores it watches are
-// agentsAtom, liveEntriesByIdAtom and sentIdsAtom, and the Cockpit's filters and ~15 s structural clock, since the dashboard
+// agentsAtom, liveLinesByIdAtom (the streams' raw lines: watching their projection would project every chunk even with
+// no page live) and sentIdsAtom, and the Cockpit's filters and ~15 s structural clock, since the dashboard
 // shows only what the Cockpit's grid shows (sidecarsnapshot.ts wallAgentIds); never the 1 s nowAtom tick (it reads
 // `now` once per build): a subscription to the tick would re-emit forever. It never makes the main window stream more
 // agents.
@@ -40,7 +41,7 @@ import { attentionAtom, attentionFixtureAtom, loadAttention, splitAttention } fr
 import { diffStatsByIdAtom } from "@/app/view/agents/cardgitstore";
 import { hiddenAgentIds } from "@/app/view/agents/cockpitsurfacemodel";
 import { CONSUMERS_POLL_MS, consumersReadingAtom, loadConsumers } from "@/app/view/agents/consumersstore";
-import { idsWithEntriesAtom, liveEntriesByIdAtom } from "@/app/view/agents/livetranscriptatoms";
+import { idsWithEntriesAtom, liveEntriesFor, liveLinesByIdAtom } from "@/app/view/agents/livetranscriptatoms";
 import {
     activeClaudeKeyAtom,
     claudeIdentityAtom,
@@ -322,7 +323,6 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
 
         const assemble = (): SidecarSnapshot => {
             const agents = globalStore.get(model.agentsAtom);
-            const entries = globalStore.get(liveEntriesByIdAtom);
             const base = sidecarSnapshot(agents, globalStore.get(model.sentIdsAtom), globalStore.get(model.nowAtom));
 
             // ---- what waits on you (decisions 3 and 4)
@@ -334,7 +334,7 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
             const entriesById: Record<string, AgentEntry[]> = {};
             for (const t of base.tiles) {
                 if (t.state === "review" || t.state === "idle") {
-                    entriesById[t.id] = entriesToShow(entries[t.id] ?? [], byId.get(t.id)?.previousInfo);
+                    entriesById[t.id] = entriesToShow(liveEntriesFor(t.id) ?? [], byId.get(t.id)?.previousInfo);
                 }
             }
             const stamped = stampSince(base.tiles, needSince, base.now);
@@ -898,7 +898,7 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
 
         const offs = [
             globalStore.sub(model.agentsAtom, onChange),
-            globalStore.sub(liveEntriesByIdAtom, onChange),
+            globalStore.sub(liveLinesByIdAtom, onChange),
             globalStore.sub(model.sentIdsAtom, onChange),
             // the Cockpit's filters, and its ~15 s clock that ends a just-finished agent's grace window; a rebuild that
             // changes no tile sends nothing (planChange)

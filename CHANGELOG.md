@@ -38,6 +38,15 @@ and a picture given to a line that is not big.
 - A sleeping agent's row shows a × when you hover it, to close the agent without opening its menu. It asks first,
   like every Close.
 
+### Changed
+
+- arcterm stays quicker to answer while agents work: an agent's live conversation is read into its card only while a
+  card, the Sidecar or another view shows it, not on every new line for every working agent (up to 90 ms each on a
+  long session).
+- Opening a file in the agent panel no longer stutters beside a long Chat: the panel takes the file's width at once
+  instead of sliding to it, and goes back to Overview's width the same way. Each step of the slide made Chat wrap its
+  whole conversation again. Opening and collapsing the panel still slide.
+
 ### Fixed
 
 - Agents no longer go missing from the Agent list after you restart Windows. A restart ended them before arcterm
@@ -46,6 +55,10 @@ and a picture given to a line that is not big.
   or a restart left it out of the Agent list.
 - An agent arcterm cannot bring back after a restart now stays in the Agent list, asleep, so Wake resumes it. Before,
   it vanished from every list.
+- Going back to an agent whose Chat is in front no longer resizes its terminal twice: the agent redrew its whole screen
+  twice on each switch, and the terminal sat four columns narrow for a few seconds.
+- With animation effects off in Windows (reduced motion), the agent panel and the Cockpit's Events panel open and
+  collapse at once. They still slid before.
 
 ## 1.18.7 — 2026-12-11
 

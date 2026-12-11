@@ -98,15 +98,10 @@ vi.mock("@/app/store/wshclientapi", () => ({
         }),
     },
 }));
-vi.mock("@/app/store/jotaiStore", () => {
-    const store = new Map<any, any>();
-    return {
-        globalStore: {
-            get: (a: any) => store.get(a) ?? {},
-            set: (a: any, v: any) => store.set(a, v),
-        },
-        __store: store,
-    };
+// a real store: the entries and task lists are derived atoms, projected when read
+vi.mock("@/app/store/jotaiStore", async () => {
+    const { createStore } = await import("jotai");
+    return { globalStore: createStore() };
 });
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 const reconnectHandlers: (() => void)[] = [];
@@ -182,12 +177,13 @@ describe("pi full-history streaming", () => {
     it("retains every streamed line for pi but caps claude at 4000", async () => {
         genFactory = () => makeChunkGen(Array.from({ length: 4500 }, (_, i) => [`line-${i}`]));
         const { startTranscriptStream } = await import("./livetranscript");
-        const store = (await import("@/app/store/jotaiStore")) as unknown as { __store: Map<any, any> };
+        const { globalStore } = await import("@/app/store/jotaiStore");
         const { liveEntriesByIdAtom } = await import("./livetranscriptatoms");
         startTranscriptStream("pi1", "/home/u/.pi/agent/sessions/s2.jsonl", "pi");
         startTranscriptStream("c1", "/home/u/.claude/projects/x/y2.jsonl", "claude");
         await new Promise((r) => setTimeout(r, 20));
-        const live = store.__store.get(liveEntriesByIdAtom) ?? {};
+        // the mock projector writes the window's line count as its one message
+        const live = globalStore.get(liveEntriesByIdAtom) as Record<string, { text?: string }[]>;
         // pi retains all 4500 streamed lines; claude keeps only the last 4000
         expect(live["pi1"]?.[0]?.text).toBe("4500");
         expect(live["c1"]?.[0]?.text).toBe("4000");
@@ -233,9 +229,9 @@ describe("stream setup", () => {
 
 describe("stream chunks", () => {
     const readStore = async () => {
-        const store = (await import("@/app/store/jotaiStore")) as unknown as { __store: Map<any, any> };
+        const { globalStore } = await import("@/app/store/jotaiStore");
         const atoms = await import("./livetranscriptatoms");
-        const get = (a: any) => store.__store.get(a) ?? {};
+        const get = (a: any) => globalStore.get(a) ?? {};
         return {
             live: () => get(atoms.liveEntriesByIdAtom),
             activity: () => get(atoms.lastActivityByIdAtom),
@@ -318,6 +314,38 @@ describe("stream chunks", () => {
         await settle();
         expect(s.tasks()["chunk-tasks"]).toEqual(list);
         stopTranscriptStream("chunk-tasks");
+    });
+
+    it("projects a stream only when something reads it, and each chunk's window once", async () => {
+        const feed = makeFeedGen();
+        genFactory = () => feed.gen;
+        const projected: number[] = [];
+        projectorOverride = {
+            project: (l: string[]) => {
+                projected.push(l.length);
+                return [{ kind: "message", text: String(l.length) }];
+            },
+            extractTasks: () => undefined,
+        };
+        const { startTranscriptStream, stopTranscriptStream } = await import("./livetranscript");
+        const s = await readStore();
+        startTranscriptStream("chunk-lazy", "/p/l.jsonl", "claude");
+        feed.push(["a"]);
+        feed.push(["b"]);
+        feed.push(["c"]);
+        await settle();
+        // three chunks landed with nothing reading the entries: none was projected
+        expect(projected).toEqual([]);
+        expect(s.activity()["chunk-lazy"]).toBeTypeOf("number");
+        expect(s.live()["chunk-lazy"]).toEqual([{ kind: "message", text: "3" }]);
+        // read again with no new chunk: kept, not projected again
+        expect(s.live()["chunk-lazy"]).toEqual([{ kind: "message", text: "3" }]);
+        expect(projected).toEqual([3]);
+        feed.push(["d"]);
+        await settle();
+        expect(s.live()["chunk-lazy"]).toEqual([{ kind: "message", text: "4" }]);
+        expect(projected).toEqual([3, 4]);
+        stopTranscriptStream("chunk-lazy");
     });
 
     it("frees the id once its stream ends, so the id can be opened again", async () => {

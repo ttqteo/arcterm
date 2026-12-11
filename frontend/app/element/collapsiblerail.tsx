@@ -148,6 +148,11 @@ export interface RailStripTab {
 const RAIL_EXPANDED_PX = 300; // matches the app-bar usage column (app-bar.tsx) → continuous divider
 const RAIL_COLLAPSED_PX = 44;
 
+// MotionConfig's reducedMotion drops only transform and layout animations, and a width is neither. Read when the rail
+// opens or collapses, not at mount (as useReducedMotion does), so a setting changed while arcterm runs counts too
+const reducedMotionNow = () =>
+    typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export function CollapsibleRail({
     openAtom,
     sections,
@@ -158,7 +163,6 @@ export function CollapsibleRail({
     forceCollapsed,
     strip,
     width,
-    widthKey,
     tabs,
     tabsWrap,
     body,
@@ -185,11 +189,8 @@ export function CollapsibleRail({
     // what the collapsed strip's expand control shows instead of the first section's icon: a caller that
     // wants the rail's key figures readable while it is closed. The title is the control's tooltip.
     strip?: { content: ReactNode; title: string };
-    // the open width; 300 when absent
+    // the open width; 300 when absent. A change of it while the rail stays open snaps (railslide.ts)
     width?: number;
-    // what the open width belongs to (a tab): a change of key slides to the new width, a width changed under the same
-    // key (a drag) follows at once (railslide.ts)
-    widthKey?: string;
     // a tab strip in place of the bare collapse row: the 44px band and rule of a titled header, the collapse chevron
     // at its end
     tabs?: ReactNode;
@@ -212,10 +213,10 @@ export function CollapsibleRail({
     const [open, setOpen] = useAtom(openAtom);
     const collapsedWidth = hideWhenCollapsed ? 0 : RAIL_COLLAPSED_PX;
     const railWidth = forceCollapsed ? 0 : open ? (width ?? RAIL_EXPANDED_PX) : collapsedWidth;
-    const prevMode = useRef<RailMode>({ open, forceCollapsed, widthKey });
-    const slide = railSlides(prevMode.current, { open, forceCollapsed, widthKey });
+    const prevMode = useRef<RailMode>({ open, forceCollapsed });
+    const slide = railSlides(prevMode.current, { open, forceCollapsed }) && !reducedMotionNow();
     useEffect(() => {
-        prevMode.current = { open, forceCollapsed, widthKey };
+        prevMode.current = { open, forceCollapsed };
     });
     const headed = sections.some((s) => s.header != null);
 

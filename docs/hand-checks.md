@@ -70,6 +70,21 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   with `kernel tokens N GB in M`, and while that is over 1 GB a `[paging] kernel tokens:` warning comes once an hour.
   Commits: perf(git): share git reads and start the real git.exe; feat(paging): the paging log names the kernel token
   pool.
+- [ ] (arcterm) **One resize when you go back to an agent under its Chat** (`termwrap.ts` fitWaitsForWebGl). Leave an
+  agent out of view for over 30 s, then click its row while its Chat is in front, and wait 5 s: `waveapp.log` has no
+  `[termfit] stale ... xterm=122x53 fits=126x53` line for its block (before: one per switch, 2026-12-11), and flipping
+  to its terminal shows it at the pane's full width with no redraw. Commit: perf(term): a pane shown under its Chat
+  fits once, after WebGL loads.
+- [ ] (arcterm) **Live cards still narrate with the projection on read** (`livetranscriptatoms.ts`). With two agents
+  working, open the Cockpit: it opens about as fast as before (its cards now project their agents' lines when it
+  opens, ~20-90 ms each on a long session), each card's lines follow the agent, and its task chip shows its list; open the
+  Sidecar: its tiles follow too; open a subagent's interior: its steps arrive. Then stay on the Agent surface with
+  Chat in front for ten minutes and read the `[lag] ... in focus` lines: `long frames (>=50ms)` should be well under
+  the same work before (compare with an agent working on 1.18.6). Commit: perf(agents): project live transcripts
+  when read.
+- [ ] (arcterm) **The [lag] line splits focus** (`stallwatch.ts`). Use arcterm for ten minutes, then leave it behind
+  another window for ten: the first `[lag]` line reads `in focus` with its slow frames, the second has few in focus
+  and its frames under `out of focus`. Commit: feat(stallwatch): the [lag] line counts frames in focus apart.
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
@@ -101,6 +116,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   boards-split 13b, motion not traced). Fold the Agent list, open a board with no bubble from Library: the strip's lit
   tile glides from the agent's dot to the board's pen mark, and the mark brightens; pause on the strip: the card lists
   the board by name, lit; click it on another board's row: that board opens, the card closes.
+- [ ] (arcterm) **The agent panel snaps to a file's width** (`railslide.ts`, `collapsiblerail.tsx`; agent-rail-tabs 7b
+  reads the width on every frame, on the test app's dev build). With a long Chat in front and the panel on Overview,
+  open a file from a Chat link: the panel is at the file's width at once, with no stutter while Chat wraps; close the
+  file: back to 300 px at once. Collapse and open the panel: it still slides. With Windows' Animation effects off,
+  it opens and collapses at once. Commit: perf(agents): the agent panel snaps between Overview's width and a wide
+  tab's.
 
 ## 2026-12-10
 - [ ] (arcterm) **By work: Boards/Councils blocks, Other folds only sleepers** (`flatlist.ts` blockRows,
