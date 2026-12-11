@@ -450,6 +450,78 @@ func TestGitAgentEditsTwoCwdsOnOneTranscriptKeepTheirCaches(t *testing.T) {
 	}
 }
 
+// the checkout and anchor are kept between reads, so each way HEAD can move must make the next read follow it
+func TestGitAgentEditsFollowsAMovedHead(t *testing.T) {
+	// commitA commits a.txt's content in dir, dated before the session so it becomes the anchor
+	commitA := func(t *testing.T, dir, content string) {
+		if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", dir, "commit", "-q", "-am", "move")
+		cmd.Env = append(os.Environ(), "GIT_COMMITTER_DATE="+time.Now().Add(-time.Hour).Format(time.RFC3339))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git commit: %v\n%s", err, out)
+		}
+	}
+	cases := map[string]struct {
+		prepare func(t *testing.T, repo string) (cwd string)
+		move    func(t *testing.T, cwd string)
+	}{
+		"commit on the branch": {
+			move: func(t *testing.T, cwd string) { commitA(t, cwd, "one\nzwei\n") },
+		},
+		"switch to another branch": {
+			prepare: func(t *testing.T, repo string) string {
+				editsGit(t, repo, "switch", "-q", "-c", "other")
+				commitA(t, repo, "one\nzwei\n")
+				editsGit(t, repo, "switch", "-q", "main")
+				return repo
+			},
+			move: func(t *testing.T, cwd string) { editsGit(t, cwd, "switch", "-q", "other") },
+		},
+		"commit with the refs packed": {
+			prepare: func(t *testing.T, repo string) string {
+				editsGit(t, repo, "pack-refs", "--all")
+				return repo
+			},
+			move: func(t *testing.T, cwd string) {
+				commitA(t, cwd, "one\nzwei\n")
+				editsGit(t, cwd, "pack-refs", "--all")
+			},
+		},
+		"commit in a linked worktree": {
+			prepare: func(t *testing.T, repo string) string {
+				wt := filepath.Join(t.TempDir(), "wt")
+				editsGit(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
+				return wt
+			},
+			move: func(t *testing.T, cwd string) { commitA(t, cwd, "one\nzwei\n") },
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			repo := editsRepo(t, map[string]string{"a.txt": "one\ntwo\n"})
+			cwd := repo
+			if c.prepare != nil {
+				cwd = c.prepare(t, repo)
+			}
+			transcript := editsTranscript(t)
+			// no file-history record: a.txt's pre-image is read at the anchor
+			appendTranscript(t, transcript, transcriptLines(t, cwd, []transcriptCall{
+				{"Edit", map[string]any{"file_path": filepath.Join(cwd, "a.txt"), "old_string": "one", "new_string": "ONE"}},
+			}))
+			if got := editsGit(t, cwd, "show", agentEdits(t, cwd, transcript).Base+":a.txt"); got != "one\ntwo" {
+				t.Fatalf("B:a.txt = %q before the move", got)
+			}
+			c.move(t, cwd)
+			appendTranscript(t, transcript, []byte(`{"type":"system"}`+"\n"))
+			if got := editsGit(t, cwd, "show", agentEdits(t, cwd, transcript).Base+":a.txt"); got != "one\nzwei" {
+				t.Errorf("B:a.txt = %q after the move, want the moved HEAD's one\\nzwei", got)
+			}
+		})
+	}
+}
+
 func TestGitAgentEditsLogsTheErrorOnAFailure(t *testing.T) {
 	buf := captureLog(t)
 	repo := editsRepo(t, map[string]string{"a.txt": "a\n"})

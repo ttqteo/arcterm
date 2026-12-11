@@ -191,16 +191,16 @@ func TestCommitBefore(t *testing.T) {
 	c2 := commitAt(t, dir, "a.txt", "1\n2\n", 2000)
 	c3 := commitAt(t, dir, "a.txt", "1\n2\n3\n", 3000)
 
-	if got, _ := CommitBefore(context.Background(), dir, 500); got != "" {
+	if got, _ := CommitBefore(context.Background(), dir, "HEAD", 500); got != "" {
 		t.Fatalf("before-all = %q, want empty", got)
 	}
-	if got, _ := CommitBefore(context.Background(), dir, 2500); got != c2 {
+	if got, _ := CommitBefore(context.Background(), dir, "HEAD", 2500); got != c2 {
 		t.Fatalf("mid = %q, want c2 %q", got, c2)
 	}
-	if got, _ := CommitBefore(context.Background(), dir, 4000); got != c3 {
+	if got, _ := CommitBefore(context.Background(), dir, "HEAD", 4000); got != c3 {
 		t.Fatalf("after-all = %q, want c3 (HEAD) %q", got, c3)
 	}
-	if got, err := CommitBefore(context.Background(), t.TempDir(), 4000); err != nil || got != "" {
+	if got, err := CommitBefore(context.Background(), t.TempDir(), "HEAD", 4000); err != nil || got != "" {
 		t.Fatalf("non-repo = %q, err %v; want empty,nil", got, err)
 	}
 }

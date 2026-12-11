@@ -208,7 +208,7 @@ func backfillBases(ctx context.Context, oid string) (int, int, error) {
 				}
 				base := h.InferredBase(c, written)
 				if base == "" {
-					base, _ = gitinfo.CommitBefore(ctx, g.dir, written/1000)
+					base, _ = gitinfo.CommitBefore(ctx, g.dir, "HEAD", written/1000)
 				}
 				if base != "" && base != was[c.Label] {
 					bases[c.Label] = base

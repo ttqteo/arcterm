@@ -74,6 +74,94 @@ func CheckoutOf(ctx context.Context, dir string) (Checkout, error) {
 	return Checkout{Root: filepath.FromSlash(ln[0]), Prefix: ln[1], Head: strings.TrimSpace(ln[2])}, nil
 }
 
+// HeadState reads, without starting git, a key that changes whenever CheckoutOf(dir) may answer differently:
+// the git dir found above dir, HEAD's content, and the branch's loose ref, or packed-refs' size and mtime when
+// the ref is packed. ok is false where it cannot tell: no .git above dir, HEAD on a ref outside refs/heads, or
+// a ref in neither place (an unborn branch, or a reftable repository).
+func HeadState(dir string) (key string, ok bool) {
+	top := repoRootOf(dir)
+	if top == "" {
+		return "", false
+	}
+	gitDir, ok := gitDirOf(top)
+	if !ok {
+		return "", false
+	}
+	head, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	if err != nil {
+		return "", false
+	}
+	key = gitDir + "\x00" + string(head)
+	ref, symbolic := strings.CutPrefix(strings.TrimSpace(string(head)), "ref: ")
+	if !symbolic {
+		return key, true
+	}
+	if !strings.HasPrefix(ref, "refs/heads/") {
+		return "", false
+	}
+	common := commonDirOf(gitDir)
+	if loose, err := os.ReadFile(filepath.Join(common, filepath.FromSlash(ref))); err == nil {
+		return key + "\x00" + string(loose), true
+	}
+	fi, err := os.Stat(filepath.Join(common, "packed-refs"))
+	if err != nil {
+		return "", false
+	}
+	return fmt.Sprintf("%s\x00packed|%d|%d", key, fi.Size(), fi.ModTime().UnixNano()), true
+}
+
+// gitDirOf is top's .git directory, or the one its .git file names (a linked worktree's or a submodule's).
+func gitDirOf(top string) (string, bool) {
+	dotGit := filepath.Join(top, ".git")
+	fi, err := os.Stat(dotGit)
+	if err != nil {
+		return "", false
+	}
+	if fi.IsDir() {
+		return dotGit, true
+	}
+	raw, err := os.ReadFile(dotGit)
+	if err != nil {
+		return "", false
+	}
+	p, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
+	if !ok {
+		return "", false
+	}
+	return resolveFrom(top, strings.TrimSpace(p)), true
+}
+
+// commonDirOf is where a git dir's branches live: its commondir file's target in a linked worktree, else itself.
+func commonDirOf(gitDir string) string {
+	raw, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
+	if err != nil {
+		return gitDir
+	}
+	return resolveFrom(gitDir, strings.TrimSpace(string(raw)))
+}
+
+func resolveFrom(base, p string) string {
+	p = filepath.FromSlash(p)
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(base, p)
+}
+
+// repoRootOf walks up from dir to the nearest folder with a .git entry: a directory, or a linked worktree's file.
+func repoRootOf(dir string) string {
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir || !filepath.IsAbs(parent) {
+			return ""
+		}
+		dir = parent
+	}
+}
+
 // WorktreeReader reads files from the working tree at repoRoot.
 func WorktreeReader(repoRoot string) Reader {
 	return func(p string) ([]byte, bool, error) {
