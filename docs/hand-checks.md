@@ -25,6 +25,9 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **An orchestrator run's Claude lead works at xhigh** (`jarvis.LeadEffort`, 79f74e000). Start an
+  orchestrator run with a Claude Code lead: the lead's Chat shows effort xhigh on its turns, and a task worker's shows
+  your default. Close the lead's tab mid-run and resume it: the new tab is still at xhigh.
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
