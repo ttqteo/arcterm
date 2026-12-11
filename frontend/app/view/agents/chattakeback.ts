@@ -67,6 +67,19 @@ export function takeBackPlan(
     return null;
 }
 
+/** How a take-back ended: `done` put the text back; `busy` found another take-back of this agent's still running; `none`
+ *  never saw the text in Claude Code's box (Claude took it, or answered first), so nothing came back; `stuck` saw it but
+ *  the box would not clear, and left it where it was. */
+export type TakeBackResult = "done" | "busy" | "none" | "stuck";
+
+/** Pure: whether a queued message's × drops its bubble once its take-back ends. `none`: Claude Code's box never showed
+ *  the text, so Claude Code does not hold it (it took it, or never got it: a message typed into a dialog), and a bubble
+ *  left up would read Queued with nothing behind it, which no press of × could clear. `stuck` and `busy` leave the text
+ *  in Claude Code's queue, where the bubble says it is. */
+export function cancelDropsBubble(result: TakeBackResult): boolean {
+    return result === "done" || result === "none";
+}
+
 // a rule of Claude Code's input box: a row of ─ alone
 const isRule = (row: string): boolean => {
     const t = row.trim();

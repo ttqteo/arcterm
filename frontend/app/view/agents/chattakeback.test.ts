@@ -6,6 +6,7 @@ import type { PendingMessage } from "./chatpending";
 import {
     boxHolds,
     boxShowsTyped,
+    cancelDropsBubble,
     inputBoxRows,
     mergeTaken,
     sentText,
@@ -271,5 +272,19 @@ describe("withoutTakenBack", () => {
     it("leaves the entries as they are with no take-back", () => {
         const entries = [reply];
         expect(withoutTakenBack(entries, undefined, 0)).toEqual({ entries, next: null });
+    });
+});
+
+// 2026-12-11: a Queued bubble whose message Claude Code never held (it went into a dialog on Claude Code's screen) stood
+// through every press of its ×: the take-back found nothing in Claude Code's box and left the bubble up
+describe("cancelDropsBubble", () => {
+    it("drops the bubble once the text came out of Claude Code's queue, or when Claude Code never showed it", () => {
+        expect(cancelDropsBubble("done")).toBe(true);
+        expect(cancelDropsBubble("none")).toBe(true);
+    });
+
+    it("keeps the bubble while the text still waits in Claude Code's queue", () => {
+        expect(cancelDropsBubble("stuck")).toBe(false);
+        expect(cancelDropsBubble("busy")).toBe(false);
     });
 });
