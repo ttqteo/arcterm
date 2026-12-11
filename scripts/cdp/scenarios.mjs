@@ -52265,6 +52265,15 @@ const agentTreePinnedFolder = {
 
 const CBF_NAME = "bubble fold source";
 const CBF_PROMPT = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a long message, pasted from a release log.`).join("\n");
+// a long message that opens with a code block: folded, its block's sticky head must sit on the block's top, over no line
+const CBF_CODE_PROMPT = [
+    "```py",
+    "from harness.agent.gateway import (  # noqa: F401  (re-export, not use)",
+    ...Array.from({ length: 8 }, (_, i) => `    name_${i + 1},`),
+    ")",
+    "```",
+    "can these move to the method package?",
+].join("\n");
 
 const chatBubbleFold = {
     name: "chat-bubble-fold",
@@ -52282,6 +52291,8 @@ const chatBubbleFold = {
             ctx.transcript = AC.writeTranscript(ctx.dir, "bubble-fold-source", [
                 AC.userText(CBF_PROMPT, { ...o(0), uuid: "u0" }),
                 AC.assistantText("Read it. Line 7 is the one that matters.", { ...o(2), uuid: "a0" }),
+                AC.userText(CBF_CODE_PROMPT, { ...o(4), uuid: "u1" }),
+                AC.assistantText("They can, but keep them where they are for now.", { ...o(6), uuid: "a1" }),
             ]);
             at = "resetting the grid";
             await h.ev(`localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))})`);
@@ -52341,11 +52352,23 @@ const chatBubbleFold = {
                     text: pr ? { x: Math.round(pr.left + pr.width / 2), y: Math.round(pr.top + pr.height / 2) } : null,
                 };
             })()`);
+        // the fold springs its height: wait until the bubble holds one height for 300ms (a fixed 400ms nap read it a few
+        // px short of its end on a cold dev app)
+        const settle = async () => {
+            let last = null;
+            let same = 0;
+            for (let i = 0; i < 40 && same < 3; i++) {
+                await polishNap(100);
+                const hgt = await h.ev(`${bubble}?.getBoundingClientRect().height ?? null`);
+                same = hgt === last ? same + 1 : 0;
+                last = hgt;
+            }
+        };
         const click = async (at) => {
             for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
                 await h.cdp("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
             }
-            await polishNap(400);
+            await settle();
         };
         try {
             await AC.focusAgent(h, A);
@@ -52368,10 +52391,53 @@ const chatBubbleFold = {
 
             // 4. Show less folds it again
             await h.ev(`[...${bubble}.querySelectorAll("button")].find((x) => x.textContent.trim() === "Show less")?.click()`);
-            await polishNap(400);
+            await settle();
             const s4 = await read();
             await h.shot("cdp-shots/chat-bubble-fold-4-folded-again.png");
             rec("4. Show less folds it back to its first height", s4?.button === "Show more" && s4.h === s1.h, s4);
+
+            // 5. the folded message that opens with a code block, while a pinned prompt band reports its height: the
+            // block's head stays on the block's top and line 1 shows under it. The fold clipping with overflow-hidden
+            // made itself the head's scroller, so the head stuck that far down inside it, over line 1 (2026-12-11).
+            const s5 = await h.ev(`(() => {
+                const b = [...document.querySelectorAll('[data-agent-chat="${A}"] [data-chat-you] > div')].find((x) => x.querySelector("[data-code-head]"));
+                if (!b) return null;
+                b.scrollIntoView({ block: "center" });
+                let sc = b.parentElement;
+                while (sc && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+                if (!sc) return { error: "no scroller" };
+                const prev = sc.style.getPropertyValue("--pinned-prompt-h");
+                sc.style.setProperty("--pinned-prompt-h", "60px");
+                const head = b.querySelector("[data-code-head]");
+                const line = b.querySelector("[data-code-line]");
+                const block = head.parentElement.getBoundingClientRect();
+                const hr = head.getBoundingClientRect();
+                const lr = line.getBoundingClientRect();
+                const out = {
+                    button: [...b.querySelectorAll("button")].find((x) => /^Show (more|less)$/.test(x.textContent.trim()))?.textContent.trim() ?? null,
+                    headOffset: Math.round(hr.top - block.top),
+                    lineBelowHead: Math.round(lr.top - hr.bottom),
+                    lineVisible: lr.top < b.getBoundingClientRect().bottom,
+                    blockBelowBand: Math.round(block.top - sc.getBoundingClientRect().top),
+                };
+                // detail only: the old clip put back for a moment, to show this step tells it apart (the head 60px down)
+                let fold = head.parentElement;
+                while (fold && fold !== b && getComputedStyle(fold).maxHeight === "none") fold = fold.parentElement;
+                if (fold && fold !== b) {
+                    fold.style.overflow = "hidden";
+                    out.hiddenHeadOffset = Math.round(head.getBoundingClientRect().top - head.parentElement.getBoundingClientRect().top);
+                    fold.style.removeProperty("overflow");
+                }
+                if (prev) sc.style.setProperty("--pinned-prompt-h", prev);
+                else sc.style.removeProperty("--pinned-prompt-h");
+                return out;
+            })()`);
+            await h.shot("cdp-shots/chat-bubble-fold-5-code-first.png");
+            rec(
+                "5. a folded message opening with a code block, under a 60px pinned band: the head on the block's top, line 1 under it",
+                s5?.button === "Show more" && s5.blockBelowBand > 60 && Math.abs(s5.headOffset) <= 1 && s5.lineBelowHead >= 0 && s5.lineVisible === true,
+                s5
+            );
         } catch (e) {
             rec("x. the scenario ran to the end", false, String(e?.stack ?? e));
         }

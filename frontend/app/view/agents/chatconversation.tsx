@@ -656,7 +656,9 @@ export function BtwCard({
             data-chat-btw
             data-chat-btw-state={btw == null ? "asking" : "answer" in btw ? "answered" : "failed"}
             onContextMenu={copyText != null && onContextMenu != null ? onContextMenu(copyText) : undefined}
-            className="mb-1 flex min-w-0 flex-col self-stretch overflow-hidden rounded-[12px] border border-edge-mid bg-surface-raised"
+            // overflow-clip, not -hidden: a code block in the answer pins its head to the transcript, not to this card
+            // (codeblock.tsx), and min-w-0 keeps the card from growing to a long line, as -hidden did
+            className="mb-1 flex min-w-0 flex-col self-stretch overflow-clip rounded-[12px] border border-edge-mid bg-surface-raised"
         >
             <div className="flex min-h-[38px] items-center gap-2 py-[6px] pr-[10px] pl-[16px]">
                 <span

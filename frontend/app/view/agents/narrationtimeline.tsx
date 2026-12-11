@@ -894,7 +894,8 @@ export function TaskNotificationRow({
                             initial="initial"
                             animate="animate"
                             exit="exit"
-                            className="mt-1.5 overflow-hidden rounded-[8px] border border-edge-mid bg-surface-code px-3.5 py-3"
+                            // -clip, not -hidden: a code block in the result pins its head to the transcript (codeblock.tsx)
+                            className="mt-1.5 overflow-clip rounded-[8px] border border-edge-mid bg-surface-code px-3.5 py-3"
                         >
                             <MarkdownMessage text={result} />
                         </motion.div>
