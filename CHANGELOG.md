@@ -46,6 +46,16 @@ and a picture given to a line that is not big.
   or a restart left it out of the Agent list.
 - An agent arcterm cannot bring back after a restart now stays in the Agent list, asleep, so Wake resumes it. Before,
   it vanished from every list.
+### Changed
+
+- arcterm stays quicker to answer while agents work: an agent's live conversation is read into its card only while a
+  card, the Sidecar or another view shows it, not on every new line for every working agent (up to 90 ms each on a
+  long session).
+
+### Fixed
+
+- Going back to an agent whose Chat is in front no longer resizes its terminal twice: the agent redrew its whole screen
+  twice on each switch, and the terminal sat four columns narrow for a few seconds.
 
 ## 1.18.7 — 2026-12-11
 
@@ -67,9 +77,6 @@ and a picture given to a line that is not big.
 - arcterm starts far fewer git processes while agents work: the cards, the rail, the Diff surface and the Verify tile
   share their git reads of a checkout, and on Windows each git call is one process instead of two. Windows 11 leaks
   kernel memory with process launches, so this also slows that leak.
-- arcterm stays quicker to answer while agents work: an agent's live conversation is read into its card only while a
-  card, the Sidecar or another view shows it, not on every new line for every working agent (up to 90 ms each on a
-  long session).
 
 ### Fixed
 
@@ -82,8 +89,6 @@ and a picture given to a line that is not big.
   before it lands, and `wsh board draw` tells the agent what it moved and any overlap it could not fix.
 - Double-clicking an agent of the board on screen shows its Chat at the end of the conversation, not where you last
   read or at its first unread turn.
-- Going back to an agent whose Chat is in front no longer resizes its terminal twice: the agent redrew its whole screen
-  twice on each switch, and the terminal sat four columns narrow for a few seconds.
 - Remove from board keeps the board on screen: it no longer jumps to the removed agent's own view.
 - A board opens on its newest drawing again: on the first open after starting arcterm it could land on a drawing in
   the middle of the board (8 of 15) instead.
