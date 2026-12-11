@@ -13,7 +13,6 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentsleep"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
-	"github.com/wavetermdev/waveterm/pkg/wshrpc/wshclient"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
@@ -58,11 +57,10 @@ func crashSession(meta waveobj.MetaMapType) string {
 	return restoreSession(meta)
 }
 
-// Pure: the meta that puts a crashed agent to sleep on its session, as a person's Sleep would (wshserver sleepAgent),
-// and false when its exit closes the tab as before: a clean exit (/exit), a block already asleep, a run's worker (its
-// run owns it), a harness that cannot resume, or no session to resume yet.
-func crashSleepMarks(meta waveobj.MetaMapType, exitCode int, inTurn bool, now time.Time) (waveobj.MetaMapType, bool) {
-	if exitCode == 0 || agentAsleep(meta) || !tracksAgentLive(meta) {
+// Pure: the meta that puts an agent whose process is gone to sleep on its session, as a person's Sleep would (wshserver
+// sleepAgent), and false for a block already asleep, a harness that cannot resume, or no session to resume yet.
+func sleepOnSessionMarks(meta waveobj.MetaMapType, now time.Time) (waveobj.MetaMapType, bool) {
+	if agentAsleep(meta) || !tracksAgentLive(meta) {
 		return nil, false
 	}
 	harness := meta.GetString(waveobj.MetaKey_Cmd, "")
@@ -73,20 +71,51 @@ func crashSleepMarks(meta waveobj.MetaMapType, exitCode int, inTurn bool, now ti
 	if !ok {
 		return nil, false
 	}
-	var crashedInTurn any // nil deletes the key
-	if inTurn {
-		crashedInTurn = true
-	}
 	return waveobj.MetaMapType{
 		waveobj.MetaKey_CmdArgs:       args,
 		waveobj.MetaKey_AgentSleeping: now.UnixMilli(),
-		MetaKey_AgentCrashed:          exitCode,
-		MetaKey_AgentCrashedInTurn:    crashedInTurn,
-		// an earlier sleep's marks: nothing was freed by this one, no wake failed, and it waited on nobody
+		// an earlier sleep's marks: nothing was freed by this one, no wake failed, it waited on nobody, and no crash
+		// put it here unless the caller says so
 		waveobj.MetaKey_AgentSleepFreed:  nil,
 		waveobj.MetaKey_AgentWakeFailed:  nil,
 		waveobj.MetaKey_AgentSleepAsking: nil,
+		MetaKey_AgentCrashed:             nil,
+		MetaKey_AgentCrashedInTurn:       nil,
 	}, true
+}
+
+// Pure: the meta that puts a crashed agent to sleep on its session, and false when its exit closes the tab as before:
+// a clean exit (/exit), a run's worker its run still owns (runOwnsBlock), or any refusal of sleepOnSessionMarks.
+func crashSleepMarks(meta waveobj.MetaMapType, exitCode int, inTurn, runOwned bool, now time.Time) (waveobj.MetaMapType, bool) {
+	if exitCode == 0 || runOwned {
+		return nil, false
+	}
+	marks, ok := sleepOnSessionMarks(meta, now)
+	if !ok {
+		return nil, false
+	}
+	marks[MetaKey_AgentCrashed] = exitCode
+	if inTurn {
+		marks[MetaKey_AgentCrashedInTurn] = true
+	}
+	return marks, true
+}
+
+// windowsSessionEndExit is the exit code Windows gives a console process it ends with the session (a restart, a
+// shutdown, a sign-out): DBG_TERMINATE_PROCESS. On 2026-12-11 17:24 a restart killed five agents with it 1.7 s before
+// arcterm heard the session end, so wavesrv took the exits for the agents' own and dropped the marks the next boot
+// restores them from: none came back.
+const windowsSessionEndExit = 0x40010004
+
+// Pure: whether a process's exit is Windows ending the session.
+func sessionEndExit(exitCode int) bool {
+	return exitCode == windowsSessionEndExit
+}
+
+// Pure: whether an exit's close or crash sleep is settled before its live mark is cleared: a crash (a non-zero exit
+// nobody asked for), whose sleep waits out the close delay. A clean exit and a stop clear the mark first, as before.
+func crashSettlesFirst(exitCode int, stopped bool) bool {
+	return exitCode != 0 && !stopped
 }
 
 // inTurnAtExit reads whether a block's agent was mid-turn, before its exit clears the mark (clearAgentLive).
@@ -103,13 +132,14 @@ func inTurnAtExit(blockId string) bool {
 // sleepCrashed puts a crashed agent's block to sleep, and reports whether it did. Through SetMeta, so the cockpit hears
 // the block change.
 func sleepCrashed(blockId string, meta waveobj.MetaMapType, exitCode int, inTurn bool) bool {
-	marks, ok := crashSleepMarks(meta, exitCode, inTurn, time.Now())
+	ctx, cancelFn := context.WithTimeout(context.Background(), DefaultTimeout)
+	defer cancelFn()
+	marks, ok := crashSleepMarks(meta, exitCode, inTurn, runOwnsBlock(ctx, meta), time.Now())
 	if !ok {
 		return false
 	}
-	rpcClient := wshclient.GetBareRpcClient()
 	data := wshrpc.CommandSetMetaData{ORef: waveobj.MakeORef(waveobj.OType_Block, blockId), Meta: marks}
-	if err := wshclient.SetMetaCommand(rpcClient, data, nil); err != nil {
+	if err := setBlockMeta(data); err != nil {
 		log.Printf("agent crash: putting block %s to sleep: %v; closing it as before\n", blockId, err)
 		return false
 	}

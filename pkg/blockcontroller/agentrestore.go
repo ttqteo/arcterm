@@ -21,6 +21,8 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/sysmsg"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc/wshclient"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
@@ -42,6 +44,15 @@ import (
 // command's end would wake it. The restart kills that command with the agent, and the resumed session only records it
 // stopped, which starts no turn, so the agent sat idle on a wake that never came. The boot reads such an agent's
 // transcript and nudges it too, naming the commands that stopped.
+//
+// A run's agent is marked too. While its run is going the run brings it back (orchestrate.MarkInterruptedRuns); once
+// the run is done or cancelled nothing did, yet a quick run's agent stays open for the person to go on talking to: on
+// 2026-12-11 one that was answering a question vanished from the tree at an update. The boot now restores such an agent
+// like a hand-launched one (runOwnsBlock).
+//
+// An agent the boot finds marked but cannot bring back (no session in its args, a start that fails) is put to sleep
+// on its session instead, so its row stays for a Wake: an agent whose process is dead and that is not asleep is on no
+// list the cockpit shows.
 
 // MetaKey_AgentLive holds a token unique to the process start that set it, so the exit of a replaced process
 // cannot clear the mark its successor set.
@@ -107,8 +118,31 @@ const restoreNudge = "The app restarted while you were working, and your process
 // comes within moments, and a start long after (a pane mounting once the restore's start failed) is not that turn.
 const restoreNudgeTTL = time.Minute
 
-// a run's worker: it comes back through its run's Resume or the engine, never here
+// a run's worker: while its run owns it, it comes back through its run's Resume or the engine, never here
 const metaKeyAgentRunId = "agent:runid"
+
+// the run statuses that leave a run's agent to the person (jarvis.RunStatus_Done, RunStatus_Cancelled: jarvis imports
+// this package), as the sleep loop reads them (wshserver runOwnership.owned)
+const (
+	runStatusDone      = "done"
+	runStatusCancelled = "cancelled"
+)
+
+// runOwnsBlock reports whether a run still owns the block's agent: one names it (agent:runid) and is neither done nor
+// cancelled. A run that cannot be read owns it, so the boot never starts a second worker beside the engine's; a run
+// that no longer exists owns nothing.
+func runOwnsBlock(ctx context.Context, meta waveobj.MetaMapType) bool {
+	runId := meta.GetString(metaKeyAgentRunId, "")
+	if runId == "" {
+		return false
+	}
+	run, err := wstore.DBGet[*waveobj.Run](ctx, runId)
+	if err != nil {
+		log.Printf("reading run %s of an agent block: %v\n", runId, err)
+		return true
+	}
+	return run != nil && run.Status != runStatusDone && run.Status != runStatusCancelled
+}
 
 // restoreAgentStagger spaces the boot's relaunches so a restart does not start every agent at once. A var so tests
 // can shorten it.
@@ -197,9 +231,10 @@ func agentAsleep(meta waveobj.MetaMapType) bool {
 	return meta.GetFloat(waveobj.MetaKey_AgentSleeping, 0) > 0
 }
 
-// Pure: whether a block runs a hand-launched agent whose session can be resumed, so its process is marked live.
+// Pure: whether a block runs an agent whose session can be resumed, so its process is marked live. A run's agent too:
+// whether its run still owns it is read when it matters (runOwnsBlock), since a run ends while its agent runs on.
 func tracksAgentLive(meta waveobj.MetaMapType) bool {
-	if meta.GetString(waveobj.MetaKey_Controller, "") != BlockController_Cmd || meta.GetString(metaKeyAgentRunId, "") != "" {
+	if meta.GetString(waveobj.MetaKey_Controller, "") != BlockController_Cmd {
 		return false
 	}
 	_, ok := agentResumeFlags[meta.GetString(waveobj.MetaKey_Cmd, "")]
@@ -207,9 +242,11 @@ func tracksAgentLive(meta waveobj.MetaMapType) bool {
 }
 
 // Pure: whether a block the last server left running comes back at boot. Only one whose session key is already in
-// its cmd:args: before that, its args still hold the task prompt, and a relaunch would run the task again.
-func shouldRestoreAgent(meta waveobj.MetaMapType) bool {
-	if meta.GetString(MetaKey_AgentLive, "") == "" || !tracksAgentLive(meta) {
+// its cmd:args: before that, its args still hold the task prompt, and a relaunch would run the task again. runOwned is
+// runOwnsBlock's answer: a run that owns its agent brings it back itself.
+func shouldRestoreAgent(meta waveobj.MetaMapType, runOwned bool) bool {
+	// asleep: a resync would not start it, and a Wake resumes it
+	if meta.GetString(MetaKey_AgentLive, "") == "" || !tracksAgentLive(meta) || runOwned || agentAsleep(meta) {
 		return false
 	}
 	return restoreSession(meta) != ""
@@ -565,7 +602,7 @@ func RestoreLiveAgents(ctx context.Context) {
 		return
 	}
 	var restore []restoreAgent
-	nudged := 0
+	nudged, slept := 0, 0
 	for _, block := range blocks {
 		// a restoring mark the last server left (its agent never reported) is stale too
 		if block.Meta.GetString(MetaKey_AgentLive, "") == "" && !block.Meta.GetBool(MetaKey_AgentInTurn, false) &&
@@ -577,16 +614,29 @@ func RestoreLiveAgents(ctx context.Context) {
 		if _, err := wstore.UpdateObjectMeta(ctx, oref, clear, false); err != nil {
 			log.Printf("clearing agent block %s live mark: %v\n", block.OID, err)
 		}
-		if shouldRestoreAgent(block.Meta) {
-			started, _ := strconv.ParseInt(block.Meta.GetString(MetaKey_AgentLive, ""), 10, 64)
-			restore = append(restore, restoreAgent{
-				blockId:    block.OID,
-				nudge:      shouldNudgeRestore(block.Meta),
-				session:    block.Meta.GetString(waveobj.MetaKey_Cmd, "") + " " + restoreSession(block.Meta),
-				started:    started,
-				transcript: restoreTranscript(block.Meta),
-			})
+		if block.Meta.GetString(MetaKey_AgentLive, "") == "" {
+			continue
 		}
+		runOwned := runOwnsBlock(ctx, block.Meta)
+		if !shouldRestoreAgent(block.Meta, runOwned) {
+			// left running, and coming back neither here nor through its run: asleep, or it would be on no list
+			if marks, ok := sleepOnSessionMarks(block.Meta, time.Now()); ok && !runOwned {
+				if _, err := wstore.UpdateObjectMeta(ctx, oref, marks, false); err != nil {
+					log.Printf("putting agent block %s to sleep for want of a restore: %v\n", block.OID, err)
+				} else {
+					slept++
+				}
+			}
+			continue
+		}
+		started, _ := strconv.ParseInt(block.Meta.GetString(MetaKey_AgentLive, ""), 10, 64)
+		restore = append(restore, restoreAgent{
+			blockId:    block.OID,
+			nudge:      shouldNudgeRestore(block.Meta),
+			session:    block.Meta.GetString(waveobj.MetaKey_Cmd, "") + " " + restoreSession(block.Meta),
+			started:    started,
+			transcript: restoreTranscript(block.Meta),
+		})
 	}
 	restore, extra := onePerSession(restore)
 	for _, r := range extra {
@@ -601,6 +651,9 @@ func RestoreLiveAgents(ctx context.Context) {
 		if r.nudge {
 			nudged++
 		}
+	}
+	if slept > 0 {
+		log.Printf("put %d agents left running by the last server to sleep: none could be restored\n", slept)
 	}
 	if len(restore) == 0 {
 		return
@@ -639,6 +692,29 @@ func restoreOne(r restoreAgent) {
 	if err := restartAgentBlock(ctx, tabId, r.blockId); err != nil {
 		takeRestoreNudge(r.blockId, time.Now())
 		clearRestoring(r.blockId)
-		log.Printf("restoring agent block %s: %v\n", r.blockId, err)
+		log.Printf("restoring agent block %s: %v; putting it to sleep for a Wake\n", r.blockId, err)
+		sleepUnrestored(ctx, r.blockId)
 	}
+}
+
+// sleepUnrestored puts to sleep, on its session, an agent whose restore failed, so its row stays for a Wake. Through
+// SetMeta: the cockpit may already be listening.
+func sleepUnrestored(ctx context.Context, blockId string) {
+	block, err := wstore.DBGet[*waveobj.Block](ctx, blockId)
+	if err != nil || block == nil {
+		return
+	}
+	marks, ok := sleepOnSessionMarks(block.Meta, time.Now())
+	if !ok {
+		return
+	}
+	data := wshrpc.CommandSetMetaData{ORef: waveobj.MakeORef(waveobj.OType_Block, blockId), Meta: marks}
+	if err := setBlockMeta(data); err != nil {
+		log.Printf("putting agent block %s to sleep after its restore failed: %v\n", blockId, err)
+	}
+}
+
+// setBlockMeta writes meta through SetMeta, so the cockpit hears the block change. A var so tests run without a router.
+var setBlockMeta = func(data wshrpc.CommandSetMetaData) error {
+	return wshclient.SetMetaCommand(wshclient.GetBareRpcClient(), data, nil)
 }
