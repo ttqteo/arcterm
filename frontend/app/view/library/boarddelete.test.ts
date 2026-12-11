@@ -17,6 +17,7 @@ import { projectGridsAtom } from "../agents/gridstore";
 import { boardBubblesAtom, boardStageAtom } from "../boards/boardbubblesstore";
 import { boardEntriesAtom, openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom, openBoard, type BoardOpenModel } from "../boards/boardsplitstore";
+import { boardUnreadAtom } from "../boards/boardunreadstore";
 import { deleteBoard } from "./boarddelete";
 import { libraryBoardSelAtom } from "./librarystore";
 
@@ -66,6 +67,7 @@ describe("deleteBoard", () => {
         expect(globalStore.get(boardStageAtom)).toEqual({ board: "arcterm/b1", holder: "a1" });
         globalStore.set(libraryBoardSelAtom, B1);
         globalStore.set(hiddenBoardsAtom, { "arcterm/b1": 5 });
+        globalStore.set(boardUnreadAtom, { "arcterm/b1": ["d1", "d2"], "arcterm/b2": ["d3"] });
         rpc.BoardDeleteCommand.mockResolvedValue(undefined);
 
         expect(await deleteBoard(m, B1)).toBe(true);
@@ -75,6 +77,9 @@ describe("deleteBoard", () => {
         expect(globalStore.get(centerModeAtom)).toBe("terminal");
         expect(globalStore.get(libraryBoardSelAtom)).toBeNull();
         expect(globalStore.get(hiddenBoardsAtom)).toEqual({});
+        // its unread drawings go with it, kept in localStorage that way; another board's stay
+        expect(globalStore.get(boardUnreadAtom)).toEqual({ "arcterm/b2": ["d3"] });
+        expect(JSON.parse(stored.get("board.unread") ?? "null")).toEqual({ "arcterm/b2": ["d3"] });
     });
 
     it("leaves another board on the stage as it is", async () => {
