@@ -257,11 +257,12 @@ func TestResumeInNewTabKeepsALeadsTabOnExitOnly(t *testing.T) {
 		mark   func(*waveobj.Run)
 		keep   bool
 		engine bool
+		effort string
 	}{
-		{"an orchestrator lead", f.ownerID, nil, true, false},
-		{"a quick run's worker", f.workers["t-0"], nil, false, false},
-		{"a dag task's worker", f.workers["t-0"], func(r *waveobj.Run) { r.TaskId = "t-0" }, false, true},
-		{"a judging session", f.workers["t-0"], func(r *waveobj.Run) { r.StageRole = "verifier" }, false, true},
+		{"an orchestrator lead", f.ownerID, nil, true, false, jarvis.LeadEffort},
+		{"a quick run's worker", f.workers["t-0"], nil, false, false, ""},
+		{"a dag task's worker", f.workers["t-0"], func(r *waveobj.Run) { r.TaskId = "t-0" }, false, true, ""},
+		{"a judging session", f.workers["t-0"], func(r *waveobj.Run) { r.StageRole = "verifier" }, false, true, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -296,6 +297,9 @@ func TestResumeInNewTabKeepsALeadsTabOnExitOnly(t *testing.T) {
 			}
 			if spawned[0].EngineSession != c.engine {
 				t.Fatalf("EngineSession = %v, want %v", spawned[0].EngineSession, c.engine)
+			}
+			if spawned[0].Effort != c.effort {
+				t.Fatalf("Effort = %q, want %q", spawned[0].Effort, c.effort)
 			}
 			if spawned[0].RunId != c.runID {
 				t.Fatalf("RunId = %q, want %q: the new tab must resolve to its run", spawned[0].RunId, c.runID)
