@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The apps you hid from the Agent list are no longer a line at its foot: open the list's menu (By work ▾) to show
+  them again. The menu names them only while one is hidden.
+
 ### Fixed
 
 - With the Agent list folded, its strip and peek card show your boards again: the board in front is lit, and a click

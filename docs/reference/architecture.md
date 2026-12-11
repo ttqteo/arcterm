@@ -105,8 +105,8 @@ whose memory has a change to review.
   `view/agents/servicesstore.ts` (the five service commands and the `services:changed` event), and words its tree row,
   page header and Setup → Tools row from the pure `servicesmodel.ts`. The Agent tree lists a service once it is opened
   and keeps it when it stops on its own; only the row's Hide takes it out (`hiddenServicesAtom`, localStorage
-  `apps.hidden`) until it is opened again (from its tab, the rail, the tree's "N hidden apps" line or Setup → Tools);
-  Setup → Tools manages the apps (state, Pin, Keep running, Stop, Restart,
+  `apps.hidden`) until it is opened again (from its tab, the rail, the Hidden apps part of the list's mode menu in
+  `railmodebutton.tsx`, or Setup → Tools); Setup → Tools manages the apps (state, Pin, Keep running, Stop, Restart,
   Open), and the footer's Servers names a service's server `app · <name>`. There is no Services chip or popover in the
   app bar. A service can also be pinned to the nav rail (up to three, under Diff; `railapps.ts` is the pure model,
   `railappsstore.ts` the localStorage `apps.rail` list and the shown service): it opens as the `app` surface

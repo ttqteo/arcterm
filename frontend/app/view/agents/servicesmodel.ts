@@ -156,7 +156,7 @@ export function treeServiceInput(
 
 /** Pure: the services the person's Hide takes out of the tree now, in list order: the ones treeServiceInput leaves out
  *  for being hidden, and that showing again would put back (one that sleeps without ever being opened has no row
- *  either way). The tree's "N hidden apps" line lists them. */
+ *  either way). The Hidden apps part of the list's mode menu (railmodebutton.tsx) lists them. */
 export function hiddenFromTree(
     list: readonly ServiceStatus[],
     selectedTab: string | null,

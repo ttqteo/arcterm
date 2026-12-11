@@ -11,6 +11,7 @@
 // Steps 1-5 drive the button with the pointer; 6 and 7 are the keyboard: Enter from the focused button opens the menu, ↓ and ↑
 // move the focus between the rows, Enter picks one and Escape closes the menu, each with the focus back on the button and nothing
 // else on Agent (the surface, the agent in focus and its pane) reacting to the key. They put the mode back as they found it.
+// 8 is the panel icon's fold; 9 the menu's Hidden apps part, on two fixture services set into the page's services atom.
 //
 // verify.mjs pins every scenario to By project and reloads: arrange sets `agent.tree.mode` to By work itself (recording the value
 // it found) and reloads; teardown puts each key back, takes the fixtures out and reloads onto the live roster.
@@ -34,6 +35,15 @@ const LS_KEYS = [
     "agent.tree.blockorder",
     "agent.unread",
     "agent.tree.folded",
+    "apps.hidden",
+];
+
+// step 9's two held services, which the person hides from the list and shows again from the menu's Hidden apps part: the
+// first with a name too long for the menu, so its row truncates (railmodebutton.tsx). Running, so a Hide takes them out.
+const APPS = { long: "fx-rm-app-long", short: "fx-rm-app-short" };
+const APP_LIST = (now) => [
+    { id: APPS.long, name: "a dev server with a name far too long for the menu", command: "npm run dev", dir: "C:/arc-verify/rail-mode", project: PROJECT, state: "running", port: 5197, startedms: now - 60_000, autostart: false },
+    { id: APPS.short, name: "docs", command: "npm run docs", dir: "C:/arc-verify/rail-mode", project: PROJECT, state: "running", port: 5198, startedms: now - 60_000, autostart: false },
 ];
 
 const EFFORT = "fx-rm-effort";
@@ -225,6 +235,40 @@ const FOLD_STATE = `(() => ({
 const ON_BUTTON = `document.activeElement?.hasAttribute("data-rail-mode-button") === true`;
 const ON_FOLD = `document.activeElement?.hasAttribute("data-rail-fold-button") === true`;
 const MENU_OPEN = `document.querySelector("[data-rail-mode-menu]") != null`;
+
+// the menu's Hidden apps part (step 9): its count, its label, each Show row with its words, title and whether the words
+// are cut, where the focus is, and whether the list itself still draws a hidden-apps line at its foot (it must not)
+const HIDDEN_PART = `(() => {
+    const part = document.querySelector("[data-rail-mode-menu] [data-rail-hidden-apps]");
+    return {
+        part: part == null ? null : {
+            count: part.getAttribute("data-rail-hidden-apps"),
+            label: part.getAttribute("aria-label"),
+            text: [...part.children].find((c) => c.getAttribute("aria-hidden") != null)?.textContent?.trim() ?? null,
+            rows: [...part.querySelectorAll("[data-rail-show-app]")].map((r) => {
+                const words = r.querySelector(".truncate") ?? r;
+                return {
+                    id: r.getAttribute("data-rail-show-app"),
+                    role: r.getAttribute("role"),
+                    text: r.textContent.trim(),
+                    title: r.getAttribute("title") ?? r.getAttribute("data-arc-title"),
+                    cut: words.scrollWidth > words.clientWidth + 1,
+                    inside: r.getBoundingClientRect().right <= document.querySelector("[data-rail-mode-menu]").getBoundingClientRect().right + 0.5,
+                };
+            }),
+        },
+        focused: document.activeElement?.getAttribute("data-rail-show-app") ?? document.activeElement?.getAttribute("data-rail-mode-option") ?? null,
+        footLine: document.querySelector("[data-agent-hidden-apps]") != null,
+    };
+})()`;
+const appRow = (sid) => `document.querySelector('[data-agent-tree] [data-service-row="${sid}"]') != null`;
+const hideApps = (h, ids, hidden) =>
+    agentPage(
+        h,
+        `const S = await mod("app/view/agents/servicesstore.ts");
+        for (const sid of ${q(ids)}) S.setServiceHidden(sid, ${hidden});
+        return true;`
+    );
 
 export default function (kit) {
     const { polishWaitFor, polishNap, ahReload } = kit;
@@ -568,6 +612,99 @@ export default function (kit) {
                     c8.eq("open again, no strip is left beside it and the icon is not pressed", [end8, endBtn8?.pressed], [{ tree: true, strip: false, stripBesideOpen: false }, "false"]);
                     c8.is("from the keys, Enter on the icon folds and a second Enter opens, the focus staying on it", keyFold8 && keyOpen8 && keyFocus8, { keyFold8, keyOpen8, keyFocus8 });
                     rec("8. The panel icon is the fold: a click folds the list to its strip without opening the menu and reads Show agents, pressed; a click with the menu open opens the list and shuts the menu; Enter on the focused icon does the same", c8, { before8, btn8, after8, pressed8, end8, stored8 });
+
+                    // 9. the apps hidden from the list are named under the modes, each to show again, and nowhere else. Two
+                    //    running services join the feed's list (set once it has answered, so its answer cannot land after
+                    //    ours), every app starts shown, and the menu has no Hidden apps part. Hidden, both leave the list
+                    //    and the menu names them with Show all; ↓ walks from the modes into the Show rows; Enter on one and
+                    //    a click on the other each put a row back, close the menu and hand the focus to the button.
+                    const fed9 = await agentPage(
+                        h,
+                        `const S = await mod("app/view/agents/servicesstore.ts");
+                        const ok = await until(() => globalStore.get(S.servicesAtom) != null, 8000);
+                        globalStore.set(S.servicesAtom, [...(globalStore.get(S.servicesAtom) ?? []), ...${q(APP_LIST(ctx.now))}]);
+                        for (const sid of globalStore.get(S.hiddenServicesAtom)) S.setServiceHidden(sid, false);
+                        return ok;`
+                    );
+                    ctx.installed.services = true;
+                    const rows9 = await until(`${appRow(APPS.long)} && ${appRow(APPS.short)}`, 8000);
+                    await click(h, BUTTON);
+                    await until(MENU_OPEN, 5000);
+                    await polishNap(SETTLE_MS);
+                    const none9 = await read(HIDDEN_PART);
+                    await key(h, "Escape", "Escape", 27);
+                    await until(`!(${MENU_OPEN})`, 5000);
+                    await hideApps(h, [APPS.long, APPS.short], true);
+                    const gone9 = await until(`!(${appRow(APPS.long)}) && !(${appRow(APPS.short)})`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const foot9 = await read(HIDDEN_PART);
+                    await shot(h, "9-hidden-list");
+                    await h.ev(`document.querySelector(${q(BUTTON)})?.focus()`);
+                    await key(h, "Enter", "Enter", 13);
+                    await until(MENU_OPEN, 5000);
+                    await polishNap(SETTLE_MS);
+                    const both9 = await read(HIDDEN_PART);
+                    await shot(h, "9-hidden-menu");
+                    // the menu opens on By work: three ↓ pass No grouping and By project and land on the first Show row
+                    for (let i = 0; i < 3; i++) {
+                        await key(h, "ArrowDown", "ArrowDown", 40);
+                        await polishNap(100);
+                    }
+                    const walk9 = await read(HIDDEN_PART);
+                    await key(h, "Enter", "Enter", 13);
+                    const shut9 = await until(`!(${MENU_OPEN})`, 5000);
+                    const back9 = await until(appRow(APPS.long), 5000);
+                    await polishNap(SETTLE_MS);
+                    const focus9 = await read(ON_BUTTON);
+                    const still9 = await read(appRow(APPS.short));
+                    // one left: no Show all; a click on its row shows it
+                    await click(h, BUTTON);
+                    await until(MENU_OPEN, 5000);
+                    await polishNap(SETTLE_MS);
+                    const one9 = await read(HIDDEN_PART);
+                    await shot(h, "9-one-hidden");
+                    await click(h, `[data-rail-show-app="${APPS.short}"]`);
+                    const shut9b = await until(`!(${MENU_OPEN})`, 5000);
+                    const back9b = await until(appRow(APPS.short), 5000);
+                    await polishNap(SETTLE_MS);
+                    const focus9b = await read(ON_BUTTON);
+                    // Show all puts both back at once
+                    await hideApps(h, [APPS.long, APPS.short], true);
+                    await until(`!(${appRow(APPS.long)}) && !(${appRow(APPS.short)})`, 5000);
+                    await click(h, BUTTON);
+                    await until(MENU_OPEN, 5000);
+                    await polishNap(SETTLE_MS);
+                    await click(h, `[data-rail-show-app="all"]`);
+                    const all9 = (await until(`!(${MENU_OPEN})`, 5000)) && (await until(`${appRow(APPS.long)} && ${appRow(APPS.short)}`, 5000));
+                    await click(h, BUTTON);
+                    await until(MENU_OPEN, 5000);
+                    await polishNap(SETTLE_MS);
+                    const empty9 = await read(HIDDEN_PART);
+                    await key(h, "Escape", "Escape", 27);
+                    await until(`!(${MENU_OPEN})`, 5000);
+                    const c9 = checks();
+                    c9.is("the feed answered and both apps have a row in the list", fed9 && rows9, { fed9, rows9 });
+                    c9.eq("with nothing hidden the menu has no Hidden apps part", none9.part, null);
+                    c9.is("hidden, both rows leave the list", gone9, gone9);
+                    c9.eq("and the list draws no hidden-apps line at its foot", foot9.footLine, false);
+                    c9.eq("the menu's part counts two and is named Hidden apps", [both9.part?.count, both9.part?.label, both9.part?.text], ["2", "Hidden apps", "Hidden apps"]);
+                    c9.eq("its rows: Show each app in the services' order, then Show all", both9.part?.rows.map((r) => r.id), [APPS.long, APPS.short, "all"]);
+                    c9.eq("each row is a menu item", both9.part?.rows.map((r) => r.role), ["menuitem", "menuitem", "menuitem"]);
+                    c9.eq("the short name and Show all read whole", [both9.part?.rows[1]?.text, both9.part?.rows[2]?.text], ["Show docs", "Show all"]);
+                    c9.is(
+                        "the long name is cut inside the menu and its title carries it whole",
+                        both9.part?.rows[0]?.cut === true && both9.part?.rows[0]?.inside === true && both9.part?.rows[0]?.title === `Show ${APP_LIST(0)[0].name} in the Agent list`,
+                        both9.part?.rows[0]
+                    );
+                    c9.eq("↓ from the modes reaches the first Show row", walk9.focused, APPS.long);
+                    c9.is("Enter on it put its row back and closed the menu", shut9 && back9, { shut9, back9 });
+                    c9.is("the focus is back on the button", focus9, focus9);
+                    c9.eq("the other app is still hidden", still9, false);
+                    c9.eq("with one left the part counts one and has no Show all", [one9.part?.count, one9.part?.rows.map((r) => r.id)], ["1", [APPS.short]]);
+                    c9.is("a click on its Show put it back and closed the menu, the focus on the button", shut9b && back9b && focus9b, { shut9b, back9b, focus9b });
+                    c9.is("Show all put both back at once", all9, all9);
+                    c9.eq("with nothing hidden again the part is gone", empty9.part, null);
+                    rec("9. The menu names the apps hidden from the list under its modes (Hidden apps: Show <name>, and Show all for two or more) and only while one is hidden; the list draws no line for them; ↓ reaches the Show rows, and a Show from the keys or the pointer puts the row back, closes the menu and returns the focus to the button", c9, { none9, both9, walk9, one9, empty9 });
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
                 }
@@ -582,6 +719,17 @@ export default function (kit) {
                         console.error(`${NAME} teardown: ${what} failed: ${e?.message ?? e}`);
                     }
                 };
+                if (ctx.installed?.services) {
+                    await step("take the fixture apps out", () =>
+                        agentPage(
+                            h,
+                            `const S = await mod("app/view/agents/servicesstore.ts");
+                            const ids = ${q(Object.values(APPS))};
+                            globalStore.set(S.servicesAtom, (globalStore.get(S.servicesAtom) ?? []).filter((s) => !ids.includes(s.id)));
+                            return true;`
+                        )
+                    );
+                }
                 if (ctx.installed?.roster) await step("restore the roster", () => restoreRoster(h));
                 if (ctx.installed?.grouping) await step("take the grouping stand-in out", () => removeGrouping(h));
                 if (ctx.installed?.keys) {
