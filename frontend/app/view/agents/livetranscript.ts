@@ -2,32 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Live narration for working agents: opens StreamAgentTranscriptCommand per visible
-// agent, accumulates raw JSONL lines, and projects them with the agent's projector
-// (transcriptregistry) into liveEntriesByIdAtom. lastActivityByIdAtom stamps each chunk for
-// the liveness cue. The open stream IS the subscription — stopTranscriptStream cancels
-// the generator, which cancels the backend ctx and tears down the fsnotify watcher.
+// agent and accumulates raw JSONL lines into liveLinesByIdAtom, with the agent's projector
+// (transcriptregistry); liveEntriesByIdAtom and the per-id slices project them when read
+// (livetranscriptatoms.ts). lastActivityByIdAtom stamps each chunk for the liveness cue.
+// The open stream IS the subscription — stopTranscriptStream cancels the generator, which
+// cancels the backend ctx and tears down the fsnotify watcher.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { addWSReconnectHandler, removeWSReconnectHandler } from "@/app/store/ws";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { imagePasteNumbers, samePasteNumbers } from "./imagepasteids";
-import {
-    dropLiveId,
-    imagePastesByIdAtom,
-    lastActivityByIdAtom,
-    liveEntriesByIdAtom,
-    tasksByIdAtom,
-} from "./livetranscriptatoms";
+import { dropLiveId, lastActivityByIdAtom, liveLinesByIdAtom } from "./livetranscriptatoms";
 import { projectorFor } from "./transcriptregistry";
 
 const STREAM_TAIL_LINES = 300;
-// live-card working set; per-chunk projection runs over this window, not the whole session, so
-// cost is O(window) not O(total lines). Full history stays on disk (focus/interior view). Must
+// live-card working set; a read projects this window, not the whole session, so its cost is
+// O(window) not O(total lines). Full history stays on disk (focus/interior view). Must
 // comfortably exceed what the timeline can render (TIMELINE_RENDER_CAP) so the view is always backed.
 const MAX_RETAINED_LINES = 4000;
 
-export function capLines(lines: string[], max: number): string[] {
+export function capLines(lines: readonly string[], max: number): readonly string[] {
     return lines.length > max ? lines.slice(lines.length - max) : lines;
 }
 // The server applies a 5s default request timeout (DefaultTimeoutMs) to every RPC, streams
@@ -39,7 +33,7 @@ const STREAM_TIMEOUT_MS = 31536000000;
 // The whole-map atoms are defined in livetranscriptatoms.ts (the leaf module also owning the
 // per-id slices derived from them); re-exported here so existing consumers importing from
 // this file keep working unchanged.
-export { lastActivityByIdAtom, liveEntriesByIdAtom, tasksByIdAtom } from "./livetranscriptatoms";
+export { lastActivityByIdAtom, liveEntriesByIdAtom, liveLinesByIdAtom, tasksByIdAtom } from "./livetranscriptatoms";
 
 interface StreamHandle {
     stop: () => void;
@@ -53,7 +47,6 @@ export function startTranscriptStream(id: string, path: string, agent?: string):
         return;
     }
     const projector = projectorFor(agent, path);
-    const project = projector.project;
     // Pi's parent-linked active branch cannot be reconstructed from a bounded tail, so it is the
     // only runtime that requests the complete file (taillines -1) and keeps every streamed line
     // while the session is open. Every other runtime tails STREAM_TAIL_LINES and caps retention.
@@ -74,7 +67,7 @@ export function startTranscriptStream(id: string, path: string, agent?: string):
         },
     };
     streams.set(id, handle);
-    let lines: string[] = [];
+    let lines: readonly string[] = [];
     void (async () => {
         try {
             for await (const chunk of gen) {
@@ -84,24 +77,13 @@ export function startTranscriptStream(id: string, path: string, agent?: string):
                 if (!chunk?.lines?.length) {
                     continue;
                 }
-                lines.push(...chunk.lines);
-                lines = isPi ? lines : capLines(lines, MAX_RETAINED_LINES);
-                const entries = project(lines);
-                globalStore.set(liveEntriesByIdAtom, { ...globalStore.get(liveEntriesByIdAtom), [id]: entries });
+                // a new array each chunk: the projections a read makes are kept by it (livetranscriptatoms.ts)
+                const grown = lines.concat(chunk.lines);
+                lines = isPi ? grown : capLines(grown, MAX_RETAINED_LINES);
+                // only Claude Code numbers its pasted images
+                const live = { lines, projector, pastes: !isPi };
+                globalStore.set(liveLinesByIdAtom, { ...globalStore.get(liveLinesByIdAtom), [id]: live });
                 globalStore.set(lastActivityByIdAtom, { ...globalStore.get(lastActivityByIdAtom), [id]: Date.now() });
-                const tasks = projector.extractTasks?.(lines);
-                if (tasks != null) {
-                    globalStore.set(tasksByIdAtom, { ...globalStore.get(tasksByIdAtom), [id]: tasks });
-                }
-                // only Claude Code numbers its pasted images; written only when a number is new, so no chunk re-renders
-                // the rail for nothing
-                if (!isPi) {
-                    const pastes = imagePasteNumbers(lines);
-                    const known = globalStore.get(imagePastesByIdAtom);
-                    if (pastes.size > 0 && !samePasteNumbers(known[id], pastes)) {
-                        globalStore.set(imagePastesByIdAtom, { ...known, [id]: pastes });
-                    }
-                }
             }
         } catch (err) {
             // keep the last entries and do not restart: the errors left (a file that cannot be watched or read)

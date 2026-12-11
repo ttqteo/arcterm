@@ -75,6 +75,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   `[termfit] stale ... xterm=122x53 fits=126x53` line for its block (before: one per switch, 2026-12-11), and flipping
   to its terminal shows it at the pane's full width with no redraw. Commit: perf(term): a pane shown under its Chat
   fits once, after WebGL loads.
+- [ ] (arcterm) **Live cards still narrate with the projection on read** (`livetranscriptatoms.ts`). With two agents
+  working, open the Cockpit: it opens about as fast as before (its cards now project their agents' lines when it
+  opens, ~20-90 ms each on a long session), each card's lines follow the agent, and its task chip shows its list; open the
+  Sidecar: its tiles follow too; open a subagent's interior: its steps arrive. Then stay on the Agent surface with
+  Chat in front for ten minutes and read the `[lag] ... in focus` lines: `long frames (>=50ms)` should be well under
+  the same work before (compare with an agent working on 1.18.6). Commit: perf(agents): project live transcripts
+  when read.
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
