@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 )
 
 const (
@@ -44,7 +46,7 @@ var noPromptEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GI
 func runGit(dir string, extraEnv []string, stdin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitexec.Command(ctx, args...)
 	cmd.Dir = dir
 	cmd.Env = append(append(os.Environ(), noPromptEnv...), extraEnv...)
 	if stdin != "" {

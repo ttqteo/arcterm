@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 )
 
 // unionMergeFile is the project's list of files whose add-only conflicts a land resolves itself, and whose unstaged
@@ -357,7 +359,7 @@ func writeKeepingMode(path string, content []byte) error {
 
 // gitBlob is the exact bytes of an object. git() trims its output, which would drop the file's last newline.
 func gitBlob(ctx context.Context, dir, object string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "show", "--no-textconv", object)
+	cmd := gitexec.Command(ctx, "-C", dir, "show", "--no-textconv", object)
 	cmd.WaitDelay = gitWaitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -392,7 +394,7 @@ func mergeFileDiff3(ctx context.Context, dir string, run, base, landed []byte) (
 	}
 	args := []string{"-C", dir, "merge-file", "-p", "--diff3",
 		"-L", unionRunLabel, "-L", unionBaseLabel, "-L", unionLandedLabel}
-	cmd := exec.CommandContext(ctx, "git", append(args, paths...)...)
+	cmd := gitexec.Command(ctx, append(args, paths...)...)
 	cmd.WaitDelay = gitWaitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -8,9 +8,10 @@ package peerid
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 )
 
 // Addr is an agent's address: Machine is "" for this machine, otherwise the lowercased machine name or tailnet DNS name.
@@ -83,7 +84,7 @@ func NormalizeOrigin(url string) string {
 func ReadOrigin(dir string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "remote", "get-url", "origin").Output()
+	out, err := gitexec.Command(ctx, "-C", dir, "remote", "get-url", "origin").Output()
 	if err != nil {
 		return ""
 	}

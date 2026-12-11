@@ -48,6 +48,9 @@ and a picture given to a line that is not big.
   the new part of a long conversation, and no longer starts git on each check when nothing was committed.
 - An orchestrator run's Claude Code lead now thinks at xhigh effort, above your own default, since its spec and plan
   steer every worker. Workers and reviewers keep your default.
+- arcterm starts far fewer git processes while agents work: the cards, the rail, the Diff surface and the Verify tile
+  share their git reads of a checkout, and on Windows each git call is one process instead of two. Windows 11 leaks
+  kernel memory with process launches, so this also slows that leak.
 
 ### Fixed
 

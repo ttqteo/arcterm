@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
@@ -42,7 +43,8 @@ func gitRaw(ctx context.Context, dir string, args ...string) (string, error) {
 			return "", fmt.Errorf("git %v: %w", args, err)
 		}
 	}
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	full := append([]string{"-C", dir}, args...)
+	cmd := gitexec.Command(ctx, full...)
 	// without it the call waits for the pipe, not the process: a descendant git left behind (a hook, a helper)
 	// holds the pipe open past git's exit and past the context, and most callers hold a dag lock
 	cmd.WaitDelay = gitWaitDelay
@@ -52,6 +54,8 @@ func gitRaw(ctx context.Context, dir string, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
+	// a land's merge or a worktree's checkout moves refs the Diff surface and the rail read: their kept reads end
+	gitexec.Ran(full)
 	// git itself exited 0 and its output is read; only the abandoned pipe was cut
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil

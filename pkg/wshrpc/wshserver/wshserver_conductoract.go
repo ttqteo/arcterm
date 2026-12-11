@@ -8,13 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -114,7 +114,7 @@ func (ws *WshServer) EffortConductorActCommand(ctx context.Context, data wshrpc.
 var conductorDiffStat = func(ctx context.Context, project, base, branch string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", project, "diff", "--shortstat", base+"..."+branch)
+	cmd := gitexec.Command(ctx, "-C", project, "diff", "--shortstat", base+"..."+branch)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

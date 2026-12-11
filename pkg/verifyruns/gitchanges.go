@@ -8,25 +8,26 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 )
 
 // gitBudget bounds all the git calls of one read of an agent's changes.
 const gitBudget = 20 * time.Second
 
+// gitOut runs a read through gitexec.Output, so the Verify reads of several agents in one checkout share their git
+// runs.
 func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false", "-C", dir}, args...)...)
-	out, err := cmd.Output()
+	out, err := gitexec.Output(ctx, append([]string{"-c", "core.quotePath=false", "-C", dir}, args...)...)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
-	return string(out), nil
+	return out, nil
 }
 
 // RepoRoot is the top of the checkout holding cwd. It errors outside a repo.

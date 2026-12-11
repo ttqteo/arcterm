@@ -8,9 +8,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 )
 
 const gitTimeout = 30 * time.Second
@@ -25,7 +26,7 @@ func runGit(dir string, args ...string) (string, error) {
 func runGitStdin(dir, stdin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := gitexec.Command(ctx, append([]string{"-C", dir}, args...)...)
 	// gettext reads LANGUAGE before the LC_* variables unless the locale is C, so set both
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANGUAGE=C")
 	if stdin != "" {
