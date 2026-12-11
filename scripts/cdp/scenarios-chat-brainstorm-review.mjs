@@ -885,17 +885,26 @@ export default function (kit) {
                 await polishNap(600);
                 await scrollEnd();
                 const card = await readCard("confirm");
+                // the agent's sidebar row offers the same press on its third line, and drops it once the line is sent
+                const ROW_LINE = `document.querySelector('[data-agent-brainstorm-line="${A}"]')`;
+                const rowShown = await polishWaitFor(h, `!!${ROW_LINE}?.querySelector("[data-agent-brainstorm-check]")`, WAIT_MS);
+                const rowCheck = await h.ev(`(() => { const b = ${ROW_LINE}?.querySelector("[data-agent-brainstorm-check]"); return b ? { text: (b.textContent ?? "").trim(), disabled: b.disabled } : null; })()`);
                 await shot("6-check-offered");
                 const sent = await sendVia("[data-chat-bscard-check]");
+                const rowGone = await polishWaitFor(h, `!${ROW_LINE}?.querySelector("[data-agent-brainstorm-check]")`, WAIT_MS);
                 rec(
-                    `${name}: every decision is yours: no decision row, ${DECISIONS} yours, Check with a builder and no Confirm all; a click records "brainstorm: check"`,
+                    `${name}: every decision is yours: no decision row, ${DECISIONS} yours, Check with a builder and no Confirm all, the sidebar row offering it too; a click records "brainstorm: check" and the row's button goes`,
                     card.rows.length === 0 &&
                         new RegExp(`^${DECISIONS} yours\\b`).test(card.yours?.text ?? "") &&
                         /Check with a builder/.test(card.check?.text ?? "") &&
                         card.confirmAll == null &&
+                        rowShown &&
+                        rowCheck?.text === "Check with a builder" &&
+                        rowCheck.disabled === false &&
                         sent.clicked === "clicked" &&
-                        sent.text === "brainstorm: check",
-                    { rows: card.rows.length, yours: card.yours, check: card.check, confirmAll: card.confirmAll, sent }
+                        sent.text === "brainstorm: check" &&
+                        rowGone,
+                    { rows: card.rows.length, yours: card.yours, check: card.check, confirmAll: card.confirmAll, rowShown, rowCheck, sent, rowGone }
                 );
             });
 

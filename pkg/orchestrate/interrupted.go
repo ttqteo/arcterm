@@ -235,6 +235,10 @@ func resumeInNewTab(ctx context.Context, run *waveobj.Run, phaseIdx int, closed,
 	// a task's worker or a judge reopens as the engine session its first spawn was, so Desktop's import still skips it
 	opts := jarvis.RunWorkerOptions{KeepOnExit: run.Mode == jarvis.RunMode_Orchestrator, RunId: run.ID,
 		EngineSession: run.TaskId != "" || run.StageRole != ""}
+	// a lead reopened in a new tab thinks as hard as its first spawn did
+	if run.Mode == jarvis.RunMode_Orchestrator && !opts.EngineSession {
+		opts = jarvis.LeadOptions(opts)
+	}
 	tabORef, err := jarvis.SpawnRunWorker(ctx, cap, run.WorkspaceId, ch.Name, jarvis.LandPath(run), nudge, opts)
 	if err != nil {
 		return err

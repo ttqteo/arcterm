@@ -711,8 +711,11 @@ func TestRunWorkerSpecWithOptionsStartupTrim(t *testing.T) {
 	}{
 		{"claude judge", "claude", judge, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--strict-mcp-config", "--disable-slash-commands"}},
 		{"claude worker", "claude", worker, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--strict-mcp-config"}},
-		{"claude lead", "claude", RunWorkerOptions{}, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings}},
+		{"claude plain", "claude", RunWorkerOptions{}, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings}},
+		{"claude lead", "claude", LeadOptions(RunWorkerOptions{}), []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--effort", LeadEffort}},
 		{"pi judge", "pi", judge, []string{}},
+		{"pi lead", "pi", LeadOptions(RunWorkerOptions{}), []string{}},
+		{"codex lead", "codex", LeadOptions(RunWorkerOptions{}), []string{"--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"}},
 		{"pi worker", "pi", worker, []string{}},
 		{"agy judge", "agy", judge, []string{"--dangerously-skip-permissions"}},
 		{"codex judge", "codex", judge, []string{"--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"}},
@@ -788,6 +791,33 @@ func TestEnsureWorkersLeavesALeadsStartupContextUntrimmed(t *testing.T) {
 		if opts.StrictMCP || opts.NoSlashCommands {
 			t.Fatalf("a lead launches with its startup context trimmed: %+v", opts)
 		}
+	}
+}
+
+// an orchestrator's lead writes the spec and plan every worker follows, so it thinks at LeadEffort; a quick run's
+// one agent keeps the person's default
+func TestEnsureWorkersGivesOnlyAnOrchestratorLeadTheLeadEffort(t *testing.T) {
+	old := SpawnRunWorker
+	defer func() { SpawnRunWorker = old }()
+	var got []RunWorkerOptions
+	SpawnRunWorker = func(_ context.Context, _ runroute.Capability, _, _, _, _ string, opts RunWorkerOptions) (string, error) {
+		got = append(got, opts)
+		return "tab:worker", nil
+	}
+	cap, err := runroute.Resolve(waveobj.RoutePin{Runtime: "claude"})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	orch := NewRun("orchestrate", "ws", "/p", nil, RunMode_Orchestrator, DefaultOrchestratorPlaybook(), 1)
+	if _, err := EnsureWorkers(context.Background(), &orch, cap, "project", ""); err != nil {
+		t.Fatal(err)
+	}
+	quick := NewRun("quick", "ws", "/p", nil, RunMode_Quick, QuickPlaybook(), 1)
+	if _, err := EnsureWorkers(context.Background(), &quick, cap, "project", ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Effort != LeadEffort || got[1].Effort != "" {
+		t.Fatalf("worker options = %+v", got)
 	}
 }
 
