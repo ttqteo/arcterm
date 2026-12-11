@@ -692,21 +692,37 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 		bc.writeMutedMessageToTerminal("[" + msg + "]")
 		var stopped bool
 		bc.WithLock(func() { stopped = bc.stopRequested })
+		// Windows ending the session killed it, ahead of telling arcterm: a quit's kill, which keeps the block and the
+		// marks the next boot restores it from, and fails no run
+		sessionEnd := !stopped && sessionEndExit(exitCode)
+		if sessionEnd {
+			log.Printf("block %s: its process was ended with the Windows session (exit code %#x); kept for the next boot\n", bc.BlockId, exitCode)
+		}
 		go func() {
 			defer func() {
 				panichandler.PanicHandler("blockcontroller:settle-exit", recover())
 			}()
+			if sessionEnd {
+				return
+			}
 			// read before clearAgentLive drops the mark: a crash mid-turn wakes with a nudge to carry on
 			inTurn := !stopped && inTurnAtExit(bc.BlockId)
+			if crashSettlesFirst(exitCode, stopped) {
+				// the live mark stays until the crash is settled (asleep, or closed): a server killed meanwhile, as a
+				// machine restart kills it within the close delay, leaves the agent for its next boot to restore
+				checkCloseOnExit(bc.BlockId, exitCode, bc, stopped, inTurn)
+				clearAgentLive(bc.BlockId, liveToken)
+				return
+			}
 			clearAgentLive(bc.BlockId, liveToken)
 			checkCloseOnExit(bc.BlockId, exitCode, bc, stopped, inTurn)
 		}()
 		// a process stopped on purpose is no worker ending: a Claude account switch's resume restarted a run's lead
 		// mid-plan, and its exit failed the run ("lead exited before submitting a plan") while the lead ran on
-		if hook := exitHook(); hook != nil && !stopped {
+		if hook := exitHook(); hook != nil && !stopped && !sessionEnd {
 			go hook(bc.BlockId, exitCode)
 		}
-		if hook := serviceExitHook(); hook != nil {
+		if hook := serviceExitHook(); hook != nil && !sessionEnd {
 			go hook(bc.BlockId, exitCode)
 		}
 	}()

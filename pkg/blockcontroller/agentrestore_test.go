@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
@@ -47,7 +48,8 @@ func TestTracksAgentLive(t *testing.T) {
 		{"codex", agentMeta("codex", "fix the bug"), true},
 		{"an unknown harness", agentMeta("aider"), false},
 		{"a shell", waveobj.MetaMapType{waveobj.MetaKey_Controller: BlockController_Shell}, false},
-		{"a run's worker comes back through its run", withMeta(agentMeta("claude"), metaKeyAgentRunId, "r1"), false},
+		// whether its run still owns it is the boot's question (runOwnsBlock), asked when it matters
+		{"a run's worker", withMeta(agentMeta("claude"), metaKeyAgentRunId, "r1"), true},
 	}
 	for _, c := range cases {
 		if got := tracksAgentLive(c.meta); got != c.want {
@@ -59,28 +61,31 @@ func TestTracksAgentLive(t *testing.T) {
 func TestShouldRestoreAgent(t *testing.T) {
 	live := func(m waveobj.MetaMapType) waveobj.MetaMapType { return withMeta(m, MetaKey_AgentLive, "123") }
 	cases := []struct {
-		name string
-		meta waveobj.MetaMapType
-		want bool
+		name     string
+		meta     waveobj.MetaMapType
+		want     bool
+		runOwned bool
 	}{
-		{"claude with its session baked", live(agentMeta("claude", "--resume", "abc")), true},
-		{"claude with flags after the session", live(agentMeta("claude", "--resume", "abc", "--model", "opus")), true},
-		{"opencode", live(agentMeta("opencode", "-s", "ses_1")), true},
-		{"pi", live(agentMeta("pi", "--session", `C:\t\s.jsonl`)), true},
-		{"agy with its conversation baked", live(agentMeta("agy", "--conversation", "c1", "--sandbox")), true},
-		{"agy still on its task: a relaunch would replay it", live(agentMeta("agy", "-i", "fix the bug")), false},
-		{"agy with another harness's flag", live(agentMeta("agy", "--resume", "c1")), false},
-		{"not running when the server died", agentMeta("claude", "--resume", "abc"), false},
-		{"no session yet: a relaunch would replay its task", live(agentMeta("claude", "fix the bug")), false},
-		{"another harness's flag", live(agentMeta("claude", "--session", "abc")), false},
-		{"an empty session key", live(agentMeta("claude", "--resume", "")), false},
-		{"codex with its session baked", live(agentMeta("codex", "resume", "abc", "--full-auto")), true},
-		{"codex still on its task", live(agentMeta("codex", "--full-auto", "fix the bug")), false},
-		{"a run's worker", withMeta(live(agentMeta("claude", "--resume", "abc")), metaKeyAgentRunId, "r1"), false},
-		{"not a cmd block", live(waveobj.MetaMapType{waveobj.MetaKey_Controller: BlockController_Shell}), false},
+		{"claude with its session baked", live(agentMeta("claude", "--resume", "abc")), true, false},
+		{"claude with flags after the session", live(agentMeta("claude", "--resume", "abc", "--model", "opus")), true, false},
+		{"opencode", live(agentMeta("opencode", "-s", "ses_1")), true, false},
+		{"pi", live(agentMeta("pi", "--session", `C:\t\s.jsonl`)), true, false},
+		{"agy with its conversation baked", live(agentMeta("agy", "--conversation", "c1", "--sandbox")), true, false},
+		{"agy still on its task: a relaunch would replay it", live(agentMeta("agy", "-i", "fix the bug")), false, false},
+		{"agy with another harness's flag", live(agentMeta("agy", "--resume", "c1")), false, false},
+		{"not running when the server died", agentMeta("claude", "--resume", "abc"), false, false},
+		{"no session yet: a relaunch would replay its task", live(agentMeta("claude", "fix the bug")), false, false},
+		{"another harness's flag", live(agentMeta("claude", "--session", "abc")), false, false},
+		{"an empty session key", live(agentMeta("claude", "--resume", "")), false, false},
+		{"codex with its session baked", live(agentMeta("codex", "resume", "abc", "--full-auto")), true, false},
+		{"codex still on its task", live(agentMeta("codex", "--full-auto", "fix the bug")), false, false},
+		{"a run's worker its run owns", withMeta(live(agentMeta("claude", "--resume", "abc")), metaKeyAgentRunId, "r1"), false, true},
+		{"a done run's agent", withMeta(live(agentMeta("claude", "--resume", "abc")), metaKeyAgentRunId, "r1"), true, false},
+		{"asleep: a Wake resumes it", withMeta(live(agentMeta("claude", "--resume", "abc")), waveobj.MetaKey_AgentSleeping, float64(5)), false, false},
+		{"not a cmd block", live(waveobj.MetaMapType{waveobj.MetaKey_Controller: BlockController_Shell}), false, false},
 	}
 	for _, c := range cases {
-		if got := shouldRestoreAgent(c.meta); got != c.want {
+		if got := shouldRestoreAgent(c.meta, c.runOwned); got != c.want {
 			t.Errorf("%s: shouldRestoreAgent = %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -157,7 +162,7 @@ func TestShouldRestoreAgentAcceptsResumeArgs(t *testing.T) {
 			t.Fatalf("%s: no resume args", harness)
 		}
 		meta := withMeta(agentMeta(harness, args...), MetaKey_AgentLive, "123")
-		if !shouldRestoreAgent(meta) {
+		if !shouldRestoreAgent(meta, false) {
 			t.Errorf("%s: shouldRestoreAgent rejects cmd:args %q", harness, args)
 		}
 	}
@@ -213,6 +218,80 @@ func insertAgentBlock(t *testing.T, meta waveobj.MetaMapType) (string, string) {
 	return blockId, tabId
 }
 
+// insertRun stores a run with status, and returns its id.
+func insertRun(t *testing.T, status string) string {
+	t.Helper()
+	ctx := context.Background()
+	runId := uuid.NewString()
+	if err := wstore.DBInsert(ctx, &waveobj.Run{OID: runId, ID: runId, Status: status}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { wstore.DBDelete(ctx, waveobj.OType_Run, runId) })
+	return runId
+}
+
+func TestRunOwnsBlock(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name  string
+		runId string
+		want  bool
+	}{
+		{"no run", "", false},
+		{"a run that is going", insertRun(t, "executing"), true},
+		{"a done run", insertRun(t, runStatusDone), false},
+		{"a cancelled run", insertRun(t, runStatusCancelled), false},
+		{"a run that no longer exists", uuid.NewString(), false},
+	}
+	for _, c := range cases {
+		meta := agentMeta("claude", "--resume", "abc")
+		if c.runId != "" {
+			meta[metaKeyAgentRunId] = c.runId
+		}
+		if got := runOwnsBlock(ctx, meta); got != c.want {
+			t.Errorf("%s: runOwnsBlock = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// a restore whose start fails leaves the agent asleep on its session, so its row stays for a Wake
+func TestRestoreLiveAgentsSleepsAFailedStart(t *testing.T) {
+	done := make(chan struct{}, 1)
+	var mu sync.Mutex
+	var setMeta []wshrpc.CommandSetMetaData
+	oldRestart, oldStagger, oldSet := restartAgentBlock, restoreAgentStagger, setBlockMeta
+	restartAgentBlock = func(context.Context, string, string) error { return errors.New("no pty") }
+	setBlockMeta = func(data wshrpc.CommandSetMetaData) error {
+		mu.Lock()
+		setMeta = append(setMeta, data)
+		mu.Unlock()
+		done <- struct{}{}
+		return nil
+	}
+	restoreAgentStagger = time.Millisecond
+	t.Cleanup(func() { restartAgentBlock, restoreAgentStagger, setBlockMeta = oldRestart, oldStagger, oldSet })
+
+	meta := withMeta(agentMeta("claude", "--resume", "f1", "--model", "opus"), MetaKey_AgentLive, "1")
+	meta["agent:baseargs"] = []any{"--model", "opus"}
+	fails, _ := insertAgentBlock(t, meta)
+	RestoreLiveAgents(context.Background())
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the failed restore did not put the agent to sleep")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(setMeta) != 1 || setMeta[0].ORef.OID != fails {
+		t.Fatalf("set meta %+v, want one write to block %s", setMeta, fails)
+	}
+	m := setMeta[0].Meta
+	args, _ := m[waveobj.MetaKey_CmdArgs].([]string)
+	if m[waveobj.MetaKey_AgentSleeping] == nil || !slices.Equal(args, []string{"--resume", "f1", "--model", "opus"}) {
+		t.Errorf("sleep marks %v, want asleep on --resume f1", m)
+	}
+}
+
 func liveMark(t *testing.T, blockId string) string {
 	t.Helper()
 	block, err := wstore.DBMustGet[*waveobj.Block](context.Background(), blockId)
@@ -257,10 +336,15 @@ func TestRestoreLiveAgents(t *testing.T) {
 	orphan, _ := insertAgentBlock(t, agentMeta("claude", "--resume", "old"))
 	// in turn when its process died on its own: never restored, and its mark is stale
 	died, _ := insertAgentBlock(t, inTurn(agentMeta("claude", "--resume", "gone")))
-	worker, _ := insertAgentBlock(t, withMeta(live(agentMeta("claude", "--resume", "w")), metaKeyAgentRunId, "r1"))
+	// a run that is going brings its worker back itself
+	worker, _ := insertAgentBlock(t, withMeta(live(agentMeta("claude", "--resume", "w")), metaKeyAgentRunId, insertRun(t, "executing")))
+	// a done quick run's agent, still open for the person: nothing else brings it back (2026-12-11)
+	doneRun, doneRunTab := insertAgentBlock(t, withMeta(live(agentMeta("claude", "--resume", "d")), metaKeyAgentRunId, insertRun(t, runStatusDone)))
+	// left running before its session was baked into its args, but with a transcript: asleep on it, not on no list
+	lost, _ := insertAgentBlock(t, withMeta(live(agentMeta("claude", "fix the bug")), waveobj.MetaKey_AgentTranscriptPath, `C:\p\lost-1.jsonl`))
 
 	RestoreLiveAgents(context.Background())
-	for range 3 {
+	for range 4 {
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -269,29 +353,42 @@ func TestRestoreLiveAgents(t *testing.T) {
 	}
 	select {
 	case <-done:
-		t.Fatal("started more than the three restorable agents")
+		t.Fatal("started more than the four restorable agents")
 	case <-time.After(50 * time.Millisecond):
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	if started[claude] != claudeTab || started[pi] != piTab || started[busy] != busyTab {
-		t.Errorf("started %v, want claude in %s, pi in %s and the busy claude in %s", started, claudeTab, piTab, busyTab)
+	if started[claude] != claudeTab || started[pi] != piTab || started[busy] != busyTab || started[doneRun] != doneRunTab {
+		t.Errorf("started %v, want claude in %s, pi in %s, the busy claude in %s and the done run's agent in %s", started, claudeTab, piTab, busyTab, doneRunTab)
 	}
 	var ids []string
 	for id := range started {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	if len(ids) != 3 {
-		t.Errorf("started %v, want only claude, pi and the busy claude", ids)
+	if len(ids) != 4 {
+		t.Errorf("started %v, want only claude, pi, the busy claude and the done run's agent", ids)
 	}
 	// only the agent cut off mid-turn is nudged to carry on
 	if !nudged[busy] || nudged[claude] || nudged[pi] {
 		t.Errorf("nudged %v, want only the busy claude %s", nudged, busy)
 	}
+	lostBlock, err := wstore.DBMustGet[*waveobj.Block](context.Background(), lost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !agentAsleep(lostBlock.Meta) || !slices.Equal(lostBlock.Meta.GetStringList(waveobj.MetaKey_CmdArgs), []string{"--resume", "lost-1"}) {
+		t.Errorf("the agent the boot could not restore: asleep %v on %q, want asleep on --resume lost-1", agentAsleep(lostBlock.Meta), lostBlock.Meta.GetStringList(waveobj.MetaKey_CmdArgs))
+	}
+	for _, id := range []string{unbaked, worker} {
+		block, _ := wstore.DBMustGet[*waveobj.Block](context.Background(), id)
+		if agentAsleep(block.Meta) {
+			t.Errorf("block %s put to sleep: it has no session, or its run brings it back", id)
+		}
+	}
 	// every mark the last server left is cleared; a relaunch sets its own
-	for _, id := range []string{claude, pi, busy, unbaked, orphan, died, worker} {
+	for _, id := range []string{claude, pi, busy, unbaked, orphan, died, worker, doneRun, lost} {
 		if mark := liveMark(t, id); mark != "" {
 			t.Errorf("block %s still marked %q", id, mark)
 		}
@@ -387,7 +484,10 @@ func TestRestoreLiveAgentsMarksRestoring(t *testing.T) {
 		return nil
 	}
 	restoreAgentStagger = time.Millisecond
-	t.Cleanup(func() { restartAgentBlock, restoreAgentStagger = oldRestart, oldStagger })
+	// the failed start is put to sleep through SetMeta, which this test does not look at
+	oldSet := setBlockMeta
+	setBlockMeta = func(wshrpc.CommandSetMetaData) error { return nil }
+	t.Cleanup(func() { restartAgentBlock, restoreAgentStagger, setBlockMeta = oldRestart, oldStagger, oldSet })
 
 	live := func(m waveobj.MetaMapType) waveobj.MetaMapType { return withMeta(m, MetaKey_AgentLive, "1") }
 	back, _ := insertAgentBlock(t, live(agentMeta("claude", "--resume", "back")))
@@ -428,7 +528,7 @@ func TestRestoreLiveAgentsMarksRestoring(t *testing.T) {
 
 func TestShouldRestoreAgentWantsASession(t *testing.T) {
 	// a bare --resume opens claude's picker, which names no session to bring back
-	if shouldRestoreAgent(withMeta(agentMeta("claude", "--resume", "--settings", "ask.json"), MetaKey_AgentLive, "1")) {
+	if shouldRestoreAgent(withMeta(agentMeta("claude", "--resume", "--settings", "ask.json"), MetaKey_AgentLive, "1"), false) {
 		t.Error("a bare --resume was restored")
 	}
 }
@@ -551,10 +651,11 @@ func TestNoteAgentState(t *testing.T) {
 	if inTurnMark(t, shell) {
 		t.Error("a shell block was marked in turn")
 	}
+	// a run's agent is marked too: once its run is done, the boot restores it like any agent and nudges it on
 	worker, _ := insertAgentBlock(t, withMeta(agentMeta("claude", "--resume", "w"), metaKeyAgentRunId, "r1"))
 	NoteAgentState(worker, "working")
-	if inTurnMark(t, worker) {
-		t.Error("a run's worker was marked in turn: its run brings it back")
+	if !inTurnMark(t, worker) {
+		t.Error("a run's agent was not marked in turn")
 	}
 }
 
