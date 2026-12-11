@@ -119,6 +119,10 @@ type CommandBoardAnswerAckData struct {
 	// Undo is the landing's undo snapshot: JSON text only the frontend reads, kept on the talk for the board's latest
 	// drawn turn. Empty: the turn has nothing to undo, and the snapshot of the turn before is dropped.
 	Undo string `json:"undo,omitempty"`
+	// the landing's last check: how many shapes it moved so none sits on another, and the pairs it could not move apart,
+	// by label (`"A" on "B"`)
+	Spread   int      `json:"spread,omitempty"`
+	Overlaps []string `json:"overlaps,omitempty"`
 }
 
 // CommandBoardTakeOverData ties a board to a chat (BoardTakeOverCommand), or unties it from one (BoardUntieCommand): TabId, a live Claude agent of the board's project, takes the board
@@ -154,6 +158,8 @@ type BoardAgentDrawRtnData struct {
 	Reason    string `json:"reason,omitempty"` // failed: why
 	// answered: the shapes the drawing added or changed (a move: the frames it moved), for wsh to name their drawing
 	ShapeIds []string `json:"shapeids,omitempty"`
+	Spread   int      `json:"spread,omitempty"`   // answered: shapes the landing moved so none sits on another
+	Overlaps []string `json:"overlaps,omitempty"` // answered: pairs still on one another, by label
 }
 
 // BoardArcRecord is the board file's "arc" key (its first key). Go reads it; the frontend writes it.
@@ -237,6 +243,8 @@ type BoardTurn struct {
 	Forward     *BoardForward `json:"forward,omitempty"`
 	Model       bool          `json:"model,omitempty"`    // a request made with --model: its drawing becomes the board's model frame
 	UndoneTs    int64         `json:"undonets,omitempty"` // when the person took this turn's drawing back
+	Spread      int           `json:"spread,omitempty"`   // shapes the landing moved so none sits on another
+	Overlaps    []string      `json:"overlaps,omitempty"` // pairs still on one another after it, by label
 }
 
 // BoardAnswer is one drawer answer waiting in a board's answers inbox until the frontend applies it.

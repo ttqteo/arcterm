@@ -10,11 +10,13 @@ import {
     parseBoardFile,
     serializeBoard,
     shapeCount,
+    spreadGrown,
     unloadedFaces,
     withReadableFont,
     wrapEarlier,
     type BoardScene,
 } from "./boardmodel";
+import { SHAPE_GAP } from "./boardspread";
 
 const NOW = new Date(2026, 10, 12, 16, 4).getTime();
 
@@ -480,6 +482,58 @@ describe("applyAnswer drawings", () => {
         const { scene: next } = applyAnswer(scene, edit({ update }), [], NOW, measureText);
         expect(byId(next, "note")).toMatchObject({ x: 0, y: 0, width: 400, height: 60 });
         expect(byId(next, "d1")).toMatchObject({ x: -40, y: -40, width: 480, height: 140 });
+    });
+
+    it("moves a box its grown neighbour now covers down past it, label and arrow along (board 50e11bad)", () => {
+        const scene = inDrawing([
+            ...labelled("top", 0, 0, "S0 xong"),
+            ...labelled("next", 0, 100, "Tiếp theo"),
+            ...labelled("left", -400, 100, "Chờ student"),
+            arrow("go", -200, 140, "left", "next"),
+        ]);
+        const update = JSON.stringify([{ id: "top", label: "five long lines" }]);
+        // stands in for Excalidraw's measuring and fitContainers: the label grows "top" to 300 tall
+        const measureText = (els: readonly ExcalidrawElement[]) =>
+            els.map((el) => (el.id === "top" ? ({ ...el, height: 300 } as ExcalidrawElement) : el));
+        const result = applyAnswer(scene, edit({ update }), [], NOW, measureText);
+        const next = result.scene;
+        expect(byId(next, "top")).toMatchObject({ y: 0, height: 300 });
+        expect(byId(next, "next").y).toBe(300 + SHAPE_GAP);
+        expect(byId(next, "next-label").y).toBe(300 + SHAPE_GAP + 30);
+        expect(byId(next, "left").y).toBe(100);
+        // the arrow runs to "next" where it went
+        expect(outside(ends(byId(next, "go"))[1], byId(next, "next"))).toBeGreaterThan(0);
+        expect(outside(ends(byId(next, "go"))[1], byId(next, "next"))).toBeLessThan(20);
+        expect(result.spread).toBe(1);
+        expect(result.overlaps).toEqual([]);
+        // the frame fits the drawing as spread
+        expect(byId(next, "d1").y + byId(next, "d1").height).toBeGreaterThanOrEqual(300 + SHAPE_GAP + 80);
+    });
+
+    it("spreads a box that grew when the text was measured again, and grows its drawing to hold it (spreadGrown)", () => {
+        const before = [
+            rect("a", 0, 0, 200, 80, { frameId: "d1" }),
+            rect("b", 0, 100, 200, 80, { frameId: "d1" }),
+            frameEl("d1", -40, -40, 280, 260, 1, "First"),
+            frameEl("d2", 360, -40, 200, 200, 2, "Second"),
+        ];
+        const after = before.map((el) => (el.id === "a" ? ({ ...el, height: 300 } as ExcalidrawElement) : el));
+        const out = spreadGrown(before, after, NOW);
+        const find = (id: string) => out.find((el) => el.id === id) as any;
+        expect(find("b").y).toBe(300 + SHAPE_GAP);
+        // the frame reaches past b, padded
+        expect(find("d1").y + find("d1").height).toBe(300 + SHAPE_GAP + 80 + 40);
+        expect(find("d1").width).toBe(280);
+        // nothing grew: the same list back
+        expect(spreadGrown(before, before, NOW)).toEqual(before);
+    });
+
+    it("leaves shapes the turn did not touch where they are, even when they overlap", () => {
+        const scene = inDrawing([rect("a", 0, 0, 200, 100), rect("b", 0, 50, 200, 100), rect("c", 600, 0, 100, 40)]);
+        const update = JSON.stringify([{ id: "c", strokeColor: "#e03131" }]);
+        const result = applyAnswer(scene, edit({ update }), [], NOW);
+        expect(byId(result.scene, "b").y).toBe(50);
+        expect(result.spread).toBe(0);
     });
 
     it("hands the measuring function the changed text, and reports those ids", () => {

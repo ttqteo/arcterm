@@ -430,3 +430,9 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   10 minutes (slow frames of 200 ms or more, their time split into script, layout and other, the JS heap and the
   scripts that took longest, or "no slow frames"), and from 13 minutes after launch a `load 10m:` total with up to 12
   rows of the RPCs, events and files sent since the last one. Neither line comes more often than every 10 minutes.
+- [ ] (arcterm) **A drawing lands with no shape on another** (`boardspread.ts` planSpread, `boardmodel.ts`
+  spreadDrawing and spreadGrown; unit tests only, never run in the app). On a board with a drawing of boxes stacked in a
+  column, have an agent run `wsh board draw` asking to replace the top box's label with five long lines. The top box
+  grows down and the boxes under it move down with it, their arrows still on them; the drawing's frame grows to hold
+  them. The agent's line ends with "Moved N shapes apart so none overlaps." A drawing whose boxes did not overlap
+  lands unchanged, and its line has no such sentence.

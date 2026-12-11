@@ -135,6 +135,12 @@ func TestBoardDrawPrintsTheLine(t *testing.T) {
 	}{
 		{"answered", wshrpc.BoardAgentDrawRtnData{BoardName: "Auth flow", State: "answered", Added: 7, Changed: 2, Removed: 1},
 			`Drawn on board "Auth flow": +7 shapes, 2 changed, 1 removed.`, false},
+		{"answered, a shape moved apart", wshrpc.BoardAgentDrawRtnData{BoardName: "Auth flow", State: "answered", Changed: 1, Spread: 1},
+			`Drawn on board "Auth flow": +0 shapes, 1 changed, 0 removed. Moved 1 shape apart so none overlaps.`, false},
+		{"answered, overlaps left", wshrpc.BoardAgentDrawRtnData{BoardName: "Auth flow", State: "answered", Added: 3, Spread: 2,
+			Overlaps: []string{`"Login" on "Token"`, `"Note" on "Login"`}},
+			`Drawn on board "Auth flow": +3 shapes, 0 changed, 0 removed. Moved 2 shapes apart so none overlaps.` +
+				` Still overlapping: "Login" on "Token"; "Note" on "Login": ask the board to move them apart.`, false},
 		{"answered with nothing changed", wshrpc.BoardAgentDrawRtnData{BoardName: "Auth flow", State: "answered"},
 			`Drawn on board "Auth flow": +0 shapes, 0 changed, 0 removed.`, false},
 		{"still answering", wshrpc.BoardAgentDrawRtnData{BoardName: "Auth flow", State: "answering"},

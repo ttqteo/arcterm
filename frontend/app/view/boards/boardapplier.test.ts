@@ -257,7 +257,7 @@ describe("landing answers", () => {
             ],
             changed: [],
         };
-        const apply = vi.fn(async () => ({ shapeIds: ["s1", "s2"], undo }));
+        const apply = vi.fn(async () => ({ shapeIds: ["s1", "s2"], undo, spread: 1, overlaps: ['"a" on "b"'] }));
         const unregister = registerLiveBoard("arcterm", BOARD, live(apply));
         try {
             stop = startBoardApplier(model);
@@ -270,6 +270,8 @@ describe("landing answers", () => {
             expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].shapeids).toEqual(["s1", "s2"]);
             // sent as the text wavesrv keeps, which the frontend alone reads back
             expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].undo).toBe(JSON.stringify(undo));
+            // and what the landing's last check did, for `wsh board draw` to tell the agent
+            expect(rpc.BoardAnswerAckCommand.mock.calls[0][1]).toMatchObject({ spread: 1, overlaps: ['"a" on "b"'] });
         } finally {
             unregister();
         }
@@ -279,7 +281,12 @@ describe("landing answers", () => {
         stop = startBoardApplier(model);
         await vi.waitFor(() => expect(rpc.BoardListCommand).toHaveBeenCalled());
         rpc.BoardAnswerInboxCommand.mockResolvedValue([answer()]);
-        const apply = vi.fn(async () => ({ shapeIds: ["s1"], undo: { added: [], changed: [] } }));
+        const apply = vi.fn(async () => ({
+            shapeIds: ["s1"],
+            undo: { added: [], changed: [] },
+            spread: 0,
+            overlaps: [],
+        }));
         const unregister = registerLiveBoard("arcterm", BOARD, live(apply));
         try {
             await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledOnce());
@@ -419,7 +426,7 @@ describe("undoing a turn", () => {
         const unregister = registerLiveBoard(
             "arcterm",
             BOARD,
-            live(async () => ({ shapeIds: [], undo: turnUndo() }), undo)
+            live(async () => ({ shapeIds: [], undo: turnUndo(), spread: 0, overlaps: [] }), undo)
         );
         try {
             await undoBoardTurn("arcterm", BOARD);
@@ -451,7 +458,7 @@ describe("undoing a turn", () => {
             "arcterm",
             BOARD,
             live(
-                async () => ({ shapeIds: [], undo: turnUndo() }),
+                async () => ({ shapeIds: [], undo: turnUndo(), spread: 0, overlaps: [] }),
                 async () => {
                     throw new Error("the board is not open");
                 }
@@ -511,7 +518,7 @@ describe("undoing a turn", () => {
             "arcterm",
             BOARD,
             live(
-                async () => ({ shapeIds: [], undo: turnUndo() }),
+                async () => ({ shapeIds: [], undo: turnUndo(), spread: 0, overlaps: [] }),
                 async () => {
                     throw new Error("the canvas must not be touched");
                 }
