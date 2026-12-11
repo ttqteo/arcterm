@@ -716,6 +716,28 @@ export function rowApproveAction(
     return f.check == null ? "handoff" : "approve";
 }
 
+/** Pure: whether a brainstorm's sidebar row offers Check with a builder (brainstormrowline.tsx): when the Brainstorm
+ *  tab's head does (reviewHead: every decision yours, nothing asked, no check under way or in the file, whose own
+ *  view takes the head's place) and the agent's turn is over,
+ *  as Approve waits for it. Not gated on the row's `waiting`: a design ready to check does not wait on the user by
+ *  waitsOnUser, so its agent is not asking. Not while the agent writes (sendBlocker would refuse the line) nor once a
+ *  run is starting, queued or started. */
+export function rowCheckOffered(
+    f: BrainstormFile,
+    check: BuilderCheckView,
+    agent: Pick<AgentVM, "state" | "atPrompt">
+): boolean {
+    return (
+        reviewHead(f, check).action === "check" &&
+        f.check == null &&
+        f.working == null &&
+        f.run == null &&
+        f.starting !== true &&
+        f.queued !== true &&
+        (agent.state !== "working" || agent.atPrompt === true)
+    );
+}
+
 // runText is what Arc knows of the brainstorm's run
 export function treeLine(f: BrainstormFile, asking: boolean, runText?: string): TreeLine {
     if (f.run != null) {

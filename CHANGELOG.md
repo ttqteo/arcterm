@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A brainstorm whose every decision is yours offers Check with a builder on its sidebar row, so you can start the check
+  without opening the agent.
+
 ### Changed
 
 - The apps you hid from the Agent list are no longer a line at its foot: open the list's menu (By work ▾) to show
