@@ -170,7 +170,7 @@ func (f *fake) deps() Deps {
 func (f *fake) landsAnswers(d *Drawer, b Board) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ack = func(a wshrpc.BoardAnswer) { _ = d.Answered(b, a.TurnId, []string{"n1", "n2"}, "") }
+	f.ack = func(a wshrpc.BoardAnswer) { _ = d.Answered(b, a.TurnId, Landing{ShapeIds: []string{"n1", "n2"}}) }
 }
 
 func (f *fake) talk(boardId string) wshrpc.BoardTalk {
@@ -245,7 +245,7 @@ func settled(t *testing.T, f *fake, d *Drawer) wshrpc.BoardTalk {
 func land(t *testing.T, f *fake, d *Drawer, b Board, turnId string, shapeIds ...string) {
 	t.Helper()
 	waitFor(t, "the answer of "+turnId+" to be published", func() bool { return f.hasPublished(UpdateAnswer, turnId) })
-	if err := d.Answered(b, turnId, shapeIds, ""); err != nil {
+	if err := d.Answered(b, turnId, Landing{ShapeIds: shapeIds}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -691,7 +691,7 @@ func TestBusyRefusesAsk(t *testing.T) {
 	if _, err := d.Ask(board, asks("third")); err == nil || err.Error() != BusyReason {
 		t.Errorf("ask while the answer is landing: want %q, got %v", BusyReason, err)
 	}
-	if err := d.Answered(board, first.ID, []string{"n1"}, ""); err != nil {
+	if err := d.Answered(board, first.ID, Landing{ShapeIds: []string{"n1"}}); err != nil {
 		t.Fatal(err)
 	}
 	settled(t, f, d)
@@ -729,7 +729,7 @@ func TestRequestQueuesBehindTurn(t *testing.T) {
 	if got := f.talk("b1").Turns[1].State; got != StateWaiting {
 		t.Errorf("the request stays waiting while the first answer is landing, got %q", got)
 	}
-	if err := d.Answered(board, first.ID, []string{"n1"}, ""); err != nil {
+	if err := d.Answered(board, first.ID, Landing{ShapeIds: []string{"n1"}}); err != nil {
 		t.Fatal(err)
 	}
 	land(t, f, d, board, queued.ID, "n2")
@@ -1422,12 +1422,16 @@ func TestAnsweredLandsTheTurn(t *testing.T) {
 	if got := f.talk("b1").Turns[0]; got.State != StateAnswering || got.Title != "wavesrv, opened up" || got.Added != 2 || got.Changed != 0 {
 		t.Errorf("a delivered turn stays answering, with its counts, until it lands: %+v", got)
 	}
-	if err := d.Answered(board, turn.ID, []string{"n1", "n2", "box"}, ""); err != nil {
+	overlaps := []string{`"a" on "b"`}
+	if err := d.Answered(board, turn.ID, Landing{ShapeIds: []string{"n1", "n2", "box"}, Spread: 2, Overlaps: overlaps}); err != nil {
 		t.Fatal(err)
 	}
 	got := f.talk("b1").Turns[0]
 	if got.State != StateAnswered || got.AnsweredTs != 1000 || got.Reason != "" || !slices.Equal(got.ShapeIds, []string{"n1", "n2", "box"}) {
 		t.Errorf("answered turn: %+v", got)
+	}
+	if got.Spread != 2 || !slices.Equal(got.Overlaps, overlaps) {
+		t.Errorf("the turn keeps what the landing's last check did: spread %d, overlaps %v", got.Spread, got.Overlaps)
 	}
 	settled(t, f, d)
 	if !slices.ContainsFunc(f.published(), func(u wshrpc.BoardUpdateData) bool {
@@ -1436,13 +1440,13 @@ func TestAnsweredLandsTheTurn(t *testing.T) {
 		t.Errorf("the landed turn must be published: %+v", f.published())
 	}
 	// an ack that arrives twice changes nothing
-	if err := d.Answered(board, turn.ID, []string{"other"}, ""); err != nil {
+	if err := d.Answered(board, turn.ID, Landing{ShapeIds: []string{"other"}}); err != nil {
 		t.Errorf("a repeated ack is harmless: %v", err)
 	}
 	if got := f.talk("b1").Turns[0]; !slices.Equal(got.ShapeIds, []string{"n1", "n2", "box"}) {
 		t.Errorf("a repeated ack must not rewrite the shapes: %v", got.ShapeIds)
 	}
-	if err := d.Answered(board, "nope", nil, ""); err == nil {
+	if err := d.Answered(board, "nope", Landing{}); err == nil {
 		t.Errorf("an ack for an unknown turn must fail")
 	}
 }
@@ -1459,7 +1463,7 @@ func TestAnsweredStoresTheLatestTurnsUndo(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitFor(t, "the answer", func() bool { return f.hasPublished(UpdateAnswer, turn.ID) })
-		if err := d.Answered(board, turn.ID, []string{"n1"}, undo); err != nil {
+		if err := d.Answered(board, turn.ID, Landing{ShapeIds: []string{"n1"}, Undo: undo}); err != nil {
 			t.Fatal(err)
 		}
 		settled(t, f, d)
@@ -1471,7 +1475,7 @@ func TestAnsweredStoresTheLatestTurnsUndo(t *testing.T) {
 		t.Fatalf("the first ack's undo: %+v", got)
 	}
 	// a repeated ack changes nothing, the undo included
-	if err := d.Answered(board, first, []string{"n1"}, `{"added":["other"]}`); err != nil {
+	if err := d.Answered(board, first, Landing{ShapeIds: []string{"n1"}, Undo: `{"added":["other"]}`}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.talk("b1").Undo; got == nil || got.TurnId != first || got.Data != `{"added":["n1"]}` {
@@ -1536,7 +1540,7 @@ func TestAnsweredRefusesATurnNotLanding(t *testing.T) {
 		t.Fatal(err)
 	}
 	settled(t, f, d)
-	if err := d.Answered(board, turn.ID, []string{"n1"}, ""); err == nil {
+	if err := d.Answered(board, turn.ID, Landing{ShapeIds: []string{"n1"}}); err == nil {
 		t.Errorf("a forwarded turn has no drawing to ack")
 	}
 	if got := f.talk("b1").Turns[0]; got.State != StateForwarded || got.ShapeIds != nil {
@@ -1657,14 +1661,14 @@ func TestRestartLateAckAnswers(t *testing.T) {
 	if talk, err := d.Talk(board); err != nil || talk.Turns[0].State != StateFailed || talk.Turns[0].Reason != RestartedReason {
 		t.Fatalf("the stale turn is failed first: %+v %v", talk.Turns, err)
 	}
-	if err := d.Answered(board, "t0", []string{"n1"}, ""); err != nil {
+	if err := d.Answered(board, "t0", Landing{ShapeIds: []string{"n1"}}); err != nil {
 		t.Fatal(err)
 	}
 	got := f.talk("b1").Turns[0]
 	if got.State != StateAnswered || got.Reason != "" || got.Title != "wavesrv, opened up" || !slices.Equal(got.ShapeIds, []string{"n1"}) {
 		t.Errorf("a late ack of a landed drawing answers the turn: %+v", got)
 	}
-	if err := d.Answered(board, "t1", []string{"n1"}, ""); err == nil {
+	if err := d.Answered(board, "t1", Landing{ShapeIds: []string{"n1"}}); err == nil {
 		t.Errorf("a turn that failed for another reason did not land a drawing")
 	}
 }
@@ -1694,7 +1698,7 @@ func TestWaitReturnsAtEndStates(t *testing.T) {
 			t.Fatalf("wait returned before the drawing landed: %+v", got)
 		case <-time.After(30 * time.Millisecond):
 		}
-		if err := d.Answered(board, turn.ID, []string{"n1"}, ""); err != nil {
+		if err := d.Answered(board, turn.ID, Landing{ShapeIds: []string{"n1"}}); err != nil {
 			t.Fatal(err)
 		}
 		got := <-done
@@ -1960,7 +1964,7 @@ func TestUndoBeginRefusedWhileATurnRunsOrWaits(t *testing.T) {
 	close(release)
 	land(t, f, d, board, first.ID, "n1")
 	waitFor(t, "the request's answer", func() bool { return f.hasPublished(UpdateAnswer, queued.ID) })
-	if err := d.Answered(board, queued.ID, []string{"n2"}, undoSnapshot); err != nil {
+	if err := d.Answered(board, queued.ID, Landing{ShapeIds: []string{"n2"}, Undo: undoSnapshot}); err != nil {
 		t.Fatal(err)
 	}
 	settled(t, f, d)

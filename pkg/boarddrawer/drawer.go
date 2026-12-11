@@ -281,12 +281,21 @@ func (d *Drawer) startOwn(b Board, fn func(*wshrpc.BoardTalk) (*wshrpc.BoardTurn
 	return nil
 }
 
-// Answered is the ack: the frontend applied the turn's drawing to the board and names the shapes it added or changed.
-// The turn is answered, and the board takes its next turn. An ack that comes twice changes nothing. A turn failed by a
-// restart takes it too: the drawing landed anyway. undo is the landing's undo snapshot (JSON text, opaque here): the
-// same talk write that answers the turn keeps it as the board's one snapshot, in place of the turn before's, or drops
-// the snapshot when undo is empty, since only the latest drawn turn can be undone.
-func (d *Drawer) Answered(b Board, turnId string, shapeIds []string, undo string) error {
+// Landing is what the frontend reports of a drawing it applied to the board: the shapes it added or changed, its undo
+// snapshot (JSON text, opaque here), and what the landing's last check did (Spread shapes moved so none sits on
+// another, Overlaps it could not move apart).
+type Landing struct {
+	ShapeIds []string
+	Undo     string
+	Spread   int
+	Overlaps []string
+}
+
+// Answered is the ack: the frontend applied the turn's drawing to the board (l). The turn is answered, and the board
+// takes its next turn. An ack that comes twice changes nothing. A turn failed by a restart takes it too: the drawing
+// landed anyway. The same talk write that answers the turn keeps l.Undo as the board's one snapshot, in place of the
+// turn before's, or drops the snapshot when it is empty, since only the latest drawn turn can be undone.
+func (d *Drawer) Answered(b Board, turnId string, l Landing) error {
 	var turn wshrpc.BoardTurn
 	changed := false
 	now := d.d.Now()
@@ -301,11 +310,12 @@ func (d *Drawer) Answered(b Board, turnId string, shapeIds []string, undo string
 		case t.State != StateAnswering && !(t.State == StateFailed && t.Reason == RestartedReason):
 			return fmt.Errorf("this turn is %s, not waiting for its drawing to land", t.State)
 		}
-		t.State, t.Reason, t.ShapeIds, t.AnsweredTs = StateAnswered, "", slices.Clone(shapeIds), now
-		if undo == "" {
+		t.State, t.Reason, t.ShapeIds, t.AnsweredTs = StateAnswered, "", slices.Clone(l.ShapeIds), now
+		t.Spread, t.Overlaps = l.Spread, slices.Clone(l.Overlaps)
+		if l.Undo == "" {
 			talk.Undo = nil
 		} else {
-			talk.Undo = &wshrpc.BoardUndo{TurnId: turnId, Data: undo}
+			talk.Undo = &wshrpc.BoardUndo{TurnId: turnId, Data: l.Undo}
 		}
 		turn, changed = *t, true
 		return nil
@@ -854,7 +864,7 @@ func failTurn(t *wshrpc.BoardTurn, reason string) {
 
 // clearDrawing forgets what a turn's drawing was.
 func clearDrawing(t *wshrpc.BoardTurn) {
-	t.Title, t.Added, t.Changed, t.Removed, t.ShapeIds = "", 0, 0, 0, nil
+	t.Title, t.Added, t.Changed, t.Removed, t.ShapeIds, t.Spread, t.Overlaps = "", 0, 0, 0, nil, 0, nil
 }
 
 // landed releases the board's running turn from waiting for its drawing, once turnId is the turn it runs.

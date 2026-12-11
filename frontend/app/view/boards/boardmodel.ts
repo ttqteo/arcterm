@@ -7,6 +7,7 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { drawingData, drawingNumber, isFrame, markModelFrame } from "./boarddrawings";
 import { resolveLinks } from "./boardlinks";
+import { planSpread } from "./boardspread";
 import { turnUndo, type TurnUndo } from "./boardundo";
 
 const FULL_OPACITY = 100;
@@ -159,6 +160,8 @@ export interface AnswerResult {
     textIds: string[]; // text whose words or container changed: landAnswer re-measures these
     drawingId: string; // the frame the answer landed in, new or edited
     undo: TurnUndo; // what the answer did to the scene it landed on: boardundo.ts takes it back
+    spread: number; // shapes the last check moved so none sits on another (spreadDrawing)
+    overlaps: string[]; // pairs it could not move apart, by label: `"A" on "B"`
 }
 
 interface AnswerUpdate {
@@ -561,6 +564,99 @@ function routeArrows(els: ExcalidrawElement[], addedIds: Set<string>, movedIds: 
     });
 }
 
+// --- the last check: no shape the turn drew or changed sits on another (boardspread.ts plans the moves)
+
+// a shape as the agent's line names it: its label's first line, or its kind
+function shapeName(els: readonly ExcalidrawElement[], id: string): string {
+    const el = els.find((e) => e.id === id);
+    const t = boundTextAt(els, id);
+    const words = el?.type === "text" ? el : t >= 0 ? els[t] : null;
+    const line = words?.type === "text" ? (words.originalText || words.text).split("\n")[0].trim() : "";
+    if (line === "") {
+        return el?.type ?? id;
+    }
+    return `"${line.length > 30 ? `${line.slice(0, 29)}…` : line}"`;
+}
+
+/** The measured drawing (els) with the shapes the turn drew, changed or grew moved off any shape in `scope` they sit
+ *  on (planSpread; `drawn` is the drawing before the measuring), each with its label, and the arrows bound to a moved or
+ *  grown shape routed again. Edits els in place; how many shapes moved and the pairs left on one another, by name. */
+function spreadDrawing(
+    els: ExcalidrawElement[],
+    drawn: readonly ExcalidrawElement[],
+    scope: ReadonlySet<string>,
+    touched: readonly string[],
+    now: number
+): { spread: number; overlaps: string[] } {
+    const grown = resized(drawn, els);
+    const plan = planSpread(els, scope, new Set([...touched, ...grown]), drawn);
+    els.forEach((el, i) => {
+        const owner = isBoundText(el) ? (el as { containerId: string }).containerId : el.id;
+        const m = plan.moves.get(owner);
+        if (m != null && !el.isDeleted) {
+            els[i] = bump(el, { x: el.x + m.dx, y: el.y + m.dy }, now);
+        }
+    });
+    if (plan.moves.size > 0 || grown.length > 0) {
+        routeArrows(els, new Set(), new Set([...plan.moves.keys(), ...grown]), now);
+    }
+    return {
+        spread: plan.moves.size,
+        overlaps: plan.left.map(([a, b]) => `${shapeName(els, a)} on ${shapeName(els, b)}`),
+    };
+}
+
+/** The same last check after text measured again on its own (refitText, once the board's faces have loaded): the
+ *  shapes the measuring grew moved off what they now sit on in their drawing, which grows to hold them and pushes the
+ *  drawings beside it (pushNeighbours). `after` is `before` measured; a new list, `after` itself in it when nothing
+ *  grew. */
+export function spreadGrown(
+    before: readonly ExcalidrawElement[],
+    after: readonly ExcalidrawElement[],
+    now: number
+): ExcalidrawElement[] {
+    const els = [...after];
+    const grown = resized(before, els);
+    if (grown.length === 0) {
+        return els;
+    }
+    const frames = new Set(grown.map((id) => els.find((el) => el.id === id)?.frameId ?? null));
+    const scope = new Set(
+        els.filter((el) => !el.isDeleted && !isFrame(el) && frames.has(el.frameId ?? null)).map((el) => el.id)
+    );
+    const { spread } = spreadDrawing(els, before, scope, [], now);
+    if (spread === 0) {
+        return els;
+    }
+    for (const frameId of frames) {
+        const at = els.findIndex((el) => el.id === frameId && isFrame(el) && !el.isDeleted);
+        const fit = unionBounds(els.filter((el) => el.frameId === frameId && !el.isDeleted));
+        if (at < 0 || fit == null) {
+            continue;
+        }
+        const f = els[at];
+        const want = padded(fit);
+        const bottom = Math.max(f.y + f.height, want.y + want.height);
+        const right = Math.max(f.x + f.width, want.x + want.width);
+        if (bottom > f.y + f.height || right > f.x + f.width) {
+            els[at] = bump(f, { width: right - f.x, height: bottom - f.y }, now);
+            pushNeighbours(els, f.id, now);
+        }
+    }
+    return els;
+}
+
+// the shapes whose box the measuring changed: a box grown to its label, a caption wrapped
+function resized(before: readonly ExcalidrawElement[], after: readonly ExcalidrawElement[]): string[] {
+    const was = new Map(before.map((el) => [el.id, el]));
+    return after
+        .filter((el) => {
+            const b = was.get(el.id);
+            return b != null && !isBoundText(el) && (b.width !== el.width || b.height !== el.height);
+        })
+        .map((el) => el.id);
+}
+
 // --- drawings: each is a frame, its children before it as Excalidraw orders them
 
 const DRAWING_GAP = 120; // between a new drawing and everything already on the board
@@ -773,7 +869,8 @@ const unmeasured: MeasureText = (elements) => [...elements];
 // board, and otherwise lands as a new drawing beside what the board holds (a frameless board's shapes were wrapped, when
 // the drawer's, as the board was read: wrapEarlierIfDrawn; your own stay loose); an edit
 // with a graph draws its drawing again (clearDrawing). Text is measured before the drawing lands, so its frame fits it
-// as measured. After an edit lands, the drawings its grown frame
+// as measured; then the last check moves what the turn drew, changed or grew off any shape of the drawing it sits on
+// (spreadDrawing), and says how many it moved and what it could not. After an edit lands, the drawings its grown frame
 // overlaps are pushed right (pushNeighbours); an answer that says `model` marks the frame it landed in as the board's
 // model, and unmarks any other. `undo` is the diff of the scene before and after, whatever the answer did.
 export function applyAnswer(
@@ -797,6 +894,8 @@ export function applyAnswer(
             textIds: [],
             drawingId: moved[0],
             undo: turnUndo(scene.elements, els),
+            spread: 0,
+            overlaps: [],
         };
     }
     const editing = liveFrameId(scene.elements, answer.drawingid);
@@ -830,7 +929,12 @@ export function applyAnswer(
     }
     routeArrows(els, addedIds, movedIds, now);
     const changedText = [...new Set(textIds)].filter((id) => liveAt(id) >= 0);
-    const measured = measureText(els, changedText, addedIds);
+    const measured = [...measureText(els, changedText, addedIds)];
+    // the last check, on the drawing as measured: what it drew, and the drawing it edits
+    const scope = new Set(
+        measured.filter((el) => addedIds.has(el.id) || (editing != null && el.frameId === editing)).map((el) => el.id)
+    );
+    const { spread, overlaps } = spreadDrawing(measured, els, scope, shapeIds, now);
     const landed =
         editing != null
             ? landEdit(redrawAt ? moveAdded(measured, addedIds, redrawAt) : measured, editing, addedIds, now)
@@ -853,6 +957,8 @@ export function applyAnswer(
         textIds: changedText,
         drawingId: landed.drawingId,
         undo: turnUndo(scene.elements, final),
+        spread,
+        overlaps,
     };
 }
 

@@ -242,11 +242,14 @@ export function loadBoardConvert(): Promise<typeof import("./boardconvert")> {
 
 // --- the open canvas
 
-// What landing an answer on the open canvas gives back: the shape ids it added or changed, and what it did to the scene
-// (boardundo.ts), which the ack hands wavesrv to keep for Undo
+// What landing an answer on the open canvas gives back: the shape ids it added or changed, what it did to the scene
+// (boardundo.ts), which the ack hands wavesrv to keep for Undo, and what its last check did (spread, overlaps: boardmodel
+// spreadDrawing), which `wsh board draw` tells the agent
 export interface LiveLanding {
     shapeIds: string[];
     undo: TurnUndo;
+    spread: number;
+    overlaps: string[];
 }
 
 // lands an answer on the open canvas

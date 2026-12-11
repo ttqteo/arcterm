@@ -415,7 +415,9 @@ func (ws *WshServer) BoardAnswerAckCommand(ctx context.Context, data wshrpc.Comm
 	if data.Error != "" {
 		return boardDrawer.LandFailed(b, data.TurnId, data.Error)
 	}
-	return boardDrawer.Answered(b, data.TurnId, data.ShapeIds, data.Undo)
+	return boardDrawer.Answered(b, data.TurnId, boarddrawer.Landing{
+		ShapeIds: data.ShapeIds, Undo: data.Undo, Spread: data.Spread, Overlaps: data.Overlaps,
+	})
 }
 
 // BoardUndoBeginCommand starts an Undo: it takes the board from the drawer and returns the snapshot to undo from, read
