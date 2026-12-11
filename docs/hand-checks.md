@@ -25,6 +25,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **Agent edits checks got cheaper (Kael port).** After installing, let a Claude agent with a long
+  conversation work for ten minutes with its card or the Diff surface open, then read the `agentedits:` lines in
+  `waveapp.log`: `cache=hit` and `cache=reuse` should mostly be under 50 ms (before: 438 ms and 374 ms on average,
+  2026-12-11), and the Diff still follows a commit or a branch switch. Commits: perf(agentedits) resume transcript
+  parses / reuse the checkout and anchor.
 - [ ] (arcterm) **Code block head in a btw answer and a subagent result** (`chatconversation.tsx` btw card,
   `narrationtimeline.tsx` subagent result: overflow-clip; the folded bubble is checked by chat-bubble-fold 5). Ask a
   `/btw` whose answer has a code block, scroll so the pinned prompt band shows, and stop with the block below it: its
