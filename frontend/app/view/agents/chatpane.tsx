@@ -174,7 +174,7 @@ import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { ChatHeldAnswer, useHeldAnswer } from "./sleepheldview";
 import { useStickToBottom } from "./sticktobottom";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
-import { leftAtEnd } from "./transcriptplace";
+import { layoutPerScreenPx, leftAtEnd } from "./transcriptplace";
 import { runningBackgroundTasks, turnStats, type TurnStats } from "./transcriptprojection";
 import { TranscriptSkeleton } from "./transcriptskeleton";
 import {
@@ -185,6 +185,7 @@ import {
     useAgentOnScreen,
 } from "./unreadagentsstore";
 import { useWaking } from "./wakingstore";
+import { anchorShift, pickAnchor, type AnchorBox, type AnchorPlace } from "./widthanchor";
 import { WorkingGlyph } from "./workingglyph";
 
 // Send now's key in the chat box (chatpending.ts isSendNowKey), as its button shows it
@@ -881,6 +882,86 @@ function useDockPadding(
     }, []);
 }
 
+// A width change (the side panel opening a file, the window resized) wraps the conversation again, and the same scrollTop
+// then shows other text: the block at the top of the view is noted on each scroll and each change of size, and put back
+// where it stood when the scroller's width changed (widthanchor.ts says why the browser does not). A stuck tail is left to
+// useStickToBottom's pin, and a scroller with no size (hidden) to its show restore.
+function useKeepPlaceOnWidth(
+    scrollRef: RefObject<HTMLDivElement | null>,
+    contentRef: RefObject<HTMLDivElement | null>,
+    isStuck: () => boolean
+) {
+    const stuckRef = useRef(isStuck);
+    stuckRef.current = isStuck;
+    useLayoutEffect(() => {
+        const scroller = scrollRef.current;
+        const content = contentRef.current;
+        if (scroller == null || content == null) {
+            return;
+        }
+        // rects are screen px, scrollTop is layout px: they differ while the window scales in (layoutPerScreenPx)
+        const view = () => {
+            const rect = scroller.getBoundingClientRect();
+            return { top: rect.top, k: layoutPerScreenPx(scroller.offsetHeight, rect.height) };
+        };
+        const boxesOf = (el: Element, top: number, k: number): AnchorBox<Element>[] => {
+            const out: AnchorBox<Element>[] = [];
+            for (const child of el.children) {
+                const style = getComputedStyle(child);
+                if (style.display === "contents") {
+                    out.push(...boxesOf(child, top, k));
+                    continue;
+                }
+                // inline boxes are read with the block that holds them
+                if (style.display === "none" || style.display === "inline") {
+                    continue;
+                }
+                const rect = child.getBoundingClientRect();
+                out.push({
+                    node: child,
+                    top: (rect.top - top) * k,
+                    bottom: (rect.bottom - top) * k,
+                    skip: style.position === "sticky" || style.position === "fixed" || style.position === "absolute",
+                    children: () => boxesOf(child, top, k),
+                });
+            }
+            return out;
+        };
+        let kept: { node: Element; place: AnchorPlace } | null = null;
+        let width = scroller.clientWidth;
+        const note = () => {
+            if (scroller.clientWidth === 0 || scroller.clientHeight === 0 || stuckRef.current()) {
+                kept = null;
+                return;
+            }
+            const { top, k } = view();
+            kept = pickAnchor(boxesOf(content, top, k));
+        };
+        const ro = new ResizeObserver(() => {
+            const now = scroller.clientWidth;
+            if (kept != null && now !== width && width > 0 && now > 0 && kept.node.isConnected && !stuckRef.current()) {
+                const { top, k } = view();
+                const rect = kept.node.getBoundingClientRect();
+                const shift = anchorShift(kept.place, (rect.top - top) * k, (rect.bottom - top) * k);
+                if (Math.abs(shift) >= 1) {
+                    scroller.scrollTop += shift;
+                }
+            }
+            width = now;
+            note();
+        });
+        ro.observe(scroller);
+        // the content's own growth (a reply arriving, a block opened) moves the anchor without a scroll: noted again
+        ro.observe(content, { box: "border-box" });
+        scroller.addEventListener("scroll", note, { passive: true });
+        note();
+        return () => {
+            ro.disconnect();
+            scroller.removeEventListener("scroll", note);
+        };
+    }, []);
+}
+
 // Chat's skim toggle, in the pane's top-right corner over the scroller: whether the sentences the skim mod marked draw
 // highlighted (chatskimstore.ts); a long reply folds to them only when Settings → Appearance → Chat's fold switch is on
 // too. It is Chat's own and global; the terminal's /skim is a separate, per-session fold.
@@ -1060,7 +1141,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     );
     // a Chat mounted again while its agent stays on screen opens where the reader was (its kept place), as one with
     // nothing unread does: only the first goes to the unread turns
-    const { scrollRef, onScroll, atBottom, jumpToBottom } = useStickToBottom(
+    const { scrollRef, onScroll, atBottom, jumpToBottom, isStuck } = useStickToBottom(
         entries,
         placeId,
         unreadOpen != null && !unreadOpen.taken
@@ -1162,6 +1243,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     const fadeRef = useRef<HTMLDivElement>(null);
     const scrollContentRef = useRef<HTMLDivElement>(null);
     useDockPadding(scrollRef, scrollContentRef, dockRef, fadeRef);
+    useKeepPlaceOnWidth(scrollRef, scrollContentRef, isStuck);
     // Focus read: the reading line's tick in the gutter; it dims while you follow the agent's work at the bottom too, and
     // lights the new reply when that turn ends
     const focusRead = useAtomValue(chatFocusReadOnAtom(agent.id)) && !inBubble;

@@ -166,7 +166,11 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
         el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     };
 
-    return { scrollRef, onScroll, atBottom, jumpToBottom };
+    // whether the region follows its tail now (atBottom is the last render's): a caller that moves the scroll itself
+    // leaves a stuck region to its pin
+    const isStuck = () => stickRef.current;
+
+    return { scrollRef, onScroll, atBottom, jumpToBottom, isStuck };
 }
 
 // The jump-to-latest pill. Render inside a `relative` parent of the scroll region so it anchors to the
