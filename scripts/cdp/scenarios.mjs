@@ -45356,6 +45356,12 @@ const agentSleep = {
                 done: !!sl?.querySelector("[data-agent-done]"),
                 awakeMoon: !!aw?.querySelector("[data-agent-sleeping]"),
                 awakeDone: !!aw?.querySelector("[data-agent-done]"),
+                // its × (SleepingCloseButton): there, named for the agent, and hidden until the row is hovered
+                close: (() => {
+                    const b = sl?.querySelector('[data-agent-sleep-close="${AS_SLEEPING_ID}"]');
+                    return b ? { label: b.getAttribute("aria-label"), opacity: getComputedStyle(b).opacity } : null;
+                })(),
+                awakeClose: !!aw?.querySelector("[data-agent-sleep-close]"),
             };
         })()`);
         await h.shot("cdp-shots/agent-sleep-row.png");
@@ -45363,6 +45369,38 @@ const agentSleep = {
             "1. the sidebar row shows the moon in its glyph's place and \"2h\", and no Close",
             rowReady && row.moon && !row.glyph && row.leaves.includes("2h") && !row.done && !row.awakeMoon,
             JSON.stringify(row)
+        );
+        rec(
+            "1b. the sleeping row holds a hidden × named for it; the awake row has none",
+            row.close?.label === `Close ${AS_SLEEPING_NAME}` && row.close?.opacity === "0" && !row.awakeClose,
+            JSON.stringify({ close: row.close, awakeClose: row.awakeClose })
+        );
+
+        // 1c. hovered, the row shows its ×; a click asks first (Close agent), and Escape leaves the agent where it was
+        const AS_CLOSE = `document.querySelector('[data-agent-sleep-close="${AS_SLEEPING_ID}"]')`;
+        const slBox = await h.ev(`(() => {
+            const r = ${asRow(AS_SLEEPING_ID)}?.getBoundingClientRect();
+            return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
+        })()`);
+        let closeShown = false;
+        let closeAsked = false;
+        let closeKept = false;
+        if (slBox != null) {
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: slBox.x, y: slBox.y });
+            closeShown = await polishWaitFor(h, `${AS_CLOSE} != null && getComputedStyle(${AS_CLOSE}).opacity === "1"`, 3000);
+            await h.shot("cdp-shots/agent-sleep-row-hover.png");
+            await h.ev(`${AS_CLOSE}?.click()`);
+            const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Close agent")`;
+            closeAsked = await polishWaitFor(h, dialogUp, 3000);
+            await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            closeKept = (await polishWaitFor(h, `!(${dialogUp})`, 3000)) && (await h.ev(`${asRow(AS_SLEEPING_ID)} != null`));
+            await parkPointer(h);
+        }
+        rec(
+            "1c. hovered, the × shows; its click asks before it closes, and Escape keeps the agent",
+            closeShown && closeAsked && closeKept,
+            JSON.stringify({ slBox, closeShown, closeAsked, closeKept })
         );
 
         // 2. focused, the sleeping agent's conversation covers the terminal in its cell: the one chat pane (its root is the

@@ -2206,6 +2206,9 @@ function ParentRow({
                         {unreadBadge}
                     </div>
                 )}
+                {agent.sleeping && !renaming ? (
+                    <SleepingCloseButton model={model} agent={agent} selected={selected} />
+                ) : null}
                 <PairJudgeLineSlot
                     model={model}
                     workerId={agent.id}
@@ -3071,6 +3074,39 @@ function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined,
             setPinned(transcriptPath, true);
         },
     };
+}
+
+// A sleeping agent's ×, at the end of its name line while the row is hovered or the button has the keyboard: a parked
+// agent offers no Done chip (it is not finished), and closing one took the row menu. It sits on the row's own fill, so it
+// covers the name's end rather than pushing it, and it asks first as every Close does (confirmCloseSession).
+function SleepingCloseButton({
+    model,
+    agent,
+    selected,
+}: {
+    model: AgentsViewModel;
+    agent: AgentVM;
+    selected: boolean;
+}) {
+    return (
+        <button
+            type="button"
+            data-agent-sleep-close={agent.id}
+            onClick={(e) => {
+                e.stopPropagation();
+                confirmCloseSession(agent, model, "tree sleeping ×");
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title="Close this sleeping agent"
+            aria-label={`Close ${agent.name}`}
+            className={cn(
+                "pointer-events-none absolute right-[6px] top-[8px] flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
+                selected ? "bg-surface-selected" : "bg-surface-hover"
+            )}
+        >
+            <X size={12} strokeWidth={2} aria-hidden />
+        </button>
+    );
 }
 
 // The mark after a pinned agent's name: why it sits at the folder's top.
