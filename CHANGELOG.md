@@ -66,6 +66,8 @@ and a picture given to a line that is not big.
   relayed into Chat.
 - The agent panel's tabs no longer run under its collapse arrow when there are more than fit: the row stops before the
   arrow, fades the edge that hides some, and scrolls with the mouse wheel.
+- A quoted passage in Chat's message box shows when it holds more than its first two lines: the text ends on "…" and
+  says "+2 more" in place of the total line count, which read as if the two lines were all of it.
 
 ## 1.18.6 — 2026-12-10
 

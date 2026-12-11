@@ -47,27 +47,33 @@ describe("quoteSpans", () => {
 });
 
 describe("quoteFace", () => {
-    it("shows the first two lines with words in it, and how many lines the quote has", () => {
+    it("shows the first two lines with words in it, how many lines the quote has, and how many it leaves out", () => {
         expect(quoteFace("> \n> first words\n>\n> more\n> and more")).toEqual({
             shown: ["first words", "more"],
             lines: 5,
+            more: 1,
         });
     });
 
-    it("shows the one line of a one-line quote, and both lines of a two-line one", () => {
-        expect(quoteFace("> only")).toEqual({ shown: ["only"], lines: 1 });
-        expect(quoteFace("> a\n> b")).toEqual({ shown: ["a", "b"], lines: 2 });
+    it("leaves out the worded lines past two, not the blank ones", () => {
+        // the passage of a Reply: four worded lines with blank `>` lines between them
+        expect(quoteFace("> a\n> b\n>\n> c\n>\n> d")).toEqual({ shown: ["a", "b"], lines: 6, more: 2 });
     });
 
-    it("counts a blank `>` line in the quote's lines though it shows none", () => {
-        expect(quoteFace("> a\n>\n> b")).toEqual({ shown: ["a", "b"], lines: 3 });
+    it("shows the one line of a one-line quote, and both lines of a two-line one", () => {
+        expect(quoteFace("> only")).toEqual({ shown: ["only"], lines: 1, more: 0 });
+        expect(quoteFace("> a\n> b")).toEqual({ shown: ["a", "b"], lines: 2, more: 0 });
+    });
+
+    it("counts a blank `>` line in the quote's lines though it shows none, and leaves nothing out", () => {
+        expect(quoteFace("> a\n>\n> b")).toEqual({ shown: ["a", "b"], lines: 3, more: 0 });
     });
 
     it("squashes runs of whitespace and drops a nested `>`", () => {
-        expect(quoteFace(">  > deep    quote")).toEqual({ shown: ["deep quote"], lines: 1 });
+        expect(quoteFace(">  > deep    quote")).toEqual({ shown: ["deep quote"], lines: 1, more: 0 });
     });
 
     it("shows nothing for a quote with no words in it", () => {
-        expect(quoteFace(">\n>")).toEqual({ shown: [], lines: 2 });
+        expect(quoteFace(">\n>")).toEqual({ shown: [], lines: 2, more: 0 });
     });
 });
