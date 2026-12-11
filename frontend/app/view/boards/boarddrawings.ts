@@ -32,12 +32,11 @@ export interface ViewRect {
     height: number;
 }
 
-// what the open canvas of a board publishes for the drawings row: the drawings in order, the one in view, and the ones
-// that landed while the view was on an earlier drawing and are not in view yet
+// what the open canvas of a board publishes for the drawings row: the drawings in order and the one in view. Which of
+// them are unread is the board's unread store (boardunreadstore.ts), kept whether or not a canvas is open.
 export interface BoardDrawings {
     drawings: { id: string; n: number; title: string; main?: boolean }[];
     inView: string | null;
-    fresh: string[];
 }
 
 export function isFrame(el: ExcalidrawElement): el is ExcalidrawFrameElement {
@@ -175,20 +174,16 @@ export function opensFitted(
     return left.following === true && left.newest !== newest.id;
 }
 
-// The row the canvas publishes next. `fresh` loses the drawing now in view and the ones that are gone. Returns prev
-// itself when nothing the row shows changed, so the canvas sets the atom only on a change.
+// The row the canvas publishes next. Returns prev itself when nothing the row shows changed, so the canvas sets the atom
+// only on a change.
 export function rowState(
     prev: BoardDrawings | null,
     drawings: readonly Drawing[],
     inView: string | null
 ): BoardDrawings {
-    const ids = new Set(drawings.map((d) => d.id));
-    const fresh = (prev?.fresh ?? []).filter((id) => id !== inView && ids.has(id));
     if (
         prev != null &&
         prev.inView === inView &&
-        prev.fresh.length === fresh.length &&
-        prev.fresh.every((id, i) => id === fresh[i]) &&
         prev.drawings.length === drawings.length &&
         prev.drawings.every(
             (d, i) =>
@@ -200,29 +195,36 @@ export function rowState(
     ) {
         return prev;
     }
-    return { drawings: drawings.map(({ id, n, title, main }) => ({ id, n, title, main })), inView, fresh };
+    return { drawings: drawings.map(({ id, n, title, main }) => ({ id, n, title, main })), inView };
 }
 
-// What a landed answer does to the view. A drawing not there before is new: fit it while following, else mark it fresh
-// (the newest of several, though one answer adds one). Otherwise an edit of the drawing in view is fitted again, as it
-// may have grown; an edit of one out of view, or no edit, leaves the view alone.
+// What a landed answer does to the view, and which drawing it leaves unread. A drawing not there before is new: fit it
+// while following (the newest of several, though one answer adds one). Otherwise an edit of the drawing in view is fitted
+// again, as it may have grown; an edit of one out of view leaves the view alone. The drawing is unread unless it ends up
+// in view of a canvas a person sees (`seen`: shown, in a focused window): a new one landing while not following, an
+// edit out of view, and either of them on a canvas not seen. A closed board's file lands with following and seen false
+// and no drawing in view, so whatever the answer drew is unread.
 export function afterLanding(
     beforeIds: readonly string[],
     following: boolean,
     inView: string | null,
     after: readonly Drawing[],
-    editedId: string | undefined
-): { fit: string | null; fresh: string | null } {
+    editedId: string | undefined,
+    seen: boolean
+): { fit: string | null; unread: string | null } {
     const had = new Set(beforeIds);
     const added = after.filter((d) => !had.has(d.id));
     if (added.length > 0) {
         const id = added[added.length - 1].id;
-        return following ? { fit: id, fresh: null } : { fit: null, fresh: id };
+        return { fit: following ? id : null, unread: following && seen ? null : id };
     }
-    if (editedId != null && editedId === inView && after.some((d) => d.id === editedId)) {
-        return { fit: editedId, fresh: null };
+    if (editedId == null || !after.some((d) => d.id === editedId)) {
+        return { fit: null, unread: null };
     }
-    return { fit: null, fresh: null };
+    if (editedId === inView) {
+        return { fit: editedId, unread: seen ? null : editedId };
+    }
+    return { fit: null, unread: editedId };
 }
 
 // The view that shows one drawing whole: centred, as large as fits the frame in 90% of the view, at most 1:1. Unlike a

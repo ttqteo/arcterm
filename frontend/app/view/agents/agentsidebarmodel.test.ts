@@ -923,6 +923,18 @@ describe("projectTree", () => {
                 expect(live).toMatchObject({ chatId: "a", chat: "alpha" });
                 expect(ended).toMatchObject({ chatId: "gone", chat: "claude · old" });
             });
+            it("keeps a board with unread drawings listed: removed, its chat ended, or its chat on a newer board", () => {
+                const list = [board("b3", "a", 9), board("b2", "a", 5), board("b1", "b", 3), board("b0", "gone", 1)];
+                const unread = new Set(["waveterm/b2", "waveterm/b0", "waveterm/b1"]);
+                // b2 is not its chat's latest, b0's chat ended, b1 was removed from the list
+                expect(treeBoards(list, new Set(), agents, { "waveterm/b1": 3 }, unread).map((b) => b.boardId)).toEqual(
+                    ["b3", "b2", "b1", "b0"]
+                );
+                // once its drawings are seen it leaves by the usual rules
+                expect(
+                    treeBoards(list, new Set(), agents, { "waveterm/b1": 3 }, new Set()).map((b) => b.boardId)
+                ).toEqual(["b3"]);
+            });
         });
 
         it("puts the boards after the folder's agents, as peers of them, not under one", () => {

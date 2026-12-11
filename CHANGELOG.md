@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A board shows what the drawer drew while you were not looking: its row in the Agent list gets a count and a bold
+  name, and each drawing you have not seen has a dot on its chip until it is in view. The marks survive a restart.
+
 ### Changed
 
 - The apps you hid from the Agent list are no longer a line at its foot: open the list's menu (By work ▾) to show

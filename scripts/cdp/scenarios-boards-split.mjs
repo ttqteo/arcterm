@@ -17,7 +17,9 @@
 // in Excalidraw's view mode with an Edit switch in the strip above it (17), and each drawer answer is a numbered frame, a
 // drawing, listed in the strip's row, fitted as it lands and picked by its chip (18). An answer reaches the page as the
 // real one does: left in the fixture inbox (putAnswer) and announced with board:update, so the real applier lands it in
-// the open canvas (or in the fixture file when no canvas is open).
+// the open canvas (or in the fixture file when no canvas is open). A drawing that lands out of sight is unread
+// (docs/superpowers/specs/2026-12-11-board-unread-design.md): its chip carries a dot until it is in view (18c), and a
+// closed board's row counts its unread drawings in a badge beside a bold name until it opens on them (18f).
 //
 // Four fixture claude agents over real tabs (no controller, so nothing runs) and a mock roster for them; the first has a
 // short transcript so Chat has something to show in its bubble's window. The board commands are stubbed in the page
@@ -177,7 +179,8 @@ export default function (kit) {
     const { waveService, polishNap, ahReload, GRID_KEY, GRID_EMPTY } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
     // board.bubbles: which agents are bubbles of which board (saved), so the run starts with none and leaves none
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.header.buttons", "board.bubbles", "board.tree.hidden"];
+    // board.unread: the boards' drawings not seen yet, so the run starts with none and leaves the person's as they were
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.header.buttons", "board.bubbles", "board.tree.hidden", "board.unread"];
 
     const rosterRows = (ctx) =>
         [ctx.agent, ctx.other, ctx.third, ctx.fourth].filter(Boolean).map((tab, i) => ({
@@ -224,6 +227,7 @@ export default function (kit) {
                 await h.ev(`localStorage.removeItem("agent.chatmode")`);
                 await h.ev(`localStorage.removeItem("agent.openboards")`);
                 await h.ev(`localStorage.removeItem("board.bubbles")`);
+                await h.ev(`localStorage.removeItem("board.unread")`);
                 if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
                 await h.goto("agent");
 
@@ -468,7 +472,7 @@ export default function (kit) {
                         height: s.height,
                     };
                 };
-                // the strip's row of drawings, in order; the "new" word is not part of a chip's title
+                // the strip's row of drawings, in order; the unread dot is not part of a chip's title
                 const row = () =>
                     [...document.querySelectorAll('${BOARD} [data-board-drawings] [data-board-drawing]')].map((b) => {
                         const clone = b.cloneNode(true);
@@ -481,7 +485,11 @@ export default function (kit) {
                             title: m?.[2] ?? label,
                             current: b.getAttribute("aria-current") === "true",
                             fresh: b.querySelector("[data-board-drawing-new]") != null,
-                            newWord: (b.querySelector("[data-board-drawing-new]")?.textContent ?? "").trim(),
+                            // the dot: no text, a name for a screen reader, and the unread colour of an agent's badge
+                            dot: (() => {
+                                const d = b.querySelector("[data-board-drawing-new]");
+                                return d == null ? null : { text: d.textContent, label: d.getAttribute("aria-label"), round: d.classList.contains("rounded-full"), unread: d.classList.contains("bg-unread") };
+                            })(),
                         };
                     });
             `;
@@ -1758,7 +1766,7 @@ export default function (kit) {
                 );
             });
 
-            await run("18c. a pick fits its drawing; one that lands while you are on an earlier drawing leaves the view and reads new; picking it fits it and clears new", async (name) => {
+            await run("18c. a pick fits its drawing; one that lands while you are on an earlier drawing leaves the view and carries the unread dot; picking it fits it and clears the dot", async (name) => {
                 const first = (await rowNow())[0];
                 await click(chip(B4, first.id));
                 const onFirst = await until(async () => (await rowNow())[0]?.current === true);
@@ -1798,7 +1806,10 @@ export default function (kit) {
                         third.n === "3" &&
                         third.title === DRAWING_3.title &&
                         third.fresh &&
-                        third.newWord === "new" &&
+                        third.dot?.text === "" &&
+                        third.dot.label === "Not seen yet" &&
+                        third.dot.round &&
+                        third.dot.unread &&
                         chipsAfter.filter((c) => c.fresh).length === 1 &&
                         // and the view stayed where the pick left it
                         JSON.stringify(viewAfter) === JSON.stringify(viewBefore) &&
@@ -1869,7 +1880,7 @@ export default function (kit) {
                 );
             });
 
-            await run("18f. a board left following and closed, with an answer landing while it is closed, reopens fitted to its newest drawing", async (name) => {
+            await run("18f. a board left following and closed, with an answer landing while it is closed, counts it unread on its row and reopens fitted to its newest drawing, which reads it", async (name) => {
                 const left = await rowNow();
                 // the newest drawing is the one in view: the board is following
                 const following = left.at(-1)?.current === true;
@@ -1882,6 +1893,20 @@ export default function (kit) {
                 const landed = await land(B4, "t-b4-6", { add: JSON.stringify(DRAWING_4.add), title: DRAWING_4.title });
                 let frames = [];
                 const saved = await until(async () => (frames = await framesInFile(B4)).length === 4);
+                // closed, the board's row stays listed with a count of the drawings not seen yet and a bold name
+                const UNREAD = `${TREE_ROW(B4)} [data-tree-board-unread]`;
+                const badged = await until(async () => (await text(UNREAD)) === "1");
+                const closedRow = await h.ev(`(() => {
+                    const row = document.querySelector(${q(TREE_ROW(B4))});
+                    const badge = row?.querySelector("[data-tree-board-unread]");
+                    const label = row?.querySelector("[data-tree-board-name]");
+                    return {
+                        badge: badge?.getAttribute("aria-label") ?? null,
+                        round: badge?.classList.contains("rounded-full") && badge.classList.contains("bg-unread"),
+                        weight: label == null ? null : Number(getComputedStyle(label).fontWeight),
+                    };
+                })()`);
+                await shot("18f-closed-unread-row");
                 await openBoardOn(B4);
                 const ready = await canvasReady(B4);
                 await until(async () => (await rowNow()).length === 4);
@@ -1889,6 +1914,9 @@ export default function (kit) {
                 const chips = await rowNow();
                 const newest = chips.at(-1);
                 const onCv = await canvasPage(`return onCanvas(${q(newest?.id ?? "")});`);
+                // in view on a canvas you see, the drawing is read: the row's badge goes and its name is plain again
+                const rowRead = await until(async () => (await count(UNREAD)) === 0);
+                const openWeight = await h.ev(`(() => { const l = document.querySelector(${q(`${TREE_ROW(B4)} [data-tree-board-name]`)}); return l == null ? null : Number(getComputedStyle(l).fontWeight); })()`);
                 await shot("18f-reopened-following");
                 rec(
                     name,
@@ -1905,8 +1933,14 @@ export default function (kit) {
                         !newest.fresh &&
                         chips.filter((c) => c.current).length === 1 &&
                         fitted(onCv) &&
-                        centred(onCv),
-                    { left, following, chips, onCv, frames: frames.map((f) => ({ id: f.id, name: f.name, n: f.customData?.arcDrawing })) }
+                        centred(onCv) &&
+                        badged &&
+                        closedRow.badge === "1 drawing not seen yet" &&
+                        closedRow.round &&
+                        closedRow.weight >= 600 &&
+                        rowRead &&
+                        openWeight < 600,
+                    { left, following, chips, onCv, closedRow, rowRead, openWeight, frames: frames.map((f) => ({ id: f.id, name: f.name, n: f.customData?.arcDrawing })) }
                 );
             });
 

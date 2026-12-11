@@ -129,7 +129,7 @@ function OpenCell({ model, split, onClose }: { model: AgentsViewModel; split: Bo
                 history={<BoardHistory boardId={boardId} talk={talk} />}
             />
             {/* the strip (the drawings row) directly above the canvas, the status line under it */}
-            <BoardStrip boardId={boardId} />
+            <BoardStrip project={project} boardId={boardId} />
             {/* data-board-canvas-area: the canvas itself, without the header and the strip */}
             <div data-board-canvas-area className="relative min-h-0 min-w-0 flex-1">
                 {onAgentSurface ? (
