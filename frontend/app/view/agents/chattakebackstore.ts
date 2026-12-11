@@ -16,7 +16,9 @@ import { stringToBase64 } from "@/util/util";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { useMemo } from "react";
 import { dropPendingIds } from "./chatpendingstore";
-import { boxHolds, inputBoxRows, type TakeBack, type TakenBack } from "./chattakeback";
+import { boxHolds, inputBoxRows, type TakeBack, type TakeBackResult, type TakenBack } from "./chattakeback";
+
+export type { TakeBackResult };
 
 /** each agent's last Esc take-back, by agent id */
 const takenBackAtom = atom<Record<string, TakenBack>>({}) as PrimitiveAtom<Record<string, TakenBack>>;
@@ -61,11 +63,6 @@ async function waitForBox(blockId: string, texts: string[], until: number): Prom
     }
     return null;
 }
-
-/** How a take-back ended: `done` put the text back; `busy` found another take-back of this agent's still running; `none`
- *  never saw the text in Claude Code's box (Claude took it, or answered first), so nothing came back; `stuck` saw it but
- *  the box would not clear, and left it where it was. */
-export type TakeBackResult = "done" | "busy" | "none" | "stuck";
 
 /** Takes `plan` back from the agent's terminal into the chat box through `put`. */
 export async function takeBack(

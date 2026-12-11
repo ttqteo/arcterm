@@ -30,6 +30,7 @@ import {
     screenWatched,
     type ScreenCard,
 } from "./screendialog";
+import { setScreenDialogUp } from "./screendialogstore";
 import type { TuiDialog } from "./tuiscreen";
 
 // the rows read off the bottom of the buffer: the whole screen, however tall. Claude Code 2.1.325 draws on the
@@ -63,6 +64,7 @@ function useScreenCard(blockId: string | undefined, watch: boolean, state: strin
         const read = () => {
             const lines = readTermLines(blockId, DIALOG_SCREEN_ROWS);
             const now = screenCardOf(lines, stateRef.current);
+            setScreenDialogUp(blockId, now?.kind === "dialog");
             if (now?.kind !== "terminal") {
                 footLogged = false;
             } else if (!footLogged && lines != null) {
@@ -74,7 +76,11 @@ function useScreenCard(blockId: string | undefined, watch: boolean, state: strin
         };
         read();
         const timer = setInterval(read, DIALOG_POLL_MS);
-        return () => clearInterval(timer);
+        return () => {
+            clearInterval(timer);
+            // unread, the screen holds nothing a send waits on: a permission or ask card took over, or Chat closed
+            setScreenDialogUp(blockId, false);
+        };
     }, [blockId, watch]);
     return card;
 }
