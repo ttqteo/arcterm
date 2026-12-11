@@ -350,13 +350,19 @@ export function recall(history: string[], at: number | null, dir: "up" | "down")
 }
 
 /** Why a send waits, or null. Typed into Claude Code's permission or question dialog, a message's first digit would pick
- *  an option ("2 more things" picks option 2), so the send is held until the dialog is answered. */
-export function sendHold(permissionPending: boolean, asking: boolean): string | null {
+ *  an option ("2 more things" picks option 2), so the send is held until the dialog is answered. `dialog`: a dialog no
+ *  hook reports is on Claude Code's screen (screendialogstore.ts), such as the "Held peer message" select, which sits
+ *  where the box was while the turn runs on: the text went into it, the Enter picked its first option (Deny), and the
+ *  message never reached Claude Code's queue while its bubble read Queued (2026-12-11). */
+export function sendHold(permissionPending: boolean, asking: boolean, dialog = false): string | null {
     if (permissionPending) {
         return "Answer the permission prompt first";
     }
     if (asking) {
         return "Answer Claude's question first";
+    }
+    if (dialog) {
+        return "Answer the dialog first";
     }
     return null;
 }

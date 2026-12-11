@@ -30,6 +30,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   its agents as bubbles, focus one, let the other finish a turn, then double-click the other's row in the Agent list:
   it shows alone over the board with its Chat at the last message, not at the first unread turn or where you last read.
   Also with its window folded and its Chat scrolled up first.
+- [ ] (arcterm) **A send waits behind a dialog on Claude Code's screen** (`screendialogstore.ts`, `chatpending.ts`
+  sendHold; unit tests only). Have another session message an agent whose permission mode differs, so Claude Code
+  shows "Held peer message". While its card is up in Chat: the line over the box reads "Answer the dialog first",
+  Send keeps the message, and no Send now or × shows on a queued bubble. Pick Deliver: the message goes by itself and
+  lands in the transcript. Also: a Queued bubble whose message Claude Code never got goes at the first press of ×.
 - [ ] (arcterm) **Small commands stay off the Heavy jobs queue on Windows** (`pkg/memusage/parents.go`, 7aba002bd;
   unit tests and one live table read only). After installing, let agents run `git diff` / `git log` for a day: they
   never show in the Jobs popover, and `jobpeaks.json` (in the app's data dir) keeps their peaks under 0.2 GB.

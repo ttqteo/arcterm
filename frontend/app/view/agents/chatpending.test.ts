@@ -463,6 +463,14 @@ describe("sendHold", () => {
         expect(sendHold(true, true)).toBe("Answer the permission prompt first");
         expect(sendHold(false, false)).toBeNull();
     });
+
+    // 2026-12-11: a message typed while Claude Code's "Held peer message" select was up went into the select, never
+    // into Claude Code's queue, and its bubble read Queued until the turn ended
+    it("waits behind a dialog on Claude Code's screen that no hook reports", () => {
+        expect(sendHold(false, false, true)).toBe("Answer the dialog first");
+        expect(sendHold(true, false, true)).toBe("Answer the permission prompt first");
+        expect(sendHold(false, true, true)).toBe("Answer Claude's question first");
+    });
 });
 
 describe("permissionHolds", () => {

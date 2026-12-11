@@ -147,7 +147,7 @@ import {
     type ChipRowKind,
     type RunningActions,
 } from "./chatsuggest";
-import { mergeTaken, takeBackPlan, takenBackOf, takenCaret } from "./chattakeback";
+import { cancelDropsBubble, mergeTaken, takeBackPlan, takenBackOf, takenCaret } from "./chattakeback";
 import { noteTakenBack, takeBack } from "./chattakebackstore";
 import { CommandKindProvider } from "./commandbadge";
 import { attachmentBlocker, useComposerAttachments } from "./composerattachments";
@@ -158,6 +158,7 @@ import { permissionBoxKey } from "./permissionmodel";
 import { permissionCardKey, usePermission } from "./permissionstore";
 import { projectsAtom } from "./projectsstore";
 import { useDropArea, usePromptBox } from "./promptbox";
+import { useScreenDialogUp } from "./screendialogstore";
 import { liveSkillVerdict, opensTui } from "./slashcommands";
 
 // one line of the editor (14px at line-height 1.9): the one-row box's text; grows as the text wraps, then scrolls
@@ -573,9 +574,15 @@ function ComposerBox({
     // and does not wake the agent. A sleeping agent with no question left takes it as the message that wakes it.
     const answersAsk =
         (!asleep || agent.sleeping?.asking === true) && boxAnswersAsk(agent.ask) && att.attachments.length === 0;
+    // a dialog no hook reports on Claude Code's screen (the "Held peer message" select): the text would go into it
+    const dialogUp = useScreenDialogUp(agent.blockId);
     const hold = asleep
         ? null
-        : sendHold(permissionHolds(permission, agent.ask != null), agent.ask != null && !agent.ask.hold && !answersAsk);
+        : sendHold(
+              permissionHolds(permission, agent.ask != null),
+              agent.ask != null && !agent.ask.hold && !answersAsk,
+              dialogUp
+          );
     const held = useHeldSend(agent.id);
     const ready = canSend && blocker == null;
     const sendable = ready && hold == null;
@@ -915,6 +922,11 @@ function ComposerBox({
                     latest.current.setText(mergeTaken(texts, latest.current.text), takenCaret(texts));
                 }
             });
+            // the ×'s bubble goes with its message, and also when Claude Code never held the message: left up, it read
+            // Queued for good
+            if (discard && cancelDropsBubble(result)) {
+                dropPendingIds(agent.id, plan.ids);
+            }
             if (result === "none") {
                 onNone?.();
             }
