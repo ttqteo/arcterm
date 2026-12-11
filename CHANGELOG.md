@@ -37,6 +37,8 @@ and a picture given to a line that is not big.
 
 - A board shows what the drawer drew while you were not looking: its row in the Agent list gets a count and a bold
   name, and each drawing you have not seen has a dot on its chip until it is in view. The marks survive a restart.
+- A brainstorm whose every decision is yours offers Check with a builder on its sidebar row, so you can start the check
+  without opening the agent.
 
 ### Changed
 
@@ -44,6 +46,8 @@ and a picture given to a line that is not big.
   them again. The menu names them only while one is hidden.
 - An agent's edits (its card and the Diff surface) cost far less to keep up to date while it works: arcterm reads only
   the new part of a long conversation, and no longer starts git on each check when nothing was committed.
+- An orchestrator run's Claude Code lead now thinks at xhigh effort, above your own default, since its spec and plan
+  steer every worker. Workers and reviewers keep your default.
 
 ### Fixed
 
@@ -60,6 +64,8 @@ and a picture given to a line that is not big.
   no longer slides down over its first line and leaves a blank strip above it. The same holds for a code block in a
   side answer (btw), in a subagent's result, in a message of the Pair view, and in a judge's reply or pair brief
   relayed into Chat.
+- The agent panel's tabs no longer run under its collapse arrow when there are more than fit: the row stops before the
+  arrow, fades the edge that hides some, and scrolls with the mouse wheel.
 
 ## 1.18.6 — 2026-12-10
 

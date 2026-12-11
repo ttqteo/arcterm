@@ -34,7 +34,7 @@ import {
     type LucideIcon,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { treeFoldedAtom } from "../boards/boardsplitstore";
 import { railStatAction, type AgentRailStat, type AgentRailStatId } from "./agentrailsections";
 import { closeRailFile, closeRailSummary, railWideDragAtom, railWidthAtoms, selectRailKey } from "./agentrailstore";
@@ -59,6 +59,7 @@ import {
 } from "./agentrailtabs";
 import { navRailCollapsed } from "./navrailwidth";
 import { railCouncilTab } from "./railcouncil";
+import { sideFade, sideFadeMask, sideWheel, type SideFade } from "./railsidescroll";
 import { verifyStripIcon, verifyStripTone } from "./railverify";
 import { agentTreeWidth } from "./rowfields";
 import { rowFieldsAtom } from "./rowfieldsstore";
@@ -66,6 +67,51 @@ import { rowFieldsAtom } from "./rowfieldsstore";
 // the tabs are pills in the strip's 44px band: the one on show filled, the rest bare until hovered
 const TAB =
     "flex h-[28px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center gap-[5px] rounded-full border-0 bg-transparent px-[8px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
+// A head row that scrolls sideways when the panel is too narrow for it (railsidescroll.ts): the mask that fades the edge
+// hiding some, and the mouse wheel moving it. Bound to whatever element ref holds after each render, since a row can
+// mount later (the counts draw nothing until there is one); measured after each render too, as a tab or a count coming
+// or going changes what the row holds, not its own box.
+function useSideScroll(ref: RefObject<HTMLElement | null>): string | undefined {
+    const [fade, setFade] = useState<SideFade>({ left: false, right: false });
+    const bound = useRef<{ el: HTMLElement; measure: () => void; off: () => void } | null>(null);
+    useEffect(() => {
+        const el = ref.current;
+        if (bound.current?.el !== el) {
+            bound.current?.off();
+            bound.current = null;
+            if (el != null) {
+                const measure = () => {
+                    const next = sideFade(el.scrollLeft, el.clientWidth, el.scrollWidth);
+                    setFade((f) => (f.left === next.left && f.right === next.right ? f : next));
+                };
+                const onWheel = (e: WheelEvent) => {
+                    const by = sideWheel(e.deltaX, e.deltaY, el.clientWidth, el.scrollWidth);
+                    if (by != null) {
+                        e.preventDefault();
+                        el.scrollLeft += by;
+                    }
+                };
+                const ro = new ResizeObserver(measure);
+                ro.observe(el);
+                el.addEventListener("scroll", measure, { passive: true });
+                el.addEventListener("wheel", onWheel, { passive: false });
+                bound.current = {
+                    el,
+                    measure,
+                    off: () => {
+                        ro.disconnect();
+                        el.removeEventListener("scroll", measure);
+                        el.removeEventListener("wheel", onWheel);
+                    },
+                };
+            }
+        }
+        bound.current?.measure();
+    });
+    useEffect(() => () => bound.current?.off(), []);
+    return sideFadeMask(fade);
+}
+
 const TAB_ON = "bg-surface-selected text-primary";
 const TAB_OFF = "text-muted hover:bg-surface-hover hover:text-secondary";
 
@@ -125,6 +171,9 @@ export function RailTabStrip({
             strip.scrollLeft += tab.right - box.right;
         }
     }, [current, panel.files.length]);
+    // more tabs than the panel has room for (an agent with a pair, a brainstorm, an initiative and Study can show 11,
+    // ~370px, on a 300px rail) scroll sideways under a fade, never under the collapse control beside the strip
+    const fade = useSideScroll(ref);
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") {
             return;
@@ -155,13 +204,11 @@ export function RailTabStrip({
             aria-label="Agent panel"
             data-owns-keys
             onKeyDown={onKeyDown}
-            // on File the file tabs are as wide as their names, and the strip gives way only when the panel runs out of
-            // room (RailStats holds its width there), cutting the names rather than the counts, then scrolling
-            className={cn(
-                // 44px, the tabs' own row: the counts may wrap onto a row under it (CollapsibleRail's tabsWrap)
-                "flex h-11 items-center gap-[2px]",
-                shown === "file" && "min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            )}
+            style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
+            // the strip gives way when the panel runs out of room, then scrolls: on File the file tabs are as wide as
+            // their names (RailStats holds its width there), so it cuts the names rather than the counts
+            // 44px, the tabs' own row: the counts may wrap onto a row under it (CollapsibleRail's tabsWrap)
+            className="flex h-11 min-w-0 items-center gap-[2px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
             <button
                 type="button"
@@ -536,9 +583,8 @@ export function RailStats({
     onAttach: () => void;
 }) {
     const ref = useRef<HTMLDivElement>(null);
-    // when the panel is too narrow for every count, the group scrolls sideways: the mouse wheel moves it (the scrollbar
-    // is hidden), and a fade on the edge that hides some says there is more
-    const [fade, setFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+    // when the panel is too narrow for every count, the group scrolls sideways under a fade (useSideScroll)
+    const mask = useSideScroll(ref);
     // the counts sit on a row under the tabs (CollapsibleRail's tabsWrap) when both cannot sit whole on one: then the
     // divider that parts them from the tabs has nothing to part, so it is hidden (not removed: the group's width must
     // not change with where it sits, or the wrap would flip back)
@@ -550,18 +596,8 @@ export function RailStats({
         }
         const tabsBefore = el.previousElementSibling as HTMLElement | null;
         const measure = () => {
-            const left = el.scrollLeft > 0;
-            const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-            setFade((f) => (f.left === left && f.right === right ? f : { left, right }));
             const under = tabsBefore != null && el.offsetTop >= tabsBefore.offsetTop + tabsBefore.offsetHeight;
             setWrapped(under);
-        };
-        const onWheel = (e: WheelEvent) => {
-            if (el.scrollWidth <= el.clientWidth || e.deltaX !== 0) {
-                return;
-            }
-            e.preventDefault();
-            el.scrollLeft += e.deltaY;
         };
         measure();
         const ro = new ResizeObserver(measure);
@@ -573,21 +609,11 @@ export function RailStats({
         if (el.parentElement != null) {
             ro.observe(el.parentElement);
         }
-        el.addEventListener("scroll", measure, { passive: true });
-        el.addEventListener("wheel", onWheel, { passive: false });
-        return () => {
-            ro.disconnect();
-            el.removeEventListener("scroll", measure);
-            el.removeEventListener("wheel", onWheel);
-        };
+        return () => ro.disconnect();
     }, [stats.length]);
     if (stats.length === 0) {
         return null;
     }
-    const mask =
-        fade.left || fade.right
-            ? `linear-gradient(to right, ${fade.left ? "transparent, black 14px" : "black"}, ${fade.right ? "black calc(100% - 14px), transparent" : "black"})`
-            : undefined;
     return (
         <div
             ref={ref}

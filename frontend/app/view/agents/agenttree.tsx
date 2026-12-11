@@ -2309,7 +2309,8 @@ function ParentRow({
                         selectCellView(agent.id, "chat", Date.now());
                     }}
                 />
-                {/* a brainstorm reviewed and ready: Approve and Keep talking, as a permission prompt's Allow and Deny.
+                {/* a brainstorm ready for its next press: Check with a builder once every decision is yours, then Approve
+                    and Keep talking, as a permission prompt's Allow and Deny.
                     Not on a lead's row, whose line is its run's; a held card keeps the row as it is */}
                 {brainstorm != null && brainstormFile != null && lead == null && !agent.ask?.hold ? (
                     <BrainstormRowLine
