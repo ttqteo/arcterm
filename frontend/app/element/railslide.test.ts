@@ -1,26 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { railSlides } from "./railslide";
 
-const overview = { open: true, forceCollapsed: false, widthKey: "overview" };
+const open = { open: true, forceCollapsed: false };
+const shut = { open: false, forceCollapsed: false };
 
 describe("railSlides", () => {
     it("slides when the rail opens or collapses", () => {
-        expect(railSlides({ ...overview, open: false }, overview)).toBe(true);
-        expect(railSlides(overview, { ...overview, open: false })).toBe(true);
-        expect(railSlides(overview, { ...overview, forceCollapsed: true })).toBe(true);
+        expect(railSlides(shut, open)).toBe(true);
+        expect(railSlides(open, shut)).toBe(true);
+        expect(railSlides(open, { ...open, forceCollapsed: true })).toBe(true);
+        expect(railSlides({ ...open, forceCollapsed: true }, open)).toBe(true);
     });
 
-    it("slides between Overview's width and a wide tab's", () => {
-        expect(railSlides(overview, { ...overview, widthKey: "file" })).toBe(true);
-        expect(railSlides({ ...overview, widthKey: "file" }, overview)).toBe(true);
-    });
-
-    it("follows a drag of the edge at once, the key unchanged", () => {
-        expect(railSlides({ ...overview, widthKey: "file" }, { ...overview, widthKey: "file" })).toBe(false);
-    });
-
-    it("does not slide a collapsed rail whose tab changed under it", () => {
-        const shut = { ...overview, open: false };
-        expect(railSlides(shut, { ...shut, widthKey: "file" })).toBe(false);
+    // the width the rail is open at (Overview's, a wide tab's, a dragged edge) is not part of the mode: any change of it
+    // snaps
+    it("snaps a change of width while the rail stays open or shut", () => {
+        expect(railSlides(open, open)).toBe(false);
+        expect(railSlides(shut, shut)).toBe(false);
     });
 });
