@@ -63,18 +63,19 @@ export function quoteSpans(text: string, caret?: number): QuoteSpan[] {
 export const QUOTE_FACE_LINES = 2;
 
 /** What a quote block shows: the text of the first `QUOTE_FACE_LINES` lines of the quote that have words in them (their `>`
- *  marks dropped, whitespace squashed), and how many lines the whole quote has, blank `>` lines counted. The block says
- *  "N lines" when that is more than it shows. */
-export function quoteFace(quote: string): { shown: string[]; lines: number } {
+ *  marks dropped, whitespace squashed), how many lines the whole quote has, blank `>` lines counted, and how many lines
+ *  with words it leaves out (`more`). The block ends its text with "…" and says "+N more" when `more` is above 0: a
+ *  count of all lines beside two whole short ones read as if those were all of it. */
+export function quoteFace(quote: string): { shown: string[]; lines: number; more: number } {
     const lines = quote.split("\n");
-    const shown = lines
+    const worded = lines
         .map((l) =>
             l
                 .replace(/^[>\s]+/, "")
                 .replace(/\s+/g, " ")
                 .trim()
         )
-        .filter((l) => l !== "")
-        .slice(0, QUOTE_FACE_LINES);
-    return { shown, lines: lines.length };
+        .filter((l) => l !== "");
+    const shown = worded.slice(0, QUOTE_FACE_LINES);
+    return { shown, lines: lines.length, more: worded.length - shown.length };
 }

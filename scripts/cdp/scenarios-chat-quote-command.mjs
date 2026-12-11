@@ -1,7 +1,7 @@
 // A Reply's quote and a sent command in Chat (docs/superpowers/specs/2026-12-02-quote-pill-redesign-design.md), two scenarios:
 //
 //   chat-quote-block:  the box draws a Reply's passage as a block the box's whole width (chateditorquotepill.tsx): two lines
-//     at most and "N lines" on a long one; the question typed under it sits on its own line with no empty line between (the
+//     at most and "… +N more" on a long one; the question typed under it sits on its own line with no empty line between (the
 //     board's 4 px gap); and with more quotes than fit the box stops at ChatMaxH and scrolls.
 //   chat-command-pill: a slash command or skill is one pill (commandbadge.tsx) wherever Chat draws it: in the box once a
 //     space follows it, in your bubble with its args in sans, in the header of its output card, and in the pending copy of a
@@ -454,13 +454,13 @@ export default function (kit) {
                 await shot(h, "chat-quote-block-1-two-quotes");
                 const [long, short] = m?.pills ?? [];
                 rec(
-                    `${name}: two [data-chat-quote-pill], each as wide as the editor (clientWidth) and from its left edge, at most 2 rows of text; the ${LONG.length}-line one is 2 rows and says "${LONG.length} lines", the 1-line one says nothing`,
+                    `${name}: two [data-chat-quote-pill], each as wide as the editor (clientWidth) and from its left edge, at most 2 rows of text; the ${LONG.length}-line one is 2 rows and says "+${LONG.length - 2} more", the 1-line one says nothing`,
                     took === true &&
                         drawn &&
                         m?.pills.length === 2 &&
                         m.pills.every((p) => Math.abs(p.width - m.rootWidth) <= 2 && Math.abs(p.left) <= 2 && p.rows >= 1 && p.rows <= 2) &&
                         long.rows === 2 &&
-                        long.count === `${LONG.length} lines` &&
+                        long.count === `+${LONG.length - 2} more` &&
                         short.rows === 1 &&
                         short.count === null,
                     { up, took, drawn, height, ...m }

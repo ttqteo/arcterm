@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The quote block of the chat message box (chateditor.tsx): a Reply's passage (`> ` lines, chatquote.ts) drawn where it
-// stands in the text as a block the box's whole width: an accent bar on its left, the passage's first two lines, how many
-// lines it has when that is more than it shows, the whole passage on hover. So a question typed under each of three long
+// stands in the text as a block the box's whole width: an accent bar on its left, the passage's first two lines, a "…" and
+// "+N more" when it holds more lines than those, the whole passage on hover. So a question typed under each of three long
 // quotes stays in view, next to the passage it asks about. Its text is the block as written, so the box's plain text, which
 // is what the agent receives, never changes with how it is drawn.
 // A Lexical inline node like the file pill, whose DOM is as wide as its line (`QUOTE_SLOT`, an inline-block, so the
@@ -62,7 +62,7 @@ function quoteTitle(text: string): string {
 function QuoteBlock({ nodeKey, text }: { nodeKey: NodeKey; text: string }) {
     const [editor] = useLexicalComposerContext();
     const [selected] = useLexicalNodeSelection(nodeKey);
-    const { shown, lines } = quoteFace(text);
+    const { shown, more } = quoteFace(text);
     // a click selects the block alone, so Backspace or Delete takes the passage away whole
     const select = () => {
         editor.update(() => {
@@ -97,12 +97,13 @@ function QuoteBlock({ nodeKey, text }: { nodeKey: NodeKey; text: string }) {
         >
             <span aria-hidden className="w-0.5 flex-none self-stretch rounded-full bg-accent" />
             {/* two lines at most (QUOTE_FACE_LINES): a long line wraps to the second, a line past it is cut. pre-line keeps
-                the break between the two quote lines the box's pre-wrap would keep too, and squashes nothing more */}
+                the break between the two quote lines the box's pre-wrap would keep too, and squashes nothing more. With
+                lines left out it ends on "…", so two whole short lines do not read as the whole passage */}
             <span className="line-clamp-2 min-w-0 flex-1 text-[12.5px] leading-[1.5] whitespace-pre-line text-secondary">
-                {shown.join("\n")}
+                {shown.join("\n") + (more > 0 ? " …" : "")}
             </span>
-            {lines > shown.length ? (
-                <span className="flex-none pt-px text-[11px] leading-[1.5] text-muted tabular-nums">{lines} lines</span>
+            {more > 0 ? (
+                <span className="flex-none pt-px text-[11px] leading-[1.5] text-muted tabular-nums">+{more} more</span>
             ) : null}
         </span>
     );
