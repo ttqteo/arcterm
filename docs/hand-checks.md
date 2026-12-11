@@ -396,6 +396,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   board (its second line reads `project › <board>`) and hover its row: the board's row further down takes the hover
   wash at once and loses it when the pointer leaves, with no fade trail across rows. The board in front (already
   selected) does not change; an agent on no board lights nothing.
+- [ ] (arcterm) **Chat keeps your place when its width changes** (`chatpane.tsx` useKeepPlaceOnWidth, `widthanchor.ts`;
+  unit tests and a headless Chrome repro only, never run in the app). In a long Chat on a pane wider than 900px, scroll
+  up into the middle of a reply and click a file path in it: the side panel opens the file, the Chat narrows, and the
+  line that was at the top of the view stays there (before: the view landed far up the conversation). Close the file:
+  the same line stays as the Chat widens. Scrolled to the end, the tail stays pinned at the end through both changes.
 - [x] (arcterm) **waveapp.log says every 10 minutes what lagged and what wavesrv sent** (`frontend/tauri/stallwatch.ts`
   formatLagWindow, `pkg/loadledger` takePeriod; unit tests only, never run in the app). Use the installed build for 20
   minutes with a few Chats opened. `%LOCALAPPDATA%\dev.arc.app\data\waveapp.log` gets a `[lag] last 10m:` line every

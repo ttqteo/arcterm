@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 
 - With the Agent list folded, its strip and peek card show your boards again: the board in front is lit, and a click
   on its name opens it.
+- Chat keeps your place when its width changes: opening a file in the side panel (or resizing the window) no longer
+  throws the conversation far up or down from what you were reading.
 
 ## 1.18.6 — 2026-12-10
 
