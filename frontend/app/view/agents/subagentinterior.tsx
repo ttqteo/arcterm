@@ -13,7 +13,8 @@ import { useAtomValue, type Atom } from "jotai";
 import { motion } from "motion/react";
 import { useEffect } from "react";
 import { ChatConversation } from "./chatconversation";
-import { liveEntriesByIdAtom, startTranscriptStream, stopTranscriptStream } from "./livetranscript";
+import { startTranscriptStream, stopTranscriptStream } from "./livetranscript";
+import { entriesAtomFor } from "./livetranscriptatoms";
 import { SUBAGENT_STATE_COLOR, subagentWorking, type SubagentVM } from "./session-models/sessionviewmodel";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
 import { subagentFacts } from "./subagentline";
@@ -49,7 +50,8 @@ export function SubagentInterior({
     // respects the typing-guard and shares one mechanism; the breadcrumb button uses `back` directly.
     const back = () => globalStore.set(focusSubagentAtom, null);
 
-    const entries = useAtomValue(liveEntriesByIdAtom)[streamId] ?? [];
+    // its own stream's slice: a chunk of another agent's stream does not re-render it
+    const entries = useAtomValue(entriesAtomFor(streamId));
     // a tool the subagent left with no result spins only while the subagent works
     const siblings = useAtomValue(subagentsByIdAtom)[sub.parentId];
     const working = subagentWorking(siblings, sub.agentId);

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { formatLagWindow, formatLongFrame } from "./stallwatch";
+import { focusedAt, formatLagWindow, formatLongFrame } from "./stallwatch";
 
 describe("formatLagWindow", () => {
     const script = (ms: number, invoker: string, fn: string, forced = 0) => ({
@@ -40,6 +40,41 @@ describe("formatLagWindow", () => {
 
     it("says none when no frame was slow", () => {
         expect(formatLagWindow([], 10, undefined)).toBe("[lag] last 10m: no slow frames (>=200ms)");
+    });
+
+    it("with counts, names its frames as in focus and adds the long frames and the ones out of focus", () => {
+        const counts = { busy: { count: 42, ms: 6240 }, away: { count: 480, ms: 190_120 } };
+        const slow = [{ startTime: 0, duration: 300, scripts: [script(250, "DIV.onclick", "open")] }];
+        expect(formatLagWindow(slow, 10, undefined, counts)).toBe(
+            "[lag] last 10m, in focus: 1 slow frames (>=200ms), 0.3 s in all, worst 300ms;" +
+                " script 0.25 s (forced layout 0.00 s), style+layout 0.00 s, other 0.05 s" +
+                "; long frames (>=50ms) 42, 6.24 s; out of focus 480 slow frames, 190.1 s" +
+                " | 0.25 s event-listener:DIV.onclick main-ab12.js:77 open"
+        );
+        expect(formatLagWindow([], 10, undefined, counts)).toBe(
+            "[lag] last 10m, in focus: no slow frames (>=200ms); long frames (>=50ms) 42, 6.24 s;" +
+                " out of focus 480 slow frames, 190.1 s"
+        );
+    });
+});
+
+describe("focusedAt", () => {
+    const changes = [
+        { t: 0, focused: true },
+        { t: 100, focused: false },
+        { t: 250, focused: true },
+    ];
+
+    it("takes the last change at or before the time", () => {
+        expect(focusedAt(changes, 50)).toBe(true);
+        expect(focusedAt(changes, 100)).toBe(false);
+        expect(focusedAt(changes, 249)).toBe(false);
+        expect(focusedAt(changes, 900)).toBe(true);
+    });
+
+    it("reads a time before the first note as the first note, and no notes as focused", () => {
+        expect(focusedAt([{ t: 10, focused: false }], 0)).toBe(false);
+        expect(focusedAt([], 5)).toBe(true);
     });
 });
 

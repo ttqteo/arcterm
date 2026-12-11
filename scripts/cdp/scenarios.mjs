@@ -40090,6 +40090,58 @@ const agentRailTabs = {
             JSON.stringify({ w7, strip7, tabs7t, w7t, tabs7, w7f })
         );
 
+        // 7b. the panel's width moves: a switch between Overview and a wide tab snaps (each frame of a slide made a Chat
+        // beside it wrap its whole conversation again, railslide.ts), opening and collapsing slide, and under reduced
+        // motion those happen at once too. The width is read on every frame while a change runs: a snap goes from one
+        // width to the other with none between
+        const widthPath7b = (act) =>
+            h.ev(`(async () => {
+                const w = () => Math.round(${RAIL_TABS_ASIDE}?.getBoundingClientRect().width ?? 0);
+                const seen = [w()];
+                let on = true;
+                const tick = () => {
+                    const v = w();
+                    if (v !== seen[seen.length - 1]) seen.push(v);
+                    if (on) requestAnimationFrame(tick);
+                };
+                requestAnimationFrame(tick);
+                ${act};
+                await new Promise((r) => setTimeout(r, 900));
+                on = false;
+                return seen;
+            })()`);
+        const tab7b = (label) => `${RAIL_TABS_ASIDE}?.querySelector('[role="tab"][aria-label="${label}"]')?.click()`;
+        const collapse7b = `${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Collapse panel"]')?.click()`;
+        const openFile7b = `${RAIL_TABS_ASIDE}?.querySelector('button[aria-label^="File "]')?.click()`;
+        const toOverview7b = await widthPath7b(tab7b("Overview"));
+        const toFile7b = await widthPath7b(tab7b("File a.txt"));
+        const collapsed7b = await widthPath7b(collapse7b);
+        const opened7b = await widthPath7b(openFile7b);
+        let reducedCollapsed7b = null;
+        let reducedOpened7b = null;
+        try {
+            await h.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+            await railTabsNap(200);
+            reducedCollapsed7b = await widthPath7b(collapse7b);
+            reducedOpened7b = await widthPath7b(openFile7b);
+        } finally {
+            // an empty value lifts the override
+            await h.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "" }] });
+        }
+        const near7b = (a, b) => typeof a === "number" && Math.abs(a - b) <= 2;
+        const snap7b = (path, to) => Array.isArray(path) && path.length === 2 && near7b(path[1], to);
+        const slide7b = (path, to) => Array.isArray(path) && path.length > 2 && near7b(path.at(-1), to);
+        rec(
+            "7b. Overview to File and back change the panel's width in one frame; collapsing and opening slide; under reduced motion collapsing and opening change it in one frame too",
+            snap7b(toOverview7b, 300) &&
+                snap7b(toFile7b, w7f) &&
+                slide7b(collapsed7b, 44) &&
+                slide7b(opened7b, w7f) &&
+                snap7b(reducedCollapsed7b, 44) &&
+                snap7b(reducedOpened7b, w7f),
+            JSON.stringify({ toOverview7b, toFile7b, collapsed7b, opened7b, reducedCollapsed7b, reducedOpened7b, w7f })
+        );
+
         // 8. the palette: a file of the focused agent's repo opens in its panel. On the Agent surface the palette
         // opens on All, which lists no files, so the query starts with the Files prefix the way a user narrows it
         // (palette-scope.ts typeQuery)

@@ -18,7 +18,7 @@ import { openFileInPanel, openRefInCode } from "./agentrailstore";
 import type { FileRef } from "./agentrailtabs";
 import type { AgentsViewModel, SurfaceKey } from "./agents";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
-import { liveEntriesByIdAtom } from "./livetranscriptatoms";
+import { liveEntriesFor } from "./livetranscriptatoms";
 import { knownPathMatches, knownPathTail, matchListedPath, resolvePath, transcriptCwds } from "./pathlinks";
 import { railStateAtom } from "./railstore";
 import { projectorFor } from "./transcriptregistry";
@@ -113,7 +113,7 @@ export function touchedPaths(entries: AgentEntry[], cwd: string | null): string[
 const liveTouchedMemo = new WeakMap<AgentEntry[], { cwd: string | null; paths: string[] }>();
 
 function liveTouched(agentId: string, cwd: string | null): string[] {
-    const entries = globalStore.get(liveEntriesByIdAtom)[agentId];
+    const entries = liveEntriesFor(agentId);
     if (entries == null) {
         return [];
     }
