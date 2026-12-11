@@ -174,11 +174,12 @@ import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { ChatHeldAnswer, useHeldAnswer } from "./sleepheldview";
 import { useStickToBottom } from "./sticktobottom";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
-import { layoutPerScreenPx, leftAtEnd } from "./transcriptplace";
+import { keepTranscriptPlace, layoutPerScreenPx, leftAtEnd } from "./transcriptplace";
 import { runningBackgroundTasks, turnStats, type TurnStats } from "./transcriptprojection";
 import { TranscriptSkeleton } from "./transcriptskeleton";
 import {
     readTurns,
+    takeUnreadOpen,
     unreadAgentsAtom,
     unreadHoldAtom,
     unreadOpenTakenAtom,
@@ -1151,25 +1152,49 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     // the jump-to-latest key (agent:chat-jump-latest) presses the ↓ below, and passes while the ↓ is not drawn
     const jumpState = useRef({ atBottom, jumpToBottom });
     jumpState.current = { atBottom, jumpToBottom };
+    // whether the conversation has a box on screen: a bubble's Chat stays mounted under its board with none (display:none).
+    // A jump asked while it has none, or while its agent is not the one on screen (an open bubble window of an agent out
+    // of focus), waits: the double-click's focus brings the agent on screen, and Chat then opens at its first unread turn
+    // over any jump made before
+    const [seen, setSeen] = useState(false);
+    const shownRef = useRef(screen.shown);
+    shownRef.current = screen.shown;
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (el == null) {
+            return;
+        }
+        const ro = new ResizeObserver(() => setSeen(el.clientHeight > 0));
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
     useEffect(
         () =>
-            registerChatJump(agent.id, () => {
-                if (jumpState.current.atBottom) {
-                    return false;
-                }
-                jumpState.current.jumpToBottom();
-                return true;
-            }),
+            registerChatJump(
+                agent.id,
+                () => {
+                    if (jumpState.current.atBottom) {
+                        return false;
+                    }
+                    jumpState.current.jumpToBottom();
+                    return true;
+                },
+                () => shownRef.current && (scrollRef.current?.clientHeight ?? 0) > 0
+            ),
         [agent.id]
     );
-    // a double-click on the agent's tree row opened this Chat to its end (chatjump.ts requestChatJump): taken once the
-    // conversation is in, so the jump lands past what loads
+    // A double-click on the agent's tree row opened or showed this Chat to its end (chatjump.ts requestChatJump): taken
+    // once the conversation is in and seen with its agent on screen, so the jump lands past what loads. It wins over the
+    // place Chat would open at: the first unread turn counts as gone to (ChatConversation does not go there after it) and
+    // the kept place is forgotten, so a bubble shown alone, mounted all along, comes out at its end
     const hasEntries = entries.length > 0;
     useEffect(() => {
-        if (hasEntries && takePendingChatJump(agent.id)) {
+        if (hasEntries && seen && screen.shown && takePendingChatJump(agent.id)) {
+            takeUnreadOpen(agent.id);
+            keepTranscriptPlace(placeId, null);
             jumpState.current.jumpToBottom();
         }
-    }, [agent.id, hasEntries]);
+    }, [agent.id, hasEntries, seen, screen.shown, placeId]);
 
     // The live stream only says the file grew: each stamp asks for an append read (the RailTranscript pattern). It runs
     // while the Agent surface is the one seen, and what was written while it was not is read when it is seen again. A
