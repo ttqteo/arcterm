@@ -15,7 +15,14 @@ import { setChatMode } from "../agents/chatmodestore";
 import type { GridModel } from "../agents/gridstore";
 import { untieBoardChat } from "./boardactions";
 import { boardOfBubble, boardReader, canBeBubble, liveBubbles } from "./boardbubbles";
-import { attachToBoard, boardBubblesAtom, boardStageAtom, bubbleAloneAtom, detachFromBoard } from "./boardbubblesstore";
+import {
+    attachToBoard,
+    boardBubblesAtom,
+    boardStageAtom,
+    bubbleAloneAtom,
+    detachFromBoard,
+    stageShownAtom,
+} from "./boardbubblesstore";
 import {
     boardEntriesAtom,
     boardKey,
@@ -128,14 +135,18 @@ export function dockBubble(model: BoardOpenModel, agentId: string): void {
     model.openTerminal(agentId);
 }
 
-// Remove from board (a bubble's row menu in the tree): the agent is no bubble of its board any more, and the focus stays
-// where it is. A stage the agent held clears, so with the focus on it, it shows alone, not over a board it has left.
+// Remove from board (a bubble's menu, on the board or its tree row): the agent is no bubble of its board any more, and the
+// focus stays where it is. A board that was in front stays in front: the agent in focus holds the stage, and with the
+// focus on the agent removed the board stands in for it (boardbubbles.ts standsInFor; picking its row shows it alone). A
+// board not in front lets go of a stage the agent held, so the agent shows alone when it is picked.
 // When the board is left with no reader and was tied to the agent, the tie is cut in wavesrv (untieBoardChat): a tie kept
 // would have the board read that chat still, list it under that chat, and attach it again on the next open. With another
 // reader left the reader sync moves the tie to it.
 export function removeFromBoard(model: GridModel, agentId: string): void {
     const roster = globalStore.get(model.agentsAtom);
     const key = boardOfBubble(globalStore.get(boardBubblesAtom), agentId);
+    // read before the detach: once the agent is no bubble, a focus on it no longer shows the board
+    const inFront = key != null && globalStore.get(stageShownAtom(model)) === key;
     detachFromBoard(agentId, roster);
     const ref = key != null ? parseBoardKey(key) : undefined;
     if (
@@ -151,7 +162,10 @@ export function removeFromBoard(model: GridModel, agentId: string): void {
             })
         );
     }
-    if (globalStore.get(boardStageAtom)?.holder === agentId) {
+    const focusId = globalStore.get(model.focusIdAtom);
+    if (inFront && focusId != null) {
+        globalStore.set(boardStageAtom, { board: key, holder: focusId });
+    } else if (globalStore.get(boardStageAtom)?.holder === agentId) {
         globalStore.set(boardStageAtom, null);
     }
 }

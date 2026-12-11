@@ -25,6 +25,9 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
+  with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
+  front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
 - [ ] (arcterm) **A board opens on its newest drawing** (`boardcanvas.tsx` onApi waits for Excalidraw's `isLoading`
   to clear before placing the view). After installing, restart arcterm and open a board with many drawings that you
   left on its newest: the row's newest chip is current and the view shows that drawing, not one in the middle. If
