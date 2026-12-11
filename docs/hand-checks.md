@@ -25,6 +25,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **A double-click on a bubble shows its Chat at the end** (`chatjump.ts`, `chatpane.tsx`, d86f25374;
+  boards-split step 13d fails on the code before, the run with the fix not yet done). With a board on screen and two of
+  its agents as bubbles, focus one, let the other finish a turn, then double-click the other's row in the Agent list:
+  it shows alone over the board with its Chat at the last message, not at the first unread turn or where you last read.
+  Also with its window folded and its Chat scrolled up first.
 - [ ] (arcterm) **Small commands stay off the Heavy jobs queue on Windows** (`pkg/memusage/parents.go`, 7aba002bd;
   unit tests and one live table read only). After installing, let agents run `git diff` / `git log` for a day: they
   never show in the Jobs popover, and `jobpeaks.json` (in the app's data dir) keeps their peaks under 0.2 GB.
