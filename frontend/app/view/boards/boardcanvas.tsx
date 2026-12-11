@@ -11,7 +11,9 @@
 //
 // A board is a row of drawings, each an Excalidraw frame (boarddrawings.ts). The canvas publishes the row, the drawing in
 // view and the selection's drawing (boardDrawingsAtom), eases to a drawing the row picks (boardPickAtom), and follows
-// the newest drawing: a new one landing while it is the one in view is fitted, else marked new in the row. A board
+// the newest drawing: a new one landing while it is the one in view is fitted, else marked unread. A drawing the drawer
+// adds or changes stays unread (boardunreadstore.ts) until a canvas a person sees has it in view: one under a hidden
+// surface or in a window without the focus marks a landing unread even when following, and reads nothing. A board
 // drawn before drawings is wrapped in one "Earlier drawings" frame as it opens. The strip's Copy view, Export, Delete
 // and Model frame call this canvas directly (boardcommands.ts).
 //
@@ -27,7 +29,7 @@
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { MOTION } from "@/app/element/motiontokens";
 import { cubicBezier } from "@/app/element/pulse";
-import { getApi } from "@/app/store/global";
+import { atoms, getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -71,6 +73,7 @@ import {
     type Drawing,
 } from "./boarddrawings";
 import { wrapEarlierIfDrawn } from "./boardearlier";
+import { boardKey } from "./boardentries";
 import { BoardBack } from "./boardhistory";
 import { goAt, linkDrawing, linkGo, linkHoverAt, sceneAt, type BackSpot, type LinkGo } from "./boardlinks";
 import { facesToLoad, parseBoardFile, serializeBoard, withReadableFont, type BoardScene } from "./boardmodel";
@@ -114,6 +117,8 @@ import {
     type BoardViewport,
 } from "./boardstore";
 import { undoTurn } from "./boardundo";
+import { addUnread, clearUnread, keepLive, turnDrawings } from "./boardunread";
+import { updateBoardUnread } from "./boardunreadstore";
 
 const AUTOSAVE_MS = 500;
 const SAVE_TRIES = 3;
@@ -295,6 +300,9 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     const prevPartRef = useRef<number | null>(null);
 
     const ref = { project, boardid: boardId };
+    // the board's key in the unread store
+    const unreadKey = boardKey({ project, boardId });
+    const focused = useAtomValue(atoms.documentHasFocus);
 
     function current(): BoardScene {
         const api = apiRef.current;
@@ -578,6 +586,13 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         if (next !== prev) {
             globalStore.set(rowAtom, next);
         }
+        // a drawing gone from the board is no longer unread; the one in view is read once a person sees it
+        const isSeen = seen();
+        const ids = drawings.map((d) => d.id);
+        updateBoardUnread((state) => {
+            const live = keepLive(state, unreadKey, ids);
+            return isSeen ? clearUnread(live, unreadKey, [inView]) : live;
+        });
         const sized = partsSizeRef.current;
         if (drawingChanged) {
             // another drawing in view reads from its own parts; a part open in the one left is closed, the view stays
@@ -590,11 +605,18 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         }
     }
 
-    // a drawing that landed while the view was on an earlier one is marked new in the row
-    function markFresh(id: string): void {
-        globalStore.set(boardDrawingsAtom(boardId), (prev) =>
-            prev == null || prev.fresh.includes(id) ? prev : { ...prev, fresh: [...prev.fresh, id] }
-        );
+    // Whether a person sees this canvas: it is shown (no display:none above it, as the Agent surface has while another
+    // surface shows) and its window has the focus (not behind another app, not minimized)
+    function seen(): boolean {
+        const root = rootRef.current;
+        return root != null && root.getClientRects().length > 0 && globalStore.get(atoms.documentHasFocus);
+    }
+
+    // the drawing in view is read, when a person sees it
+    function readInView(): void {
+        if (seen()) {
+            updateBoardUnread((state) => clearUnread(state, unreadKey, [inViewRef.current]));
+        }
     }
 
     // → and ← step through the parts of a dense drawing, else from drawing to drawing (stopping at either end, eased as a
@@ -778,13 +800,14 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 });
                 // the view only moves (NEVER captured), so the landing stays one undo step
                 const after = drawingsOf(scene.elements);
-                const landed = afterLanding(beforeIds, following, inView, after, answer.drawingid);
+                const landed = afterLanding(beforeIds, following, inView, after, answer.drawingid, seen());
                 if (landed.fit != null) {
                     const target = after.find((d) => d.id === landed.fit);
                     fitDrawing(target, false);
                 }
-                if (landed.fresh != null) {
-                    markFresh(landed.fresh);
+                const unread = landed.unread;
+                if (unread != null) {
+                    updateBoardUnread((state) => addUnread(state, unreadKey, unread));
                 }
                 updateParts();
                 await save();
@@ -799,8 +822,14 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 if (api == null || excalidraw == null) {
                     throw new Error("the board is not open");
                 }
-                const { elements, kept } = undoTurn(current().elements, turn, Date.now());
+                const before = current().elements;
+                const { elements, kept } = undoTurn(before, turn, Date.now());
                 api.updateScene({ elements, captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY });
+                // the drawings it took back are as you last saw them, and the ones it removed are gone
+                const live = drawingsOf(elements).map((d) => d.id);
+                updateBoardUnread((state) =>
+                    clearUnread(keepLive(state, unreadKey, live), unreadKey, turnDrawings(before, turn))
+                );
                 updateParts();
                 await save();
                 return kept;
@@ -1139,6 +1168,23 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         await RpcApi.FileWriteCommand(TabRpcClient, { info: { path }, data64: arrayToBase64(bytes) });
         return path;
     }
+
+    // The drawing in view is read as the canvas comes into sight (the surface it is on shows again) or its window gets
+    // the focus back: neither moves the view, so no change publishes it (syncView)
+    useEffect(() => {
+        const root = rootRef.current;
+        if (!ready || root == null) {
+            return;
+        }
+        readInView();
+        const io = new IntersectionObserver((entries) => {
+            if (entries.some((e) => e.isIntersecting)) {
+                readInView();
+            }
+        });
+        io.observe(root);
+        return () => io.disconnect();
+    }, [ready, focused, unreadKey]);
 
     // the strip's Copy view, Export and Delete, answered by this canvas while it is the newest of its board's
     useEffect(() => {

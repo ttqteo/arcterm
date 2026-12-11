@@ -20,7 +20,9 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
 import type { Atom } from "jotai";
 import type { SurfaceKey } from "../agents/agents";
+import { afterLanding, drawingsOf } from "./boarddrawings";
 import { wrapEarlierIfDrawn } from "./boardearlier";
+import { boardKey } from "./boardentries";
 import { BoardFileError, parseBoardFile, serializeBoard } from "./boardmodel";
 import { openBoard, type BoardOpenModel } from "./boardsplitstore";
 import {
@@ -33,6 +35,8 @@ import {
 } from "./boardstore";
 import { KIND_REQUEST, agentAlive, plural } from "./boardtalkmodel";
 import { undoTurn, type TurnUndo } from "./boardundo";
+import { addUnread, clearUnread, keepLive, turnDrawings } from "./boardunread";
+import { updateBoardUnread } from "./boardunreadstore";
 
 const SAVE_TRIES = 3;
 const ACK_TRIES = 3;
@@ -44,7 +48,8 @@ function errorText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
 }
 
-// read, land, save under the rev read; a save that lost to another writer re-reads and lands again
+// read, land, save under the rev read; a save that lost to another writer re-reads and lands again. Nobody sees a board
+// that is not open, so the drawing the answer added or changed is unread (afterLanding).
 async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
     const ref = { project: answer.project, boardid: answer.boardid };
     // loaded on the first answer: the shell mounts this at boot, and Excalidraw's runtime is ~2 MB
@@ -65,6 +70,19 @@ async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
             baserev: read.rev,
         });
         if (!saved?.conflict) {
+            const beforeIds = drawingsOf(board.elements).map((d) => d.id);
+            const { unread } = afterLanding(
+                beforeIds,
+                false,
+                null,
+                drawingsOf(scene.elements),
+                answer.drawingid,
+                false
+            );
+            if (unread != null) {
+                const key = boardKey({ project: answer.project, boardId: answer.boardid });
+                updateBoardUnread((state) => addUnread(state, key, unread));
+            }
             return { shapeIds, undo };
         }
     }
@@ -73,7 +91,8 @@ async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
 
 // read, take the turn back, save under the rev read; a save that lost to another writer re-reads and undoes again. The
 // shapes the turn added are deleted and serializeBoard drops deleted ones, so the file holds what was there before.
-// Returns how many shapes were left as they were, because they were edited since.
+// Returns how many shapes were left as they were, because they were edited since. The drawings it took back are as you
+// last saw them, and the ones it removed are gone: neither is unread any more.
 async function undoInFile(project: string, boardId: string, undo: TurnUndo): Promise<number> {
     const ref = { project, boardid: boardId };
     for (let i = 0; i < SAVE_TRIES; i++) {
@@ -89,6 +108,11 @@ async function undoInFile(project: string, boardId: string, undo: TurnUndo): Pro
             baserev: read.rev,
         });
         if (!saved?.conflict) {
+            const live = drawingsOf(elements).map((d) => d.id);
+            const key = boardKey({ project, boardId });
+            updateBoardUnread((state) =>
+                clearUnread(keepLive(state, key, live), key, turnDrawings(scene.elements, undo))
+            );
             return kept;
         }
     }

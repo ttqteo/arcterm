@@ -18,6 +18,8 @@ import { stageShownAtom, standInForAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom, openBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
+import { BoardUnreadBadge } from "../boards/boardunreadbadge";
+import { boardUnreadAtom, boardUnreadCountAtom } from "../boards/boardunreadstore";
 import { activeNavRows } from "./activenav";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
@@ -68,6 +70,7 @@ function usePeekGroups(model: AgentsViewModel): PeekGroup[] {
     useAtomValue(projectGridsAtom);
     useAtomValue(openBoardsAtom);
     useAtomValue(hiddenBoardsAtom);
+    useAtomValue(boardUnreadAtom);
     useBoardList("");
     const tools = useAtomValue(toolsStatusAtom) ?? [];
     const unread = useAtomValue(unreadAgentsAtom);
@@ -345,11 +348,13 @@ function SplitFrame({ splitKey, shown, children }: { splitKey: string; shown: bo
     );
 }
 
-// A board's row, as the tree's BoardRow: the pen and the board's name, no digit. A click opens it on the stage (openBoard,
-// as the tree's row does); it reads as open while it is the board in front.
+// A board's row, as the tree's BoardRow: the pen and the board's name, no digit, and while it has drawings you have not
+// seen their count and a bold name. A click opens it on the stage (openBoard, as the tree's row does); it reads as open
+// while it is the board in front.
 function BoardPeekRow({ model, row: r, onPicked }: { model: AgentsViewModel; row: PeekRow; onPicked: () => void }) {
     const board = r.board!;
     const open = useAtomValue(stageShownAtom(model)) === board.key;
+    const unread = useAtomValue(boardUnreadCountAtom(board.key));
     return (
         <button
             type="button"
@@ -367,7 +372,8 @@ function BoardPeekRow({ model, row: r, onPicked }: { model: AgentsViewModel; row
             )}
         >
             <PenTool size={11} aria-hidden className={cn("shrink-0", open ? "text-secondary" : "text-muted")} />
-            <span className="min-w-0 flex-1 truncate">{r.name}</span>
+            <span className={cn("min-w-0 flex-1 truncate", unread > 0 && "font-semibold text-primary")}>{r.name}</span>
+            {unread > 0 ? <BoardUnreadBadge count={unread} attr="data-tree-peek-board-unread" /> : null}
         </button>
     );
 }

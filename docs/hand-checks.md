@@ -25,6 +25,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **Unread drawings on boards** (`boardunreadstore.ts`; the run's boards-split steps 18c and 18f check
+  the dot, the row's badge and its clearing, but no agent watched it live). With a board closed, ask its agent to draw
+  on it: the board's row in the Agent list shows a round count and a bold name, also in the collapsed sidebar's peek
+  card. Open it: the new drawing's chip has a dot until the drawing is in view, then the dot and the badge go. Switch
+  to Cockpit while a drawing lands on the open board: coming back marks it read only once you see it; with arcterm
+  behind another app it stays marked until you come back. Restart arcterm with a mark left: it is still there.
+  Commit: feat(boards) unread drawings.
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.

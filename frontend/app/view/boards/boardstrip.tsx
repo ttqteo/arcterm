@@ -18,8 +18,10 @@ import { Camera, Download, Frame, PenLine, Trash2 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { boardCommands, type ExportKind } from "./boardcommands";
+import { boardKey } from "./boardentries";
 import { useMenu } from "./boardheader";
 import { boardDrawingsAtom, boardEditingAtom, boardPickAtom } from "./boardstore";
+import { boardUnreadAtom } from "./boardunreadstore";
 
 // the current chip keeps this far from the row's edge when the row scrolls to it
 const CHIP_MARGIN_PX = 12;
@@ -265,23 +267,25 @@ export function BoardTools({ boardId }: { boardId: string }) {
 // The strip directly above the canvas: the board's drawings row, the whole width to itself (the tools are in the header,
 // the parts stepper floats on the canvas, boardpager.tsx). It is drawn while the board has no drawing too, so the canvas
 // under it does not move when the first one comes.
-export function BoardStrip({ boardId }: { boardId: string }) {
+export function BoardStrip({ project, boardId }: { project: string; boardId: string }) {
     return (
         <div
             data-board-strip
             className="flex h-[34px] flex-none items-center border-b border-edge-mid bg-background px-[6px]"
         >
             <div className="min-w-0">
-                <DrawingsRow boardId={boardId} />
+                <DrawingsRow project={project} boardId={boardId} />
             </div>
         </div>
     );
 }
 
 // the board's drawings by number and title: the one in view is current, a new chip enters and the current marker slides
-// between chips; hidden while the board has none
-function DrawingsRow({ boardId }: { boardId: string }) {
+// between chips, and a drawing the drawer added or changed that you have not seen yet has a dot after its title (the
+// board's unread store, boardunreadstore.ts); hidden while the board has none
+function DrawingsRow({ project, boardId }: { project: string; boardId: string }) {
     const state = useAtomValue(boardDrawingsAtom(boardId));
+    const unread = useAtomValue(boardUnreadAtom)[boardKey({ project, boardId })] ?? [];
     const pick = useSetAtom(boardPickAtom(boardId));
     // one board can show in two strips at once, and each strip's marker slides only within itself
     const markerId = useId();
@@ -356,10 +360,13 @@ function DrawingsRow({ boardId }: { boardId: string }) {
                                 <span data-board-drawing-title className="relative max-w-[160px] truncate">
                                     {d.title}
                                 </span>
-                                {state.fresh.includes(d.id) ? (
-                                    <span data-board-drawing-new className="relative text-[10.5px] text-muted">
-                                        new
-                                    </span>
+                                {unread.includes(d.id) ? (
+                                    <span
+                                        data-board-drawing-new
+                                        role="img"
+                                        aria-label="Not seen yet"
+                                        className="relative h-[6px] w-[6px] flex-none rounded-full bg-unread"
+                                    />
                                 ) : null}
                             </motion.button>
                         );
