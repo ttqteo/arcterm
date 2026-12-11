@@ -116,6 +116,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   boards-split 13b, motion not traced). Fold the Agent list, open a board with no bubble from Library: the strip's lit
   tile glides from the agent's dot to the board's pen mark, and the mark brightens; pause on the strip: the card lists
   the board by name, lit; click it on another board's row: that board opens, the card closes.
+- [ ] (arcterm) **The agent panel snaps to a file's width** (`railslide.ts`, `collapsiblerail.tsx`; agent-rail-tabs 7b
+  reads the width on every frame, on the test app's dev build). With a long Chat in front and the panel on Overview,
+  open a file from a Chat link: the panel is at the file's width at once, with no stutter while Chat wraps; close the
+  file: back to 300 px at once. Collapse and open the panel: it still slides. With Windows' Animation effects off,
+  it opens and collapses at once. Commit: perf(agents): the agent panel snaps between Overview's width and a wide
+  tab's.
 
 ## 2026-12-10
 - [ ] (arcterm) **By work: Boards/Councils blocks, Other folds only sleepers** (`flatlist.ts` blockRows,

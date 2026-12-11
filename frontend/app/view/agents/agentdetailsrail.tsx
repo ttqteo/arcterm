@@ -1816,7 +1816,6 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             // the stage's own id is no session, so its rail is the stage alone
             sections={isFinalStageId(agent.id) ? finalSection : sections}
             width={fixedWidth ? RAIL_OVERVIEW_PX : wide.width}
-            widthKey={shown}
             // the counts drop to a row under the tabs when both cannot sit whole on one (up to seven tabs and the Verify
             // count at 300px); on File the strip scrolls instead and the counts hold their width
             tabsWrap={shown !== "file"}

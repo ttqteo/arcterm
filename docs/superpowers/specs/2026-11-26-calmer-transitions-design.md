@@ -45,7 +45,8 @@ These stay as they are:
 
 - Each agent remembers its own rail tab, and an agent with no tab set still opens on Brainstorm or Initiative
   (`contextPanel`).
-- The rail still slides when the new tab is in the other width group (`railSlides`, `element/railslide.ts`).
+- The rail still slides when the new tab is in the other width group (`railSlides`, `element/railslide.ts`). It snaps
+  since 2026-12-11 (the rail tabs spec, Widths).
 - Empty sections stay hidden (`planAgentRail`, `agentrailsections.ts`).
 - Status motion (`animate-spin`, `animate-pulse`, `settle`) and surface switches are left for a later pass, if things
   still feel busy after this fix.
