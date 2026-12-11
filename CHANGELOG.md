@@ -51,6 +51,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Small commands like `git diff` no longer join the Heavy jobs queue on Windows: a run could be measured with gigabytes
+  of other apps' memory, after which every run of the command waited for a slot.
 - Remove from board keeps the board on screen: it no longer jumps to the removed agent's own view.
 - A board opens on its newest drawing again: on the first open after starting arcterm it could land on a drawing in
   the middle of the board (8 of 15) instead.
