@@ -20,7 +20,8 @@ var (
 )
 
 // AgentGroupCommand puts the agents the rail could not anchor into labelled blocks (pkg/agentgroup). It never waits
-// past agentgroup.CallTimeout and never errors: with nothing to place, a key that can't be read, a model that fails or
+// past agentgroup.CallTimeout, or past the caller's RPC timeout when that is shorter (5 s when the call names none,
+// which no model call meets: the rail passes GROUPING_CALL_TIMEOUT_MS), and never errors: with nothing to place, a key that can't be read, a model that fails or
 // a reply it can't read, it answers with an empty map and the rail leaves those agents unplaced. With the headless runtime on openrouter and no key stored it says so ("nokey"), so
 // the rail shows that the feature is off instead of dropping every agent into Other in silence.
 func (ws *WshServer) AgentGroupCommand(ctx context.Context, data wshrpc.CommandAgentGroupData) (*wshrpc.AgentGroupRtnData, error) {

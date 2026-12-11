@@ -126,6 +126,18 @@ describe("groupingDue and groupingWait", () => {
     });
 });
 
+describe("groupingRetryWait", () => {
+    it("doubles the base wait with each miss, up to the cap", async () => {
+        const { groupingRetryWait, GROUPING_RETRY_MS, GROUPING_RETRY_MAX_MS } = await fresh();
+        expect(groupingRetryWait(0)).toBe(GROUPING_RETRY_MS);
+        expect(groupingRetryWait(1)).toBe(GROUPING_RETRY_MS);
+        expect(groupingRetryWait(2)).toBe(GROUPING_RETRY_MS * 2);
+        expect(groupingRetryWait(3)).toBe(GROUPING_RETRY_MS * 4);
+        expect(groupingRetryWait(50)).toBe(GROUPING_RETRY_MAX_MS);
+        expect(GROUPING_RETRY_MAX_MS).toBe(30 * 60 * 1000);
+    });
+});
+
 describe("runGroupingTurn: the batch", () => {
     it("makes one call, after the window, for a lone agent", async () => {
         const { runGroupingTurn } = await fresh();
@@ -138,6 +150,14 @@ describe("runGroupingTurn: the batch", () => {
             sessions: [{ sessionid: "s1", title: "Thesis chapter 3", activity: "Editing results.tex" }],
             known: [],
         });
+    });
+
+    it("gives the call a timeout longer than the model's own 30 s, not the RPC default of 5 s", async () => {
+        const { runGroupingTurn, GROUPING_CALL_TIMEOUT_MS } = await fresh();
+        runGroupingTurn([sess("s1")], []);
+        await vi.advanceTimersByTimeAsync(WINDOW);
+        expect(rpc.agentGroup.mock.calls[0][2]).toEqual({ timeout: GROUPING_CALL_TIMEOUT_MS });
+        expect(GROUPING_CALL_TIMEOUT_MS).toBeGreaterThan(30000);
     });
 
     it("makes one call, not two, for two agents opening within the window, and carries both", async () => {
@@ -323,6 +343,29 @@ describe("runGroupingTurn: a failed call", () => {
         runGroupingTurn([sess("s1")], []);
         await vi.advanceTimersByTimeAsync(WINDOW);
         expect(rpc.agentGroup).toHaveBeenCalledTimes(2);
+    });
+
+    it("waits twice as long after each failed ask about the same session", async () => {
+        rpc.agentGroup.mockRejectedValue(new Error("EC-TIME: timeout waiting for response"));
+        const { runGroupingTurn, GROUPING_RETRY_MS } = await fresh();
+        const turn = async () => {
+            runGroupingTurn([sess("s1")], []);
+            await vi.advanceTimersByTimeAsync(WINDOW);
+        };
+        await turn();
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
+        // one miss: asked again once the base wait has passed since the call started
+        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS);
+        await turn();
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(2);
+        // two misses: the base wait is not enough any more...
+        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS);
+        await turn();
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(2);
+        // ...twice it is (the turn above already spent one window of it)
+        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS - WINDOW);
+        await turn();
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(3);
     });
 
     it("leaves a session the reply did not name unplaced and waits before asking about it again", async () => {

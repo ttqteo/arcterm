@@ -11,8 +11,9 @@
 // The turn is debounced and one at a time. The rail hands `runGroupingTurn` the drawn items with no place on every
 // render; they gather for GROUPING_WINDOW_MS, counted from the first one, so agents that open together land in one call,
 // and a lone agent waits no longer than that. A session the turn asked about is not asked again for GROUPING_RETRY_MS if
-// it is still unplaced (the call failed, the key is missing, the reply left it out), so a rail that re-renders all day
-// cannot make the turn hammer the model. A session that has a place, by the model or by hand, is never asked about.
+// it is still unplaced (the call failed, the key is missing, the reply left it out), and twice as long after each further
+// miss, up to GROUPING_RETRY_MAX_MS, so a rail that re-renders all day cannot make the turn hammer the model, and a model
+// that never answers is asked rarely. A session that has a place, by the model or by hand, is never asked about.
 
 import { atoms } from "@/app/store/global-atoms";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -40,8 +41,15 @@ import { blockOrderAtom } from "./treeviewstore";
 
 /** The agents gather this long, from the first one, before the turn asks. */
 export const GROUPING_WINDOW_MS = 3000;
-/** A session the turn asked about and that is still unplaced waits this long before it is asked about again. */
+/** A session the turn asked about and that is still unplaced waits this long before it is asked about again; each
+ *  further miss doubles it (`groupingRetryWait`). */
 export const GROUPING_RETRY_MS = 30000;
+/** The longest a still-unplaced session waits between asks: a model that never answers costs a headless process
+ *  twice an hour, not 80 times. */
+export const GROUPING_RETRY_MAX_MS = 30 * 60 * 1000;
+/** The RPC timeout of the call. It must outlast the model call's own limit (agentgroup.CallTimeout, 30 s): with no
+ *  timeout wavesrv gives the call 5 s, which a cold headless claude never meets, so every turn failed. */
+export const GROUPING_CALL_TIMEOUT_MS = 40000;
 /** `session:groups` holds at most this many places, the most recent by `at`: a block survives a closed session without
  *  the map growing for ever. */
 const PLACES_CAP = 200;
@@ -92,6 +100,13 @@ export function groupingWait(pending: ReadonlyMap<string, { since: number }>, no
         oldest = Math.min(oldest, since);
     }
     return oldest === Infinity ? Infinity : Math.max(0, oldest + GROUPING_WINDOW_MS - now);
+}
+
+/** Pure: how long a session that `misses` asks in a row left unplaced waits before the next ask: the base wait after
+ *  one, doubled for each one after, never past GROUPING_RETRY_MAX_MS. */
+export function groupingRetryWait(misses: number): number {
+    const doublings = Math.max(0, misses - 1);
+    return Math.min(GROUPING_RETRY_MAX_MS, GROUPING_RETRY_MS * 2 ** Math.min(doublings, 20));
 }
 
 /** Pure: whether the batch is due at `now`. */
@@ -231,6 +246,7 @@ interface Pending {
 
 const pending = new Map<string, Pending>(); // session id -> the batch gathering for the next call
 const askedAt = new Map<string, number>(); // session id -> when the last call that asked about it started
+const misses = new Map<string, number>(); // session id -> asks in a row that left it unplaced
 let knownNow: string[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 let inFlight = false;
@@ -240,11 +256,24 @@ function recentlyAsked(id: string, now: number): boolean {
     if (at == null) {
         return false;
     }
-    if (now - at >= GROUPING_RETRY_MS) {
+    if (now - at >= groupingRetryWait(misses.get(id) ?? 0)) {
         askedAt.delete(id);
         return false;
     }
     return true;
+}
+
+// after a call, counts a miss for each asked session still without a place (the call failed, it timed out, the key is
+// missing, or the reply left it out), and forgets the count of one that has a place now
+function countMisses(ids: readonly string[]): void {
+    const places = globalStore.get(blockPlacesAtom);
+    for (const id of ids) {
+        if (places[id] == null) {
+            misses.set(id, (misses.get(id) ?? 0) + 1);
+        } else {
+            misses.delete(id);
+        }
+    }
 }
 
 function schedule(): void {
@@ -306,12 +335,17 @@ async function fire(): Promise<void> {
     }
     inFlight = true;
     try {
-        const rtn = await RpcApi.AgentGroupCommand(TabRpcClient, { sessions, known: knownNow });
+        const rtn = await RpcApi.AgentGroupCommand(
+            TabRpcClient,
+            { sessions, known: knownNow },
+            { timeout: GROUPING_CALL_TIMEOUT_MS }
+        );
         await applyReply(rtn, new Set(ids));
     } catch (e) {
         // every session stays unplaced and is asked about again once its retry wait is over
         console.log("agent grouping error", e);
     } finally {
+        countMisses(ids);
         inFlight = false;
         schedule();
     }
