@@ -11,13 +11,18 @@ export const CHAT_JUMP_KEYS = "Mod:ArrowDown";
 // false when there is nothing to jump to: the conversation already shows its end
 type ChatJump = () => boolean;
 
-const jumps = new Map<string, ChatJump>();
+// a registered Chat and whether it is seen now: a bubble's Chat stays mounted, hidden under its board, until it opens
+type Registered = { jump: ChatJump; seen: () => boolean };
 
-// returns the unregister; a remount that registered the agent again first is left alone
-export function registerChatJump(agentId: string, jump: ChatJump): () => void {
-    jumps.set(agentId, jump);
+const jumps = new Map<string, Registered>();
+
+// returns the unregister; a remount that registered the agent again first is left alone. `seen`: whether the Chat has
+// a box on screen now (one hidden under a board has none)
+export function registerChatJump(agentId: string, jump: ChatJump, seen: () => boolean = () => true): () => void {
+    const entry = { jump, seen };
+    jumps.set(agentId, entry);
     return () => {
-        if (jumps.get(agentId) === jump) {
+        if (jumps.get(agentId) === entry) {
             jumps.delete(agentId);
         }
     };
@@ -25,18 +30,20 @@ export function registerChatJump(agentId: string, jump: ChatJump): () => void {
 
 // false when the agent shows no Chat, or its Chat is at the end already
 export function jumpChatToLatest(agentId: string): boolean {
-    return jumps.get(agentId)?.() ?? false;
+    return jumps.get(agentId)?.jump() ?? false;
 }
 
-// A double-click on the agent's row in the tree: its Chat goes to the end. A Chat already showing that agent jumps now;
-// otherwise the one the click opens takes the jump once it has its conversation (takePendingChatJump), over the place
-// it would reopen at (the reader's kept place, the first unread turn). One kept this long and not taken lapses.
+// A double-click on the agent's row in the tree: its Chat goes to the end. A Chat seen showing that agent jumps now;
+// otherwise the one the click opens or shows (a bubble's, shown alone over its board) takes the jump once it is seen
+// with its conversation (takePendingChatJump), over the place it would reopen at (the reader's kept place, the first
+// unread turn). One kept this long and not taken lapses.
 export const PENDING_JUMP_MS = 5000;
 const pending = new Map<string, number>();
 
 export function requestChatJump(agentId: string, now = Date.now()): void {
-    if (jumps.has(agentId)) {
-        jumps.get(agentId)!();
+    const chat = jumps.get(agentId);
+    if (chat != null && chat.seen()) {
+        chat.jump();
         return;
     }
     pending.set(agentId, now);

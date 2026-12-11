@@ -210,7 +210,16 @@ export default function (kit) {
                 at = "writing the transcript and the review file";
                 const base = Date.now() - 3_600_000;
                 const o = (sec) => ({ cwd: AC.FIXTURE_DIR, ts: new Date(base + sec * 1000).toISOString() });
+                // earlier turns first, so the conversation is taller than the stage and 13d has an end to scroll to
+                const earlier = Array.from({ length: 10 }, (_, i) => [
+                    AC.userText(`Earlier question ${i + 1}: what does step ${i + 1} of the start do?`, o(-3000 + i * 200)),
+                    AC.assistantText(
+                        `Step ${i + 1} of the start reads its settings, checks the data folder and writes one line to the log.\n\nIt waits for nothing else: the next step starts once this line is written, and a failure here stops the start with the reason in the log.\n\nThe log line names the step, the time it took and the folder it read.`,
+                        o(-3000 + i * 200 + 20)
+                    ),
+                ]).flat();
                 ctx.transcript = AC.writeTranscript(ctx.dir, SESSION, [
+                    ...earlier,
                     AC.userText("How does wavesrv start? Draw it on a board.", o(0)),
                     AC.assistantText(
                         `I asked the drawer to draw it on the board ${B1_NAME}: the Tauri host makes an auth key, spawns wavesrv and reads the WAVESRV-ESTART line for the ports.`,
@@ -1532,6 +1541,90 @@ export default function (kit) {
                         st2.focus === A,
                     { before: before.stage, first, alone, st1: { stage: st1.stage, focus: st1.focus, open: st1.open }, look1, second, back, st2: { stage: st2.stage, focus: st2.focus } }
                 );
+            });
+
+            // --- 13d. the double-click that shows a bubble alone also takes its Chat to the end ---
+            await run("13d. with the other bubble in focus, a double-click on a bubble's tree row shows the agent alone with its Chat at the end: from its open window with turns unread, and folded with its Chat read up the conversation", async (name) => {
+                const ROW = `[data-agent-row="${A}"]`;
+                const SCROLLER = `${CELL} [data-chat-scroller]`;
+                const dbl = async () => {
+                    await h.ev(`document.querySelector(${q(ROW)})?.scrollIntoView({ block: "center" })`);
+                    const r = await box(ROW);
+                    if (r == null) return false;
+                    const x = r.l + Math.min(60, r.w / 2);
+                    const y = r.t + 10;
+                    for (const clickCount of [1, 2]) {
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount });
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount });
+                    }
+                    return true;
+                };
+                // the Chat's scroll: px left under the view, and whether it scrolls at all
+                const scroll = () =>
+                    h.ev(`(() => {
+                        const el = document.querySelector(${q(SCROLLER)});
+                        if (el == null || el.clientHeight === 0) return null;
+                        return { gap: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight), tall: el.scrollHeight > el.clientHeight + 200 };
+                    })()`);
+                // A and B the bubbles of B1 in front (13 made B one), A's window open with its Chat read up at the top, then
+                // the focus on B (A out of focus is off screen, so turns it finishes count as unread); `fold` folds A's window
+                const prep = async (fold) => {
+                    await openBoardOn(B1);
+                    await until(async () => (await shownCells(STAGE(B1))) === 1);
+                    await AC.agentPage(
+                        h,
+                        `const C = await mod("app/view/agents/chatbubblestore.ts");
+                        globalStore.set(C.bubbleOpenAtom, new Set([${q(A)}]));
+                        return true;`
+                    );
+                    const opened = await until(async () => (await lookOf(A)) === "window" && (await scroll()) != null, 3000);
+                    await polishNap(400);
+                    await h.ev(`(() => { const el = document.querySelector(${q(SCROLLER)}); if (el) el.scrollTop = 0; return true; })()`);
+                    await polishNap(300);
+                    const up = await scroll();
+                    await AC.focusAgent(h, B);
+                    const away = await until(async () => (await state()).focus === B && (await state()).stage === KEY(B1));
+                    await AC.agentPage(
+                        h,
+                        `const C = await mod("app/view/agents/chatbubblestore.ts");
+                        globalStore.set(C.bubbleOpenAtom, new Set(${fold ? "[]" : `[${q(A)}]`}));
+                        return true;`
+                    );
+                    await polishNap(300);
+                    const look = await lookOf(A);
+                    const ok = opened && away && up != null && up.tall && up.gap > 200 && look === (fold ? "bubble" : "window");
+                    return { ok, opened, up, away, look };
+                };
+                const showAlone = async () => {
+                    const clicked = await dbl();
+                    const alone = await until(async () => (await state()).stage == null && (await shownCells(STAGE(B1))) === 0);
+                    // the jump scrolls smoothly: wait for it to land, then a moment more, so a later scroll (the first
+                    // unread turn's) would show
+                    const atEnd = await until(async () => ((await scroll())?.gap ?? 999) <= 4, 3000);
+                    await polishNap(600);
+                    const end = await scroll();
+                    return { clicked, alone, atEnd, stays: (end?.gap ?? 999) <= 4, end, focus: (await state()).focus };
+                };
+                const done = (r) => r.clicked && r.alone && r.atEnd && r.stays && r.focus === A;
+
+                // the open window, with turns A finished while out of focus (Chat would open at the first of them)
+                const prep1 = await prep(false);
+                await AC.agentPage(
+                    h,
+                    `const U = await mod("app/view/agents/unreadagentsstore.ts");
+                    U.markTurnsUnread(${q(A)}, 3);
+                    return true;`
+                );
+                await polishNap(200);
+                const unread = await showAlone();
+                await shot("13d-alone-at-end-unread");
+
+                // folded, its Chat read up the conversation (the place Chat keeps)
+                const prep2 = await prep(true);
+                const read = await showAlone();
+                await shot("13d-alone-at-end");
+
+                rec(name, prep1.ok && done(unread) && prep2.ok && done(read), { prep1, unread, prep2, read });
             });
 
             // --- 15. a board is no drag source: an agent is dragged onto it, never the other way ---
