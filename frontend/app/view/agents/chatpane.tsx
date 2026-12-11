@@ -169,6 +169,7 @@ import { runQueueAtom, useBrainstormQueue } from "./runqueuestore";
 import { runtimeLogo } from "./runtimelogo";
 import { runtimeMeta } from "./runtimemeta";
 import { ScreenDialogCard } from "./screendialogcard";
+import { useScreenDialogUp } from "./screendialogstore";
 import { shipGitAtom } from "./shipstore";
 import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { ChatHeldAnswer, useHeldAnswer } from "./sleepheldview";
@@ -1376,10 +1377,12 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     // the cards Chat drew for a bare /usage, /tasks… (chatlocal.ts)
     const localCards = useLocalCards(agent.id);
     // a queued message's Send now: Claude Code's own send-now chord in the agent's terminal, which sends every queued
-    // message at once
+    // message at once. Not while a dialog no hook reports is on its screen: the chord, and the ×'s ↑, would land in the
+    // dialog (the ↑ moves its cursor), so neither shows until it is answered
     const blockid = agent.blockId;
+    const dialogUp = useScreenDialogUp(blockid);
     const sendNow =
-        blockid != null && canSendNow(agent.state)
+        blockid != null && canSendNow(agent.state) && !dialogUp
             ? () =>
                   fireAndForget(() =>
                       RpcApi.ControllerInputCommand(TabRpcClient, {

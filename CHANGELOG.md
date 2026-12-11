@@ -51,6 +51,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A message you send while Claude Code shows a dialog Chat draws as a card (such as a held message from another
+  session) now waits until you answer it, then goes by itself. Before, it went into the dialog and was lost while
+  its bubble read Queued. The queued message's × now always removes the bubble.
 - Small commands like `git diff` no longer join the Heavy jobs queue on Windows: a run could be measured with gigabytes
   of other apps' memory, after which every run of the command waited for a slot.
 - A box whose label grew when a drawing landed no longer covers the box next to it: the board moves shapes apart
