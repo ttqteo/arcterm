@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The Agent list's By work mode files agents into named blocks again: its model call was cut off after 5 seconds every
+  time, and retried every 45 seconds all day. A call that fails now waits longer before each retry, up to 30 minutes.
 - With the Agent list folded, its strip and peek card show your boards again: the board in front is lit, and a click
   on its name opens it.
 - Chat keeps your place when its width changes: opening a file in the side panel (or resizing the window) no longer

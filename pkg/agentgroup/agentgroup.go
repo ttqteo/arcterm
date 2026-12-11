@@ -27,8 +27,11 @@ const maxFieldRunes = 160
 var RunFn = consult.Run
 
 // CallTimeout ends a model call that has not answered: the rail never waits on this turn, so a slow model costs the
-// batch its labels, not the rail its time. Exported so a test of the blocking path can shorten it to milliseconds.
-var CallTimeout = 10 * time.Second
+// batch its labels, not the rail its time. A cold headless claude takes 6–10 s on a busy Windows machine before it
+// answers at all, so this leaves room for a batch of sessions. The caller's context bounds it too: the rail's RPC
+// passes a timeout above this one (GROUPING_CALL_TIMEOUT_MS), since wavesrv gives a call that names none only 5 s.
+// Exported so a test of the blocking path can shorten it to milliseconds.
+var CallTimeout = 30 * time.Second
 
 // Group puts the sessions into labelled blocks with one model call and returns session id -> label for the ones the
 // model placed. The call goes through consult.HeadlessSpecForTier at the cheap tier, like every background AI feature,
@@ -47,10 +50,13 @@ func Group(ctx context.Context, sessions []wshrpc.AgentGroupSession, known []str
 	}
 	runCtx, cancel := context.WithTimeout(ctx, CallTimeout)
 	defer cancel()
+	start := time.Now()
 	reply, err := RunFn(runCtx, spec, "", BuildPrompt(sessions, known), func(string) {})
 	if err != nil {
-		// whatever came back with the error is half a reply: it is not read
-		log.Printf("agentgroup: the grouping turn failed: %v\n", err)
+		// whatever came back with the error is half a reply: it is not read. The time it ran tells a caller's short
+		// deadline (5 s, the RPC default) from this package's own.
+		log.Printf("agentgroup: the grouping turn failed after %s (%d sessions): %v\n",
+			time.Since(start).Round(100*time.Millisecond), len(sessions), err)
 		return map[string]string{}
 	}
 	return ParseLabels(reply, sessions)
