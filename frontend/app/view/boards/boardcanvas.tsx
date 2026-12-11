@@ -793,7 +793,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 const beforeIds = drawingsOf(before.elements).map((d) => d.id);
                 const following = followingRef.current;
                 const inView = inViewRef.current;
-                const { scene, shapeIds, undo } = landAnswer(before, answer, Date.now());
+                const { scene, shapeIds, undo, spread, overlaps } = landAnswer(before, answer, Date.now());
                 api.updateScene({
                     elements: scene.elements,
                     captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY,
@@ -812,7 +812,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 updateParts();
                 await save();
                 refitText(false).catch((e) => console.warn("boards: refitting the text failed", boardId, e));
-                return { shapeIds, undo };
+                return { shapeIds, undo, spread, overlaps };
             },
             // a drawn turn taken back (History's and the Chat card's Undo): one Excalidraw step, saved. A shape edited
             // since stays as it is, and the count of those comes back for the toast.

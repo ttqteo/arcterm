@@ -16,6 +16,7 @@ import {
     facesToLoad,
     liveTextFaces,
     NUNITO,
+    spreadGrown,
     unloadedFaces,
     withReadableFont,
     type AnswerResult,
@@ -241,11 +242,14 @@ export async function refitText(elements: readonly ExcalidrawElement[], now: num
     if (!(await loadFaces(facesToLoad(elements)))) {
         return { loaded: false };
     }
-    const measured = measure(elements, ids);
+    // and the last check of a landing again: a box that grew here may now sit on its neighbour
+    const measured = spreadGrown(elements, measure(elements, ids), now);
     let moved = 0;
     const out = measured.map((el, i) => {
         const was = elements[i];
-        if (el === was || (el.x === was.x && el.y === was.y && el.width === was.width && el.height === was.height)) {
+        const same = el.x === was.x && el.y === was.y && el.width === was.width && el.height === was.height;
+        // a version bumped is a change too: an arrow routed again may keep its box and change its points
+        if (el === was || (same && el.version === was.version)) {
             return was;
         }
         moved++;

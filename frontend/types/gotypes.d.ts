@@ -400,6 +400,8 @@ declare global {
         removed?: number;
         reason?: string;
         shapeids?: string[];
+        spread?: number;
+        overlaps?: string[];
     };
 
     // wshrpc.BoardAnswer
@@ -503,6 +505,8 @@ declare global {
         forward?: BoardForward;
         model?: boolean;
         undonets?: number;
+        spread?: number;
+        overlaps?: string[];
     };
 
     // wshrpc.BoardUndo
@@ -1165,6 +1169,8 @@ declare global {
         shapeids?: string[];
         error?: string;
         undo?: string;
+        spread?: number;
+        overlaps?: string[];
     };
 
     // wshrpc.CommandBoardAskData

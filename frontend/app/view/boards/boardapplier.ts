@@ -63,7 +63,7 @@ async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
         const now = Date.now();
         const board = wrapEarlierIfDrawn(parseBoardFile(read.data), read.info, now);
         // no canvas has loaded the board's faces here: measured before they load, its text would clip once drawn
-        const { scene, shapeIds, undo } = await landAnswerInFaces(board, answer, now);
+        const { scene, shapeIds, undo, spread, overlaps } = await landAnswerInFaces(board, answer, now);
         const saved = await RpcApi.BoardSaveCommand(TabRpcClient, {
             ...ref,
             data: serializeBoard(scene),
@@ -83,7 +83,7 @@ async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
                 const key = boardKey({ project: answer.project, boardId: answer.boardid });
                 updateBoardUnread((state) => addUnread(state, key, unread));
             }
-            return { shapeIds, undo };
+            return { shapeIds, undo, spread, overlaps };
         }
     }
     throw new Error(`the board changed under ${SAVE_TRIES} saves in a row`);
@@ -243,7 +243,8 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
     // Answers that are on their board whose ack did not get through. wavesrv holds the board busy until every answer
     // is acked, so the next read of the inbox acks these again without landing them a second time.
     // with the undo it sent: an answer already on the board has no second landing to compute it from
-    const landed = new Map<string, { shapeIds: string[]; undo: string | undefined }>();
+    type Acked = Pick<CommandBoardAnswerAckData, "shapeids" | "undo" | "spread" | "overlaps">;
+    const landed = new Map<string, Acked>();
 
     // true once the turn has its outcome told to wavesrv: the answer is on the board, or the turn is failed
     async function land(answer: BoardAnswer): Promise<boolean> {
@@ -258,8 +259,7 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
         };
         const already = landed.get(answer.id);
         if (already != null) {
-            ack.shapeids = already.shapeIds;
-            ack.undo = already.undo;
+            Object.assign(ack, already);
         } else {
             try {
                 const live = liveBoard(answer.boardid);
@@ -267,6 +267,13 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
                 ack.shapeids = landing.shapeIds;
                 // opaque text to wavesrv, which keeps it for Undo; only this module reads it back
                 ack.undo = JSON.stringify(landing.undo);
+                // the landing's last check, when it did something, which `wsh board draw` tells the agent
+                if (landing.spread > 0) {
+                    ack.spread = landing.spread;
+                }
+                if (landing.overlaps.length > 0) {
+                    ack.overlaps = landing.overlaps;
+                }
             } catch (e) {
                 console.warn("boards: an answer could not land; failing its turn", answer.boardid, answer.id, e);
                 ack.error = errorText(e);
@@ -285,7 +292,12 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
             }
         }
         if (ack.error == null) {
-            landed.set(answer.id, { shapeIds: ack.shapeids ?? [], undo: ack.undo });
+            landed.set(answer.id, {
+                shapeids: ack.shapeids ?? [],
+                undo: ack.undo,
+                spread: ack.spread,
+                overlaps: ack.overlaps,
+            });
         }
         return false;
     }

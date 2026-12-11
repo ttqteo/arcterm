@@ -94,7 +94,7 @@ func boardDrawResult(b boarddrawer.Board, created bool, end wshrpc.BoardTurn) *w
 	switch end.State {
 	case boarddrawer.StateAnswered:
 		rtn.State, rtn.Added, rtn.Changed, rtn.Removed = boarddrawer.StateAnswered, end.Added, end.Changed, end.Removed
-		rtn.ShapeIds = end.ShapeIds
+		rtn.ShapeIds, rtn.Spread, rtn.Overlaps = end.ShapeIds, end.Spread, end.Overlaps
 	case boarddrawer.StateFailed:
 		rtn.State, rtn.Reason = boarddrawer.StateFailed, end.Reason
 	case boarddrawer.StateStopped:
