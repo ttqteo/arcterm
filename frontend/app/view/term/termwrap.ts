@@ -998,8 +998,19 @@ export class TermWrap {
             this.showLaterTimer = null;
             if (!this.isHidden()) {
                 this.showRenderer();
+                // the fit put off for this load (fitWaitsForWebGl) comes now, with WebGL's cells; one that already ran
+                // with them finds the size unchanged and sends the PTY nothing
+                this.fitAndSend();
             }
         }, CoveredShowDelayMs);
+    }
+
+    // A pane hidden past WebGLParkDelayMs draws with the DOM renderer, whose cells are a little wider than WebGL's (8.4
+    // against 8.2 px on 2026-12-11). Fit while it is still parked and the PTY got 122 columns where WebGL fits 126,
+    // then 126 again from the audit once WebGL had loaded: two resizes on each switch back to an agent under its Chat,
+    // and a TUI repaints whole on each (Claude Code redrew its screen twice). A pane fit before waits for the load.
+    private fitWaitsForWebGl(): boolean {
+        return this.hasResized && this.webglParked && this.wantWebGl;
     }
 
     // display:none on the pane or an ancestor: offsetParent null, 0 size
@@ -1029,9 +1040,17 @@ export class TermWrap {
         // brought it has drawn, and a pane passed over on the way to another agent never pays it
         if (isTermCovered(this.blockId)) {
             this.showRendererLater();
+            if (this.fitWaitsForWebGl()) {
+                return;
+            }
         } else {
             this.showRenderer();
         }
+        this.fitAndSend();
+    }
+
+    // Fits xterm to the pane and sends the PTY the size when it changed.
+    private fitAndSend() {
         const oldRows = this.terminal.rows;
         const oldCols = this.terminal.cols;
         this.fitAddon.fit();
@@ -1082,7 +1101,13 @@ export class TermWrap {
     // A visible pane whose xterm is not the size its box fits missed a fit (termfitdiag.ts): log what its fit went
     // through, then fit it, which sends the PTY the size as the ResizeObserver's fit would have.
     auditFit(trigger: string) {
-        if (!this.loaded || Date.now() - this.fitDiag.lastRoTs < FitAuditSettleMs || this.isHidden()) {
+        // a renderer load still to come (showRendererLater) brings its own fit, with the cells it draws
+        if (
+            !this.loaded ||
+            Date.now() - this.fitDiag.lastRoTs < FitAuditSettleMs ||
+            this.isHidden() ||
+            this.showLaterTimer != null
+        ) {
             return;
         }
         if (!isStaleFit({ cols: this.terminal.cols, rows: this.terminal.rows }, this.fitAddon.proposeDimensions())) {
