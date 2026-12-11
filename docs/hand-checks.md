@@ -25,6 +25,9 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **Small commands stay off the Heavy jobs queue on Windows** (`pkg/memusage/parents.go`, 7aba002bd;
+  unit tests and one live table read only). After installing, let agents run `git diff` / `git log` for a day: they
+  never show in the Jobs popover, and `jobpeaks.json` (in the app's data dir) keeps their peaks under 0.2 GB.
 - [ ] (arcterm) **Unread drawings on boards** (`boardunreadstore.ts`; the run's boards-split steps 18c and 18f check
   the dot, the row's badge and its clearing, but no agent watched it live). With a board closed, ask its agent to draw
   on it: the board's row in the Agent list shows a round count and a bold name, also in the collapsed sidebar's peek
