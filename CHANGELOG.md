@@ -55,6 +55,8 @@ and a picture given to a line that is not big.
   no longer slides down over its first line and leaves a blank strip above it. The same holds for a code block in a
   side answer (btw), in a subagent's result, in a message of the Pair view, and in a judge's reply or pair brief
   relayed into Chat.
+- The agent panel's tabs no longer run under its collapse arrow when there are more than fit: the row stops before the
+  arrow, fades the edge that hides some, and scrolls with the mouse wheel.
 
 ## 1.18.6 — 2026-12-10
 
