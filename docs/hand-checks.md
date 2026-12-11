@@ -38,6 +38,14 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 - [ ] (arcterm) **An orchestrator run's Claude lead works at xhigh** (`jarvis.LeadEffort`, 79f74e000). Start an
   orchestrator run with a Claude Code lead: the lead's Chat shows effort xhigh on its turns, and a task worker's shows
   your default. Close the lead's tab mid-run and resume it: the new tab is still at xhigh.
+- [ ] (arcterm) **Fewer git processes, and the kernel token leak in the paging log** (`pkg/gitexec`,
+  `machinestats/pooltags.go`). After installing, with a few agents working: count new git processes for 30 s
+  (2026-12-11 saw ~170, each launched twice through `cmd\git.exe`): far fewer, and no git whose parent is another git
+  started by wavesrv. Commit from the Diff surface in a repo with a pre-commit hook: the hook runs. Commit in an
+  agent's terminal: its card and the Diff surface show it within a few seconds. In `waveapp.log`, `[paging]` lines end
+  with `kernel tokens N GB in M`, and while that is over 1 GB a `[paging] kernel tokens:` warning comes once an hour.
+  Commits: perf(git): share git reads and start the real git.exe; feat(paging): the paging log names the kernel token
+  pool.
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
