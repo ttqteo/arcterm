@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
   them again. The menu names them only while one is hidden.
 - An agent's edits (its card and the Diff surface) cost far less to keep up to date while it works: arcterm reads only
   the new part of a long conversation, and no longer starts git on each check when nothing was committed.
+- An orchestrator run's Claude Code lead now thinks at xhigh effort, above your own default, since its spec and plan
+  steer every worker. Workers and reviewers keep your default.
 
 ### Fixed
 
