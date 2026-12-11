@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.7 — 2026-12-11
+
 ### Added
 
 - A board shows what the drawer drew while you were not looking: its row in the Agent list gets a count and a bold
