@@ -70,6 +70,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   with `kernel tokens N GB in M`, and while that is over 1 GB a `[paging] kernel tokens:` warning comes once an hour.
   Commits: perf(git): share git reads and start the real git.exe; feat(paging): the paging log names the kernel token
   pool.
+- [ ] (arcterm) **One resize when you go back to an agent under its Chat** (`termwrap.ts` fitWaitsForWebGl). Leave an
+  agent out of view for over 30 s, then click its row while its Chat is in front, and wait 5 s: `waveapp.log` has no
+  `[termfit] stale ... xterm=122x53 fits=126x53` line for its block (before: one per switch, 2026-12-11), and flipping
+  to its terminal shows it at the pane's full width with no redraw. Commit: perf(term): a pane shown under its Chat
+  fits once, after WebGL loads.
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
