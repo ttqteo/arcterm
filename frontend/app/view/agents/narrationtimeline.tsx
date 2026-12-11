@@ -531,7 +531,8 @@ export function ToolLine({
 // The fold springs its height (MOTION.spring) on the outer box, which clips only while it moves: Show more takes the clamp
 // off and grows from the clamped height onto the whole text; Show less keeps the text whole while the box shrinks to six
 // lines and puts the clamp (and its fade) back when it lands. A toggle mid-spring starts from where the box is. Reduced
-// motion jumps.
+// motion jumps. Both clip with overflow-clip, not -hidden: -hidden makes the box a scroller, and a code block's sticky
+// head (codeblock.tsx) then pins below the pinned prompt's height inside it, over the block's first line.
 const PROMPT_CLAMP_EM = 9.3;
 export function PromptText({ text, mentions }: { text: string; mentions?: boolean }) {
     const clamp = userNeedsClamp(text);
@@ -568,7 +569,7 @@ export function PromptText({ text, mentions }: { text: string; mentions?: boolea
             setShut(!open);
             return;
         }
-        el.style.overflow = "hidden";
+        el.style.overflow = "clip";
         el.style.height = `${start}px`;
         const playing = animate(el, { height: [start, end] }, MOTION.spring);
         run.current = playing;
@@ -594,7 +595,7 @@ export function PromptText({ text, mentions }: { text: string; mentions?: boolea
                         clamp &&
                             !open &&
                             shut &&
-                            "max-h-[9.3em] overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]"
+                            "max-h-[9.3em] overflow-clip [mask-image:linear-gradient(to_bottom,black_60%,transparent)]"
                     )}
                 >
                     <MarkdownMessage
