@@ -42,6 +42,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Remove from board keeps the board on screen: it no longer jumps to the removed agent's own view.
 - A board opens on its newest drawing again: on the first open after starting arcterm it could land on a drawing in
   the middle of the board (8 of 15) instead.
 - The Agent list's By work mode files agents into named blocks again: its model call was cut off after 5 seconds every
