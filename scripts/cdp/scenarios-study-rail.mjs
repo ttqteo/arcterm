@@ -1370,6 +1370,49 @@ export default function (kit) {
                 );
             });
 
+            // 18. more tabs than the 300px rail holds (an agent with a pair, a brainstorm, an initiative and Study shows up
+            // to 11, ~370px): the strip scrolls under a fade and never runs under the collapse control (2026-12-11: the
+            // Study cap sat under the >). Wide gaps stand in for more tabs (the fixture shows four).
+            await run("18. tabs overflow", async (name) => {
+                await toToday();
+                const read = `(() => {
+                    const strip = document.querySelector('[role="tablist"][aria-label="Agent panel"]');
+                    const collapse = document.querySelector('[aria-label="Collapse panel"]');
+                    if (!strip || !collapse) return null;
+                    const study = strip.querySelector('[data-rail-tab="study"]');
+                    return {
+                        stripRight: Math.round(strip.getBoundingClientRect().right),
+                        collapseLeft: Math.round(collapse.getBoundingClientRect().left),
+                        overflow: strip.scrollWidth > strip.clientWidth + 1,
+                        scrollLeft: Math.round(strip.scrollLeft),
+                        mask: strip.style.maskImage || "",
+                        studyRight: Math.round(study?.getBoundingClientRect().right ?? 0),
+                    };
+                })()`;
+                const before = await h.ev(read);
+                await h.ev(`document.querySelector('[role="tablist"][aria-label="Agent panel"]').style.gap = "120px"`);
+                await polishNap(300);
+                const wide = await h.ev(read);
+                // a wheel notch over the strip moves it sideways
+                const at = await h.ev(`(() => { const r = document.querySelector('[role="tablist"][aria-label="Agent panel"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY: 120 });
+                await polishNap(300);
+                const wheeled = await h.ev(read);
+                await shot(h, "18-tabs-overflow");
+                await h.ev(`document.querySelector('[role="tablist"][aria-label="Agent panel"]').style.removeProperty("gap")`);
+                rec(
+                    `${name}: with more tabs than fit, the strip ends before the collapse control, fades its right edge, and a wheel notch scrolls it (the left edge fades then)`,
+                    before != null &&
+                        before.stripRight <= before.collapseLeft &&
+                        wide.overflow === true &&
+                        wide.stripRight <= wide.collapseLeft &&
+                        wide.mask.includes("transparent)") &&
+                        wheeled.scrollLeft > 0 &&
+                        wheeled.mask.startsWith("linear-gradient(to right, transparent"),
+                    { before, wide, wheeled }
+                );
+            });
+
             return steps;
         },
 
