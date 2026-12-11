@@ -52,6 +52,8 @@ A board whose agent ended (its tab is gone) goes to the agent that draws on it n
 Pass --context, --ask or both. The command waits for the drawing (up to 9 minutes) and prints one line:
 
   Drawn on board "<name>": +A shapes, C changed, R removed.
+    with, when the board's last check moved shapes so none sits on another, or could not:
+    " Moved N shapes apart so none overlaps." / " Still overlapping: "A" on "B"; …: ask the board to move them apart."
     then, for the drawing it drew or changed, the id to link it by in your reply (it is not in a shapes list read
     before the draw):
     Drawing <id> "<title>": link it in your reply as [the words](#shape-<id>).
@@ -249,7 +251,8 @@ func boardDrawLine(asked string, rtn *wshrpc.BoardAgentDrawRtnData) (line string
 	}
 	switch rtn.State {
 	case "answered":
-		return fmt.Sprintf("Drawn on board \"%s\": +%d shapes, %d changed, %d removed.", name, rtn.Added, rtn.Changed, rtn.Removed), false
+		line := fmt.Sprintf("Drawn on board \"%s\": +%d shapes, %d changed, %d removed.", name, rtn.Added, rtn.Changed, rtn.Removed)
+		return line + spreadNote(rtn.Spread, rtn.Overlaps), false
 	case "answering":
 		return fmt.Sprintf("Still drawing on board \"%s\"; its card in Chat shows when it lands.", name), false
 	case "failed":
@@ -260,4 +263,20 @@ func boardDrawLine(asked string, rtn *wshrpc.BoardAgentDrawRtnData) (line string
 		return fmt.Sprintf("Couldn't draw on board \"%s\": %s", name, reason), true
 	}
 	return fmt.Sprintf("Couldn't draw on board \"%s\": the drawer answered with an unknown state \"%s\"", name, rtn.State), true
+}
+
+// spreadNote is what the landing's last check did, after the drawn line: the shapes it moved apart, and the pairs it
+// could not, which the agent asks the board to fix. "" when it found nothing.
+func spreadNote(spread int, overlaps []string) string {
+	note := ""
+	switch {
+	case spread == 1:
+		note = " Moved 1 shape apart so none overlaps."
+	case spread > 1:
+		note = fmt.Sprintf(" Moved %d shapes apart so none overlaps.", spread)
+	}
+	if len(overlaps) > 0 {
+		note += fmt.Sprintf(" Still overlapping: %s: ask the board to move them apart.", strings.Join(overlaps, "; "))
+	}
+	return note
 }
