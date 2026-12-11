@@ -38,14 +38,6 @@ and a picture given to a line that is not big.
 - A sleeping agent's row shows a × when you hover it, to close the agent without opening its menu. It asks first,
   like every Close.
 
-### Fixed
-
-- Agents no longer go missing from the Agent list after you restart Windows. A restart ended them before arcterm
-  heard of it, so it took them for agents that had quit, and none came back.
-- An agent you keep talking to after its quick run is done now comes back when arcterm restarts. Before, an update
-  or a restart left it out of the Agent list.
-- An agent arcterm cannot bring back after a restart now stays in the Agent list, asleep, so Wake resumes it. Before,
-  it vanished from every list.
 ### Changed
 
 - arcterm stays quicker to answer while agents work: an agent's live conversation is read into its card only while a
@@ -57,6 +49,12 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Agents no longer go missing from the Agent list after you restart Windows. A restart ended them before arcterm
+  heard of it, so it took them for agents that had quit, and none came back.
+- An agent you keep talking to after its quick run is done now comes back when arcterm restarts. Before, an update
+  or a restart left it out of the Agent list.
+- An agent arcterm cannot bring back after a restart now stays in the Agent list, asleep, so Wake resumes it. Before,
+  it vanished from every list.
 - Going back to an agent whose Chat is in front no longer resizes its terminal twice: the agent redrew its whole screen
   twice on each switch, and the terminal sat four columns narrow for a few seconds.
 - With animation effects off in Windows (reduced motion), the agent panel and the Cockpit's Events panel open and
