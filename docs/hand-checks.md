@@ -25,6 +25,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **A board opens on its newest drawing** (`boardcanvas.tsx` onApi waits for Excalidraw's `isLoading`
+  to clear before placing the view). After installing, restart arcterm and open a board with many drawings that you
+  left on its newest: the row's newest chip is current and the view shows that drawing, not one in the middle. If
+  `waveapp.log` has a `[boards] open: scene restored N frame(s) late` line, the race this fixes was hit (boards-split
+  could not check it: its harness fails on "no AgentsViewModel above the nav rail" before any board opens).
+  Commit: fix(boards) open on the newest drawing.
 - [ ] (arcterm) **By work grouping answers again.** After installing, with the Agent list in By work and an agent no
   initiative holds, wait a minute and read `waveapp.log`: no more `agentgroup: the grouping turn failed` every ~45 s
   (1067 of them on 2026-12-11), and the agent lands in a named block. A failure line now says how long it ran; it

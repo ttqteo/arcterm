@@ -1162,10 +1162,22 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         if (sceneRef.current == null) {
             return;
         }
-        // Excalidraw hands the api over before it has restored the initial scene
-        requestAnimationFrame(() => {
+        // Excalidraw hands the api over from its constructor, before it has restored the initial scene: until then the
+        // scene is empty and isLoading is set. Placed any earlier, a board that opens fitted finds no drawing to fit,
+        // and the restore then centres the whole board (scrollToContent), so a middle drawing showed instead of the
+        // newest. Waited for frame by frame, as the mount can land a few frames after the constructor.
+        let waited = 0;
+        const opened = () => {
             if (apiRef.current !== api) {
                 return;
+            }
+            if (api.getAppState().isLoading) {
+                waited++;
+                requestAnimationFrame(opened);
+                return;
+            }
+            if (waited > 0) {
+                getApi().sendLog(`[boards] open: scene restored ${waited} frame(s) late board=${boardId}`);
             }
             const scene = current();
             sigRef.current = elementsSig(scene.elements);
@@ -1180,7 +1192,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             refitText(changedOnOpenRef.current).catch((e) =>
                 console.warn("boards: refitting the text failed", boardId, e)
             );
-        });
+        };
+        requestAnimationFrame(opened);
     }
 
     function onChange(elements: readonly ExcalidrawElement[], appState: AppState): void {

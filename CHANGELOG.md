@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A board opens on its newest drawing again: on the first open after starting arcterm it could land on a drawing in
+  the middle of the board (8 of 15) instead.
 - The Agent list's By work mode files agents into named blocks again: its model call was cut off after 5 seconds every
   time, and retried every 45 seconds all day. A call that fails now waits longer before each retry, up to 30 minutes.
 - With the Agent list folded, its strip and peek card show your boards again: the board in front is lit, and a click
