@@ -516,12 +516,15 @@ export function markBubbles(
  *  `<project>/<boardId>` keys), and each live chat's latest board, so a board just drawn shows without opening it. The
  *  rest are Library's. `chat` names the chat it reads, from the roster or the board's own title. `hidden` holds the
  *  boards removed from the list, by key, with the board's `activets` when it was removed: one that is not open stays
- *  out until it is active again (a new turn or drawing). */
+ *  out until it is active again (a new turn or drawing). `unread` holds the keys of the boards with a drawing you have
+ *  not seen yet (boardunreadstore.ts): each stays listed, as an unread council does, even once its row was removed, its
+ *  chat ended or its chat started a newer board; it leaves by the rules above once all its drawings are seen. */
 export function treeBoards(
     list: readonly BoardInfo[] | null | undefined,
     open: ReadonlySet<string>,
     agents: readonly Pick<AgentVM, "id" | "name">[],
-    hidden: Readonly<Record<string, number>> = {}
+    hidden: Readonly<Record<string, number>> = {},
+    unread: ReadonlySet<string> = new Set()
 ): TreeBoard[] {
     const names = new Map(agents.map((a) => [a.id, a.name]));
     const latest = new Set<string>();
@@ -534,7 +537,7 @@ export function treeBoards(
             latest.add(chatId);
         }
         const key = `${b.project}/${b.id}`;
-        if (open.has(key)) {
+        if (open.has(key) || unread.has(key)) {
             // listed
         } else if (!first || (hidden[key] != null && b.activets <= hidden[key])) {
             continue;

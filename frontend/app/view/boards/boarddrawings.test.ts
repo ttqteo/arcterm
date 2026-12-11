@@ -310,17 +310,16 @@ describe("rowState", () => {
             { id: "d2", n: 2, title: "d2" },
         ],
         inView: "d2",
-        fresh: [],
         ...over,
     });
 
     it("rowState builds the first row from the drawings, and the one in view", () => {
         expect(rowState(null, [d1, d2], "d1")).toEqual(row({ inView: "d1" }));
-        expect(rowState(null, [], null)).toEqual({ drawings: [], inView: null, fresh: [] });
+        expect(rowState(null, [], null)).toEqual({ drawings: [], inView: null });
     });
 
     it("rowState returns prev itself when nothing changed", () => {
-        const prev = row({ fresh: ["d1"], inView: "d2" });
+        const prev = row({ inView: "d2" });
         expect(rowState(prev, [d1, d2], "d2")).toBe(prev);
     });
 
@@ -331,26 +330,8 @@ describe("rowState", () => {
         expect(rowState(prev, [d1, d2, d3], "d2").drawings.map((d) => d.id)).toEqual(["d1", "d2", "d3"]);
     });
 
-    it("rowState drops the drawing now in view from fresh", () => {
-        const prev = row({ fresh: ["d1", "d2"], inView: "d1" });
-        const next = rowState(prev, [d1, d2], "d2");
-        expect(next.fresh).toEqual(["d1"]);
-        expect(next).not.toBe(prev);
-    });
-
-    it("rowState drops gone drawings from fresh and keeps the others in order", () => {
-        const prev = row({ fresh: ["d3", "d2", "gone"], inView: "d1" });
-        expect(rowState(prev, [d1, d2, d3], "d1").fresh).toEqual(["d3", "d2"]);
-        expect(rowState(prev, [d1, d2], "d1").fresh).toEqual(["d2"]);
-    });
-
-    it("rowState keeps the same fresh array contents when prev had none", () => {
-        const prev = row({ fresh: [] });
-        expect(rowState(prev, [d1, d2], "d2")).toBe(prev);
-    });
-
     it("rowState carries which drawing is the model, and is new when the mark moves", () => {
-        const prev = row({ fresh: [] });
+        const prev = row();
         const next = rowState(prev, [d1, { ...d2, main: true }], "d2");
         expect(next).not.toBe(prev);
         expect(next.drawings.map((d) => d.main)).toEqual([undefined, true]);
@@ -373,36 +354,63 @@ describe("afterLanding", () => {
     const d2 = drawing("d2", 2, 900, 0, 1500, 400);
     const d3 = drawing("d3", 3, 1600, 0, 2000, 400);
 
-    it("afterLanding fits a new drawing while following", () => {
-        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2, d3], undefined)).toEqual({ fit: "d3", fresh: null });
+    it("afterLanding fits a new drawing while following, and a seen canvas leaves it read", () => {
+        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2, d3], undefined, true)).toEqual({
+            fit: "d3",
+            unread: null,
+        });
     });
 
-    it("afterLanding marks a new drawing fresh while on an earlier one, and fits nothing", () => {
-        expect(afterLanding(["d1", "d2"], false, "d1", [d1, d2, d3], undefined)).toEqual({ fit: null, fresh: "d3" });
+    it("afterLanding still fits a new drawing while following on a canvas nobody sees, but leaves it unread", () => {
+        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2, d3], undefined, false)).toEqual({
+            fit: "d3",
+            unread: "d3",
+        });
+    });
+
+    it("afterLanding marks a new drawing unread while on an earlier one, and fits nothing", () => {
+        expect(afterLanding(["d1", "d2"], false, "d1", [d1, d2, d3], undefined, true)).toEqual({
+            fit: null,
+            unread: "d3",
+        });
     });
 
     it("afterLanding fits the first drawing of an empty board, which follows", () => {
-        expect(afterLanding([], true, null, [d1], undefined)).toEqual({ fit: "d1", fresh: null });
+        expect(afterLanding([], true, null, [d1], undefined, true)).toEqual({ fit: "d1", unread: null });
     });
 
-    it("afterLanding refits an edit of the drawing in view", () => {
-        expect(afterLanding(["d1", "d2"], false, "d1", [d1, d2], "d1")).toEqual({ fit: "d1", fresh: null });
-        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2], "d2")).toEqual({ fit: "d2", fresh: null });
+    it("afterLanding refits an edit of the drawing in view, unread only on a canvas nobody sees", () => {
+        expect(afterLanding(["d1", "d2"], false, "d1", [d1, d2], "d1", true)).toEqual({ fit: "d1", unread: null });
+        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2], "d2", true)).toEqual({ fit: "d2", unread: null });
+        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2], "d2", false)).toEqual({ fit: "d2", unread: "d2" });
     });
 
-    it("afterLanding leaves the view alone for an edit of a drawing out of view", () => {
-        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2], "d1")).toEqual({ fit: null, fresh: null });
+    it("afterLanding leaves the view alone for an edit of a drawing out of view, and marks it unread", () => {
+        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2], "d1", true)).toEqual({ fit: null, unread: "d1" });
     });
 
     it("afterLanding does nothing when no drawing was added and none edited", () => {
-        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2], undefined)).toEqual({ fit: null, fresh: null });
-        expect(afterLanding(["d1", "d2"], false, null, [d1, d2], undefined)).toEqual({ fit: null, fresh: null });
+        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2], undefined, true)).toEqual({ fit: null, unread: null });
+        expect(afterLanding(["d1", "d2"], false, null, [d1, d2], undefined, false)).toEqual({
+            fit: null,
+            unread: null,
+        });
+        // the edited drawing is not on the board
+        expect(afterLanding(["d1", "d2"], false, null, [d1, d2], "gone", false)).toEqual({ fit: null, unread: null });
     });
 
     it("afterLanding treats a new drawing as new even when the answer names an edited id", () => {
         // an edit whose frame was gone lands new: the answer names the old id, the drawing is another
-        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2, d3], "d2")).toEqual({ fit: "d3", fresh: null });
-        expect(afterLanding(["d1", "d2"], false, "d2", [d1, d2, d3], "d2")).toEqual({ fit: null, fresh: "d3" });
+        expect(afterLanding(["d1", "d2"], true, "d2", [d1, d2, d3], "d2", true)).toEqual({ fit: "d3", unread: null });
+        expect(afterLanding(["d1", "d2"], false, "d2", [d1, d2, d3], "d2", true)).toEqual({
+            fit: null,
+            unread: "d3",
+        });
+    });
+
+    it("afterLanding on a closed board's file leaves what the answer drew unread", () => {
+        expect(afterLanding(["d1"], false, null, [d1, d2], undefined, false)).toEqual({ fit: null, unread: "d2" });
+        expect(afterLanding(["d1", "d2"], false, null, [d1, d2], "d1", false)).toEqual({ fit: null, unread: "d1" });
     });
 });
 

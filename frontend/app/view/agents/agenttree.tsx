@@ -102,6 +102,8 @@ import { openBoardsAtom } from "../boards/boardentries";
 import { boardLink } from "../boards/boardlinks";
 import { dismissBoard, dockBubble, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
+import { BoardUnreadBadge } from "../boards/boardunreadbadge";
+import { boardUnreadAtom, boardUnreadCountAtom } from "../boards/boardunreadstore";
 import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "../library/boarddelete";
 import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/boardrename";
 import { showLibraryBoard } from "../library/librarystore";
@@ -4300,6 +4302,8 @@ function BoardRow({
     // lit while the pointer is on one of its bubbles' rows (bubbleHoverProps); only this row redraws when it changes
     const key = `${row.boardProject}/${row.boardId}`;
     const lit = useAtomValue(useMemo(() => atom((get) => get(hoveredBubbleBoardAtom) === key), [key])) && !open;
+    // drawings the drawer added or changed that you have not seen: a count and a bold name, as an agent's unread turns
+    const unread = useAtomValue(boardUnreadCountAtom(key));
     return (
         <div
             data-tree-board={row.boardId}
@@ -4341,11 +4345,16 @@ function BoardRow({
                 ) : (
                     <span
                         data-tree-board-name
-                        className={cn("min-w-0 flex-1 truncate text-[12px]", open ? "text-ink-hi" : "text-secondary")}
+                        className={cn(
+                            "min-w-0 flex-1 truncate text-[12px]",
+                            open ? "text-ink-hi" : unread > 0 ? "text-primary" : "text-secondary",
+                            unread > 0 && "font-semibold"
+                        )}
                     >
                         {row.name}
                     </span>
                 )}
+                {unread > 0 ? <BoardUnreadBadge count={unread} attr="data-tree-board-unread" /> : null}
             </div>
             {/* line 2, the Flat list's only: the project the board is in, as every Flat row has it */}
             {where !== "" ? (
@@ -5092,11 +5101,14 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const openBoards = useAtomValue(openBoardsAtom);
     const boardList = useBoardList("");
     const hiddenBoards = useAtomValue(hiddenBoardsAtom);
+    // a board with a drawing you have not seen stays listed (treeBoards)
+    const unreadBoards = useAtomValue(boardUnreadAtom);
     // which agent is a bubble of which board: a bubble's row stays where it is and says which board (markBubbles)
     const bubbles = useAtomValue(boardBubblesAtom);
     const boards = useMemo(
-        () => treeBoards(boardList, new Set(openBoards.keys()), agents, hiddenBoards),
-        [boardList, openBoards, agents, hiddenBoards]
+        () =>
+            treeBoards(boardList, new Set(openBoards.keys()), agents, hiddenBoards, new Set(Object.keys(unreadBoards))),
+        [boardList, openBoards, agents, hiddenBoards, unreadBoards]
     );
     // every board's name, closed ones too, so a bubble's row names its board (markBubbles)
     const boardNames = useMemo(

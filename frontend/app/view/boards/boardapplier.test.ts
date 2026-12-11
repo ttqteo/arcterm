@@ -58,6 +58,7 @@ import { startBoardApplier, undoBoardTurn, type BoardApplierModel } from "./boar
 import { parseBoardFile, type BoardScene } from "./boardmodel";
 import { boardListAtom, boardTalkAtom, registerLiveBoard, type LiveBoard } from "./boardstore";
 import type { TurnUndo } from "./boardundo";
+import { boardUnreadAtom } from "./boardunreadstore";
 
 const BOARD = "0a1b2c3d";
 const OTHER_BOARD = "9f8e7d6c";
@@ -130,8 +131,11 @@ beforeEach(() => {
     globalStore.set(boardTalkAtom(BOARD), null);
     globalStore.set(boardListAtom("arcterm"), null);
     globalStore.set(boardListAtom(""), null);
+    globalStore.set(boardUnreadAtom, {});
     showAgent("cockpit", undefined);
 });
+
+const UNREAD_KEY = `arcterm/${BOARD}`;
 
 afterEach(() => {
     stop();
@@ -169,6 +173,53 @@ describe("landing answers", () => {
         expect(undo.added.map((a) => a.id).sort()).toEqual(["a-1-r", frame?.id].sort());
         expect(undo.changed).toEqual([]);
         expect(pushToast).not.toHaveBeenCalled();
+    });
+
+    it("marks the drawing it lands on a closed board unread, and nothing when the answer fails", async () => {
+        rpc.BoardAnswerInboxCommand.mockResolvedValue([answer({ title: "Request flow" })]);
+        stop = startBoardApplier(model);
+        emit({ project: "arcterm", boardid: BOARD, what: "answer" });
+        await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledOnce());
+        const frame = parseBoardFile(rpc.BoardSaveCommand.mock.calls[0][1].data).elements.find(
+            (el) => el.type === "frame"
+        );
+        expect(globalStore.get(boardUnreadAtom)).toEqual({ [UNREAD_KEY]: [frame?.id] });
+
+        globalStore.set(boardUnreadAtom, {});
+        rpc.BoardAnswerInboxCommand.mockResolvedValue([answer({ id: "a-bad", add: "not json" })]);
+        emit({ project: "arcterm", boardid: BOARD, what: "answer" });
+        await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledTimes(2));
+        expect(globalStore.get(boardUnreadAtom)).toEqual({});
+    });
+
+    it("marks the drawing an edit answer changes on a closed board unread", async () => {
+        const drawn = JSON.stringify({
+            arc: { name: "Startup", createdts: 1 },
+            elements: [
+                {
+                    id: "f1",
+                    type: "frame",
+                    name: "Request flow",
+                    customData: { arcDrawing: 1 },
+                    x: 0,
+                    y: 0,
+                    width: 400,
+                    height: 300,
+                    isDeleted: false,
+                    frameId: null,
+                    version: 1,
+                },
+            ],
+            appState: {},
+            files: {},
+        });
+        rpc.BoardReadCommand.mockResolvedValue({ ...readRtn("rev-1"), data: drawn });
+        rpc.BoardAnswerInboxCommand.mockResolvedValue([answer({ drawingid: "f1" })]);
+        stop = startBoardApplier(model);
+        emit({ project: "arcterm", boardid: BOARD, what: "answer" });
+        await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledOnce());
+        expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].error).toBeUndefined();
+        expect(globalStore.get(boardUnreadAtom)).toEqual({ [UNREAD_KEY]: ["f1"] });
     });
 
     // a closed board's file holds a loose rectangle and no frame: yours, unless the drawer's drawings stand on the board
@@ -366,6 +417,30 @@ describe("undoing a turn", () => {
         });
         expect(pushToast).toHaveBeenCalledOnce();
         expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Undid the turn", level: "info" });
+    });
+
+    it("on a closed board drops the marks the undo makes stale: the drawing it took back and the ones it removed", async () => {
+        const frame = (id: string, n: number) =>
+            rect(id, 1, { type: "frame", name: id, customData: { arcDrawing: n }, width: 400, height: 300 });
+        // the turn changed "moved" inside f1; f2 was unread before it and stays so; "gone" is no longer on the board
+        rpc.BoardUndoBeginCommand.mockResolvedValue(
+            snapshotOf({
+                added: [{ id: "new", version: 1 }],
+                changed: [{ before: rect("moved", 2, { frameId: "f1" }), deleted: false, prev: "new", version: 3 }],
+            })
+        );
+        rpc.BoardReadCommand.mockResolvedValue(
+            fileOf("rev-1", [
+                frame("f1", 1),
+                frame("f2", 2),
+                rect("new", 1, { frameId: "f1" }),
+                rect("moved", 3, { frameId: "f1", x: 500 }),
+            ])
+        );
+        globalStore.set(boardUnreadAtom, { [UNREAD_KEY]: ["f1", "f2", "gone"], "arcterm/other": ["x"] });
+        await undoBoardTurn("arcterm", BOARD);
+        expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Undid the turn" });
+        expect(globalStore.get(boardUnreadAtom)).toEqual({ [UNREAD_KEY]: ["f2"], "arcterm/other": ["x"] });
     });
 
     it("leaves a shape edited since alone, and says how many it kept", async () => {

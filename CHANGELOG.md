@@ -35,6 +35,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A board shows what the drawer drew while you were not looking: its row in the Agent list gets a count and a bold
+  name, and each drawing you have not seen has a dot on its chip until it is in view. The marks survive a restart.
 - A brainstorm whose every decision is yours offers Check with a builder on its sidebar row, so you can start the check
   without opening the agent.
 

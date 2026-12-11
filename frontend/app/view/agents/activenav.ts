@@ -10,6 +10,7 @@ import { boardBubblesAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom } from "../boards/boardsplitstore";
 import { boardListAtom } from "../boards/boardstore";
+import { boardUnreadAtom } from "../boards/boardunreadstore";
 import { briefingStateAtom } from "../jarvis/briefingstore";
 import { blockPlacesAtom, madeBlocksAtom } from "./agentgroupstore";
 import type { AgentsViewModel } from "./agents";
@@ -84,7 +85,8 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
                 boardList,
                 new Set(globalStore.get(openBoardsAtom).keys()),
                 agents,
-                globalStore.get(hiddenBoardsAtom)
+                globalStore.get(hiddenBoardsAtom),
+                new Set(Object.keys(globalStore.get(boardUnreadAtom)))
             ),
             // which agent is a bubble of which board: a bubble's row says so (markBubbles)
             bubbles: globalStore.get(boardBubblesAtom),
