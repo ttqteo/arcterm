@@ -28,6 +28,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/consult"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/harnessupdate"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/jarvisvolunteer"
@@ -535,6 +536,9 @@ func main() {
 	wavebase.BuildTime = BuildTime
 	wshutil.DefaultRouter = wshutil.NewWshRouter()
 	wshutil.DefaultRouter.SetAsRootRouter()
+	// a ref read that only shows its answer (the cards, the rail, the Verify tile) takes one read this long before
+	// instead of starting git again (pkg/gitexec)
+	gitexec.SetReuseWindow(3 * time.Second)
 
 	err := grabAndRemoveEnvVars()
 	if err != nil {

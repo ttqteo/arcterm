@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 )
 
 // a fixed identity and session-start dates make identical inputs rebuild identical shas, and let a machine
@@ -39,12 +41,28 @@ type Checkout struct {
 	Head   string
 }
 
-// git runs git in dir; env nil inherits wavesrv's environment. The error carries git's stderr.
+// git runs git in dir; env nil inherits wavesrv's environment. The error carries git's stderr. A plain call (no env,
+// no stdin) goes through gitexec.Output, so a read shares an identical one under way; the others (a private index, a
+// path list on stdin) run on their own.
 func git(ctx context.Context, dir string, env []string, stdin io.Reader, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = env
-	cmd.Stdin = stdin
-	out, err := cmd.Output()
+	full := append([]string{"-C", dir}, args...)
+	var out string
+	var err error
+	if env == nil && stdin == nil {
+		out, err = gitexec.Output(ctx, full...)
+	} else {
+		cmd := gitexec.Command(ctx, full...)
+		cmd.Env = env
+		cmd.Stdin = stdin
+		var b []byte
+		b, err = cmd.Output()
+		out = string(b)
+		// the builds of B and H write a private index only (GIT_INDEX_FILE): no ref and no work tree moves, so the
+		// reads the rail and the cards keep stay good
+		if !privateIndex(env) {
+			gitexec.Ran(full)
+		}
+	}
 	if err != nil {
 		name := strings.Join(args, " ")
 		var ee *exec.ExitError
@@ -53,7 +71,16 @@ func git(ctx context.Context, dir string, env []string, stdin io.Reader, args ..
 		}
 		return "", fmt.Errorf("git %s: %w", name, err)
 	}
-	return string(out), nil
+	return out, nil
+}
+
+func privateIndex(env []string) bool {
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "GIT_INDEX_FILE=") {
+			return true
+		}
+	}
+	return false
 }
 
 // CheckoutOf reads dir's repository: ErrNotRepo outside one, ErrNoCommits on an unborn HEAD.
@@ -218,7 +245,7 @@ type catFile struct {
 }
 
 func (c *catFile) start() error {
-	c.cmd = exec.CommandContext(c.ctx, "git", "-C", c.root, "cat-file", "--batch")
+	c.cmd = gitexec.Command(c.ctx, "-C", c.root, "cat-file", "--batch")
 	in, err := c.cmd.StdinPipe()
 	if err != nil {
 		return err

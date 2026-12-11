@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
 	"github.com/wavetermdev/waveterm/pkg/consult"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/sessionarchive"
@@ -335,7 +335,7 @@ func readProjectDocs(ctx context.Context, dir string) (projectDocs, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 		gctx, cancel := context.WithTimeout(ctx, projectDocTimeout)
 		defer cancel()
-		out, err := exec.CommandContext(gctx, "git", "-c", "core.quotePath=false", "-C", dir, "log",
+		out, err := gitexec.Command(gctx, "-c", "core.quotePath=false", "-C", dir, "log",
 			fmt.Sprintf("--since=%d.days", agentsessions.DigestWindowDays), fmt.Sprintf("-%d", sessionideas.MaxCommitsRead), "--format=%s").Output()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("git log in %s: %w", dir, err))

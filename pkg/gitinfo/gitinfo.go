@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 )
 
 // gitTimeout bounds one git call. A var only so a test package can raise it (UseTimeoutForTest).
@@ -57,11 +59,11 @@ type Changes struct {
 }
 
 // quotePath off: without -z, git octal-escapes a non-ASCII path ("t\303\252n.txt") in numstat, so its
-// row never matched the raw path `status -z` prints and the file read as uncounted.
+// row never matched the raw path `status -z` prints and the file read as uncounted. Through gitexec.Output: a read
+// shares an identical one already running (the rail, the cards, the Diff surface and the Verify read ask the same
+// checkout the same things), and a write ends the reuse of the reads before it.
 func run(ctx context.Context, cwd string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false", "-C", cwd}, args...)...)
-	out, err := cmd.Output()
-	return string(out), err
+	return gitexec.Output(ctx, append([]string{"-c", "core.quotePath=false", "-C", cwd}, args...)...)
 }
 
 // upstreamArgs is the read that names HEAD's upstream; git exits non-zero for a branch with none.
@@ -887,12 +889,14 @@ func ListBranches(ctx context.Context, repoPath string, includeRemotes bool) ([]
 
 // runErr is like run but captures stderr into the error (for write operations where the cause matters).
 func runErr(ctx context.Context, cwd string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", cwd}, args...)...)
+	full := append([]string{"-C", cwd}, args...)
+	cmd := gitexec.Command(ctx, full...)
 	// stdout alone is the result, since callers parse it (a patch, ls-files -z); stderr (an autocrlf warning, a
 	// fatal) goes only into the error
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	gitexec.Ran(full)
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
@@ -1848,9 +1852,11 @@ type SyncResult struct {
 // appears. It keeps run's cmd.Output(), so failureOf finds git's stderr on the ExitError. No network git command
 // runs any other way.
 func runNet(ctx context.Context, cwd string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false", "-C", cwd}, args...)...)
+	full := append([]string{"-c", "core.quotePath=false", "-C", cwd}, args...)
+	cmd := gitexec.Command(ctx, full...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.Output()
+	gitexec.Ran(full)
 	return string(out), err
 }
 
@@ -1967,9 +1973,11 @@ type CommitResult struct {
 // limit touches it, and a hook may write its reason to either stream. Paths are literal: a ticked
 // "app/[id]/page.tsx" must not also match "app/i/page.tsx" and carry that change into the commit.
 func runInput(ctx context.Context, cwd, input string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "-c", "core.quotePath=false", "-C", cwd}, args...)...)
+	full := append([]string{"--literal-pathspecs", "-c", "core.quotePath=false", "-C", cwd}, args...)
+	cmd := gitexec.Command(ctx, full...)
 	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.CombinedOutput()
+	gitexec.Ran(full)
 	return string(out), err
 }
 

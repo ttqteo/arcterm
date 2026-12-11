@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/claudeaccount"
 	"github.com/wavetermdev/waveterm/pkg/claudequota"
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/runqueue"
@@ -69,7 +69,7 @@ var (
 	}
 	// runStartGit runs git in dir and returns the lines it printed.
 	runStartGit = func(ctx context.Context, dir string, args ...string) ([]string, error) {
-		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...).Output()
+		out, err := gitexec.Command(ctx, append([]string{"-C", dir}, args...)...).Output()
 		if err != nil {
 			return nil, fmt.Errorf("git %s in %s: %w", strings.Join(args, " "), dir, err)
 		}

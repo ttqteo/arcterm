@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wcore"
@@ -631,7 +632,7 @@ func docDiff(ctx context.Context, oldText, newText, name string) (string, error)
 		}
 	}
 	// relative paths keep the temp dir out of the headers
-	cmd := exec.CommandContext(ctx, "git", "diff", "--no-index", "--no-color", "--no-ext-diff", "round1/"+name, "round2/"+name)
+	cmd := gitexec.Command(ctx, "diff", "--no-index", "--no-color", "--no-ext-diff", "round1/"+name, "round2/"+name)
 	cmd.Dir, cmd.WaitDelay = dir, gitWaitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

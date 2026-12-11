@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/wavetermdev/waveterm/pkg/claudeaccount"
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -149,6 +150,9 @@ func (ws *WshServer) ListBranchesCommand(ctx context.Context, data wshrpc.Comman
 }
 
 func (ws *WshServer) GitChangesCommand(ctx context.Context, data wshrpc.CommandGitChangesData) (*wshrpc.CommandGitChangesRtnData, error) {
+	// the cards, the rail, the Diff surface and the commit panel show what this reads, and ask it of one checkout
+	// many times over: its ref reads may take an answer read moments before (gitexec.AllowReuse)
+	ctx = gitexec.AllowReuse(ctx)
 	ref := data.Ref
 	baseBranch := ""
 	if data.BranchBase {

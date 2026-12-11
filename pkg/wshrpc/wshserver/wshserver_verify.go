@@ -10,6 +10,7 @@ import (
 	"log"
 	"sync/atomic"
 
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/verifyruns"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -165,8 +166,10 @@ func (ws *WshServer) VerifyReportCommand(ctx context.Context, data wshrpc.Comman
 }
 
 // GetVerifyStateCommand derives the agent's rows, warning and verdict, reading the watched changes in the agent's
-// checkout (data.Cwd) now.
+// checkout (data.Cwd) now. The Verify tile only shows it, so its ref reads may take an answer read moments before
+// (gitexec.AllowReuse); the gate (VerifyGateCommand) decides a merge and reads afresh.
 func (ws *WshServer) GetVerifyStateCommand(ctx context.Context, data wshrpc.CommandVerifyStateData) (*wshrpc.VerifyStateData, error) {
+	ctx = gitexec.AllowReuse(ctx)
 	store, err := currentVerifyStore()
 	if err != nil {
 		return nil, err

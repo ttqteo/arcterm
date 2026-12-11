@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/jobqueue"
 	"github.com/wavetermdev/waveterm/pkg/memgate"
 )
@@ -385,7 +386,7 @@ func exitedWith(err error) bool {
 // verifyGit runs git in dir with env added and returns its trimmed stdout. Its stderr (an
 // autocrlf warning, say) stays out of the result and goes into the error on a failure.
 func verifyGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := gitexec.Command(ctx, append([]string{"-C", dir}, args...)...)
 	cmd.Env = append(os.Environ(), append(env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")...)
 	cmd.WaitDelay = 10 * time.Second
 	var stdout, stderr bytes.Buffer

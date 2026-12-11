@@ -19,6 +19,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/claudequota"
 	"github.com/wavetermdev/waveterm/pkg/dume"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/jobqueue"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
@@ -341,7 +342,7 @@ func dumeLiveRuns(ctx context.Context) ([]*waveobj.Run, error) {
 func dumeBranchAhead(ctx context.Context, projectPath, branch string) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, dumeGitWait)
 	defer cancel()
-	err := exec.CommandContext(ctx, "git", "-C", projectPath, "show-ref", "--verify", "-q", "refs/heads/"+branch).Run()
+	err := gitexec.Command(ctx, "-C", projectPath, "show-ref", "--verify", "-q", "refs/heads/"+branch).Run()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == 1 {
@@ -349,7 +350,7 @@ func dumeBranchAhead(ctx context.Context, projectPath, branch string) (int, erro
 		}
 		return 0, fmt.Errorf("git show-ref %s in %s: %w", branch, projectPath, err)
 	}
-	out, err := exec.CommandContext(ctx, "git", "-C", projectPath, "rev-list", "--count", "HEAD.."+branch).Output()
+	out, err := gitexec.Command(ctx, "-C", projectPath, "rev-list", "--count", "HEAD.."+branch).Output()
 	if err != nil {
 		return 0, fmt.Errorf("git rev-list HEAD..%s in %s: %w", branch, projectPath, err)
 	}
