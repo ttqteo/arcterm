@@ -67,6 +67,9 @@ and a picture given to a line that is not big.
 - arcterm starts far fewer git processes while agents work: the cards, the rail, the Diff surface and the Verify tile
   share their git reads of a checkout, and on Windows each git call is one process instead of two. Windows 11 leaks
   kernel memory with process launches, so this also slows that leak.
+- arcterm stays quicker to answer while agents work: an agent's live conversation is read into its card only while a
+  card, the Sidecar or another view shows it, not on every new line for every working agent (up to 90 ms each on a
+  long session).
 
 ### Fixed
 
