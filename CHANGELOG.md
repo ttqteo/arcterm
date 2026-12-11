@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.8 — 2026-12-11
+
 ### Added
 
 - A sleeping agent's row shows a × when you hover it, to close the agent without opening its menu. It asks first,
