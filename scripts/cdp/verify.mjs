@@ -17,6 +17,7 @@ import {
     unknownScenarios,
 } from "./report.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
+import { stickyHeadsStep } from "./stickyheads.mjs";
 
 const only = process.argv.slice(2).filter((a) => !a.startsWith("-"));
 const unknown = unknownScenarios(SCENARIOS, only);
@@ -142,6 +143,9 @@ for (const scenario of chosen) {
         // last used), so the shot here would only show what an earlier scenario left
         if (scenario.gotoShot !== false) await h.shot(`cdp-shots/${scenario.name}.png`);
         const steps = await scenario.assert(h, ctx);
+        // every scenario, on what it left on screen: no sticky row pinned inside a box of the transcript (stickyheads.mjs)
+        const sticky = await stickyHeadsStep(h, (ms) => new Promise((r) => setTimeout(r, ms)));
+        if (sticky != null) steps.push(sticky);
         results.push({ name: scenario.name, steps });
     } catch (e) {
         results.push({ name: scenario.name, steps: [], error: String(e?.message ?? e) });
