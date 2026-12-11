@@ -25,6 +25,10 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **By work grouping answers again.** After installing, with the Agent list in By work and an agent no
+  initiative holds, wait a minute and read `waveapp.log`: no more `agentgroup: the grouping turn failed` every ~45 s
+  (1067 of them on 2026-12-11), and the agent lands in a named block. A failure line now says how long it ran; it
+  should come at most a few times an hour. Commit: fix(agentgroup) 40 s RPC timeout and backoff (`13ef08af4`).
 - [ ] (arcterm) **Agent edits checks got cheaper (Kael port).** After installing, let a Claude agent with a long
   conversation work for ten minutes with its card or the Diff surface open, then read the `agentedits:` lines in
   `waveapp.log`: `cache=hit` and `cache=reuse` should mostly be under 50 ms (before: 438 ms and 374 ms on average,
