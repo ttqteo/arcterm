@@ -50,7 +50,6 @@ import {
     CornerUpLeft,
     Diamond,
     ExternalLink,
-    EyeOff,
     FileDiff,
     Folder,
     FolderInput,
@@ -149,7 +148,6 @@ import {
     terminalRowState,
     terminalShows,
     treeBoards,
-    treeFolder,
     treeNavIds,
     type CouncilRowSeat,
     type CouncilRowVM,
@@ -339,14 +337,7 @@ import { FINAL_FILL, PIP_FILL, SEG_FILL, taskStrip, taskStripLabel } from "./run
 import { planReviewLensTitle } from "./runtimeline";
 import { runtimeMeta } from "./runtimemeta";
 import { showServiceMenu } from "./servicemenu";
-import {
-    canRestart,
-    hiddenFromTree,
-    serviceHeaderLine,
-    serviceRowWords,
-    serviceTreeWords,
-    treeServiceInput,
-} from "./servicesmodel";
+import { canRestart, serviceHeaderLine, serviceRowWords, serviceTreeWords, treeServiceInput } from "./servicesmodel";
 import {
     ensureServicesFeed,
     hiddenServicesAtom,
@@ -4560,39 +4551,6 @@ function ElsewhereRow({ model, agents, asking }: { model: AgentsViewModel; agent
     );
 }
 
-// The apps the person hid from the tree (a service row's Hide), as one line at the list's foot: its click lists them,
-// each to show again, so a Hide is never a dead end. Showing one puts its row back where it was.
-function HiddenAppsRow({ apps }: { apps: ServiceStatus[] }) {
-    const menu = (e: React.MouseEvent) => {
-        const items: ContextMenuItem[] = apps.map((s) => ({
-            label: `Show ${s.name}`,
-            click: () => setServiceHidden(s.id, false),
-        }));
-        if (apps.length > 1) {
-            items.push(
-                { type: "separator" },
-                { label: "Show all", click: () => apps.forEach((s) => setServiceHidden(s.id, false)) }
-            );
-        }
-        ContextMenuModel.getInstance().showContextMenu(items, e);
-    };
-    return (
-        <button
-            type="button"
-            data-agent-hidden-apps={apps.length}
-            title={apps.map((s) => s.name).join(", ")}
-            onClick={menu}
-            onContextMenu={menu}
-            className="flex w-full cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[5px] text-left text-[11.5px] tabular-nums text-ink-mid transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary"
-        >
-            <EyeOff size={11} aria-hidden className="flex-none" />
-            <span className="min-w-0 truncate">
-                {apps.length} hidden {apps.length === 1 ? "app" : "apps"}
-            </span>
-        </button>
-    );
-}
-
 // memo: a surface switch re-renders AgentSurface in the same commit that flips it to display:none, and a
 // render there has motion measure every layout="position" row at (0,0) and start sliding it there, so
 // returning within the ~400ms tween shows the whole list shrinking back into place.
@@ -5188,14 +5146,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const { services, serviceTabs } = useMemo(
         () => treeServiceInput(serviceList ?? [], focusId, hiddenServices),
         [serviceList, focusId, hiddenServices]
-    );
-    // the hidden ones the list's foot names, in the project the tree is filtered to (the others are not in view)
-    const hiddenApps = useMemo(
-        () =>
-            hiddenFromTree(serviceList ?? [], focusId, hiddenServices).filter(
-                (s) => !filtered || treeFolder(s.project, roots) === filter
-            ),
-        [serviceList, focusId, hiddenServices, filtered, filter, roots]
     );
     // a hidden service opened again (its tab selected, from the palette or Setup → Tools) is back in the tree for good
     useEffect(() => {
@@ -5971,7 +5921,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 {elsewhere.agents > 0 ? (
                     <ElsewhereRow model={model} agents={elsewhere.agents} asking={elsewhere.asking} />
                 ) : null}
-                {hiddenApps.length > 0 ? <HiddenAppsRow apps={hiddenApps} /> : null}
             </div>
             <AnimatePresence>
                 {pairing != null && treeRef.current != null ? (

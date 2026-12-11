@@ -3,10 +3,15 @@
 
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import { cn } from "@/util/util";
-import { useAtom } from "jotai";
-import { Check, ChevronDown } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useAtom, useAtomValue } from "jotai";
+import { Check, ChevronDown, EyeOff } from "lucide-react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { treeFoldedAtom } from "../boards/boardsplitstore";
+import type { AgentsViewModel } from "./agents";
+import { ALL_PROJECTS, treeFolder } from "./agentsidebarmodel";
+import { projectsAtom } from "./projectsstore";
+import { hiddenFromTree } from "./servicesmodel";
+import { hiddenServicesAtom, servicesAtom, setServiceHidden } from "./servicesstore";
 import { TREE_MODES, treeModeButtonCopy } from "./treemodes";
 import type { TreeMode } from "./treeorder";
 import { treeModeAtom } from "./treeviewstore";
@@ -18,6 +23,10 @@ import { treeModeAtom } from "./treeviewstore";
 // (treeFoldedAtom), and the words and chevron beside it open the menu of modes. The list's own options live here, where
 // the list is named, instead of on a strip beside it (agenttreeslot.tsx draws that strip only while the list is folded,
 // to list the agents as dots and open the peek card).
+//
+// Under the modes the menu names the apps the person hid from the list (a service row's Hide), each to show again, so a
+// Hide is never a dead end. The part is there only while something in the filtered project is hidden, and the button
+// carries no badge: the list's foot stays free of a line for them.
 
 // A sidebar panel: a frame with a column at its left, the glyph VS Code and Edge use for their side bar. When the list is
 // grouped the column carries two short strokes, one per group; with no grouping it is bare, so the drawing itself says
@@ -56,7 +65,27 @@ const HALF =
 const ROW =
     "flex w-full cursor-pointer items-center gap-2 rounded-[5px] px-2.5 py-1.5 text-left text-[12.5px] hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none";
 
-export function RailModeButton() {
+// the hidden apps in the project the list is filtered to (the others are not in view), in the services' order
+function useHiddenApps(model: AgentsViewModel): ServiceStatus[] {
+    const list = useAtomValue(servicesAtom);
+    const hidden = useAtomValue(hiddenServicesAtom);
+    const focusId = useAtomValue(model.focusIdAtom);
+    const filter = useAtomValue(model.projectFilterAtom);
+    const projects = useAtomValue(projectsAtom);
+    return useMemo(() => {
+        const roots = new Map<string, string>();
+        for (const [name, project] of Object.entries(projects ?? {})) {
+            if (project?.path) {
+                roots.set(name, project.path);
+            }
+        }
+        return hiddenFromTree(list ?? [], focusId, hidden).filter(
+            (s) => filter === ALL_PROJECTS || treeFolder(s.project, roots) === filter
+        );
+    }, [list, hidden, focusId, filter, projects]);
+}
+
+export function RailModeButton({ model }: { model: AgentsViewModel }) {
     const [mode, setMode] = useAtom(treeModeAtom);
     const [folded, setFolded] = useAtom(treeFoldedAtom);
     const [open, setOpen] = useState(false);
@@ -71,6 +100,11 @@ export function RailModeButton() {
     };
     const pick = (next: TreeMode) => {
         setMode(next);
+        close(true);
+    };
+    const hiddenApps = useHiddenApps(model);
+    const show = (apps: ServiceStatus[]) => {
+        apps.forEach((s) => setServiceHidden(s.id, false));
         close(true);
     };
     // folding shuts an open menu: the list slides away under it, and a menu left open over the gap reads as though the
@@ -90,7 +124,7 @@ export function RailModeButton() {
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") {
             return;
         }
-        const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+        const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]')];
         const at = rows.indexOf(document.activeElement as HTMLElement);
         const step = e.key === "ArrowDown" ? 1 : -1;
         e.preventDefault();
@@ -170,6 +204,46 @@ export function RailModeButton() {
                             {m.label}
                         </button>
                     ))}
+                    {hiddenApps.length > 0 ? (
+                        <div role="group" aria-label="Hidden apps" data-rail-hidden-apps={hiddenApps.length}>
+                            <div role="separator" className="mx-1.5 my-1 h-px bg-edge-mid" />
+                            <div
+                                aria-hidden
+                                className="flex items-center gap-2 px-2.5 pb-0.5 pt-1 text-[11px] text-muted"
+                            >
+                                <span className="flex w-3 flex-none items-center justify-center">
+                                    <EyeOff size={11} />
+                                </span>
+                                Hidden apps
+                            </div>
+                            {hiddenApps.map((s) => (
+                                <button
+                                    key={s.id}
+                                    type="button"
+                                    role="menuitem"
+                                    data-rail-show-app={s.id}
+                                    title={`Show ${s.name} in the Agent list`}
+                                    onClick={() => show([s])}
+                                    className={cn(ROW, "text-secondary")}
+                                >
+                                    <span className="w-3 flex-none" />
+                                    <span className="min-w-0 flex-1 truncate">Show {s.name}</span>
+                                </button>
+                            ))}
+                            {hiddenApps.length > 1 ? (
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    data-rail-show-app="all"
+                                    onClick={() => show(hiddenApps)}
+                                    className={cn(ROW, "text-secondary")}
+                                >
+                                    <span className="w-3 flex-none" />
+                                    Show all
+                                </button>
+                            ) : null}
+                        </div>
+                    ) : null}
                 </div>
             </PopoverReveal>
         </div>

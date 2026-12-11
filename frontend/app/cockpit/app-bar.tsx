@@ -155,7 +155,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                     Library too) stays and stands alone */}
                 <div data-bar-split className="flex items-center">
                     <ProjectSwitcher model={model} variant="bar" joined={onAgent} />
-                    {onAgent ? <RailModeButton /> : null}
+                    {onAgent ? <RailModeButton model={model} /> : null}
                 </div>
             </div>
 

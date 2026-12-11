@@ -25,6 +25,10 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-11
+- [ ] (arcterm) **Hidden apps in the list's menu** (`railmodebutton.tsx` Hidden apps part; end state checked by
+  rail-mode 9, motion not traced). Hide a running app from its row in the Agent list: the row leaves, and no line
+  appears at the list's foot. Open By work ▾: the menu opens on its usual reveal with a Hidden apps part under the
+  modes; click Show: the menu closes and the row comes back. Hide two and pick Show all fast, twice: nothing stuck.
 - [ ] (arcterm) **Folded Agent list shows boards** (`treepeek.tsx` BoardPeekRow, strip mark; end state checked by
   boards-split 13b, motion not traced). Fold the Agent list, open a board with no bubble from Library: the strip's lit
   tile glides from the agent's dot to the board's pen mark, and the mark brightens; pause on the strip: the card lists
