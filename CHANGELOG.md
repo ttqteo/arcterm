@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A Claude agent also keeps its reasoning effort when arcterm restarts or updates, and when it wakes from a sleep an
+  older version put it in: it no longer comes back on the default (high) after you set max.
+
 ## 1.18.9 — 2026-12-12
 
 ### Added

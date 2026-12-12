@@ -346,9 +346,15 @@ func takeRestoreNudge(blockId string, now time.Time) bool {
 	return takeNudge(blockId, now) != ""
 }
 
-// restoreStartArgs is the cmd:args a start runs: with the nudge when one is queued for this block. Only the
-// process gets it; the block keeps its plain resume, so a later relaunch does not repeat it.
+// restoreStartArgs is the cmd:args a start runs: a Claude resume on the effort its session's last /effort set, and
+// with the nudge when one is queued for this block. Only the process gets them; the block keeps its plain resume, so a
+// later relaunch does not repeat the nudge. The effort is read here, at every start, not only where a sleep writes its
+// args: the boot's restore of a live agent runs args no sleep wrote, and on 2026-12-12 agents slept by 1.18.8 woke
+// under 1.18.9 on the launch's effort, not the max each had set.
 func restoreStartArgs(blockId string, meta waveobj.MetaMapType, args []string) []string {
+	if transcript := restoreTranscript(meta); transcript != "" {
+		args = WithSessionEffort(args, transcript)
+	}
 	nudge := takeNudge(blockId, time.Now())
 	if nudge == "" {
 		return args

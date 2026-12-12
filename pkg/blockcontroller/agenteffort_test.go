@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
@@ -81,6 +82,39 @@ func TestWithEffortArg(t *testing.T) {
 		if got := WithEffortArg(c.args, c.level); !slices.Equal(got, c.want) || got == nil {
 			t.Errorf("%s: WithEffortArg = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// A resume started with args frozen before the session's last /effort (a sleep by an older build, the boot's restore of
+// a live agent) still comes back on that effort: the start reads it, as the 1.18.9 wakes of 2026-12-12 did not.
+func TestStartArgsPinTheSessionsEffort(t *testing.T) {
+	path := writeEffortTranscript(t, effortStdoutRecord("Set effort level to max (this session only): deepest."))
+	meta := agentMeta("claude", "--resume", "s")
+	meta[waveobj.MetaKey_AgentTranscriptPath] = path
+	args := []string{"--resume", "s"}
+	if got, want := restoreStartArgs(uuid.NewString(), meta, args), []string{"--resume", "s", "--effort", "max"}; !slices.Equal(got, want) {
+		t.Errorf("a resume ran %q, want %q", got, want)
+	}
+	if !slices.Equal(args, []string{"--resume", "s"}) {
+		t.Errorf("the block's own args changed: %q", args)
+	}
+	// the nudge stays the last word: it is claude's prompt
+	blockId := uuid.NewString()
+	queueRestoreNudge(blockId, time.Now())
+	if got, want := restoreStartArgs(blockId, meta, args), []string{"--resume", "s", "--effort", "max", restoreNudge}; !slices.Equal(got, want) {
+		t.Errorf("a nudged resume ran %q, want %q", got, want)
+	}
+	// a transcript of another session says nothing about this one
+	other := agentMeta("claude", "--resume", "t")
+	other[waveobj.MetaKey_AgentTranscriptPath] = path
+	if got := restoreStartArgs(uuid.NewString(), other, []string{"--resume", "t"}); !slices.Equal(got, []string{"--resume", "t"}) {
+		t.Errorf("another session's effort was pinned: %q", got)
+	}
+	// a launch, no resume: its own args stand
+	launch := agentMeta("claude", "--effort", "low", "do the task")
+	launch[waveobj.MetaKey_AgentTranscriptPath] = path
+	if got := restoreStartArgs(uuid.NewString(), launch, []string{"--effort", "low", "do the task"}); !slices.Equal(got, []string{"--effort", "low", "do the task"}) {
+		t.Errorf("a launch's args changed: %q", got)
 	}
 }
 
