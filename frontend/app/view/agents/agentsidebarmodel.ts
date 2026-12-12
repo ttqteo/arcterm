@@ -393,8 +393,13 @@ export type ProjectTreeRow =
     | { kind: "split"; project: string; shown: boolean; cells: TabSplitCell[] }
     // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A click opens it on
     // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only). Its bubbles
-    // keep their own rows, each marked with the board (markBubbles), none under it.
-    | ({ kind: "board"; project: string } & TreeBoard)
+    // keep their own rows, each marked with the board (markBubbles), none under it. `group` is the key of the Boards fold
+    // it is drawn under, one level in (boardgroups.ts), when its folder or block has one.
+    | ({ kind: "board"; project: string; group?: string } & TreeBoard)
+    // the fold that gathers a folder's or a block's boards when it lists two or more (boardgroups.ts groupBoards): `key`
+    // is what the person's open set is kept by, `count` every board it gathers, `shown` how many are drawn under it now
+    // (all while open; folded, the board on the stage and those with drawings you have not seen)
+    | { kind: "boards"; project: string; key: string; count: number; shown: number; open: boolean }
     | AgentBodyRow;
 
 // A board the tree lists: an open one, or a live chat's latest. `chatId` is the chat it reads

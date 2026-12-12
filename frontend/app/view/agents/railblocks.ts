@@ -90,8 +90,19 @@ export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
 const ENDS_BLOCK = new Set(["divider", "service", "terminal"]);
 
 // the kinds of row that head an item besides an agent's own top-level row; mirrors treeorder.ts treeItemKey, which needs
-// a whole row to name the item and so is not called here
-const ITEM_HEADS = new Set(["lead", "run", "board", "split", "council", "queuedentry", "startingrun", "parked"]);
+// a whole row to name the item and so is not called here. "boards" (boardgroups.ts) heads no item there, but it starts one
+// here so the Boards fold is never read as part of the item above it
+const ITEM_HEADS = new Set([
+    "lead",
+    "run",
+    "board",
+    "boards",
+    "split",
+    "council",
+    "queuedentry",
+    "startingrun",
+    "parked",
+]);
 
 /** What foldMarks reads of a row: its kind, the block a divider opens, and of an agent's row how deep it sits and whether
  *  it sleeps (`sleeping`, AgentVM's; one asleep while it waits on you, `asking`, still counts as awake). */
