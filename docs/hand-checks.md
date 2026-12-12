@@ -25,6 +25,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-12
+- [ ] (arcterm) **A woken agent keeps its /effort; a run takes `--reasoning`** (`WithSessionEffort` in
+  `pkg/blockcontroller/agenteffort.go`, `RunAgentOptions` in `pkg/jarvis/runexec.go`; c6d70f4d6, not tried in the app).
+  In a Claude agent type `/effort max`, Sleep it, Wake it: Chat's model chip reads max on its next turn and its
+  block's `cmd:args` end with `--effort max`. `/effort auto` then Sleep/Wake: no `--effort` is left. Then
+  `wsh runs start "say hi" --reasoning max`: the run's agent's `cmd:args` carry `--effort max` and its chip reads max.
 - [ ] (arcterm) **By work: boards and councils are loose rows again** (`flatlist.ts` blockRows; not seen in the app).
   In the Agent list, By work: no "Boards" or "Councils" divider; each board and council is a row of its own under the
   pinned agents and above the first block, a board's bubbles still under it. Drag a board among those rows: it moves;
