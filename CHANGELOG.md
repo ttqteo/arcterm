@@ -33,14 +33,15 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
-### Changed
-
-- In the Agent list's By work, each board and each council is a row of its own again, above the blocks, instead of
-  sitting under a Boards or Councils divider.
 ### Added
 
 - `wsh runs start --reasoning <level>` starts a run whose Claude agent thinks at that effort (low to max), so an
   agent that opens a run for you can ask for max instead of your default.
+
+### Changed
+
+- In the Agent list's By work, each board and each council is a row of its own again, above the blocks, instead of
+  sitting under a Boards or Councils divider.
 
 ### Fixed
 
