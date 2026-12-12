@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.9 — 2026-12-12
+
 ### Added
 
 - `wsh runs start --reasoning <level>` starts a run whose Claude agent thinks at that effort (low to max), so an
