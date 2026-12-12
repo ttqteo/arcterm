@@ -31,21 +31,11 @@ export interface BlockPlace {
 export type BlockPlaces = Readonly<Record<string, BlockPlace>>;
 
 export const OTHER_BLOCK = "*other";
-// the blocks of the items that are no agent's: the boards, and the councils. Drawn above the agents' blocks, in no order
-// the person sets, never filed into, renamed or merged; a block with nothing in it is not drawn
-export const BOARDS_BLOCK = "*boards";
-export const COUNCILS_BLOCK = "*councils";
-
-/** Pure: whether `key` is a block the rail keeps itself (Other, Boards, Councils): it has no place in the block order, no
- *  menu, and its divider is not dragged. */
-export function isFixedBlock(key: string): boolean {
-    return key === OTHER_BLOCK || key === BOARDS_BLOCK || key === COUNCILS_BLOCK;
-}
 export const LABEL_PREFIX = "label:";
 export const EFFORT_PREFIX = "effort:";
 
 export interface AgentBlock {
-    key: string; // `effort:<oid>`, `label:<text>`, OTHER_BLOCK, BOARDS_BLOCK or COUNCILS_BLOCK
+    key: string; // `effort:<oid>`, `label:<text>` or OTHER_BLOCK
     label: string;
     count: number; // items, pinned ones included
     source: "effort" | "model" | "hand" | "other";
@@ -75,16 +65,10 @@ export function blockKeyOf(item: BlockItem, places: BlockPlaces): string | undef
 }
 
 /** Pure: the text a block's divider shows. An initiative shows its title (its oid when the title is not loaded), a
- *  label its own text, the catch-all "Other", and the blocks of the boards and the councils their names. */
+ *  label its own text, and the catch-all "Other". */
 export function blockLabel(key: string, effortTitles: ReadonlyMap<string, string>): string {
     if (key === OTHER_BLOCK) {
         return "Other";
-    }
-    if (key === BOARDS_BLOCK) {
-        return "Boards";
-    }
-    if (key === COUNCILS_BLOCK) {
-        return "Councils";
     }
     if (key.startsWith(EFFORT_PREFIX)) {
         const oid = key.slice(EFFORT_PREFIX.length);
@@ -260,13 +244,8 @@ export function blockDropTarget(rows: readonly BlockRow[], index: number): Block
     const below = index < rows.length ? rows[index] : undefined;
     let before: string | null | undefined;
     if (below?.block != null) {
-        // Other has no place in the order: landing right above it is landing at the end. Boards and Councils have none
-        // either, and are drawn above every block a divider can be dragged among, so right above them is no place
-        if (below.block.key === OTHER_BLOCK) {
-            before = null;
-        } else if (!isFixedBlock(below.block.key)) {
-            before = below.block.key;
-        }
+        // Other has no place in the order: landing right above it is landing at the end
+        before = below.block.key === OTHER_BLOCK ? null : below.block.key;
     } else if (inside != null && (below == null || ENDS_BLOCKS.has(below.kind))) {
         before = null;
     }

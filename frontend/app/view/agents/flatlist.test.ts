@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOARDS_BLOCK, COUNCILS_BLOCK, cutBlocks, type BlockPlaces } from "./agentblocks";
+import { cutBlocks, type BlockPlaces } from "./agentblocks";
 import {
     ALL_PROJECTS,
     HOME_PROJECT,
@@ -404,7 +404,7 @@ describe("By work blocks", () => {
         expect(labels(flatTree(body("working"), v))).toEqual(["Docs", "Initiative One"]);
     });
 
-    it("keeps a queued plan and a split above the blocks, and puts the boards and the councils under blocks of their own", () => {
+    it("keeps a council, a board with its bubbles, a queued plan and a split above the first divider, in their order", () => {
         const rows = flatTree(
             [
                 group(),
@@ -425,21 +425,19 @@ describe("By work blocks", () => {
         );
         expect(shape(rows)).toEqual([
             "split",
-            "queued:q1",
-            "div:Boards",
             "board:vnr",
             "a:b1",
             "a:b2",
-            "div:Councils",
+            "queued:q1",
             "council:c1",
             "div:Initiative One",
             "a:a1",
             "a:a2",
         ]);
-        expect(dividers(rows)[0]).toMatchObject({ key: BOARDS_BLOCK, count: 1, source: "other" });
-        expect(dividers(rows)[1]).toMatchObject({ key: COUNCILS_BLOCK, count: 1, source: "other" });
+        // no divider for the boards or the councils: the first is the initiative's
+        expect(dividers(rows)).toHaveLength(1);
         // the bubbles carry the initiative's mark, and still never leave their board: the block counts two items
-        expect(dividers(rows)[2]).toMatchObject({ key: "effort:e1", count: 2 });
+        expect(dividers(rows)[0]).toMatchObject({ key: "effort:e1", count: 2 });
     });
 
     it("counts a pinned agent in its block and does not draw it under the divider", () => {
