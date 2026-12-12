@@ -42,6 +42,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   In the Agent list, By work: no "Boards" or "Councils" divider; each board and council is a row of its own under the
   pinned agents and above the first block, a board's bubbles still under it. Drag a board among those rows: it moves;
   drag it into a block: refused.
+- [ ] (arcterm) **Clicking the for-later ribbon clears the mark** (`LaterMark` in `agenttree.tsx`; not seen in the
+  app). Mark an agent for later, hover its ribbon: it drops a little longer and the pointer is a hand. Click it: the
+  mark goes, the row is not selected, a "Later mark cleared" toast's Undo brings it back with its old "marked … ago".
+  A sleeping agent with a mark: hover the row, the × sits left of the ribbon and each takes its own click.
+- [ ] (arcterm) **`c` copies a Chat selection** (`chatquotemenu.tsx`; not tried in the app). Select text in Chat: the
+  bar reads ↩ q, copy c, ask a. Press `c`: the copy button shows its check and the clipboard holds the text; Ctrl+C
+  does the same. In the chat box, `c` still types a c.
 
 ## 2026-12-11
 - [ ] (arcterm) **A Windows restart brings every agent back** (`sessionEndExit`, `crashSettlesFirst` in

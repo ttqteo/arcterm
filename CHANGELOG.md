@@ -37,6 +37,8 @@ and a picture given to a line that is not big.
 
 - `wsh runs start --reasoning <level>` starts a run whose Claude agent thinks at that effort (low to max), so an
   agent that opens a run for you can ask for max instead of your default.
+- Click the amber "for later" ribbon on an agent's row to clear the mark (Done), without opening its menu. A toast
+  offers Undo.
 
 ### Changed
 
@@ -45,6 +47,8 @@ and a picture given to a line that is not big.
 - Opening a board from the Agent list, Library, the board switcher or a link no longer pulls the agent it belongs to
   onto it as a bubble: drag an agent onto the board when you want it there. Open on the card an agent's drawing ends
   in, and on the board drawer's notification, still bring that agent along.
+- With text selected in Chat, `c` copies it, as `q` replies and `a` asks; you no longer hold Ctrl for the copy button's
+  key. Ctrl+C still works.
 
 ### Fixed
 

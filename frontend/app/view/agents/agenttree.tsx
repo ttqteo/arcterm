@@ -1923,6 +1923,9 @@ function ParentRow({
     // Ctrl/Cmd+click toggles the row in the multi-selection and Shift+click ranges to it; neither moves focus. Any other
     // click is a plain selection, which empties it.
     const onClick = (e: React.MouseEvent) => {
+        if (justClearedLater()) {
+            return;
+        }
         if (picks != null && (e.ctrlKey || e.metaKey || e.shiftKey)) {
             picks.pick(e);
         } else {
@@ -1971,7 +1974,7 @@ function ParentRow({
     // Folding a lead's workers or an agent's subagents is its chip's. A click on a button inside the row is that button's.
     const openRow = !renaming
         ? (e: React.MouseEvent) => {
-              if (!(e.target as HTMLElement).closest("button")) {
+              if (!(e.target as HTMLElement).closest("button") && !justClearedLater()) {
                   const alone = aloneOnDoubleClick(
                       globalStore.get(boardBubblesAtom),
                       agent.id,
@@ -2198,7 +2201,14 @@ function ParentRow({
                         </span>
                         <PaneTag model={model} id={agent.id} />
                         {pinned && lead == null ? <PinMark /> : null}
-                        {laterAt != null ? <LaterMark title={laterTitle(laterAt, now, formatAgeShort)} /> : null}
+                        {laterAt != null ? (
+                            <LaterMark
+                                title={laterTitle(laterAt, now, formatAgeShort)}
+                                name={agent.name}
+                                since={laterAt}
+                                transcriptPath={agent.transcriptPath}
+                            />
+                        ) : null}
                         {/* a lead's second line already holds its workers chip, progress and badges */}
                         {lead ? subsChip : null}
                         {lead ? tasksChip : null}
@@ -2207,7 +2217,7 @@ function ParentRow({
                     </div>
                 )}
                 {agent.sleeping && !renaming ? (
-                    <SleepingCloseButton model={model} agent={agent} selected={selected} />
+                    <SleepingCloseButton model={model} agent={agent} selected={selected} marked={laterAt != null} />
                 ) : null}
                 <PairJudgeLineSlot
                     model={model}
@@ -3078,15 +3088,18 @@ function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined,
 
 // A sleeping agent's ×, at the end of its name line while the row is hovered or the button has the keyboard: a parked
 // agent offers no Done chip (it is not finished), and closing one took the row menu. It sits on the row's own fill, so it
-// covers the name's end rather than pushing it, and it asks first as every Close does (confirmCloseSession).
+// covers the name's end rather than pushing it, and it asks first as every Close does (confirmCloseSession). On a row
+// marked for later (`marked`) it steps left of the ribbon's press area (LaterMark), so neither covers the other.
 function SleepingCloseButton({
     model,
     agent,
     selected,
+    marked,
 }: {
     model: AgentsViewModel;
     agent: AgentVM;
     selected: boolean;
+    marked: boolean;
 }) {
     return (
         <button
@@ -3100,7 +3113,8 @@ function SleepingCloseButton({
             title="Close this sleeping agent"
             aria-label={`Close ${agent.name}`}
             className={cn(
-                "pointer-events-none absolute right-[6px] top-[8px] flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
+                "pointer-events-none absolute top-[8px] flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
+                marked ? "right-[14px]" : "right-[6px]",
                 selected ? "bg-surface-selected" : "bg-surface-hover"
             )}
         >
@@ -3153,16 +3167,54 @@ function laterMenuItem(transcriptPath: string | undefined, marked: boolean): Con
 
 // A session marked for later: a small amber ribbon hanging from the row's top edge, in the row's right padding, so it
 // takes no room on the name line and never pushes the unread badge; `title` says since when. Absolute against the row
-// (`relative`), not the name line.
-function LaterMark({ title }: { title: string }) {
+// (`relative`), not the name line. It is also the row's Done for the mark: a press clears it, as the menu's "Done
+// (clear later)" does, and its own click never reaches the row. The press area (14x18) is wider than the ribbon so it is
+// not a pixel hunt, and the ribbon drops a little longer under the pointer to say it is a button. The mark only shows
+// once set, so a press can only clear it: a slip is undone from the toast, which puts back the time it was marked.
+// when a ribbon was last pressed (performance.now()): the ribbon is gone at once, so the second press of a double-click
+// on it lands on the row under it, and would select and open that agent. The row skips presses this soon after.
+let laterPressAt = -Infinity;
+const LATER_PRESS_GUARD_MS = 500;
+const justClearedLater = (): boolean => performance.now() - laterPressAt < LATER_PRESS_GUARD_MS;
+
+function LaterMark({
+    title,
+    name,
+    since,
+    transcriptPath,
+}: {
+    title: string;
+    name: string;
+    since: number;
+    transcriptPath: string | undefined;
+}) {
+    const done = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        laterPressAt = performance.now();
+        setLater(transcriptPath, false);
+        pushToast({
+            title: "Later mark cleared",
+            message: name,
+            level: "info",
+            check: true,
+            action: { label: "Undo", run: () => setLater(transcriptPath, true, since) },
+        });
+    };
     return (
-        <span
-            role="img"
-            aria-label={title}
-            title={title}
+        <button
+            type="button"
             data-agent-later
-            className="absolute right-[2px] top-0 h-[13px] w-[8px] rounded-t-[1.5px] bg-warning [clip-path:polygon(0_0,100%_0,100%_100%,50%_70%,0_100%)]"
-        />
+            onClick={done}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title={`${title} · click to clear (Done)`}
+            aria-label={`Done: clear the later mark on ${name}`}
+            className="group/later absolute right-0 top-0 h-[18px] w-[14px] cursor-pointer rounded-[3px] outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        >
+            <span
+                aria-hidden
+                className="absolute right-[2px] top-0 h-[13px] w-[8px] rounded-t-[1.5px] bg-warning transition-[height] duration-100 [clip-path:polygon(0_0,100%_0,100%_100%,50%_70%,0_100%)] group-hover/later:h-[16px] group-focus-visible/later:h-[16px] motion-reduce:transition-none"
+            />
+        </button>
     );
 }
 
