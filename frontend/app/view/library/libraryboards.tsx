@@ -5,7 +5,7 @@
 // picked), newest first, a thumbnail on each row; a click on any row shows that board's overview beside the list, never
 // leaving Library: a large preview of the drawing, who drew it and whether that agent runs, its counts, History and Open
 // conversation. The canvas is the Agent surface's alone: Open on Agent, in the overview's header, puts the board
-// on the stage (boardsplitstore.ts openBoard), with its agent as a bubble while it runs, else over the agent in focus, where
+// on the stage (boardsplitstore.ts openBoard) over the agent in focus, attaching no agent (the person drags one on), and
 // the board header's chat picker hands it to a chat. Delete board (the header, a row's hover) moves it to ~/.arc/trash
 // (boarddelete.ts); Rename board (the header's pencil, or a double-click on its title) edits the name in place
 // (boardrename.ts). A row's right-click menu holds the same: Open on Agent, Open chat, Rename board, Copy name and Delete
@@ -122,9 +122,9 @@ function OpenButton({ model, row }: { model: AgentsViewModel; row: BoardRow }) {
     const title = !canOpen
         ? "Start an agent first: the board opens on the Agent surface"
         : row.alive
-          ? "Open on the Agent surface, with its agent as a bubble"
+          ? "Open on the Agent surface"
           : "Open on the Agent surface (pick a chat in the board's header to ask)";
-    const open = () => openBoard(model, row.agentTabId !== "" ? row.agentTabId : undefined, row.project, row.id);
+    const open = () => openBoard(model, undefined, row.project, row.id);
     return (
         <button
             type="button"
@@ -167,7 +167,7 @@ function boardRowMenu(model: AgentsViewModel, row: BoardRow): ContextMenuItem[] 
             label: "Open on Agent",
             icon: <PenTool size={15} />,
             enabled: canOpenOnAgent(globalStore.get(model.agentsAtom)),
-            click: () => openBoard(model, row.agentTabId !== "" ? row.agentTabId : undefined, row.project, row.id),
+            click: () => openBoard(model, undefined, row.project, row.id),
         },
     ];
     if (row.alive && row.agentTabId !== "") {

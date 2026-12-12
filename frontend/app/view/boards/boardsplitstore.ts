@@ -86,18 +86,19 @@ export function boardTie(ref: BoardSplit): string | undefined {
 }
 
 // Open a board on the stage: it shows alone on the Agent surface with its bubbles in its corner. The one opener: the board
-// card, the drawer's toast, Library, `wsh ui` and the tree's board row all come here and pass the tie they have (`chat`,
-// the board's tied chat, BoardInfo.agenttabid; undefined when the caller cannot know it), never the agent the board was
-// opened beside.
+// card, the drawer's toast, Library, `wsh ui`, the switcher and the tree's board row all come here. An open attaches no
+// agent by itself: the person drags one onto the board or picks the board's chat. `attach` is only for an open that comes
+// from the agent's own edit (the card its `wsh board draw` turn ends in, the toast of the drawer drawing for it): the
+// board's tied chat (BoardInfo.agenttabid), which edited it. Every other opener passes undefined.
 //   - the board opens (and leaves the tree's hidden list);
-//   - the tied chat becomes the board's last bubble when it can be one (canBeBubble) and is not yet; it leaves the board it
+//   - `attach` becomes the board's last bubble when it can be one (canBeBubble) and is not yet; it leaves the board it
 //     was on, if another;
 //   - the focus goes to the board's reader (its last live Claude bubble), else its last live bubble: its terminal slot and
 //     Chat come back (closing a Review, Brainstorm or Canvas pane), and the stage is held by it. A bubble in focus shows its
 //     board, and the surface opens that bubble's window (D7);
 //   - with no live bubble the stage holds the agent in focus, which stays where it is (the first live agent when none is
 //     in focus yet, so the Agent surface has an agent to stand the board over).
-export function openBoard(model: BoardOpenModel, chat: string | undefined, project: string, boardId: string): void {
+export function openBoard(model: BoardOpenModel, attach: string | undefined, project: string, boardId: string): void {
     const ref = { project, boardId };
     const key = boardKey(ref);
     // a bubble the tree showed alone shows over its board again
@@ -106,15 +107,15 @@ export function openBoard(model: BoardOpenModel, chat: string | undefined, proje
     setOpen(ref, true);
     const agents = globalStore.get(model.agentsAtom);
     if (
-        chat != null &&
-        chat !== "" &&
-        boardOfBubble(globalStore.get(boardBubblesAtom), chat) !== key &&
+        attach != null &&
+        attach !== "" &&
+        boardOfBubble(globalStore.get(boardBubblesAtom), attach) !== key &&
         canBeBubble(
-            agents.find((a) => a.id === chat),
+            agents.find((a) => a.id === attach),
             project
         )
     ) {
-        attachToBoard(ref, chat, agents);
+        attachToBoard(ref, attach, agents);
     }
     const bubbles = globalStore.get(boardBubblesAtom);
     const target = boardReader(bubbles, key, agents) ?? liveBubbles(bubbles, key, agents).at(-1);
@@ -180,14 +181,14 @@ export function closeBoard(_model: GridModel, ref: BoardSplit): void {
     }
 }
 
-// The header's switcher: the other board opens on the stage as any opener opens it (openBoard, with its own tie), then the
-// board left closes.
+// The header's switcher: the other board opens on the stage as any opener opens it (openBoard, attaching no agent), then
+// the board left closes.
 export function switchBoard(model: BoardOpenModel, from: BoardSplit, boardId: string): void {
     const to = { project: from.project, boardId };
     if (boardKey(to) === boardKey(from)) {
         return;
     }
-    openBoard(model, boardTie(to), to.project, to.boardId);
+    openBoard(model, undefined, to.project, to.boardId);
     closeBoard(model, from);
 }
 
