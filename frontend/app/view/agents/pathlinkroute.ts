@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Where a file path link goes (docs/superpowers/specs/2026-10-06-agent-rail-tabs-design.md): an agent's terminal or
-// transcript opens it in that agent's panel, a plain terminal in the Code surface. The model is bound at boot,
-// because the terminal's link provider lives outside React.
+// transcript opens it in that agent's panel, a plain terminal in the Code surface. A palette pick opens in the panel on
+// show: the focused agent's, or the board's while a board owns it (railowner.ts). The model is bound at boot, because
+// the terminal's link provider lives outside React.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { isUnderRoot } from "@/app/cockpit/openfileroute";
@@ -11,6 +12,7 @@ import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { boardPanelAtom } from "@/app/view/boards/boardbubblesstore";
 import { homeFromInfo } from "@/app/view/jarvis/projectpicker";
 import { fireAndForget } from "@/util/util";
 import { resolveCwd } from "./agentcwdresolve";
@@ -20,8 +22,10 @@ import type { AgentsViewModel, SurfaceKey } from "./agents";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { liveEntriesFor } from "./livetranscriptatoms";
 import { knownPathMatches, knownPathTail, matchListedPath, resolvePath, transcriptCwds } from "./pathlinks";
+import { boardOwnerKey, boardRoot } from "./railowner";
 import { railStateAtom } from "./railstore";
 import { projectorFor } from "./transcriptregistry";
+import { projectRootsAtom } from "./worktreegonestore";
 
 let boundModel: AgentsViewModel | null = null;
 
@@ -51,6 +55,21 @@ export function focusedPanelAgent(input: {
         return null;
     }
     return isUnderRoot(input.cwd, input.abs) ? agent.id : null;
+}
+
+// the board panel a palette pick opens in, with the root its file resolves against, or null: while a board owns the panel
+// (`board`, boardbubbles.ts panelBoard) on the Agent surface, a file under its project's root
+export function boardPanelPick(input: {
+    surface: SurfaceKey;
+    board: string | null;
+    roots: ReadonlyMap<string, string>;
+    abs: string;
+}): { owner: string; root: string } | null {
+    if (input.surface !== "agent" || input.board == null) {
+        return null;
+    }
+    const root = boardRoot(input.board, input.roots);
+    return root != null && isUnderRoot(root, input.abs) ? { owner: boardOwnerKey(input.board), root } : null;
 }
 
 function roster(model: AgentsViewModel): AgentVM[] {
@@ -276,8 +295,23 @@ export async function revealAgentPath(agent: AgentVM, path: string): Promise<voi
     getApi().revealPath(abs);
 }
 
-// a palette pick: the focused agent's panel when the Agent surface shows it and the file is under its directory
+// a palette pick: the panel on show when the Agent surface shows it and the file is under its folder. That is the board's
+// while a board owns the panel (the focused agent's is not on show then), else the focused agent's
 export function openInFocusedPanel(model: AgentsViewModel, abs: string, line?: number): boolean {
+    const at = line != null ? { line } : {};
+    const board = globalStore.get(boardPanelAtom(model));
+    if (board != null) {
+        const pick = boardPanelPick({
+            surface: globalStore.get(model.surfaceAtom),
+            board,
+            roots: globalStore.get(projectRootsAtom),
+            abs,
+        });
+        if (pick != null) {
+            openFileInPanel(model, pick.owner, { abs, root: pick.root, ...at });
+        }
+        return pick != null;
+    }
     const cwd = globalStore.get(railStateAtom)?.cwd ?? null;
     const agentId = focusedPanelAgent({
         surface: globalStore.get(model.surfaceAtom),
@@ -289,6 +323,6 @@ export function openInFocusedPanel(model: AgentsViewModel, abs: string, line?: n
     if (agentId == null) {
         return false;
     }
-    openFileInPanel(model, agentId, { abs, root: cwd, ...(line != null ? { line } : {}) });
+    openFileInPanel(model, agentId, { abs, root: cwd, ...at });
     return true;
 }

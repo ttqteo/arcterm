@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 
 - In the Agent list's By work, each board and each council is a row of its own again, above the blocks, instead of
   sitting under a Boards or Councils divider.
+- A board on the stage with none of its agents in focus has a right panel of its own: the Files tab of the board's
+  project, and a file you open there opens from that project, not from the agent that was in focus before.
 
 ### Fixed
 

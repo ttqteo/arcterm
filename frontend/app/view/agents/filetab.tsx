@@ -6,6 +6,8 @@
 // Source is the Monaco view. A file opened from Files changed also has Diff, against the base that list is measured from.
 // Editing is the Code surface's job, one click away; the one edit here is ticking a task box in a markdown Preview.
 // A selection in Preview or Source quotes into the agent's chat box under its file and lines (chatquote.ts).
+// A board's panel (railowner.ts) has no agent: its file tab is read-only toward agents, with no quote, no comments and no
+// way to an agent's Diff.
 
 import { SkeletonLine } from "@/app/element/skeleton";
 import { ContextMenuModel } from "@/app/store/contextmenu";
@@ -130,24 +132,27 @@ function addQuoteAction(
     ];
 }
 
-// `cwd`: the agent's folder, whose pins (Code's, codepins.ts) the Pin toggle sets, as the Files tab beside it lists them
+// `owner`: the panel's key (railowner.ts), whose file tabs these are. `agent`: the agent the panel is, null for a board's.
+// `cwd`: the agent's folder, or the board project's root, whose pins (Code's, codepins.ts) the Pin toggle sets, as the
+// Files tab beside it lists them
 export function FileTab({
     model,
+    owner,
     agent,
     file,
     cwd,
 }: {
     model: AgentsViewModel;
-    agent: AgentVM;
+    owner: string;
+    agent: AgentVM | null;
     file: FileHistory;
     cwd: string | null;
 }) {
-    const agentId = agent.id;
     const ref = file.current;
     const [state, setState] = useState<PanelFile>({ kind: "loading" });
     const [mdMode, setMdMode] = useAtom(railMdModeAtom);
     const [diffOn, setDiffOn] = useAtom(railDiffOnAtom);
-    const drafts = useAtomValue(mdCommentAtom(agentId));
+    const drafts = useAtomValue(mdCommentAtom(owner));
     const pins = useAtomValue(codePinsAtom);
     const [following, setFollowing] = useState(!!ref?.live);
     const [copied, setCopied] = useState(false);
@@ -166,8 +171,8 @@ export function FileTab({
     refNow.current = ref;
     // whose chat box Source's Quote goes into, and the folder its path is relative to: read when it runs, as the
     // editor (and its action) outlives a render
-    const quoteTo = useRef({ agentId, cwd });
-    quoteTo.current = { agentId, cwd };
+    const quoteTo = useRef({ agentId: agent?.id ?? null, cwd });
+    quoteTo.current = { agentId: agent?.id ?? null, cwd };
     const stickRef = useRef(true); // the view sits at the end, so new output keeps it there
     const bodyRef = useRef<HTMLDivElement>(null);
     const wrap = useWrap(ref?.abs ?? "");
@@ -242,8 +247,11 @@ export function FileTab({
     const pinned = pin != null && isPinned(pins, pin.folder, pin.rel);
     const openCode = () => fireAndForget(() => openRefInCode(model, ref));
     const openWholeDiff = (rel?: string) => {
-        globalStore.set(model.focusIdAtom, agentId);
-        openDiff(model, agentDiffScope(agentId, agent.name, agent.agent), rel);
+        if (agent == null) {
+            return;
+        }
+        globalStore.set(model.focusIdAtom, agent.id);
+        openDiff(model, agentDiffScope(agent.id, agent.name, agent.agent), rel);
     };
     // Live output draws in its program's colours, not in Monaco (liveoutput.tsx)
     const liveText = !!ref.live && !preview && !diffable && state.kind === "text";
@@ -293,7 +301,7 @@ export function FileTab({
         if (e.key === "Escape") {
             e.stopPropagation();
             if (preview && drafts.box?.file === ref.abs) {
-                cancelBox(agentId);
+                cancelBox(owner);
                 // focus may have been on the box's own buttons, which are gone now
                 e.currentTarget.querySelector<HTMLElement>("[data-md-doc]")?.focus({ preventScroll: true });
                 return;
@@ -302,7 +310,7 @@ export function FileTab({
                 closeFind();
                 return;
             }
-            closeRailFile(agentId);
+            closeRailFile(owner);
             return;
         }
         if ((e.key === "f" || e.key === "F") && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
@@ -381,7 +389,17 @@ export function FileTab({
                     setState(next);
                 }
             });
-        body = <MdDoc model={model} agent={agent} fileRef={ref} cwd={cwd} text={state.text} onFileChanged={reread} />;
+        body = (
+            <MdDoc
+                model={model}
+                owner={owner}
+                agent={agent}
+                fileRef={ref}
+                cwd={cwd}
+                text={state.text}
+                onFileChanged={reread}
+            />
+        );
     } else if (liveText && state.kind === "text") {
         body = <LiveOutput fileRef={ref} text={state.text} wrap={wrap} following={following} stickRef={stickRef} />;
     } else if (state.kind === "text") {
@@ -420,11 +438,17 @@ export function FileTab({
                                 toEnd();
                             }
                         });
-                        const quote = addQuoteAction(editor, monacoApi, () => {
-                            const { agentId: to, cwd: folder } = quoteTo.current;
-                            const shown = refNow.current;
-                            return shown == null ? null : { agentId: to, path: quotePath(shown, folder) };
-                        });
+                        // a board's panel has no chat to quote into: no Quote in chat at all, not a dead one
+                        const quote =
+                            quoteTo.current.agentId == null
+                                ? []
+                                : addQuoteAction(editor, monacoApi, () => {
+                                      const { agentId: to, cwd: folder } = quoteTo.current;
+                                      const shown = refNow.current;
+                                      return shown == null || to == null
+                                          ? null
+                                          : { agentId: to, path: quotePath(shown, folder) };
+                                  });
                         const unmount = () => {
                             scrolled.dispose();
                             grew.dispose();
@@ -499,7 +523,7 @@ export function FileTab({
                     ) : (
                         <button
                             type="button"
-                            onClick={msg.close ? () => closeRailFile(agentId) : openCode}
+                            onClick={msg.close ? () => closeRailFile(owner) : openCode}
                             className={BTN}
                         >
                             {msg.close ? "Close" : "Open in Code"}
@@ -521,7 +545,7 @@ export function FileTab({
                             type="button"
                             aria-label="Back"
                             disabled={file.back.length === 0}
-                            onClick={() => railFileBack(agentId)}
+                            onClick={() => railFileBack(owner)}
                             className={ICON_BTN}
                         >
                             <ChevronLeft size={14} aria-hidden />
@@ -530,7 +554,7 @@ export function FileTab({
                             type="button"
                             aria-label="Forward"
                             disabled={file.forward.length === 0}
-                            onClick={() => railFileForward(agentId)}
+                            onClick={() => railFileForward(owner)}
                             className={ICON_BTN}
                         >
                             <ChevronRight size={14} aria-hidden />
@@ -657,7 +681,7 @@ export function FileTab({
                         <Pin size={13} fill={pinned ? "currentColor" : "none"} aria-hidden />
                     </button>
                 ) : null}
-                {diff != null ? (
+                {diff != null && agent != null ? (
                     <button
                         type="button"
                         data-file-open-diff
@@ -699,7 +723,8 @@ export function FileTab({
                     />
                 ) : null}
             </div>
-            {markdown || drafts.comments.length > 0 || drafts.lastSend != null || drafts.box != null ? (
+            {agent != null &&
+            (markdown || drafts.comments.length > 0 || drafts.lastSend != null || drafts.box != null) ? (
                 <MdCommentTray model={model} agent={agent} shownAbs={ref.abs} />
             ) : null}
         </div>

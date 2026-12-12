@@ -89,6 +89,11 @@ whose memory has a change to review.
   terminal, it is only the fallback when nothing is in focus. Only a drop, Open in split or a cell's x reshapes a split,
   and those act on the grid on screen (`gridstore.currentGrid`), so one opened from a tab shown alone replaces the split
   kept aside.
+- **The right panel has an owner key, not always an agent id** (`railowner.ts`). It is the focused agent's, except while
+  a board on the stage has none of its live bubbles in focus (`boardbubbles.ts panelBoard`): then it is the board's,
+  `board:<project>/<boardId>` (`boardrail.tsx`), Files of the board's project and its file tabs, with nothing toward an
+  agent. Panel state (`railPanelsAtom`, `railTreeStateAtom`) and the file-tab helpers take the owner key; a board key
+  never goes into `focusIdAtom` (`openFileInPanel` moves the focus only for an agent).
 - **The sidebar is one tree per project**, not an Active section plus a Terminals section: `projectTree` in
   `agentsidebarmodel.ts` builds a folder per project holding its agents, a divider, then its terminals and tools (Home
   holds the terminals with no project), and it is the whole sidebar: past conversations, the Canvas gallery and the
