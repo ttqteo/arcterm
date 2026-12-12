@@ -24,6 +24,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-12
+- [ ] (arcterm) **By work: boards and councils are loose rows again** (`flatlist.ts` blockRows; not seen in the app).
+  In the Agent list, By work: no "Boards" or "Councils" divider; each board and council is a row of its own under the
+  pinned agents and above the first block, a board's bubbles still under it. Drag a board among those rows: it moves;
+  drag it into a block: refused.
+
 ## 2026-12-11
 - [ ] (arcterm) **A Windows restart brings every agent back** (`sessionEndExit`, `crashSettlesFirst` in
   `pkg/blockcontroller/agentcrash.go`, branch `fix/lost-agents`). With three agents open (one working, one idle, one
@@ -124,10 +130,8 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   tab's.
 
 ## 2026-12-10
-- [ ] (arcterm) **By work: Boards/Councils blocks, Other folds only sleepers** (`flatlist.ts` blockRows,
-  `railblocks.ts` foldMarks, `agenttree.tsx` BlockDivider; not seen in the app). In the Agent list, By work: boards
-  sit under a "Boards" divider and councils under "Councils", above the agents' blocks; a board drags only within
-  Boards. Fold Other: only items whose agents are all asleep close on the spring, the awake ones (and one asleep on a
+- [ ] (arcterm) **By work: Other folds only sleepers** (`railblocks.ts` foldMarks, `agenttree.tsx` BlockDivider; not
+  seen in the app). The Boards/Councils dividers were taken out again on 2026-12-12 (see that day). Fold Other: only items whose agents are all asleep close on the spring, the awake ones (and one asleep on a
   question) stay, and the divider reads "N asleep"; wake a hidden one and it slides back in. Press the fold twice fast:
   nothing stuck half-closed.
 - [ ] (arcterm) **A board row's menu** (`agenttree.tsx` useBoardActions, BoardRow). Right-click a board in the Agent

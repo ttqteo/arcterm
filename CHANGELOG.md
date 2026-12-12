@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In the Agent list's By work, each board and each council is a row of its own again, above the blocks, instead of
+  sitting under a Boards or Councils divider.
+
 ## 1.18.8 — 2026-12-11
 
 ### Added

@@ -361,16 +361,13 @@ describe("itemDropPlan", () => {
         expect(itemDropPlan(member(), gap(), "work", blockDropTarget(rows, 11))).toEqual({ ok: false });
     });
 
-    it("lets an item drawn in no block reorder among the others, and never inside a block", () => {
-        const queued = member({ key: "queuedentry:q", block: undefined, session: undefined });
-        expect(itemDropPlan(queued, gap(), "work", blockDropTarget(rows, 1))).toEqual({ ok: true });
-        expect(itemDropPlan(queued, gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: false });
-    });
-
-    it("keeps a board in Boards: it has no session to file elsewhere", () => {
-        const board = member({ key: "board:p/b", block: "label:A", session: undefined });
-        expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: true });
-        expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 7))).toEqual({ ok: false });
+    it("lets an item drawn in no block (a queued plan, a board, a council) reorder among the others, never inside a block", () => {
+        for (const key of ["queuedentry:q", "board:p/b", "council:c"]) {
+            const loose = member({ key, block: undefined, session: undefined });
+            expect(itemDropPlan(loose, gap(), "work", blockDropTarget(rows, 1))).toEqual({ ok: true });
+            expect(itemDropPlan(loose, gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: false });
+            expect(itemDropPlan(loose, gap(), "work", blockDropTarget(rows, 7))).toEqual({ ok: false });
+        }
     });
 
     it("leaves a pinned agent to the pinned/unpinned rule, whatever the blocks say", () => {

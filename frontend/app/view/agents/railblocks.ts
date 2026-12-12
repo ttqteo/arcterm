@@ -7,7 +7,6 @@
 // inputs, and agentgroupstore.ts does the writes.
 
 import {
-    isFixedBlock,
     LABEL_PREFIX,
     moveChoices,
     OTHER_BLOCK,
@@ -80,11 +79,10 @@ export function handBlockAgents(
 /** The rows the helpers below read: a block divider carries its block, anything else none. */
 type DividerRow = { kind: string; block?: { key: string; label: string } };
 
-/** Pure: the block keys as the divider rows draw them, top to bottom, the rail's own (isFixedBlock) left out: what
- *  `moveBlock` seeds its order from. */
+/** Pure: the non-Other block keys as the divider rows draw them, top to bottom: what `moveBlock` seeds its order from. */
 export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
     return rows.flatMap((r) =>
-        r.kind === "divider" && r.block != null && !isFixedBlock(r.block.key) ? [r.block.key] : []
+        r.kind === "divider" && r.block != null && r.block.key !== OTHER_BLOCK ? [r.block.key] : []
     );
 }
 
@@ -212,7 +210,7 @@ export interface ItemDropPlan {
  *  project the item's own folder) comes first. Under By work (`drop` is the gap against the blocks) an item drawn in no
  *  block lands only among the others that are in none, above the first divider; a pinned agent lands in the pinned
  *  block only; every other item lands inside a block's rows, and into a block other than its own only when it has a
- *  session to file: that is `into`, which the caller hands to `moveToBlock`. A board has none, so it stays in Boards.
+ *  session to file: that is `into`, which the caller hands to `moveToBlock`. A board or a council is drawn in no block.
  *  Other modes pass no `drop`. */
 export function itemDropPlan(drag: DraggedItem, gap: DropGap, mode: TreeMode, drop?: BlockDrop): ItemDropPlan {
     if (!canDrop(drag, gap, mode)) {
@@ -239,11 +237,11 @@ export function isLabelBlock(key: string): boolean {
     return key.startsWith(LABEL_PREFIX);
 }
 
-/** Pure: the blocks a block can be merged into: every other block the rows draw, the rail's own left out (folding a
- *  block into the catch-all is not a merge, and Boards and Councils hold no agent). In drawn order. */
+/** Pure: the blocks a block can be merged into: every other block the rows draw, Other left out (folding a block into
+ *  the catch-all is not a merge). In drawn order. */
 export function mergeTargets(rows: readonly DividerRow[], from: string): { key: string; label: string }[] {
     return rows.flatMap((r) =>
-        r.kind === "divider" && r.block != null && r.block.key !== from && !isFixedBlock(r.block.key)
+        r.kind === "divider" && r.block != null && r.block.key !== from && r.block.key !== OTHER_BLOCK
             ? [{ key: r.block.key, label: r.block.label }]
             : []
     );
