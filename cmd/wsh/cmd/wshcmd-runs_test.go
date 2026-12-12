@@ -1024,6 +1024,21 @@ func TestRunsStartDataAutonomous(t *testing.T) {
 	}
 }
 
+func TestRunsStartDataReasoning(t *testing.T) {
+	for _, mode := range []string{"", jarvis.RunMode_Orchestrator} {
+		d, err := runsStartData(runsStartOpts{goal: "g", mode: mode, reasoning: " Max "})
+		if err != nil || d.Reasoning != "max" {
+			t.Fatalf("mode %q: reasoning = %q, err = %v; want max", mode, d.Reasoning, err)
+		}
+	}
+	if _, err := runsStartData(runsStartOpts{goal: "g", reasoning: "ultra"}); err == nil || !strings.Contains(err.Error(), "--reasoning") {
+		t.Fatalf("an unknown level: err = %v, want a refusal naming --reasoning", err)
+	}
+	if d, err := runsStartData(runsStartOpts{goal: "g"}); err != nil || d.Reasoning != "" {
+		t.Fatalf("no flag: reasoning = %q, err = %v; want empty", d.Reasoning, err)
+	}
+}
+
 func TestRunsShowLinesAutonomous(t *testing.T) {
 	ch := &waveobj.Channel{OID: "ch-1", Name: "waveterm"}
 	run := &waveobj.Run{ID: "r-1", Goal: "g", Status: "executing", Mode: "orchestrator", Runtime: "claude", CreatedTs: 1}

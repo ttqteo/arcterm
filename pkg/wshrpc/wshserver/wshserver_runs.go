@@ -565,6 +565,10 @@ func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRun
 	if _, err := validateHarness(cap.Runtime, harness.OperationLead); err != nil {
 		return nil, err
 	}
+	data.Reasoning = strings.ToLower(strings.TrimSpace(data.Reasoning))
+	if err := validateRunReasoning(cap.Runtime, data.Reasoning); err != nil {
+		return nil, err
+	}
 	ch, err := wstore.DBMustGet[*waveobj.Channel](ctx, data.ChannelId)
 	if err != nil {
 		return nil, fmt.Errorf("loading channel: %w", err)
@@ -639,6 +643,7 @@ func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRun
 	}
 	run.Runtime = cap.Runtime // immutable after Start; every phase and child inherits this
 	run.Model = cap.Model
+	run.Reasoning = data.Reasoning
 	run.WorkerRoute = data.WorkerRoute
 	run.ReviewerPicks = reviewerPicks
 	run.ReviewerRoute = data.ReviewerRoute

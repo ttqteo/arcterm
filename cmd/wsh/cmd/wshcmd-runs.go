@@ -246,6 +246,7 @@ func init() {
 	f.String("plan", "", "plan file for an orchestrator run, in the format 'wsh jarvis dag submit --help' describes")
 	f.String("runtime", "", "lead harness: claude|pi (default: the project's saved route, else settings)")
 	f.String("model", "", "lead model id (needs --runtime)")
+	f.String("reasoning", "", "the claude lead's effort level: low|medium|high|xhigh|max (default: xhigh for an orchestrator's lead, your own default for a quick run)")
 	f.String("worker-runtime", "", "orchestrator worker harness (default: the lead's)")
 	f.String("worker-model", "", "orchestrator worker model id (needs --worker-runtime)")
 	f.Bool("reviewer-picks", false, "the plan reviewer picks each task's model (not with --worker-runtime/--worker-model)")
@@ -300,7 +301,8 @@ func runsStartRun(cmd *cobra.Command, args []string) error {
 		goal: goal, mode: flag("mode"), plan: flag("plan"), parallelism: parallelism, landing: flag("landing"),
 		workerRuntime: flag("worker-runtime"), workerModel: flag("worker-model"), reviewerPicks: reviewerPicks,
 		reviewerRuntime: flag("reviewer-runtime"), reviewerModel: flag("reviewer-model"),
-		effort: flag("effort"), chunk: flag("chunk"), prototype: flag("prototype"), autonomous: autonomous,
+		effort: flag("effort"), chunk: flag("chunk"), reasoning: flag("reasoning"), prototype: flag("prototype"),
+		autonomous: autonomous,
 	}
 	data, err := runsStartData(opts)
 	if err != nil {
@@ -380,6 +382,7 @@ type runsStartOpts struct {
 	reviewerPicks                  bool
 	reviewerRuntime, reviewerModel string
 	effort, chunk                  string
+	reasoning                      string
 	prototype                      string
 	autonomous                     bool
 }
@@ -424,6 +427,10 @@ func runsStartData(o runsStartOpts) (wshrpc.CommandCreateRunData, error) {
 	}
 	s.Goal, s.Mode, s.PlanPath, s.Parallelism, s.Landing = o.goal, mode, o.plan, o.parallelism, o.landing
 	s.Prototype = o.prototype
+	// checked here for the message, and by the server against the lead's harness
+	if s.Reasoning = strings.ToLower(strings.TrimSpace(o.reasoning)); s.Reasoning != "" && !baseds.IsEffortLevel(s.Reasoning) {
+		return s, fmt.Errorf("--reasoning must be one of %s, not %q", strings.Join(baseds.EffortLevels, ", "), o.reasoning)
+	}
 	if o.workerRuntime != "" {
 		s.WorkerRoute = &waveobj.RoutePin{Runtime: o.workerRuntime, Model: o.workerModel}
 		noPicks := false

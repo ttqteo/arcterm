@@ -14,7 +14,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/harness"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
@@ -34,6 +36,21 @@ func validateParallelism(n int, zeroMeansUnset bool) error {
 	}
 	if n < 1 || n > orchestrate.MaxParallelism {
 		return fmt.Errorf("parallelism must be an integer from 1 through %d", orchestrate.MaxParallelism)
+	}
+	return nil
+}
+
+// validateRunReasoning refuses a run's reasoning (its lead's --effort) that is no Claude effort level, or that a
+// non-claude lead would be handed: only claude takes --effort. Empty is the default and always valid.
+func validateRunReasoning(runtime, level string) error {
+	if level == "" {
+		return nil
+	}
+	if !baseds.IsEffortLevel(level) {
+		return fmt.Errorf("reasoning %q is not one of %s", level, strings.Join(baseds.EffortLevels, ", "))
+	}
+	if runtime != "claude" {
+		return fmt.Errorf("reasoning needs a claude lead; %s takes no effort level", runtime)
 	}
 	return nil
 }
