@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.11 — 2026-12-12
+
 ### Changed
 
 - In the Agent list, a folder (or By work's top) with two or more boards gathers them under one folded Boards row: a
