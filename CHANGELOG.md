@@ -33,6 +33,16 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- `wsh runs start --reasoning <level>` starts a run whose Claude agent thinks at that effort (low to max), so an
+  agent that opens a run for you can ask for max instead of your default.
+
+### Fixed
+
+- A Claude agent you set to another reasoning effort (/effort, or the effort menu in Chat) wakes from sleep on that
+  effort, instead of going back to the default.
+
 ## 1.18.8 — 2026-12-11
 
 ### Added

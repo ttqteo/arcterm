@@ -1679,6 +1679,7 @@ declare global {
         goal: string;
         runtime: string;
         model?: string;
+        reasoning?: string;
         workerroute?: RoutePin;
         reviewerpicks?: boolean;
         reviewerroute?: RoutePin;
@@ -6266,6 +6267,7 @@ declare global {
         goal: string;
         runtime?: string;
         model?: string;
+        reasoning?: string;
         playbookid?: string;
         mode?: string;
         workspaceid: string;

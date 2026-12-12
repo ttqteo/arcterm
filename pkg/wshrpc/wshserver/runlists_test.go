@@ -84,7 +84,7 @@ func sortedWords(s string) []string {
 
 // cutRunListKeys are the top-level keys of a run as a list row carries it: every key of a run but `report`, plus
 // `reported`, which only a cut row sets (the report it left out was not blank).
-const cutRunListKeys = `oid version channeloid id goal runtime model playbookid mode workspaceid projectpath landpath basebranch
+const cutRunListKeys = `oid version channeloid id goal runtime model reasoning playbookid mode workspaceid projectpath landpath basebranch
 basecommit endcommit principles status phases createdts statusts completedts cancelledts sleptms evidence land reported
 verificationackts parentleadoref origintabid origintranscript specpath afterrunid originnotify originnotifiedts effortref
 dagoref sessionid leadsessionids taskid review stagerole branch workerroute reviewerpicks reviewerroute

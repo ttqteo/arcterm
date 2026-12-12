@@ -17,7 +17,11 @@ folder must belong to a project in the cockpit, or pass `--channel`). Put everyt
 does not see this conversation.
 
 - `wsh runs start "<goal>"` or `wsh runs start --plan <plan.md>`: a plan implies an orchestrator run.
-  `--effort <id> --chunk <label|n>` attaches it to an initiative chunk (ids from `wsh effort list`).
+  `--effort <id> --chunk <label|n>` attaches it to an initiative chunk (ids from `wsh effort list`). The reasoning
+  level of the run's claude agent is `--reasoning low|medium|high|xhigh|max` (an orchestrator's lead defaults to
+  xhigh, a quick run's agent to the person's own default). It is the only way to set it: a `/effort` sent with
+  `wsh agents send` arrives as text, not as a command, and a worktree's `effortLevel` loses to the person's per-model
+  setting.
 - `wsh runs start --plan <plan.md> --queue [--after <id>]` queues the start instead of making it: arcterm starts the
   run when fewer than `runs:maxactive` top-level runs are active (3 unless set; 0 is no cap). `--after` takes a run id
   or a queue id (a unique prefix of either), also waits for that run to land, and implies `--queue`. It prints
