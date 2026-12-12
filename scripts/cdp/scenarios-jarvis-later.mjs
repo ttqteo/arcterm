@@ -3,7 +3,7 @@
 // page's by-id lookup (sessionsarchivestore.ts sessionLookupAtom), as the Agent fixtures inject a roster, so nothing is
 // written into ~/.claude/projects: one ended session, one live (its agent on a mock roster), one mark with no session.
 // The steps read the rows before the lookup answers, the three kinds of row, Done and its Undo, the "+N more" window,
-// a click on an ended row, and the empty region. Teardown puts the workspace's own marks and roster back.
+// a click on an ended row, the Agent list's ribbon cleared with a press and its Undo, and the empty region. Teardown puts the workspace's own marks and roster back.
 // kit is scenarios.mjs's JARVIS_KIT.
 
 import { agentPage, restoreRoster, setRoster } from "./agent-page-fixtures.mjs";
@@ -282,6 +282,53 @@ export default function (kit) {
                     opened6.title === true &&
                     back6 === "Jarvis",
                 JSON.stringify({ ...opened6, back6 })
+            );
+
+            // 6b. on the Agent list, the live agent's row hangs the amber ribbon; a press on it clears the mark (the row's
+            //     selection left as it was) and toasts an Undo, which puts the mark back with its first time
+            await h.goto("agent");
+            const liveAt = now - 2 * DAY;
+            await writeMarks(h, ctx.oid, { [LIVE]: liveAt });
+            const ribbon = `document.querySelector('[data-agent-row="${LIVE_TAB}"] [data-agent-later]')`;
+            const rowSel = `document.querySelector('[data-agent-row="${LIVE_TAB}"]')?.className.includes('bg-surface-selected')`;
+            let shown6b = false;
+            for (let waited = 0; waited < 8000 && !shown6b; waited += 200) {
+                shown6b = await h.ev(`!!${ribbon}`).catch(() => false);
+                if (!shown6b) await nap(200);
+            }
+            const before6b = await h.ev(`({ selected: ${rowSel}, label: ${ribbon}?.getAttribute('aria-label') ?? null })`);
+            await h.ev(`document.querySelector('[data-agent-row="${LIVE_TAB}"]')?.scrollIntoView({ block: 'center' })`);
+            await nap(200);
+            await h.shot("cdp-shots/jarvis-later-ribbon.png");
+            await h.ev(`${ribbon}?.click()`);
+            let cleared6b = null;
+            for (let waited = 0; waited < 3000; waited += 200) {
+                cleared6b = (await readMarks(h)).marks;
+                if (cleared6b == null || !(LIVE in cleared6b)) break;
+                await nap(200);
+            }
+            const toastSel = `[...document.querySelectorAll('[data-notification-item]')].find((t) => t.textContent.includes('Later mark cleared'))`;
+            const after6b = await h.ev(`({ selected: ${rowSel}, ribbon: !!${ribbon}, toast: !!(${toastSel})?.querySelector('[data-notification-action]') })`);
+            await h.ev(`(${toastSel})?.querySelector('[data-notification-action]')?.click()`);
+            let undone6b = null;
+            for (let waited = 0; waited < 3000; waited += 200) {
+                undone6b = (await readMarks(h)).marks;
+                if (undone6b?.[LIVE] != null) break;
+                await nap(200);
+            }
+            const back6b = await h.ev(`!!${ribbon}`);
+            rec(
+                "6b. the Agent list's ribbon clears the mark on a press, row selection untouched, and its toast's Undo puts it back with its time",
+                shown6b === true &&
+                    typeof before6b?.label === "string" &&
+                    before6b.label.startsWith("Done:") &&
+                    (cleared6b == null || !(LIVE in cleared6b)) &&
+                    after6b?.selected === before6b?.selected &&
+                    after6b?.ribbon === false &&
+                    after6b?.toast === true &&
+                    undone6b?.[LIVE] === liveAt &&
+                    back6b === true,
+                JSON.stringify({ shown6b, before6b, cleared6b, after6b, undone6b, back6b })
             );
 
             // 7. no marks: the region says so instead of an empty frame
