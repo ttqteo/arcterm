@@ -109,7 +109,7 @@ import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/board
 import { showLibraryBoard } from "../library/librarystore";
 import { activeNavRows } from "./activenav";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
-import { blockDropTarget, isFixedBlock, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
+import { blockDropTarget, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
 import {
     centerModeAtom,
     heldSelAtom,
@@ -5543,8 +5543,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             const pinned = row.kind === "parent" && pinnedAgents.has(row.agent.id);
             // under By work the drop also needs the session that files the item and the block
             // it is drawn under (railblocks.ts itemDropPlan); a pinned agent has no block of its
-            // own to leave, and a board (it stays in Boards), a run with no lead or an agent with
-            // no transcript no session to file
+            // own to leave, and a board, a council, a run with no lead or an agent with no
+            // transcript no session to file
             const head = row.kind === "parent" || row.kind === "lead" ? row.agent : undefined;
             const item: TreeItemDrag = {
                 key: itemKey,
@@ -5645,7 +5645,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             renaming={renamingRow === blockRenameId(block.key)}
                             onMenu={isLabelBlock(block.key) ? (e) => openBlockMenu(block, e) : undefined}
                             drag={
-                                isFixedBlock(block.key)
+                                block.key === OTHER_BLOCK
                                     ? undefined
                                     : {
                                           start: (e) => beginTreeDrag(e, { divider: block.key }),

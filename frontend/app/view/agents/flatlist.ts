@@ -8,7 +8,7 @@
 // divider, Other last. By project keeps the folders and orders the items inside each. sidebarRows is the one entry both
 // the tree and the nav order call, so the digits and j/k follow the list that is drawn.
 
-import { BOARDS_BLOCK, COUNCILS_BLOCK, blockLabel, cutBlocks, type BlockItem, type BlockPlaces } from "./agentblocks";
+import { cutBlocks, type BlockItem, type BlockPlaces } from "./agentblocks";
 import {
     ALL_PROJECTS,
     HOME_PROJECT,
@@ -138,8 +138,7 @@ function itemRows(item: Item, filtered: boolean): ProjectTreeRow[] {
 
 // The By work items as rows. Membership is read over every item, the pinned ones too, before they are lifted, so a pin
 // never breaks a block. What is drawn: the pinned agents (the rail's pinned block), the items that are no agent's in the
-// order they have (the boards and the councils each under a divider of their own), then each block under a divider with
-// its items, Other last. The divider's `project` is "" like the
+// order they have, then each block under a divider with its items, Other last. The divider's `project` is "" like the
 // trailing one's: the `block` field is what tells them apart.
 function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): ProjectTreeRow[] {
     const { pinnedAgents, filtered } = view;
@@ -160,28 +159,10 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
     for (const item of all.filter((i) => isPinnedAgentItem(i, pinnedAgents))) {
         out.push(...itemRows(item, filtered));
     }
-    // the boards and the councils each go under a block of their own; the rest that is no agent's (a queued plan, a
-    // starting run, a parked launch, a split) is on its way to being one, and stays above the blocks
-    const boards = loose.filter((i) => i.rows[0].kind === "board");
-    const councils = loose.filter((i) => i.rows[0].kind === "council");
-    for (const item of loose.filter((i) => !boards.includes(i) && !councils.includes(i))) {
+    // a board, a council, a queued plan, a starting run, a parked launch, a split: each a row of its own, in the order it
+    // has, above the blocks and under no divider
+    for (const item of loose) {
         out.push(...itemRows(item, filtered));
-    }
-    for (const [key, list] of [
-        [BOARDS_BLOCK, boards],
-        [COUNCILS_BLOCK, councils],
-    ] as const) {
-        if (list.length === 0) {
-            continue;
-        }
-        out.push({
-            kind: "divider",
-            project: "",
-            block: { key, label: blockLabel(key, blocks.effortTitles), count: list.length, source: "other" },
-        });
-        for (const item of list) {
-            out.push(...itemRows(item, filtered));
-        }
     }
     for (const { key, label, count, source, items: drawn } of cutBlocks(candidates, blocks)) {
         const asking = drawn.filter((it) => it.askingMs != null).length;
