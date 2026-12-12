@@ -37,11 +37,15 @@ and a picture given to a line that is not big.
 
 - `wsh runs start --reasoning <level>` starts a run whose Claude agent thinks at that effort (low to max), so an
   agent that opens a run for you can ask for max instead of your default.
+- Click the amber "for later" ribbon on an agent's row to clear the mark (Done), without opening its menu. A toast
+  offers Undo.
 
 ### Changed
 
 - In the Agent list's By work, each board and each council is a row of its own again, above the blocks, instead of
   sitting under a Boards or Councils divider.
+- With text selected in Chat, `c` copies it, as `q` replies and `a` asks; you no longer hold Ctrl for the copy button's
+  key. Ctrl+C still works.
 
 ### Fixed
 
