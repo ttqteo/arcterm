@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- An agent that sends another agent a command with `wsh agents send` (`/effort max`) is now told it did not run and
+  how to get it done; before, the command arrived as words and the sender believed it had run.
+
 ### Fixed
 
 - A Claude agent also keeps its reasoning effort when arcterm restarts or updates, and when it wakes from a sleep an

@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -473,6 +474,36 @@ func sendLockedText(targetName string) string {
 	return fmt.Sprintf("agent %q messaged you this turn and reads your reply with wsh agents read, so answer in this turn instead of sending one back", targetName)
 }
 
+// slashCommandRe is a message that opens with a command's name, as Claude Code and pi read a typed line: "/effort max",
+// "/clear", "/arc:council …". A path ("/d/work/x.md is new") is no command: a slash follows its first word.
+var slashCommandRe = regexp.MustCompile(`^/([A-Za-z][\w:.-]*)(?:\s|$)`)
+
+// Pure: the command a message opens with ("effort" for "/effort max"), "" for none.
+func slashCommand(text string) string {
+	if m := slashCommandRe.FindStringSubmatch(text); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// slashRefusalText is the refusal for a message that opens with a command. The envelope keeps any message from
+// running as a command in the receiver's session, so the receiver got the words and the sender believed them run: on
+// 2026-12-12 a lead sent its worker "/effort max", was told it joined the worker's turn, and the worker stayed on high.
+func slashRefusalText(targetName, command string) string {
+	how := "ask the person to type it in that agent's tab, or say in words what the agent should do"
+	switch command {
+	case "effort":
+		how = "start a worker with wsh agents start --effort <level> or a run with --reasoning <level>; for an agent " +
+			"already running, ask the person to pick the effort in its Chat or type /effort in its tab"
+	case "model":
+		how = "start a worker with wsh agents start --model <model>; for an agent already running, ask the person to " +
+			"type /model in its tab"
+	}
+	return fmt.Sprintf("EC-SLASH-COMMAND: agent %q would get /%s as words, not run it: an agent never runs a command in "+
+		"another agent's session, so nothing was sent. To have it done, %s. Words that open with a slash go once another "+
+		"word leads them", targetName, command, how)
+}
+
 // sendEnvelope is the half of a send both paths share, after the target and the lock are checked: it wraps text in
 // the envelope from the sender (envelopeId is the tab id the envelope names, lockKey what the send-back lock knows the
 // sender by: the sender's block here, "<machine>:<tab>" for an agent on another machine) and delivers it.
@@ -480,6 +511,9 @@ func sendEnvelope(ctx context.Context, rows []agentRow, target *agentRow, lockKe
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, fmt.Errorf("the message is empty")
+	}
+	if command := slashCommand(text); command != "" {
+		return nil, errors.New(slashRefusalText(target.Name, command))
 	}
 	// the envelope's header is one line, and a tab name is whatever the user typed
 	senderName = strings.Join(strings.Fields(senderName), " ")

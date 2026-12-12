@@ -14,7 +14,8 @@ import (
 
 // envelopePrefix opens every agent message. It is plain text because that is the one form that reads the same
 // over the control stream, typed into claude, and typed into pi; it also keeps a message from starting with a
-// slash, so one agent cannot run a command in another's session.
+// slash, so one agent cannot run a command in another's session. A send that opens with a command is refused before
+// it gets here (wshserver slashRefusalText): wrapped, it arrived as words its sender believed run.
 const envelopePrefix = `[Message from agent "`
 
 // Envelope wraps text in the header that tells the receiver who sent it and that the user did not type it.
