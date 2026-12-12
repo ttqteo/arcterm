@@ -194,6 +194,7 @@ import { sameWaits, waitMap } from "./agentwaits";
 import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
+import { boardFoldId, groupBoards } from "./boardgroups";
 import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
 import { BrainstormRowLine } from "./brainstormrowline";
 import { runStepView, runTreeText } from "./brainstormrunmodel";
@@ -254,7 +255,13 @@ import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHe
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
 import { canPin, PIN_CAP, pinCount, pinnedAgentIds, pinRefusedMessage, type PinMarks } from "./pinmodel";
 import { pinMarksAtom, setPinned } from "./pinstore";
-import { collapsedBlocksAtom, collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
+import {
+    collapsedBlocksAtom,
+    collapsedProjectsAtom,
+    openBoardGroupsAtom,
+    pinnedProjectsAtom,
+    toggleFold,
+} from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import {
     blockRenameId,
@@ -4408,7 +4415,10 @@ function BoardRow({
                 open ? "bg-surface-selected" : "hover:bg-surface-hover",
                 lit && "isolate"
             )}
+            // one level in under its Boards fold (boardgroups.ts), on the fold's guide
+            style={row.group != null ? { paddingLeft: levelPad(1) } : undefined}
         >
+            {row.group != null ? <Guides depth={1} /> : null}
             {lit ? <OriginLitWash /> : null}
             {/* line 1, as an agent's: the glyph and the name */}
             <div className="flex min-w-0 items-center gap-[9px]">
@@ -4456,6 +4466,36 @@ function BoardRow({
                     </span>
                 </div>
             ) : null}
+        </div>
+    );
+}
+
+// The fold over a folder's (or By work block's) boards once it lists two or more (boardgroups.ts): the board glyph, how
+// many it holds, and while folded how many of them stay drawn under it anyway (the board on the stage, the unread ones).
+// A click opens or folds it; which are open is kept per machine (openBoardGroupsAtom). No focus target, as a board.
+function BoardsFoldRow({ row, onToggle }: { row: Extract<ProjectTreeRow, { kind: "boards" }>; onToggle: () => void }) {
+    const hidden = row.count - row.shown;
+    return (
+        <div
+            data-tree-boards={row.key}
+            data-tree-boards-open={row.open ? "" : undefined}
+            role="button"
+            tabIndex={-1}
+            aria-expanded={row.open}
+            title={row.open ? "Fold the boards" : `Show all ${row.count} boards`}
+            onClick={onToggle}
+            className="relative flex min-w-0 cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] text-secondary transition-colors duration-[140ms] hover:bg-surface-hover hover:text-primary"
+        >
+            <Slot>
+                <LayoutDashboard size={12} aria-hidden className="text-muted" />
+            </Slot>
+            <span className="min-w-0 flex-1 truncate text-[12px]">Boards</span>
+            <span data-tree-boards-count className="text-[10.5px] tabular-nums text-muted">
+                {row.open || hidden === row.count ? row.count : `+${hidden}`}
+            </span>
+            <span className="flex text-muted">
+                {row.open ? <ChevronDown size={10} aria-hidden /> : <ChevronRight size={10} aria-hidden />}
+            </span>
         </div>
     );
 }
@@ -5339,8 +5379,18 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const itemKeys = storedRows.flatMap((r) => treeItemKey(r) ?? []);
     const anchors = orderAnchors(storedRows);
     const placedOrder = reconcileOrder(treeOrder, itemKeys, anchors);
-    const unfoldedRows =
+    const orderedRows =
         placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, blocks });
+    // each folder's (By work: each block's) boards under one Boards fold once it lists two or more: folded, only the board
+    // on the stage and those with a drawing you have not seen stay drawn (boardgroups.ts)
+    const openBoardGroups = useAtomValue(openBoardGroupsAtom);
+    const stageBoard = useAtomValue(stageShownAtom(model));
+    const unfoldedRows = groupBoards(orderedRows, {
+        leadKey: mode === "project" ? `project:${filter}` : mode,
+        open: new Set(openBoardGroups),
+        shown: stageBoard ?? undefined,
+        unread: new Set(Object.keys(unreadBoards)),
+    });
     // the blocks the person folded: their dividers are marked, and their rows stay in the list but shut (`shut[i]`), so
     // they close on the spring instead of leaving it, and open from where they are (foldmotion.ts shutVariants)
     const folding = mode === "work" ? foldMarks(unfoldedRows, collapsedBlocks) : null;
@@ -5362,7 +5412,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         }
         // the live roster, not the laid-out one above: an agent's activity line is a field the layout leaves out (ROW_ONLY)
         const sessions = groupingSessions(
-            blockItems(unfoldedRows, pinnedAgents),
+            blockItems(orderedRows, pinnedAgents),
             globalStore.get(model.agentsAtom),
             blockPlaces
         );
@@ -5384,7 +5434,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const originTargets = originLitTargets(rows, tree, roots);
     useLayoutEffect(() => setOriginTargets(originTargets));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
-    useTreeMoveLog(unfoldedRows, agents, order, waits, pinnedAgents);
+    useTreeMoveLog(orderedRows, agents, order, waits, pinnedAgents);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
     const attention = useAtomValue(attentionAtom);
     const jarvisCounts = useMemo(
@@ -5524,9 +5574,17 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         entranceRef.current = computeEntrances(entranceRef.current, "agents", rowIds).state;
     }, [idsKey]);
     // a folder folding or opening moves its rows as one (foldmotion.ts): each row knows its folder, and the folders this
-    // render opened are the ones the last commit had folded
-    const foldAt = rowProjects(rows);
-    const folded = collapsedList;
+    // render opened are the ones the last commit had folded. A board under a Boards fold (boardgroups.ts) moves with that
+    // fold instead, as `boards:<key>`: shut while the fold is, and while the folder it sits in is
+    const foldAt = rowProjects(rows).map((p, j) => {
+        const r = rows[j];
+        return r.kind === "board" && r.group != null ? boardFoldId(r.group) : p;
+    });
+    const folded = [
+        ...collapsedList,
+        ...collapsedList.map((p) => boardFoldId(`project:${p}`)),
+        ...rows.flatMap((r) => (r.kind === "boards" && !r.open ? [boardFoldId(r.key)] : [])),
+    ];
     const foldedKey = folded.join("\n");
     const foldedBefore = useRef(folded);
     const opened = newlyOpened(foldedBefore.current, folded);
@@ -5762,6 +5820,14 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 return plain(
                     `board-${r.boardProject}/${r.boardId}`,
                     <BoardRow model={model} row={r} showProject={flatHeads} />
+                );
+            case "boards":
+                return plain(
+                    `boards-${r.key}`,
+                    <BoardsFoldRow
+                        row={r}
+                        onToggle={() => globalStore.set(openBoardGroupsAtom, (list) => toggleFold(list, r.key))}
+                    />
                 );
             case "split":
                 return plain(

@@ -25,6 +25,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-12
+- [ ] (arcterm) **Boards fold in the Agent list** (`boardgroups.ts`, `agenttree.tsx` BoardsFoldRow; branch
+  `feat/board-fold`; scenario `board-groups` and a motion trace on stub boards, not on real ones). With 3–4 real boards
+  open: By work shows one folded "Boards" row above the blocks; a click opens it (the boards fade in one level in) and
+  folds it again; the board on the stage, and one the drawer just drew on, stay under it while folded. By project: the
+  same per folder. Drag a board inside the open fold: it reorders and stays in the fold. Reduced motion: open and fold
+  at once.
 - [ ] (arcterm) **Subagents and background tasks still update in the list and Chat** (`subagentsAtomFor`,
   `backgroundTasksAtomFor`, `compactionsAtomFor`, `samePlain` in `subagentsstore.ts`; `sameWaits` in the tree; branch
   `perf/agent-maps`, no CDP run). With an agent that starts a subagent and a background shell task: its sidebar row

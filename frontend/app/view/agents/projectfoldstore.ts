@@ -16,6 +16,9 @@ export const collapsedBlocksAtom = atomWithStorage<string[]>("agent.tree.collaps
 // to has a folder to start its next agent from; per machine, set from the folder's menu
 export const pinnedProjectsAtom = atomWithStorage<string[]>("agent.tree.pinned", []);
 
+// the Boards folds the person opened, by fold key (boardgroups.ts groupBoards): every one starts folded
+export const openBoardGroupsAtom = atomWithStorage<string[]>("agent.tree.boardsopen", []);
+
 export function toggleFold(list: string[], name: string): string[] {
     return list.includes(name) ? list.filter((p) => p !== name) : [...list, name];
 }
