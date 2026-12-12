@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { waitMap, waitTarget } from "./agentwaits";
+import { sameWaits, waitMap, waitTarget } from "./agentwaits";
 import type { BackgroundTask } from "./transcriptprojection";
 
 describe("waitTarget", () => {
@@ -49,5 +49,43 @@ describe("waitMap", () => {
             ],
         };
         expect([...waitMap(agents, bg)]).toEqual([["bbbb2222-y", "aaaa1111-x"]]);
+    });
+});
+
+describe("sameWaits", () => {
+    it("matches the same pairs in any order and tells a changed, added or dropped pair apart", () => {
+        const a = new Map([
+            ["w1", "t1"],
+            ["w2", "t2"],
+        ]);
+        expect(
+            sameWaits(
+                a,
+                new Map([
+                    ["w2", "t2"],
+                    ["w1", "t1"],
+                ])
+            )
+        ).toBe(true);
+        expect(sameWaits(new Map(), new Map())).toBe(true);
+        expect(
+            sameWaits(
+                a,
+                new Map([
+                    ["w1", "t1"],
+                    ["w2", "t3"],
+                ])
+            )
+        ).toBe(false);
+        expect(sameWaits(a, new Map([["w1", "t1"]]))).toBe(false);
+        expect(
+            sameWaits(
+                a,
+                new Map([
+                    ["w1", "t1"],
+                    ["w3", "t2"],
+                ])
+            )
+        ).toBe(false);
     });
 });

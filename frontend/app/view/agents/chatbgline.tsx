@@ -20,11 +20,11 @@ import type { AgentVM } from "./agentsviewmodel";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { chatBgHeader, chatBgItems, chatBgLine, chatBgMore, type ChatBgItem } from "./chatbgtasks";
 import {
-    backgroundTasksByIdAtom,
+    backgroundTasksAtomFor,
     monitorPeekAtom,
     openSubagent,
     stopBackgroundTask,
-    subagentsByIdAtom,
+    subagentsAtomFor,
 } from "./subagentsstore";
 
 // per agent id: its list is open
@@ -46,8 +46,8 @@ function clearChatPeek(agentId: string): void {
 
 /** Draws nothing while nothing runs, and reads the 1s clock only while something does. */
 export function ChatBgLine({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
-    const tasks = useAtomValue(backgroundTasksByIdAtom)[agent.id];
-    const subagents = useAtomValue(subagentsByIdAtom)[agent.id];
+    const tasks = useAtomValue(backgroundTasksAtomFor(agent.id));
+    const subagents = useAtomValue(subagentsAtomFor(agent.id));
     const asleep = agent.sleeping != null;
     const any = chatBgItems({ asleep, tasks, subagents, now: 0 }).length > 0;
     // a chat peek outlives neither the line nor the box
@@ -62,8 +62,8 @@ export function ChatBgLine({ model, agent }: { model: AgentsViewModel; agent: Ag
 
 function RunningLine({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
     const now = useAtomValue(model.nowAtom);
-    const tasks = useAtomValue(backgroundTasksByIdAtom)[agent.id];
-    const subagents = useAtomValue(subagentsByIdAtom)[agent.id];
+    const tasks = useAtomValue(backgroundTasksAtomFor(agent.id));
+    const subagents = useAtomValue(subagentsAtomFor(agent.id));
     const items = chatBgItems({ asleep: agent.sleeping != null, tasks, subagents, now });
     const line = chatBgLine(items);
     const open = useAtomValue(chatBgOpenAtom)[agent.id] === true;

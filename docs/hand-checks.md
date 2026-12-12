@@ -25,6 +25,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-12
+- [ ] (arcterm) **Subagents and background tasks still update in the list and Chat** (`subagentsAtomFor`,
+  `backgroundTasksAtomFor`, `compactionsAtomFor`, `samePlain` in `subagentsstore.ts`; `sameWaits` in the tree; branch
+  `perf/agent-maps`, no CDP run). With an agent that starts a subagent and a background shell task: its sidebar row
+  shows the subagent working and then done, the Chat background line counts the task and clears when it ends, a
+  `wsh agents wait <tab>` nests the waiter under its target and un-nests when the wait ends. After 30 minutes with
+  10+ agents, `[lag]` long frames stay well under the 1.18.8 numbers (233 per 10 min at the worst).
 - [ ] (arcterm) **A board on its own has its own panel** (`boardrail.tsx`, `railowner.ts`, `panelBoard` in
   `boardbubbles.ts`; run be3a3b16, its `board-panel` scenario written but never run, no CDP in the run). Focus an agent
   of project A, then open a board of project B that has no live bubble (its agent closed) from its row: the right

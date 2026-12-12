@@ -30,7 +30,7 @@ import { attachmentDraftsAtom } from "./composerattachments";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { RuntimeMark } from "./runtimemark";
 import { StatusDot } from "./statusdot";
-import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { backgroundTasksAtomFor } from "./subagentsstore";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
@@ -39,7 +39,7 @@ export const BAR_BUTTON = `flex h-[22px] w-[22px] shrink-0 cursor-pointer items-
 // The state the agent header draws (agentheader.tsx): an idle agent that still has background work reads as that work, and
 // one that failed to start reads idle.
 function useShownState(agent: AgentVM): ShownState {
-    const bgTasks = useAtomValue(backgroundTasksByIdAtom)[agent.id];
+    const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id));
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     return agent.startError != null ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));
 }
