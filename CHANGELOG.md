@@ -37,6 +37,8 @@ and a picture given to a line that is not big.
 
 - `wsh runs start --reasoning <level>` starts a run whose Claude agent thinks at that effort (low to max), so an
   agent that opens a run for you can ask for max instead of your default.
+- Click the amber "for later" ribbon on an agent's row to clear the mark (Done), without opening its menu. A toast
+  offers Undo.
 
 ### Changed
 
@@ -44,11 +46,18 @@ and a picture given to a line that is not big.
   sitting under a Boards or Councils divider.
 - A board on the stage with none of its agents in focus has a right panel of its own: the Files tab of the board's
   project, and a file you open there opens from that project, not from the agent that was in focus before.
+- Opening a board from the Agent list, Library, the board switcher or a link no longer pulls the agent it belongs to
+  onto it as a bubble: drag an agent onto the board when you want it there. Open on the card an agent's drawing ends
+  in, and on the board drawer's notification, still bring that agent along.
+- With text selected in Chat, `c` copies it, as `q` replies and `a` asks; you no longer hold Ctrl for the copy button's
+  key. Ctrl+C still works.
 
 ### Fixed
 
 - A Claude agent you set to another reasoning effort (/effort, or the effort menu in Chat) wakes from sleep on that
   effort, instead of going back to the default.
+- The Claude account shows again under the Chat box of an agent that is a bubble of an open board; only the bubble's
+  narrow chat window leaves it out.
 
 ## 1.18.8 — 2026-12-11
 

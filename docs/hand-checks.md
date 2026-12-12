@@ -32,6 +32,14 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   selection and no Open in Diff, and the focus stays on A. `d` folds and opens it. Close the board: A's panel is back
   on the tab it was on. Watch the swap between the two panels frame by frame (motion-trace): the width may snap from
   the agent's file width to Files' 300px, the same snap a tab change makes; any other jump is a bug.
+- [ ] (arcterm) **Opening a board attaches no agent; the account stays under a bubble's full Chat** (`openBoard`'s
+  `attach` in `boardsplitstore.ts`, `noAccount={inBubble}` in `chatcomposer.tsx`; branch fix/chat-account-board, scenarios
+  `boards-split` 1b and `boards-library` 8 updated but not run). With an agent that drew a board in focus, open the board
+  from its tree row, Library's Open on Agent and the header's switcher: the board shows, no bubble joins its corner, and
+  the agent stays in focus. Open on the card the agent's draw ended in: that agent becomes the board's bubble. Drag an
+  agent onto the board: it becomes a bubble. Then, with the board still open, look at that bubble's Chat wherever it
+  shows wide (not in the bubble's 400 px window; the board chip beside Send is there): the account name sits left of
+  the model under the box. In the bubble's window: no account.
 - [ ] (arcterm) **A woken agent keeps its /effort; a run takes `--reasoning`** (`WithSessionEffort` in
   `pkg/blockcontroller/agenteffort.go`, `RunAgentOptions` in `pkg/jarvis/runexec.go`; c6d70f4d6, not tried in the app).
   In a Claude agent type `/effort max`, Sleep it, Wake it: Chat's model chip reads max on its next turn and its
@@ -41,6 +49,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   In the Agent list, By work: no "Boards" or "Councils" divider; each board and council is a row of its own under the
   pinned agents and above the first block, a board's bubbles still under it. Drag a board among those rows: it moves;
   drag it into a block: refused.
+- [ ] (arcterm) **Clicking the for-later ribbon clears the mark** (`LaterMark` in `agenttree.tsx`; not seen in the
+  app). Mark an agent for later, hover its ribbon: it drops a little longer and the pointer is a hand. Click it: the
+  mark goes, the row is not selected, a "Later mark cleared" toast's Undo brings it back with its old "marked … ago".
+  A sleeping agent with a mark: hover the row, the × sits left of the ribbon and each takes its own click.
+- [ ] (arcterm) **`c` copies a Chat selection** (`chatquotemenu.tsx`; not tried in the app). Select text in Chat: the
+  bar reads ↩ q, copy c, ask a. Press `c`: the copy button shows its check and the clipboard holds the text; Ctrl+C
+  does the same. In the chat box, `c` still types a c.
 
 ## 2026-12-11
 - [ ] (arcterm) **A Windows restart brings every agent back** (`sessionEndExit`, `crashSettlesFirst` in

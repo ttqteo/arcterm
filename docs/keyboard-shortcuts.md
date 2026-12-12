@@ -292,7 +292,7 @@ A link inside an item view does a full open, even with `Mod` held.
 | `c` | In the File tab's Preview of a markdown file, comment on the selected text |
 | `q` | In the File tab's Preview of a markdown file, quote the selected text into the agent's chat box under its file and lines (`path:N-M`, the lines of the blocks it touches), the caret under it. Only while the agent shows Chat |
 | `q` | In Chat (an agent's or a council's), with text selected in the conversation and its ↩ Reply button up: quote the selection into the chat box, as the button does. Not while typing in a box |
-| `Mod`+`C` | In Chat (an agent's or a council's), with text selected in the conversation and its Copy button up (beside ↩ Reply, hinted `c`): copy the selection, as the button does, with its check. A bare `c` does nothing there. Not while typing in a box |
+| `c` / `Mod`+`C` | In Chat (an agent's or a council's), with text selected in the conversation and its Copy button up (beside ↩ Reply, hinted `c`): copy the selection, as the button does, with its check. Not while typing in a box |
 | `a` | In an agent's Chat, with text selected in the conversation and its Ask privately button up (beside ↩ Reply): open the right rail's Ask tab and put the selection on its box as a quote, to ask about it on Sonnet without sending the agent anything, as the button does. Not while typing in a box, and not in a council's chat or the File tab, whose menus have no Ask privately |
 | `w` | In an agent's Chat, with text selected in the conversation and its Add to words button up: save the selection (up to 6 words) to your words with the sentence around it, as the button does. A longer selection shows a toast and keeps the bar, to be shortened. Not while typing in a box, and not in a council's chat or the File tab, whose menus have no Add to words |
 | `Esc` | In the right rail's Ask tab, with a passage staged and the box empty: take the passage back (with no thread yet the tab closes with it and the panel goes back to Overview). With words typed in the box, the box keeps its own `Esc` |
@@ -351,8 +351,8 @@ A judge pair that is not live opens the same way, read-only, under its own Back 
 #### Library: Boards
 
 The list is the project picked in the app bar (every project when none is), newest first, with a search box over it. A row
-opens the board: a live agent's alone on the Agent surface, with that agent's chat as a bubble in the board's corner (click
-the bubble for the chat window), an ended agent's here, with its canvas, its turns and **Open conversation**. The list has no keys of its own beyond the tab keys (`Tab` moves over the rows, `Enter` opens
+opens the board: a live agent's alone on the Agent surface, attaching no agent (drag an agent onto the board to make it a
+bubble; Open on the card an agent's draw ends in attaches that agent), an ended agent's here, with its canvas, its turns and **Open conversation**. The list has no keys of its own beyond the tab keys (`Tab` moves over the rows, `Enter` opens
 one); inside the canvas the keys are Excalidraw's, and `Esc` there stays Excalidraw's too. Anywhere else `Esc` goes back to
 the surface you jumped from, else the Cockpit.
 

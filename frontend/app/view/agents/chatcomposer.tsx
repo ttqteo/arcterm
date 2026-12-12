@@ -76,6 +76,7 @@ import { noteBashRun, useBashHistory } from "./chatbashstore";
 import { ChatBgLine } from "./chatbgline";
 import { ChatBoardChip, setBoardPicked, useChatBoard } from "./chatboardchip";
 import { boxLayout, boxState, boxTabPlaceholder, type BoxState, type HintPart } from "./chatboxstate";
+import { bubbleOpenAtom } from "./chatbubblestore";
 import { ContextNudgeLine } from "./chatcontextnudgeline";
 import { ChatEditor, type KeyLike } from "./chateditor";
 import { ChatFooter, Fold, usePartMotion } from "./chatfooter";
@@ -306,6 +307,8 @@ function ComposerBox({
     const wake = useRef<{ pendingId: string | null; paths: string[]; runs: SleepRun[] } | null>(null);
     // the board in the agent's split, offered under the box; picked, it rides the next message as `board:<id>`
     const chatBoard = useChatBoard(agent.id);
+    // drawn in its bubble's window over the board (ChatPaneBody's inBubble), not the Agent surface's own Chat
+    const inBubble = useAtomValue(bubbleOpenAtom).has(agent.id);
     const {
         text: fullText,
         setText: setFullText,
@@ -1720,9 +1723,9 @@ function ComposerBox({
                                 </Fold>
                             ) : null}
                         </AnimatePresence>
-                        {/* in a bubble's window (the board chip is its sign) the account is left out: the line keeps
-                            to the model, the mode and the context */}
-                        <ChatFooter agent={agent} entries={entries} noAccount={chatBoard != null} />
+                        {/* in a bubble's window the account is left out: the narrow line keeps to the model, the mode
+                            and the context. A bubble's Chat at full width (its board open, the window not) keeps it */}
+                        <ChatFooter agent={agent} entries={entries} noAccount={inBubble} />
                     </div>
                 </motion.div>
             </MotionConfig>
