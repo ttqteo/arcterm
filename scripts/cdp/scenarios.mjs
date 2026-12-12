@@ -51732,7 +51732,7 @@ const chatQuote = {
                 { sel3b, up3b, hint3b, gone3b, text3b, caret3b }
             );
 
-            // 3c. a copy button sits beside the ↩, its c hint only while Ctrl is held: Ctrl+C, and a press on it, copy the selection (its
+            // 3c. a copy button sits beside the ↩ with a c hint: a bare c, Ctrl+C and a press on it copy the selection (its
             // label reads Copied only once the clipboard took the text), and the selection, both buttons and the box stay
             const copyBtn = `document.querySelector("[data-chat-quote-copy]")`;
             const copyLabel = () => h.ev(`${copyBtn}?.getAttribute("aria-label")`);
@@ -51743,40 +51743,35 @@ const chatQuote = {
                 const a = ${small}?.getBoundingClientRect();
                 const b = ${copyBtn}?.getBoundingClientRect();
                 return a && b
-                    ? { hint: ${copyBtn}.textContent.trim().toLowerCase(), sameRow: Math.abs(a.top - b.top) < 1, beside: b.left >= a.right && b.left - a.right < 6, w: Math.round(b.width), inView: b.right <= window.innerWidth }
+                    ? { hint: ${copyBtn}.textContent.trim().toLowerCase(), reply: ${small}.textContent.trim().toLowerCase(), sameRow: Math.abs(a.top - b.top) < 1, beside: b.left >= a.right && b.left - a.right < 6, w: Math.round(b.width), inView: b.right <= window.innerWidth }
                     : null;
             })()`);
-            // the c hint shows only while Ctrl is held, and the ↩'s q (a bare key, dead under Ctrl) steps aside for it
-            let held3c = null;
-            let released3c = null;
+            // a bare c copies, as the bare q replies
             if (up3c) {
-                // modifiers 2: Ctrl (the scenarios run on Windows, where Ctrl+C is copy)
-                await h.cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Control", code: "ControlLeft", modifiers: 2, windowsVirtualKeyCode: 17 });
-                await polishNap(60);
-                held3c = await h.ev(`({ copy: ${copyBtn}?.textContent.trim().toLowerCase(), reply: ${small}?.textContent.trim().toLowerCase() })`);
-                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", modifiers: 2, windowsVirtualKeyCode: 67 });
-                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", modifiers: 2, windowsVirtualKeyCode: 67 });
-                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Control", code: "ControlLeft", modifiers: 0, windowsVirtualKeyCode: 17 });
-                await polishNap(60);
-                released3c = await h.ev(`({ copy: ${copyBtn}?.textContent.trim().toLowerCase(), reply: ${small}?.textContent.trim().toLowerCase() })`);
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", text: "c", windowsVirtualKeyCode: 67 });
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", windowsVirtualKeyCode: 67 });
             }
             const copied3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
             await polishNap(150);
             await h.shot("cdp-shots/chat-quote-3c-copied.png");
             const kept3c = await h.ev(`({ sel: window.getSelection().toString(), reply: !!${small} })`);
             const back3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copy"`, 3000);
-            const pressed3c = back3c && (await pressButton(copyBtn));
+            // Ctrl+C still copies with the check (modifiers 2: Ctrl, the scenarios run on Windows)
+            if (back3c) {
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", modifiers: 2, windowsVirtualKeyCode: 67 });
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", modifiers: 2, windowsVirtualKeyCode: 67 });
+            }
+            const chord3c = back3c && (await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000));
+            const back3c2 = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copy"`, 3000);
+            const pressed3c = back3c2 && (await pressButton(copyBtn));
             const again3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
             const text3c = await boxText();
             rec(
-                "3c. a copy button sits beside the ↩, its c hint shown only while Ctrl is held (the ↩'s q hidden then): Ctrl+C, and a press on it, copy the selection (a check for a moment), keeping the selection, both buttons and the box",
+                "3c. a copy button sits beside the ↩ with a c hint (the ↩ keeps its q): a bare c, Ctrl+C and a press on it copy the selection (a check for a moment), keeping the selection, both buttons and the box",
                 sel3c &&
                     up3c &&
-                    place3c?.hint === "" &&
-                    held3c?.copy === "c" &&
-                    held3c?.reply === "" &&
-                    released3c?.copy === "" &&
-                    released3c?.reply === "q" &&
+                    place3c?.hint === "c" &&
+                    place3c?.reply === "q" &&
                     place3c?.sameRow === true &&
                     place3c?.beside === true &&
                     place3c?.inView === true &&
@@ -51784,10 +51779,12 @@ const chatQuote = {
                     kept3c?.sel === CQ_QUESTIONS[1] &&
                     kept3c?.reply === true &&
                     back3c &&
+                    chord3c &&
+                    back3c2 &&
                     pressed3c &&
                     again3c &&
                     text3c === text3b,
-                { sel3c, up3c, place3c, held3c, released3c, copied3c, kept3c, back3c, pressed3c, again3c, text3c, label: await copyLabel() }
+                { sel3c, up3c, place3c, copied3c, kept3c, back3c, chord3c, back3c2, pressed3c, again3c, text3c, label: await copyLabel() }
             );
             await h.ev(`window.getSelection().removeAllRanges()`);
 
