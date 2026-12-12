@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { focusedPanelAgent, panelOwnerOf, touchedPaths } from "./pathlinkroute";
+import { boardPanelPick, focusedPanelAgent, panelOwnerOf, touchedPaths } from "./pathlinkroute";
 
 const roster = [
     { id: "t-agent", name: "a", task: "", state: "working", blockId: "b-agent" },
@@ -32,6 +32,27 @@ describe("focusedPanelAgent", () => {
         expect(focusedPanelAgent({ ...base, focusId: "t-term" })).toBeNull();
         expect(focusedPanelAgent({ ...base, cwd: null })).toBeNull();
         expect(focusedPanelAgent({ ...base, abs: "C:/elsewhere/a.ts" })).toBeNull();
+    });
+});
+
+describe("boardPanelPick", () => {
+    const roots = new Map([["arcterm", "D:/work/arcterm"]]);
+    const base = {
+        surface: "agent",
+        board: "arcterm/b0a5b001",
+        roots,
+        abs: "D:\\work\\arcterm\\README.md",
+    } as const;
+
+    it("opens a file under the board's project root in the board's panel, resolved against that root", () => {
+        expect(boardPanelPick(base)).toEqual({ owner: "board:arcterm/b0a5b001", root: "D:/work/arcterm" });
+    });
+
+    it("declines with no board owning the panel, on another surface, for a project with no root, or outside it", () => {
+        expect(boardPanelPick({ ...base, board: null })).toBeNull();
+        expect(boardPanelPick({ ...base, surface: "code" })).toBeNull();
+        expect(boardPanelPick({ ...base, board: "gone/b0a5b001" })).toBeNull();
+        expect(boardPanelPick({ ...base, abs: "C:/elsewhere/a.ts" })).toBeNull();
     });
 });
 

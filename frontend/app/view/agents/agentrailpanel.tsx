@@ -125,7 +125,7 @@ interface TabProps {
 }
 
 export function RailTabStrip({
-    agentId,
+    owner,
     panel,
     has,
     council,
@@ -135,7 +135,7 @@ export function RailTabStrip({
     decidedDot,
     studyDot,
 }: {
-    agentId: string;
+    owner: string;
     panel: PanelState;
     has: RailHas;
     council: Council | null; // the council the agent started: the Council tab's, none without one
@@ -181,7 +181,7 @@ export function RailTabStrip({
         e.preventDefault();
         e.stopPropagation();
         const next = nextTab(keys, current, e.key);
-        selectRailKey(agentId, next, has);
+        selectRailKey(owner, next, has);
         requestAnimationFrame(() =>
             ref.current?.querySelector<HTMLElement>(`[data-rail-key="${next}"]`)?.focus({ preventScroll: true })
         );
@@ -192,7 +192,7 @@ export function RailTabStrip({
         tabIndex: current === key ? 0 : -1,
         "data-rail-tab": tab,
         "data-rail-key": key,
-        onClick: () => selectRailKey(agentId, key, has),
+        onClick: () => selectRailKey(owner, key, has),
     });
     const active = activeFile(panel);
     // on File every open file is a tab; elsewhere they fold into the one on show, with how many are open
@@ -210,15 +210,17 @@ export function RailTabStrip({
             // 44px, the tabs' own row: the counts may wrap onto a row under it (CollapsibleRail's tabsWrap)
             className="flex h-11 min-w-0 items-center gap-[2px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-            <button
-                type="button"
-                {...tabProps("overview")}
-                aria-label="Overview"
-                title="Overview"
-                className={cn(TAB, current === "overview" ? TAB_ON : TAB_OFF)}
-            >
-                <LayoutList size={16} strokeWidth={1.8} aria-hidden />
-            </button>
+            {has.agent ? (
+                <button
+                    type="button"
+                    {...tabProps("overview")}
+                    aria-label="Overview"
+                    title="Overview"
+                    className={cn(TAB, current === "overview" ? TAB_ON : TAB_OFF)}
+                >
+                    <LayoutList size={16} strokeWidth={1.8} aria-hidden />
+                </button>
+            ) : null}
             {has.tree ? (
                 <button
                     type="button"
@@ -230,15 +232,17 @@ export function RailTabStrip({
                     <FolderTree size={16} strokeWidth={1.8} aria-hidden />
                 </button>
             ) : null}
-            <button
-                type="button"
-                {...tabProps("changes")}
-                aria-label="Changes"
-                title="Changes"
-                className={cn(TAB, current === "changes" ? TAB_ON : TAB_OFF)}
-            >
-                <FileDiff size={16} strokeWidth={1.8} aria-hidden />
-            </button>
+            {has.agent ? (
+                <button
+                    type="button"
+                    {...tabProps("changes")}
+                    aria-label="Changes"
+                    title="Changes"
+                    className={cn(TAB, current === "changes" ? TAB_ON : TAB_OFF)}
+                >
+                    <FileDiff size={16} strokeWidth={1.8} aria-hidden />
+                </button>
+            ) : null}
             {has.decided ? (
                 <RailDotTab
                     icon={ListChecks}
@@ -296,7 +300,7 @@ export function RailTabStrip({
                 />
             ) : null}
             {panel.summary ? (
-                <RailSummaryTab agentId={agentId} on={current === "summary"} tabProps={tabProps("summary")} />
+                <RailSummaryTab agentId={owner} on={current === "summary"} tabProps={tabProps("summary")} />
             ) : null}
             {has.study ? (
                 <RailDotTab
@@ -311,7 +315,7 @@ export function RailTabStrip({
                 f.current == null ? null : (
                     <RailFileTab
                         key={f.id}
-                        agentId={agentId}
+                        owner={owner}
                         id={f.id}
                         file={f.current}
                         on={current === fileKey(f.id)}
@@ -448,14 +452,14 @@ function RailSummaryTab({ agentId, on, tabProps }: { agentId: string; on: boolea
 // One open file's tab, or with `folded` (how many are open) the one that stands for them all off File: its icon, the
 // count when there are more, and a close button only when it is the one file.
 function RailFileTab({
-    agentId,
+    owner,
     id,
     file,
     on,
     folded,
     tabProps,
 }: {
-    agentId: string;
+    owner: string;
     id: number;
     file: FileRef;
     on: boolean;
@@ -471,7 +475,7 @@ function RailFileTab({
             onAuxClick={(e) => {
                 if (e.button === 1 && closable) {
                     e.preventDefault();
-                    closeRailFile(agentId, id);
+                    closeRailFile(owner, id);
                 }
             }}
             // the folded tab that stands for several files has no one path to copy
@@ -516,7 +520,7 @@ function RailFileTab({
                     type="button"
                     aria-label={`Close ${label}`}
                     data-rail-file-close={label}
-                    onClick={() => closeRailFile(agentId, id)}
+                    onClick={() => closeRailFile(owner, id)}
                     className="mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-pill hover:text-primary"
                 >
                     <X size={12} strokeWidth={2} aria-hidden />

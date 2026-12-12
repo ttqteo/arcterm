@@ -158,6 +158,7 @@ import { LIST_COLLAPSED_ROWS } from "@/app/view/agents/usageattribution";
 import { usageBackStep } from "@/app/view/agents/usagenav";
 import { usageLensAtom, usageListShownAtom, usageWorkItemAtom, usageWorkScopeAtom } from "@/app/view/agents/usagestore";
 import { panelShownFoldedAtom, refreshSidebar } from "@/app/view/agents/worktreesidebarstore";
+import { boardPanelAtom } from "@/app/view/boards/boardbubblesstore";
 import { toggleBlame } from "@/app/view/code/codeblamestore";
 import { projectComments } from "@/app/view/code/codereview";
 import { codeReviewsAtom, codeReviewSendOpenAtom, startComment } from "@/app/view/code/codereviewstore";
@@ -1721,6 +1722,9 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
         return clickThrough("[data-doc-review-send]");
     };
     const focusId = () => globalStore.get(model.focusIdAtom);
+    // A board owns the right panel (boardbubbles.ts panelBoard): it has only its Files tab, so the keys that open one of
+    // the focused agent's tabs stand down rather than set a panel that is not on show
+    const boardOwnsPanel = () => globalStore.get(boardPanelAtom(model)) != null;
     // the council the focused agent started, or null: whose chat the Agent panel's Council tab shows, which c selects
     const focusedCouncil = () => {
         const id = focusId();
@@ -2205,7 +2209,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             when: nav,
             run: () => {
                 const agent = globalStore.get(model.agentsAtom).find((a) => a.id === focusId());
-                if (agent == null) {
+                if (agent == null || boardOwnsPanel()) {
                     return false;
                 }
                 if (agent.effortId == null) {
@@ -2351,7 +2355,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 }
                 const agent = globalStore.get(model.agentsAtom).find((a) => a.id === focusId());
                 // showing Chat, the conversation is on screen already and the rail has no Transcript tab
-                if (!agent?.transcriptPath || agent.sleeping || getChatMode(agent) === "chat") {
+                if (!agent?.transcriptPath || agent.sleeping || getChatMode(agent) === "chat" || boardOwnsPanel()) {
                     return false;
                 }
                 openRailTranscript(agent.id);
@@ -2548,7 +2552,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             when: (ctx) => nav(ctx) && canvas() == null && docReview()?.mode !== "review" && focusedCouncil() != null,
             run: () => {
                 const id = focusId();
-                if (!id || focusedCouncil() == null) {
+                if (!id || focusedCouncil() == null || boardOwnsPanel()) {
                     return false;
                 }
                 openRailCouncil(id);

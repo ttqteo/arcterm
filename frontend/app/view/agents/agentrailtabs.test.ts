@@ -46,6 +46,7 @@ import {
 } from "./agentrailtabs";
 
 const has = (o: Partial<RailHas> = {}): RailHas => ({
+    agent: true,
     tree: false,
     transcript: false,
     ask: false,

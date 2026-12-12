@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent panel's state: per agent and in memory (the selected tab, the open files with their history), plus the three
+// The Agent panel's state: per owner and in memory (the selected tab, the open files with their history), plus the three
 // persisted preferences (the tab an unseen agent opens on, the File tab's width, how a markdown file shows).
 
 import { isUnderRoot, toRel } from "@/app/cockpit/openfileroute";
@@ -34,6 +34,7 @@ import {
 } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import { jumpToAgent } from "./channelsprimitives";
+import { isBoardOwner } from "./railowner";
 import { railVisibleAtom } from "./railstore";
 
 // the tab an agent not seen yet opens on: the last one chosen. Files, File and Transcript are never stored (a new agent
@@ -69,14 +70,16 @@ export const railTranscriptFocusAtom = atom(0) as PrimitiveAtom<number>;
 // the width while a grip is dragged: committed to that tab's width atom on release (one grip shows at a time)
 export const railWideDragAtom = atom<number | null>(null) as PrimitiveAtom<number | null>;
 
+// each panel under its owner's key (railowner.ts): an agent id, or a board's "board:<project>/<boardId>" while the board
+// owns the panel
 export const railPanelsAtom = atom<Record<string, PanelState>>({}) as PrimitiveAtom<Record<string, PanelState>>;
 
 // every write here is the person's (a tab, a file, a key), so it ends a tab contextPanel picked: from then on the
 // panel stays where they put it
-function update(agentId: string, fn: (p: PanelState) => PanelState): void {
+function update(owner: string, fn: (p: PanelState) => PanelState): void {
     const panels = globalStore.get(railPanelsAtom);
-    const { auto: _auto, ...next } = fn(panelFor(panels, agentId, globalStore.get(railTabDefaultAtom)));
-    globalStore.set(railPanelsAtom, { ...panels, [agentId]: next });
+    const { auto: _auto, ...next } = fn(panelFor(panels, owner, globalStore.get(railTabDefaultAtom)));
+    globalStore.set(railPanelsAtom, { ...panels, [owner]: next });
 }
 
 // Stores the panel contextPanel picked for an agent the person has not set a tab on (the rail draws it at once; this
@@ -90,8 +93,8 @@ export function applyContextPanel(agentId: string, has: RailHas): void {
     }
 }
 
-export function selectRailTab(agentId: string, tab: RailTab, has: RailHas): void {
-    update(agentId, (p) => selectTab(p, tab, has));
+export function selectRailTab(owner: string, tab: RailTab, has: RailHas): void {
+    update(owner, (p) => selectTab(p, tab, has));
     if (tab === "overview") {
         globalStore.set(railTabDefaultAtom, tab);
     }
@@ -99,8 +102,8 @@ export function selectRailTab(agentId: string, tab: RailTab, has: RailHas): void
 
 // a strip key (agentrailtabs.ts stripKeys): Overview, Files, Changes, Decided, Transcript, Council, Brainstorm,
 // Initiative, or one open file's tab
-export function selectRailKey(agentId: string, key: string, has: RailHas): void {
-    update(agentId, (p) => selectKey(p, key, has));
+export function selectRailKey(owner: string, key: string, has: RailHas): void {
+    update(owner, (p) => selectKey(p, key, has));
     if (key === "overview") {
         globalStore.set(railTabDefaultAtom, key);
     }
@@ -204,21 +207,24 @@ export function toggleRailSummary(agentId: string): void {
     openRailSummary(agentId);
 }
 
-// Shows the agent on the Agent surface with its panel open on the file, in a tab of its own. `follow`: a link followed
-// from the file on show, which moves that tab to it, with Back to return.
-export function openFileInPanel(model: AgentsViewModel, agentId: string, ref: FileRef, follow = false): void {
-    update(agentId, (p) => (follow ? followFile(p, ref) : openFile(p, ref)));
+// Opens the file in the owner's panel, in a tab of its own, and shows the panel. An agent owner is shown on the Agent
+// surface too; a board's panel (railowner.ts) is already on screen with its board, and its key is no focus. `follow`: a
+// link followed from the file on show, which moves that tab to it, with Back to return.
+export function openFileInPanel(model: AgentsViewModel, owner: string, ref: FileRef, follow = false): void {
+    update(owner, (p) => (follow ? followFile(p, ref) : openFile(p, ref)));
     if (ref.diff != null) {
         globalStore.set(railDiffOnAtom, true);
     }
     globalStore.set(railVisibleAtom, true);
-    jumpToAgent(model, agentId);
+    if (!isBoardOwner(owner)) {
+        jumpToAgent(model, owner);
+    }
 }
 
 // closes a file's tab, the one on show when no id is given
-export const closeRailFile = (agentId: string, id?: number) => update(agentId, (p) => closeFile(p, id));
-export const railFileBack = (agentId: string) => update(agentId, goBack);
-export const railFileForward = (agentId: string) => update(agentId, goForward);
+export const closeRailFile = (owner: string, id?: number) => update(owner, (p) => closeFile(p, id));
+export const railFileBack = (owner: string) => update(owner, goBack);
+export const railFileForward = (owner: string) => update(owner, goForward);
 
 // "Open in Code", and where a link goes when there is no panel: a file under its root opens in that project
 export async function openRefInCode(model: AgentsViewModel, ref: FileRef): Promise<void> {

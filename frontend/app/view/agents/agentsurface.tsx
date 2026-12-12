@@ -29,7 +29,7 @@ import { useKeybindings } from "@/app/store/keybindings/store";
 import * as WOS from "@/app/store/wos";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { liveBubbles } from "@/app/view/boards/boardbubbles";
+import { liveBubbles, panelBoard } from "@/app/view/boards/boardbubbles";
 import {
     boardBubblesAtom,
     boardStageAtom,
@@ -73,6 +73,7 @@ import { AgentTreeSlot } from "./agenttreeslot";
 import { appShows } from "./appmodel";
 import { AppPane } from "./apppane";
 import { appStatesAtom } from "./appstore";
+import { BoardRail } from "./boardrail";
 import { ChatBoardDialog } from "./brainstormbandview";
 import { compactedSummary } from "./brainstormmodel";
 import { BrainstormPane } from "./brainstormpane";
@@ -446,6 +447,10 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // Over a board on the stage the header is the focused bubble's. With the focus on none (a board with no live bubble: the
     // agent in focus is not on screen) no agent header is drawn: it would name something the board does not show.
     const headerHidden = stageShown && subject != null && !bubbles.includes(subject.id);
+    // The right panel follows the same rule (boardbubbles.ts panelBoard): over a board with the focus on none of its live
+    // bubbles the panel is the board's (boardrail.tsx), its project's files, whatever held the focus before, a plain
+    // terminal included. A maximized dock hides the board, and with it the board's panel.
+    const railBoard = stageShown ? panelBoard(stageKey, subject?.id, bubbles) : null;
     // A terminal whose folder was removed (a worktree that went when its branch landed) shows a card over its pane
     // (worktreegonecard.tsx). The folders are read as the terminals change and as a pane is shown (worktreegonestore.ts).
     const goneIds = useAtomValue(goneTerminalIdsAtom);
@@ -1465,7 +1470,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                           </LiveAgent>
                       )
                     : null}
-                {!fullscreen && centerMode === "terminal" && subject!.kind !== "terminal" && !dockMax ? (
+                {!fullscreen && centerMode === "terminal" && railBoard != null ? (
+                    <BoardRail model={model} board={railBoard} />
+                ) : !fullscreen && centerMode === "terminal" && subject!.kind !== "terminal" && !dockMax ? (
                     swapped === "brainstorm" ? (
                         railVisible ? (
                             <BrainstormRailSlot agentId={agent.id} />

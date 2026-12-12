@@ -92,7 +92,7 @@ function reasonOf(e: unknown): string {
 // were taken from the drop event while it ran, since its items are unreadable after.
 export async function copyDropInto(
     cwd: string,
-    agentId: string,
+    owner: string,
     dirRel: string,
     entries: readonly (DropEntryLike | null)[],
     files: readonly File[]
@@ -164,8 +164,8 @@ export async function copyDropInto(
         }
     }
     if (copied.length > 0) {
-        await reloadTree(cwd, agentId);
-        const stateAtom = railTreeStateAtom(agentId);
+        await reloadTree(cwd, owner);
+        const stateAtom = railTreeStateAtom(owner);
         globalStore.set(stateAtom, afterDropState(globalStore.get(stateAtom), dirRel, copied));
     }
 }
@@ -178,12 +178,7 @@ function moveReason(e: unknown): string {
 // Moves the tree's own rows (`rels`, repo-relative) into `dirRel` of the tree at `cwd` (railmove.ts has the rules). The
 // pins and the panel's open files on what moved follow it, so a moved file open in the File tab stays open; then the
 // tree reloads with what moved selected.
-export async function moveRowsInto(
-    cwd: string,
-    agentId: string,
-    rels: readonly string[],
-    dirRel: string
-): Promise<void> {
+export async function moveRowsInto(cwd: string, owner: string, rels: readonly string[], dirRel: string): Promise<void> {
     const plan = planMove(rels, dirRel);
     const failed = [...plan.skipped];
     const moved: string[] = [];
@@ -204,20 +199,20 @@ export async function moveRowsInto(
             m[cwd] == null ? m : { ...m, [cwd]: m[cwd].map((d) => renamedPath(d, step.from, step.to)) }
         );
         renameCodePinsIn(cwd, step.from, step.to);
-        carryPanelFiles(cwd, agentId, step.from, step.to);
+        carryPanelFiles(cwd, owner, step.from, step.to);
     }
     const toast = moveFailedToast(failed);
     if (toast != null) {
         pushToast({ ...toast, level: "warn" });
     }
     if (moved.length > 0) {
-        await reloadTree(cwd, agentId);
-        const stateAtom = railTreeStateAtom(agentId);
+        await reloadTree(cwd, owner);
+        const stateAtom = railTreeStateAtom(owner);
         globalStore.set(stateAtom, afterDropState(globalStore.get(stateAtom), dirRel, moved));
     }
 }
 
-function carryPanelFiles(cwd: string, agentId: string, from: string, to: string): void {
+function carryPanelFiles(cwd: string, owner: string, from: string, to: string): void {
     const carry = (ref: FileRef): FileRef => {
         if (!isUnderRoot(cwd, ref.abs)) {
             return ref;
@@ -227,7 +222,7 @@ function carryPanelFiles(cwd: string, agentId: string, from: string, to: string)
         return next === rel ? ref : { ...ref, abs: joinRepoPath(cwd, next) };
     };
     globalStore.set(railPanelsAtom, (panels) => {
-        const p = panels[agentId];
+        const p = panels[owner];
         if (p == null) {
             return panels;
         }
@@ -237,6 +232,6 @@ function carryPanelFiles(cwd: string, agentId: string, from: string, to: string)
             current: f.current == null ? null : carry(f.current),
             forward: f.forward.map(carry),
         }));
-        return { ...panels, [agentId]: { ...p, files } };
+        return { ...panels, [owner]: { ...p, files } };
     });
 }
