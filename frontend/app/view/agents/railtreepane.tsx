@@ -1,10 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent panel's Files tab body: the agent's worktree as a tree whose rows drag onto a terminal
+// The Agent panel's Files tab body: the agent's worktree, or the root of the project of a board that owns the panel
+// (railowner.ts), as a tree whose rows drag onto a terminal
 // (docs/superpowers/specs/2026-10-08-rail-worktree-files-design.md). The pane is one focus owner (role="tree", tabIndex,
 // data-owns-keys), like the Code surface's tree, so the arrow keys and Enter are its own while it holds focus. What is
-// open, selected and under the cursor lives in an atom per agent (railtreestore.ts): the pane unmounts when the tab or
+// open, selected and under the cursor lives in an atom per owner (railtreestore.ts): the pane unmounts when the tab or
 // the surface changes. The files pinned in Code for this folder list above the tree, and pin from here too: one list
 // (codepins.ts), so a pin on either side shows on the other. Files and folders dropped from the OS (Finder, Explorer)
 // are copied into the folder under the pointer (railfiledrop.ts); the originals stay where they are. The tree's own rows
@@ -97,23 +98,23 @@ function clickMod(ev: MouseEvent): ClickMod {
 
 export function RailTreePane({
     model,
-    agentId,
+    owner,
     cwd,
     agentState,
 }: {
     model: AgentsViewModel;
-    agentId: string;
+    owner: string;
     cwd: string;
     agentState: string | null | undefined;
 }) {
     const listing = useAtomValue(railListingAtom(cwd));
     const listed = useAtomValue(railListedAtom(cwd));
     const madeDirs = useAtomValue(railMadeDirsForAtom(cwd));
-    const stateAtom = railTreeStateAtom(agentId);
+    const stateAtom = railTreeStateAtom(owner);
     const state = useAtomValue(stateAtom);
     const pinned = pinsFor(useAtomValue(codePinsAtom), cwd);
     // the file the File tab holds, when it is in this tree: what Locate finds
-    const shownPanel = useAtomValue(railPanelsAtom)[agentId];
+    const shownPanel = useAtomValue(railPanelsAtom)[owner];
     const shownFile = shownPanel != null ? activeFile(shownPanel)?.current : null;
     const shownRel = shownFile != null && isUnderRoot(cwd, shownFile.abs) ? toRel(cwd, shownFile.abs) : null;
     // bumped by Locate, so the tree scrolls to the file even when its cursor was on it already
@@ -135,15 +136,16 @@ export function RailTreePane({
     const [creating, setCreating] = useState<{ dir: string; isDir: boolean } | null>(null);
 
     // The pane only exists while the Files tab shows, so mounting is the tab being shown, and a later change of the
-    // agent's state is one while it shows (a turn ending may have created files). The caller keys the pane by agent
-    // and cwd, so `seen` is always one agent's.
+    // agent's state is one while it shows (a turn ending may have created files; a board's panel has no agent, so its
+    // tree reads again only as the tab shows). The caller keys the pane by owner and cwd, so `seen` is always one
+    // owner's.
     useEffect(() => {
         const next: TreeReloadObservation = { state: agentState, tabShown: true };
         if (shouldReloadTree(seen.current, next)) {
-            fireAndForget(() => reloadTree(cwd, agentId));
+            fireAndForget(() => reloadTree(cwd, owner));
         }
         seen.current = next;
-    }, [agentState, cwd, agentId]);
+    }, [agentState, cwd, owner]);
 
     const tree = useMemo(() => railTree(listing, listed, madeDirs), [listing, listed, madeDirs]);
     const existing = useMemo(() => railExistingPaths(listing, listed, madeDirs), [listing, listed, madeDirs]);
@@ -173,8 +175,8 @@ export function RailTreePane({
         const s = globalStore.get(stateAtom);
         return { s, rows: filtered?.rows ?? visibleRows(tree, new Set(s.expanded)) };
     };
-    const openFile = (path: string) => openFileInPanel(model, agentId, { abs: joinRepoPath(cwd, path), root: cwd });
-    const reload = () => fireAndForget(() => reloadTree(cwd, agentId));
+    const openFile = (path: string) => openFileInPanel(model, owner, { abs: joinRepoPath(cwd, path), root: cwd });
+    const reload = () => fireAndForget(() => reloadTree(cwd, owner));
     const openPinned = (rel: string) => {
         globalStore.set(stateAtom, revealRow(globalStore.get(stateAtom), rel));
         openFile(rel);
@@ -200,7 +202,7 @@ export function RailTreePane({
         setCreating(null);
         treeRef.current?.focus();
         fireAndForget(async () => {
-            const rel = await createRailEntry(cwd, agentId, dir, name, isDir);
+            const rel = await createRailEntry(cwd, owner, dir, name, isDir);
             if (rel != null && !isDir) {
                 openFile(rel);
             }
@@ -341,7 +343,7 @@ export function RailTreePane({
             ev.stopPropagation();
             setDropDir(null);
             setTreeDrag(null);
-            fireAndForget(() => moveRowsInto(cwd, agentId, own.rels, dropDirFor(rowAt(ev.target))));
+            fireAndForget(() => moveRowsInto(cwd, owner, own.rels, dropDirFor(rowAt(ev.target))));
             return;
         }
         if (!isFileDrag(ev.dataTransfer.types)) {
@@ -355,7 +357,7 @@ export function RailTreePane({
             .filter((i) => i.kind === "file")
             .map((i) => (i.webkitGetAsEntry?.() ?? null) as DropEntryLike | null);
         const files = Array.from(ev.dataTransfer.files ?? []);
-        fireAndForget(() => copyDropInto(cwd, agentId, dropDirFor(rowAt(ev.target)), entries, files));
+        fireAndForget(() => copyDropInto(cwd, owner, dropDirFor(rowAt(ev.target)), entries, files));
     };
 
     const renderRow = (row: TreeRow) => {

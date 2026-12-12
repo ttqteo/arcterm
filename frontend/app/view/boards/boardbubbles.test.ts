@@ -10,6 +10,7 @@ import {
     detachBubble,
     liveBubbles,
     migrateBoardSplits,
+    panelBoard,
     parseBubbles,
     pruneBubbles,
     stageOnScreen,
@@ -399,5 +400,20 @@ describe("migrateBoardSplits", () => {
         expect(twice.changed).toBe(false);
         expect(twice.grids).toBe(once.grids);
         expect(twice.bubbles).toBe(once.bubbles);
+    });
+});
+
+describe("panelBoard", () => {
+    it("gives the panel to the board in front while the focus is on none of its live bubbles", () => {
+        // a board opened on its own: the focus is still on the agent that held it
+        expect(panelBoard("p/b1", "holder", [])).toBe("p/b1");
+        expect(panelBoard("p/b1", "holder", ["bubble"])).toBe("p/b1");
+        // a plain terminal held the focus, or nothing did
+        expect(panelBoard("p/b1", undefined, ["bubble"])).toBe("p/b1");
+    });
+
+    it("leaves the panel to a bubble in focus, and to the focused agent with no board in front", () => {
+        expect(panelBoard("p/b1", "bubble", ["bubble"])).toBeNull();
+        expect(panelBoard(null, "holder", [])).toBeNull();
     });
 });

@@ -6,7 +6,8 @@
 // Shift+click for a range, and an image's Comment. It reads the rendered blocks' line stamps (rehype-srclines.ts),
 // measures them for the marks and buttons, and hosts cards through MdDocContext; which lines a gesture means and
 // which block a card hangs after is mdcomments.ts. Beside Comment, Quote (or q) puts the selection into the agent's chat
-// box under its file and lines (chatquote.ts quoteFileInChat), while the agent has a chat box.
+// box under its file and lines (chatquote.ts quoteFileInChat), while the agent has a chat box. A board's panel
+// (railowner.ts) is no agent's: its document reads, links and ticks task boxes, and takes no comment or quote.
 
 import { Markdown } from "@/app/element/markdown";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -100,6 +101,7 @@ export function revealMdBox(model: AgentsViewModel, agentId: string, shownAbs: s
 
 export function MdDoc({
     model,
+    owner,
     agent,
     fileRef,
     cwd,
@@ -107,7 +109,10 @@ export function MdDoc({
     onFileChanged,
 }: {
     model: AgentsViewModel;
-    agent: AgentVM;
+    // the panel's key (railowner.ts): its comments, its reader and the panel a followed link opens in
+    owner: string;
+    // the agent the panel is; null for a board's, whose document takes no comment and quotes into no chat
+    agent: AgentVM | null;
     fileRef: FileRef;
     // the agent's folder: a quote names the file relative to it (agentrailtabs.ts quotePath)
     cwd: string | null;
@@ -115,16 +120,16 @@ export function MdDoc({
     // a task box was ticked here and the file written: read it again
     onFileChanged?: () => void;
 }) {
-    const agentId = agent.id;
-    const state = useAtomValue(mdCommentAtom(agentId));
+    const talks = agent != null;
+    const state = useAtomValue(mdCommentAtom(owner));
     const frameRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
-    // Focus read over this document: its reader is this agent's view of this file, so two tabs of one file stay apart
+    // Focus read over this document: its reader is this panel's view of this file, so two tabs of one file stay apart
     const focusRead = useAtomValue(docFocusReadOnAtom);
     const focusReadSize = useAtomValue(chatFocusReadSizeAtom);
     const focusTickRef = useRef<HTMLDivElement>(null);
-    const readerId = `${DOC_READER_PREFIX}${agent.id}:${fileRef.abs}`;
+    const readerId = `${DOC_READER_PREFIX}${owner}:${fileRef.abs}`;
     useFocusRead(readerId, scrollRef, focusTickRef, focusRead, false, focusReadSize, false, "doc");
     const doc = useMemo(() => splitFrontmatter(text), [text]);
     const offset = useMemo(() => bodyOffset(text, doc.body), [text, doc]);
@@ -284,6 +289,9 @@ export function MdDoc({
     // the selection's target (mdcomments.ts selectionTarget, from the body's blocks it touches) and where its Comment
     // button floats. A selection inside a card or the box (copying your own note) is not one.
     useEffect(() => {
+        if (!talks) {
+            return;
+        }
         const update = () => {
             const s = window.getSelection();
             const root = contentRef.current;
@@ -311,7 +319,7 @@ export function MdDoc({
             const first = Array.from(range.getClientRects()).find((x) => x.width > 0) ?? r;
             const base = root.getBoundingClientRect();
             const above = first.top - base.top - SEL_BTN_H - 6;
-            const quotable = hasChatBox(agentId);
+            const quotable = hasChatBox(owner);
             setSel({
                 target,
                 text: selected,
@@ -322,10 +330,10 @@ export function MdDoc({
         };
         document.addEventListener("selectionchange", update);
         return () => document.removeEventListener("selectionchange", update);
-    }, [els, blocks, agentId]);
+    }, [els, blocks, owner, talks]);
 
     // a box that holds text was kept: the caret goes to it, in its own file when that is not this one
-    const focusBox = useCallback(() => revealMdBox(model, agentId, fileRef.abs), [model, agentId, fileRef.abs]);
+    const focusBox = useCallback(() => revealMdBox(model, owner, fileRef.abs), [model, owner, fileRef.abs]);
     const done = useCallback(() => scrollRef.current?.focus({ preventScroll: true }), []);
     const opened = (r: "opened" | "kept") => {
         if (r === "kept") {
@@ -338,7 +346,7 @@ export function MdDoc({
         if (sel == null) {
             return;
         }
-        opened(openBox(agentId, { ...at, ...sel.target }));
+        opened(openBox(owner, { ...at, ...sel.target }));
         window.getSelection()?.removeAllRanges();
         setSel(null);
     };
@@ -349,7 +357,7 @@ export function MdDoc({
             return;
         }
         const from = { path: quotePath(fileRef, cwd), startLine: sel.target.startLine, endLine: sel.target.endLine };
-        if (quoteFileInChat(agentId, sel.text, from)) {
+        if (quoteFileInChat(owner, sel.text, from)) {
             window.getSelection()?.removeAllRanges();
             setSel(null);
         }
@@ -362,16 +370,16 @@ export function MdDoc({
             return;
         }
         if (p.extend) {
-            setBoxRange(agentId, p.target.startLine, p.target.endLine, p.target.quote);
+            setBoxRange(owner, p.target.startLine, p.target.endLine, p.target.quote);
         } else {
-            opened(openBox(agentId, { ...at, ...p.target }));
+            opened(openBox(owner, { ...at, ...p.target }));
         }
     };
 
     const commentImage = (index: number) => {
         const target = imageTarget(blocks, index);
         if (target != null) {
-            opened(openBox(agentId, { ...at, ...target }));
+            opened(openBox(owner, { ...at, ...target }));
         }
     };
 
@@ -426,13 +434,13 @@ export function MdDoc({
             const abs = fileRef.abs.includes("\\") ? t.abs.replace(/\//g, "\\") : t.abs;
             const ref: FileRef = { abs, root: fileRef.root, ...(t.line != null ? { line: t.line } : {}) };
             if (t.markdown) {
-                openFileInPanel(model, agentId, ref, true);
+                openFileInPanel(model, owner, ref, true);
             } else {
                 fireAndForget(() => openRefInCode(model, ref));
             }
             return true;
         },
-        [fileRef.abs, fileRef.root, model, agentId]
+        [fileRef.abs, fileRef.root, model, owner]
     );
 
     const blockAfter = useCallback((tag: string) => <CardSlot inside={tag === "li"} />, []);
@@ -462,8 +470,8 @@ export function MdDoc({
     const boxHost = box != null ? (els[hostIndex(blocks, box)] ?? null) : null;
     const numbers = useMemo(() => cardNumbers(state.comments), [state.comments]);
     const ctx = useMemo<MdDocCtx>(
-        () => ({ agentId, hosts, box, boxHost, numbers, focusBox, done }),
-        [agentId, hosts, box, boxHost, numbers, focusBox, done]
+        () => ({ agentId: owner, hosts, box, boxHost, numbers, focusBox, done }),
+        [owner, hosts, box, boxHost, numbers, focusBox, done]
     );
 
     return (
@@ -529,7 +537,7 @@ export function MdDoc({
                             />
                         </MdDocContext.Provider>
                     </div>
-                    {hover != null && sel == null ? (
+                    {talks && hover != null && sel == null ? (
                         <button
                             type="button"
                             data-md-overlay
@@ -546,7 +554,7 @@ export function MdDoc({
                     ) : null}
                     {/* one per image and always in the DOM, so Tab reaches it (spec item 17); seen while its image is
                     hovered or it has keyboard focus */}
-                    {geo.images.map((m) => (
+                    {(talks ? geo.images : []).map((m) => (
                         <button
                             key={m.index}
                             type="button"

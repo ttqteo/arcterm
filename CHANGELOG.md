@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
 
 - In the Agent list's By work, each board and each council is a row of its own again, above the blocks, instead of
   sitting under a Boards or Councils divider.
+- A board on the stage with none of its agents in focus has a right panel of its own: the Files tab of the board's
+  project, and a file you open there opens from that project, not from the agent that was in focus before.
 - Opening a board from the Agent list, Library, the board switcher or a link no longer pulls the agent it belongs to
   onto it as a bubble: drag an agent onto the board when you want it there. Open on the card an agent's drawing ends
   in, and on the board drawer's notification, still bring that agent along.
