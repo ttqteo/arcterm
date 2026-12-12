@@ -236,6 +236,19 @@ func LeadOptions(opts RunWorkerOptions) RunWorkerOptions {
 	return opts
 }
 
+// RunAgentOptions is opts for a run's own agent (an orchestrator's lead, a quick run's agent): LeadOptions for a lead,
+// then the run's Reasoning, when it names one, as the effort it launches at. A quick run without one keeps the
+// person's default, which their per-model settings can set below what the run needs.
+func RunAgentOptions(run *waveobj.Run, opts RunWorkerOptions) RunWorkerOptions {
+	if run.Mode == RunMode_Orchestrator {
+		opts = LeadOptions(opts)
+	}
+	if run.Reasoning != "" {
+		opts.Effort = run.Reasoning
+	}
+	return opts
+}
+
 // EngineEntrypoint is the CLAUDE_CODE_ENTRYPOINT an engine session's claude runs under. Claude Code records a preset
 // value as each transcript record's `entrypoint` instead of "cli", and Claude Desktop's Import of CLI sessions skips a
 // transcript whose entrypoint is one of its hidden ones (sdk-*, mcp, bench, remote…; isHiddenEntrypoint in Desktop
@@ -559,10 +572,7 @@ func EnsureWorkers(ctx context.Context, run *waveobj.Run, cap runroute.Capabilit
 		}
 		// without a session id the evidence seal can only guess the transcript from the worker's cwd, where
 		// another agent's session may be newer
-		opts := RunWorkerOptions{KeepOnExit: run.Mode == RunMode_Orchestrator, SessionId: WorkerSessionId(cap.Runtime), RunId: run.ID}
-		if run.Mode == RunMode_Orchestrator {
-			opts = LeadOptions(opts)
-		}
+		opts := RunAgentOptions(run, RunWorkerOptions{KeepOnExit: run.Mode == RunMode_Orchestrator, SessionId: WorkerSessionId(cap.Runtime), RunId: run.ID})
 		if run.Mode == RunMode_Orchestrator || len(workerPrompt) > maxInlinePromptBytes {
 			// named after its run: its ai-title would come from its first prompt, which on a plan run is a wake,
 			// and for a prompt too long for a command line is the pointer to the file holding it

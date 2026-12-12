@@ -427,6 +427,8 @@ func sleepAgent(ctx context.Context, row *agentRow, force bool) (*wshrpc.Command
 		if model := safeguardFallbackModel(tpath); model != "" {
 			args = blockcontroller.WithModelArg(args, model)
 		}
+		// /effort holds for the process only: the wake would come back on the launch's level
+		args = blockcontroller.WithSessionEffort(args, tpath)
 	}
 
 	pids := treePids(row.blockId)

@@ -57,8 +57,9 @@ func crashSession(meta waveobj.MetaMapType) string {
 	return restoreSession(meta)
 }
 
-// Pure: the meta that puts an agent whose process is gone to sleep on its session, as a person's Sleep would (wshserver
-// sleepAgent), and false for a block already asleep, a harness that cannot resume, or no session to resume yet.
+// The meta that puts an agent whose process is gone to sleep on its session, as a person's Sleep would (wshserver
+// sleepAgent), and false for a block already asleep, a harness that cannot resume, or no session to resume yet. Pure
+// but for a Claude session's transcript, read for the effort its /effort set (WithSessionEffort).
 func sleepOnSessionMarks(meta waveobj.MetaMapType, now time.Time) (waveobj.MetaMapType, bool) {
 	if agentAsleep(meta) || !tracksAgentLive(meta) {
 		return nil, false
@@ -70,6 +71,9 @@ func sleepOnSessionMarks(meta waveobj.MetaMapType, now time.Time) (waveobj.MetaM
 	args, ok := ResumeArgs(harness, crashSession(meta), meta.GetStringList("agent:baseargs"))
 	if !ok {
 		return nil, false
+	}
+	if harness == "claude" {
+		args = WithSessionEffort(args, meta.GetString(waveobj.MetaKey_AgentTranscriptPath, ""))
 	}
 	return waveobj.MetaMapType{
 		waveobj.MetaKey_CmdArgs:       args,

@@ -1,0 +1,101 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package blockcontroller
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
+)
+
+// effortStdoutRecord is the record Claude Code writes for a local command's output (seen 2.1.345)
+func effortStdoutRecord(text string) string {
+	return `{"type":"user","message":{"role":"user","content":"<local-command-stdout>` + text + `</local-command-stdout>"},"uuid":"u"}`
+}
+
+func writeEffortTranscript(t *testing.T, lines ...string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestSessionEffort(t *testing.T) {
+	setMax := effortStdoutRecord("Set effort level to max (this session only): Maximum capability with deepest reasoning.")
+	setLow := effortStdoutRecord("Set effort level to low (this session only): Quick.")
+	auto := effortStdoutRecord("Effort set to auto")
+	// the same words quoted where no command printed them: a prompt's text block, a tool's result
+	quoted := `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<local-command-stdout>Set effort level to xhigh</local-command-stdout>"}]}}`
+	assistant := `{"type":"assistant","message":{"role":"assistant","content":"<local-command-stdout>Set effort level to medium"}}`
+	other := effortStdoutRecord("Set model to opus")
+	cases := []struct {
+		name   string
+		lines  []string
+		want   string
+		wantOk bool
+	}{
+		{"never set", []string{`{"type":"user","message":{"content":"hi"}}`, other}, "", false},
+		{"one set", []string{setMax}, "max", true},
+		{"the last one wins", []string{setMax, `{"type":"user","message":{"content":"go"}}`, setLow}, "low", true},
+		{"auto goes back to the default", []string{setMax, auto}, "", true},
+		{"a level after auto", []string{auto, setMax}, "max", true},
+		{"quoted text is no command", []string{setLow, quoted, assistant}, "low", true},
+		{"an unknown level is passed over", []string{setLow, effortStdoutRecord("Set effort level to ultra")}, "low", true},
+	}
+	for _, c := range cases {
+		got, ok := SessionEffort(writeEffortTranscript(t, c.lines...))
+		if got != c.want || ok != c.wantOk {
+			t.Errorf("%s: SessionEffort = %q, %v; want %q, %v", c.name, got, ok, c.want, c.wantOk)
+		}
+	}
+	if _, ok := SessionEffort(""); ok {
+		t.Error("no path read as set")
+	}
+	if _, ok := SessionEffort(filepath.Join(t.TempDir(), "missing.jsonl")); ok {
+		t.Error("a missing transcript read as set")
+	}
+}
+
+func TestWithEffortArg(t *testing.T) {
+	cases := []struct {
+		name  string
+		args  []string
+		level string
+		want  []string
+	}{
+		{"none named", []string{"--resume", "s"}, "max", []string{"--resume", "s", "--effort", "max"}},
+		{"a spaced one", []string{"--resume", "s", "--effort", "low", "-v"}, "max", []string{"--resume", "s", "-v", "--effort", "max"}},
+		{"an = one", []string{"--effort=low", "--resume", "s"}, "high", []string{"--resume", "s", "--effort", "high"}},
+		{"auto drops it", []string{"--resume", "s", "--effort", "low"}, "", []string{"--resume", "s"}},
+		{"nothing", nil, "", []string{}},
+	}
+	for _, c := range cases {
+		if got := WithEffortArg(c.args, c.level); !slices.Equal(got, c.want) || got == nil {
+			t.Errorf("%s: WithEffortArg = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestSleepOnSessionMarksKeepsTheSessionsEffort(t *testing.T) {
+	path := writeEffortTranscript(t, effortStdoutRecord("Set effort level to max (this session only): deepest."))
+	meta := withMeta(agentMeta("claude", "--resume", "s1", "--model", "opus"), MetaKey_AgentLive, "1")
+	meta["agent:baseargs"] = []any{"--model", "opus", "--effort", "low"}
+	meta[waveobj.MetaKey_AgentTranscriptPath] = path
+	marks, ok := sleepOnSessionMarks(meta, time.Now())
+	if !ok {
+		t.Fatal("not slept")
+	}
+	args, _ := marks[waveobj.MetaKey_CmdArgs].([]string)
+	// the session is the transcript's stem, s.jsonl
+	if want := []string{"--resume", "s", "--model", "opus", "--effort", "max"}; !slices.Equal(args, want) {
+		t.Errorf("args %q, want %q", args, want)
+	}
+}
