@@ -20,6 +20,11 @@ func effortStdoutRecord(text string) string {
 	return `{"type":"user","message":{"role":"user","content":"<local-command-stdout>` + text + `</local-command-stdout>"},"uuid":"u"}`
 }
 
+// effortReply is a reply's record as Claude Code writes it (seen 2.1.346): the level it ran at sits on the record itself
+func effortReply(level string) string {
+	return `{"type":"assistant","isSidechain":false,"effort":"` + level + `","perTurnEffort":"` + level + `","madeBy":"model","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}`
+}
+
 func writeEffortTranscript(t *testing.T, lines ...string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "s.jsonl")
@@ -37,6 +42,14 @@ func TestSessionEffort(t *testing.T) {
 	quoted := `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<local-command-stdout>Set effort level to xhigh</local-command-stdout>"}]}}`
 	assistant := `{"type":"assistant","message":{"role":"assistant","content":"<local-command-stdout>Set effort level to medium"}}`
 	other := effortStdoutRecord("Set model to opus")
+	// a failed call's stand-in reply: no level of its own, only the turn's
+	synthetic := `{"type":"assistant","isApiErrorMessage":true,"perTurnEffort":"low","madeBy":"model","message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error"}]}}`
+	// a subagent's reply runs at the effort its Agent call named, not the session's
+	sidechain := `{"type":"assistant","isSidechain":true,"effort":"low","message":{"content":[{"type":"text","text":"sub"}]}}`
+	// a request's copy, which Claude Code also writes and may replay out of order
+	blob := `{"type":"api-request-blob","message":{"role":"user","output_config":{"effort":"low"}}}`
+	// a reply's record quoted in a tool's output
+	quotedReply := `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"{\"type\":\"assistant\",\"effort\":\"low\"}"}]}}`
 	cases := []struct {
 		name   string
 		lines  []string
@@ -50,6 +63,16 @@ func TestSessionEffort(t *testing.T) {
 		{"a level after auto", []string{auto, setMax}, "max", true},
 		{"quoted text is no command", []string{setLow, quoted, assistant}, "low", true},
 		{"an unknown level is passed over", []string{setLow, effortStdoutRecord("Set effort level to ultra")}, "low", true},
+		// a key changes the level without a command's output: the replies after it carry the new one
+		{"a reply alone", []string{effortReply("xhigh")}, "xhigh", true},
+		{"a reply after the command", []string{setMax, effortReply("max"), effortReply("high")}, "high", true},
+		{"a command after the last reply", []string{effortReply("high"), setMax}, "max", true},
+		{"auto after a reply", []string{effortReply("max"), auto}, "", true},
+		{"a synthetic reply names no level", []string{effortReply("max"), synthetic}, "max", true},
+		{"a subagent's reply is not the session's", []string{effortReply("max"), sidechain}, "max", true},
+		{"a request's copy is no reply", []string{effortReply("max"), blob}, "max", true},
+		{"a quoted reply is no reply", []string{effortReply("max"), quotedReply}, "max", true},
+		{"a reply's unknown level is passed over", []string{effortReply("max"), effortReply("ultra")}, "max", true},
 	}
 	for _, c := range cases {
 		got, ok := SessionEffort(writeEffortTranscript(t, c.lines...))
@@ -62,6 +85,14 @@ func TestSessionEffort(t *testing.T) {
 	}
 	if _, ok := SessionEffort(filepath.Join(t.TempDir(), "missing.jsonl")); ok {
 		t.Error("a missing transcript read as set")
+	}
+	// a transcript cut mid-write: its last line has no newline yet
+	cut := filepath.Join(t.TempDir(), "cut.jsonl")
+	if err := os.WriteFile(cut, []byte(setLow+"\n"+effortReply("medium")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := SessionEffort(cut); got != "medium" || !ok {
+		t.Errorf("a last line with no newline: SessionEffort = %q, %v; want medium, true", got, ok)
 	}
 }
 

@@ -36,7 +36,8 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - A Claude agent also keeps its reasoning effort when arcterm restarts or updates, and when it wakes from a sleep an
-  older version put it in: it no longer comes back on the default (high) after you set max.
+  older version put it in, however you set it (/effort, Chat's effort menu, or in Claude Code itself): it no longer
+  comes back on the default (high) after you set max.
 
 ## 1.18.9 — 2026-12-12
 
