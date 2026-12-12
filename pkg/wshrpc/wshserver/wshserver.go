@@ -67,6 +67,12 @@ func (ws *WshServer) SetMetaCommand(ctx context.Context, data wshrpc.CommandSetM
 	oref := data.ORef
 	changed, err := wstore.UpdateObjectMeta(ctx, oref, data.Meta, false)
 	if err != nil {
+		// logged: the cockpit's writes are fire-and-forget, so a failed one (a rename) otherwise left no trace
+		metaKeys := make([]string, 0, len(data.Meta))
+		for k := range data.Meta {
+			metaKeys = append(metaKeys, k)
+		}
+		log.Printf("SetMetaCommand: %s | meta keys=%v: %v\n", oref, metaKeys, err)
 		return fmt.Errorf("error updating object meta: %w", err)
 	}
 	if changed {

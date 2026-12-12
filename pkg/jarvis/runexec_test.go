@@ -919,3 +919,23 @@ func TestSpawnRunWorkerSetsTheShortCacheOnlyWhenAsked(t *testing.T) {
 		}
 	}
 }
+
+// a run's Reasoning is its own agent's effort: over LeadEffort for a lead, over the person's default for a quick run
+func TestRunAgentOptions(t *testing.T) {
+	tests := []struct {
+		name string
+		run  waveobj.Run
+		want string
+	}{
+		{"a lead with none", waveobj.Run{Mode: RunMode_Orchestrator}, LeadEffort},
+		{"a lead with one", waveobj.Run{Mode: RunMode_Orchestrator, Reasoning: "max"}, "max"},
+		{"a quick run with none", waveobj.Run{Mode: RunMode_Quick}, ""},
+		{"a quick run with one", waveobj.Run{Mode: RunMode_Quick, Reasoning: "max"}, "max"},
+	}
+	for _, tt := range tests {
+		opts := RunAgentOptions(&tt.run, RunWorkerOptions{RunId: "r1"})
+		if opts.Effort != tt.want || opts.RunId != "r1" {
+			t.Errorf("%s: effort %q (run %q), want %q", tt.name, opts.Effort, opts.RunId, tt.want)
+		}
+	}
+}
