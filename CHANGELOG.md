@@ -33,16 +33,17 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In the Agent list, a folder (or By work's top) with two or more boards gathers them under one folded Boards row: a
+  click opens it, and while it is folded the board on the stage and any with a drawing you have not seen still show.
+
 ## 1.18.10 — 2026-12-12
 
 ### Changed
 
 - An agent that sends another agent a command with `wsh agents send` (`/effort max`) is now told it did not run and
   how to get it done; before, the command arrived as words and the sender believed it had run.
-### Changed
-
-- In the Agent list, a folder (or By work's top) with two or more boards gathers them under one folded Boards row: a
-  click opens it, and while it is folded the board on the stage and any with a drawing you have not seen still show.
 
 ### Fixed
 
