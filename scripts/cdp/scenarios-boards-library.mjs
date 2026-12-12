@@ -1,8 +1,8 @@
 // Scenario `boards-library`: Library → Boards. The list of the boards agents drew, with a thumbnail each, and what a row
 // opens: the board's overview beside the list, whether its agent runs or not (a large preview, who drew it, its counts,
 // Open conversation, Open on Agent), never a canvas: the canvas is the Agent surface's. Open on Agent puts the board alone
-// on the stage (`[data-board-stage="<project>/<board>"]`, the one cell of the terminal grid), a live agent's with that agent
-// as a bubble in its corner. The stage's own canvas, Edit, status line and chat picker are boards-split's and boards-chat's.
+// on the stage (`[data-board-stage="<project>/<board>"]`, the one cell of the terminal grid), attaching no agent: the
+// person drags one on. The stage's own canvas, Edit, status line and chat picker are boards-split's and boards-chat's.
 //
 // One fixture claude agent over a real tab (no controller, so nothing runs) is the live one; the other boards belong to
 // agents that are not in the roster, which is how an ended agent reads. The board commands are stubbed in the page
@@ -521,8 +521,8 @@ export default function (kit) {
                 );
             });
 
-            // --- 8. a live agent's board: its overview too, then Open on Agent puts it on the stage with its agent a bubble ---
-            await run("8. selecting the live agent's board shows its overview in Library; Open on Agent puts it alone on the stage, its agent a bubble in the corner, the grid's one cell", async (name) => {
+            // --- 8. a live agent's board: its overview too, then Open on Agent puts it on the stage, attaching no agent ---
+            await run("8. selecting the live agent's board shows its overview in Library; Open on Agent puts it alone on the stage, the grid's one cell, its agent no bubble (the person drags one on)", async (name) => {
                 await h.ev(`document.querySelector('[data-library-tab="boards"]')?.click()`);
                 await until(async () => (await count(`[data-library-board="${B_LIVE}"]`)) === 1);
                 const clicked = await click(`[data-library-board="${B_LIVE}"]`);
@@ -555,11 +555,11 @@ export default function (kit) {
                         alone &&
                         ready &&
                         oneCell &&
-                        bubble === 1 &&
+                        bubble === 0 &&
                         st.surface === "agent" &&
                         st.open.join() === KEY &&
                         st.stage === KEY &&
-                        (st.bubbles[KEY] ?? []).join() === A,
+                        (st.bubbles[KEY] ?? []).length === 0,
                     { o, before, st, cells, oneCell, bubble }
                 );
                 await closeAll();

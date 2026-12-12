@@ -371,8 +371,8 @@ export default function (kit) {
                 );
                 await polishNap(150);
             };
-            // Opens a board on the stage as the tree's row does (boardsplitstore.ts openBoard with the tie the project's list
-            // names, A when it is not loaded yet), the others closed first. The tied agent becomes the board's bubble and the
+            // Opens a board on the stage as the Open of the card an agent's draw ends in does (boardsplitstore.ts openBoard
+            // attaching the tie the project's list names, A when it is not loaded yet), the others closed first. The tied agent becomes the board's bubble and the
             // focus, so B3, tied to the other agent, opens with that agent in focus. Waits for the board to show and folds the
             // window that opens.
             const openBoardOn = async (boardId) => {
@@ -618,7 +618,14 @@ export default function (kit) {
                 );
             });
 
-            await run("1b. the tree row opens the board alone on the stage: the grid's only visible cell over its whole area, the chat it reads (A) a bubble in the corner with its window open, folded to the bubble Chat's pane is the same node, hidden", async (name) => {
+            await run("1b. the tree row opens the board alone on the stage: the grid's only visible cell over its whole area, the chat it reads (A, dragged on: an open attaches no agent) a bubble in the corner with its window open, folded to the bubble Chat's pane is the same node, hidden", async (name) => {
+                // the tree's row attaches no agent: A goes on as the person's drag puts it (griddropoverlay.tsx attachToBoard)
+                await AC.agentPage(
+                    h,
+                    `const BB = await mod("app/view/boards/boardbubblesstore.ts");
+                    BB.attachToBoard({ project: ${q(PROJECT)}, boardId: ${q(B1)} }, ${q(A)}, globalStore.get(agentsModel().agentsAtom));
+                    return true;`
+                );
                 const clicked = await click(TREE_ROW(B1));
                 const shown = await until(async () => (await box(STAGE(B1))) != null);
                 const ready = await canvasReady(B1);
