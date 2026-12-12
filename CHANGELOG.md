@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.10 — 2026-12-12
+
 ### Changed
 
 - An agent that sends another agent a command with `wsh agents send` (`/effort max`) is now told it did not run and
