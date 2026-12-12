@@ -63,7 +63,7 @@ import { SUBAGENT_STATE_COLOR, type SubagentVM } from "./session-models/sessionv
 import { ActivityLine, StatusLine } from "./statusline";
 import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
-import { subagentsByIdAtom } from "./subagentsstore";
+import { subagentsAtomFor } from "./subagentsstore";
 
 // uniform 25x23 control box (handoff header buttons)
 const CTL_BOX =
@@ -292,7 +292,7 @@ export const AgentRow = memo(function AgentRow({
     const question = qs[qIdx]?.question;
     const review = parseDocReview(agent.ask);
     const diff = useAtomValue(diffStatsByIdAtom)[agent.id];
-    const subs = useAtomValue(subagentsByIdAtom)[agent.id] ?? [];
+    const subs = useAtomValue(subagentsAtomFor(agent.id)) ?? [];
     const tasks = useAtomValue(tasksAtomFor(agent.id));
     const prog = tasks && tasks.length > 0 ? taskProgress(tasks) : undefined;
     const showComposer = composerOpen;

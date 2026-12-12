@@ -32,7 +32,7 @@ import { brainstormAtom, brainstormBandAtom } from "./brainstormstore";
 import { boardUrl, DEFAULT_BOARD_H, DEFAULT_BOARD_W } from "./canvasmodel";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { brainstormPaneState, railBrainstormRows } from "./railbrainstorm";
-import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { backgroundTasksAtomFor } from "./subagentsstore";
 
 const boardsText = (n: number) => `${n} ${n === 1 ? "board" : "boards"}`;
 
@@ -40,7 +40,7 @@ export function RailBrainstormPane({ agent }: { model: AgentsViewModel; agent: A
     const bs = useAtomValue(brainstormBandAtom(agent.id));
     const s = useAtomValue(brainstormAtom(agent.id));
     // the state the header words, so the line reads the same as the header's
-    const bgTasks = useAtomValue(backgroundTasksByIdAtom)[agent.id];
+    const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id));
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     const agentState =
         agent.startError != null ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));

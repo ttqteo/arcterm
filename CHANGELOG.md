@@ -58,6 +58,8 @@ and a picture given to a line that is not big.
   effort, instead of going back to the default.
 - The Claude account shows again under the Chat box of an agent that is a bubble of an open board; only the bubble's
   narrow chat window leaves it out.
+- With many agents working, the cockpit stutters less: the agent list and Chat no longer redraw every agent each time
+  one agent's subagents or background tasks are re-read.
 
 ## 1.18.8 — 2026-12-11
 

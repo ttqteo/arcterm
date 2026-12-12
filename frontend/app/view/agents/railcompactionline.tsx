@@ -12,10 +12,10 @@ import { ChevronRight } from "lucide-react";
 import { openRailSummary } from "./agentrailstore";
 import { MarkdownMessage } from "./markdownmessage";
 import { compactionFacts } from "./railcompaction";
-import { compactionsByIdAtom } from "./subagentsstore";
+import { compactionsAtomFor } from "./subagentsstore";
 
 export function RailCompactionLine({ agentId, now }: { agentId: string; now: number }) {
-    const list = useAtomValue(compactionsByIdAtom)[agentId];
+    const list = useAtomValue(compactionsAtomFor(agentId));
     // the rail's line leaves out manual or auto, so it fits the rail; the Summary tab's head has the whole of it
     const lineFacts = compactionFacts(list, now, { trigger: false });
     if (lineFacts == null) {
@@ -46,7 +46,7 @@ export function RailCompactionLine({ agentId, now }: { agentId: string; now: num
 
 // The Summary tab's body: the compaction's facts, then the summary it kept, scrolling on its own
 export function RailCompactionPane({ agentId, now }: { agentId: string; now: number }) {
-    const list = useAtomValue(compactionsByIdAtom)[agentId];
+    const list = useAtomValue(compactionsAtomFor(agentId));
     const facts = compactionFacts(list, now);
     const summary = list?.[list.length - 1]?.summary;
     return (

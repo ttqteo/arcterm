@@ -190,7 +190,7 @@ import {
     type TreePair,
 } from "./agenttreemodel";
 import { setAgentView } from "./agentview";
-import { waitMap } from "./agentwaits";
+import { sameWaits, waitMap } from "./agentwaits";
 import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
@@ -362,13 +362,14 @@ import { startingMeta, type StartingRun } from "./startingrunsmodel";
 import { cancelStartingRun, dismissStartingRun, retryStartingRun, startingRunsAtom } from "./startingrunsstore";
 import { ServerMark, StatusDot } from "./statusdot";
 import {
+    backgroundTasksAtomFor,
     backgroundTasksByIdAtom,
     dismissedSubagentsAtom,
     dismissSubagent,
     focusSubagentAtom,
     monitorPeekAtom,
     openSubagent,
-    subagentsByIdAtom,
+    subagentsAtomFor,
 } from "./subagentsstore";
 import { showTerminalMenu, splitCellMenuItems, ToolGlyph } from "./terminalsrail";
 import { terminalStatusLine, type TerminalStatusLine } from "./terminalstatus";
@@ -1808,7 +1809,7 @@ function ParentRow({
     // agent moved past or the person dismissed
     const dismissedIds = useAtomValue(dismissedSubagentsAtom);
     const dismissed = useMemo(() => new Set(dismissedIds), [dismissedIds]);
-    const subs = visibleSubagents(useAtomValue(subagentsByIdAtom)[agent.id] ?? [], dismissed);
+    const subs = visibleSubagents(useAtomValue(subagentsAtomFor(agent.id)) ?? [], dismissed);
     const expandOverride = useAtomValue(getSubagentExpandAtom(oref));
     const expanded = subagentExpanded(subs, expandOverride);
     // with rows picked (Ctrl/Cmd+click, Shift+click) the picked rows are the selection; else the focused agent's is
@@ -1842,7 +1843,7 @@ function ParentRow({
     // the shell commands and Monitors it left running in the background (a build, a dev server): Close waits for them,
     // since closing the agent would end them, and once its turn ends its glyph reads working, or waiting when they only
     // watch (bgactivity.ts); Servers and the rail's Background tasks list them
-    const bgTasks = useAtomValue(backgroundTasksByIdAtom)[agent.id];
+    const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id));
     const background = runningBackgroundTasks(bgTasks);
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     // a controller that refused to start started nothing: no background work can make its row read as working
@@ -3752,7 +3753,7 @@ function SplitCell({
     const digit = useHeldDigit(navDigit);
     const unreadCount = useAtomValue(unreadAgentsAtom).get(vm.id) ?? 0;
     const drafted = useAtomValue(draftAgentIdsAtom).has(vm.id);
-    const bgTasks = useAtomValue(backgroundTasksByIdAtom)[vm.id];
+    const bgTasks = useAtomValue(backgroundTasksAtomFor(vm.id));
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     const laterAt = laterSince(useAtomValue(laterMarksAtom), vm.transcriptPath);
     const pinned = laterSince(useAtomValue(pinMarksAtom), vm.transcriptPath) != null;
@@ -5166,8 +5167,19 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // their project, as no folder does (By project is the only mode that has them)
     const flatHeads = mode !== "project" && !filtered;
     // an agent waiting on another (a `wsh agents wait`, a watch loop naming its tab) nests under it (agentwaits.ts)
-    const bgTasks = useAtomValue(backgroundTasksByIdAtom);
-    const waits = useMemo(() => waitMap(agents, bgTasks), [agents, bgTasks]);
+    // read through an atom kept while the pairs stay the same: the whole tree is rebuilt only when a wait starts or
+    // ends, not at every refresh of any agent's background tasks
+    const waits = useAtomValue(
+        useMemo(
+            () =>
+                selectAtom(
+                    atom((get) => waitMap(get(model.agentsAtom), get(backgroundTasksByIdAtom))),
+                    (m) => m,
+                    sameWaits
+                ),
+            [model]
+        )
+    );
     // the active pairs put a ⚖ line on their working agent's row and leave their judges no row; a resting judge that
     // sleeps leaves the tree too, till something wakes it, and a judge being launched has no row from the click on
     const pairList = usePairs();

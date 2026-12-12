@@ -18,7 +18,7 @@ import { entriesAtomFor } from "./livetranscriptatoms";
 import { SUBAGENT_STATE_COLOR, subagentWorking, type SubagentVM } from "./session-models/sessionviewmodel";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
 import { subagentFacts } from "./subagentline";
-import { focusSubagentAtom, subagentsByIdAtom, type FocusSubagent } from "./subagentsstore";
+import { focusSubagentAtom, subagentsAtomFor, type FocusSubagent } from "./subagentsstore";
 import { TranscriptSkeleton } from "./transcriptskeleton";
 
 // its own component, so the clock's tick draws this span and not the whole interior
@@ -53,7 +53,7 @@ export function SubagentInterior({
     // its own stream's slice: a chunk of another agent's stream does not re-render it
     const entries = useAtomValue(entriesAtomFor(streamId));
     // a tool the subagent left with no result spins only while the subagent works
-    const siblings = useAtomValue(subagentsByIdAtom)[sub.parentId];
+    const siblings = useAtomValue(subagentsAtomFor(sub.parentId));
     const working = subagentWorking(siblings, sub.agentId);
     // none while its parent's list holds no entry for it (the first read has not come back)
     const vm = siblings?.find((s) => s.id === sub.agentId);

@@ -186,11 +186,11 @@ import { threadBusy } from "./sidechatmodel";
 import { loadSideChat, usePendingQuote, useSideChatThread } from "./sidechatstore";
 import { StatusDot } from "./statusdot";
 import {
-    backgroundTasksByIdAtom,
+    backgroundTasksAtomFor,
     focusSubagentAtom,
     openSubagent,
     stopBackgroundTask,
-    subagentsByIdAtom,
+    subagentsAtomFor,
 } from "./subagentsstore";
 import type { BackgroundTask } from "./transcriptprojection";
 import { loadSessionUsage, sessionUsageAtom, UsageUnavailable } from "./transcriptusagestore";
@@ -850,8 +850,8 @@ function FilesChangedList({
 }
 
 export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
-    const subs = useAtomValue(subagentsByIdAtom)[agent.id] ?? [];
-    const bgTasks = useAtomValue(backgroundTasksByIdAtom)[agent.id] ?? [];
+    const subs = useAtomValue(subagentsAtomFor(agent.id)) ?? [];
+    const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id)) ?? [];
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     const focusSub = useAtomValue(focusSubagentAtom);
     const sub = focusSub?.parentId === agent.id ? focusSub : null;
