@@ -386,11 +386,10 @@ function selectSessionIdeas(model: AgentsViewModel): OpenResult {
 }
 
 // A board opens where its agent is: on the Agent surface's stage while the agent's tab is in the roster (asleep counts),
-// as a click on its tree row opens it (openBoard, with the tie the list names: that chat becomes a bubble of the board);
-// else, with the agent gone, in Library's Boards tab, which keeps it readable and its canvas editable. The project's list
-// proves the board exists and names its agent; it is read fresh, since a board drawn a moment ago may not be in a list read
-// earlier.
-type BoardLanding = { agentId: string } | null;
+// as a click on its tree row opens it (openBoard, attaching no agent: the person drags one on); else, with the agent gone,
+// in Library's Boards tab, which keeps it readable and its canvas editable. The project's list proves the board exists and
+// names its agent; it is read fresh, since a board drawn a moment ago may not be in a list read earlier. true: the stage.
+type BoardLanding = boolean;
 
 async function loadBoard(
     model: AgentsViewModel,
@@ -406,12 +405,12 @@ async function loadBoard(
         return unavailable("That board no longer exists");
     }
     const roster = globalStore.get(model.agentsAtom);
-    return loaded(agentAlive(board.agenttabid, roster) ? { agentId: board.agenttabid! } : null);
+    return loaded(agentAlive(board.agenttabid, roster));
 }
 
 function selectBoard(model: AgentsViewModel, target: BoardTarget, landing: BoardLanding): OpenResult {
-    if (landing != null) {
-        openBoard(model, landing.agentId, target.project, target.boardId);
+    if (landing) {
+        openBoard(model, undefined, target.project, target.boardId);
         // with no bubble live and nothing in focus openBoard moves nothing, and the stage is on the Agent surface
         landOn(model.surfaceAtom, "agent");
     } else {

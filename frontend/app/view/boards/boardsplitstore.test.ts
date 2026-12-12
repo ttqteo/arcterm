@@ -93,7 +93,7 @@ const B2 = { project: "arcterm", boardId: "b2" };
 const open = (c: Fresh) => [...c.globalStore.get(c.E.openBoardsAtom).keys()];
 
 describe("openBoard", () => {
-    it("opens the board, attaches a live Claude tie as its bubble, focuses it and sets the stage", async () => {
+    it("opens the board, attaches the agent it is asked to (a live Claude tie) as its bubble, focuses it and sets the stage", async () => {
         const c = await fresh();
         const m = modelOf(c, ["a1"]);
         c.S.openBoard(m, "a1", "arcterm", "b1");
@@ -392,7 +392,7 @@ describe("closeBoard", () => {
 });
 
 describe("switchBoard", () => {
-    it("opens the other board on the stage with its tie as a bubble, and closes the board left", async () => {
+    it("opens the other board on the stage attaching no agent, its tie included, and closes the board left", async () => {
         const c = await fresh();
         const m = modelOf(c, ["a1", "a2"]);
         c.globalStore.set(c.L.boardListAtom("arcterm"), [
@@ -402,11 +402,12 @@ describe("switchBoard", () => {
         c.S.openBoard(m, "a1", "arcterm", "b1");
         c.S.switchBoard(m, B1, "b2");
         expect(open(c)).toEqual(["arcterm/b2"]);
-        expect(c.globalStore.get(c.BB.boardStageAtom)).toEqual({ board: "arcterm/b2", holder: "a2" });
-        expect(c.globalStore.get(m.focusIdAtom)).toBe("a2");
+        // the tie a2 is no bubble: the agent in focus holds the stage, where it is
+        expect(c.globalStore.get(c.BB.boardStageAtom)).toEqual({ board: "arcterm/b2", holder: "a1" });
+        expect(c.globalStore.get(m.focusIdAtom)).toBe("a1");
         expect(c.globalStore.get(c.BB.stageShownAtom(m))).toBe("arcterm/b2");
         // the board left keeps its bubble
-        expect(c.globalStore.get(c.BB.boardBubblesAtom)).toEqual({ "arcterm/b1": ["a1"], "arcterm/b2": ["a2"] });
+        expect(c.globalStore.get(c.BB.boardBubblesAtom)).toEqual({ "arcterm/b1": ["a1"] });
     });
 
     it("with no tie for the other board, the stage holds the agent in focus", async () => {

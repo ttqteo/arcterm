@@ -17,11 +17,12 @@ const NO_MARKS: LaterMarks = {};
 export const laterMarksAtom = atom<LaterMarks>((get) => get(atoms.workspace)?.meta?.["session:later"] ?? NO_MARKS);
 
 /** Mark the session writing `transcriptPath` for later, or clear its mark (Done). A session with no transcript yet has
- *  no key and is left alone; its menu item is disabled. */
-export function setLater(transcriptPath: string | undefined, on: boolean): void {
+ *  no key and is left alone; its menu item is disabled. `at` dates the mark (an Undo puts back the time it had); now
+ *  when left out. */
+export function setLater(transcriptPath: string | undefined, on: boolean, at?: number): void {
     const key = laterKey(transcriptPath);
     if (key != null) {
-        fireAndForget(() => writeLater(key, on));
+        fireAndForget(() => writeLater(key, on, at));
     }
 }
 
@@ -32,12 +33,12 @@ export function clearLaterMark(key: string): Promise<void> {
 }
 
 // the marks are written back whole, read from the atom at the moment of the write
-async function writeLater(key: string, on: boolean): Promise<void> {
+async function writeLater(key: string, on: boolean, at?: number): Promise<void> {
     const ws = globalStore.get(atoms.workspace);
     if (ws?.oid == null) {
         return;
     }
-    const marks = withLater(globalStore.get(laterMarksAtom), key, on, Date.now());
+    const marks = withLater(globalStore.get(laterMarksAtom), key, on, at ?? Date.now());
     await RpcApi.SetMetaCommand(TabRpcClient, {
         oref: WOS.makeORef("workspace", ws.oid),
         meta: { "session:later": Object.keys(marks).length > 0 ? marks : null },
