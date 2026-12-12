@@ -58,3 +58,17 @@ export function waitMap(
     }
     return out;
 }
+
+/** Pure: whether two wait maps hold the same waiter -> target pairs, so the tree can keep the old one and not rebuild
+ *  when a background task changed that names no wait (a Monitor's new event, a shell task ending). */
+export function sameWaits(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
+    if (a.size !== b.size) {
+        return false;
+    }
+    for (const [waiter, target] of a) {
+        if (b.get(waiter) !== target) {
+            return false;
+        }
+    }
+    return true;
+}

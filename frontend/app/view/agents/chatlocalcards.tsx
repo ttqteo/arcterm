@@ -27,12 +27,12 @@ import type { SubagentVM } from "./session-models/sessionviewmodel";
 import { groupOf, slashGroups, type SlashCommand } from "./slashcommands";
 import { fetchSlashCommands } from "./slashmenu";
 import {
-    backgroundTasksByIdAtom,
+    backgroundTasksAtomFor,
     monitorPeekAtom,
     openSubagent,
     refreshSubagents,
     stopBackgroundTask,
-    subagentsByIdAtom,
+    subagentsAtomFor,
 } from "./subagentsstore";
 import type { BackgroundTask } from "./transcriptprojection";
 import { usePlanDonuts } from "./usagemeters";
@@ -295,8 +295,8 @@ const SUB_STATE: Record<SubagentVM["state"], { text: string; dot: string }> = {
 
 function TasksBody({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
     const now = useAtomValue(model.nowAtom);
-    const tasks = useAtomValue(backgroundTasksByIdAtom)[agent.id];
-    const subs = useAtomValue(subagentsByIdAtom)[agent.id] ?? [];
+    const tasks = useAtomValue(backgroundTasksAtomFor(agent.id));
+    const subs = useAtomValue(subagentsAtomFor(agent.id)) ?? [];
     // read again on open: the tree refreshes on transcript activity, which a quiet agent has none of
     useEffect(() => {
         fireAndForget(() => refreshSubagents(agent.id, agent.transcriptPath));

@@ -15,12 +15,13 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { atom, type PrimitiveAtom } from "jotai";
-import { atomWithStorage } from "jotai/utils";
+import { atom, type Atom, type PrimitiveAtom } from "jotai";
+import { atomFamily, atomWithStorage, selectAtom } from "jotai/utils";
 import { bgTaskStopNote } from "./agentrailsections";
 import { lastActivityByIdAtom } from "./livetranscriptatoms";
 import { outputTail } from "./monitortasks";
 import { keepParentTail, parentTailAfter, parentTailAsk, type ParentTail } from "./parenttail";
+import { samePlain } from "./plainequal";
 import { extractCompactions, type RailCompaction } from "./railcompaction";
 import { withDismissed, type SubagentVM } from "./session-models/sessionviewmodel";
 import { correlateSubagents } from "./subagentcorrelate";
@@ -49,6 +50,16 @@ export const backgroundTasksByIdAtom = atom<Record<string, BackgroundTask[]>>({}
 export const compactionsByIdAtom = atom<Record<string, RailCompaction[]>>({}) as PrimitiveAtom<
     Record<string, RailCompaction[]>
 >;
+
+// One parent's slice of each map, for a reader that shows one agent: it renders again only when that agent's list
+// changes, not at every other agent's refresh (a row of the tree, a Chat pane). setIn keeps an unchanged list's object,
+// so selectAtom's Object.is skips it.
+const subagentsFamily = atomFamily((id: string) => selectAtom(subagentsByIdAtom, (m) => m[id]));
+const backgroundTasksFamily = atomFamily((id: string) => selectAtom(backgroundTasksByIdAtom, (m) => m[id]));
+const compactionsFamily = atomFamily((id: string) => selectAtom(compactionsByIdAtom, (m) => m[id]));
+export const subagentsAtomFor = (id: string): Atom<SubagentVM[] | undefined> => subagentsFamily(id);
+export const backgroundTasksAtomFor = (id: string): Atom<BackgroundTask[] | undefined> => backgroundTasksFamily(id);
+export const compactionsAtomFor = (id: string): Atom<RailCompaction[] | undefined> => compactionsFamily(id);
 
 // the failed subagents the person dismissed from the Agent tree with their ✕, by subagent id, so a restart does not bring
 // them back
@@ -218,6 +229,10 @@ function setIn<T>(a: PrimitiveAtom<Record<string, T[]>>, id: string, list: T[] |
         globalStore.set(a, rest);
         return;
     }
+    // a re-read that found the same list keeps the stored one: a new object would render every reader of the map
+    if (id in cur && samePlain(cur[id], list)) {
+        return;
+    }
     globalStore.set(a, { ...cur, [id]: list });
 }
 
@@ -319,6 +334,9 @@ export function dropSubagents(id: string): void {
     setIn(subagentsByIdAtom, id, null);
     setIn(backgroundTasksByIdAtom, id, null);
     setIn(compactionsByIdAtom, id, null);
+    subagentsFamily.remove(id);
+    backgroundTasksFamily.remove(id);
+    compactionsFamily.remove(id);
     const fs = globalStore.get(focusSubagentAtom);
     if (fs && fs.parentId === id) {
         globalStore.set(focusSubagentAtom, null);
