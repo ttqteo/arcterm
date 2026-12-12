@@ -351,8 +351,8 @@ A judge pair that is not live opens the same way, read-only, under its own Back 
 #### Library: Boards
 
 The list is the project picked in the app bar (every project when none is), newest first, with a search box over it. A row
-opens the board: a live agent's alone on the Agent surface, with that agent's chat as a bubble in the board's corner (click
-the bubble for the chat window), an ended agent's here, with its canvas, its turns and **Open conversation**. The list has no keys of its own beyond the tab keys (`Tab` moves over the rows, `Enter` opens
+opens the board: a live agent's alone on the Agent surface, attaching no agent (drag an agent onto the board to make it a
+bubble; Open on the card an agent's draw ends in attaches that agent), an ended agent's here, with its canvas, its turns and **Open conversation**. The list has no keys of its own beyond the tab keys (`Tab` moves over the rows, `Enter` opens
 one); inside the canvas the keys are Excalidraw's, and `Esc` there stays Excalidraw's too. Anywhere else `Esc` goes back to
 the surface you jumped from, else the Cockpit.
 

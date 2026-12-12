@@ -4275,7 +4275,7 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     const ref = { project: b.boardProject, boardId: b.boardId };
     const key = `${b.boardProject}/${b.boardId}`;
     const onStage = useAtomValue(stageShownAtom(model)) === key;
-    const show = () => openBoard(model, b.chatId !== "" ? b.chatId : undefined, ref.project, ref.boardId);
+    const show = () => openBoard(model, undefined, ref.project, ref.boardId);
     const onContextMenu = (e: React.MouseEvent) => {
         const items: ContextMenuItem[] = [{ label: "Open", icon: <PenTool size={15} />, click: show }];
         if (b.chatId !== "") {

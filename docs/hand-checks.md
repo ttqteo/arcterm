@@ -25,6 +25,14 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-12
+- [ ] (arcterm) **Opening a board attaches no agent; the account stays under a bubble's full Chat** (`openBoard`'s
+  `attach` in `boardsplitstore.ts`, `noAccount={inBubble}` in `chatcomposer.tsx`; branch fix/chat-account-board, scenarios
+  `boards-split` 1b and `boards-library` 8 updated but not run). With an agent that drew a board in focus, open the board
+  from its tree row, Library's Open on Agent and the header's switcher: the board shows, no bubble joins its corner, and
+  the agent stays in focus. Open on the card the agent's draw ended in: that agent becomes the board's bubble. Drag an
+  agent onto the board: it becomes a bubble. Then, with the board still open, look at that bubble's Chat wherever it
+  shows wide (not in the bubble's 400 px window; the board chip beside Send is there): the account name sits left of
+  the model under the box. In the bubble's window: no account.
 - [ ] (arcterm) **A woken agent keeps its /effort; a run takes `--reasoning`** (`WithSessionEffort` in
   `pkg/blockcontroller/agenteffort.go`, `RunAgentOptions` in `pkg/jarvis/runexec.go`; c6d70f4d6, not tried in the app).
   In a Claude agent type `/effort max`, Sleep it, Wake it: Chat's model chip reads max on its next turn and its

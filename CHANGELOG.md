@@ -42,11 +42,16 @@ and a picture given to a line that is not big.
 
 - In the Agent list's By work, each board and each council is a row of its own again, above the blocks, instead of
   sitting under a Boards or Councils divider.
+- Opening a board from the Agent list, Library, the board switcher or a link no longer pulls the agent it belongs to
+  onto it as a bubble: drag an agent onto the board when you want it there. Open on the card an agent's drawing ends
+  in, and on the board drawer's notification, still bring that agent along.
 
 ### Fixed
 
 - A Claude agent you set to another reasoning effort (/effort, or the effort menu in Chat) wakes from sleep on that
   effort, instead of going back to the default.
+- The Claude account shows again under the Chat box of an agent that is a bubble of an open board; only the bubble's
+  narrow chat window leaves it out.
 
 ## 1.18.8 — 2026-12-11
 
