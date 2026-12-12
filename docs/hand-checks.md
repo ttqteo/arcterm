@@ -51,6 +51,8 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   In a Claude agent type `/effort max`, Sleep it, Wake it: Chat's model chip reads max on its next turn and its
   block's `cmd:args` end with `--effort max`. `/effort auto` then Sleep/Wake: no `--effort` is left. Then
   `wsh runs start "say hi" --reasoning max`: the run's agent's `cmd:args` carry `--effort max` and its chip reads max.
+  Since 13eb55eae a restart pins it too: with an agent on `/effort max` still running, quit and reopen arcterm (or
+  install a build); the restored `claude.exe`'s command line ends with `--effort max`.
 - [ ] (arcterm) **By work: boards and councils are loose rows again** (`flatlist.ts` blockRows; not seen in the app).
   In the Agent list, By work: no "Boards" or "Councils" divider; each board and council is a row of its own under the
   pinned agents and above the first block, a board's bubbles still under it. Drag a board among those rows: it moves;
