@@ -266,6 +266,39 @@ func TestAgentsResolve(t *testing.T) {
 	}
 }
 
+func TestSlashCommand(t *testing.T) {
+	cases := []struct{ text, want string }{
+		{"/effort max", "effort"},
+		{"/clear", "clear"},
+		{"/compact keep the plan\nand the tests", "compact"},
+		{"/arc:council what next", "arc:council"},
+		{"/code-review", "code-review"},
+		// a path, a word after the slash that is no name, and a slash further in are no command
+		{"/d/work/cache.md has the stale cache", ""},
+		{"/tmp/x.log", ""},
+		{"// a comment", ""},
+		{"/ effort", ""},
+		{"/2fa code", ""},
+		{"set /effort max", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := slashCommand(c.text); got != c.want {
+			t.Errorf("slashCommand(%q) = %q, want %q", c.text, got, c.want)
+		}
+	}
+	// the refusal says what to do instead, for effort above all
+	effort := slashRefusalText("worker", "effort")
+	for _, want := range []string{"EC-SLASH-COMMAND", `"worker"`, "/effort", "nothing was sent", "--effort", "--reasoning"} {
+		if !strings.Contains(effort, want) {
+			t.Errorf("the effort refusal %q lacks %q", effort, want)
+		}
+	}
+	if other := slashRefusalText("worker", "clear"); strings.Contains(other, "--effort") || !strings.Contains(other, "/clear") {
+		t.Errorf("the refusal for /clear: %q", other)
+	}
+}
+
 func TestAgentsSendRefusals(t *testing.T) {
 	asking := threeAgents()
 	asking.Tabs[1].OpenAsk = true
@@ -286,6 +319,8 @@ func TestAgentsSendRefusals(t *testing.T) {
 		{name: "send back in the same turn", data: wshrpc.CommandAgentsSendData{Tab: agentsTabB, Text: "hi", FromORef: blockORef(agentsBlockA)},
 			arrange: func() { agentmsg.NoteSent(agentsBlockB, agentsBlockA) }, want: "wsh agents read"},
 		{name: "empty text", data: wshrpc.CommandAgentsSendData{Tab: agentsTabB, Text: " \n\t", FromORef: blockORef(agentsBlockA)}, want: "message is empty"},
+		// on 2026-12-12 a lead sent its worker "/effort max": it arrived as text and the worker stayed on high
+		{name: "a slash command", data: wshrpc.CommandAgentsSendData{Tab: agentsTabB, Text: "  /effort max\n", FromORef: blockORef(agentsBlockA)}, want: "EC-SLASH-COMMAND"},
 		{name: "asking with no stream", facts: asking, data: wshrpc.CommandAgentsSendData{Tab: agentsTabB, Text: "hi", FromORef: blockORef(agentsBlockA)}, want: "question open"},
 		{name: "permission prompt with no stream", facts: permission, data: wshrpc.CommandAgentsSendData{Tab: agentsTabB, Text: "hi", FromORef: blockORef(agentsBlockA)}, want: "permission prompt open"},
 	}
@@ -469,7 +504,8 @@ func TestAgentsSendDeliversAndLocksSendBack(t *testing.T) {
 	ctx := context.Background()
 	before := time.Now().UnixMilli()
 
-	rtn, err := ws.AgentsSendCommand(ctx, wshrpc.CommandAgentsSendData{Tab: "bbbb2", Text: "  /clear the stale cache  ", FromORef: blockORef(agentsBlockA)})
+	// a path opens with a slash and is no command: it goes, inside the envelope
+	rtn, err := ws.AgentsSendCommand(ctx, wshrpc.CommandAgentsSendData{Tab: "bbbb2", Text: "  /d/work/cache.md has the stale cache  ", FromORef: blockORef(agentsBlockA)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +519,7 @@ func TestAgentsSendDeliversAndLocksSendBack(t *testing.T) {
 	if !agentmsg.IsAgentMessage(text) || strings.HasPrefix(text, "/") {
 		t.Errorf("delivered text is not an enveloped agent message: %q", text)
 	}
-	for _, part := range []string{"review lead", agentsTabA, "/clear the stale cache"} {
+	for _, part := range []string{"review lead", agentsTabA, "/d/work/cache.md has the stale cache"} {
 		if !strings.Contains(text, part) {
 			t.Errorf("delivered text %q lacks %q", text, part)
 		}

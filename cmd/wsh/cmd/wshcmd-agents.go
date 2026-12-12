@@ -69,6 +69,10 @@ The message arrives marked as sent by this agent, not typed by the user. The tar
 back in the same turn: read its reply with 'wsh agents read <tab>', or pass --wait to have this
 command wait for it.
 
+A message that opens with a slash command ('/effort max', '/clear') is refused, and nothing is sent:
+an agent never runs a command in another agent's session. Set a worker's effort or model when you
+start it ('wsh agents start --effort', '--model'); for an agent already running, ask the user.
+
 A sleeping agent (state 'sleeping' in 'wsh agents list') is woken first, which can take up to a
 minute, and gets the message once it has reported in.`,
 	Args:    cobra.RangeArgs(1, 2),

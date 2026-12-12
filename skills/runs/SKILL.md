@@ -19,8 +19,8 @@ does not see this conversation.
 - `wsh runs start "<goal>"` or `wsh runs start --plan <plan.md>`: a plan implies an orchestrator run.
   `--effort <id> --chunk <label|n>` attaches it to an initiative chunk (ids from `wsh effort list`). The reasoning
   level of the run's claude agent is `--reasoning low|medium|high|xhigh|max` (an orchestrator's lead defaults to
-  xhigh, a quick run's agent to the person's own default). It is the only way to set it: a `/effort` sent with
-  `wsh agents send` arrives as text, not as a command, and a worktree's `effortLevel` loses to the person's per-model
+  xhigh, a quick run's agent to the person's own default). It is the only way to set it: `wsh agents send` refuses a
+  message that opens with a command (`/effort max`), and a worktree's `effortLevel` loses to the person's per-model
   setting.
 - `wsh runs start --plan <plan.md> --queue [--after <id>]` queues the start instead of making it: arcterm starts the
   run when fewer than `runs:maxactive` top-level runs are active (3 unless set; 0 is no cap). `--after` takes a run id
@@ -65,6 +65,9 @@ Message a live agent (claude or pi) with `wsh agents`:
   `wait` take `<machine>:<tab>` wherever they take `<tab>`; a wait that loses the machine for 30 seconds ends saying
   so, never as done: the turn there may still be running, so `wsh agents read <machine>:<tab>` once it is back.
 - `wsh agents send <tab> "<text>"` hands the agent a prompt; `--file <path>` reads the text from a file, `--wait` blocks until it has answered.
+  A message that opens with a slash command (`/effort max`, `/clear`) is refused and nothing is sent: an agent never
+  runs a command in another's session. Say in words what it should do; set a worker's effort or model when you start
+  it (`--effort`, `--model`), and for an agent already running ask the person to.
 - `wsh agents read <tab>` prints the agent's last answer.
 - `wsh agents start "<prompt>"` starts a worker: an agent of yours in its own tab, nested under you, which takes the
   prompt as its first turn and prints its tab id. You hear one line when it is idle after a turn you gave it; read its

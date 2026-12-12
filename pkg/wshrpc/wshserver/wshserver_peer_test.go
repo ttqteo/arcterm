@@ -68,6 +68,23 @@ func TestPeerReceiveEnvelope(t *testing.T) {
 	}
 }
 
+// a slash command from another machine is refused like a local one: the envelope's rule holds on both paths
+func TestPeerReceiveRefusesASlashCommand(t *testing.T) {
+	sent := scriptAgents(t, threeAgents())
+	_, err := PeerReceive(context.Background(), peer.SendRequest{
+		Tab: agentsTabB, Text: "/clear", From: peer.Sender{Machine: "mac", Tab: "abc12345", Name: "lead"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "EC-SLASH-COMMAND") {
+		t.Fatalf("err = %v, want the slash refusal", err)
+	}
+	if len(*sent) != 0 {
+		t.Errorf("a refused receive delivered %+v", *sent)
+	}
+	if agentmsg.SendBackLocked(agentsBlockB, "mac:abc12345") {
+		t.Error("a refused receive locked the send back")
+	}
+}
+
 func TestPeerSendLockAcrossMachines(t *testing.T) {
 	scriptAgents(t, threeAgents())
 	sentOut := scriptPeer(t, "mac")
