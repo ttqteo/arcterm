@@ -363,7 +363,7 @@ function BoardPeekRow({ model, row: r, onPicked }: { model: AgentsViewModel; row
             aria-current={open ? "true" : undefined}
             title={`Open ${r.name}`}
             onClick={() => {
-                openBoard(model, board.chatId !== "" ? board.chatId : undefined, board.project, board.boardId);
+                openBoard(model, undefined, board.project, board.boardId);
                 onPicked();
             }}
             className={cn(

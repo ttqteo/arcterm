@@ -35,8 +35,8 @@ vi.mock("@/app/store/wos", async () => {
 });
 vi.mock("../agents/agentcwdresolve", () => ({ resolveCwd: (...a: unknown[]) => resolveCwd(...a) }));
 vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast: (...a: unknown[]) => pushToast(...a) }));
-// openBoard drives the stage (the tie's bubble, the focus, chat mode): the router calls it with the board's tie, and a spy
-// stands in for what it does
+// openBoard drives the stage (the focus, chat mode): the router calls it attaching no agent, and a spy stands in for what
+// it does
 vi.mock("../boards/boardsplitstore", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../boards/boardsplitstore")>()),
     openBoard: (...a: unknown[]) => openBoardSpy(...a),
@@ -686,13 +686,13 @@ describe("board landings", () => {
         globalStore.set(libraryTabAtom, "conversations");
     });
 
-    it("opens a board on the Agent surface's stage through openBoard, its agent (the tie) attached, while that agent is in the roster", async () => {
+    it("opens a board on the Agent surface's stage through openBoard, attaching no agent, while its agent (the tie) is in the roster", async () => {
         const model = makeModel(["t1"]);
         rpc.BoardListCommand.mockResolvedValue({ boards: [board()] });
         expect(await openAddress(model, "board:arcterm/b1")).toEqual({ ok: true });
         expect(rpc.BoardListCommand).toHaveBeenCalledWith(expect.anything(), { project: "arcterm" });
         expect(openBoardSpy).toHaveBeenCalledOnce();
-        expect(openBoardSpy).toHaveBeenCalledWith(model, "t1", "arcterm", "b1");
+        expect(openBoardSpy).toHaveBeenCalledWith(model, undefined, "arcterm", "b1");
         expect(globalStore.get(model.surfaceAtom)).toBe("agent");
         // Library stays as it was
         expect(globalStore.get(libraryBoardSelAtom)).toBeNull();
@@ -711,7 +711,7 @@ describe("board landings", () => {
         const model = { ...makeModel(), agentsAtom: atom([asleep]) } as unknown as AgentsViewModel;
         rpc.BoardListCommand.mockResolvedValue({ boards: [board()] });
         expect(await openTarget(model, { kind: "board", project: "arcterm", boardId: "b1" })).toEqual({ ok: true });
-        expect(openBoardSpy).toHaveBeenCalledWith(model, "t1", "arcterm", "b1");
+        expect(openBoardSpy).toHaveBeenCalledWith(model, undefined, "arcterm", "b1");
     });
 
     it("opens a board whose agent ended in Library's Boards tab", async () => {
