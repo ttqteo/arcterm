@@ -53,9 +53,10 @@ export const railListingAtom = atomFamily((cwd: string) => atom((get) => get(rai
 export const railListedAtom = atomFamily((cwd: string) => atom((get) => get(railIgnoredListedAtom)[cwd] ?? NO_LISTED));
 export const railMadeDirsForAtom = atomFamily((cwd: string) => atom((get) => get(railMadeDirsAtom)[cwd] ?? NO_DIRS));
 
-// by agent id: switching agents or surfaces and coming back finds the tree as it was left
+// by the panel's owner (railowner.ts: an agent id, or a board's key): switching agents or surfaces and coming back finds
+// the tree as it was left
 export const railTreeStateAtom = atomFamily(
-    (_agentId: string) => atom<RailTreeState>(EMPTY_RAIL_TREE) as PrimitiveAtom<RailTreeState>
+    (_owner: string) => atom<RailTreeState>(EMPTY_RAIL_TREE) as PrimitiveAtom<RailTreeState>
 );
 
 // The opened ignored directories the listing still leads to: one of its own entries ending in "/", or an entry of such a
@@ -118,7 +119,7 @@ function madeDirsFor(cwd: string): string[] {
 // way, so it shows what is there rather than what was meant.
 export async function createRailEntry(
     cwd: string,
-    agentId: string,
+    owner: string,
     dir: string,
     name: string,
     isDir: boolean
@@ -142,11 +143,11 @@ export async function createRailEntry(
     if (ok && isDir) {
         globalStore.set(railMadeDirsAtom, (m) => ({ ...m, [cwd]: [...(m[cwd] ?? []), rel] }));
     }
-    await reloadTree(cwd, agentId);
+    await reloadTree(cwd, owner);
     if (!ok) {
         return null;
     }
-    const stateAtom = railTreeStateAtom(agentId);
+    const stateAtom = railTreeStateAtom(owner);
     globalStore.set(stateAtom, afterCreate(globalStore.get(stateAtom), rel, isDir));
     return rel;
 }
@@ -155,11 +156,11 @@ function listedFor(cwd: string): Listed {
     return globalStore.get(railIgnoredListedAtom)[cwd] ?? NO_LISTED;
 }
 
-// Reads the worktree's files again for `agentId`'s Files tab. The rows already shown stay while the load is in flight,
+// Reads the worktree's files again for `owner`'s Files tab. The rows already shown stay while the load is in flight,
 // and a reply that a newer load for the same cwd has overtaken is dropped. A failure replaces the rows with its message
 // (status "error"); it is never an empty tree. Afterwards the agent's expanded and selected rows that no longer exist
 // are dropped. With no rows to show yet, the tree shows what is quicker than git meanwhile (showEarly).
-export async function reloadTree(cwd: string, agentId: string): Promise<void> {
+export async function reloadTree(cwd: string, owner: string): Promise<void> {
     const seq = (loadSeq.get(cwd) ?? 0) + 1;
     loadSeq.set(cwd, seq);
     const had = globalStore.get(railListingsAtom)[cwd];
@@ -190,10 +191,10 @@ export async function reloadTree(cwd: string, agentId: string): Promise<void> {
         truncated: res.truncated ?? false,
         ...(res.isrepo ? {} : { plain: true as const }),
     });
-    pruneAgentTree(agentId, cwd);
+    pruneOwnerTree(owner, cwd);
     // the directories opened before may hold other files now; the old entries show until the new ones land
     await refreshListedDirs(cwd);
-    pruneAgentTree(agentId, cwd);
+    pruneOwnerTree(owner, cwd);
 }
 
 // Git's walk of a folder takes 0.5s warm, and well over 10s on a cold disk cache or a busy machine, so a tree with
@@ -268,12 +269,12 @@ async function listPartialDirs(cwd: string, expanded: readonly string[]): Promis
     );
 }
 
-function pruneAgentTree(agentId: string, cwd: string): void {
+function pruneOwnerTree(owner: string, cwd: string): void {
     const listing = globalStore.get(railListingsAtom)[cwd];
     if (listing?.status !== "ready") {
         return; // a newer load is in flight, or failed: the rows it replaces are not the ones to measure against
     }
-    const stateAtom = railTreeStateAtom(agentId);
+    const stateAtom = railTreeStateAtom(owner);
     const state = globalStore.get(stateAtom);
     const pruned = pruneExpanded(state, railTree(listing, listedFor(cwd), madeDirsFor(cwd)));
     if (pruned !== state) {

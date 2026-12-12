@@ -18,6 +18,8 @@ import {
     boardOfBubble,
     boardReader,
     detachBubble,
+    liveBubbles,
+    panelBoard,
     parseBubbles,
     pruneBubbles,
     stageOnScreen,
@@ -89,6 +91,7 @@ function perModel(cache: ModelAtoms, model: StageModel, make: () => Atom<string 
 }
 const shownAtoms: ModelAtoms = new WeakMap();
 const standInAtoms: ModelAtoms = new WeakMap();
+const panelAtoms: ModelAtoms = new WeakMap();
 
 // The board in front, as a boardKey, or null: boardbubbles.ts stageOnScreen over the focus, the attachments, the stage,
 // the open boards and the agents roster (terminals are no bubble, so only agents are read).
@@ -117,6 +120,18 @@ export function standInForAtom(model: StageModel): Atom<string | null> {
             return standsInFor(get(boardStageAtom), front, focusId, get(boardBubblesAtom), get(model.agentsAtom))
                 ? (focusId ?? null)
                 : null;
+        })
+    );
+}
+
+// The board that owns the right panel (boardbubbles.ts panelBoard), as a boardKey, or null: what reads the panel's owner
+// outside the surface (the panel's keys, a palette pick). The surface reads the same rule over what it draws.
+export function boardPanelAtom(model: StageModel): Atom<string | null> {
+    return perModel(panelAtoms, model, () =>
+        atom((get) => {
+            const front = get(stageShownAtom(model));
+            const live = front != null ? liveBubbles(get(boardBubblesAtom), front, get(model.agentsAtom)) : [];
+            return panelBoard(front, get(model.focusIdAtom), live);
         })
     );
 }

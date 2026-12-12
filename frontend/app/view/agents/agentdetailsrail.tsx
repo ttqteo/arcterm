@@ -956,6 +956,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const hasStudy = hasStudyTab(agent);
     const studyDotClass = useStudyTabDot(hasStudy) ? RAIL_DOT.new : null;
     const has: RailHas = {
+        agent: true,
         tree: hasTree,
         transcript: hasTranscript,
         ask: hasAsk,
@@ -1822,7 +1823,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             tabs={
                 <>
                     <RailTabStrip
-                        agentId={agent.id}
+                        owner={agent.id}
                         panel={panel}
                         has={has}
                         council={council}
@@ -1850,13 +1851,13 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             }
             body={
                 shown === "file" && openTab != null && fileRef != null ? (
-                    <FileTab model={model} agent={agent} file={openTab} cwd={railState?.cwd ?? null} />
+                    <FileTab model={model} owner={agent.id} agent={agent} file={openTab} cwd={railState?.cwd ?? null} />
                 ) : shown === "tree" && treeCwd != null ? (
                     // keyed by agent and cwd: the pane's reload bookkeeping (railtreepane.tsx) belongs to one of each
                     <RailTreePane
                         key={`${agent.id}:${treeCwd}`}
                         model={model}
-                        agentId={agent.id}
+                        owner={agent.id}
                         cwd={treeCwd}
                         agentState={agent.state}
                     />

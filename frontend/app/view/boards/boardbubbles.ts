@@ -206,6 +206,20 @@ export function stageOnScreen(input: {
     return null;
 }
 
+// The board that owns the Agent surface's right panel (docs/superpowers/specs/2026-12-12-board-panel-design.md), as a
+// boardKey, or null: the board in front (`front`, stageOnScreen's answer while it shows) unless the focus is one of its
+// live bubbles (`bubbles`), whose own panel it is then, as the header over the board is that bubble's.
+export function panelBoard(
+    front: string | null,
+    focusId: string | null | undefined,
+    bubbles: readonly string[]
+): string | null {
+    if (front == null || (focusId != null && bubbles.includes(focusId))) {
+        return null;
+    }
+    return front;
+}
+
 // Whether the board in front (`front`, stageOnScreen's answer) stands in for `id`: it is the agent that was in focus when
 // a board with no live bubble opened (the stage's holder, no bubble of it), and the board shows in its place. Its tree row
 // does not read as selected then, and picking it shows it again (boardbubblesstore.ts pickFromTree). A live bubble that

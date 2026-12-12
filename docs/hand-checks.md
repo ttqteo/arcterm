@@ -25,6 +25,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-12
+- [ ] (arcterm) **A board on its own has its own panel** (`boardrail.tsx`, `railowner.ts`, `panelBoard` in
+  `boardbubbles.ts`; run be3a3b16, its `board-panel` scenario written but never run, no CDP in the run). Focus an agent
+  of project A, then open a board of project B that has no live bubble (its agent closed) from its row: the right
+  panel has only Files, listing B's root; double-click a file: it opens as a file tab, with no Comment or Quote on a
+  selection and no Open in Diff, and the focus stays on A. `d` folds and opens it. Close the board: A's panel is back
+  on the tab it was on. Watch the swap between the two panels frame by frame (motion-trace): the width may snap from
+  the agent's file width to Files' 300px, the same snap a tab change makes; any other jump is a bug.
 - [ ] (arcterm) **Opening a board attaches no agent; the account stays under a bubble's full Chat** (`openBoard`'s
   `attach` in `boardsplitstore.ts`, `noAccount={inBubble}` in `chatcomposer.tsx`; branch fix/chat-account-board, scenarios
   `boards-split` 1b and `boards-library` 8 updated but not run). With an agent that drew a board in focus, open the board
