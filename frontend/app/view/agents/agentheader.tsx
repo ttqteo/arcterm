@@ -147,7 +147,7 @@ import { canShip, shipOffer } from "./shipmodel";
 import { loadShipGit, shipAgent, shipGitAtom } from "./shipstore";
 import { splitMenuState } from "./splitmenu";
 import { ServerMark, StatusDot } from "./statusdot";
-import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { backgroundTasksAtomFor } from "./subagentsstore";
 import { openToolPicker } from "./toolsstore";
 import { runningBackgroundTasks } from "./transcriptprojection";
 import { unreadAgentsAtom } from "./unreadagentsstore";
@@ -575,7 +575,7 @@ export function AgentHeader({
     // its pair is stopped: nothing is waited on, and the line says the pair is paused and why (the pause card's head words)
     const pausedPair = paired?.role === "worker" ? pausedStateText(paired.pair) : null;
     // its turn ended but background work it started still runs: working, or waiting when that work only watches
-    const bgTasks = useAtomValue(backgroundTasksByIdAtom)[agent.id];
+    const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id));
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     // a controller that refused to start reads as failed, never as still booting; it started nothing, so no background
     // work can make it read otherwise
@@ -787,7 +787,7 @@ export function AgentHeader({
         agent,
         useAtomValue(unreadAgentsAtom).get(agent.id) ?? 0,
         lineageRuns,
-        runningBackgroundTasks(useAtomValue(backgroundTasksByIdAtom)[agent.id]).length,
+        runningBackgroundTasks(useAtomValue(backgroundTasksAtomFor(agent.id))).length,
         useAtomValue(runQueueAtom)
     );
     const sessionTokens = useAtomValue(liveTokensAtom).get(agent.id);

@@ -30,7 +30,7 @@ import {
 } from "./chatverdict";
 import { sendVerdict, type SentVerdict } from "./chatverdictsend";
 import { usePathOpener } from "./pathlinkcontext";
-import { openSubagent, refreshSubagents, subagentsByIdAtom } from "./subagentsstore";
+import { openSubagent, refreshSubagents, subagentsAtomFor } from "./subagentsstore";
 
 // the ticks you changed, by agent and verdict key: a card that remounts (a scroll, a surface switch) keeps them. A verdict
 // nobody touched has none and reads `initialTicks`; a sent one drops its entry
@@ -72,7 +72,7 @@ function Loc({ f }: { f: VerdictFinding }) {
 // Open the review: the reviewer subagent's own conversation, found by the call that started it. Drawn only when that
 // subagent is on disk with a transcript Arc can open (`/code-review` and review-plan run in the agent's own session)
 function OpenReview({ agent, reviewer }: { agent: AgentVM; reviewer: ReviewerCall }) {
-    const sub = useAtomValue(subagentsByIdAtom)[agent.id]?.find(
+    const sub = useAtomValue(subagentsAtomFor(agent.id))?.find(
         (s) => s.toolUseId === reviewer.toolUseId && s.transcriptPath != null
     );
     // read again on mount: the tree refreshes on transcript activity, which a quiet agent has none of

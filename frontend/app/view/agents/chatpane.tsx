@@ -174,7 +174,7 @@ import { shipGitAtom } from "./shipstore";
 import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { ChatHeldAnswer, useHeldAnswer } from "./sleepheldview";
 import { useStickToBottom } from "./sticktobottom";
-import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { backgroundTasksAtomFor } from "./subagentsstore";
 import { keepTranscriptPlace, layoutPerScreenPx, leftAtEnd } from "./transcriptplace";
 import { runningBackgroundTasks, turnStats, type TurnStats } from "./transcriptprojection";
 import { TranscriptSkeleton } from "./transcriptskeleton";
@@ -1581,7 +1581,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
         agent,
         unreadCount,
         useAtomValue(model.lineageAtom).runs,
-        runningBackgroundTasks(useAtomValue(backgroundTasksByIdAtom)[agent.id]).length,
+        runningBackgroundTasks(useAtomValue(backgroundTasksAtomFor(agent.id))).length,
         useAtomValue(runQueueAtom)
     );
     const chips = wantsModelSuggest({ ...turnOpen, seen: true })

@@ -206,7 +206,7 @@ import { agentProject } from "./runlineage";
 import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
-import { compactionsByIdAtom, openSubagent } from "./subagentsstore";
+import { compactionsAtomFor, openSubagent } from "./subagentsstore";
 import {
     anchorIndex,
     anchorOf,
@@ -1184,7 +1184,7 @@ function ChatCompactionDivider({
     item: Extract<ChatMarker, { kind: "compaction" }>;
     agentId?: string;
 }) {
-    const list = useAtomValue(compactionsByIdAtom)[agentId ?? ""];
+    const list = useAtomValue(compactionsAtomFor(agentId ?? ""));
     const panel = useAtomValue(railPanelsAtom)[agentId ?? ""];
     const railVisible = useAtomValue(railVisibleAtom);
     const canToggle = agentId != null && opensRailSummary(list, item.preTokens, item.postTokens);
