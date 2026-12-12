@@ -4,10 +4,7 @@ import {
     blockDropTarget,
     blockKeyOf,
     blockLabel,
-    BOARDS_BLOCK,
-    COUNCILS_BLOCK,
     cutBlocks,
-    isFixedBlock,
     keepMade,
     knownLabels,
     mergeBlocks,
@@ -635,23 +632,10 @@ describe("blockDropTarget", () => {
         expect(blockDropTarget(rows, 5).before).toBe("label:B");
     });
 
-    it("gives a divider no place above Boards or Councils, and lets the end of Councils be the place before A", () => {
-        const withFixed: BlockRow[] = [
-            row("queuedentry"),
-            row("divider", BOARDS_BLOCK),
-            row("board"),
-            row("divider", COUNCILS_BLOCK),
-            row("council"),
-            row("divider", "label:A"),
-            row("parent"),
-        ];
-        expect(blockDropTarget(withFixed, 1)).toEqual({ inside: null, before: undefined });
-        expect(blockDropTarget(withFixed, 3)).toEqual({ inside: BOARDS_BLOCK, before: undefined });
-        expect(blockDropTarget(withFixed, 5)).toEqual({ inside: COUNCILS_BLOCK, before: "label:A" });
-        expect(isFixedBlock(BOARDS_BLOCK) && isFixedBlock(COUNCILS_BLOCK) && isFixedBlock(OTHER_BLOCK)).toBe(true);
-        expect(isFixedBlock("label:A")).toBe(false);
-        expect(blockLabel(BOARDS_BLOCK, new Map())).toBe("Boards");
-        expect(blockLabel(COUNCILS_BLOCK, new Map())).toBe("Councils");
+    it("puts the loose boards and councils above the blocks in no block, and right above the first divider before it", () => {
+        const loose: BlockRow[] = [row("board"), row("council"), row("divider", "label:A"), row("parent")];
+        expect(blockDropTarget(loose, 1)).toEqual({ inside: null, before: undefined });
+        expect(blockDropTarget(loose, 2)).toEqual({ inside: null, before: "label:A" });
     });
 
     it("says a divider dropped above Other, or at the end of the last block, lands at the end", () => {
