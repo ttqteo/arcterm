@@ -68,8 +68,19 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   without a spring. Check that it reads fine in the narrow rail and not janky, and that Read it / See it open the Read
   tab. The Study tab's dot lights for a read alone and goes when it is checked. Commit: feat(study): the Slow read card on
   Today, its dot and the Overview's Slow reads.
+- [ ] (arcterm) **A folded By work block keeps its working and unread agents** (`railblocks.ts` agentsKept/keepsOpen;
+  unit tests and rail-blocks step 21 updated, not run live). Fold a block holding a working agent, one with an unread
+  count and an idle read one: the first two stay drawn under the divider, the idle one closes on the spring. When the
+  working one ends, its unread count keeps it; once read and another agent is open, it closes. j/k steps only onto
+  the rows still drawn.
 
 ## 2026-12-13
+- [ ] (arcterm) **Sticky heads and tables after the long-Chat restyle fix** (`pinnedpromptbar.tsx` bandRuleFor,
+  `chattable.tsx` measureSoon; measured on a test app only). In a Chat with code blocks, scroll until a code block's
+  head sticks: it sits right under the pinned prompt band, not behind it, and stays there as the band changes to the
+  next prompt. Open a tool step with long output and scroll it: its row sticks under the band too. Tables keep their
+  planned column widths (no column squeezed to a word a line), also in the first Chat opened after the app starts.
+  Commit: perf(chat): opening a long Chat restyles it less.
 - [ ] (arcterm) **Boards in one Boards block, in every mode** (`flatlist.ts` boardsBlock, `railblocks.ts` foldMarks,
   `agenttree.tsx` BlockDivider and BoardRow; spec `2026-12-13-boards-in-rail-design.md`; scenario `board-groups`
   rewritten but not run, and no motion traced: the run agent runs no CDP). With 3–4 real boards: By work shows a
@@ -93,6 +104,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   put their slow frames under `idle (no input 2m+)`, and `in use` has few or none. Then read a reply for a minute
   without touching anything: its frames still count as `in use`. Commit: feat(stallwatch): the [lag] line counts
   frames with no input apart.
+- [ ] (arcterm) **A click beside a long Chat no longer stutters** (`tailwindsetup.css` `html[data-text-drag]`; measured
+  on a production-React dev app: 0.7 s of slow frames per click beside a 20k-element Chat, then none). Open an agent
+  with a long Chat (Show earlier a few times) and click around the Chat and the tree for a minute: no hitch at each
+  press, and the next `[lag]` lines show few long frames. Then drag a text selection from a reply upward onto the pinned
+  prompt band: the selection still ends on the reply under the band, not on every turn above it. Commit:
+  perf(chat): a press no longer restyles every element of the app.
 - [ ] (arcterm) **A folded By work block keeps the agent open and the ones asking** (`railblocks.ts` foldMarks; branch
   `feat/fold-keep-focus`; unit tests only). Open an agent in a block, fold the block: its row (and its run's rows) stays
   under the folded divider while the rest close on the spring. Click an agent in another block: the first one closes.
