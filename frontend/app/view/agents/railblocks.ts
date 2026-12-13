@@ -122,6 +122,12 @@ export function boardsKept(stage: string | null | undefined, unread: Readonly<Re
     return new Set([...(stage != null ? [stage] : []), ...Object.keys(unread)]);
 }
 
+/** Pure: the agents a fold keeps drawn by id, besides those asking you and those working: the one open (`focusId`) and
+ *  those with a finished turn you have not read (unreadAgentsAtom's keys). */
+export function agentsKept(focusId: string | null | undefined, unread: ReadonlyMap<string, number>): Set<string> {
+    return new Set([...(focusId != null ? [focusId] : []), ...unread.keys()]);
+}
+
 function headsItem(r: FoldRow): boolean {
     // agenttreemodel.ts rowDepth, written out so this file stays clear of that module's imports
     return r.kind === "parent" ? (r.depth ?? (r.nested ? 1 : 0)) === 0 : ITEM_HEADS.has(r.kind);
@@ -131,11 +137,16 @@ function sleeps(r: FoldRow): boolean {
     return r.agent?.sleeping != null && r.agent.sleeping.asking !== true;
 }
 
-// an agent a fold never hides: the one open (`focusId`) and one waiting on you (askingjump.ts waitsOnYou: asking, put to
-// sleep on its question, or idle on a question its last message wrote)
-function keepsOpen(r: FoldRow, focusId: string | undefined): boolean {
+// an agent a fold never hides: one waiting on you (askingjump.ts waitsOnYou: asking, put to sleep on its question, or idle
+// on a question its last message wrote), one working, and one of `kept` (agentsKept: the one open, the unread ones)
+function keepsOpen(r: FoldRow, kept: ReadonlySet<string> | undefined): boolean {
     const a = r.agent;
-    return a != null && (waitsOnYou(a) || (focusId != null && a.id === focusId));
+    return (
+        a != null &&
+        (waitsOnYou(a) ||
+            (a.state === "working" && a.sleeping == null) ||
+            (kept != null && a.id != null && kept.has(a.id)))
+    );
 }
 
 // a board a fold never hides: one of `boards` (boardsKept)
@@ -146,14 +157,14 @@ function keepsBoard(r: FoldRow, boards: ReadonlySet<string> | undefined): boolea
 /** Pure: the rows with the blocks in `collapsed` folded, as the tree draws them: every row is kept, a folded block's
  *  divider is marked `folded`, and `shut[i]` is true for each row under it, up to the next divider, folder or the tail:
  *  the rows the tree closes (foldmotion.ts shutVariants). The blocks are By work's, and the Boards dividers of every
- *  mode. A fold shuts whole items, and never one holding the agent open (`focusId`) or an agent asking you, nor a board
- *  of `boards` (boardsKept: the one on the stage, the unread ones): those stay drawn under the folded divider. Other
+ *  mode. A fold shuts whole items, and never one holding an agent asking you or working, or one of `keptAgents`
+ *  (agentsKept: the one open, the unread ones), nor a board of `boards` (boardsKept: the one on the stage, the unread ones): those stay drawn under the folded divider. Other
  *  folds only its sleepers besides: an item there is shut when it holds agents and every one of them is asleep, and its
  *  divider counts what it shut (`asleep`). A block not drawn is ignored. */
 export function foldMarks<R extends FoldRow>(
     rows: readonly R[],
     collapsed: readonly string[],
-    focusId?: string,
+    keptAgents?: ReadonlySet<string>,
     boards?: ReadonlySet<string>
 ): { rows: R[]; shut: boolean[] } {
     const out: R[] = [];
@@ -210,7 +221,7 @@ export function foldMarks<R extends FoldRow>(
             if (r.agent != null) {
                 agents++;
                 awake ||= !sleeps(r);
-                kept ||= keepsOpen(r, focusId);
+                kept ||= keepsOpen(r, keptAgents);
             }
         }
         out.push(r);
@@ -224,10 +235,10 @@ export function foldMarks<R extends FoldRow>(
 export function foldBlocks<R extends FoldRow>(
     rows: readonly R[],
     collapsed: readonly string[],
-    focusId?: string,
+    keptAgents?: ReadonlySet<string>,
     boards?: ReadonlySet<string>
 ): R[] {
-    const { rows: marked, shut } = foldMarks(rows, collapsed, focusId, boards);
+    const { rows: marked, shut } = foldMarks(rows, collapsed, keptAgents, boards);
     return marked.filter((_, i) => !shut[i]);
 }
 

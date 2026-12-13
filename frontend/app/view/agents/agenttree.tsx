@@ -262,6 +262,7 @@ import { pinMarksAtom, setPinned } from "./pinstore";
 import { collapsedBlocksAtom, collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import {
+    agentsKept,
     blockRenameId,
     boardsKept,
     effortTitleMap,
@@ -5481,11 +5482,14 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, blocks });
     // the blocks the person folded (By work's, and the Boards dividers of every mode): their dividers are marked, and
     // their rows stay in the list but shut (`shut[i]`), so they close on the spring instead of leaving it, and open from
-    // where they are (foldmotion.ts shutVariants). The item of the agent open and of one asking you stay drawn under the
-    // fold, and under Boards the board on the stage and those with a drawing you have not seen
+    // where they are (foldmotion.ts shutVariants). The item of the agent open, of one asking you, one working and one
+    // with a turn you have not read stay drawn under the fold, and under Boards the board on the stage and those with a
+    // drawing you have not seen
     const stageBoard = useAtomValue(stageShownAtom(model));
     const keptBoards = useMemo(() => boardsKept(stageBoard, unreadBoards), [stageBoard, unreadBoards]);
-    const { rows, shut } = foldMarks(orderedRows, collapsedBlocks, focusId, keptBoards);
+    const unreadAgents = useAtomValue(unreadAgentsAtom);
+    const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
+    const { rows, shut } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards);
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
