@@ -24,6 +24,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-14
+- [ ] (arcterm) **A folded By work block keeps its working and unread agents** (`railblocks.ts` agentsKept/keepsOpen;
+  unit tests and rail-blocks step 21 updated, not run live). Fold a block holding a working agent, one with an unread
+  count and an idle read one: the first two stay drawn under the divider, the idle one closes on the spring. When the
+  working one ends, its unread count keeps it; once read and another agent is open, it closes. j/k steps only onto
+  the rows still drawn.
+
 ## 2026-12-13
 - [ ] (arcterm) **Sticky heads and tables after the long-Chat restyle fix** (`pinnedpromptbar.tsx` bandRuleFor,
   `chattable.tsx` measureSoon; measured on a test app only). In a Chat with code blocks, scroll until a code block's

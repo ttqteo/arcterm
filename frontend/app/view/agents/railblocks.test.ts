@@ -12,6 +12,7 @@ import {
     type BlockPlaces,
 } from "./agentblocks";
 import {
+    agentsKept,
     blockRenameId,
     boardsKept,
     effortTitleMap,
@@ -531,7 +532,7 @@ describe("foldMarks in Other", () => {
     });
 });
 
-describe("foldMarks keeps the agent open and the ones asking", () => {
+describe("foldMarks keeps the agent open, the ones asking, working or unread", () => {
     const rows = [
         { kind: "divider", block: { key: "label:A" } },
         { kind: "parent", id: "plain", agent: { id: "plain", state: "idle" } },
@@ -548,18 +549,36 @@ describe("foldMarks keeps the agent open and the ones asking", () => {
         { kind: "parent", id: "o-asleep", agent: { id: "o-asleep", sleeping: {} } },
         { kind: "parent", id: "o-open", agent: { id: "o-open", sleeping: {} } },
     ];
-    const drawn = (focus?: string) =>
-        foldBlocks(rows, ["label:A", OTHER_BLOCK], focus).map((r) => r.id ?? r.block?.key);
+    const drawn = (focus?: string, unread: ReadonlyMap<string, number> = new Map()) =>
+        foldBlocks(rows, ["label:A", OTHER_BLOCK], agentsKept(focus, unread)).map((r) => r.id ?? r.block?.key);
+    const base = ["label:A", "asks", "slept-ask", "run", "w", "lead", "w2", OTHER_BLOCK];
 
     it("leaves the whole item of an asking agent drawn, a worker asking inside a lead-less run keeping the run", () => {
-        expect(drawn()).toEqual(["label:A", "asks", "slept-ask", "run", "w", OTHER_BLOCK]);
+        expect(drawn()).toEqual(base);
+    });
+    it("leaves the whole item of a working agent drawn, a working worker keeping its lead", () => {
+        expect(drawn()).toContain("lead");
+        expect(drawn()).toContain("w2");
     });
     it("leaves the item of the agent open drawn, its child rows with it, in a label block and in Other", () => {
-        expect(drawn("open")).toEqual(["label:A", "open", "open-child", "asks", "slept-ask", "run", "w", OTHER_BLOCK]);
-        expect(drawn("o-open")).toEqual(["label:A", "asks", "slept-ask", "run", "w", OTHER_BLOCK, "o-open"]);
+        expect(drawn("open")).toEqual(["label:A", "open", "open-child", ...base.slice(1)]);
+        expect(drawn("o-open")).toEqual([...base, "o-open"]);
+    });
+    it("leaves drawn an agent with a turn you have not read, asleep in Other too", () => {
+        expect(drawn(undefined, new Map([["plain", 1]]))).toEqual(["label:A", "plain", ...base.slice(1)]);
+        expect(drawn(undefined, new Map([["o-asleep", 2]]))).toEqual([...base, "o-asleep"]);
+    });
+    it("shuts a working agent put to sleep, and an idle one with nothing unread", () => {
+        const slept = [
+            { kind: "divider", block: { key: "label:C" } },
+            { kind: "parent", id: "slept", agent: { id: "slept", state: "working", sleeping: {} } },
+            { kind: "parent", id: "idle", agent: { id: "idle", state: "idle" } },
+            { kind: "parent", id: "busy", agent: { id: "busy", state: "working" } },
+        ];
+        expect(foldBlocks(slept, ["label:C"]).map((r) => r.id ?? r.block?.key)).toEqual(["label:C", "busy"]);
     });
     it("counts in Other only the sleepers it shut, not the one open", () => {
-        const { rows: out } = foldMarks(rows, [OTHER_BLOCK], "o-open");
+        const { rows: out } = foldMarks(rows, [OTHER_BLOCK], agentsKept("o-open", new Map()));
         expect(out[11].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 1 });
     });
     it("leaves drawn an idle agent whose last message ends on a question, not one asleep on it", () => {
@@ -622,7 +641,9 @@ describe("foldMarks under Boards", () => {
     });
 
     it("keeps no board open in a fold for the focus, and folds no board when Boards is open", () => {
-        expect(foldMarks(rows, ["label:A"], "a1", boardsKept(null, {})).shut).toEqual(rows.map(() => false));
+        expect(foldMarks(rows, ["label:A"], agentsKept("a1", new Map()), boardsKept(null, {})).shut).toEqual(
+            rows.map(() => false)
+        );
         expect(foldBlocks(rows, [], undefined, new Set())).toEqual(rows);
     });
 

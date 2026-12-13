@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In By work, a folded block also keeps its working agents and those with a turn you have not read in view, besides
+  the agent you have open and any asking you, so collapsing a group hides only the quiet ones.
+
 ### Fixed
 
 - Opening a long Chat holds up the window for less time, up to half as long on a very long one: its tables and the
