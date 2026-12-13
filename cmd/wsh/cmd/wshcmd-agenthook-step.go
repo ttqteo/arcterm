@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/chatsuggest"
 )
 
 // a step a turn ended on, as a design walked through in parts names it: "Phần 1/3", "Part 2 of 4", "Bước 1/3",
@@ -151,11 +153,20 @@ func lastAssistantTurn(lines []string) (ask, text string) {
 // readLastStep returns the step the current turn stops on: a question it asks names it first, then the message
 // before that question.
 func readLastStep(path string) string {
+	step, _ := readLastStop(path)
+	return step
+}
+
+// readLastStop returns what the current turn stops on, from one read of the transcript's tail: its step (readLastStep)
+// and whether its last message ends on a question written in prose (chatsuggest.EndsWithQuestion, as Chat reads it).
+// A turn that ended on tools has no last message, so it asks nothing.
+func readLastStop(path string) (step string, question bool) {
 	ask, text := lastAssistantTurn(tailLines(path))
-	if step := stepMarker(ask); step != "" {
-		return step
+	step = stepMarker(ask)
+	if step == "" {
+		step = stepMarker(text)
 	}
-	return stepMarker(text)
+	return step, chatsuggest.EndsWithQuestion(text)
 }
 
 // askStep returns the step a pending AskUserQuestion stops on: its own questions name it first; the hook can run

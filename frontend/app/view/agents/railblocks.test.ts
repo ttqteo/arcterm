@@ -562,6 +562,14 @@ describe("foldMarks keeps the agent open and the ones asking", () => {
         const { rows: out } = foldMarks(rows, [OTHER_BLOCK], "o-open");
         expect(out[11].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 1 });
     });
+    it("leaves drawn an idle agent whose last message ends on a question, not one asleep on it", () => {
+        const asked = [
+            { kind: "divider", block: { key: "label:B" } },
+            { kind: "parent", id: "prose", agent: { id: "prose", state: "idle", question: true } },
+            { kind: "parent", id: "slept", agent: { id: "slept", state: "idle", question: true, sleeping: {} } },
+        ];
+        expect(foldBlocks(asked, ["label:B"]).map((r) => r.id ?? r.block?.key)).toEqual(["label:B", "prose"]);
+    });
 });
 
 describe("foldMarks", () => {
