@@ -136,24 +136,24 @@ describe("orderAnchors", () => {
             ...extra,
         }) as ProjectTreeRow;
 
-    it("a just-drawn board is anchored on the item its chat is in", () => {
-        const rows = [
-            parent("x"),
-            board("old", "z"),
-            parent("y", "thesis", { depth: 1 }),
-            board("new", "y"),
-            parent("z"),
-        ];
-        expect(orderAnchors(rows).get("board:thesis/new")).toEqual(["board:thesis/old", "agent:y"]);
+    it("a just-drawn board takes no anchor from its chat, so it goes in front and heads its Boards block", () => {
+        const rows = [parent("x"), board("old", "z"), parent("y"), board("new", "y"), parent("z")];
+        const anchors = orderAnchors(rows);
+        expect(anchors.get("board:thesis/new")).toBeUndefined();
+        const stored = ["agent:x", "board:thesis/old", "agent:y", "agent:z"];
+        const seen = ["agent:x", "board:thesis/old", "agent:y", "board:thesis/new", "agent:z"];
+        expect(reconcileOrder(stored, seen, anchors)).toEqual(["board:thesis/new", ...stored]);
     });
-    it("a board whose chat is its own bubble falls back on the bubbles' own keys", () => {
+    it("a board with rows nested under it still takes no anchor; another item keeps its nested agents' keys", () => {
         const rows = [
             parent("x"),
-            board("new", "y", { bubbles: 2 }),
+            parent("n", "thesis", { depth: 1 }),
+            board("new", "y"),
             parent("y", "thesis", { depth: 1 }),
-            parent("w", "thesis", { depth: 1 }),
         ];
-        expect(orderAnchors(rows).get("board:thesis/new")).toEqual(["agent:y", "agent:w"]);
+        const anchors = orderAnchors(rows);
+        expect(anchors.get("board:thesis/new")).toBeUndefined();
+        expect(anchors.get("agent:x")).toEqual(["agent:n"]);
     });
 });
 

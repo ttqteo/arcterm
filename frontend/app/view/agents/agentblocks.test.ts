@@ -4,7 +4,10 @@ import {
     blockDropTarget,
     blockKeyOf,
     blockLabel,
+    BOARDS_BLOCK,
+    boardsBlockKey,
     cutBlocks,
+    isBoardsBlock,
     keepMade,
     knownLabels,
     mergeBlocks,
@@ -632,10 +635,41 @@ describe("blockDropTarget", () => {
         expect(blockDropTarget(rows, 5).before).toBe("label:B");
     });
 
-    it("puts the loose boards and councils above the blocks in no block, and right above the first divider before it", () => {
-        const loose: BlockRow[] = [row("board"), row("council"), row("divider", "label:A"), row("parent")];
+    it("puts the loose councils above the blocks in no block, and right above the first divider before it", () => {
+        const loose: BlockRow[] = [row("queuedentry"), row("council"), row("divider", "label:A"), row("parent")];
         expect(blockDropTarget(loose, 1)).toEqual({ inside: null, before: undefined });
         expect(blockDropTarget(loose, 2)).toEqual({ inside: null, before: "label:A" });
+    });
+
+    it("puts a gap among the boards inside the Boards block, which no divider lands in; right above it is the end", () => {
+        // 0 [A], 1 agent, 2 [Boards], 3-4 boards, 5 [Other], 6 agent
+        const withBoards: BlockRow[] = [
+            row("divider", "label:A"),
+            row("parent"),
+            row("divider", BOARDS_BLOCK),
+            row("board"),
+            row("board"),
+            row("divider", OTHER_BLOCK),
+            row("parent"),
+        ];
+        expect(blockDropTarget(withBoards, 2)).toEqual({ inside: "label:A", before: null });
+        for (const index of [3, 4, 5]) {
+            expect(blockDropTarget(withBoards, index)).toEqual({ inside: BOARDS_BLOCK, before: undefined });
+        }
+        expect(blockDropTarget(withBoards, withBoards.length)).toEqual({ inside: OTHER_BLOCK, before: null });
+        // a folder's Boards divider in By project: its gaps are inside it, up to the next folder
+        const folder: BlockRow[] = [
+            row("group"),
+            row("parent"),
+            row("divider", boardsBlockKey("p")),
+            row("board"),
+            row("group"),
+            row("parent"),
+        ];
+        expect(blockDropTarget(folder, 2).inside).toBeNull();
+        expect(blockDropTarget(folder, 3).inside).toBe(boardsBlockKey("p"));
+        expect(blockDropTarget(folder, 4).inside).toBe(boardsBlockKey("p"));
+        expect(blockDropTarget(folder, 5).inside).toBeNull();
     });
 
     it("says a divider dropped above Other, or at the end of the last block, lands at the end", () => {
@@ -826,5 +860,17 @@ describe("knownLabels", () => {
 
     it("holds nothing when no block is drawn", () => {
         expect(knownLabels([])).toEqual([]);
+    });
+});
+
+describe("the Boards block's key", () => {
+    it("is one key for By work and Flat and one per folder for By project, none a work block can take", () => {
+        expect(boardsBlockKey()).toBe(BOARDS_BLOCK);
+        expect(boardsBlockKey("arcterm")).toBe(`${BOARDS_BLOCK}:arcterm`);
+        expect(isBoardsBlock(BOARDS_BLOCK)).toBe(true);
+        expect(isBoardsBlock(boardsBlockKey("arcterm"))).toBe(true);
+        for (const key of [OTHER_BLOCK, "label:*boards", "effort:x", "label:Boards", null, undefined]) {
+            expect(isBoardsBlock(key)).toBe(false);
+        }
     });
 });

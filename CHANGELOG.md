@@ -35,6 +35,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Boards in the Agent list stand in one Boards block, under a divider drawn like the other blocks': after the work
+  blocks and before Other in By work, after the agents in No grouping, and at the end of each folder in By project. It
+  folds like them, keeping the board on the stage and any board with a drawing you have not seen, and each board's
+  second line names the agent that drew it (`<name> · closed` once that agent has closed).
 - In By work, a folded block still shows the agent you have open and any agent asking you, so neither disappears when
   you collapse its group; the block's asking badge is gone, as those agents are now in plain view.
 
