@@ -356,8 +356,8 @@ export type ProjectTreeRow =
     // the thin line between a project's agents and its terminals
     // `block` is set on one that opens a block of By work's list (the block's key, label, how many agents it holds and what
     // decided it: the initiative mark, the model's grouping, the person's hand or none); the divider before a folder's
-    // terminals carries none. `asking` counts the block's items that ask; `folded` is set by railblocks.ts foldBlocks on a
-    // block the person folded, whose rows are then left out (in Other, only the sleeping ones)
+    // terminals carries none. `folded` is set by railblocks.ts foldBlocks on a block the person folded, whose rows are then
+    // left out, save the item of the agent open and of one asking you (in Other, only the sleeping ones go)
     | {
           kind: "divider";
           project: string;
@@ -366,7 +366,6 @@ export type ProjectTreeRow =
               label: string;
               count: number;
               source: "effort" | "model" | "hand" | "other";
-              asking?: number;
               folded?: boolean;
               // folded Other only: how many of its items it shut, those whose agents all sleep (railblocks.ts foldMarks)
               asleep?: number;

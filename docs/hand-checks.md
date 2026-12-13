@@ -24,6 +24,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-13
+- [ ] (arcterm) **A folded By work block keeps the agent open and the ones asking** (`railblocks.ts` foldMarks; branch
+  `feat/fold-keep-focus`; unit tests only). Open an agent in a block, fold the block: its row (and its run's rows) stays
+  under the folded divider while the rest close on the spring. Click an agent in another block: the first one closes.
+  An agent that starts asking inside a folded block opens under it; j/k steps onto it. The folded divider shows no
+  asking badge any more.
+
 ## 2026-12-12
 - [ ] (arcterm) **Boards fold in the Agent list** (`boardgroups.ts`, `agenttree.tsx` BoardsFoldRow; branch
   `feat/board-fold`; scenario `board-groups` and a motion trace on stub boards, not on real ones). With 3–4 real boards
