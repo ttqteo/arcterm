@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Agents: closing a pinned agent unpins it, so resuming its session later brings it back unpinned; it used to come
+  back pinned at the top of its folder. Sleeping still keeps the pin.
+
 ## 1.18.12 — 2026-12-13
 
 ### Fixed

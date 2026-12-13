@@ -3072,7 +3072,7 @@ function idMenuItem(agent: AgentVM): ContextMenuItem {
 
 // A plain agent's Pin item (pinmodel.ts): Pin to top, or Unpin once pinned. A pinned agent stands at the top of the list
 // (of its folder in By project). Disabled for a session with no transcript yet, which has no id, and at the cap: PIN_CAP live pins, the count read over the agents that have a row, not over the stored
-// pins (a closed agent's pin costs no slot). The disabled item says why (its hint is the count, its tooltip the refusal),
+// pins (a pin with no row costs no slot). The disabled item says why (its hint is the count, its tooltip the refusal),
 // and a press that lands after the cap was reached meanwhile raises the same line as a toast. Unpin is never gated.
 function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined, pinned: boolean): ContextMenuItem {
     if (pinned) {
