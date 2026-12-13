@@ -149,6 +149,7 @@ import {
     buildLibraryBindings,
     buildListNavBindings,
     buildStudyBindings,
+    buildStudyReadBindings,
     buildStudyTourBindings,
     buildUsageBindings,
     closeTarget,
@@ -1755,6 +1756,109 @@ describe("study surface bindings", () => {
             expect(b.when?.({ ...study, editable: true })).toBe(false);
             expect(b.when?.({ ...study, modalOpen: true })).toBe(false);
         }
+    });
+
+    it("claims no key another binding holds on the Study surface", () => {
+        const model = { ...stubModel(), surfaceAtom: {}, paletteOpenAtom: {}, launcherAtom: {} };
+        globalStore.set(listNavAtom, null);
+        const all = [...buildGlobalBindings(model), ...buildListNavBindings(model), ...bindings()];
+        for (const editable of [false, true]) {
+            for (const modalOpen of [false, true]) {
+                for (const leader of [null, "g"] as const) {
+                    const c = { surface: "study", editable, modalOpen, leader } as KeyContext;
+                    const seen = new Map<string, string>();
+                    for (const b of all.filter((x) => x.keys !== "" && (x.when ? x.when(c) : true))) {
+                        expect(seen.get(b.keys), `${b.keys}: ${seen.get(b.keys)} and ${b.id}`).toBeUndefined();
+                        seen.set(b.keys, b.id);
+                    }
+                }
+            }
+        }
+    });
+});
+
+describe("study read bindings", () => {
+    const next = vi.fn(() => true);
+    const back = vi.fn(() => true);
+    const listen = vi.fn(() => true);
+    const addWord = vi.fn(() => true);
+    const bindings = () => buildStudyReadBindings({ next, back, listen, addWord });
+    const find = (id: string) => {
+        const b = bindings().find((x) => x.id === id);
+        if (b == null) {
+            throw new Error(`no binding ${id}`);
+        }
+        return b;
+    };
+    const study = ctx("study");
+
+    beforeEach(() => {
+        next.mockClear();
+        back.mockClear();
+        listen.mockClear();
+        addWord.mockClear();
+        vi.stubGlobal("document", { activeElement: null });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("binds Enter, Space and j to the next part, k to back, l to Listen and w to add a word, and nothing else", () => {
+        expect(bindings().map((b) => [b.id, b.keys])).toEqual([
+            ["study-read:next-enter", "Enter"],
+            ["study-read:next-space", "Space"],
+            ["study-read:next", "j"],
+            ["study-read:back", "k"],
+            ["study-read:listen", "l"],
+            ["study-read:add-word", "w"],
+        ]);
+    });
+
+    it("runs each key's handler, and lets the key pass when the handler did not apply", () => {
+        for (const id of ["study-read:next-enter", "study-read:next-space", "study-read:next"]) {
+            expect(find(id).run(study), id).toBe(true);
+        }
+        expect(next).toHaveBeenCalledTimes(3);
+        expect(find("study-read:back").run(study)).toBe(true);
+        expect(find("study-read:listen").run(study)).toBe(true);
+        expect(find("study-read:add-word").run(study)).toBe(true);
+        expect(back).toHaveBeenCalledTimes(1);
+        expect(listen).toHaveBeenCalledTimes(1);
+        expect(addWord).toHaveBeenCalledTimes(1);
+        next.mockReturnValueOnce(false);
+        back.mockReturnValueOnce(false);
+        listen.mockReturnValueOnce(false);
+        addWord.mockReturnValueOnce(false);
+        expect(find("study-read:next").run(study)).toBe(false);
+        expect(find("study-read:back").run(study)).toBe(false);
+        expect(find("study-read:listen").run(study)).toBe(false);
+        expect(find("study-read:add-word").run(study)).toBe(false);
+    });
+
+    it("is live on the Study surface only, and not in a text field (the summary box) or over a modal", () => {
+        for (const b of bindings()) {
+            expect(b.when?.(study), b.id).toBe(true);
+            expect(b.when?.(ctx("usage")), b.id).toBe(false);
+            expect(b.when?.(ctx("library")), b.id).toBe(false);
+            expect(b.when?.(ctx("agent")), b.id).toBe(false);
+            expect(b.when?.({ ...study, editable: true }), b.id).toBe(false);
+            expect(b.when?.({ ...study, modalOpen: true }), b.id).toBe(false);
+        }
+    });
+
+    it("leaves Enter and Space to a focused button, which presses itself, and keeps the letters", () => {
+        vi.stubGlobal("document", { activeElement: { tagName: "BUTTON", getAttribute: () => null } });
+        expect(find("study-read:next-enter").when?.(study)).toBe(false);
+        expect(find("study-read:next-space").when?.(study)).toBe(false);
+        for (const id of ["study-read:next", "study-read:back", "study-read:listen", "study-read:add-word"]) {
+            expect(find(id).when?.(study), id).toBe(true);
+        }
+    });
+
+    it("keeps Enter and Space when the focus is on a tab of the strip, which only selects the tab already open", () => {
+        vi.stubGlobal("document", {
+            activeElement: { tagName: "BUTTON", getAttribute: (name: string) => (name === "role" ? "tab" : null) },
+        });
+        expect(find("study-read:next-enter").when?.(study)).toBe(true);
+        expect(find("study-read:next-space").when?.(study)).toBe(true);
     });
 
     it("claims no key another binding holds on the Study surface", () => {
