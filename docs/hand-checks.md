@@ -25,6 +25,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-13
+- [ ] (arcterm) **The [lag] line counts time away apart** (`stallwatch.ts` `inUseAt`, `IDLE_MS`; unit tests only).
+  Leave arcterm in front with agents working and lock the screen (Win+L) for 20 minutes: the `[lag]` lines of that time
+  put their slow frames under `idle (no input 2m+)`, and `in use` has few or none. Then read a reply for a minute
+  without touching anything: its frames still count as `in use`. Commit: feat(stallwatch): the [lag] line counts
+  frames with no input apart.
 - [ ] (arcterm) **A folded By work block keeps the agent open and the ones asking** (`railblocks.ts` foldMarks; branch
   `feat/fold-keep-focus`; unit tests only). Open an agent in a block, fold the block: its row (and its run's rows) stays
   under the folded divider while the rest close on the spring. Click an agent in another block: the first one closes.
@@ -136,11 +141,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   working, open the Cockpit: it opens about as fast as before (its cards now project their agents' lines when it
   opens, ~20-90 ms each on a long session), each card's lines follow the agent, and its task chip shows its list; open the
   Sidecar: its tiles follow too; open a subagent's interior: its steps arrive. Then stay on the Agent surface with
-  Chat in front for ten minutes and read the `[lag] ... in focus` lines: `long frames (>=50ms)` should be well under
+  Chat in front for ten minutes and read the `[lag] ... in use` lines: `long frames (>=50ms)` should be well under
   the same work before (compare with an agent working on 1.18.6). Commit: perf(agents): project live transcripts
   when read.
 - [ ] (arcterm) **The [lag] line splits focus** (`stallwatch.ts`). Use arcterm for ten minutes, then leave it behind
-  another window for ten: the first `[lag]` line reads `in focus` with its slow frames, the second has few in focus
+  another window for ten: the first `[lag]` line reads `in use` with its slow frames, the second has few in use
   and its frames under `out of focus`. Commit: feat(stallwatch): the [lag] line counts frames in focus apart.
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
