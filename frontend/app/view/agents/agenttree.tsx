@@ -33,7 +33,6 @@ import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import {
     AppWindow,
-    ArrowDownUp,
     ArrowRight,
     ArrowUpRight,
     Ban,
@@ -125,14 +124,14 @@ import { activeGapAtom, beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAto
 import { placementStyle } from "./agentgrid";
 import {
     blockPlacesAtom,
-    groupingBusyAtom,
+    autoSortAtom,
     groupingUnavailableAtom,
     madeBlocksAtom,
     mergeBlockLabels,
     moveToBlock,
     moveToNewBlock,
     renameBlockLabels,
-    sortIntoBlocks,
+    runGroupingTurn,
 } from "./agentgroupstore";
 import { agentOwnRamAtom, agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
@@ -5087,8 +5086,6 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 // A press on the chevron, the mark or the label folds the block (its rows go, the divider stays) or opens it again; every
 // block starts open. A folded block that holds an asking agent says so on its divider, so folding never hides a question,
 // and one whose shut agents finished turns you have not read carries their count (`unread`), as an agent's row does.
-// Other's divider carries Sort while it holds agents with no block (`sort`): the press asks the small model to file them,
-// and nothing is filed without it.
 function BlockDivider({
     block,
     renaming,
@@ -5096,7 +5093,6 @@ function BlockDivider({
     onMenu,
     drag,
     unread = 0,
-    sort,
 }: {
     block: DividerBlock;
     renaming: boolean;
@@ -5104,7 +5100,6 @@ function BlockDivider({
     onMenu?: (e: React.MouseEvent) => void;
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
     unread?: number;
-    sort?: { count: number; busy: boolean; onSort: () => void };
 }) {
     const open = block.folded !== true;
     // a folded Other shuts only its sleepers, so the agents that ask are still drawn under it: no badge for them
@@ -5203,25 +5198,6 @@ function BlockDivider({
                 ) : null}
             </AnimatePresence>
             <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
-            {sort != null ? (
-                <button
-                    type="button"
-                    data-block-sort={sort.busy ? "busy" : sort.count}
-                    disabled={sort.busy}
-                    title={`File the ${sort.count} ${sort.count === 1 ? "agent" : "agents"} with no block into blocks`}
-                    onClick={sort.onSort}
-                    className="-my-[2px] flex flex-none cursor-pointer items-center gap-[4px] rounded-[4px] px-[4px] py-[2px] text-[11px] text-ink-faint outline-none transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:hover:bg-transparent"
-                >
-                    <ArrowDownUp size={10} strokeWidth={2} aria-hidden className="flex-none" />
-                    {sort.busy ? (
-                        <span className="shimmer-jarvis">Sorting…</span>
-                    ) : (
-                        <span>
-                            Sort <span className="tabular-nums">{sort.count}</span>
-                        </span>
-                    )}
-                </button>
-            ) : null}
         </div>
     );
 }
@@ -5522,10 +5498,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 : undefined,
         [mode, blockPlaces, effortTitles, blockOrder, minute, madeBlocks]
     );
-    // the line under the Other block while the grouping turn has no key to run on, whether a Sort is out, and the divider
-    // being renamed
+    // the line under the Other block while the grouping turn has no key to run on, whether Auto sort is on, and the
+    // divider being renamed
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
-    const groupingBusy = useAtomValue(groupingBusyAtom);
+    const autoSort = useAtomValue(autoSortAtom);
     const unreadAgents = useAtomValue(unreadAgentsAtom);
     const renamingRow = useAtomValue(renamingRowAtom);
     // the agent whose menu opened the name box of a new block, drawn above its row while `renamingRow` is that box's id
@@ -5585,18 +5561,28 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const inHandBlock = useMemo(() => (mode === "work" ? handBlockAgents(rows) : new Set<string>()), [mode, rows]);
     const pinnedBlockMotion = usePartMotion(springFoldHeight);
     const selectBarMotion = usePartMotion(springFoldHeight);
-    // By work names the block of the agents that have none only when the person presses Sort on the Other divider
-    // (agentgroupstore.ts sortIntoBlocks): one small-model call for the drawn items whose session has no place and no
-    // initiative, so blocks never move on their own. `known` is the labels of the blocks drawn, never the stored places.
-    const sortable =
-        mode === "work" ? groupingSessions(blockItems(orderedRows, pinnedAgents), agents, blockPlaces) : [];
-    const sortNow = () => {
+    // With Auto sort on (the By work menu), By work names the block of the agents that have none, with one small-model
+    // call for the batch (agentgroupstore.ts): every render hands over the drawn items whose session has no place and no
+    // initiative, and the store gathers them for a few seconds, asks once, and asks about a session again only after its
+    // retry wait, so a rail that redraws all day cannot hammer it. Off, they stay in Other. `known` is the labels of the
+    // blocks drawn (the divider rows' `block`), never the stored places.
+    useEffect(() => {
+        if (mode !== "work" || !autoSort) {
+            return;
+        }
         // the live roster, not the laid-out one above: an agent's activity line is a field the layout leaves out (ROW_ONLY)
-        void sortIntoBlocks(
-            groupingSessions(blockItems(orderedRows, pinnedAgents), globalStore.get(model.agentsAtom), blockPlaces),
-            knownLabels(unfoldedRows.flatMap((r) => (r.kind === "divider" && r.block != null ? [r.block] : [])))
+        const sessions = groupingSessions(
+            blockItems(orderedRows, pinnedAgents),
+            globalStore.get(model.agentsAtom),
+            blockPlaces
         );
-    };
+        if (sessions.length > 0) {
+            runGroupingTurn(
+                sessions,
+                knownLabels(unfoldedRows.flatMap((r) => (r.kind === "divider" && r.block != null ? [r.block] : [])))
+            );
+        }
+    });
     const itemKeysKey = itemKeys.join("\n");
     useEffect(() => {
         const next = reconcileOrder(globalStore.get(treeOrderAtom), itemKeys, anchors);
@@ -5996,11 +5982,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         <BlockDivider
                             block={block}
                             unread={unreadByBlock?.get(block.key) ?? 0}
-                            sort={
-                                block.key === OTHER_BLOCK && (sortable.length > 0 || groupingBusy)
-                                    ? { count: sortable.length, busy: groupingBusy, onSort: sortNow }
-                                    : undefined
-                            }
                             onToggle={() =>
                                 globalStore.set(collapsedBlocksAtom, toggleFold(collapsedBlocks, block.key))
                             }
