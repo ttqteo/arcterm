@@ -35,6 +35,14 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- **Listen** under a study reply: it reads the reply aloud part by part, the part being read tinted so your eye can follow
+  the voice, and skips code, tables and cards. Press Stop, or Listen on another reply, to end it. Without a voice on this
+  machine the button is greyed and says why. <!-- big --> <!-- shot: none -->
+- **Slow read**: one long reply of your own agents a day, on the Study surface's new Read tab. You read it one part at a
+  time (Listen and `w` to add a word work there too), then say in a sentence or two what it was about, and a quick check
+  tells you whether you got the main point. Today's Slow read card, the Study tab's dot, the Overview's Slow reads tile
+  and a step of the Study tour all point to it. The text stays on this machine, never in your synced notes.
+  <!-- try: go:study --> <!-- big --> <!-- shot: none -->
 - When an agent waiting on your answer is scrolled out of view in the Agent sidebar, a "↓ 1 asking" pill appears at
   the sidebar's bottom edge (or "↑" at its top); click it to scroll to that agent and open it. An agent that ended its
   reply on a question counts too, and a folded By work block keeps it in view.

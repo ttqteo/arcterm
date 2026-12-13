@@ -24,6 +24,51 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-14
+- [ ] (arcterm) **Listen reads a study reply aloud, in the real app** (`studylisten.ts`, `studylistenstore.ts`,
+  `chatstudyview.tsx` ListenRow; spec `2026-12-13-study-listen-slow-read-design.md`; the player has only run against a
+  fake `speechSynthesis`, so a real voice was never heard). On a Mac build (WKWebView) and on Windows (WebView2), with
+  English only on and a real study reply of several paragraphs, a list and a code block: press Listen under it. A voice
+  reads the paragraphs in order at an easy pace, the block being read is tinted (it fades in over about 140 ms and snaps
+  out as the next one takes over), code, tables and cards are skipped without a word, a link is said as "link" and a path
+  as its file name, and no sentence is cut off early. The button reads Stop meanwhile; press it: the voice stops at once
+  and the tint goes. Press Listen on a second reply while the first reads: the first ends, the second starts, and the
+  first reply's button is back to Listen. At the end the tint goes by itself. Start Quick translate's Listen during a
+  reading: the reply's reading ends and its button goes back to Listen. On a machine with no English voice the button is
+  greyed and its title says why. Commit: feat(study): Listen under a study reply reads it aloud, block by block.
+- [ ] (arcterm) **The Read tab, with a real long reply** (`studyreadview.tsx`, `studyreadstore.ts`, `read.go`; the
+  scenarios stub every RPC, and no motion was traced). After a day of real study replies with at least one over 150 words
+  of prose, open Study → Read (`g e`, then the Read tab): the header names the project and the day ("A reply in <folder>,
+  from yesterday"), the first part shows and "<k> more parts" stands for the rest. Press Enter on a part: the next part
+  fades in (about 140 ms), the old one drops to the quieter tone at once and the page keeps the new part in view. Press
+  Listen (`l`) on a part, then Next: the voice cuts off and the button goes back to Listen; with the Read tab's Listen
+  playing, the part is tinted too. Select a word in the text and press `w`: a toast, and the word is in Words tagged "you
+  added". Press Next on the last part: the summary box fades in and takes the focus. Type 61 words: the refusal line
+  fades in and Check does not move. Commit: feat(study): the Read tab: one reply, one part at a time, then a
+  one-sentence check.
+- [ ] (arcterm) **A real haiku check of a summary** (`ReadCheck`, `BuildReadCheckCall` in `read.go`, `prompts.go`; the
+  tests stub the model). Write one or two sentences on a real read and press Check (`Ctrl`+`Enter`): the box says
+  "Checking…" for a few seconds, then the result fades in over the box: "You got the main point.", "You got part of it." or
+  "Not quite.", "The main point:" in one plain sentence, a line on what you left out for part and not quite, and up to 3
+  fixes of your English. Try a summary of something else on purpose: it should say "Not quite.". Press Read it again: the
+  whole text appears under the kept result. Check again: the result is replaced, and the Overview's Slow reads tile
+  does not count the day twice. Commit: feat(study): the slow read in wavesrv: keep long replies, pick the day's, check
+  the summary.
+- [ ] (arcterm) **A real long reply is kept, and the next day picks it** (`captureRead` at `StudyHookBegin`,
+  `pickRead`; the tests write the files themselves). Have an agent answer in English only mode with a reply of 150 words
+  or more of prose (not a diff or a log dump): at once the Today card on the Study rail goes from the "Slow read: a long
+  English reply …" line to "Slow read · about <n> min" and the Study tab's dot lights, with no reload; the file is in
+  `<data dir>/study/reads/<today>.json`, and nothing of it in the vault. A reply that is mostly code does not light them.
+  The next day, open Study → Read: the pick is the kept reply nearest 350 words, from yesterday, and it does not change on
+  a second open. Finish a read after midnight: the check is stored and counted in the read's own day. Commit: feat(study):
+  the slow read in wavesrv: keep long replies, pick the day's, check the summary.
+- [ ] (arcterm) **The Slow read card on Today swaps without a jolt** (`studytodayview.tsx` SlowReadCard; scenario
+  `study-rail` step 19, motion not traced). In the Agent rail's Study tab, with a read waiting, then after its check:
+  the card swaps nothing → ready → done on an opacity fade only, and the blocks below it jump by the height difference
+  without a spring. Check that it reads fine in the narrow rail and not janky, and that Read it / See it open the Read
+  tab. The Study tab's dot lights for a read alone and goes when it is checked. Commit: feat(study): the Slow read card on
+  Today, its dot and the Overview's Slow reads.
+
 ## 2026-12-13
 - [ ] (arcterm) **Boards in one Boards block, in every mode** (`flatlist.ts` boardsBlock, `railblocks.ts` foldMarks,
   `agenttree.tsx` BlockDivider and BoardRow; spec `2026-12-13-boards-in-rail-design.md`; scenario `board-groups`
