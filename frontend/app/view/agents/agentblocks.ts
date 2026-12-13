@@ -17,7 +17,7 @@ export interface BlockItem {
     sessionId?: string; // laterKey of the head agent's transcript: how its place is filed
     effortId?: string; // the head agent's initiative
     agentIds: readonly string[];
-    pinned: boolean; // the head agent is pinned: it counts for its block, it is not drawn in it
+    pinned: boolean; // the head agent is pinned: it sits in the pinned block, in no block of By work
     askingMs?: number; // the largest blockedMs among its asking agents, absent when none asks
 }
 
@@ -37,7 +37,7 @@ export const EFFORT_PREFIX = "effort:";
 export interface AgentBlock {
     key: string; // `effort:<oid>`, `label:<text>` or OTHER_BLOCK
     label: string;
-    count: number; // items, pinned ones included
+    count: number; // the items drawn under its divider (`items.length`)
     source: "effort" | "model" | "hand" | "other";
     items: BlockItem[]; // the unpinned items drawn under its divider, in input order
 }
@@ -112,10 +112,12 @@ export interface CutOptions {
  *  two items (items, not agents: a run with five workers is one) falls into OTHER_BLOCK with the items that have no
  *  key at all, unless the person made that block by hand (`opts.made`), which keeps even one item. A block holding an
  *  unpinned asking item comes first, the longest wait first; then the stored order, a block it does not hold in front;
- *  OTHER_BLOCK is always last, even when it holds the asking agent. A pinned item counts toward `count` and never lifts
- *  its block, but it is not in `items`, and a block with nothing left to draw gets no divider. */
-export function cutBlocks(items: readonly BlockItem[], opts: CutOptions): AgentBlock[] {
+ *  OTHER_BLOCK is always last, even when it holds the asking agent. A pinned item belongs to no block: it is left out
+ *  before the cut, so it neither counts toward a block nor keeps one of two alive, and a block whose items are all
+ *  pinned gets no divider. Its place stays filed, so it goes back to its block when it is unpinned. */
+export function cutBlocks(all: readonly BlockItem[], opts: CutOptions): AgentBlock[] {
     const { places, effortTitles, order, made } = opts;
+    const items = all.filter((it) => !it.pinned);
     const own = items.map((it) => blockKeyOf(it, places));
     const sizes = new Map<string, number>();
     for (const key of own) {
@@ -137,17 +139,13 @@ export function cutBlocks(items: readonly BlockItem[], opts: CutOptions): AgentB
     });
 
     const blocks = new Map<string, AgentBlock>();
-    const waiting = new Map<string, number>(); // block key -> its longest wait among the unpinned items that ask
-    for (const [key, all] of members) {
-        const drawn = all.filter((it) => !it.pinned);
-        if (drawn.length === 0) {
-            continue;
-        }
+    const waiting = new Map<string, number>(); // block key -> its longest wait among the items that ask
+    for (const [key, drawn] of members) {
         blocks.set(key, {
             key,
             label: blockLabel(key, effortTitles),
-            count: all.length,
-            source: sourceOf(key, all, places),
+            count: drawn.length,
+            source: sourceOf(key, drawn, places),
             items: drawn,
         });
         const asks = drawn.map((it) => it.askingMs).filter((ms): ms is number => ms != null);

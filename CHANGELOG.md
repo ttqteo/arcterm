@@ -37,6 +37,8 @@ and a picture given to a line that is not big.
 
 - Agent list, By work: agents with no block are no longer filed into blocks on their own; Other's divider carries
   **Sort N**, and only a press asks the model to file them, so blocks never move while you look.
+- Agent list, By work: a pinned agent belongs to no block. A block's count is the agents drawn under it, and a pin no
+  longer keeps a block of two alive; unpinned, the agent goes back to its block.
 
 ### Fixed
 
