@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Study surface's Overview tab (board Dashboard.dc.html; docs/superpowers/specs/2026-12-09-english-study-mode-design.md):
-// the Monday recap, the four numbers of the week, the two charts (and the monthly test's chart under them once there is a
+// the Monday recap, the five numbers of the week, the two charts (and the monthly test's chart under them once there is a
 // result), the mistakes the person keeps making and the older recaps. Everything is wavesrv's (StudyOverviewCommand); this
 // draws it. What each line says is studywords.ts.
 

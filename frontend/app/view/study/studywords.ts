@@ -426,13 +426,14 @@ function rate(v: number): string {
 }
 
 export interface Tile {
-    key: "english" | "mistakes" | "vi" | "practice";
+    key: "english" | "mistakes" | "vi" | "practice" | "reads";
     label: string;
     value: string;
     sub: string;
 }
 
-/** The four tiles of the board, as the numbers wavesrv sent them. */
+/** The five tiles of the board, as the numbers wavesrv sent them. `readdays` is optional on the wire: an overview from
+ *  a wavesrv that does not send it reads as no slow reads. */
 export function overviewTiles(ov: StudyOverview): Tile[] {
     return [
         {
@@ -454,11 +455,12 @@ export function overviewTiles(ov: StudyOverview): Tile[] {
             sub: "replies this week",
         },
         { key: "practice", label: "Daily practice", value: `${ov.practicedays} of 7`, sub: "days this week" },
+        { key: "reads", label: "Slow reads", value: `${ov.readdays ?? 0} of 7`, sub: "days this week" },
     ];
 }
 
-/** Nothing studied yet: no week, no recap, no mistake, no reply, no word. The Overview then says where the numbers come
- *  from instead of drawing zeros. */
+/** Nothing studied yet: no week, no recap, no mistake, no reply, no word, no slow read. The Overview then says where the
+ *  numbers come from instead of drawing zeros. */
 export function isEmptyOverview(ov: StudyOverview): boolean {
     return (
         ov.recap == null &&
@@ -469,6 +471,7 @@ export function isEmptyOverview(ov: StudyOverview): boolean {
         ov.englishpct === 0 &&
         ov.mistakespermsg === 0 &&
         ov.practicedays === 0 &&
+        (ov.readdays ?? 0) === 0 &&
         ov.learned === 0 &&
         ov.due === 0
     );

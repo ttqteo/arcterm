@@ -33,6 +33,7 @@ import {
     studyTodayPickAtom,
     studyWordsAtom,
 } from "./studyrailstore";
+import { startReadFeed, studyReadAtom } from "./studyreadstore";
 import { StudyReportCard } from "./studyreportcard";
 import { setEnglishOnly, snoozeStudyNudge, studyStateAtom } from "./studystore";
 import { dailyTip, type Tip } from "./studytips";
@@ -50,6 +51,7 @@ import {
     nextButtonLabel,
     nudgeLine,
     parseHours,
+    readCard,
     steps,
     timeLabel,
     timeOptions,
@@ -133,6 +135,7 @@ export function StudyTodayView({ model }: { model: AgentsViewModel }) {
                     )}
                 </>
             )}
+            <SlowReadCard model={model} />
             {daily.length > 0 ? (
                 <motion.div key="daily" {...FADE}>
                     <WordsOfDay rows={daily} onLearn={() => void openAddress(model, "study:words")} />
@@ -174,6 +177,58 @@ function TipLine({ tip, onOpen }: { tip: Tip; onOpen: () => void }) {
                 {tip.summary}
             </span>
         </button>
+    );
+}
+
+// The slow read (spec 2026-12-13-study-listen-slow-read-design.md, decision 2), between the questions and the words: one
+// muted line while the day has no text, a head, a title and Read it while one waits, and once it is checked the result's
+// first line with See it. Both buttons open the Read tab. Nothing is drawn until the read has been got, so a card does not
+// flash a line it then replaces.
+function SlowReadCard({ model }: { model: AgentsViewModel }) {
+    useEffect(() => startReadFeed(), []);
+    const read = useAtomValue(studyReadAtom);
+    // the day the card is on is the read's own: wavesrv names it by the same clock that picked the text
+    const card = readCard(read, read?.date ?? "");
+    if (card.kind === "hidden") {
+        return null;
+    }
+    const open = () => void openAddress(model, "study:read");
+    return (
+        <motion.div key={card.kind} {...FADE}>
+            <section
+                data-study-read-card
+                data-kind={card.kind}
+                aria-label="Slow read"
+                className="flex flex-col gap-[6px]"
+            >
+                {card.kind === "none" ? (
+                    <div className="text-[12.5px] leading-[1.5] text-muted">
+                        Slow read: a long English reply from your agents becomes your next read.
+                    </div>
+                ) : card.kind === "ready" ? (
+                    <>
+                        <span data-study-read-head className={LABEL}>
+                            {card.head}
+                        </span>
+                        <span data-study-read-title className="break-words text-[12.5px] leading-[1.45] text-secondary">
+                            {card.title}
+                        </span>
+                        <button type="button" data-study-read-open onClick={open} className={cn(PRIMARY, "self-start")}>
+                            Read it
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        <span data-study-read-line className="break-words text-[12.5px] leading-[1.45] text-secondary">
+                            {card.line}
+                        </span>
+                        <button type="button" data-study-read-open onClick={open} className={cn(GHOST, "self-start")}>
+                            See it
+                        </button>
+                    </>
+                )}
+            </section>
+        </motion.div>
     );
 }
 
