@@ -238,29 +238,31 @@ describe("cutBlocks", () => {
         expect(keysOf(cut(items, places, ["label:B", "label:A"]))).toEqual(["label:B", "label:A"]);
     });
 
-    it("does not lift a block for a pinned asking agent, which still counts but is not drawn", () => {
+    it("does not lift a block for a pinned asking agent, which belongs to no block", () => {
         const pinnedAsking = item("a1", { pinned: true, askingMs: 50_000 });
         const a2 = item("a2");
+        const a3 = item("a3");
         const b1 = item("b1");
         const b2 = item("b2");
         const places = {
             "s-a1": model("label:A"),
             "s-a2": model("label:A"),
+            "s-a3": model("label:A"),
             "s-b1": model("label:B"),
             "s-b2": model("label:B"),
         };
-        const blocks = cut([pinnedAsking, a2, b1, b2], places, ["label:B", "label:A"]);
+        const blocks = cut([pinnedAsking, a2, a3, b1, b2], places, ["label:B", "label:A"]);
         expect(keysOf(blocks)).toEqual(["label:B", "label:A"]);
         expect(blocks[1].count).toBe(2);
-        expect(blocks[1].items).toEqual([a2]);
+        expect(blocks[1].items).toEqual([a2, a3]);
     });
 
-    it("lets a pinned item keep a block of two alive", () => {
+    it("counts only what it draws: a pinned item neither counts nor keeps a block of two alive", () => {
         const pinned = item("a1", { pinned: true });
         const a2 = item("a2");
         const blocks = cut([pinned, a2], { "s-a1": model("label:A"), "s-a2": model("label:A") });
-        expect(keysOf(blocks)).toEqual(["label:A"]);
-        expect(blocks[0]).toMatchObject({ count: 2 });
+        expect(keysOf(blocks)).toEqual([OTHER_BLOCK]);
+        expect(blocks[0]).toMatchObject({ count: 1 });
         expect(blocks[0].items).toEqual([a2]);
     });
 
@@ -352,11 +354,11 @@ describe("cutBlocks: a block made by hand", () => {
         expect(keysOf(cutMade(filler, places, ["label:Mine", "label:Gone"]))).toEqual(["label:B"]);
     });
 
-    it("keeps every other rule: an all-pinned made block draws no divider, and counts its pinned item", () => {
+    it("keeps every other rule: an all-pinned made block draws no divider, and its pinned item does not count", () => {
         const pinned = item("a", { pinned: true });
         expect(keysOf(cutMade([pinned, ...filler], places, ["label:Mine"]))).toEqual(["label:B"]);
         const withUnpinned = cutMade([pinned, item("a2")], { ...places, "s-a2": hand("label:Mine") }, ["label:Mine"]);
-        expect(withUnpinned[0]).toMatchObject({ key: "label:Mine", count: 2 });
+        expect(withUnpinned[0]).toMatchObject({ key: "label:Mine", count: 1 });
         expect(withUnpinned[0].items.map((i) => i.key)).toEqual(["a2"]);
     });
 
@@ -803,7 +805,7 @@ describe("ungrouped", () => {
         expect(ungrouped(items, {})).toEqual(["s-c"]);
     });
 
-    it("names a pinned item: it still counts for a block", () => {
+    it("names a pinned item: it is filed, so it goes back to its block when unpinned", () => {
         expect(ungrouped([item("a", { pinned: true })], {})).toEqual(["s-a"]);
     });
 });

@@ -440,14 +440,14 @@ describe("By work blocks", () => {
         expect(dividers(rows)[0]).toMatchObject({ key: "effort:e1", count: 2 });
     });
 
-    it("counts a pinned agent in its block and does not draw it under the divider", () => {
+    it("leaves a pinned agent out of its block: not drawn under the divider, not counted", () => {
         const pinnedAgents = new Set(["a1"]);
         const rows = work([inEffort("a1"), inEffort("a2"), inEffort("a3")], { pinnedAgents }, { pinnedAgents });
         expect(shape(rows)).toEqual(["a:a1", "div:Initiative One", "a:a2", "a:a3"]);
-        expect(dividers(rows)[0]).toMatchObject({ key: "effort:e1", count: 3 });
+        expect(dividers(rows)[0]).toMatchObject({ key: "effort:e1", count: 2 });
     });
 
-    it("a pinned agent that asks does not lift its block, and a pin that leaves a block of one still counts", () => {
+    it("a pinned agent that asks lifts no block, and a pin that leaves a block of one sends it into Other", () => {
         const pinnedAgents = new Set(["p"]);
         const rows = work(
             [inEffort("p", "e1", { state: "asking", blockedMs: 9 * MIN }), inEffort("a2"), ag("m1"), ag("m2")],
@@ -458,9 +458,9 @@ describe("By work blocks", () => {
             },
             { pinnedAgents }
         );
-        // e1 holds two items (p is pinned, a2 is not), so it keeps its divider, and the waiting pin does not raise it
-        expect(shape(rows)).toEqual(["a:p", "div:Docs", "a:m1", "a:m2", "div:Initiative One", "a:a2"]);
-        expect(dividers(rows).map((b) => b.count)).toEqual([2, 2]);
+        // p is pinned, so it is in no block: e1 holds only a2, which falls into Other, and the waiting pin raises nothing
+        expect(shape(rows)).toEqual(["a:p", "div:Docs", "a:m1", "a:m2", "div:Other", "a:a2"]);
+        expect(dividers(rows).map((b) => b.count)).toEqual([2, 1]);
     });
 
     it("keeps the hand-set order inside a block", () => {
