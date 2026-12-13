@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.13 — 2026-12-13
+
 ### Fixed
 
 - Clicks no longer freeze the window for a moment while a long Chat is open: each press and each release made the whole
