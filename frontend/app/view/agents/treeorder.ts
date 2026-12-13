@@ -113,6 +113,40 @@ export function orderAnchors(rows: readonly ProjectTreeRow[]): Map<string, strin
     return out;
 }
 
+/** Pure: for each agent the rows show, the key of the item that moves with it (treeItemKey): its own for an agent on its
+ *  own, its run's for a lead, and the item it sits in for a nested agent (a worker, a board's bubble). */
+export function agentItemKeys(rows: readonly ProjectTreeRow[]): Map<string, string> {
+    const out = new Map<string, string>();
+    let current: string | undefined;
+    for (const r of rows) {
+        const key = treeItemKey(r);
+        if (key != null) {
+            current = key;
+        } else if (ENDS_ITEM.has(r.kind)) {
+            current = undefined;
+        }
+        if (r.kind === "lead" && key != null) {
+            out.set(r.agent.id, key);
+        } else if (r.kind === "parent") {
+            if (key != null) {
+                out.set(r.agent.id, key);
+            } else if (current != null) {
+                out.set(r.agent.id, current);
+            }
+        }
+    }
+    return out;
+}
+
+/** Pure: `stored` with `key` moved to the front (a message you sent to the agent, treeviewstore.ts bumpAgentInTree); a
+ *  key it does not hold yet goes in front too. Returns `stored` itself when `key` already leads it. */
+export function bumpKey(stored: readonly string[], key: string): string[] {
+    if (stored[0] === key) {
+        return stored as string[];
+    }
+    return [key, ...stored.filter((k) => k !== key)].slice(0, ORDER_CAP);
+}
+
 /** Pure: `keys` sorted by their place in `stored`; a key `stored` does not hold goes first, in its input order. */
 export function applyOrder(keys: readonly string[], stored: readonly string[]): string[] {
     const place = new Map<string, number>();

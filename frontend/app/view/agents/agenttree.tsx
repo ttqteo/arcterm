@@ -391,6 +391,7 @@ import { chatReady, chatReadyFor } from "./transcriptviewcache";
 import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetached";
 import { useTreeMoveLog } from "./treemoveslog";
 import {
+    agentItemKeys,
     applyDrop,
     dropTarget,
     nearestGap,
@@ -401,7 +402,7 @@ import {
     type TreeMode,
 } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
-import { blockOrderAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
+import { blockOrderAtom, setAgentItems, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadLabel } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking } from "./wakingstore";
@@ -5483,6 +5484,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // where each agent's row is, for a hovered run to light its origin's row, or the fold that hides it
     const originTargets = originLitTargets(rows, tree, roots);
     useLayoutEffect(() => setOriginTargets(originTargets));
+    // which item each drawn agent moves with, so a message you send it brings that item to the top (bumpAgentInTree)
+    useLayoutEffect(() => setAgentItems(agentItemKeys(orderedRows)));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
     useTreeMoveLog(orderedRows, agents, order, waits, pinnedAgents);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)

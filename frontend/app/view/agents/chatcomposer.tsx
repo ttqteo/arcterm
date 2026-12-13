@@ -161,6 +161,7 @@ import { projectsAtom } from "./projectsstore";
 import { useDropArea, usePromptBox } from "./promptbox";
 import { useScreenDialogUp } from "./screendialogstore";
 import { liveSkillVerdict, opensTui } from "./slashcommands";
+import { bumpAgentInTree } from "./treeviewstore";
 
 // one line of the editor (14px at line-height 1.9): the one-row box's text; grows as the text wraps, then scrolls
 const ChatMinH = 27;
@@ -634,6 +635,7 @@ function ComposerBox({
             onSent?.(words);
             recalled.current = { at: null, shown: "" };
             noteSent(agent.id, words);
+            bumpAgentInTree(agent.id);
             setFullText("");
             return;
         }
