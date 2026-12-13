@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.12 — 2026-12-13
+
 ### Fixed
 
 - Settings → Storage: Build output's size says `not sized` while none of its projects was measured, and beside a total
