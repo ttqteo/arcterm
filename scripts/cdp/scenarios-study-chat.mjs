@@ -15,12 +15,16 @@
 //   say                    a Say row under Better: “gộp 2 hàm lại” → “merge the two functions”
 //   reading tip            the Reading card's tip, its sentence with the subject and the verb in bold
 //   more                   `More` under a fix lands on the Study surface's Tips tab with the tip asked for
+//   listen                 Listen under a reply reads its text blocks aloud, one utterance at a time at rate 0.9, tinting the
+//                          block being read (`data-study-speaking`) and skipping the code block between two paragraphs; Stop
+//                          cancels the voice and takes the tint away
 //
 // A fixture Claude agent over a real tab and a written transcript, as scenarios-chat-suggest-card.mjs makes them; no real
 // agent is launched and no model is called. The study RPCs (StudyNotes, StudyNoteAsk, StudyCount) are stubbed in the page
 // through the RPC mock client, which records what it was given and passes every other call on. A note's key is the app's
 // own studyKey of its message, so the step also shows that Chat finds a note by the key it makes itself. Clicks are real
-// CDP input events.
+// CDP input events. The listen step stubs window.speechSynthesis (speak and cancel record, getVoices lists none), so
+// nothing is read aloud on the machine, and the step fires each utterance's `onend` itself.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,6 +59,16 @@ const U6 = "this message will have a failed note";
 const A6 = "Understood.";
 const U7 = "ok ship it, i stop the english check for now";
 const A7 = "Shipped.";
+// the reply Listen reads: two paragraphs with a fenced code block between them (read aloud: the two paragraphs, in order,
+// and not the code), and the summaries that give it its row. No path or link in the paragraphs, so what is spoken is what is written.
+const U10 = "how long does the cache keep an answer, and how do I refresh it?";
+const L_P1 = "The cache keeps the last answer for one minute, so a second request returns at once.";
+const L_CODE = "curl -X POST localhost:8080/refresh";
+const L_P2 = "If the answer changes sooner, send the refresh call and the next request reads fresh data.";
+const A10 = `${L_P1}\n\n\`\`\`sh\n${L_CODE}\n\`\`\`\n\n${L_P2}`;
+const L_SHORT = "The cache holds an answer for a minute. Refresh it to read new data sooner.";
+const L_VI = "Cache giữ câu trả lời một phút; gọi refresh để đọc dữ liệu mới sớm hơn.";
+const SPEECH_KEY = "__studyChatSpeech";
 
 const SHORT = "Zig was missing. Now the build works. The installer is 3 MB bigger. Keep the extra files or remove them?";
 const VI =
@@ -154,6 +168,8 @@ const DEFS = [
     },
     { text: U6, note: { kind: "user", state: "failed" } },
     { text: U7, note: { kind: "mark", state: "done", mark: "off" } },
+    // the reply of the listen step: a note of its own, and none for the message before it
+    { text: A10, note: { kind: "reply", state: "done", short: L_SHORT, vi: L_VI } },
 ];
 
 // the note of U4, which the checking step adds pending and then lands
@@ -257,6 +273,46 @@ const readExpr = (agentId, needle) => `(() => {
               }
             : null,
         mark: mark ? flat(mark) : null,
+    };
+})()`;
+
+// What Listen shows for the reply of the listen step: its Listen button (state, label, aria-pressed, aria-disabled), every
+// block that wears data-study-speaking (with its colour against the token's, and its radius), what the speech stub was
+// handed and how often it was cancelled
+const listenExpr = (agentId) => `(() => {
+    const flat = ${FLAT};
+    const row = ${rowOfExpr(agentId, L_P1)};
+    const next = row?.nextElementSibling;
+    const summary = next?.hasAttribute("data-chat-study-summary") ? next : null;
+    const btn = summary?.querySelector("[data-chat-study-listen]") ?? null;
+    const fx = window.${SPEECH_KEY};
+    // the token's own colour as the page resolves it, so a theme that moves --color-accentbg moves both sides
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--color-accentbg)";
+    document.body.appendChild(probe);
+    const tint = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {
+        item: row?.getAttribute("data-chat-item") ?? null,
+        button: btn
+            ? {
+                  state: btn.getAttribute("data-state"),
+                  label: flat(btn),
+                  pressed: btn.getAttribute("aria-pressed"),
+                  disabled: btn.getAttribute("aria-disabled"),
+              }
+            : null,
+        speaking: [...document.querySelectorAll("[data-study-speaking]")].map((el) => ({
+            tag: el.tagName,
+            text: flat(el),
+            inRow: !!row?.contains(el),
+            bg: getComputedStyle(el).backgroundColor,
+            radius: getComputedStyle(el).borderTopLeftRadius,
+        })),
+        tint,
+        fenced: !!row?.querySelector("[data-md-block]"),
+        spoken: fx?.spoken ?? null,
+        cancels: fx?.cancels ?? null,
     };
 })()`;
 
@@ -412,6 +468,43 @@ export default function (kit) {
             return true;
         })()`);
 
+    // --- the speech stub --------------------------------------------------------------------------------------------
+
+    // speechSynthesis.speak records each utterance's text and rate and holds it (the step fires its onend), cancel counts
+    // its calls (translatespeech's speak() cancels before each part, and so does Stop), getVoices lists none (a webview
+    // often has none, and Listen then reads in the language alone). The voiceschanged event makes the buttons already on
+    // the page read the list again, so a machine with no English voice does not leave Listen disabled. Own properties of
+    // the instance, so deleting them gives the real methods back.
+    const installSpeech = (h) =>
+        h.ev(`(() => {
+            const s = window.speechSynthesis;
+            if (!s) return false;
+            window.${SPEECH_KEY} = { spoken: [], held: [], cancels: 0 };
+            s.speak = (u) => {
+                window.${SPEECH_KEY}.spoken.push({ text: u.text, rate: u.rate });
+                window.${SPEECH_KEY}.held.push(u);
+            };
+            s.cancel = () => { window.${SPEECH_KEY}.cancels++; };
+            s.getVoices = () => [];
+            s.dispatchEvent(new Event("voiceschanged"));
+            return true;
+        })()`);
+    const removeSpeech = (h) =>
+        h.ev(`(() => {
+            const s = window.speechSynthesis;
+            if (s) { delete s.speak; delete s.cancel; delete s.getVoices; s.dispatchEvent(new Event("voiceschanged")); }
+            delete window.${SPEECH_KEY};
+            return true;
+        })()`);
+    // the held utterance `i` has been read: its onend fires, as the voice's does
+    const fireEnd = (h, i) =>
+        h.ev(`(() => {
+            const u = window.${SPEECH_KEY}?.held[${i}];
+            if (!u || typeof u.onend !== "function") return false;
+            u.onend(new Event("end"));
+            return true;
+        })()`);
+
     // --- the scenario -----------------------------------------------------------------------------------------------
 
     const chatScenario = {
@@ -428,7 +521,7 @@ export default function (kit) {
                 // session at another path, which the remount step moves the agent to
                 const at0 = Date.now() - 3_600_000;
                 const lines = (dir) =>
-                    [U1, A1, U2, A2, U3, A3, U4, A4, U5, A5, U8, A8, U9, A9, U6, A6, U7, A7].map((text, i) =>
+                    [U1, A1, U2, A2, U3, A3, U4, A4, U5, A5, U8, A8, U9, A9, U6, A6, U7, A7, U10, A10].map((text, i) =>
                         (i % 2 === 0 ? AC.userText : AC.assistantText)(text, { cwd: dir, sessionId: SESSION, ts: new Date(at0 + i * 2000).toISOString() })
                     );
                 ctx.transcript = AC.writeTranscript(ctx.dir, SESSION, lines(ctx.dir));
@@ -800,6 +893,94 @@ export default function (kit) {
                 );
             });
 
+            // 17. Listen under a reply: the reply's text blocks read aloud in order, the block being read tinted, the code
+            // block between the two paragraphs passed over without a word, and Stop. Step 16 left the agent's Chat on screen.
+            await run("17. listen", async (name) => {
+                const BUTTON = `${summaryOfExpr(A, L_P1)}?.querySelector("[data-chat-study-listen]")`;
+                const listen = () => h.ev(listenExpr(A));
+                const spoke = await installSpeech(h);
+                const ready = await polishWaitFor(h, `${listenExpr(A)}.button != null`, WAIT_MS);
+                await polishNap(300);
+                const idle = await listen();
+                // a click on Listen starts the first paragraph
+                const started = await click(h, BUTTON);
+                const playing = await polishWaitFor(h, `${listenExpr(A)}.button?.state === "playing" && ${listenExpr(A)}.spoken?.length === 1`, WAIT_MS);
+                await polishNap(300);
+                const first = await listen();
+                await shot(h, "17-listen-playing");
+                // What's new's picture of this feature (CHANGELOG's big line): the reply, its tinted paragraph and its Listen row
+                const area = await h.ev(`(() => {
+                    const row = ${rowOfExpr(A, L_P1)};
+                    const next = row?.nextElementSibling;
+                    if (!row || !next) return null;
+                    const a = row.getBoundingClientRect();
+                    const b = next.getBoundingClientRect();
+                    return { key: row.getAttribute("data-chat-item"), width: Math.round(Math.max(a.width, b.width)), height: Math.round(b.bottom - a.top) };
+                })()`);
+                if (area != null) {
+                    // the shot's area runs from the reply's corner, 24 px up and left of it: size adds the same 24 px at the far sides
+                    await h
+                        .whatsnewShot("study-listen", {
+                            selector: `[data-agent-chat="${A}"] [data-chat-item=${JSON.stringify(area.key)}]`,
+                            size: { width: area.width + 48, height: area.height + 48 },
+                        })
+                        .catch((e) => console.log(`whatsnew shot study-listen: ${e.message}`));
+                }
+                // the first paragraph has been read: the second starts and the tint moves to it, and the code is not read
+                const ended = await fireEnd(h, 0);
+                const movedOn = await polishWaitFor(h, `${listenExpr(A)}.spoken?.length === 2 && ${listenExpr(A)}.speaking?.[0]?.text === ${JSON.stringify(L_P2)}`, WAIT_MS);
+                await polishNap(300);
+                const second = await listen();
+                await shot(h, "17-listen-next");
+                // Stop cuts the voice off and takes the tint away
+                const cancelsBefore = second.cancels;
+                const stopped = await click(h, BUTTON);
+                const idleAgain = await polishWaitFor(h, `${listenExpr(A)}.button?.state === "idle"`, WAIT_MS);
+                await polishNap(300);
+                const last = await listen();
+                const tinted = (s, text) =>
+                    s.speaking.length === 1 &&
+                    s.speaking[0].tag === "P" &&
+                    s.speaking[0].text === text &&
+                    s.speaking[0].inRow &&
+                    s.tint !== "rgba(0, 0, 0, 0)" &&
+                    s.speaking[0].bg === s.tint &&
+                    s.speaking[0].radius === "4px";
+                rec(
+                    `${name}: the reply's row has [data-chat-study-listen] reading Listen; a click makes it data-state=playing, aria-pressed and reading Stop; the first utterance is the first paragraph at rate 0.9 and that paragraph wears data-study-speaking (tinted, 4px radius); firing its onend moves the tint to the second paragraph and speaks it, with no utterance for the code block; Stop clears every data-study-speaking, records one cancel and reads Listen again`,
+                    spoke === true &&
+                        ready &&
+                        idle.button?.state === "idle" &&
+                        idle.button.label === "Listen" &&
+                        idle.button.pressed === "false" &&
+                        idle.button.disabled === "false" &&
+                        idle.speaking.length === 0 &&
+                        idle.fenced &&
+                        started &&
+                        playing &&
+                        first.button?.state === "playing" &&
+                        first.button.label === "Stop" &&
+                        first.button.pressed === "true" &&
+                        first.spoken?.length === 1 &&
+                        first.spoken[0].text === L_P1 &&
+                        Math.abs(first.spoken[0].rate - 0.9) < 0.001 &&
+                        tinted(first, L_P1) &&
+                        ended &&
+                        movedOn &&
+                        second.spoken?.map((s) => s.text).join("|") === `${L_P1}|${L_P2}` &&
+                        second.spoken.every((s) => !s.text.includes("curl")) &&
+                        tinted(second, L_P2) &&
+                        stopped &&
+                        idleAgain &&
+                        last.button?.label === "Listen" &&
+                        last.button.pressed === "false" &&
+                        last.speaking.length === 0 &&
+                        last.cancels === cancelsBefore + 1 &&
+                        last.spoken?.length === 2,
+                    { spoke, ready, idle, started, playing, first, ended, movedOn, second, stopped, idleAgain, last, cancelsBefore }
+                );
+            });
+
             return steps;
         },
 
@@ -811,6 +992,7 @@ export default function (kit) {
                     console.error(`study-chat teardown: ${what} failed: ${e?.message ?? e}`);
                 }
             };
+            await step("restore speechSynthesis", () => removeSpeech(h));
             await step("remove the study stub", () => removeStub(h));
             await step("restore the roster", () => AC.restoreRoster(h));
             await step("close the fixture tab", () => closeTabs(h, ctx));
