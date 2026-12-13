@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.12 — 2026-12-13
+
 ### Added
 
 - When an agent waiting on your answer is scrolled out of view in the Agent sidebar, a "↓ 1 asking" pill appears at
