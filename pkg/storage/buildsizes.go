@@ -196,11 +196,12 @@ type sizeAsk struct {
 
 // sizingState is the build-output sizing queue. Its zero value is idle. The Scanner's mu guards it.
 type sizingState struct {
-	queue   []sizeAsk
-	walking string // the project the worker holds now: its folders are being walked, or about to be skipped
-	done    int
-	total   int
-	running bool // a worker goroutine owns the queue
+	queue    []sizeAsk
+	walking  string             // the project the worker holds now: its folders are being walked, or about to be skipped
+	stopWalk context.CancelFunc // ends the walk of `walking` (Stop sizing); nil while the worker holds none
+	done     int
+	total    int
+	running  bool // a worker goroutine owns the queue
 }
 
 // snapshot is the Sizing a report carries: nil when nothing is queued or walking. It copies, so a report that went
@@ -354,29 +355,35 @@ func (s *Scanner) SizeBuildOutput(ctx context.Context, projects []string, force 
 	return nil
 }
 
-// StopSizing lets the walk in progress finish and drops the rest of the queue, row-open asks included.
+// StopSizing ends the walk in progress and drops the rest of the queue, row-open asks included. The project in hand
+// keeps the sizes of its folders walked to the end before the stop; the folder it cut and the ones after it keep what
+// they had. It used to let the walk in progress finish, but one real repo's walk ran past 10 minutes (settings-storage
+// 7f, 2026-12-08) and walks take minutes to hours under load: Stop then stopped nothing the person could see.
 func (s *Scanner) StopSizing() {
 	s.mu.Lock()
 	z := &s.sizing
-	if len(z.queue) == 0 {
+	if len(z.queue) == 0 && z.walking == "" {
 		s.mu.Unlock()
 		return
 	}
 	z.queue = nil
 	z.total = z.done
 	if z.walking != "" {
-		z.total++
+		z.total++ // the project in hand counts done when its cut walk returns
+		if z.stopWalk != nil {
+			z.stopWalk()
+		}
 	}
 	s.mu.Unlock()
 	s.emit()
 }
 
-// walk measures one folder: dirSize, unless a test gates it.
-func (s *Scanner) walk(dir string) int64 {
+// walk measures one folder: dirSizeCtx, unless a test gates it.
+func (s *Scanner) walk(ctx context.Context, dir string) int64 {
 	if s.sizeWalk != nil {
-		return s.sizeWalk(dir)
+		return s.sizeWalk(ctx, dir)
 	}
-	return dirSize(dir)
+	return dirSizeCtx(ctx, dir)
 }
 
 // sizeLoop is the one worker of the queue: it sizes a project at a time until the queue is empty.
@@ -384,6 +391,9 @@ func (s *Scanner) sizeLoop(ctx context.Context) {
 	defer func() {
 		if r := recover(); r != nil {
 			s.mu.Lock()
+			if s.sizing.stopWalk != nil {
+				s.sizing.stopWalk()
+			}
 			s.sizing = sizingState{}
 			s.mu.Unlock()
 			s.emit()
@@ -391,18 +401,19 @@ func (s *Scanner) sizeLoop(ctx context.Context) {
 		}
 	}()
 	for {
-		ask, folders, ok := s.nextToSize(ctx)
+		ask, folders, walkCtx, ok := s.nextToSize(ctx)
 		if !ok {
 			return
 		}
-		s.sizeProject(ask, folders)
+		s.sizeProject(walkCtx, ask, folders)
 	}
 }
 
-// nextToSize takes the front of the queue and marks its project walking, with the folders the last report lists for it.
-// With the queue empty (or ctx ended, which drops the rest) the sizing goes idle and the worker ends; the queue's
-// counts reset and, when the last report out still showed sizing, a report without it goes out.
-func (s *Scanner) nextToSize(ctx context.Context) (sizeAsk, []string, bool) {
+// nextToSize takes the front of the queue and marks its project walking, with the folders the last report lists for it
+// and the context its walk runs under, which Stop sizing ends. With the queue empty (or ctx ended, which drops the rest)
+// the sizing goes idle and the worker ends; the queue's counts reset and, when the last report out still showed sizing,
+// a report without it goes out.
+func (s *Scanner) nextToSize(ctx context.Context) (sizeAsk, []string, context.Context, bool) {
 	s.mu.Lock()
 	z := &s.sizing
 	if ctx.Err() != nil {
@@ -415,19 +426,22 @@ func (s *Scanner) nextToSize(ctx context.Context) (sizeAsk, []string, bool) {
 		if shown {
 			s.emit()
 		}
-		return sizeAsk{}, nil, false
+		return sizeAsk{}, nil, nil, false
 	}
 	ask := z.queue[0]
 	z.queue = z.queue[1:]
 	z.walking = ask.project
+	walkCtx, stop := context.WithCancel(ctx)
+	z.stopWalk = stop
 	folders := foldersOf(s.report, ask.project)
 	s.mu.Unlock()
-	return ask, folders, true
+	return ask, folders, walkCtx, true
 }
 
 // sizeProject walks the folders of one project that need it, keeps their sizes and publishes the report. A project with
-// nothing to walk (every size fresh, and no force) leaves the queue at once, and counts as done.
-func (s *Scanner) sizeProject(ask sizeAsk, folders []string) {
+// nothing to walk (every size fresh, and no force) leaves the queue at once, and counts as done. When ctx ends (Stop
+// sizing) the folder being walked and the ones after it keep nothing: a walk cut short counted only a part.
+func (s *Scanner) sizeProject(ctx context.Context, ask sizeAsk, folders []string) {
 	var todo []string
 	if buildSizesPath(s.env) != "" {
 		kept, now := readBuildSizes(s.env), s.env.Now()
@@ -441,7 +455,10 @@ func (s *Scanner) sizeProject(ask sizeAsk, folders []string) {
 		s.emit() // the row's spinner: this project is being walked
 		sizes := map[string]int64{}
 		for _, id := range todo {
-			n := s.walk(id)
+			n := s.walk(ctx, id)
+			if ctx.Err() != nil {
+				break
+			}
 			if isPlainDir(id) { // gone or replaced by a link meanwhile: nothing to keep
 				sizes[id] = n
 			}
@@ -455,6 +472,8 @@ func (s *Scanner) sizeProject(ask sizeAsk, folders []string) {
 	}
 	s.mu.Lock()
 	s.sizing.walking = ""
+	s.sizing.stopWalk()
+	s.sizing.stopWalk = nil
 	s.sizing.done++
 	s.mu.Unlock()
 	if len(todo) > 0 {

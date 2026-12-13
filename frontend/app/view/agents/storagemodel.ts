@@ -185,10 +185,24 @@ export function lastUsedText(lastUsed: number, nowMs: number): string {
     return `used ${Math.round(days / 30)} months ago`;
 }
 
+export const NOT_SIZED = "not sized";
+
 /** The size cell of a build output folder or project: `not sized` until it was sized once. pkg/storage keeps a size
  *  of 0 for a folder never sized, so only `sizedTs` (0 = never) tells an empty folder from an unmeasured one. */
 export function sizeText(bytes: number, sizedTs: number | undefined): string {
-    return (sizedTs ?? 0) > 0 ? formatSize(bytes) : "not sized";
+    return (sizedTs ?? 0) > 0 ? formatSize(bytes) : NOT_SIZED;
+}
+
+/** The Build output card's head size, from its project rows. A plain sum read 0 KB beside rows that say not sized, since
+ *  a folder never sized counts 0: with no project sized it says `not sized`, and beside a sum that leaves projects out
+ *  it says how many, the rows that read not sized (a partly sized project shows its kept sum, call 11). */
+export function buildHeadText(projects: BuildProjectRow[]): string {
+    const unsized = projects.filter((p) => p.sizedTs <= 0).length;
+    if (projects.length > 0 && unsized === projects.length) {
+        return NOT_SIZED;
+    }
+    const total = formatSize(sum(projects.map((p) => p.bytes)));
+    return unsized > 0 ? `${total} · ${unsized} ${NOT_SIZED}` : total;
 }
 
 /** `sized N days ago`, from a whole day on: a size from today says nothing, and neither does one never taken. */
