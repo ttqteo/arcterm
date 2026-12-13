@@ -21,6 +21,7 @@ import {
     notebookRows,
     nudgeLine,
     parseHours,
+    readCard,
     repeatedMistakes,
     reviewLabel,
     steps,
@@ -97,6 +98,73 @@ describe("studyTabDot", () => {
         expect(studyTabDot(state({ todaydone: 3, daily: undefined }))).toBe(false);
         expect(studyTabDot(state({ todaydone: 3, daily: [] }))).toBe(false);
         expect(studyTabDot(state({ todaydone: 3, daily: [{ done: false }] }))).toBe(false);
+    });
+    it("is on for the slow read alone, and goes once it is checked", () => {
+        const done = { todaydone: 3, nudge: false, daily: [{ word: "flaky", done: true }], testdue: false };
+        expect(studyTabDot(state({ ...done, readdue: true }))).toBe(true);
+        expect(studyTabDot(state({ ...done, readdue: false }))).toBe(false);
+        expect(studyTabDot(state({ ...done, readdue: undefined }))).toBe(false);
+    });
+});
+
+describe("readCard", () => {
+    const TODAY = "2026-12-13";
+    const waiting: StudyRead = {
+        date: TODAY,
+        from: "2026-12-12",
+        project: "arcterm",
+        words: 340,
+        blocks: ["First part.", "Second part."],
+    };
+
+    it("is hidden until the read has been got", () => {
+        expect(readCard(null, TODAY)).toEqual({ kind: "hidden" });
+    });
+
+    it("says there is nothing to read for a day with no blocks", () => {
+        expect(readCard({ date: TODAY }, TODAY)).toEqual({ kind: "none" });
+        expect(readCard({ date: TODAY, blocks: [] }, TODAY)).toEqual({ kind: "none" });
+    });
+
+    it("heads a read that waits with its minutes, and titles it with the header's line", () => {
+        expect(readCard(waiting, TODAY)).toEqual({
+            kind: "ready",
+            head: "Slow read · about 4 min",
+            title: "A reply in arcterm, from yesterday",
+        });
+    });
+
+    it("counts the minutes from the words, at least one", () => {
+        expect(readCard({ ...waiting, words: 600 }, TODAY)).toMatchObject({ head: "Slow read · about 8 min" });
+        expect(readCard({ ...waiting, words: 20 }, TODAY)).toMatchObject({ head: "Slow read · about 1 min" });
+    });
+
+    it("leaves the project out of the title for a reply with none", () => {
+        const { project: _project, ...noProject } = waiting;
+        expect(readCard(noProject, TODAY)).toMatchObject({ title: "A reply from yesterday" });
+    });
+
+    it("says a checked read is done, with the first line of its result", () => {
+        const done = { ...waiting, done: true, answer: "It moves the check.", main: "The check moved." };
+        expect(readCard({ ...done, got: "yes" }, TODAY)).toEqual({
+            kind: "done",
+            line: "✓ Slow read done · You got the main point.",
+        });
+        expect(readCard({ ...done, got: "partly" }, TODAY)).toEqual({
+            kind: "done",
+            line: "✓ Slow read done · You got part of it.",
+        });
+        expect(readCard({ ...done, got: "no" }, TODAY)).toEqual({
+            kind: "done",
+            line: "✓ Slow read done · Not quite.",
+        });
+    });
+
+    it("keeps the done line short when the answer is one the check never gives", () => {
+        expect(readCard({ ...waiting, done: true, got: "" }, TODAY)).toEqual({
+            kind: "done",
+            line: "✓ Slow read done",
+        });
     });
 });
 

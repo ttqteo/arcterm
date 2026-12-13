@@ -1122,6 +1122,20 @@ html[data-md-selection]::selection {
         transition: none;
     }
 }
+/* Study's Listen (study/chatstudyview.tsx ListenRow): the block being read aloud, tinted so the eye can follow the voice.
+   Its transition names the opacity too: a block focus read also marks keeps that fade, which this rule would replace */
+[data-study-speaking] {
+    background-color: var(--color-accentbg);
+    border-radius: 4px;
+    transition:
+        background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-study-speaking] {
+        transition: none;
+    }
+}
 .agent-md ul,
 .agent-md ol {
     margin: 0.2em 0 0.4em 1.1em;

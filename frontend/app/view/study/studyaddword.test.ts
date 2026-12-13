@@ -71,6 +71,12 @@ describe("addStudyWord", () => {
         expect(addRpc.mock.calls[1][1]).toEqual({ word: "flaky", vi: "không ổn định", source: "lookup" });
     });
 
+    it("sends the Read tab's source as read", async () => {
+        addRpc.mockResolvedValue({ word: card("flaky"), existed: false });
+        await addStudyWord({ word: "flaky", sentence: "The test was flaky.", source: "read" });
+        expect(addRpc.mock.calls[0][1]).toEqual({ word: "flaky", sentence: "The test was flaky.", source: "read" });
+    });
+
     it("refuses seven words with the line and makes no call", async () => {
         const res = await addStudyWord({ word: "one two three four five six seven", source: "chat" });
         expect(res).toEqual({ outcome: "refused", error: ADD_REFUSAL });

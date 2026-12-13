@@ -589,11 +589,12 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 
 ### Study
 
-The Overview (progress, the Monday recap), Words (the notebook and its review cards), Tips (the study tips and your
-mistake table) and Test (the monthly level check, `study:test`) tabs are buttons; `←` / `→` on the tab strip step between
-them (`Home` / `End` jump to the first and last). Tips and Test have no keys of their own: a tip opened from elsewhere (a
-link in Chat or on the rail, or the address `study:tips#<tip>`) scrolls into view and is ringed once. The keys below are
-live on the Words tab only, and not while the search box or any text field has the focus.
+The Overview (progress, the Monday recap), Words (the notebook and its review cards), Read (the day's slow read,
+`study:read`), Tips (the study tips and your mistake table) and Test (the monthly level check, `study:test`) tabs are
+buttons; `←` / `→` on the tab strip step between them (`Home` / `End` jump to the first and last). Tips and Test have no
+keys of their own: a tip opened from elsewhere (a link in Chat or on the rail, or the address `study:tips#<tip>`)
+scrolls into view and is ringed once. The keys of the next table are live on the Words tab only, and not while the
+search box or any text field has the focus; the Read tab's keys follow it.
 
 | Keys | Action |
 |---|---|
@@ -603,6 +604,18 @@ live on the Words tab only, and not while the search box or any text field has t
 | `V` | Show the Vietnamese under the English meaning of the card on top. The answer keeps it back until you press it (or tap Show the Vietnamese), so you think in English first. Passes before the answer shows, once the Vietnamese is out, and for a word with no Vietnamese to show |
 | `Enter` | In the sentence box: send the sentence to be checked (`Shift`+`Enter` is a new line). Once the correction shows, `Enter` or `Space` goes to the next card |
 | `Esc` in the sentence box | Leave the box without sending, so `Space` skips again; a second `Esc` goes back as below |
+| `Esc` | Back to the surface you jumped from, else the Cockpit |
+
+The Read tab (the day's one long reply, shown one part at a time) has its own keys, live there only and not while the
+summary box or any other text field has the focus:
+
+| Keys | Action |
+|---|---|
+| `Enter` / `Space` / `J` | The next part. After the last part it opens the summary step. `Enter` and `Space` stand down while a button has the focus, which presses itself (a tab of the strip does not count), so a click on Read still leaves the keys free |
+| `K` | The part before. Passes on the first part |
+| `L` | Listen to the part on show, or stop it. Passes when this machine has no voice (the button is greyed with the reason). Next and Back stop it; leaving the tab does not |
+| `W` | Add the word or short phrase you selected in the text to your words, with its sentence (tagged "you added"). Passes with nothing selected |
+| `Ctrl`+`Enter` (`⌘`+`Enter` on a Mac) | In the summary box: check the summary (3 to 60 words). A plain `Enter` is a new line |
 | `Esc` | Back to the surface you jumped from, else the Cockpit |
 
 While the Study tour shows (the first time the Study surface opens, or Tips' **Take the tour again**), only its own keys

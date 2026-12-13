@@ -2500,6 +2500,18 @@ func StudyPromptCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyPromptData, o
 	return resp, err
 }
 
+// command "studyread", wshserver.StudyReadCommand
+func StudyReadCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudyRead, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyRead](w, "studyread", nil, opts)
+	return resp, err
+}
+
+// command "studyreadcheck", wshserver.StudyReadCheckCommand
+func StudyReadCheckCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyReadCheckData, opts *wshrpc.RpcOpts) (*wshrpc.StudyRead, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyRead](w, "studyreadcheck", data, opts)
+	return resp, err
+}
+
 // command "studyreportretry", wshserver.StudyReportRetryCommand
 func StudyReportRetryCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "studyreportretry", nil, opts)

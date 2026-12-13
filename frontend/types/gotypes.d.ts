@@ -3689,6 +3689,12 @@ declare global {
         context: string;
     };
 
+    // wshrpc.CommandStudyReadCheckData
+    type CommandStudyReadCheckData = {
+        date: string;
+        answer: string;
+    };
+
     // wshrpc.CommandStudyReviewData
     type CommandStudyReviewData = {
         word: string;
@@ -7075,6 +7081,22 @@ declare global {
         learned: number;
         due: number;
         tests?: StudyTestResult[];
+        readdays?: number;
+    };
+
+    // wshrpc.StudyRead
+    type StudyRead = {
+        date: string;
+        from?: string;
+        project?: string;
+        words?: number;
+        blocks?: string[];
+        answer?: string;
+        got?: string;
+        main?: string;
+        missed?: string;
+        fixes?: StudyFix[];
+        done?: boolean;
     };
 
     // wshrpc.StudyReadTip
@@ -7135,6 +7157,7 @@ declare global {
         testdue?: boolean;
         offprojects?: string[];
         report?: StudyReport;
+        readdue?: boolean;
     };
 
     // wshrpc.StudyTest

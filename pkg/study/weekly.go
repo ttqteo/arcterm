@@ -207,8 +207,12 @@ func (v Vault) Overview(weeks int) wshrpc.StudyOverview {
 	ov.ViOpened = this.ViOpened
 	ov.Replies = this.Replies
 	for d := range 7 {
-		if v.Day(addDays(thisStart, d)).Practice > 0 {
+		day := v.Day(addDays(thisStart, d))
+		if day.Practice > 0 {
 			ov.PracticeDays++
+		}
+		if day.Reads > 0 {
+			ov.ReadDays++
 		}
 	}
 

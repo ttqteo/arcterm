@@ -4,6 +4,7 @@
 // The rail's Study tab (board Study.dc.html; docs/superpowers/specs/2026-12-09-english-study-mode-design.md): what its
 // Today and Notebook sub-tabs show, as plain functions of what wavesrv sent. Pure: no React, no Wave runtime.
 
+import { gotLine, readHeader, readMinutes } from "./studyread";
 import { mistakeLabel } from "./studytips";
 import { meaningLines } from "./studywords";
 
@@ -12,16 +13,49 @@ export const TODAY_TOTAL = 3;
 
 /** The dot on the Study tab (spec 2026-12-09-study-tips-design.md, decision 20): today's practice is not finished, or
  *  words of the day are left, or the nudge asks for the toggle back, or this month's test is waiting (`testdue`; spec
- *  2026-12-10-study-five-features-design.md). Nothing until the state has been read, so a tab that loads before wavesrv
- *  answers does not flash one. */
+ *  2026-12-10-study-five-features-design.md), or today's slow read waits (`readdue`; spec
+ *  2026-12-13-study-listen-slow-read-design.md). Nothing until the state has been read, so a tab that loads before
+ *  wavesrv answers does not flash one. */
 export function studyTabDot(state: StudyState | null): boolean {
     return (
         state != null &&
         (state.todaydone < TODAY_TOTAL ||
             dailyWords(state.daily).some((w) => !w.done) ||
             state.nudge ||
-            state.testdue === true)
+            state.testdue === true ||
+            state.readdue === true)
     );
+}
+
+// ---- Slow read ----
+
+/** What the Slow read card on Today draws (spec 2026-12-13-study-listen-slow-read-design.md, decision 2). `hidden`: the
+ *  read has not been got yet, so the card does not flash a line. `none`: the day has no text (the muted line). `ready`: a
+ *  text waits, with its head and the header's title. `done`: its summary is checked, with the result's first line. */
+export type ReadCard =
+    | { kind: "hidden" }
+    | { kind: "none" }
+    | { kind: "ready"; head: string; title: string }
+    | { kind: "done"; line: string };
+
+/** The card for the day's read as wavesrv sent it; `today` is the day the cockpit is on (the header says "from yesterday"
+ *  against it). A checked read is done whatever else it holds; a read with no blocks has nothing to read. */
+export function readCard(r: StudyRead | null, today: string): ReadCard {
+    if (r == null) {
+        return { kind: "hidden" };
+    }
+    if (r.done === true) {
+        const got = gotLine(r.got ?? "");
+        return { kind: "done", line: got === "" ? "✓ Slow read done" : `✓ Slow read done · ${got}` };
+    }
+    if ((r.blocks ?? []).length === 0) {
+        return { kind: "none" };
+    }
+    return {
+        kind: "ready",
+        head: `Slow read · about ${readMinutes(r.words ?? 0)} min`,
+        title: readHeader(r, today).title,
+    };
 }
 
 // ---- Words of the day ----
