@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.14 — 2026-12-13
+
 ### Changed
 
 - Agent list, By work: agents with no block are filed into blocks only while **Auto sort** is on, a switch in the
