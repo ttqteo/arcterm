@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In By work, a folded block still shows the agent you have open and any agent asking you, so neither disappears when
+  you collapse its group; the block's asking badge is gone, as those agents are now in plain view.
+
 ## 1.18.11 — 2026-12-12
 
 ### Changed

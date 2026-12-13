@@ -165,11 +165,10 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
         out.push(...itemRows(item, filtered));
     }
     for (const { key, label, count, source, items: drawn } of cutBlocks(candidates, blocks)) {
-        const asking = drawn.filter((it) => it.askingMs != null).length;
         out.push({
             kind: "divider",
             project: "",
-            block: { key, label, count, source, ...(asking > 0 ? { asking } : {}) },
+            block: { key, label, count, source },
         });
         for (const blockItem of drawn) {
             out.push(...itemRows(itemOf.get(blockItem) as Item, filtered));

@@ -5047,8 +5047,6 @@ function BlockDivider({
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
 }) {
     const open = block.folded !== true;
-    // a folded Other shuts only its sleepers, so the agents that ask are still drawn under it: no badge for them
-    const asking = block.key === OTHER_BLOCK ? 0 : (block.asking ?? 0);
     const asleep = block.asleep ?? 0;
     return (
         <div
@@ -5110,20 +5108,6 @@ function BlockDivider({
                         className="flex-none text-[11px] text-ink-faint"
                     >
                         {asleep} asleep
-                    </motion.span>
-                ) : null}
-            </AnimatePresence>
-            <AnimatePresence initial={false}>
-                {!open && asking > 0 ? (
-                    <motion.span
-                        key="asking"
-                        data-block-asking
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
-                        exit={{ opacity: 0, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
-                        className="flex-none"
-                    >
-                        <AskingBadge n={asking} />
                     </motion.span>
                 ) : null}
             </AnimatePresence>
@@ -5392,8 +5376,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         unread: new Set(Object.keys(unreadBoards)),
     });
     // the blocks the person folded: their dividers are marked, and their rows stay in the list but shut (`shut[i]`), so
-    // they close on the spring instead of leaving it, and open from where they are (foldmotion.ts shutVariants)
-    const folding = mode === "work" ? foldMarks(unfoldedRows, collapsedBlocks) : null;
+    // they close on the spring instead of leaving it, and open from where they are (foldmotion.ts shutVariants). The item
+    // of the agent open and of one asking you stay drawn under the fold
+    const folding = mode === "work" ? foldMarks(unfoldedRows, collapsedBlocks, focusId) : null;
     const rows = folding?.rows ?? unfoldedRows;
     const shut = folding?.shut;
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items

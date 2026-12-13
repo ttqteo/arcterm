@@ -458,6 +458,39 @@ describe("foldMarks in Other", () => {
     });
 });
 
+describe("foldMarks keeps the agent open and the ones asking", () => {
+    const rows = [
+        { kind: "divider", block: { key: "label:A" } },
+        { kind: "parent", id: "plain", agent: { id: "plain", state: "idle" } },
+        { kind: "parent", id: "open", agent: { id: "open", state: "idle" } },
+        { kind: "child", id: "open-child" },
+        { kind: "parent", id: "asks", agent: { id: "asks", state: "asking" } },
+        { kind: "parent", id: "slept-ask", agent: { id: "slept-ask", state: "idle", sleeping: { asking: true } } },
+        { kind: "run", id: "run" },
+        { kind: "worker", id: "w", agent: { id: "w", state: "asking" }, depth: 1 },
+        { kind: "lead", id: "lead", agent: { id: "lead", state: "idle" } },
+        { kind: "worker", id: "w2", agent: { id: "w2", state: "working" }, depth: 1 },
+        { kind: "board", id: "board" },
+        { kind: "divider", block: { key: OTHER_BLOCK } },
+        { kind: "parent", id: "o-asleep", agent: { id: "o-asleep", sleeping: {} } },
+        { kind: "parent", id: "o-open", agent: { id: "o-open", sleeping: {} } },
+    ];
+    const drawn = (focus?: string) =>
+        foldBlocks(rows, ["label:A", OTHER_BLOCK], focus).map((r) => r.id ?? r.block?.key);
+
+    it("leaves the whole item of an asking agent drawn, a worker asking inside a lead-less run keeping the run", () => {
+        expect(drawn()).toEqual(["label:A", "asks", "slept-ask", "run", "w", OTHER_BLOCK]);
+    });
+    it("leaves the item of the agent open drawn, its child rows with it, in a label block and in Other", () => {
+        expect(drawn("open")).toEqual(["label:A", "open", "open-child", "asks", "slept-ask", "run", "w", OTHER_BLOCK]);
+        expect(drawn("o-open")).toEqual(["label:A", "asks", "slept-ask", "run", "w", OTHER_BLOCK, "o-open"]);
+    });
+    it("counts in Other only the sleepers it shut, not the one open", () => {
+        const { rows: out } = foldMarks(rows, [OTHER_BLOCK], "o-open");
+        expect(out[11].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 1 });
+    });
+});
+
 describe("foldMarks", () => {
     it("keeps every row, marks the folded divider and shuts the rows under it up to the next divider", () => {
         const rows = [
