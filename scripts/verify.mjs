@@ -506,7 +506,8 @@ function capture(cmd, args, opts) {
 }
 
 const VITEST = ["node_modules/vitest/vitest.mjs", "run"];
-const TSC = ["--stack-size=4000", "node_modules/typescript/lib/tsc.js", "--noEmit"];
+// the default V8 heap is too small for this repo on an 8 GB Mac: same flags as Taskfile.yml's check:ts
+const TSC = ["--max-old-space-size=4096", "--stack-size=4000", "node_modules/typescript/lib/tsc.js", "--noEmit"];
 // vitest.config.ts has vitest write this JUnit report at the repo root
 const VITEST_REPORT = "test-results.xml";
 
