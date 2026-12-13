@@ -24,7 +24,7 @@ type StorageCommands interface {
 	// folders without walking them: only this (a project's row opening, Size all, wsh storage size) measures them. The
 	// queue shows as StorageReport.Sizing in each storage:scan event.
 	SizeBuildOutputCommand(ctx context.Context, data CommandSizeBuildOutputData) error
-	// StopSizingBuildOutputCommand lets the walk in progress finish and drops the rest of the queue
+	// StopSizingBuildOutputCommand ends the walk in progress and drops the rest of the queue
 	StopSizingBuildOutputCommand(ctx context.Context) error
 	// ListCanvasesCommand lists every registered project's design canvases, newest first (Agent → Canvases)
 	ListCanvasesCommand(ctx context.Context) ([]storage.StorageCanvas, error)
