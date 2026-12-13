@@ -82,15 +82,64 @@ function Tag({ tag }: { tag: string | undefined }) {
     ) : null;
 }
 
-/** Set on the scroller while a pinned prompt shows: how far below the sticky line (the scroller's top padding) the
- *  band's bottom edge sits, so another sticky row (a code block's head, codeblock.tsx) sticks under the band, not
- *  behind it. Two bands are drawn while one leaves and the next arrives, so each reports its own and the lowest wins. */
+/** While a pinned prompt shows: how far below the sticky line (the scroller's top padding) the band's bottom edge sits,
+ *  so another sticky row (a code block's head, codeblock.tsx; an opened step, chatstepsview.tsx) sticks under the band,
+ *  not behind it. Two bands are drawn while one leaves and the next arrives, so each reports its own and the lowest
+ *  wins. Only those rows hold it (PINNED_ROWS), by one stylesheet rule per scroller (bandRuleFor). */
 export const PINNED_PROMPT_HEIGHT_VAR = "--pinned-prompt-h";
+
+// the rows that read PINNED_PROMPT_HEIGHT_VAR, by an attribute each carries
+const PINNED_ROWS = ["[data-code-head]", "[data-chat-step]"];
 
 const bandBottoms = new WeakMap<HTMLElement, Map<object, number>>();
 
-// records (bottom) or drops (null) one band's bottom edge, and writes the lowest to the scroller only when it changes:
-// a custom property set on the scroller restyles the whole transcript, and this runs on every scroll frame
+// A scroller's band bottom is a rule on its PINNED_ROWS in a sheet of their own. Set on the scroller, the property was
+// inherited by the whole transcript, and each change restyled every element of it: 9.7k elements, 70 ms, as a long Chat
+// opened (2026-12-13), and again whenever the bands crossing over while it scrolls changed the lowest bottom. A rule's
+// change restyles only the elements its selector ends on.
+let bandSheet: CSSStyleSheet | null = null;
+let bandScopes = 0;
+const bandRules = new WeakMap<HTMLElement, CSSStyleRule>();
+
+function bandRuleFor(scroller: HTMLElement): CSSStyleRule | null {
+    const kept = bandRules.get(scroller);
+    if (kept != null) {
+        return kept;
+    }
+    if (bandSheet == null) {
+        const el = document.createElement("style");
+        el.setAttribute("data-pinned-band-rules", "");
+        document.head.append(el);
+        bandSheet = el.sheet;
+    }
+    if (bandSheet == null) {
+        return null;
+    }
+    const scope = String(++bandScopes);
+    scroller.setAttribute("data-pinned-scope", scope);
+    const selector = PINNED_ROWS.map((row) => `[data-pinned-scope="${scope}"] ${row}`).join(", ");
+    const at = bandSheet.insertRule(`${selector} {}`, bandSheet.cssRules.length);
+    const rule = bandSheet.cssRules[at] as CSSStyleRule;
+    bandRules.set(scroller, rule);
+    return rule;
+}
+
+// the scroller's rule goes with its last band, so the sheet holds only the scrollers on screen
+function dropBandRule(scroller: HTMLElement) {
+    const rule = bandRules.get(scroller);
+    bandRules.delete(scroller);
+    scroller.removeAttribute("data-pinned-scope");
+    if (rule == null || bandSheet == null) {
+        return;
+    }
+    const at = Array.prototype.indexOf.call(bandSheet.cssRules, rule);
+    if (at >= 0) {
+        bandSheet.deleteRule(at);
+    }
+}
+
+// records (bottom) or drops (null) one band's bottom edge, and writes the lowest only when it changes: this runs on
+// every scroll frame
 function reportBandBottom(scroller: HTMLElement, band: object, bottom: number | null) {
     let bands = bandBottoms.get(scroller);
     if (bands == null) {
@@ -102,13 +151,14 @@ function reportBandBottom(scroller: HTMLElement, band: object, bottom: number | 
     } else {
         bands.set(band, bottom);
     }
-    const next = bands.size === 0 ? "" : `${Math.max(0, Math.floor(Math.max(...bands.values())))}px`;
-    if (scroller.style.getPropertyValue(PINNED_PROMPT_HEIGHT_VAR) !== next) {
-        if (next === "") {
-            scroller.style.removeProperty(PINNED_PROMPT_HEIGHT_VAR);
-        } else {
-            scroller.style.setProperty(PINNED_PROMPT_HEIGHT_VAR, next);
-        }
+    if (bands.size === 0) {
+        dropBandRule(scroller);
+        return;
+    }
+    const next = `${Math.max(0, Math.floor(Math.max(...bands.values())))}px`;
+    const rule = bandRuleFor(scroller);
+    if (rule != null && rule.style.getPropertyValue(PINNED_PROMPT_HEIGHT_VAR) !== next) {
+        rule.style.setProperty(PINNED_PROMPT_HEIGHT_VAR, next);
     }
 }
 

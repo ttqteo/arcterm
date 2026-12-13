@@ -25,6 +25,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-13
+- [ ] (arcterm) **Sticky heads and tables after the long-Chat restyle fix** (`pinnedpromptbar.tsx` bandRuleFor,
+  `chattable.tsx` measureSoon; measured on a test app only). In a Chat with code blocks, scroll until a code block's
+  head sticks: it sits right under the pinned prompt band, not behind it, and stays there as the band changes to the
+  next prompt. Open a tool step with long output and scroll it: its row sticks under the band too. Tables keep their
+  planned column widths (no column squeezed to a word a line), also in the first Chat opened after the app starts.
+  Commit: perf(chat): opening a long Chat restyles it less.
 - [ ] (arcterm) **Boards in one Boards block, in every mode** (`flatlist.ts` boardsBlock, `railblocks.ts` foldMarks,
   `agenttree.tsx` BlockDivider and BoardRow; spec `2026-12-13-boards-in-rail-design.md`; scenario `board-groups`
   rewritten but not run, and no motion traced: the run agent runs no CDP). With 3–4 real boards: By work shows a
