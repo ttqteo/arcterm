@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Clicks no longer freeze the window for a moment while a long Chat is open: each press and each release made the whole
+  window redraw its styles, up to a third of a second apiece.
+
 ## 1.18.12 — 2026-12-13
 
 ### Added

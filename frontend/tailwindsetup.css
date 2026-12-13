@@ -1060,9 +1060,10 @@ svg [aria-label="tip"] g path {
 /* While a press that began outside it is held (a text selection being dragged), Chat's pinned prompt lets the pointer
    through to the reply under it: a drag that reached the row ended the selection at the row's place in the DOM, the
    conversation's top, and took in every turn above (pinnedpromptbar.tsx useTextDragPassThrough). Unlayered, so it
-   wins over a pointer-events utility inside the row. */
-html[data-text-drag] [data-pinned-prompt],
-html[data-text-drag] [data-pinned-prompt] * {
+   wins over a pointer-events utility on the row. Its contents take none by inheritance: a rule for every element
+   under the row (`[data-pinned-prompt] *`) made the attribute's change on html restyle every element of the app, at
+   each press and each release, ~0.35 s apiece beside a long Chat (20k elements, 2026-12-13). */
+html[data-text-drag] [data-pinned-prompt] {
     pointer-events: none;
 }
 

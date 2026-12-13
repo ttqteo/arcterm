@@ -48,6 +48,12 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   put their slow frames under `idle (no input 2m+)`, and `in use` has few or none. Then read a reply for a minute
   without touching anything: its frames still count as `in use`. Commit: feat(stallwatch): the [lag] line counts
   frames with no input apart.
+- [ ] (arcterm) **A click beside a long Chat no longer stutters** (`tailwindsetup.css` `html[data-text-drag]`; measured
+  on a production-React dev app: 0.7 s of slow frames per click beside a 20k-element Chat, then none). Open an agent
+  with a long Chat (Show earlier a few times) and click around the Chat and the tree for a minute: no hitch at each
+  press, and the next `[lag]` lines show few long frames. Then drag a text selection from a reply upward onto the pinned
+  prompt band: the selection still ends on the reply under the band, not on every turn above it. Commit:
+  perf(chat): a press no longer restyles every element of the app.
 - [ ] (arcterm) **A folded By work block keeps the agent open and the ones asking** (`railblocks.ts` foldMarks; branch
   `feat/fold-keep-focus`; unit tests only). Open an agent in a block, fold the block: its row (and its run's rows) stays
   under the folded divider while the rest close on the spring. Click an agent in another block: the first one closes.
