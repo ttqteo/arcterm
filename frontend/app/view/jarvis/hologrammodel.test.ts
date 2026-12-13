@@ -23,6 +23,7 @@ import {
     hologramSize,
     hologramWaitMs,
     petForm,
+    scrollRoomAboveHologram,
     stepMix,
     toastStackBottom,
 } from "./hologrammodel";
@@ -67,6 +68,21 @@ describe("toastStackBottom", () => {
             expect(toastStackBottom(px)).toBeGreaterThan(HOLOGRAM_BOTTOM_PX + px);
         }
         expect(toastStackBottom(HOLOGRAM_SIZE_PX.l)).toBe(180);
+    });
+});
+
+describe("scrollRoomAboveHologram", () => {
+    it("keeps no room while no hologram draws in the corner", () => {
+        expect(scrollRoomAboveHologram(null)).toBe(0);
+    });
+
+    it("keeps room for the hologram and its gap above the foot, whatever its size", () => {
+        expect(scrollRoomAboveHologram(HOLOGRAM_SIZE_PX.s)).toBe(HOLOGRAM_BOTTOM_PX + 80);
+        expect(scrollRoomAboveHologram(HOLOGRAM_SIZE_PX.m)).toBe(HOLOGRAM_BOTTOM_PX + 104);
+        expect(scrollRoomAboveHologram(HOLOGRAM_SIZE_PX.l)).toBe(HOLOGRAM_BOTTOM_PX + 132);
+        for (const px of Object.values(HOLOGRAM_SIZE_PX)) {
+            expect(scrollRoomAboveHologram(px)).toBeGreaterThanOrEqual(HOLOGRAM_BOTTOM_PX + px);
+        }
     });
 });
 

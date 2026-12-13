@@ -457,7 +457,10 @@ export default function (kit) {
     // A mouse click at the middle of the element `expr` evaluates to; false when none is drawn. The element is scrolled
     // into view first, so a row under its pane's fold (the Today pane is short once the Translate card sits above it) is
     // pressed where it is drawn, not at the place its box has below the clip. Something still moving into place is
-    // clicked where it settles.
+    // clicked where it settles. Where it settles, the element there has to be the one asked for or inside it: when
+    // something else covers the point (Jarvis's corner hologram is a button over the window's bottom-right corner) nothing
+    // is pressed, what covers it is logged and false comes back, so a press that would land on something else is a failed
+    // step, not a silent miss.
     async function click(h, expr) {
         const measure = (scroll) =>
             h.ev(`(() => {
@@ -476,6 +479,26 @@ export default function (kit) {
             if (steady) break;
         }
         if (box == null) return false;
+        const cover = await h.ev(`(() => {
+            const el = ${expr};
+            const top = document.elementFromPoint(${box.x}, ${box.y});
+            if (el && top && (top === el || el.contains(top))) return null;
+            return {
+                gone: !el,
+                tag: top ? top.tagName.toLowerCase() : null,
+                data: top ? [...top.attributes].map((a) => a.name).filter((n) => n.startsWith("data-")) : [],
+            };
+        })()`);
+        if (cover != null) {
+            const at = `(${box.x}, ${box.y}), where ${expr} was to be pressed`;
+            const why = cover.gone
+                ? `the element is gone from ${at}`
+                : cover.tag == null
+                  ? `nothing is drawn at ${at}`
+                  : `<${cover.tag}${cover.data.map((n) => ` ${n}`).join("")}> covers ${at}`;
+            console.error(`study-rail: not pressed: ${why}`);
+            return false;
+        }
         await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
         for (const type of ["mousePressed", "mouseReleased"]) {
             await h.cdp("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
