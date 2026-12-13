@@ -45439,10 +45439,20 @@ const agentSleep = {
         let closeShown = false;
         let closeAsked = false;
         let closeKept = false;
+        let closeFit = null;
         if (slBox != null) {
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: slBox.x, y: slBox.y });
             closeShown = await polishWaitFor(h, `${AS_CLOSE} != null && getComputedStyle(${AS_CLOSE}).opacity === "1"`, 3000);
             await h.shot("cdp-shots/agent-sleep-row-hover.png");
+            // the × sits inside the name's box, so it never covers a mark after the name (unread count, pane tag, pin)
+            closeFit = await h.ev(`(() => {
+                const b = ${AS_CLOSE};
+                const box = b?.closest("[data-agent-name-box]");
+                if (!b || !box) return null;
+                const r = b.getBoundingClientRect();
+                const n = box.getBoundingClientRect();
+                return { inside: r.left >= n.left - 0.5 && r.right <= n.right + 0.5, close: Math.round(r.right), box: Math.round(n.right) };
+            })()`);
             await h.ev(`${AS_CLOSE}?.click()`);
             const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Close agent")`;
             closeAsked = await polishWaitFor(h, dialogUp, 3000);
@@ -45455,6 +45465,11 @@ const agentSleep = {
             "1c. hovered, the × shows; its click asks before it closes, and Escape keeps the agent",
             closeShown && closeAsked && closeKept,
             JSON.stringify({ slBox, closeShown, closeAsked, closeKept })
+        );
+        rec(
+            "1d. the hovered × stays inside the name's box, clear of the marks after the name",
+            closeFit?.inside === true,
+            JSON.stringify(closeFit)
         );
 
         // 2. focused, the sleeping agent's conversation covers the terminal in its cell: the one chat pane (its root is the
