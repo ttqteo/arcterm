@@ -47,8 +47,9 @@ as a candidate when its prose (the text minus fenced code blocks and markdown ta
 into `<MachineDir>/reads/<YYYY-MM-DD>.json` with the time, the session, the project (the base name of the block's
 folder, `Config.BlockDir`, "" for none), the prose word count and the text, cut to 600 prose words at a block boundary
 (a first block longer than that is cut at a sentence end). The first 20 of a day are kept, a reply already kept that
-day is not kept twice, and a reads file older than 14 days is deleted when a new one is written. **Reads stay on the
-machine:** an agent's reply holds work text, and the vault is pushed to a remote.
+day is not kept twice, and a reads file older than 14 days is deleted when a new one is written. A kept candidate
+tells the cockpit (the `read` and `state` parts of `study:changed`), so the Today card and the dot show it at once.
+**Reads stay on the machine:** an agent's reply holds work text, and the vault is pushed to a remote.
 
 **The day's pick.** The first time a day's read is asked for, wavesrv picks it from the newest earlier day of the last
 7 that has candidates, and when there is none, from the day's own candidates so far. It takes the candidate whose prose
@@ -68,7 +69,11 @@ before it.
 - The blocks above the current one in `text-secondary`; the current one in `text-primary` with a 2px accent rule on
   its left; the blocks after it are not drawn: a muted `<k> more parts` line stands for them, so the eye cannot run ahead.
 - Under the current block: **Next** (primary; Enter, Space or `j`), **Back** (`k`) and **Listen** (`l`: reads the
-  current block through the player of decision 1; Next and Back stop it).
+  current block through the player of decision 1; Next and Back stop it, and as in decision 1 leaving the tab or the
+  surface does not). With no voice it is disabled as decision 1's button is, with the same reason as its title.
+- Before the read arrives the tab says `Getting today's read…`; a read that fails says `Could not get today's read:
+  <error>.` with **Try again**; a day with nothing to read says `Nothing to read yet. A long English reply from your
+  agents becomes your next read.`
 - `w` with a word or short phrase selected in the text adds it to the notebook with its sentence, source `read` (a new
   source, stored as `hand` and `chat` are: tagged "you added").
 - The place in the text survives a surface switch (an atom by date). An app restart starts the text again from the top.
@@ -102,9 +107,9 @@ at full contrast with the result kept. A second check replaces the result.
 `StudyState.ReadDue` is true while the day has a text (picked, or a candidate it would pick) and no check yet; the Study
 tab's dot shows for it as it does for the questions and the words.
 
-**The tour** gets a step after "Review your words": **Read slowly**, on the Read tab's button: "Once a day, read one
-long reply from your agents, all of it, one part at a time. Then say in one sentence what it was about." The tour has
-nine steps.
+**The tour** gets a step after "Review your words": **Read slowly**, on the Read tab's button: "Read one long reply
+from your agents, all of it, one part at a time. Then say in a sentence or two what it was about. Do it every day."
+(Every tour step names how often, `every day|week|month`, which `studytour.test.ts` checks.) The tour has nine steps.
 
 ### 3. The study-rail scenario
 
