@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Opening a long Chat holds up the window for less time, up to half as long on a very long one: its tables and the
+  pinned prompt bar no longer make the whole conversation lay out again.
+
 ## 1.18.13 — 2026-12-13
 
 ### Fixed
