@@ -63,8 +63,8 @@ func (s *Service) findWord(word string) (wshrpc.StudyWordEntry, bool) {
 }
 
 // WordAdd adds a word by hand: Quick translate's Add to notebook (source lookup, the default, gives the card the tag
-// looked up), the Words tab's box (hand) and Chat's Add to words (chat; both give it the tag "you added", due from the
-// start of the next local day). It refuses a text of more than MaxAddWords words. A word the notebook already has is not
+// looked up), the Words tab's box (hand), Chat's Add to words (chat) and the Read tab's text (read; all three give it the
+// tag "you added", due from the start of the next local day). It refuses a text of more than MaxAddWords words. A word the notebook already has is not
 // added again: it is answered as it is with Existed, and nothing changes and no call is made. A new word is saved and
 // answered at once, with a words event; the call that fills its English meaning, Vietnamese, part of speech and
 // pronunciation (using the sentence, when there is one, to pick the sense) runs after, saves what it found and emits
@@ -78,7 +78,8 @@ func (s *Service) WordAdd(ctx context.Context, d wshrpc.CommandStudyWordAddData)
 		return wshrpc.CommandStudyWordAddRtnData{}, errors.New(addRefusal)
 	}
 	switch d.Source {
-	case "", wshrpc.StudySource_Lookup, wshrpc.StudySource_Reply, wshrpc.StudySource_Paste, wshrpc.StudySource_Hand, wshrpc.StudySource_Chat:
+	case "", wshrpc.StudySource_Lookup, wshrpc.StudySource_Reply, wshrpc.StudySource_Paste, wshrpc.StudySource_Hand, wshrpc.StudySource_Chat,
+		wshrpc.StudySource_Read:
 	default:
 		return wshrpc.CommandStudyWordAddRtnData{}, fmt.Errorf("study: %q is not a source of a word", d.Source)
 	}
@@ -90,7 +91,7 @@ func (s *Service) WordAdd(ctx context.Context, d wshrpc.CommandStudyWordAddData)
 	switch d.Source {
 	case "", wshrpc.StudySource_Lookup:
 		err = s.vault.AddLookup(w)
-	case wshrpc.StudySource_Hand, wshrpc.StudySource_Chat:
+	case wshrpc.StudySource_Hand, wshrpc.StudySource_Chat, wshrpc.StudySource_Read:
 		var existed bool
 		if existed, err = s.vault.AddYouAdded(w); err == nil && existed {
 			// another add of the same word got in between: it is theirs to fill
