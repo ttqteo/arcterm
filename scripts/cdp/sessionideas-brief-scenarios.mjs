@@ -22,7 +22,14 @@ const q = (sel) => `document.querySelector(${JSON.stringify(sel)})`;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const today = () => `${MONTHS[new Date().getMonth()]} ${new Date().getDate()}`;
 
-const transcript = (id) => `${PROJECT_PATH}\\.claude\\${id}.jsonl`;
+// A fixture path written for windows, in the host's form. The server keys a session's project by its transcript's folder
+// (sessionideas.ProjectDir, filepath.Dir), which outside windows splits on "/" only: there a backslash path put every
+// fixture session in one project ".", so the offer had no project menu (10b and 10c). A started-in folder (projectpath)
+// stays as written: the Brief names projects from it splitting on either separator.
+const hostPath = (path) => (process.platform === "win32" ? path : path.replaceAll("\\", "/"));
+// the transcript of session `id` started in `folder`
+const transcriptIn = (folder, id) => hostPath(`${folder}\\.claude\\${id}.jsonl`);
+const transcript = (id) => transcriptIn(PROJECT_PATH, id);
 
 // The seed the Brief's steps share. Sessions s1 and s2 gave the three ideas and carry their marks; s3 is quiet and not yet
 // scanned, so a scan the person starts reads it. Write times are back from now, so the deletion days stay ahead of it. The last
@@ -455,7 +462,9 @@ export function sessionIdeasBriefScenarios(kit) {
                 await briefNap(500);
                 const text = await textOf(h, OFFER);
                 const cost = await textOf(h, `${OFFER} [data-jarvis-sessionideas-offer-cost]`);
-                const regionShown = await exists(h, REGION);
+                // step 8's region folds out on its exit as the offer comes in: under load (93% CPU) it was still there
+                // 500 ms on, and gone in the shot taken next. It has to be gone, and soon
+                const regionShown = !(await polishWaitFor(h, `!${q(REGION)}`, 5000));
                 // the first-scan offer's M is the sessions wavesrv lists as not scanned
                 const m = ((await h.rpc("sessionideasget", {}))?.sessions ?? []).filter((s) => s.outcome === "not-scanned").length;
                 const costOk = m > 0 ? new RegExp(`^haiku · about [\\d.]+[kM]? tokens for ${m} sessions?$`).test(cost) : /no quiet sessions/.test(cost);
@@ -514,7 +523,8 @@ export function sessionIdeasBriefScenarios(kit) {
             // estimate and the button to it, and its scan reads that project alone, scopes the schedule to it and leaves the
             // offer up for the other project, while the region's header says which project it covers
             await stepOf(steps, "10b. the offer scans one project picked from its menu, and stays for the rest", async () => {
-                const OTHER_DIR = "C:\\arc-verify-sib\\other\\.claude";
+                const OTHER = "C:\\arc-verify-sib\\other";
+                const OTHER_DIR = hostPath(`${OTHER}\\.claude`);
                 await reseed(h, ctx, (seed) => {
                     seed.data.ideas = [];
                     // sib-sessions 1 and 2 stay scanned (with nothing left), so sib-project has 1 session to read and
@@ -531,7 +541,7 @@ export function sessionIdeasBriefScenarios(kit) {
                             sessionid: `sib-session-${n}`,
                             title: `SIB session ${n}`,
                             project: "sib-other",
-                            transcriptpath: `${OTHER_DIR}\\sib-session-${n}.jsonl`,
+                            transcriptpath: transcriptIn(OTHER, `sib-session-${n}`),
                             size: 40_000 + n,
                         });
                     }
@@ -611,7 +621,7 @@ export function sessionIdeasBriefScenarios(kit) {
                             title: `SIB many ${n}`,
                             project: "",
                             projectpath,
-                            transcriptpath: `C:\\arc-verify-sib\\many-${n}\\.claude\\sib-many-${n}.jsonl`,
+                            transcriptpath: transcriptIn(`C:\\arc-verify-sib\\many-${n}`, `sib-many-${n}`),
                             size: 50_000 + n,
                         });
                     });
