@@ -24,13 +24,32 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-13
+- [ ] (arcterm) **Boards in one Boards block, in every mode** (`flatlist.ts` boardsBlock, `railblocks.ts` foldMarks,
+  `agenttree.tsx` BlockDivider and BoardRow; spec `2026-12-13-boards-in-rail-design.md`; scenario `board-groups`
+  rewritten but not run, and no motion traced: the run agent runs no CDP). With 3–4 real boards: By work shows a
+  "Boards" divider (left chevron, board mark, count, rule) after the work blocks and before Other; No grouping shows it
+  after the agent rows; By project shows one at the end of each folder's items, above the folder's terminals. Press its
+  chevron: the boards roll up under it on the spring, leaving the board on the stage and one with an unseen drawing;
+  press again, they open. Fold it in By work, switch to No grouping: still folded. Press twice fast: it ends as a slow
+  press would, no row stuck half-height or invisible. Reduced motion: it folds and opens at once. Each board's second
+  line names the agent that drew it; close that agent: it reads `<name> · closed`, fainter. Drag a board: it reorders
+  inside the Boards block and is refused in a work block; an agent is refused among the boards. With pinned agents, the
+  rule under the pinned block shows only while rows follow it.
+- [ ] (arcterm) **The sidebar's "↓ 1 asking" pill** (`askingjump.ts`, `agenttree.tsx` AskingJump, the Stop hook's
+  `question` flag; branch `feat/asking-below`; scenario `asking-jump` on a fixture roster, motion not traced). Needs the
+  new `wsh` (an installed build). Let a real Claude agent end its reply on a question ("…, A hay B?") and scroll it out
+  of the sidebar's view: the amber pill pops in at the bottom edge (on the spring, from its bottom), at the top edge
+  when the row is above. Click it: the list scrolls smoothly so the row sits in the middle and the agent opens; the pill
+  pops out. Reply to the agent: it no longer counts. An agent that ends on a question inside a folded By work block
+  stays drawn under the fold. Reduced motion: the pill appears at once and the jump does not animate.
+- [ ] (arcterm) **A folded By work block keeps the agent open and the ones asking** (`railblocks.ts` foldMarks; branch
+  `feat/fold-keep-focus`; unit tests only). Open an agent in a block, fold the block: its row (and its run's rows) stays
+  under the folded divider while the rest close on the spring. Click an agent in another block: the first one closes.
+  An agent that starts asking inside a folded block opens under it; j/k steps onto it. The folded divider shows no
+  asking badge any more.
+
 ## 2026-12-12
-- [ ] (arcterm) **Boards fold in the Agent list** (`boardgroups.ts`, `agenttree.tsx` BoardsFoldRow; branch
-  `feat/board-fold`; scenario `board-groups` and a motion trace on stub boards, not on real ones). With 3–4 real boards
-  open: By work shows one folded "Boards" row above the blocks; a click opens it (the boards fade in one level in) and
-  folds it again; the board on the stage, and one the drawer just drew on, stay under it while folded. By project: the
-  same per folder. Drag a board inside the open fold: it reorders and stays in the fold. Reduced motion: open and fold
-  at once.
 - [ ] (arcterm) **Subagents and background tasks still update in the list and Chat** (`subagentsAtomFor`,
   `backgroundTasksAtomFor`, `compactionsAtomFor`, `samePlain` in `subagentsstore.ts`; `sameWaits` in the tree; branch
   `perf/agent-maps`, no CDP run). With an agent that starts a subagent and a background shell task: its sidebar row

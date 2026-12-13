@@ -117,12 +117,37 @@ describe("flatTree", () => {
     it("order is the hand-set one, and a board's bubbles keep their own places, apart from the board row", () => {
         const rows = flat({}, { order: ["agent:gold", "board:thesis/vnr", "agent:b2", "agent:b1"] });
         const s = shape(rows);
-        expect(s.indexOf("a:gold")).toBeLessThan(s.indexOf("board:vnr"));
-        const at = s.indexOf("board:vnr");
-        expect(s.slice(at, at + 3)).toEqual(["board:vnr", "a:b2", "a:b1"]);
-        // reversed, the board comes first
+        expect(s.indexOf("a:gold")).toBeLessThan(s.indexOf("a:b2"));
+        expect(s.indexOf("a:b2")).toBeLessThan(s.indexOf("a:b1"));
+        // the board stands under the Boards divider after every agent row, wherever the order puts its key
+        expect(s.slice(-2)).toEqual(["div:Boards", "board:vnr"]);
         const rev = shape(flat({}, { order: ["board:thesis/vnr", "agent:gold"] }));
-        expect(rev.indexOf("board:vnr")).toBeLessThan(rev.indexOf("a:gold"));
+        expect(rev.slice(-2)).toEqual(["div:Boards", "board:vnr"]);
+    });
+
+    it("draws the boards in one Boards block after the agent rows, by By work's key, before the terminals", () => {
+        const rows = flat(
+            {
+                boards: [tb("thesis", "vnr", "b1"), tb("arcterm", "two", "blue")],
+                terminals: [term("t1", "arcterm", "/w/arcterm")],
+            },
+            { order: ["board:arcterm/two", "board:thesis/vnr"] }
+        );
+        const s = shape(rows);
+        const at = s.indexOf("div:Boards");
+        expect(s.slice(at)).toEqual(["div:Boards", "board:two", "board:vnr", "divider", "t:t1"]);
+        expect(rows[at]).toMatchObject({
+            kind: "divider",
+            project: "",
+            block: { key: "*boards", label: "Boards", count: 2, source: "boards" },
+        });
+        // a board heads no where: its second line is its chat's, drawn by the row
+        expect(rows[at + 1]).not.toHaveProperty("where");
+    });
+
+    it("draws the Boards divider over one board, and none when no board is listed", () => {
+        expect(shape(flat()).filter((x) => x === "div:Boards")).toHaveLength(1);
+        expect(shape(flat({ boards: [] })).some((x) => x === "div:Boards")).toBe(false);
     });
 
     it("a board's bubble names its project and its board, listed or not", () => {
@@ -247,12 +272,63 @@ describe("orderFolders", () => {
         const rows = projectTree(input([asleep("s1", "arcterm"), asleep("s2", "arcterm")]));
         expect(shape(orderFolders(rows, ["agent:s2", "agent:s1"], new Set()))).toEqual(["group", "a:s2", "a:s1"]);
     });
+
+    it("puts a folder's boards last among its items, in the hand-set order, under a Boards divider of its own", () => {
+        const agents = [agent("a", "arcterm"), agent("b", "arcterm"), agent("c", "thesis")];
+        const rows = projectTree(
+            input(agents, {
+                boards: [tb("arcterm", "x", "a"), tb("arcterm", "y", "b"), tb("thesis", "z", "c")],
+                councils: new Map([["arcterm", [{ id: "c1" } as never]]]),
+                terminals: [term("t", "arcterm")],
+            })
+        );
+        const order = ["board:arcterm/y", "agent:b", "board:arcterm/x", "agent:a", "council:c1"];
+        const out = orderFolders(rows, order, new Set());
+        const s = shape(out);
+        const arcterm = s.slice(0, s.indexOf("group", 1));
+        expect(arcterm.slice(0, 4)).toEqual(["group", "a:b", "a:a", "council:c1"]);
+        // after the councils and before the folder's plain divider and terminals
+        expect(arcterm.slice(-5)).toEqual(["div:Boards", "board:y", "board:x", "divider", "t:t"]);
+        expect(arcterm.indexOf("council:c1")).toBeLessThan(arcterm.indexOf("div:Boards"));
+        expect(s.slice(s.indexOf("group", 1))).toEqual(["group", "a:c", "div:Boards", "board:z"]);
+        const divs = out.flatMap((r) => (r.kind === "divider" && r.block != null ? [r] : []));
+        expect(divs).toEqual([
+            {
+                kind: "divider",
+                project: "arcterm",
+                block: { key: "*boards:arcterm", label: "Boards", count: 2, source: "boards" },
+            },
+            {
+                kind: "divider",
+                project: "thesis",
+                block: { key: "*boards:thesis", label: "Boards", count: 1, source: "boards" },
+            },
+        ]);
+    });
+
+    it("puts the boards last under a project filter too, the folder's own key on the divider", () => {
+        const rows = projectTree(
+            input([agent("a", "thesis")], {
+                filter: "thesis",
+                boards: [tb("thesis", "z", "a")],
+                terminals: [term("t", "thesis")],
+            })
+        );
+        const out = orderFolders(rows, [], new Set());
+        expect(shape(out)).toEqual(["a:a", "div:Boards", "board:z", "divider", "t:t"]);
+        expect(out[1]).toMatchObject({ block: { key: "*boards:thesis", count: 1 } });
+    });
 });
 
 describe("sidebarRows", () => {
-    it("in project mode with an empty order gives the same rows as projectTree", () => {
+    it("in project mode with an empty order gives projectTree's rows, each folder's boards last under its divider", () => {
         const i = canvasInput({ terminals: [term("t", "arcterm")] });
-        expect(sidebarRows(i, { mode: "project", order: [] })).toEqual(projectTree(i));
+        const rows = sidebarRows(i, { mode: "project", order: [] });
+        const boardless = (list: ProjectTreeRow[]) =>
+            list.filter((r) => r.kind !== "board" && !(r.kind === "divider" && r.block?.source === "boards"));
+        expect(boardless(rows)).toEqual(boardless(projectTree(i)));
+        const s = shape(rows);
+        expect(s.slice(s.indexOf("div:Boards"), s.indexOf("div:Boards") + 2)).toEqual(["div:Boards", "board:vnr"]);
     });
 
     it("in flat mode is flatTree over projectTree(allOpen)", () => {
@@ -404,7 +480,7 @@ describe("By work blocks", () => {
         expect(labels(flatTree(body("working"), v))).toEqual(["Docs", "Initiative One"]);
     });
 
-    it("keeps a council, a board with its bubbles, a queued plan and a split above the first divider, in their order", () => {
+    it("keeps a council, a queued plan and a split above the first divider, in their order; a board goes to Boards", () => {
         const rows = flatTree(
             [
                 group(),
@@ -425,19 +501,54 @@ describe("By work blocks", () => {
         );
         expect(shape(rows)).toEqual([
             "split",
-            "board:vnr",
-            "a:b1",
-            "a:b2",
             "queued:q1",
             "council:c1",
             "div:Initiative One",
             "a:a1",
             "a:a2",
+            "div:Boards",
+            "board:vnr",
+            "a:b1",
+            "a:b2",
         ]);
-        // no divider for the boards or the councils: the first is the initiative's
-        expect(dividers(rows)).toHaveLength(1);
-        // the bubbles carry the initiative's mark, and still never leave their board: the block counts two items
+        // no divider for the councils: the first is the initiative's, and the boards' block comes after the work blocks
+        expect(dividers(rows).map((b) => b.key)).toEqual(["effort:e1", "*boards"]);
+        // the bubbles nested under the board go with it, and never count for the initiative's block
         expect(dividers(rows)[0]).toMatchObject({ key: "effort:e1", count: 2 });
+    });
+
+    it("draws the Boards block after the work blocks and before Other, the boards in the hand-set order", () => {
+        const rows = work(
+            [inEffort("a1"), inEffort("a2"), ag("x")],
+            { order: ["board:arcterm/two", "board:arcterm/one"] },
+            { boards: [tb("arcterm", "one", "a1"), tb("arcterm", "two", "x")] }
+        );
+        expect(shape(rows)).toEqual([
+            "div:Initiative One",
+            "a:a1",
+            "a:a2",
+            "div:Boards",
+            "board:two",
+            "board:one",
+            "div:Other",
+            "a:x",
+        ]);
+        expect(dividers(rows)[1]).toEqual({ key: "*boards", label: "Boards", count: 2, source: "boards" });
+        // with no Other the Boards block closes the items, before the terminals
+        const noOther = work(
+            [inEffort("a1"), inEffort("a2")],
+            {},
+            { boards: [tb("arcterm", "one", "a1")], terminals: [term("t", "arcterm")] }
+        );
+        expect(shape(noOther)).toEqual([
+            "div:Initiative One",
+            "a:a1",
+            "a:a2",
+            "div:Boards",
+            "board:one",
+            "divider",
+            "t:t",
+        ]);
     });
 
     it("leaves a pinned agent out of its block: not drawn under the divider, not counted", () => {

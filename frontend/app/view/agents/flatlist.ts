@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Agent sidebar's three layouts as pure functions over the rows projectTree builds. Flat drops the folders: every
-// item (treeorder.ts: an agent, a run with its workers, a board, a council …) in the order the person
-// set, a sleeping agent where it is like any other, then the terminals. By work (the default) is Flat
-// cut into labelled blocks (agentblocks.ts): the pinned agents, the items that are no agent, then each block under its
-// divider, Other last. By project keeps the folders and orders the items inside each. sidebarRows is the one entry both
-// the tree and the nav order call, so the digits and j/k follow the list that is drawn.
+// item (treeorder.ts: an agent, a run with its workers, a council …) in the order the person
+// set, a sleeping agent where it is like any other, then the boards under a Boards divider, then the terminals. By work
+// (the default) is Flat cut into labelled blocks (agentblocks.ts): the pinned agents, the items that are no agent and no
+// board, then each block under its divider, the Boards block, Other last. By project keeps the folders and orders the
+// items inside each, its boards last under a Boards divider of the folder's own. sidebarRows is the one entry both the
+// tree and the nav order call, so the digits and j/k follow the list that is drawn.
 
-import { cutBlocks, type BlockItem, type BlockPlaces } from "./agentblocks";
+import { BOARDS_BLOCK, boardsBlockKey, cutBlocks, OTHER_BLOCK, type BlockItem, type BlockPlaces } from "./agentblocks";
 import {
     ALL_PROJECTS,
     HOME_PROJECT,
@@ -48,6 +49,23 @@ export interface FlatView {
 function isPinnedAgentItem(item: Item, pinnedAgents: ReadonlySet<string>): boolean {
     const head = item.rows[0];
     return head.kind === "parent" && pinnedAgents.has(head.agent.id);
+}
+
+function isBoardItem(item: Item): boolean {
+    return item.rows[0].kind === "board";
+}
+
+// the boards under one Boards divider (agentblocks.ts boardsBlockKey), in the order they come in, the divider drawn like a
+// block's and counting them; nothing without a board. A board's head carries no `where` (withWhere), so its rows go as
+// they are.
+function boardsBlock(key: string, project: string, boards: readonly Item[]): ProjectTreeRow[] {
+    if (boards.length === 0) {
+        return [];
+    }
+    return [
+        { kind: "divider", project, block: { key, label: "Boards", count: boards.length, source: "boards" } },
+        ...boards.flatMap((item) => item.rows),
+    ];
 }
 
 // the agents an item holds, at any depth: a run's lead and workers, an agent and what nests under it
@@ -137,21 +155,24 @@ function itemRows(item: Item, filtered: boolean): ProjectTreeRow[] {
 }
 
 // The By work items as rows. Membership is read over every item, the pinned ones too, before they are lifted, so a pin
-// never breaks a block. What is drawn: the pinned agents (the rail's pinned block), the items that are no agent's in the
-// order they have, then each block under a divider with its items, Other last. The divider's `project` is "" like the
-// trailing one's: the `block` field is what tells them apart.
+// never breaks a block. What is drawn: the pinned agents (the rail's pinned block), the items that are no agent's and no
+// board in the order they have, then each block under a divider with its items, the Boards block, Other last. The
+// divider's `project` is "" like the trailing one's: the `block` field is what tells them apart.
 function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): ProjectTreeRow[] {
     const { pinnedAgents, filtered } = view;
     const out: ProjectTreeRow[] = [];
     const candidates: BlockItem[] = [];
     const itemOf = new Map<BlockItem, Item>();
     const loose: Item[] = [];
+    const boards: Item[] = [];
     const all = ordered(items, view.order);
     for (const item of all) {
         const blockItem = asBlockItem(item, pinnedAgents);
         if (blockItem != null) {
             candidates.push(blockItem);
             itemOf.set(blockItem, item);
+        } else if (isBoardItem(item)) {
+            boards.push(item);
         } else if (!isPinnedAgentItem(item, pinnedAgents)) {
             loose.push(item);
         }
@@ -159,31 +180,40 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
     for (const item of all.filter((i) => isPinnedAgentItem(i, pinnedAgents))) {
         out.push(...itemRows(item, filtered));
     }
-    // a board, a council, a queued plan, a starting run, a parked launch, a split: each a row of its own, in the order it
-    // has, above the blocks and under no divider
+    // a council, a queued plan, a starting run, a parked launch, a split: each a row of its own, in the order it has,
+    // above the blocks and under no divider
     for (const item of loose) {
         out.push(...itemRows(item, filtered));
     }
+    const boardRows = boardsBlock(BOARDS_BLOCK, "", boards);
+    let boardsPlaced = false;
     for (const { key, label, count, source, items: drawn } of cutBlocks(candidates, blocks)) {
-        const asking = drawn.filter((it) => it.askingMs != null).length;
+        if (key === OTHER_BLOCK) {
+            out.push(...boardRows);
+            boardsPlaced = true;
+        }
         out.push({
             kind: "divider",
             project: "",
-            block: { key, label, count, source, ...(asking > 0 ? { asking } : {}) },
+            block: { key, label, count, source },
         });
         for (const blockItem of drawn) {
             out.push(...itemRows(itemOf.get(blockItem) as Item, filtered));
         }
     }
+    if (!boardsPlaced) {
+        out.push(...boardRows);
+    }
     return out;
 }
 
 /** Pure: projectTree's rows (built with `allOpen`) as the Flat list. The `group` rows go; the items come pinned agents
- *  first and then the rest, each part in the hand-set order; the divider, services and terminals close the list, a
- *  terminal's `place` led by its project. Under a project filter there is no project to name, so a row's
- *  `where` holds at most its board and a terminal's place is left as it is. With `view.blocks` the items are By work's
- *  instead (blockRows): the pinned agents, the items that are no agent's, then each block under a `divider` row that
- *  carries its `block`; the trailing divider, services and terminals close the list as before. */
+ *  first and then the rest, each part in the hand-set order, and the boards after them under the Boards divider (the
+ *  same block, and key, as By work's); the divider, services and terminals close the list, a terminal's `place` led by
+ *  its project. Under a project filter there is no project to name, so a row's `where` holds at most its board and a
+ *  terminal's place is left as it is. With `view.blocks` the items are By work's instead (blockRows): the pinned agents,
+ *  the items that are no agent's and no board, then each block under a `divider` row that carries its `block`, the
+ *  Boards block before Other; the trailing divider, services and terminals close the list as before. */
 export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow[] {
     const { filtered } = view;
     const body: ProjectTreeRow[] = [];
@@ -211,10 +241,11 @@ export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow
         out.push(...blockRows(items, view, view.blocks));
     } else {
         const pinned = items.filter((i) => isPinnedAgentItem(i, view.pinnedAgents));
-        const rest = items.filter((i) => !isPinnedAgentItem(i, view.pinnedAgents));
+        const rest = items.filter((i) => !isPinnedAgentItem(i, view.pinnedAgents) && !isBoardItem(i));
         for (const item of [...ordered(pinned, view.order), ...ordered(rest, view.order)]) {
             out.push(...itemRows(item, filtered));
         }
+        out.push(...boardsBlock(BOARDS_BLOCK, "", ordered(items.filter(isBoardItem), view.order)));
     }
     if (trail.length > 0) {
         if (out.length > 0) {
@@ -276,9 +307,10 @@ export function pinnedRowCount(rows: readonly ProjectTreeRow[], pinnedAgents: Re
 }
 
 /** Pure: projectTree's rows (By project) with the items of each folder in the hand-set order: pinned councils, then
- *  pinned agents, then the rest, each part through the order. The items are the rows between a folder's `group` row and
- *  its first `divider`, `service` or `terminal` row, so those keep their places. Under a project filter projectTree gives
- *  one folder with no `group` row: the run of items the rows start with is that folder. */
+ *  pinned agents, then the rest, each part through the order, and last the folder's boards, in the order too, under a
+ *  Boards divider of the folder's own (boardsBlockKey(folder)). The items are the rows between a folder's `group` row
+ *  and its first `divider`, `service` or `terminal` row, so those keep their places after the boards. Under a project
+ *  filter projectTree gives one folder with no `group` row: the run of items the rows start with is that folder. */
 export function orderFolders(
     rows: ProjectTreeRow[],
     order: readonly string[],
@@ -292,13 +324,23 @@ export function orderFolders(
         while (end < rows.length && !ENDS_ITEMS.has(rows[end].kind)) {
             end++;
         }
-        const items = cutItems(rows.slice(from, end));
+        const all = cutItems(rows.slice(from, end));
+        const items = all.filter((item) => !isBoardItem(item));
+        const boards = all.filter(isBoardItem);
         const parts = [
             items.filter(pinnedCouncil),
             items.filter((item) => !pinnedCouncil(item) && pinnedAgent(item)),
             items.filter((item) => !pinnedCouncil(item) && !pinnedAgent(item)),
         ];
-        return { rows: parts.flatMap((part) => ordered(part, order).flatMap((item) => item.rows)), end };
+        // a board's row carries its folder as `project`, as every row of the folder does
+        const folder = boards[0]?.rows[0].project ?? "";
+        return {
+            rows: [
+                ...parts.flatMap((part) => ordered(part, order).flatMap((item) => item.rows)),
+                ...boardsBlock(boardsBlockKey(folder), folder, ordered(boards, order)),
+            ],
+            end,
+        };
     };
     const out: ProjectTreeRow[] = [];
     let i = 0;

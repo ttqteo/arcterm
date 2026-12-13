@@ -41,6 +41,7 @@ func answeredStatus(last baseds.AgentStatusData, now int64) (baseds.AgentStatusD
 	next.Step = ""
 	next.Committed = false
 	next.Edited = false
+	next.Question = false
 	next.Woken = false
 	next.Notice = false
 	next.Usage = nil

@@ -112,6 +112,9 @@ type AgentStatusData struct {
 	Step      string `json:"step,omitempty"`      // idle: the "n/m" part its last message stopped on, e.g. "1/3"
 	Committed bool   `json:"committed,omitempty"` // idle: its last turn ended on a git commit (offers Close)
 	Edited    bool   `json:"edited,omitempty"`    // idle: its last turn changed files no later commit took (offers Ship)
+	// Question (idle): its last message ends on a question written in prose, not asked through a tool, so it waits on
+	// a reply all the same (chatsuggest.EndsWithQuestion, as Chat reads it). The rail's "asking" jump counts it.
+	Question bool `json:"question,omitempty"`
 	// Woken (idle): a background task's <task-notification> started its last turn, not a message from you or arcterm.
 	// One after a turn already unread adds nothing to the agent's unread count (unreadagents.ts nextUnread).
 	Woken bool `json:"woken,omitempty"`
