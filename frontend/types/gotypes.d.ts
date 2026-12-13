@@ -156,6 +156,7 @@ declare global {
         step?: string;
         committed?: boolean;
         edited?: boolean;
+        question?: boolean;
         woken?: boolean;
         notice?: boolean;
         transcriptpath?: string;

@@ -18,6 +18,7 @@ import {
     initialEntranceState,
     MOTION,
     springFoldHeight,
+    springPop,
 } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { Tooltip } from "@/app/element/tooltip";
@@ -32,7 +33,9 @@ import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import {
     AppWindow,
+    ArrowDown,
     ArrowRight,
+    ArrowUp,
     ArrowUpRight,
     Ban,
     Bookmark,
@@ -191,6 +194,7 @@ import {
 } from "./agenttreemodel";
 import { setAgentView } from "./agentview";
 import { sameWaits, waitMap } from "./agentwaits";
+import { jumpLabel, offscreenWaits, waitsOnYou, type WaitRect } from "./askingjump";
 import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
@@ -2165,6 +2169,8 @@ function ParentRow({
                 data-agent-row={agent.id}
                 data-agent-picked={picks?.picked ? "" : undefined}
                 data-agent-moved={moved ? "" : undefined}
+                // one that waits on you, for the rail's "asking" jump to find when it is out of view (AskingJump)
+                data-agent-waits={waitsOnYou(agent) ? agent.id : undefined}
                 {...dragSource(agent, !renaming)}
                 className={cn(
                     "group/agentrow relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms]",
@@ -4668,6 +4674,133 @@ function StartingRunRow({ model, row }: { model: AgentsViewModel; row: StartingR
     );
 }
 
+type OffscreenWaits = { above: string[]; below: string[] };
+const NO_OFFSCREEN: OffscreenWaits = { above: [], below: [] };
+
+function sameOffscreen(a: OffscreenWaits, b: OffscreenWaits): boolean {
+    const same = (x: string[], y: string[]) => x.length === y.length && x.every((id, i) => id === y[i]);
+    return same(a.above, b.above) && same(a.below, b.below);
+}
+
+// The rail's "asking" jump (askingjump.ts): while an agent that waits on you sits below what the scrolling list shows,
+// a pill at its bottom edge says how many ("↓ 1 asking"), and one at its top edge for those above; a click scrolls the
+// nearest one's row to the middle and opens it. The agent open is never counted: you are on it. The rows are measured
+// on a scroll, on a resize of the list or its rows (a fold moving them) and when the agents that wait change
+// (`waitKey`), at most once a frame. The pinned block stands outside the scroller, so its rows are always in view.
+function AskingJump({
+    model,
+    scrollRef,
+    rowsRef,
+    waitKey,
+}: {
+    model: AgentsViewModel;
+    scrollRef: React.RefObject<HTMLDivElement>;
+    rowsRef: React.RefObject<HTMLDivElement>;
+    waitKey: string;
+}) {
+    const focusId = useAtomValue(model.focusIdAtom);
+    const reduceMotion = useReducedMotion() === true;
+    const [off, setOff] = useState<OffscreenWaits>(NO_OFFSCREEN);
+    useLayoutEffect(() => {
+        const scroller = scrollRef.current;
+        if (scroller == null || waitKey === "") {
+            setOff(NO_OFFSCREEN);
+            return;
+        }
+        let frame = 0;
+        const measure = () => {
+            frame = 0;
+            const view = scroller.getBoundingClientRect();
+            const rects: WaitRect[] = [];
+            for (const el of scroller.querySelectorAll<HTMLElement>("[data-agent-waits]")) {
+                const id = el.dataset.agentWaits;
+                const r = el.getBoundingClientRect();
+                // a row shut under a fold has no height: nothing to scroll to
+                if (id && id !== focusId && r.height > 0) {
+                    rects.push({ id, top: r.top, bottom: r.bottom });
+                }
+            }
+            const next = offscreenWaits(rects, view.top, view.bottom);
+            setOff((cur) => (sameOffscreen(cur, next) ? cur : next));
+        };
+        const soon = () => {
+            if (frame === 0) {
+                frame = requestAnimationFrame(measure);
+            }
+        };
+        measure();
+        scroller.addEventListener("scroll", soon, { passive: true });
+        const resized = new ResizeObserver(soon);
+        resized.observe(scroller);
+        if (rowsRef.current != null) {
+            resized.observe(rowsRef.current);
+        }
+        return () => {
+            scroller.removeEventListener("scroll", soon);
+            resized.disconnect();
+            if (frame !== 0) {
+                cancelAnimationFrame(frame);
+            }
+        };
+    }, [waitKey, focusId]);
+
+    const jump = (id: string) => {
+        const scroller = scrollRef.current;
+        const row = scroller?.querySelector<HTMLElement>(`[data-agent-waits="${CSS.escape(id)}"]`);
+        if (scroller == null || row == null) {
+            return;
+        }
+        const view = scroller.getBoundingClientRect();
+        const r = row.getBoundingClientRect();
+        const top = scroller.scrollTop + (r.top - view.top) - (view.height - r.height) / 2;
+        scroller.scrollTo({ top, behavior: reduceMotion ? "auto" : "smooth" });
+        selectAgentRow(model, id, true);
+    };
+
+    const pill = (side: "above" | "below") => {
+        const ids = off[side];
+        const Arrow = side === "above" ? ArrowUp : ArrowDown;
+        const label = jumpLabel(ids.length);
+        return (
+            // the wrapper carries the centring, so the pop's scale is the button's alone
+            <div
+                className={cn(
+                    "pointer-events-none absolute left-1/2 z-10 -translate-x-1/2",
+                    side === "above" ? "top-[8px]" : "bottom-[10px]"
+                )}
+            >
+                <AnimatePresence initial={false}>
+                    {ids.length > 0 ? (
+                        <motion.button
+                            key={side}
+                            type="button"
+                            data-asking-jump={side}
+                            variants={springPop}
+                            initial="initial"
+                            animate="animate"
+                            exit="exit"
+                            style={{ transformOrigin: side === "above" ? "top" : "bottom" }}
+                            onClick={() => jump(ids[0])}
+                            title={`Show the agent asking you ${side === "above" ? "above" : "below"}`}
+                            aria-label={`${label} ${side}: show the nearest`}
+                            className="pointer-events-auto flex h-[24px] cursor-pointer items-center gap-[5px] whitespace-nowrap rounded-full border border-warning/45 bg-surface-raised pl-[8px] pr-[10px] text-[11px] font-semibold text-warning shadow-popover-sm hover:border-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                            <Arrow size={12} strokeWidth={2.2} aria-hidden />
+                            {label}
+                        </motion.button>
+                    ) : null}
+                </AnimatePresence>
+            </div>
+        );
+    };
+    return (
+        <>
+            {pill("above")}
+            {pill("below")}
+        </>
+    );
+}
+
 // Under Active while the app bar narrows the sidebar to a project: how many live agents the filter hides, and how many
 // of them are asking, so one waiting in another project is not lost. A click widens the sidebar to every project.
 function ElsewhereRow({ model, agents, asking }: { model: AgentsViewModel; agents: number; asking: number }) {
@@ -5541,6 +5674,13 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // every project's, whatever the filter: it lights the spider, so an agent asking in a project the filter hides is
     // never out of sight
     const asking = askingCount(agents);
+    // the agents that wait on you, as one key: the rail's "asking" jump measures their rows again when it changes
+    const waitKey = agents
+        .filter(waitsOnYou)
+        .map((a) => a.id)
+        .join(",");
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const activeRowsRef = useRef<HTMLDivElement>(null);
     // each live agent's branch, for its row's second line
     const archive = useAtomValue(sessionsArchiveAtom);
     const branches = useMemo(() => liveBranches(archive, agents), [archive, agents]);
@@ -6065,26 +6205,42 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     </motion.div>
                 ) : null}
             </AnimatePresence>
-            <div data-agent-scroll {...gapDropZone} className="min-h-0 flex-1 overflow-y-auto p-[8px]">
-                {/* the rows are this wrapper's direct children (AnimatePresence renders no element); relative so popLayout
+            {/* the scroller sits in a frame of its own, which the "asking" jump's pills stand on (AskingJump): they stay at
+                its edges while the rows scroll under them */}
+            <div data-agent-scroll-frame className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                    ref={scrollRef}
+                    data-agent-scroll
+                    {...gapDropZone}
+                    className="min-h-0 flex-1 overflow-y-auto p-[8px]"
+                >
+                    {/* the rows are this wrapper's direct children (AnimatePresence renders no element); relative so popLayout
                     pops an exiting row out of flow in this wrapper's own coordinates */}
-                {/* key={mode}: a switch between By work, Flat and By project remounts the list, so no row slides to its new
+                    {/* key={mode}: a switch between By work, Flat and By project remounts the list, so no row slides to its new
                     place (initial={false} plays no entrance), and MotionConfig has rows stand still under reduced motion */}
-                <div key={mode} data-agent-active-rows data-tree-mode={mode} className="relative">
-                    <MotionConfig reducedMotion="user">
-                        <AnimatePresence mode="popLayout" initial={false} custom={fold}>
-                            {rows.slice(pinnedCount).map((r, i) => renderRow(r, pinnedCount + i))}
-                        </AnimatePresence>
-                    </MotionConfig>
-                </div>
-                {rows.length === 0 ? (
-                    <div className="px-[10px] py-[6px] text-[12px] text-muted">
-                        {filtered ? `No agents running in ${filter}` : "No agents running"}
+                    <div
+                        key={mode}
+                        ref={activeRowsRef}
+                        data-agent-active-rows
+                        data-tree-mode={mode}
+                        className="relative"
+                    >
+                        <MotionConfig reducedMotion="user">
+                            <AnimatePresence mode="popLayout" initial={false} custom={fold}>
+                                {rows.slice(pinnedCount).map((r, i) => renderRow(r, pinnedCount + i))}
+                            </AnimatePresence>
+                        </MotionConfig>
                     </div>
-                ) : null}
-                {elsewhere.agents > 0 ? (
-                    <ElsewhereRow model={model} agents={elsewhere.agents} asking={elsewhere.asking} />
-                ) : null}
+                    {rows.length === 0 ? (
+                        <div className="px-[10px] py-[6px] text-[12px] text-muted">
+                            {filtered ? `No agents running in ${filter}` : "No agents running"}
+                        </div>
+                    ) : null}
+                    {elsewhere.agents > 0 ? (
+                        <ElsewhereRow model={model} agents={elsewhere.agents} asking={elsewhere.asking} />
+                    ) : null}
+                </div>
+                <AskingJump model={model} scrollRef={scrollRef} rowsRef={activeRowsRef} waitKey={waitKey} />
             </div>
             <AnimatePresence>
                 {pairing != null && treeRef.current != null ? (

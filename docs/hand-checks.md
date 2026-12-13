@@ -25,6 +25,13 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-13
+- [ ] (arcterm) **The sidebar's "↓ 1 asking" pill** (`askingjump.ts`, `agenttree.tsx` AskingJump, the Stop hook's
+  `question` flag; branch `feat/asking-below`; scenario `asking-jump` on a fixture roster, motion not traced). Needs the
+  new `wsh` (an installed build). Let a real Claude agent end its reply on a question ("…, A hay B?") and scroll it out
+  of the sidebar's view: the amber pill pops in at the bottom edge (on the spring, from its bottom), at the top edge
+  when the row is above. Click it: the list scrolls smoothly so the row sits in the middle and the agent opens; the pill
+  pops out. Reply to the agent: it no longer counts. An agent that ends on a question inside a folded By work block
+  stays drawn under the fold. Reduced motion: the pill appears at once and the jump does not animate.
 - [ ] (arcterm) **A folded By work block keeps the agent open and the ones asking** (`railblocks.ts` foldMarks; branch
   `feat/fold-keep-focus`; unit tests only). Open an agent in a block, fold the block: its row (and its run's rows) stays
   under the folded divider while the rest close on the spring. Click an agent in another block: the first one closes.

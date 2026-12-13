@@ -184,6 +184,7 @@ export interface AgentVM {
     step?: string; // idle or asking: the "n/m" part its last message or question stopped on ("1/3"), until you reply
     committed?: boolean; // idle: its last turn ended on a git commit, so the cockpit offers to close it (donesuggest.ts)
     edited?: boolean; // idle: its last turn changed files no later commit took, so the cockpit offers to ship it (shipmodel.ts)
+    question?: boolean; // idle: its last message ends on a question written in prose, until you reply (waitsOnYou)
     woken?: boolean; // idle: a background task's <task-notification> started its last turn, not you or arcterm (unreadagents.ts nextUnread)
     notice?: boolean; // idle: Arc's notice of a brainstorm's run (`brainstorm: run <id>`) started its last turn: never unread
     loginEmail?: string; // a Default claude agent: the /login account its process started on (block meta agent:loginemail)
@@ -661,6 +662,7 @@ export interface LiveAgentInput {
     step?: string; // the status event's step: the "n/m" part an idle turn or a pending AskUserQuestion stopped on
     committed?: boolean; // the status event's committed: an idle turn that ended on a git commit
     edited?: boolean; // the status event's edited: an idle turn that left file changes no commit took
+    question?: boolean; // the status event's question: an idle turn whose last message ends on a question
     woken?: boolean; // the status event's woken: an idle turn a background task's <task-notification> started
     notice?: boolean; // the status event's notice: an idle turn Arc's notice of a brainstorm's run started
     loginEmail?: string; // the block's agent:loginemail, lowercased; "" when it has none
@@ -759,6 +761,9 @@ export function agentVMFromInput(input: LiveAgentInput, now: number): AgentVM {
     }
     if (input.status === "idle" && input.edited) {
         vm.edited = true;
+    }
+    if (input.status === "idle" && input.question) {
+        vm.question = true;
     }
     if (input.status === "idle" && input.woken) {
         vm.woken = true;
