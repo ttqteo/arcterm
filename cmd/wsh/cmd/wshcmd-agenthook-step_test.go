@@ -79,6 +79,42 @@ func TestLastAssistantText(t *testing.T) {
 	}
 }
 
+func TestReadLastStopQuestion(t *testing.T) {
+	prompt := `{"type":"user","message":{"content":"read the numbers"}}`
+	toolResult := `{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}`
+	tool := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read"}]}}`
+	text := func(s string) string {
+		return `{"type":"assistant","message":{"content":[{"type":"text","text":"` + s + `"}]}}`
+	}
+	cases := []struct {
+		name  string
+		lines []string
+		want  bool
+	}{
+		{"ends on a prose question", []string{prompt, tool, toolResult, text(`Số đã có.\n\nEm giữ P hay bỏ P?`)}, true},
+		{"a question in bold", []string{prompt, text(`Xong.\n\n**Commit luôn không?**`)}, true},
+		{"ends on a statement", []string{prompt, text(`Đã commit. Có câu hỏi nào không? Không cần trả lời.`)}, false},
+		{"a question inside a code block only", []string{prompt, text("Chạy:\n\n```\nok?\n```")}, false},
+		{"a turn that ended on tools", []string{prompt, text(`Em chọn A hay B?`), prompt, tool, toolResult}, false},
+		{"the step and the question together", []string{prompt, text(`Phần 1/3: khung.\n\nỔn chưa?`)}, true},
+	}
+	dir := t.TempDir()
+	for i, c := range cases {
+		path := filepath.Join(dir, "q"+strconv.Itoa(i)+".jsonl")
+		if err := os.WriteFile(path, []byte(strings.Join(c.lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, got := readLastStop(path); got != c.want {
+			t.Errorf("%s: question = %v, want %v", c.name, got, c.want)
+		}
+	}
+	path := filepath.Join(dir, "q-step.jsonl")
+	_ = os.WriteFile(path, []byte(prompt+"\n"+text(`Phần 1/3: khung.\n\nỔn chưa?`)+"\n"), 0o644)
+	if step, _ := readLastStop(path); step != "1/3" {
+		t.Errorf("readLastStop step = %q, want 1/3", step)
+	}
+}
+
 func TestReadLastStepAsk(t *testing.T) {
 	prompt := `{"type":"user","message":{"content":"design the sidebar"}}`
 	design := `{"type":"assistant","message":{"content":[{"type":"text","text":"Phần 2/4: ba panel, mỗi panel một nguồn."}]}}`

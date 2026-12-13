@@ -19,6 +19,7 @@ import {
     type MoveChoice,
 } from "./agentblocks";
 import type { GroupingSession } from "./agentgroupstore";
+import { waitsOnYou } from "./askingjump";
 import { laterKey } from "./latermodel";
 import { canDrop, type DropGap, type TreeMode } from "./treeorder";
 
@@ -110,7 +111,7 @@ export type FoldRow = {
     block?: { key: string };
     depth?: number;
     nested?: boolean;
-    agent?: { id?: string; state?: string; sleeping?: { asking?: boolean } };
+    agent?: { id?: string; state?: string; question?: boolean; sleeping?: { asking?: boolean } };
     boardProject?: string;
     boardId?: string;
 };
@@ -130,10 +131,11 @@ function sleeps(r: FoldRow): boolean {
     return r.agent?.sleeping != null && r.agent.sleeping.asking !== true;
 }
 
-// an agent a fold never hides: the one open (`focusId`) and one waiting on you, awake or put to sleep on its question
+// an agent a fold never hides: the one open (`focusId`) and one waiting on you (askingjump.ts waitsOnYou: asking, put to
+// sleep on its question, or idle on a question its last message wrote)
 function keepsOpen(r: FoldRow, focusId: string | undefined): boolean {
     const a = r.agent;
-    return a != null && (a.state === "asking" || a.sleeping?.asking === true || (focusId != null && a.id === focusId));
+    return a != null && (waitsOnYou(a) || (focusId != null && a.id === focusId));
 }
 
 // a board a fold never hides: one of `boards` (boardsKept)
