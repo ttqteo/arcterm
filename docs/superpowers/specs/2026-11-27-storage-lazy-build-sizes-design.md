@@ -56,7 +56,8 @@ The scan itself never walks a build folder.
 - A row whose size is over a day old adds `sized N days ago` to its detail line, after the last-used text.
 - The Build output card gets a Size all button in its action slot (it has none today, `CARD_COPY.buildoutput.action`
   is `null`). Agent's call: while it runs the button reads `Stop sizing (3 of 12)`. Stop lets the walk in progress
-  finish and drops the rest of the queue, row-open asks included.
+  finish and drops the rest of the queue, row-open asks included. (Changed 2026-12-13, call 21: Stop ends the walk in
+  progress too.)
 - Folder rows inside an open project show their own kept sizes the same way.
 - The project order is unchanged: last used, then size (`buildProjectRows`), so an unsized project sorts as 0 bytes
   among its peers.
@@ -76,7 +77,8 @@ Motion follows `DESIGN.md`: the spinner and the number change follow the card's 
   the row spinner and Size all's progress survive leaving Settings (the surface unmounts), a reload or a second
   window, and a second Size all press never queues the list twice. The scenario's "spinner gone" reads it.
 - Agent's call: the queue is ordered. A row open moves its project to the front of a running Size all, behind the
-  walk in progress. A stop command (the Stop sizing button) lets the walk in progress finish and empties the queue.
+  walk in progress. A stop command (the Stop sizing button) lets the walk in progress finish and empties the queue. (Changed
+  2026-12-13, call 21: it ends the walk in progress.)
 - Row open calls it with that one project and no force. Size all calls it with an empty project list and force; the
   server reads an empty list as every listed project, ordered oldest size first (Builder's call 3).
 - **CLI** (builder question 2): a new `wsh storage size [project...] [--force] [--wait]` calls the same sizing
@@ -205,3 +207,32 @@ The 2-minute auto-clean starts a scan, and the scenario's rescan then waits for 
     before.
 20. **The scenario's scan waits** (`ssWaitScan`, 60 s) take `ssWaitSecs(180)` like `ssRescanAndWait`, and step 7b waits
     for the `packagecaches` category to land (up to `ssWaitSecs(600)`) before it reads the card.
+
+### Changed 2026-12-13 (settings-storage 7f failed on a machine with many real repos)
+
+The 2026-12-08 Final failed step 7f: Size all listed 20 projects (the "50" in the report was folders, 49 left unwalked
+plus the fixture's one, not projects queued), the fixture was walked first, but the observer never saw `Stop sizing`, so
+Stop was never pressed, and the queue was still on the next real repo 611 s later. The card's element was not replaced
+(`SettingCard`'s `data-setting-card` div is stable). Two app causes: the storage:scan coalescer (2026-11-30, after the
+11-28 Final that passed) held the queue's first report 1.5 s, and folded the fixture's millisecond walk away, while the
+scenario read the button once about a second after the press; and Stop let a walk run that took over 10 minutes.
+
+21. **Stop sizing ends the walk in progress** and drops the rest of the queue. The project in hand keeps the sizes of
+    its folders walked to the end before the stop; the folder it cut and those after it keep what they had (a cut walk
+    counted only a part). Stop with only a walk in hand (a row open) ends that walk. Why: walks take minutes to hours
+    under load, so a Stop that waited for one stopped nothing the person could see. Replaces the earlier "Agent's call".
+22. **A report that answers a press goes out at once.** The storage:scan coalescer (`wshserver_storage.go`) sends a
+    report at once, in place of the burst held so far, when its sizing started or ended or its `Total` changed (Size
+    all, a row open, a row open joining a queue, Stop sizing); progress within a queue (`Done`, `Walking`) still goes
+    out with its burst, 1.5 s apart. Why: a button that keeps its old label 1.5 s after a press reads as broken, and a
+    walk under 1.5 s never spun its row.
+23. **The card's head** says `not sized` (muted) while none of the card's projects has a size, the sum of the kept
+    sizes alone once all have one, and `<sum> · N not sized` in between, N being the rows that read `not sized`
+    (`buildHeadText`). A partly sized project counts as sized, as its row does (call 11). Why: it read 0 KB beside
+    rows that said not sized, a size that read as measured when nothing was. The page's head (`arcterm uses …`) still
+    counts a folder never sized as 0, as "What the totals count" says.
+24. **Scenario.** Step 7f waits for the label instead of reading it once, requires that Stop was pressed while the
+    queue ran (the Final's app always lists real repos after the fixture), that a project was left unwalked when the
+    label said more were to come, and that the queue went idle within `ssWaitSecs(60)`; the fixture's row must have
+    spun. Step 7g empties the kept sizes, rescans and checks the head reads `not sized` over rows that all do, then
+    reopens the fixture's row and checks the head reads its sum and how many projects are not sized.

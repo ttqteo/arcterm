@@ -31,8 +31,8 @@ type Scanner struct {
 
 	// the build-output sizing queue (buildsizes.go): its zero value is idle. sizing and sizingPub are guarded by mu.
 	sizing    sizingState
-	sizingPub *StorageSizing         // the Sizing of the last report published, nil when it carried none
-	sizeWalk  func(dir string) int64 // measures one folder; nil is dirSize, a test gates it
+	sizingPub *StorageSizing                              // the Sizing of the last report published, nil when it carried none
+	sizeWalk  func(ctx context.Context, dir string) int64 // measures one folder; nil is dirSizeCtx, a test gates it
 
 	// the categories a background walk is measuring now (see backgroundProvider), and those of them cleaned since the
 	// walk began, whose result is out of date; guarded by mu, nil until the first
