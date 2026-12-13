@@ -6,8 +6,8 @@
 // lead, a board with a bubble, a service, and, from step 10 on, two sleepers (one of them in the initiative). A project of
 // its own: arc-verify-blocks.
 //
-// The grouping turn runs for real up to the wire: the rail raises it, agentgroupstore.ts debounces it 3 s, and its reply is
-// written to `session:groups` on the workspace. The page's RpcApi.AgentGroupCommand is replaced here by a scripted answer
+// The grouping turn runs for real up to the wire: nothing raises it but a press on Sort on the Other divider
+// (agentgroupstore.ts sortIntoBlocks), and its reply is written to `session:groups` on the workspace. The page's RpcApi.AgentGroupCommand is replaced here by a scripted answer
 // (installGrouping), the way boards-fixtures.mjs replaces the board commands, so the step runs the same on a vault with a
 // Background AI key and on one without, spends no tokens, and never sends a title off the machine. The server's own paths
 // (a key missing, a reply that does not parse) are Go tests (pkg/agentgroup, wshserver_agentgroup_test.go). The stub
@@ -35,8 +35,10 @@ import { installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures
 const NAME = "rail-blocks";
 const PROJECT = "arc-verify-blocks";
 const WAIT_MS = 15_000;
-// a turn's window (agentgroupstore GROUPING_WINDOW_MS, 3 s) and the call after it
+// a Sort press's call and the rail redrawn after it
 const TURN_MS = 20_000;
+// how long the rail is watched for a call nobody pressed Sort for (the old debounced turn fired after 3 s)
+const NO_TURN_MS = 5_000;
 // the spring a block's divider, a row and the Grouping-is-off line move on is over well before this
 const SETTLE_MS = 700;
 const q = JSON.stringify;
@@ -452,6 +454,10 @@ export default function (kit) {
                 const read = () => h.ev(RAIL);
                 const blocksNow = async () => blocksOf(await read());
                 const until = (expr, ms = WAIT_MS) => polishWaitFor(h, expr, ms);
+                // presses Sort on the Other divider, once it is drawn there: what files the agents with no block
+                const pressSort = async (h) =>
+                    (await until(`!!document.querySelector('[data-block-divider="*other"] [data-block-sort]:not([disabled])')`, WAIT_MS)) &&
+                    (await click(h, '[data-block-divider="*other"] [data-block-sort]'));
                 // poll the rail's blocks until `pred(blocks)` holds: what a row's place says is read from the blocks, not from where
                 // it stands in the document (Other, below every labelled block, would read as "after" any of their dividers)
                 const waitBlocks = async (pred, ms = WAIT_MS) => {
@@ -500,9 +506,20 @@ export default function (kit) {
                         { stored1, up1, atom1, opened1, options1, stored1b }
                     );
 
-                    // 2. the cut: the grouping turn lands, and the rail reads initiative, Thesis, Docs, then Other, each under a divider
-                    //    with its mark, label, count and rule
-                    const cut2 = await until(hasDividers([EFFORT_KEY, "label:Thesis", "label:Docs", "*other"]), TURN_MS);
+                    // 2. nothing is filed on its own: Other holds every agent with no block and carries Sort with their count; a
+                    //    press asks once, and the rail reads initiative, Thesis, Docs, then Other, each under a divider with its
+                    //    mark, label, count and rule
+                    await polishNap(NO_TURN_MS);
+                    const unasked2 = (await groupingCalls(h)).length === 0;
+                    const sortText2 = await h.ev(`(document.querySelector('[data-block-divider="*other"] [data-block-sort]')?.textContent ?? "").replace(/\\s+/g, " ").trim()`);
+                    await shot(h, "2a-sort-waits");
+                    const pressed2 = await pressSort(h);
+                    const cut2 = pressed2 && (await until(hasDividers([EFFORT_KEY, "label:Thesis", "label:Docs", "*other"]), TURN_MS));
+                    rec(
+                        "2a. No grouping call runs on its own: Other's divider carries Sort with the count of the agents with no block, and the press makes one call",
+                        unasked2 && /^Sort \d+$/.test(sortText2) && pressed2 && cut2 && (await groupingCalls(h)).length === 1,
+                        { unasked2, sortText2, pressed2, cut2 }
+                    );
                     await polishNap(SETTLE_MS);
                     const rail2 = await read();
                     const blocks2 = blocksOf(rail2);
@@ -604,8 +621,12 @@ export default function (kit) {
                     const thesis6 = blocks6.find((b) => b.key === "label:Thesis");
                     const place6 = (await placesNow(h))[session("th3")];
                     await shot(h, "6-moved-by-hand");
-                    // a new agent opens: the next turn asks about it, and not about th3 (it has a place)
+                    // a new agent opens: it waits in Other for a press, and the press asks about it, not about th3 (it has a place)
+                    const callsBefore6 = (await groupingCalls(h)).length;
                     await setRoster(h, roster(ctx, { late: true }));
+                    await polishNap(NO_TURN_MS);
+                    const waited6 = (await groupingCalls(h)).length === callsBefore6;
+                    await pressSort(h);
                     const turned6 = await polishWaitFor(
                         h,
                         `(window.__railBlocksGroup?.calls ?? []).some((c) => (c.sessions ?? []).some((s) => s.sessionid === ${q(session("late"))}))`,
@@ -631,6 +652,7 @@ export default function (kit) {
                             docs6?.count === 3 &&
                             place6?.block === "label:Docs" &&
                             place6?.by === "hand" &&
+                            waited6 &&
                             turned6 &&
                             ask6 != null &&
                             !ask6.sessions.some((s) => s.sessionid === session("th3")) &&
@@ -738,6 +760,7 @@ export default function (kit) {
                     // 9. with no Background AI key the Other block carries the line that says grouping is off, and it opens Settings → Background AI
                     await setUnavailable(h, "nokey");
                     await setRoster(h, roster(ctx, { late: true, late2: true }));
+                    await pressSort(h);
                     const off9 = await until(`!!document.querySelector("[data-grouping-off]")`, TURN_MS);
                     await polishNap(SETTLE_MS);
                     const where9 = await h.ev(`(() => {
@@ -1183,8 +1206,15 @@ export default function (kit) {
                     );
 
                     // 21. a press on a block's divider folds it to the divider (its rows close on the spring), which keeps its
-                    // count and says how many of its agents ask; a second press opens it with every row back. dc2 asks, so its block shows "1 asking" folded.
+                    // count and says how many of its agents ask and how many finished turns wait unread under it; a second press
+                    // opens it with every row back. dc2 asks and has 2 unread turns, so its block shows "1 asking" and 2 folded.
                     await setRoster(h, roster(ctx, { late: true, late2: true, dc2: "asking" }));
+                    await agentPage(
+                        h,
+                        `const U = await mod("app/view/agents/unreadagentsstore.ts");
+                        globalStore.set(U.unreadAgentsAtom, new Map([[${q(id("dc2"))}, 2]]));
+                        return true;`
+                    );
                     await until(`!!document.querySelector('[data-agent-row="${id("dc2")}"]')`, 8000);
                     await polishNap(SETTLE_MS);
                     const home21 = (await blocksNow()).find((b) => b.agents.includes(id("dc2")));
@@ -1199,24 +1229,34 @@ export default function (kit) {
                         count: (d.querySelector("[data-block-count-text]")?.textContent ?? "").trim(),
                         text: (d.textContent ?? "").replace(/\\s+/g, " ").trim(),
                         expanded: d.querySelector("[data-block-toggle]")?.getAttribute("aria-expanded"),
+                        unread: d.querySelector("[data-block-unread]")?.getAttribute("data-block-unread") ?? null,
                         rows: ${q(home21?.agents ?? [])}.filter(${SHOWN21}).length,
                     }; })()`);
                     await shot(h, "21-block-folded");
                     const opened21 = folded21 && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === false`, 8000));
                     const back21 = opened21 && (await waitBlocks((b) => b.find((x) => x.key === home21.key)?.agents.length === home21.agents.length, 8000));
+                    const unreadOpen21 = await h.ev(`${div21}?.querySelector("[data-block-unread]") != null`);
+                    await agentPage(
+                        h,
+                        `const U = await mod("app/view/agents/unreadagentsstore.ts");
+                        globalStore.set(U.unreadAgentsAtom, new Map());
+                        return true;`
+                    );
                     await setRoster(h, roster(ctx, { late: true, late2: true }));
                     rec(
-                        "21. A press on a block's divider folds it: its rows go, the divider keeps its count and says 1 asking for the agent asking inside; a second press opens it with every row back",
+                        "21. A press on a block's divider folds it: its rows go, the divider keeps its count, says 1 asking for the agent asking inside and carries the 2 unread turns under it; a second press opens it with every row back and the unread count on the rows, not the divider",
                         home21 != null &&
                             folded21 === true &&
                             shut21 != null &&
                             shut21.rows === 0 &&
                             shut21.count === String(home21.agents.length) &&
                             /1 asking/.test(shut21.text) &&
+                            shut21.unread === "2" &&
                             shut21.expanded === "false" &&
                             opened21 === true &&
-                            back21 === true,
-                        { home21: home21?.key, folded21, shut21, opened21, back21 }
+                            back21 === true &&
+                            unreadOpen21 === false,
+                        { home21: home21?.key, folded21, shut21, opened21, back21, unreadOpen21 }
                     );
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
