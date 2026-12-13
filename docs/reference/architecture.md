@@ -263,7 +263,7 @@ reads a study file but wavesrv.
     `localStorage` `study.tour.offered` is unset, and marks the flag as it shows; Tips' Take the tour again starts it from
     step 1. Its keys are `buildStudyTourBindings`, gated on `studyTourAtom` (the step index), so the Jarvis tour's keys
     and its never act on each other. The CDP harness (`scripts/cdp/verify.mjs`) sets the flag so no other scenario sees it.
-    The ninth step, Read slowly, lights the Read tab's button.
+    The sixth step, Read slowly, lights the Read tab's button.
 13. **The slow read** (`read.go`, Read tab) **and Listen** (frontend only). The slow read is one long reply of the person's
     own agents a day, read one part at a time, then a one- or two-sentence summary that haiku checks for the main idea.
     - **Where the text lives.** `captureRead` runs in `StudyHookBegin` for a reply that passed the study checks and keeps
