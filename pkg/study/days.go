@@ -21,6 +21,7 @@ type Day struct {
 	ShortOpened int `json:"shortOpened"` // In short rows opened
 	Lookups     int `json:"lookups"`     // Quick translate lookups of an English word or phrase
 	Practice    int `json:"practice"`    // daily practice items done
+	Reads       int `json:"reads"`       // slow reads checked (the first check of a day's read counts)
 }
 
 // the names Count takes
@@ -33,6 +34,7 @@ const (
 	FieldShortOpened = "shortOpened"
 	FieldLookups     = "lookups"
 	FieldPractice    = "practice"
+	FieldReads       = "reads"
 )
 
 func (d *Day) field(name string) *int {
@@ -53,6 +55,8 @@ func (d *Day) field(name string) *int {
 		return &d.Lookups
 	case FieldPractice:
 		return &d.Practice
+	case FieldReads:
+		return &d.Reads
 	}
 	return nil
 }
@@ -66,6 +70,7 @@ func (d *Day) add(o Day) {
 	d.ShortOpened += o.ShortOpened
 	d.Lookups += o.Lookups
 	d.Practice += o.Practice
+	d.Reads += o.Reads
 }
 
 func (v Vault) dayPath(date string) string {
