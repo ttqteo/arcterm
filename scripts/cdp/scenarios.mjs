@@ -149,6 +149,7 @@ import boardsModelScenarios from "./scenarios-boards-model.mjs";
 import boardsSplitScenarios from "./scenarios-boards-split.mjs";
 import boardPanelScenarios from "./scenarios-board-panel.mjs";
 import boardGroupsScenarios from "./scenarios-board-groups.mjs";
+import askingJumpScenarios from "./scenarios-asking-jump.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
 import codeFixesSessionScenarios from "./scenarios-code-fixes-session.mjs";
 import codeFixesViewScenarios from "./scenarios-code-fixes-view.mjs";
@@ -80585,6 +80586,7 @@ export const SCENARIOS = [
     ...boardsSplitScenarios(CR_KIT),
     ...boardPanelScenarios(CR_KIT),
     ...boardGroupsScenarios(CR_KIT),
+    ...askingJumpScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),
     ...boardsGraphScenarios(CR_KIT),
     ...boardsChatScenarios(CR_KIT),

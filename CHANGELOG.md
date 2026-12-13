@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- When an agent waiting on your answer is scrolled out of view in the Agent sidebar, a "↓ 1 asking" pill appears at
+  the sidebar's bottom edge (or "↑" at its top); click it to scroll to that agent and open it. An agent that ended its
+  reply on a question counts too, and a folded By work block keeps it in view.
+
 ### Changed
 
 - In By work, a folded block still shows the agent you have open and any agent asking you, so neither disappears when
