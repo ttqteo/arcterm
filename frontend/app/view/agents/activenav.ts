@@ -6,7 +6,7 @@
 // (fullscreen) too.
 
 import { globalStore } from "@/app/store/jotaiStore";
-import { boardBubblesAtom } from "../boards/boardbubblesstore";
+import { boardBubblesAtom, stageShownAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom } from "../boards/boardsplitstore";
 import { boardListAtom } from "../boards/boardstore";
@@ -25,7 +25,7 @@ import { pinnedAgentIds } from "./pinmodel";
 import { pinMarksAtom } from "./pinstore";
 import { collapsedBlocksAtom, collapsedProjectsAtom } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
-import { effortTitleMap, foldBlocks } from "./railblocks";
+import { boardsKept, effortTitleMap, foldBlocks } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
 import { treeFoldsAtom } from "./runlineagestore";
 import { treeServiceInput } from "./servicesmodel";
@@ -38,8 +38,8 @@ export function activeNavOrder(model: AgentsViewModel): string[] {
 }
 
 // the project tree's rows the order is read from; the folded tree's peek card lists them too (treepeekmodel.ts). By work's
-// folded blocks leave their rows out, as the tree draws them; `unfolded` keeps them, for what reads every block's items
-// (the Move to block menu)
+// folded blocks and every mode's folded Boards dividers leave their rows out, as the tree draws them; `unfolded` keeps
+// them, for what reads every block's items (the Move to block menu)
 export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolean }): ProjectTreeRow[] {
     const agents = globalStore.get(model.agentsAtom);
     const terminals = globalStore.get(model.terminalsAtom);
@@ -113,5 +113,9 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
                 : {}),
         }
     );
-    return mode === "work" && !opts?.unfolded ? foldBlocks(rows, globalStore.get(collapsedBlocksAtom), focusId) : rows;
+    if (opts?.unfolded) {
+        return rows;
+    }
+    const kept = boardsKept(globalStore.get(stageShownAtom(model)), globalStore.get(boardUnreadAtom));
+    return foldBlocks(rows, globalStore.get(collapsedBlocksAtom), focusId, kept);
 }

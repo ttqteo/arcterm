@@ -532,11 +532,21 @@ export default function (kit) {
                         { cut2, blocks: blocks2.map(({ key: k, source, icon, label, count, countText, rule, agents }) => ({ k, source, icon, label, count, countText, rule, agents })) }
                     );
 
-                    // 3. the heads that name their project in a flat list still do under By work: the board, the run, the service
+                    // 3. the heads that name their project in a flat list still do under By work: the run, the service. The board
+                    //    stands in the Boards block, before Other, and its second line names the agent that drew it instead
                     const proj3 = await h.ev(`(() => {
                         const at = (sel) => document.querySelector(sel)?.getAttribute("data-tree-row-project") ?? null;
+                        const rows = [...document.querySelectorAll("[data-agent-active-rows] > div")];
+                        const idx = (sel) => {
+                            const el = document.querySelector(sel);
+                            return el == null ? -1 : rows.indexOf(el.closest("[data-agent-active-rows] > div"));
+                        };
                         return {
-                            board: at('[data-tree-board="${BOARD.id}"] [data-tree-row-project]'),
+                            boardBy: document.querySelector('[data-tree-board="${BOARD.id}"] [data-tree-board-by]')?.textContent?.trim() ?? null,
+                            boardProject: at('[data-tree-board="${BOARD.id}"] [data-tree-row-project]'),
+                            boardsAt: idx('[data-boards-divider="*boards"]'),
+                            boardAt: idx('[data-tree-board="${BOARD.id}"]'),
+                            otherAt: idx('[data-block-divider="*other"]'),
                             run: at("[data-agent-run-row] [data-tree-row-project]"),
                             service: at('[data-service-row="${SERVICE_ID}"] [data-tree-row-project]'),
                         };
@@ -545,8 +555,14 @@ export default function (kit) {
                     // What's new's picture of this feature (CHANGELOG's big line)
                     await h.whatsnewShot("rail-blocks", { selector: "[data-agent-tree]", version: "1.17.0", pad: 8, size: { width: 640, height: 320 } }).catch((e) => console.log(`whatsnew shot rail-blocks: ${e.message}`));
                     rec(
-                        "3. A board, a run head and a service still name their project under By work",
-                        proj3.board === PROJECT && proj3.run === PROJECT && proj3.service === PROJECT,
+                        "3. A run head and a service still name their project under By work; the board stands in the Boards block, before Other, its second line naming the agent that drew it",
+                        proj3.run === PROJECT &&
+                            proj3.service === PROJECT &&
+                            proj3.boardBy === "bub" &&
+                            proj3.boardProject == null &&
+                            proj3.boardsAt >= 0 &&
+                            proj3.boardAt === proj3.boardsAt + 1 &&
+                            proj3.otherAt > proj3.boardAt,
                         proj3
                     );
 
