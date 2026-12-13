@@ -33,6 +33,16 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Agent list, By work: agents with no block are no longer filed into blocks on their own; Other's divider carries
+  **Sort N**, and only a press asks the model to file them, so blocks never move while you look.
+
+### Fixed
+
+- Agent list, By work: a folded block (Other included) shows the unread count of the agents it hides; folding Other
+  used to hide sleepers' unread turns with no trace.
+
 ## 1.18.13 — 2026-12-13
 
 ### Fixed

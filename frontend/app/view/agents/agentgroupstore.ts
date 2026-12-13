@@ -8,12 +8,9 @@
 // agent; it is written in the same call as the places and filtered by them (`keepMade`), so a key never outlives its
 // last place.
 //
-// The turn is debounced and one at a time. The rail hands `runGroupingTurn` the drawn items with no place on every
-// render; they gather for GROUPING_WINDOW_MS, counted from the first one, so agents that open together land in one call,
-// and a lone agent waits no longer than that. A session the turn asked about is not asked again for GROUPING_RETRY_MS if
-// it is still unplaced (the call failed, the key is missing, the reply left it out), and twice as long after each further
-// miss, up to GROUPING_RETRY_MAX_MS, so a rail that re-renders all day cannot make the turn hammer the model, and a model
-// that never answers is asked rarely. A session that has a place, by the model or by hand, is never asked about.
+// The grouping turn runs only when the person presses Sort on the Other divider (`sortIntoBlocks`): blocks never move
+// under the pointer on their own. One call at a time; a session the turn leaves unplaced stays in Other until the next
+// press. A session that has a place, by the model or by hand, is never asked about.
 
 import { atoms } from "@/app/store/global-atoms";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -39,14 +36,6 @@ import {
 } from "./agentblocks";
 import { blockOrderAtom } from "./treeviewstore";
 
-/** The agents gather this long, from the first one, before the turn asks. */
-export const GROUPING_WINDOW_MS = 3000;
-/** A session the turn asked about and that is still unplaced waits this long before it is asked about again; each
- *  further miss doubles it (`groupingRetryWait`). */
-export const GROUPING_RETRY_MS = 30000;
-/** The longest a still-unplaced session waits between asks: a model that never answers costs a headless process
- *  twice an hour, not 80 times. */
-export const GROUPING_RETRY_MAX_MS = 30 * 60 * 1000;
 /** The RPC timeout of the call. It must outlast the model call's own limit (agentgroup.CallTimeout, 30 s): with no
  *  timeout wavesrv gives the call 5 s, which a cold headless claude never meets, so every turn failed. */
 export const GROUPING_CALL_TIMEOUT_MS = 40000;
@@ -90,28 +79,6 @@ export interface GroupingSession {
     item: BlockItem;
     title: string;
     activity: string;
-}
-
-/** Pure: how long, from `now`, until the batch whose oldest session started waiting is due: 0 once the oldest has waited
- *  the whole window, Infinity with nothing waiting. */
-export function groupingWait(pending: ReadonlyMap<string, { since: number }>, now: number): number {
-    let oldest = Infinity;
-    for (const { since } of pending.values()) {
-        oldest = Math.min(oldest, since);
-    }
-    return oldest === Infinity ? Infinity : Math.max(0, oldest + GROUPING_WINDOW_MS - now);
-}
-
-/** Pure: how long a session that `misses` asks in a row left unplaced waits before the next ask: the base wait after
- *  one, doubled for each one after, never past GROUPING_RETRY_MAX_MS. */
-export function groupingRetryWait(misses: number): number {
-    const doublings = Math.max(0, misses - 1);
-    return Math.min(GROUPING_RETRY_MAX_MS, GROUPING_RETRY_MS * 2 ** Math.min(doublings, 20));
-}
-
-/** Pure: whether the batch is due at `now`. */
-export function groupingDue(pending: ReadonlyMap<string, { since: number }>, now: number): boolean {
-    return pending.size > 0 && groupingWait(pending, now) === 0;
 }
 
 // ---- writing the places ----
@@ -239,50 +206,6 @@ export async function moveToNewBlock(
 
 // ---- the grouping turn ----
 
-interface Pending {
-    session: GroupingSession;
-    since: number; // when it started waiting: the window runs from the oldest
-}
-
-const pending = new Map<string, Pending>(); // session id -> the batch gathering for the next call
-const askedAt = new Map<string, number>(); // session id -> when the last call that asked about it started
-const misses = new Map<string, number>(); // session id -> asks in a row that left it unplaced
-let knownNow: string[] = [];
-let timer: ReturnType<typeof setTimeout> | undefined;
-let inFlight = false;
-
-function recentlyAsked(id: string, now: number): boolean {
-    const at = askedAt.get(id);
-    if (at == null) {
-        return false;
-    }
-    if (now - at >= groupingRetryWait(misses.get(id) ?? 0)) {
-        askedAt.delete(id);
-        return false;
-    }
-    return true;
-}
-
-// after a call, counts a miss for each asked session still without a place (the call failed, it timed out, the key is
-// missing, or the reply left it out), and forgets the count of one that has a place now
-function countMisses(ids: readonly string[]): void {
-    const places = globalStore.get(blockPlacesAtom);
-    for (const id of ids) {
-        if (places[id] == null) {
-            misses.set(id, (misses.get(id) ?? 0) + 1);
-        } else {
-            misses.delete(id);
-        }
-    }
-}
-
-function schedule(): void {
-    if (timer != null || inFlight || pending.size === 0) {
-        return;
-    }
-    timer = setTimeout(() => void fire(), groupingWait(pending, Date.now()));
-}
-
 // writes what the model named, on top of the places as they are now: a hand move that landed while the call was out
 // stays, since placeInBlock never overwrites a placed session for the model
 async function applyReply(rtn: AgentGroupRtnData | undefined, asked: ReadonlySet<string>): Promise<void> {
@@ -305,75 +228,49 @@ async function applyReply(rtn: AgentGroupRtnData | undefined, asked: ReadonlySet
     }
 }
 
-async function fire(): Promise<void> {
-    timer = undefined;
-    if (inFlight) {
-        return; // the call's end schedules what gathered meanwhile
-    }
-    const now = Date.now();
-    if (!groupingDue(pending, now)) {
-        schedule();
+/** True while a sort the person asked for is out: the Sort button reads it, and a second press waits for it. */
+export const groupingBusyAtom = atom(false);
+
+/** Ask the small model, now, for the block of each of `sessions` (what the rail draws in Other: `groupingSessions`) that
+ *  has no place and no initiative, and write each named one with `by: "model"`; anything the reply leaves out stays in
+ *  Other. `known` is the labels the drawn blocks carry (`knownLabels`), never the stored map, so the prompt cannot grow
+ *  with history. A press while a call is out does nothing. Never rejects. */
+export async function sortIntoBlocks(sessions: readonly GroupingSession[], known: readonly string[]): Promise<void> {
+    if (globalStore.get(groupingBusyAtom)) {
         return;
     }
-    const batch = [...pending.values()].map((p) => p.session);
-    pending.clear();
-    // a place the person gave during the window drops that session out of the call
+    // the latest of a session handed over twice
+    const bySession = new Map<string, GroupingSession>();
+    for (const s of sessions) {
+        if (s.item.sessionId != null) {
+            bySession.set(s.item.sessionId, s);
+        }
+    }
     const ids = ungrouped(
-        batch.map((s) => s.item),
+        sessions.map((s) => s.item),
         globalStore.get(blockPlacesAtom)
     );
     if (ids.length === 0) {
         return;
     }
-    const bySession = new Map(batch.map((s) => [s.item.sessionId, s]));
-    const sessions = ids.map((id) => {
-        const s = bySession.get(id) as GroupingSession;
-        return { sessionid: id, title: s.title, activity: s.activity };
-    });
-    for (const id of ids) {
-        askedAt.set(id, now);
-    }
-    inFlight = true;
+    globalStore.set(groupingBusyAtom, true);
     try {
         const rtn = await RpcApi.AgentGroupCommand(
             TabRpcClient,
-            { sessions, known: knownNow },
+            {
+                sessions: ids.map((id) => {
+                    const s = bySession.get(id) as GroupingSession;
+                    return { sessionid: id, title: s.title, activity: s.activity };
+                }),
+                known: [...known],
+            },
             { timeout: GROUPING_CALL_TIMEOUT_MS }
         );
         await applyReply(rtn, new Set(ids));
     } catch (e) {
-        // every session stays unplaced and is asked about again once its retry wait is over
+        // every session stays in Other until the next press
         console.log("agent grouping error", e);
     } finally {
-        countMisses(ids);
-        inFlight = false;
-        schedule();
+        globalStore.set(groupingBusyAtom, false);
     }
-}
-
-/** Gather the drawn items for the next grouping turn. `sessions` is what the rail hands over on each render (an item that
- *  has a place, or an initiative, is left out here), and it adds to what already waits; `known` is the labels the drawn
- *  blocks carry (`knownLabels`), never the stored map, so the prompt cannot grow with history. The call itself follows
- *  GROUPING_WINDOW_MS later and writes each named session's block with `by: "model"`; anything the reply leaves out stays
- *  unplaced. A turn raised while another call is out folds into the next. */
-export function runGroupingTurn(sessions: readonly GroupingSession[], known: readonly string[]): void {
-    const now = Date.now();
-    const bySession = new Map<string, GroupingSession>();
-    for (const s of sessions) {
-        const id = s.item.sessionId;
-        if (id != null && !bySession.has(id)) {
-            bySession.set(id, s);
-        }
-    }
-    const places = globalStore.get(blockPlacesAtom);
-    for (const id of ungrouped(
-        sessions.map((s) => s.item),
-        places
-    )) {
-        if (!recentlyAsked(id, now)) {
-            pending.set(id, { session: bySession.get(id) as GroupingSession, since: pending.get(id)?.since ?? now });
-        }
-    }
-    knownNow = [...known];
-    schedule();
 }

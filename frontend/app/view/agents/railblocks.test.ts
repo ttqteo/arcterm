@@ -7,6 +7,7 @@ import {
     blockRenameId,
     effortTitleMap,
     foldBlocks,
+    foldedUnread,
     foldMarks,
     groupingSessions,
     handBlockAgents,
@@ -455,6 +456,37 @@ describe("foldMarks in Other", () => {
             "divider",
             "t",
         ]);
+    });
+});
+
+describe("foldedUnread", () => {
+    it("sums the unread turns of a folded block's shut agents, each agent once, and nothing past the block", () => {
+        const rows = [
+            { kind: "divider", block: { key: "label:A" } },
+            { kind: "parent", agent: { id: "a1" } },
+            { kind: "split", agent: { id: "a1" } },
+            { kind: "parent", agent: { id: "a2" } },
+            { kind: "divider", block: { key: OTHER_BLOCK } },
+            { kind: "parent", agent: { id: "o1" } },
+            { kind: "parent", agent: { id: "o2" } },
+            { kind: "divider" },
+            { kind: "terminal", agent: { id: "t" } },
+        ];
+        // a2 and o2 are drawn (an awake agent in Other stays open); the terminal is past every block
+        const shut = [false, true, true, false, false, true, false, false, true];
+        const unread = new Map([
+            ["a1", 2],
+            ["a2", 5],
+            ["o1", 1],
+            ["o2", 3],
+            ["t", 4],
+        ]);
+        expect(foldedUnread(rows, shut, unread)).toEqual(
+            new Map([
+                ["label:A", 2],
+                [OTHER_BLOCK, 1],
+            ])
+        );
     });
 });
 

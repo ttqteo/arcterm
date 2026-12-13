@@ -1,8 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The grouping store (agentgroupstore.ts) against a fake RPC: the debounced batch, what it asks and what it sends, what
-// it writes back, and the hand moves. The module keeps its pending batch in module state, so each case imports a fresh
+// The grouping store (agentgroupstore.ts) against a fake RPC: the sort a press starts, what it asks and what it sends,
+// what it writes back, and the hand moves. The module keeps its busy flag in module state, so each case imports a fresh
 // copy; the fake SetMeta applies the write to the workspace atom the way the object store's update would.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,8 +29,6 @@ vi.mock("./treeviewstore", async () => {
     const { atom } = await import("jotai");
     return { blockOrderAtom: atom<string[]>([]) };
 });
-
-const WINDOW = 3000;
 
 async function fresh(places: BlockPlaces = {}, made: string[] = []) {
     vi.resetModules();
@@ -106,100 +104,48 @@ afterEach(() => {
     vi.mocked(console.log).mockRestore();
 });
 
-describe("groupingDue and groupingWait", () => {
-    it("is due once the oldest waiting session has waited the whole window", async () => {
-        const { groupingDue, groupingWait, GROUPING_WINDOW_MS } = await fresh();
-        expect(GROUPING_WINDOW_MS).toBe(WINDOW);
-        const pending = new Map([
-            ["a", { since: 1000 }],
-            ["b", { since: 2500 }],
-        ]);
-        expect(groupingDue(pending, 3999)).toBe(false);
-        expect(groupingDue(pending, 4000)).toBe(true);
-        expect(groupingWait(pending, 1500)).toBe(2500);
-        expect(groupingWait(pending, 9000)).toBe(0);
-    });
-
-    it("is never due with nothing waiting", async () => {
-        const { groupingDue } = await fresh();
-        expect(groupingDue(new Map(), 1e12)).toBe(false);
-    });
-});
-
-describe("groupingRetryWait", () => {
-    it("doubles the base wait with each miss, up to the cap", async () => {
-        const { groupingRetryWait, GROUPING_RETRY_MS, GROUPING_RETRY_MAX_MS } = await fresh();
-        expect(groupingRetryWait(0)).toBe(GROUPING_RETRY_MS);
-        expect(groupingRetryWait(1)).toBe(GROUPING_RETRY_MS);
-        expect(groupingRetryWait(2)).toBe(GROUPING_RETRY_MS * 2);
-        expect(groupingRetryWait(3)).toBe(GROUPING_RETRY_MS * 4);
-        expect(groupingRetryWait(50)).toBe(GROUPING_RETRY_MAX_MS);
-        expect(GROUPING_RETRY_MAX_MS).toBe(30 * 60 * 1000);
-    });
-});
-
-describe("runGroupingTurn: the batch", () => {
-    it("makes one call, after the window, for a lone agent", async () => {
-        const { runGroupingTurn } = await fresh();
-        runGroupingTurn([sess("s1", "Thesis chapter 3", "Editing results.tex")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW - 1);
-        expect(rpc.agentGroup).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(1);
+describe("sortIntoBlocks: the call", () => {
+    it("asks at once, in one call, about every session handed over", async () => {
+        const { sortIntoBlocks } = await fresh();
+        await sortIntoBlocks([sess("s1", "Thesis chapter 3", "Editing results.tex"), sess("s2")], []);
         expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
         expect(rpc.agentGroup.mock.calls[0][1]).toEqual({
-            sessions: [{ sessionid: "s1", title: "Thesis chapter 3", activity: "Editing results.tex" }],
+            sessions: [
+                { sessionid: "s1", title: "Thesis chapter 3", activity: "Editing results.tex" },
+                { sessionid: "s2", title: "title s2", activity: "doing s2" },
+            ],
             known: [],
         });
     });
 
     it("gives the call a timeout longer than the model's own 30 s, not the RPC default of 5 s", async () => {
-        const { runGroupingTurn, GROUPING_CALL_TIMEOUT_MS } = await fresh();
-        runGroupingTurn([sess("s1")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
+        const { sortIntoBlocks, GROUPING_CALL_TIMEOUT_MS } = await fresh();
+        await sortIntoBlocks([sess("s1")], []);
         expect(rpc.agentGroup.mock.calls[0][2]).toEqual({ timeout: GROUPING_CALL_TIMEOUT_MS });
         expect(GROUPING_CALL_TIMEOUT_MS).toBeGreaterThan(30000);
     });
 
-    it("makes one call, not two, for two agents opening within the window, and carries both", async () => {
-        const { runGroupingTurn } = await fresh();
-        runGroupingTurn([sess("s1")], []);
-        await vi.advanceTimersByTimeAsync(1000);
-        runGroupingTurn([sess("s2")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW - 1000 - 1);
-        expect(rpc.agentGroup).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(1);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
-        expect(askedIds(0)).toEqual(["s1", "s2"]);
-    });
-
-    it("counts a session once however often the rail hands it over, and sends its latest title", async () => {
-        const { runGroupingTurn } = await fresh();
-        runGroupingTurn([sess("s1", "old title")], []);
-        await vi.advanceTimersByTimeAsync(500);
-        runGroupingTurn([sess("s1", "new title")], []);
-        runGroupingTurn([sess("s1", "new title")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
+    it("counts a session once when handed over twice, and sends its latest title", async () => {
+        const { sortIntoBlocks } = await fresh();
+        await sortIntoBlocks([sess("s1", "old title"), sess("s1", "new title")], []);
         expect(rpc.agentGroup.mock.calls[0][1].sessions).toEqual([
             { sessionid: "s1", title: "new title", activity: "doing s1" },
         ]);
     });
 
-    it("never asks about an item with no session id yet, or one an initiative anchors", async () => {
-        const { runGroupingTurn } = await fresh();
-        runGroupingTurn(
+    it("never asks about an item with no session id yet, one an initiative anchors, or one that has a place", async () => {
+        const { sortIntoBlocks } = await fresh({ s2: model("label:Thesis", 1) });
+        await sortIntoBlocks(
             [
                 { item: { key: "a", agentIds: ["a"], pinned: false }, title: "no transcript", activity: "" },
                 { item: item("s1", { effortId: "e1" }), title: "in an initiative", activity: "" },
+                sess("s2"),
             ],
             []
         );
-        await vi.advanceTimersByTimeAsync(WINDOW * 2);
         expect(rpc.agentGroup).not.toHaveBeenCalled();
     });
-});
 
-describe("runGroupingTurn: what is asked", () => {
     it("sends as Known only the labels the drawn blocks carry, not every stored place", async () => {
         // the store holds four labels; two are of closed sessions, so only "Thesis" is drawn
         const stored: BlockPlaces = {
@@ -209,52 +155,43 @@ describe("runGroupingTurn: what is asked", () => {
             gone2: model("label:Taxes", 4),
             gone3: model("label:Taxes", 5),
         };
-        const { runGroupingTurn, places } = await fresh(stored);
+        const { sortIntoBlocks, places } = await fresh(stored);
         const drawn = cutBlocks([item("a1"), item("a2"), item("c1")], {
             places: places(),
             effortTitles: new Map(),
             order: [],
         });
         expect(knownLabels(drawn)).toEqual(["Thesis"]);
-        runGroupingTurn([sess("c1")], knownLabels(drawn));
-        await vi.advanceTimersByTimeAsync(WINDOW);
+        await sortIntoBlocks([sess("c1")], knownLabels(drawn));
         expect(rpc.agentGroup.mock.calls[0][1].known).toEqual(["Thesis"]);
     });
 
-    it("never asks again about a session that has a place, even when its title changes", async () => {
-        const { runGroupingTurn } = await fresh({ s1: model("label:Thesis", 1) });
-        runGroupingTurn([sess("s1", "Thesis chapter 3")], ["Thesis"]);
-        await vi.advanceTimersByTimeAsync(WINDOW * 2);
-        runGroupingTurn([sess("s1", "Something else entirely")], ["Thesis"]);
-        await vi.advanceTimersByTimeAsync(WINDOW * 2);
-        expect(rpc.agentGroup).not.toHaveBeenCalled();
-    });
-
-    it("drops a session the person moved by hand during the window from the call", async () => {
-        const { runGroupingTurn, moveToBlock } = await fresh();
-        runGroupingTurn([sess("s1"), sess("s2")], []);
-        await vi.advanceTimersByTimeAsync(1000);
-        await moveToBlock("s1", "label:Mine");
-        await vi.advanceTimersByTimeAsync(WINDOW);
+    it("does nothing on a press while a call is out, and is busy until it ends", async () => {
+        let reply!: (v: unknown) => void;
+        rpc.agentGroup.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
+        const { sortIntoBlocks, groupingBusyAtom, globalStore } = await fresh();
+        const first = sortIntoBlocks([sess("s1")], []);
+        expect(globalStore.get(groupingBusyAtom)).toBe(true);
+        await sortIntoBlocks([sess("s1"), sess("s3")], []);
         expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
-        expect(askedIds(0)).toEqual(["s2"]);
+        reply({ labels: {} });
+        await first;
+        expect(globalStore.get(groupingBusyAtom)).toBe(false);
     });
 
-    it("makes no call at all when the hand moves left nothing to ask about", async () => {
-        const { runGroupingTurn, moveToBlock } = await fresh();
-        runGroupingTurn([sess("s1")], []);
-        await moveToBlock("s1", "label:Mine");
-        await vi.advanceTimersByTimeAsync(WINDOW * 2);
+    it("never calls on its own: a session handed over waits for a press", async () => {
+        const { sortIntoBlocks } = await fresh();
+        void sortIntoBlocks;
+        await vi.advanceTimersByTimeAsync(60_000);
         expect(rpc.agentGroup).not.toHaveBeenCalled();
     });
 });
 
-describe("runGroupingTurn: the reply", () => {
+describe("sortIntoBlocks: the reply", () => {
     it("files each named session under label:<text> as a model place, and leaves the unnamed unplaced", async () => {
         rpc.agentGroup.mockResolvedValue({ labels: { s1: "Luận văn", s2: "Luận văn" } });
-        const { runGroupingTurn, places } = await fresh();
-        runGroupingTurn([sess("s1"), sess("s2"), sess("s3")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
+        const { sortIntoBlocks, places } = await fresh();
+        await sortIntoBlocks([sess("s1"), sess("s2"), sess("s3")], []);
         const placed = places();
         expect(Object.keys(placed).sort()).toEqual(["s1", "s2"]);
         expect(placed.s1).toMatchObject({ block: "label:Luận văn", by: "model" });
@@ -264,9 +201,8 @@ describe("runGroupingTurn: the reply", () => {
 
     it("ignores a label for a session it was not asked about, and an empty one", async () => {
         rpc.agentGroup.mockResolvedValue({ labels: { s1: "  ", stranger: "Thesis", s2: " Trip " } });
-        const { runGroupingTurn, places } = await fresh();
-        runGroupingTurn([sess("s1"), sess("s2")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
+        const { sortIntoBlocks, places } = await fresh();
+        await sortIntoBlocks([sess("s1"), sess("s2")], []);
         expect(Object.keys(places())).toEqual(["s2"]);
         expect(places().s2.block).toBe("label:Trip");
     });
@@ -274,131 +210,38 @@ describe("runGroupingTurn: the reply", () => {
     it("never overwrites a session the person moved by hand while the call was out", async () => {
         let reply!: (v: unknown) => void;
         rpc.agentGroup.mockReturnValue(new Promise((resolve) => (reply = resolve)));
-        const { runGroupingTurn, moveToBlock, places } = await fresh();
-        runGroupingTurn([sess("s1"), sess("s2")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
+        const { sortIntoBlocks, moveToBlock, places } = await fresh();
+        const sorting = sortIntoBlocks([sess("s1"), sess("s2")], []);
         await moveToBlock("s1", "label:Mine");
         reply({ labels: { s1: "Model's idea", s2: "Model's idea" } });
-        await vi.advanceTimersByTimeAsync(0);
+        await sorting;
         expect(places().s1).toMatchObject({ block: "label:Mine", by: "hand" });
         expect(places().s2).toMatchObject({ block: "label:Model's idea", by: "model" });
     });
 
-    it("sets groupingUnavailableAtom on {unavailable: nokey} and writes no place", async () => {
-        rpc.agentGroup.mockResolvedValue({ labels: {}, unavailable: "nokey" });
-        const { runGroupingTurn, groupingUnavailableAtom, globalStore } = await fresh();
-        expect(globalStore.get(groupingUnavailableAtom)).toBe("");
-        runGroupingTurn([sess("s1")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(globalStore.get(groupingUnavailableAtom)).toBe("nokey");
-        expect(rpc.setMeta).not.toHaveBeenCalled();
-    });
-
-    it("clears groupingUnavailableAtom once a turn runs", async () => {
+    it("sets groupingUnavailableAtom on {unavailable: nokey} and writes no place, and clears it once a sort runs", async () => {
         rpc.agentGroup.mockResolvedValueOnce({ labels: {}, unavailable: "nokey" });
         rpc.agentGroup.mockResolvedValueOnce({ labels: { s1: "Thesis" } });
-        const { runGroupingTurn, groupingUnavailableAtom, globalStore, GROUPING_RETRY_MS } = await fresh();
-        runGroupingTurn([sess("s1")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
+        const { sortIntoBlocks, groupingUnavailableAtom, globalStore } = await fresh();
+        expect(globalStore.get(groupingUnavailableAtom)).toBe("");
+        await sortIntoBlocks([sess("s1")], []);
         expect(globalStore.get(groupingUnavailableAtom)).toBe("nokey");
-        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS);
-        runGroupingTurn([sess("s1")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
+        expect(rpc.setMeta).not.toHaveBeenCalled();
+        await sortIntoBlocks([sess("s1")], []);
         expect(globalStore.get(groupingUnavailableAtom)).toBe("");
     });
-});
 
-describe("runGroupingTurn: a failed call", () => {
-    it("leaves every session unplaced, writes nothing, and asks about them again on the next turn", async () => {
+    it("leaves every session unplaced on a failed call, writes nothing, and asks again on the next press", async () => {
         rpc.agentGroup.mockRejectedValueOnce(new Error("EC-TIME: timeout waiting for response"));
         rpc.agentGroup.mockResolvedValueOnce({ labels: { s1: "Thesis", s2: "Thesis" } });
-        const { runGroupingTurn, places, groupingUnavailableAtom, globalStore, GROUPING_RETRY_MS } = await fresh();
-        runGroupingTurn([sess("s1"), sess("s2")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
+        const { sortIntoBlocks, places, globalStore, groupingBusyAtom } = await fresh();
+        await sortIntoBlocks([sess("s1"), sess("s2")], []);
         expect(rpc.setMeta).not.toHaveBeenCalled();
         expect(places()).toEqual({});
-        expect(globalStore.get(groupingUnavailableAtom)).toBe("");
-
-        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS);
-        runGroupingTurn([sess("s1"), sess("s2")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(2);
+        expect(globalStore.get(groupingBusyAtom)).toBe(false);
+        await sortIntoBlocks([sess("s1"), sess("s2")], []);
         expect(askedIds(1)).toEqual(["s1", "s2"]);
         expect(Object.keys(places()).sort()).toEqual(["s1", "s2"]);
-    });
-
-    it("does not ask about a session again right after the last turn, however often the rail hands it over", async () => {
-        rpc.agentGroup.mockRejectedValue(new Error("boom"));
-        const { runGroupingTurn, GROUPING_RETRY_MS } = await fresh();
-        runGroupingTurn([sess("s1")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        for (let i = 0; i < 5; i++) {
-            runGroupingTurn([sess("s1")], []);
-            await vi.advanceTimersByTimeAsync(WINDOW);
-        }
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
-        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS);
-        runGroupingTurn([sess("s1")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(2);
-    });
-
-    it("waits twice as long after each failed ask about the same session", async () => {
-        rpc.agentGroup.mockRejectedValue(new Error("EC-TIME: timeout waiting for response"));
-        const { runGroupingTurn, GROUPING_RETRY_MS } = await fresh();
-        const turn = async () => {
-            runGroupingTurn([sess("s1")], []);
-            await vi.advanceTimersByTimeAsync(WINDOW);
-        };
-        await turn();
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
-        // one miss: asked again once the base wait has passed since the call started
-        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS);
-        await turn();
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(2);
-        // two misses: the base wait is not enough any more...
-        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS);
-        await turn();
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(2);
-        // ...twice it is (the turn above already spent one window of it)
-        await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MS - WINDOW);
-        await turn();
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(3);
-    });
-
-    it("leaves a session the reply did not name unplaced and waits before asking about it again", async () => {
-        rpc.agentGroup.mockResolvedValue({ labels: { s1: "Thesis" } });
-        const { runGroupingTurn, places } = await fresh();
-        runGroupingTurn([sess("s1"), sess("s2")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(Object.keys(places())).toEqual(["s1"]);
-        runGroupingTurn([sess("s2")], ["Thesis"]);
-        await vi.advanceTimersByTimeAsync(WINDOW * 2);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe("runGroupingTurn: one call at a time", () => {
-    it("folds a turn raised while one is in flight into the next one", async () => {
-        let reply!: (v: unknown) => void;
-        rpc.agentGroup.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
-        rpc.agentGroup.mockResolvedValue({ labels: {} });
-        const { runGroupingTurn } = await fresh();
-        runGroupingTurn([sess("s1")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
-
-        // s3 opens while the first call is out, and the rail hands s1 over again: neither starts a second call
-        runGroupingTurn([sess("s1"), sess("s3")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW * 3);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(1);
-
-        reply({ labels: { s1: "Thesis" } });
-        await vi.advanceTimersByTimeAsync(WINDOW);
-        expect(rpc.agentGroup).toHaveBeenCalledTimes(2);
-        expect(askedIds(1)).toEqual(["s3"]);
     });
 });
 
@@ -670,9 +513,8 @@ describe("the made list follows the places", () => {
 
     it("keeps the list through a model turn, and drops a key no place points at", async () => {
         rpc.agentGroup.mockResolvedValue({ labels: { s2: "Docs" } });
-        const { runGroupingTurn, made } = await fresh({ s1: hand("label:Mine", 1) }, ["label:Mine", "label:Dangling"]);
-        runGroupingTurn([sess("s2")], []);
-        await vi.advanceTimersByTimeAsync(WINDOW);
+        const { sortIntoBlocks, made } = await fresh({ s1: hand("label:Mine", 1) }, ["label:Mine", "label:Dangling"]);
+        await sortIntoBlocks([sess("s2")], []);
         expect(lastWrittenMade()).toEqual(["label:Mine"]);
         expect(made()).toEqual(["label:Mine"]);
     });
