@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.13 — 2026-12-13
+
 ### Fixed
 
 - Agents: closing a pinned agent unpins it, so resuming its session later brings it back unpinned; it used to come
