@@ -56174,6 +56174,8 @@ const agentListFlat = {
                     })(),
                     homeFaint: document.querySelector('[data-tree-where="${ALF.home}"] span')?.classList.contains("text-ink-faint") ?? false,
                     bubbleWhere: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => document.querySelector('[data-tree-where="' + id + '"] [data-tree-where-board]')?.textContent?.trim() ?? null),
+                    // a board's second line names the agent that drew it, not its project
+                    boardBy: document.querySelector('[data-tree-board="${ALF_BOARD.id}"] [data-tree-board-by]')?.textContent?.trim() ?? null,
                     boardProject: document.querySelector('[data-tree-board="${ALF_BOARD.id}"] [data-tree-row-project]')?.getAttribute("data-tree-row-project") ?? null,
                     runProject: document.querySelector("[data-agent-run-row] [data-tree-row-project]")?.getAttribute("data-tree-row-project") ?? null,
                 };
@@ -56182,7 +56184,7 @@ const agentListFlat = {
             // What's new's picture of this feature (CHANGELOG's big line)
             await h.whatsnewShot("agent-list-flat", { selector: "[data-agent-tree]", version: "1.16.0", pad: 8, size: { width: 640, height: 320 } }).catch((e) => console.log(`whatsnew shot agent-list-flat: ${e.message}`));
             rec(
-                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal in its line's muted ink, the agent with no project \"no folder\" fainter; portfolio-journal reads whole and its model gives way, arcterm keeps its model; each bubble names its project › its board; the board row and the run row name their projects",
+                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal in its line's muted ink, the agent with no project \"no folder\" fainter; portfolio-journal reads whole and its model gives way, arcterm keeps its model; each bubble names its project › its board; the board row names the agent that drew it and the run row its project",
                 up &&
                     flat1.mode === "flat" &&
                     flat1.folders === 0 &&
@@ -56194,7 +56196,8 @@ const agentListFlat = {
                     flat1.arcModelShown === true &&
                     flat1.homeFaint &&
                     flat1.bubbleWhere.every((w) => w === ALF_BOARD.name) &&
-                    flat1.boardProject === ALF_BOARD.project &&
+                    flat1.boardBy === "bubble one" &&
+                    flat1.boardProject == null &&
                     flat1.runProject === "arcterm",
                 { up, ...flat1 }
             );
@@ -56207,7 +56210,7 @@ const agentListFlat = {
             const extras = await boardFolds();
             await h.shot(ALF_SHOT(2, "ByProject"));
             rec(
-                "2. ByProject: Settings → Appearance → Agent list → By project writes agent.tree.mode \"project\"; the Agent surface has folder rows again and the board row has no chevron, count or second line",
+                "2. ByProject: Settings → Appearance → Agent list → By project writes agent.tree.mode \"project\"; the Agent surface has folder rows again and the board row has no chevron or count",
                 toProject && stored === "project" && folders && extras === 0,
                 { toProject, stored, folders, extras }
             );
@@ -56357,10 +56360,11 @@ const agentListFlat = {
             await AC.agentPage(h, `${ALF_DND} await finish(${q(ALF.gold)}); return true;`);
             const stored7 = await order();
             const goldAt = stored7.indexOf(`agent:${ALF.gold}`);
-            const others = ALF_ORDER.filter((k) => k !== `agent:${ALF.gold}` && k !== `agent:${ALF.pin}`).map((k) => stored7.indexOf(k));
+            // the board's key stays where it was: the board stands in the Boards block after the agent rows, whatever its place
+            const others = ALF_ORDER.filter((k) => k !== `agent:${ALF.gold}` && k !== `agent:${ALF.pin}` && !k.startsWith("board:")).map((k) => stored7.indexOf(k));
             await h.shot(ALF_SHOT(7, "Motion-Drag-Dropped"));
             rec(
-                "7. Motion-Drag (Flat): the gold agent over the first unpinned gap shows a 2px line; the pinned agent over a gap with unpinned items on both sides shows none; dropping the gold agent there puts its row first below the pinned one and writes agent:gold ahead of the other unpinned keys",
+                "7. Motion-Drag (Flat): the gold agent over the first unpinned gap shows a 2px line; the pinned agent over a gap with unpinned items on both sides shows none; dropping the gold agent there puts its row first below the pinned one and writes agent:gold ahead of the other unpinned items' keys (the board's stays put: it stands in the Boards block)",
                 pinned &&
                     lineOn.started &&
                     lineOn.on === true &&

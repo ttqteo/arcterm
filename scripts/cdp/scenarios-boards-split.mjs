@@ -180,9 +180,9 @@ export default function (kit) {
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
     // board.bubbles: which agents are bubbles of which board (saved), so the run starts with none and leaves none
     // board.unread: the boards' drawings not seen yet, so the run starts with none and leaves the person's as they were
-    // agent.tree.boardsopen: the steps read the boards' tree rows, which a folder (or By work's top) with two or more
-    // boards gathers under a Boards fold (boardgroups.ts); the run opens that fold wherever the list draws it
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.header.buttons", "board.bubbles", "board.tree.hidden", "board.unread", "agent.tree.boardsopen"];
+    // agent.tree.collapsedblocks: the steps read the boards' tree rows, which a folded Boards divider (flatlist.ts, every
+    // mode) shuts; the run starts with every block open
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.header.buttons", "board.bubbles", "board.tree.hidden", "board.unread", "agent.tree.collapsedblocks"];
 
     const rosterRows = (ctx) =>
         [ctx.agent, ctx.other, ctx.third, ctx.fourth].filter(Boolean).map((tab, i) => ({
@@ -239,7 +239,7 @@ export default function (kit) {
                 await h.ev(`localStorage.removeItem("agent.openboards")`);
                 await h.ev(`localStorage.removeItem("board.bubbles")`);
                 await h.ev(`localStorage.removeItem("board.unread")`);
-                await h.ev(`localStorage.setItem("agent.tree.boardsopen", ${q(JSON.stringify(["work", "flat", `project:${PROJECT}`]))})`);
+                await h.ev(`localStorage.removeItem("agent.tree.collapsedblocks")`);
                 if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
                 await h.goto("agent");
 

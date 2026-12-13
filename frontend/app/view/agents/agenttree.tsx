@@ -112,7 +112,7 @@ import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/board
 import { showLibraryBoard } from "../library/librarystore";
 import { activeNavRows } from "./activenav";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
-import { blockDropTarget, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
+import { blockDropTarget, isBoardsBlock, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
 import {
     centerModeAtom,
     heldSelAtom,
@@ -141,6 +141,7 @@ import {
     agentDigits,
     agentsElsewhere,
     ALL_PROJECTS,
+    boardChatLine,
     councilRowsByProject,
     folderCounts,
     HOME_PROJECT,
@@ -198,7 +199,6 @@ import { jumpLabel, offscreenWaits, waitsOnYou, type WaitRect } from "./askingju
 import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
-import { boardFoldId, groupBoards } from "./boardgroups";
 import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
 import { BrainstormRowLine } from "./brainstormrowline";
 import { runStepView, runTreeText } from "./brainstormrunmodel";
@@ -259,16 +259,11 @@ import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHe
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
 import { canPin, PIN_CAP, pinCount, pinnedAgentIds, pinRefusedMessage, type PinMarks } from "./pinmodel";
 import { pinMarksAtom, setPinned } from "./pinstore";
-import {
-    collapsedBlocksAtom,
-    collapsedProjectsAtom,
-    openBoardGroupsAtom,
-    pinnedProjectsAtom,
-    toggleFold,
-} from "./projectfoldstore";
+import { collapsedBlocksAtom, collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import {
     blockRenameId,
+    boardsKept,
     effortTitleMap,
     foldMarks,
     groupingSessions,
@@ -4386,21 +4381,14 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     return { show, onContextMenu, selected: onStage };
 }
 
-// A board, a peer of the folder's agents (agentsidebarmodel.ts's "board" row): only the board's name. Its bubbles keep
-// their own rows, each with ` › <board>` (WhereLabel), and the chat it reads is named in its tooltip. A click opens it on
-// the stage; it reads as open while it is the board in front. No focus target: j/k and Ctrl+Tab step over it.
-function BoardRow({
-    model,
-    row,
-    showProject,
-}: {
-    model: AgentsViewModel;
-    row: Extract<ProjectTreeRow, { kind: "board" }>;
-    showProject?: boolean; // the Flat list names the project the board is in, on its second line
-}) {
+// A board, under its Boards divider (agentsidebarmodel.ts's "board" row): the board's name, and on a second line the
+// agent that drew it (the chat it reads), or `<name> · closed` in the faint tone once that chat has closed; a board that
+// never had a chat has one line. Its bubbles keep their own rows, each with ` › <board>` (WhereLabel). A click opens it
+// on the stage; it reads as open while it is the board in front. No focus target: j/k and Ctrl+Tab step over it.
+function BoardRow({ model, row }: { model: AgentsViewModel; row: Extract<ProjectTreeRow, { kind: "board" }> }) {
     const { show, onContextMenu, selected: open } = useBoardActions(model, row);
     const renaming = useAtomValue(renamingRowAtom) === boardRenameId(row);
-    const where = showProject ? rowProjectLabel(row.project) : "";
+    const drawnBy = boardChatLine(row);
     // lit while the pointer is on one of its bubbles' rows (bubbleHoverProps); only this row redraws when it changes
     const key = `${row.boardProject}/${row.boardId}`;
     const lit = useAtomValue(useMemo(() => atom((get) => get(hoveredBubbleBoardAtom) === key), [key])) && !open;
@@ -4421,10 +4409,7 @@ function BoardRow({
                 open ? "bg-surface-selected" : "hover:bg-surface-hover",
                 lit && "isolate"
             )}
-            // one level in under its Boards fold (boardgroups.ts), on the fold's guide
-            style={row.group != null ? { paddingLeft: levelPad(1) } : undefined}
         >
-            {row.group != null ? <Guides depth={1} /> : null}
             {lit ? <OriginLitWash /> : null}
             {/* line 1, as an agent's: the glyph and the name */}
             <div className="flex min-w-0 items-center gap-[9px]">
@@ -4461,47 +4446,18 @@ function BoardRow({
                 )}
                 {unread > 0 ? <BoardUnreadBadge count={unread} attr="data-tree-board-unread" /> : null}
             </div>
-            {/* line 2, the Flat list's only: the project the board is in, as every Flat row has it */}
-            {where !== "" ? (
+            {/* line 2, as an agent's meta line: the agent that drew it, faint once its chat has closed */}
+            {drawnBy !== "" ? (
                 <div className={cn(CONVERSATION_META, "mt-[3px]")}>
                     <span
-                        data-tree-row-project={row.project}
-                        className={cn("min-w-0 truncate", row.project === HOME_PROJECT && "text-ink-faint")}
+                        data-tree-board-by={row.chatId}
+                        data-tree-board-closed={row.chatClosed ? "" : undefined}
+                        className={cn("min-w-0 truncate", row.chatClosed && "text-ink-faint")}
                     >
-                        {where}
+                        {drawnBy}
                     </span>
                 </div>
             ) : null}
-        </div>
-    );
-}
-
-// The fold over a folder's (or By work block's) boards once it lists two or more (boardgroups.ts): the board glyph, how
-// many it holds, and while folded how many of them stay drawn under it anyway (the board on the stage, the unread ones).
-// A click opens or folds it; which are open is kept per machine (openBoardGroupsAtom). No focus target, as a board.
-function BoardsFoldRow({ row, onToggle }: { row: Extract<ProjectTreeRow, { kind: "boards" }>; onToggle: () => void }) {
-    const hidden = row.count - row.shown;
-    return (
-        <div
-            data-tree-boards={row.key}
-            data-tree-boards-open={row.open ? "" : undefined}
-            role="button"
-            tabIndex={-1}
-            aria-expanded={row.open}
-            title={row.open ? "Fold the boards" : `Show all ${row.count} boards`}
-            onClick={onToggle}
-            className="relative flex min-w-0 cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] text-secondary transition-colors duration-[140ms] hover:bg-surface-hover hover:text-primary"
-        >
-            <Slot>
-                <LayoutDashboard size={12} aria-hidden className="text-muted" />
-            </Slot>
-            <span className="min-w-0 flex-1 truncate text-[12px]">Boards</span>
-            <span data-tree-boards-count className="text-[10.5px] tabular-nums text-muted">
-                {row.open || hidden === row.count ? row.count : `+${hidden}`}
-            </span>
-            <span className="flex text-muted">
-                {row.open ? <ChevronDown size={10} aria-hidden /> : <ChevronRight size={10} aria-hidden />}
-            </span>
         </div>
     );
 }
@@ -5022,7 +4978,8 @@ function SparkMark() {
 }
 
 // Where a block came from, as a 10px mark: the initiative's diamond, the model's rays, the hand of a block the person
-// made by hand (an agent they moved into it), none for Other. There is no folder mark: By work never cuts by project.
+// made by hand (an agent they moved into it), the board glyph for Boards, none for Other. There is no folder mark: By
+// work never cuts by project.
 function BlockMark({ source }: { source: DividerBlock["source"] }) {
     switch (source) {
         case "effort":
@@ -5044,6 +5001,16 @@ function BlockMark({ source }: { source: DividerBlock["source"] }) {
                     strokeWidth={2}
                     aria-hidden
                     data-block-icon="hand"
+                    className="flex-none text-ink-faint"
+                />
+            );
+        case "boards":
+            return (
+                <LayoutDashboard
+                    size={10}
+                    strokeWidth={2}
+                    aria-hidden
+                    data-block-icon="boards"
                     className="flex-none text-ink-faint"
                 />
             );
@@ -5165,7 +5132,10 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 // the right edge: no caps, no background, no box, one step of tone and a rule. Every block but Other drags, which reorders
 // the blocks (Other is always last), and a label block's right-click menu renames it or merges it into another block.
 // A press on the chevron, the mark or the label folds the block (its rows go, the divider stays) or opens it again; every
-// block starts open. A folded block that holds an asking agent says so on its divider, so folding never hides a question.
+// block starts open. A folded block keeps the agent open and the ones asking drawn under its divider. A Boards divider
+// (By work's and Flat's Boards block, a folder's in By project) is drawn by the same component, with no drag and no menu,
+// and goes by `data-boards-divider` instead of `data-block-divider`, which names a work block; folded, it keeps the board
+// on the stage and the unread ones drawn.
 function BlockDivider({
     block,
     renaming,
@@ -5181,9 +5151,10 @@ function BlockDivider({
 }) {
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
+    const identity = { [block.source === "boards" ? "data-boards-divider" : "data-block-divider"]: block.key };
     return (
         <div
-            data-block-divider={block.key}
+            {...identity}
             data-block-source={block.source}
             data-block-count={block.count}
             data-block-folded={open ? undefined : ""}
@@ -5488,32 +5459,23 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         pinnedAgents,
         laterAgents,
     };
-    // An item the list shows for the first time takes its place in the hand-set order (reconcileOrder): by its anchor (a
-    // board just drawn, right above the item its chat is in), else at the front. The list is drawn with that order at
-    // once, not a frame later, so a new board never shows at the top first; the store follows in the effect.
-    // reconcileOrder hands back the stored array itself when nothing is new.
+    // An item the list shows for the first time takes its place in the hand-set order (reconcileOrder): by its anchor (the
+    // places its nested agents had), else at the front, so a board just drawn heads its Boards block. The list is drawn
+    // with that order at once, not a frame later, so a new item never shows somewhere else first; the store follows in the
+    // effect. reconcileOrder hands back the stored array itself when nothing is new.
     const storedRows = sidebarRows(treeInput, { mode, order: treeOrder, blocks });
     const itemKeys = storedRows.flatMap((r) => treeItemKey(r) ?? []);
     const anchors = orderAnchors(storedRows);
     const placedOrder = reconcileOrder(treeOrder, itemKeys, anchors);
     const orderedRows =
         placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, blocks });
-    // each folder's (By work: each block's) boards under one Boards fold once it lists two or more: folded, only the board
-    // on the stage and those with a drawing you have not seen stay drawn (boardgroups.ts)
-    const openBoardGroups = useAtomValue(openBoardGroupsAtom);
+    // the blocks the person folded (By work's, and the Boards dividers of every mode): their dividers are marked, and
+    // their rows stay in the list but shut (`shut[i]`), so they close on the spring instead of leaving it, and open from
+    // where they are (foldmotion.ts shutVariants). The item of the agent open and of one asking you stay drawn under the
+    // fold, and under Boards the board on the stage and those with a drawing you have not seen
     const stageBoard = useAtomValue(stageShownAtom(model));
-    const unfoldedRows = groupBoards(orderedRows, {
-        leadKey: mode === "project" ? `project:${filter}` : mode,
-        open: new Set(openBoardGroups),
-        shown: stageBoard ?? undefined,
-        unread: new Set(Object.keys(unreadBoards)),
-    });
-    // the blocks the person folded: their dividers are marked, and their rows stay in the list but shut (`shut[i]`), so
-    // they close on the spring instead of leaving it, and open from where they are (foldmotion.ts shutVariants). The item
-    // of the agent open and of one asking you stay drawn under the fold
-    const folding = mode === "work" ? foldMarks(unfoldedRows, collapsedBlocks, focusId) : null;
-    const rows = folding?.rows ?? unfoldedRows;
-    const shut = folding?.shut;
+    const keptBoards = useMemo(() => boardsKept(stageBoard, unreadBoards), [stageBoard, unreadBoards]);
+    const { rows, shut } = foldMarks(orderedRows, collapsedBlocks, focusId, keptBoards);
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
@@ -5537,7 +5499,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         if (sessions.length > 0) {
             runGroupingTurn(
                 sessions,
-                knownLabels(unfoldedRows.flatMap((r) => (r.kind === "divider" && r.block != null ? [r.block] : [])))
+                knownLabels(orderedRows.flatMap((r) => (r.kind === "divider" && r.block != null ? [r.block] : [])))
             );
         }
     });
@@ -5560,7 +5522,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         [attention, lineage.runs, agents, queue]
     );
     // numbered as Alt+1..9 reach them: focusAgentAt walks activeNavOrder, which builds this list from the same inputs
-    const digits = agentDigits(treeNavIds(shut != null ? rows.filter((_, j) => !shut[j]) : rows));
+    const digits = agentDigits(treeNavIds(rows.filter((_, j) => !shut[j])));
     // The multi-selection: Ctrl/Cmd+click and Shift+click pick agent rows (agenttreemodel.ts) beside the focused agent.
     // A row that leaves the tree (closed, folded, filtered out) leaves the selection; the right-click menu of a picked
     // row offers Discuss together from two claude or pi agents, and Pair: worker + judge from exactly two that are in no
@@ -5699,27 +5661,19 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         entranceRef.current = computeEntrances(entranceRef.current, "agents", rowIds).state;
     }, [idsKey]);
     // a folder folding or opening moves its rows as one (foldmotion.ts): each row knows its folder, and the folders this
-    // render opened are the ones the last commit had folded. A board under a Boards fold (boardgroups.ts) moves with that
-    // fold instead, as `boards:<key>`: shut while the fold is, and while the folder it sits in is
-    const foldAt = rowProjects(rows).map((p, j) => {
-        const r = rows[j];
-        return r.kind === "board" && r.group != null ? boardFoldId(r.group) : p;
-    });
-    const folded = [
-        ...collapsedList,
-        ...collapsedList.map((p) => boardFoldId(`project:${p}`)),
-        ...rows.flatMap((r) => (r.kind === "boards" && !r.open ? [boardFoldId(r.key)] : [])),
-    ];
-    const foldedKey = folded.join("\n");
-    const foldedBefore = useRef(folded);
-    const opened = newlyOpened(foldedBefore.current, folded);
+    // render opened are the ones the last commit had folded
+    const foldAt = rowProjects(rows);
+    const foldedKey = collapsedList.join("\n");
+    const foldedBefore = useRef(collapsedList);
+    const opened = newlyOpened(foldedBefore.current, collapsedList);
     useLayoutEffect(() => {
-        foldedBefore.current = folded;
+        foldedBefore.current = collapsedList;
     }, [foldedKey]);
-    const fold: FoldCustom = { collapsed: folded, opened };
-    // By work's rows can be shut under a folded block: their variants carry "shut" (only there, so Flat and By project
-    // keep the variants they had)
-    const blockShut = (v: Variants): Variants => (mode === "work" ? shutVariants(v, reduceMotion) : v);
+    const fold: FoldCustom = { collapsed: collapsedList, opened };
+    // the rows a folded block can shut carry "shut" in their variants: every row of By work, and a board under a Boards
+    // divider in Flat and By project (their other rows keep the variants they had)
+    const blockShut = (v: Variants, r: ProjectTreeRow): Variants =>
+        mode === "work" || r.kind === "board" ? shutVariants(v, reduceMotion) : v;
     const foldIn = (i: number) => foldAt[i] != null && opened.includes(foldAt[i] as string);
 
     // the block each gap lies in, and the block keys as drawn, which a dragged divider's drop seeds the order from
@@ -5749,19 +5703,13 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     </>
                 );
             }
+            // the gap against the blocks: By work's, and the Boards dividers every mode has (itemDropPlan)
             const top = dropTarget(rows, at, pinnedAgents);
             const last = atEnd ? dropTarget(rows, rows.length, pinnedAgents) : null;
-            const inBlocks = mode === "work";
             return (
                 <>
                     {top != null ? (
-                        <TreeGap
-                            id={`${at}`}
-                            gap={top}
-                            drag={treeDrag}
-                            mode={mode}
-                            drop={inBlocks ? blockDropTarget(rows, at) : undefined}
-                        />
+                        <TreeGap id={`${at}`} gap={top} drag={treeDrag} mode={mode} drop={blockDropTarget(rows, at)} />
                     ) : null}
                     {last != null ? (
                         <TreeGap
@@ -5769,7 +5717,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             gap={last}
                             drag={treeDrag}
                             mode={mode}
-                            drop={inBlocks ? blockDropTarget(rows, rows.length) : undefined}
+                            drop={blockDropTarget(rows, rows.length)}
                             end
                         />
                     ) : null}
@@ -5788,17 +5736,17 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 return body;
             }
             const pinned = row.kind === "parent" && pinnedAgents.has(row.agent.id);
-            // under By work the drop also needs the session that files the item and the block
-            // it is drawn under (railblocks.ts itemDropPlan); a pinned agent has no block of its
-            // own to leave, and a board, a council, a run with no lead or an agent with no
-            // transcript no session to file
+            // the drop also needs the block the item is drawn under (railblocks.ts itemDropPlan: a board's is its
+            // Boards divider's, in every mode) and under By work the session that files it; a pinned agent has no block
+            // of its own to leave, and a board, a council, a run with no lead or an agent with no transcript no session
+            // to file
             const head = row.kind === "parent" || row.kind === "lead" ? row.agent : undefined;
             const item: TreeItemDrag = {
                 key: itemKey,
                 pinned,
                 project: row.project,
                 ...(mode === "work" && head != null && !pinned ? { session: laterKey(head.transcriptPath) } : {}),
-                ...(mode === "work" && !pinned ? { block: blockDropTarget(rows, i).inside ?? undefined } : {}),
+                ...(!pinned ? { block: blockDropTarget(rows, i).inside ?? undefined } : {}),
             };
             return (
                 <div
@@ -5817,7 +5765,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 key={key}
                 layout="position"
                 className={cn("relative", rowIndent(filtered))}
-                variants={blockShut(foldVariants(foldAt[i]))}
+                variants={blockShut(foldVariants(foldAt[i]), r)}
                 custom={fold}
                 initial={foldIn(i) ? "foldIn" : false}
                 animate={shut?.[i] ? "shut" : "animate"}
@@ -5891,8 +5839,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             }
                             renaming={renamingRow === blockRenameId(block.key)}
                             onMenu={isLabelBlock(block.key) ? (e) => openBlockMenu(block, e) : undefined}
+                            // Other is always last and Boards stands before it: neither has a place in the block order
                             drag={
-                                block.key === OTHER_BLOCK
+                                block.key === OTHER_BLOCK || isBoardsBlock(block.key)
                                     ? undefined
                                     : {
                                           start: (e) => beginTreeDrag(e, { divider: block.key }),
@@ -5942,18 +5891,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     />
                 );
             case "board":
-                return plain(
-                    `board-${r.boardProject}/${r.boardId}`,
-                    <BoardRow model={model} row={r} showProject={flatHeads} />
-                );
-            case "boards":
-                return plain(
-                    `boards-${r.key}`,
-                    <BoardsFoldRow
-                        row={r}
-                        onToggle={() => globalStore.set(openBoardGroupsAtom, (list) => toggleFold(list, r.key))}
-                    />
-                );
+                return plain(`board-${r.boardProject}/${r.boardId}`, <BoardRow model={model} row={r} />);
             case "split":
                 return plain(
                     `split-${r.project}`,
@@ -6115,7 +6053,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 key={key}
                 layout="position"
                 className={cn("relative", rowIndent(filtered))}
-                variants={blockShut(foldVariants(foldAt[i], cardVariants))}
+                variants={blockShut(foldVariants(foldAt[i], cardVariants), r)}
                 custom={fold}
                 initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
                 animate={shut?.[i] ? "shut" : "animate"}
@@ -6186,7 +6124,12 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         key="pinned-block"
                         data-agent-pinned-block
                         {...pinnedBlockMotion}
-                        className="flex max-h-[33%] flex-none flex-col border-b border-border bg-surface-raised"
+                        // the rule under it closes the pinned block while rows follow it, so the rows after it (a
+                        // council, a queued plan, a split …) never read as pinned
+                        className={cn(
+                            "flex max-h-[33%] flex-none flex-col bg-surface-raised",
+                            rows.length > pinnedCount && "border-b border-border"
+                        )}
                     >
                         <div
                             data-agent-pinned-scroll
