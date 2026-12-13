@@ -28,6 +28,7 @@ import {
 import { mergeTaken } from "./chattakeback";
 import { messageWithAttachments, type Attachment } from "./composerattachments";
 import { useFallingAsleep, type FallAsleepPhase } from "./fallasleepstore";
+import { bumpAgentInTree } from "./treeviewstore";
 import { setWakeDraft, useWakeDraft, useWaking, wakeDraftsAtom } from "./wakingstore";
 
 // one line at 12px (rows={1}: the default two rows would set the floor instead); it grows as text wraps
@@ -191,6 +192,7 @@ export function useAgentSend(
             const words = expandPastes(text, true).trim();
             if (words !== "" && answerAgentAsk(askModel, agent.id, {}, { 0: words })) {
                 setWakeDraft(agent.id, "");
+                bumpAgentInTree(agent.id);
                 onDelivered?.();
                 return true;
             }
@@ -199,6 +201,7 @@ export function useAgentSend(
             const id = agent.id;
             const own = text.trim();
             setSending(true);
+            bumpAgentInTree(id);
             if (wakeClears) {
                 setWakeDraft(id, "");
             }
@@ -311,6 +314,10 @@ export function useAgentSend(
             });
         }
         setText("");
+        // a message you sent brings its agent's row to the top of its block, folder or list
+        if (agent != null) {
+            bumpAgentInTree(agent.id);
+        }
         return true;
     };
     return { text, setText, message, canSend, waking, fallingAsleep, send };

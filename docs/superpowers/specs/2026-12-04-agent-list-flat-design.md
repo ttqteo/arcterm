@@ -78,6 +78,10 @@ Thứ tự:
 - Mục mới vào đầu, ngay dưới các mục đã pin.
 - Mục đã đi rồi quay lại (agent được đánh thức) đứng lại chỗ cũ, nếu id của nó còn trong danh sách.
 - Trạng thái đổi thì không row nào di chuyển.
+- Ngoại lệ duy nhất (2026-12-13): bạn gửi tin cho một agent từ composer của arcterm (gửi thường, gửi đánh thức agent
+  ngủ, trả lời câu hỏi của nó) thì mục của nó lên đầu thứ tự (`bumpAgentInTree`), nên đứng đầu block, folder hay danh
+  sách; agent đã pin thì đứng đầu nhóm Pinned. Gõ thẳng vào TUI hay tin agent khác gửi qua `wsh agents send` không
+  tính, vì hook không phân biệt được hai thứ đó.
 
 Cuối danh sách:
 1. Một row **"N asleep"** chung cho mọi project. Agent ngủ được gom theo quy tắc `sleeperIds` hiện có: sau 5 phút, trừ

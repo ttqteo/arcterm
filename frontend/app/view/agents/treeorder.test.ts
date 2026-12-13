@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { ProjectTreeRow } from "./agentsidebarmodel";
 import type { AgentVM } from "./agentsviewmodel";
 import {
+    agentItemKeys,
     applyDrop,
     applyOrder,
+    bumpKey,
     canDrop,
     dropTarget,
     moveKey,
@@ -119,6 +121,44 @@ describe("reconcileOrder", () => {
     it("a new key whose anchors the order does not hold still goes first", () => {
         const anchors = new Map([["board:p/new", ["agent:gone"]]]);
         expect(reconcileOrder(["agent:a"], ["board:p/new", "agent:a"], anchors)).toEqual(["board:p/new", "agent:a"]);
+    });
+});
+
+describe("agentItemKeys", () => {
+    it("maps an agent on its own to its key, a lead to its run, and a nested agent to the item it sits in", () => {
+        const rows = [
+            parent("a"),
+            { kind: "lead", agent: vm("l"), project: "arcterm", run, open: true, live: 0 } as ProjectTreeRow,
+            parent("w", "arcterm", { depth: 1 }),
+            parent("b"),
+            parent("c", "arcterm", { depth: 1 }),
+        ];
+        expect(agentItemKeys(rows)).toEqual(
+            new Map([
+                ["a", "agent:a"],
+                ["l", "run:r1"],
+                ["w", "run:r1"],
+                ["b", "agent:b"],
+                ["c", "agent:b"],
+            ])
+        );
+    });
+    it("a group row ends the item before it", () => {
+        const rows = [parent("a"), group("thesis"), parent("x", "thesis", { depth: 1 })];
+        expect(agentItemKeys(rows).has("x")).toBe(false);
+    });
+});
+
+describe("bumpKey", () => {
+    it("moves the key to the front and keeps the rest in order", () => {
+        expect(bumpKey(["agent:a", "agent:b", "agent:c"], "agent:c")).toEqual(["agent:c", "agent:a", "agent:b"]);
+    });
+    it("hands back the stored array when the key already leads", () => {
+        const stored = ["agent:a", "agent:b"];
+        expect(bumpKey(stored, "agent:a")).toBe(stored);
+    });
+    it("puts a key it does not hold in front", () => {
+        expect(bumpKey(["agent:a"], "run:r1")).toEqual(["run:r1", "agent:a"]);
     });
 });
 
