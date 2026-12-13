@@ -1441,20 +1441,28 @@ export function buildStudyBindings(handlers: {
 
 // The Study surface's Read tab (StudyReadView activates them while it is mounted): Enter, Space and j go to the next part
 // of the text, k back one, l reads the part on show aloud (or stops it) and w adds the selected word to the notebook. Not
-// in a text field, so the summary box takes its own Enter, Space and letters (Ctrl+Enter checks, in the box). Enter and
-// Space also stand down while a button has the focus, which presses itself; a tab of the strip is no such button (its press
-// only selects the tab already open), so the person who just clicked Read can go on with the keys. A handler says whether
-// it applied: Next on the summary step, Back on the first part, Listen with no voice and w with nothing selected pass, so
-// the key still reaches the page.
+// in a text field, so the summary box takes its own Enter, Space and letters (Ctrl+Enter checks, in the box). The tab
+// strip is `data-owns-keys`, so the dispatcher counts the focus on one of its tabs as editable; but a click on Read leaves
+// the focus on that tab, and the person who just clicked it goes on with the keys, so a focused tab of the Study surface
+// keeps them live too (not over a modal, and not in a field or any other region that owns its keys). The strip keeps its
+// own arrows, Home and End: no Read binding claims them. Enter and Space also stand down while a button has the focus,
+// which presses itself; a tab of the strip is no such button (its press only selects the tab already open). A handler says
+// whether it applied: Next on the summary step, Back on the first part, Listen with no voice and w with nothing selected
+// pass, so the key still reaches the page.
 export function buildStudyReadBindings(handlers: {
     next: () => boolean;
     back: () => boolean;
     listen: () => boolean;
     addWord: () => boolean;
 }): Binding[] {
-    const on = (ctx: KeyContext) => navigate(ctx) && ctx.surface === "study";
+    const focused = () => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null));
+    const studyTabFocused = () => {
+        const el = focused();
+        return el?.getAttribute?.("role") === "tab" && el.closest?.("[data-study-surface]") != null;
+    };
+    const on = (ctx: KeyContext) => ctx.surface === "study" && (navigate(ctx) || (!ctx.modalOpen && studyTabFocused()));
     const buttonFocused = () => {
-        const el = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
+        const el = focused();
         return el?.tagName === "BUTTON" && el.getAttribute("role") !== "tab";
     };
     const onKey = (ctx: KeyContext) => on(ctx) && !buttonFocused();
