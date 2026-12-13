@@ -18,6 +18,7 @@ import { useAtomValue } from "jotai";
 import { Check, Volume2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState, type KeyboardEvent } from "react";
+import { StudyFixList } from "./studyfixlist";
 import {
     checkStudyToday,
     leaveCheckedItem,
@@ -579,34 +580,7 @@ function Result({
                 </div>
             ) : null}
             <div className="flex flex-col gap-[8px] rounded-[12px] border border-edge-mid p-[10px] text-[12.5px] leading-[1.5]">
-                {fixes.length > 0 ? (
-                    <div data-study-fixes className="flex flex-col gap-[2px]">
-                        <span className={LABEL}>Fix</span>
-                        {fixes.map((f, i) => (
-                            <div key={`${f.wrong}>${f.right}:${i}`} data-study-fix className="break-words">
-                                <span data-study-wrong className="text-error line-through">
-                                    {f.wrong}
-                                </span>{" "}
-                                <span aria-hidden className="text-muted">
-                                    →
-                                </span>{" "}
-                                <span data-study-right className="text-success">
-                                    {f.right}
-                                </span>
-                                {f.why ? (
-                                    <span data-study-why className="text-secondary">
-                                        {" "}
-                                        · {f.why}
-                                    </span>
-                                ) : null}
-                            </div>
-                        ))}
-                    </div>
-                ) : (
-                    <div data-study-nofix className="text-secondary">
-                        Nothing to fix.
-                    </div>
-                )}
+                <StudyFixList fixes={fixes} />
                 {item.readaloud ? (
                     <div data-study-aloud className="flex flex-col gap-[2px]">
                         <span className={LABEL}>Read this aloud</span>
