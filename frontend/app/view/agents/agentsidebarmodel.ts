@@ -355,9 +355,11 @@ export type ProjectTreeRow =
       }
     // the thin line between a project's agents and its terminals
     // `block` is set on one that opens a block of By work's list (the block's key, label, how many agents it holds and what
-    // decided it: the initiative mark, the model's grouping, the person's hand or none); the divider before a folder's
-    // terminals carries none. `asking` counts the block's items that ask; `folded` is set by railblocks.ts foldBlocks on a
-    // block the person folded, whose rows are then left out (in Other, only the sleeping ones)
+    // decided it: the initiative mark, the model's grouping, the person's hand or none), and on a Boards divider in every
+    // mode ("boards": By work's and Flat's Boards block, By project's at the end of a folder's items; flatlist.ts); the
+    // divider before a folder's terminals carries none. `folded` is set by railblocks.ts foldBlocks on a block the person
+    // folded, whose rows are then left out, save the item of the agent open and of one asking you (in Other, only the
+    // sleeping ones go; under Boards, the board on the stage and the unread ones stay)
     | {
           kind: "divider";
           project: string;
@@ -365,8 +367,7 @@ export type ProjectTreeRow =
               key: string;
               label: string;
               count: number;
-              source: "effort" | "model" | "hand" | "other";
-              asking?: number;
+              source: "effort" | "model" | "hand" | "other" | "boards";
               folded?: boolean;
               // folded Other only: how many of its items it shut, those whose agents all sleep (railblocks.ts foldMarks)
               asleep?: number;
@@ -393,24 +394,31 @@ export type ProjectTreeRow =
     | { kind: "split"; project: string; shown: boolean; cells: TabSplitCell[] }
     // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A click opens it on
     // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only). Its bubbles
-    // keep their own rows, each marked with the board (markBubbles), none under it. `group` is the key of the Boards fold
-    // it is drawn under, one level in (boardgroups.ts), when its folder or block has one.
-    | ({ kind: "board"; project: string; group?: string } & TreeBoard)
-    // the fold that gathers a folder's or a block's boards when it lists two or more (boardgroups.ts groupBoards): `key`
-    // is what the person's open set is kept by, `count` every board it gathers, `shown` how many are drawn under it now
-    // (all while open; folded, the board on the stage and those with drawings you have not seen)
-    | { kind: "boards"; project: string; key: string; count: number; shown: number; open: boolean }
+    // keep their own rows, each marked with the board (markBubbles), none under it. The list draws it under a Boards
+    // divider (flatlist.ts).
+    | ({ kind: "board"; project: string } & TreeBoard)
     | AgentBodyRow;
 
 // A board the tree lists: an open one, or a live chat's latest. `chatId` is the chat it reads
-// ("" for none), `chat` that chat's name.
+// ("" for none), `chat` that chat's name; `chatClosed` is set once that chat is no longer open, when `chat` is the name
+// the board kept (its agenttitle).
 export interface TreeBoard {
     boardProject: string;
     boardId: string;
     name: string;
     chatId: string;
     chat: string;
+    chatClosed?: boolean;
     activets: number; // the board's last turn or answer: Close keeps the row out until a later one
+}
+
+/** Pure: a board's second line in the rail: the agent that drew it (`chat`), `<name> · closed` once that chat has closed,
+ *  and "" for a board that never had a chat (no second line). */
+export function boardChatLine(b: Pick<TreeBoard, "chat" | "chatClosed">): string {
+    if (b.chat === "") {
+        return "";
+    }
+    return b.chatClosed ? `${b.chat} · closed` : b.chat;
 }
 
 // One cell of a split row. `menu` is the row menu its right-click opens, the one its own row in the tree has: an
@@ -553,6 +561,7 @@ export function treeBoards(
             name: b.name,
             chatId,
             chat: (live ? names.get(chatId) : undefined) || b.agenttitle || "",
+            ...(live ? {} : { chatClosed: true }),
             activets: b.activets,
         });
     }
