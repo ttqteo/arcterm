@@ -1199,7 +1199,10 @@ export default function (kit) {
                     );
 
                     // 21. a press on a block's divider folds it to the divider (its rows close on the spring), which keeps its
-                    // count and says how many of its agents ask; a second press opens it with every row back. dc2 asks, so its block shows "1 asking" folded.
+                    // count; an agent asking you or working stays drawn under it (railblocks.ts foldMarks), so the divider
+                    // carries no asking badge. A second press opens it with every row back. dc2 asks, and the roster's working
+                    // agents work: those alone stay drawn under the fold, the idle ones close (unread counts are emptied at the
+                    // start and no turn ends here).
                     await setRoster(h, roster(ctx, { late: true, late2: true, dc2: "asking" }));
                     await until(`!!document.querySelector('[data-agent-row="${id("dc2")}"]')`, 8000);
                     await polishNap(SETTLE_MS);
@@ -1209,30 +1212,35 @@ export default function (kit) {
                     const SHOWN21 = `((a) => { const r = document.querySelector('[data-agent-row="' + a + '"]'); const w = r?.closest("[data-agent-active-rows] > div"); return w != null && w.getBoundingClientRect().height > 0 && getComputedStyle(w).visibility !== "hidden"; })`;
                     const toggle21 = home21 != null ? `[data-block-toggle="${home21.key}"]` : null;
                     const div21 = home21 != null ? `document.querySelector('[data-block-divider="${home21.key}"]')` : "null";
-                    const folded21 = toggle21 != null && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === true && !(${SHOWN21})(${q(id("dc2"))})`, 8000));
+                    const WORKING21 = new Set(["ea", "th1", "dc1", "bub", "worker", "late", "late2"].map(id));
+                    const kept21 = (home21?.agents ?? []).filter((a) => a === id("dc2") || WORKING21.has(a)).sort();
+                    const folded21 = toggle21 != null && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === true && ${q(home21?.agents ?? [])}.filter(${SHOWN21}).length === ${kept21.length}`, 8000));
                     await polishNap(SETTLE_MS);
                     const shut21 = await h.ev(`(() => { const d = ${div21}; return d == null ? null : {
                         count: (d.querySelector("[data-block-count-text]")?.textContent ?? "").trim(),
                         text: (d.textContent ?? "").replace(/\\s+/g, " ").trim(),
                         expanded: d.querySelector("[data-block-toggle]")?.getAttribute("aria-expanded"),
-                        rows: ${q(home21?.agents ?? [])}.filter(${SHOWN21}).length,
+                        rows: ${q(home21?.agents ?? [])}.filter(${SHOWN21}).sort(),
+                        asks: (${SHOWN21})(${q(id("dc2"))}),
                     }; })()`);
                     await shot(h, "21-block-folded");
                     const opened21 = folded21 && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === false`, 8000));
                     const back21 = opened21 && (await waitBlocks((b) => b.find((x) => x.key === home21.key)?.agents.length === home21.agents.length, 8000));
                     await setRoster(h, roster(ctx, { late: true, late2: true }));
                     rec(
-                        "21. A press on a block's divider folds it: its rows go, the divider keeps its count and says 1 asking for the agent asking inside; a second press opens it with every row back",
+                        "21. A press on a block's divider folds it: its idle rows go but the agents asking or working inside, which stay drawn under it, and the divider keeps its count with no asking badge; a second press opens it with every row back",
                         home21 != null &&
                             folded21 === true &&
                             shut21 != null &&
-                            shut21.rows === 0 &&
+                            kept21.length < home21.agents.length &&
+                            JSON.stringify(shut21.rows) === JSON.stringify(kept21) &&
+                            shut21.asks === true &&
                             shut21.count === String(home21.agents.length) &&
-                            /1 asking/.test(shut21.text) &&
+                            !/asking/.test(shut21.text) &&
                             shut21.expanded === "false" &&
                             opened21 === true &&
                             back21 === true,
-                        { home21: home21?.key, folded21, shut21, opened21, back21 }
+                        { home21: home21?.key, kept21, folded21, shut21, opened21, back21 }
                     );
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));

@@ -25,13 +25,14 @@ import { pinnedAgentIds } from "./pinmodel";
 import { pinMarksAtom } from "./pinstore";
 import { collapsedBlocksAtom, collapsedProjectsAtom } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
-import { boardsKept, effortTitleMap, foldBlocks } from "./railblocks";
+import { agentsKept, boardsKept, effortTitleMap, foldBlocks } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
 import { treeFoldsAtom } from "./runlineagestore";
 import { treeServiceInput } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom } from "./servicesstore";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
 import { blockOrderAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
+import { unreadAgentsAtom } from "./unreadagentsstore";
 
 export function activeNavOrder(model: AgentsViewModel): string[] {
     return treeNavIds(activeNavRows(model));
@@ -117,5 +118,6 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
         return rows;
     }
     const kept = boardsKept(globalStore.get(stageShownAtom(model)), globalStore.get(boardUnreadAtom));
-    return foldBlocks(rows, globalStore.get(collapsedBlocksAtom), focusId, kept);
+    const keptAgents = agentsKept(focusId, globalStore.get(unreadAgentsAtom));
+    return foldBlocks(rows, globalStore.get(collapsedBlocksAtom), keptAgents, kept);
 }

@@ -33,6 +33,25 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In By work, a folded block also keeps its working agents and those with a turn you have not read in view, besides
+  the agent you have open and any asking you, so collapsing a group hides only the quiet ones.
+
+### Fixed
+
+- Opening a long Chat holds up the window for less time, up to half as long on a very long one: its tables and the
+  pinned prompt bar no longer make the whole conversation lay out again.
+
+## 1.18.13 — 2026-12-13
+
+### Fixed
+
+- Clicks no longer freeze the window for a moment while a long Chat is open: each press and each release made the whole
+  window redraw its styles, up to a third of a second apiece.
+
+## 1.18.12 — 2026-12-13
+
 ### Added
 
 - **Listen** under a study reply: it reads the reply aloud part by part, the part being read tinted so your eye can follow
