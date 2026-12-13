@@ -1439,6 +1439,83 @@ export function buildStudyBindings(handlers: {
     ];
 }
 
+// The Study surface's Read tab (StudyReadView activates them while it is mounted): Enter, Space and j go to the next part
+// of the text, k back one, l reads the part on show aloud (or stops it) and w adds the selected word to the notebook. Not
+// in a text field, so the summary box takes its own Enter, Space and letters (Ctrl+Enter checks, in the box). Enter and
+// Space also stand down while a button has the focus, which presses itself; a tab of the strip is no such button (its press
+// only selects the tab already open), so the person who just clicked Read can go on with the keys. A handler says whether
+// it applied: Next on the summary step, Back on the first part, Listen with no voice and w with nothing selected pass, so
+// the key still reaches the page.
+export function buildStudyReadBindings(handlers: {
+    next: () => boolean;
+    back: () => boolean;
+    listen: () => boolean;
+    addWord: () => boolean;
+}): Binding[] {
+    const on = (ctx: KeyContext) => navigate(ctx) && ctx.surface === "study";
+    const buttonFocused = () => {
+        const el = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
+        return el?.tagName === "BUTTON" && el.getAttribute("role") !== "tab";
+    };
+    const onKey = (ctx: KeyContext) => on(ctx) && !buttonFocused();
+    return [
+        {
+            id: "study-read:next-enter",
+            keys: "Enter",
+            group: "Study",
+            label: "Read: the next part",
+            when: onKey,
+            paletteHidden: true,
+            run: () => handlers.next(),
+        },
+        {
+            id: "study-read:next-space",
+            keys: "Space",
+            group: "Study",
+            label: "Read: the next part",
+            when: onKey,
+            paletteHidden: true,
+            run: () => handlers.next(),
+        },
+        {
+            id: "study-read:next",
+            keys: "j",
+            group: "Study",
+            label: "Read: the next part",
+            when: on,
+            paletteHidden: true,
+            run: () => handlers.next(),
+        },
+        {
+            id: "study-read:back",
+            keys: "k",
+            group: "Study",
+            label: "Read: the part before",
+            when: on,
+            paletteHidden: true,
+            run: () => handlers.back(),
+        },
+        {
+            id: "study-read:listen",
+            keys: "l",
+            group: "Study",
+            label: "Read: listen to the part, or stop",
+            when: on,
+            paletteHidden: true,
+            run: () => handlers.listen(),
+        },
+        {
+            id: "study-read:add-word",
+            keys: "w",
+            group: "Study",
+            label: "Read: add the selected word to your words",
+            when: on,
+            paletteHidden: true,
+            run: () => handlers.addWord(),
+        },
+    ];
+}
+
 // A council, a project's Overview or a held agent cover the terminal, so the keys that act on the focused agent (j/k, the
 // arrows, d, f, r, c) stand down there. Conversation History, the Canvas gallery and the sessions are on Library, a surface
 // of its own: its keys never meet the agent's.
