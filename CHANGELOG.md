@@ -33,6 +33,14 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Settings → Storage: Build output's size says `not sized` while none of its projects was measured, and beside a total
+  that leaves some out it says how many are `not sized`; it read 0 KB beside rows that said not sized.
+- Settings → Storage: Stop sizing stops at once, the project being measured included (it keeps the folders measured
+  before the stop); it used to let that project finish, which on a big repo took over 10 minutes. Size all and Stop
+  sizing also show their new state as you press them, not 1.5 s later.
+
 ## 1.18.11 — 2026-12-12
 
 ### Changed

@@ -77,14 +77,26 @@ func webviewCacheDirsFor(goos string, dev bool, home, dataDir string) []string {
 
 // storageScanCoalesce is how long the storage:scan events of one scan are gathered into one. A scan publishes the whole
 // report each time a category lands (six at launch within seconds, 0.9 MB each, items and all, since the nudge and the
-// tray read the items), so the last report of a burst is the one worth sending.
+// tray read the items), so the last report of a burst is the one worth sending. A report that answers a press on the
+// Build output card (sizingTurned) goes out at once.
 const storageScanCoalesce = 1500 * time.Millisecond
 
 var storageScanPub = newCoalescer(storageScanCoalesce, func(r storage.StorageReport) {
 	storageScanSent.mu.Lock()
 	defer storageScanSent.mu.Unlock()
 	wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_StorageScan, Data: storageScanSent.trim(r)})
-})
+}, sizingTurned)
+
+// sizingTurned is whether next answers a press on the Build output card, against the report before it: the sizing
+// started (Size all, a row open) or ended, or its total changed (a row open joined the queue, Stop sizing dropped the
+// rest). Held 1.5 s, Size all still read Size all after the press and a walk of milliseconds never spun its row
+// (settings-storage 7f, 2026-12-08). Progress within a queue (the next project, one more done) waits with its burst.
+func sizingTurned(last, next storage.StorageReport) bool {
+	if (last.Sizing == nil) != (next.Sizing == nil) {
+		return true
+	}
+	return next.Sizing != nil && last.Sizing.Total != next.Sizing.Total
+}
 
 // storageScanSent keeps the items rev of each category the last storage:scan event carried. Sessions are almost all
 // of a report (6,571 items, 2.9 MB of 3.0 on 2026-12-02), and every category landing or project sized resent them; an
@@ -118,36 +130,61 @@ func publishStorageScan(r storage.StorageReport) {
 }
 
 // coalescer sends the newest of the values given it within `wait` of the first, once: a burst becomes its last value.
+// A value `now` (when set) calls urgent, given the value before it, goes out before send returns, in place of the burst
+// held so far: each value is newer than the ones before it.
 type coalescer[T any] struct {
+	wait time.Duration
+	out  func(T)
+	now  func(last, next T) bool
+
 	mu      sync.Mutex
-	wait    time.Duration
-	out     func(T)
 	pending *T
 	armed   bool
+	last    T // the value send was last given; the zero T before the first
+
+	outMu sync.Mutex // held across out, so the values go out in the order they were given
 }
 
-func newCoalescer[T any](wait time.Duration, out func(T)) *coalescer[T] {
-	return &coalescer[T]{wait: wait, out: out}
+func newCoalescer[T any](wait time.Duration, out func(T), now func(last, next T) bool) *coalescer[T] {
+	return &coalescer[T]{wait: wait, out: out, now: now}
 }
 
 func (c *coalescer[T]) send(v T) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	urgent := c.now != nil && c.now(c.last, v)
+	c.last = v
 	c.pending = &v
-	if c.armed {
+	arm := !urgent && !c.armed
+	if arm {
+		c.armed = true
+	}
+	c.mu.Unlock()
+	if urgent {
+		c.flush()
 		return
 	}
-	c.armed = true
-	time.AfterFunc(c.wait, func() {
-		c.mu.Lock()
-		v := c.pending
-		c.pending = nil
-		c.armed = false
-		c.mu.Unlock()
-		if v != nil {
-			c.out(*v)
-		}
-	})
+	if arm {
+		time.AfterFunc(c.wait, func() {
+			c.mu.Lock()
+			c.armed = false
+			c.mu.Unlock()
+			c.flush()
+		})
+	}
+}
+
+// flush sends the value held now, if any. Taken under outMu, it is always the newest: one that waited for outMu while
+// an older one went out finds the newer one held, or nothing when that flush already sent it.
+func (c *coalescer[T]) flush() {
+	c.outMu.Lock()
+	defer c.outMu.Unlock()
+	c.mu.Lock()
+	v := c.pending
+	c.pending = nil
+	c.mu.Unlock()
+	if v != nil {
+		c.out(*v)
+	}
 }
 
 func storageAutoCleanOn() bool {

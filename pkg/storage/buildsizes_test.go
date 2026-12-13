@@ -195,11 +195,11 @@ func newSizingFx(t *testing.T) *sizingFx {
 	t.Helper()
 	f := &sizingFx{t: t, env: keptEnv(t), pub: &publishedReports{}}
 	f.s = &Scanner{env: f.env, providers: []provider{buildOutput{}}, publish: f.pub.add}
-	f.s.sizeWalk = func(p string) int64 {
+	f.s.sizeWalk = func(ctx context.Context, p string) int64 {
 		f.mu.Lock()
 		f.walked = append(f.walked, p)
 		f.mu.Unlock()
-		return dirSize(p)
+		return dirSizeCtx(ctx, p)
 	}
 	return f
 }
@@ -260,15 +260,20 @@ func (f *sizingFx) category() StorageCategoryReport {
 	return c
 }
 
-// hold makes every walk after the call wait for release, saying which folder it entered first.
+// hold makes every walk after the call wait for release, saying which folder it entered first. A walk Stop sizing ends
+// while it waits returns at once, without walking.
 func (f *sizingFx) hold() (entered chan string, release func()) {
 	entered = make(chan string, 32)
 	gate := make(chan struct{})
 	inner := f.s.sizeWalk
-	f.s.sizeWalk = func(p string) int64 {
+	f.s.sizeWalk = func(ctx context.Context, p string) int64 {
 		entered <- p
-		<-gate
-		return inner(p)
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return 0
+		}
+		return inner(ctx, p)
 	}
 	var once sync.Once
 	release = func() { once.Do(func() { close(gate) }) }
@@ -571,45 +576,87 @@ func TestSizingCountsDoneAndTotalSinceTheQueueWasLastIdle(t *testing.T) {
 	f.idle()
 }
 
-func TestSizingStopLetsTheWalkInProgressFinishAndEmptiesTheQueue(t *testing.T) {
+func TestSizingStopEndsTheWalkInProgressAndEmptiesTheQueue(t *testing.T) {
 	f := newSizingFx(t)
 	pa, fa := f.project(6)
 	_, fb := f.project(7)
 	_, fc := f.project(8)
-	entered, release := f.hold()
+	entered, _ := f.hold()
 	if err := f.size(nil, true); err != nil {
 		t.Fatal(err)
 	}
 	recv(t, entered)
 	f.s.StopSizing()
-	s := f.s.Report().Sizing
-	if s == nil || s.Walking != pa || len(s.Queued) != 0 || s.Done != 0 || s.Total != 1 {
-		t.Fatalf("sizing %+v, want the walk in progress kept and the queue empty: 0 of 1", s)
+	if pubs := f.pub.all(); pubs[len(pubs)-1].Sizing == nil || len(pubs[len(pubs)-1].Sizing.Queued) != 0 ||
+		pubs[len(pubs)-1].Sizing.Total != 1 {
+		t.Fatalf("Stop must publish the emptied queue at once (0 of 1, %s walking), got %+v", pa, pubs[len(pubs)-1].Sizing)
 	}
-	if pubs := f.pub.all(); pubs[len(pubs)-1].Sizing == nil || len(pubs[len(pubs)-1].Sizing.Queued) != 0 {
-		t.Fatal("Stop must publish the emptied queue at once, not when the walk ends")
-	}
-	release()
+	// nothing releases the walk: Stop itself ends it (a real repo's walk ran past 10 minutes on 2026-12-08)
 	f.idle()
-	if got := f.walks(); !slices.Equal(got, fa) {
-		t.Fatalf("walked %v, want only the walk in progress", got)
+	if got := f.walks(); len(got) != 0 {
+		t.Fatalf("walked %v, want none: the walk in progress was ended before it began, the rest dropped", got)
 	}
-	if k, _ := f.kept(fa[0]); k.Bytes != 6 {
-		t.Fatalf("the walk in progress must land its size, got %+v", k)
-	}
-	if _, ok := f.kept(fb[0]); ok {
-		t.Fatal("a project dropped from the queue must not be sized")
-	}
-	if _, ok := f.kept(fc[0]); ok {
-		t.Fatal("a project dropped from the queue must not be sized")
+	for _, folder := range []string{fa[0], fb[0], fc[0]} {
+		if k, ok := f.kept(folder); ok {
+			t.Fatalf("%s kept %+v: a walk Stop cut, or a project dropped from the queue, must keep nothing", folder, k)
+		}
 	}
 	if pubs := f.pub.all(); pubs[len(pubs)-1].Sizing != nil {
 		t.Fatalf("last published Sizing %+v, want nil once the walk ended", pubs[len(pubs)-1].Sizing)
 	}
 	// a Stop with nothing running does nothing
+	n := len(f.pub.all())
 	f.s.StopSizing()
-	if f.s.Report().Sizing != nil {
-		t.Fatal("Stop with nothing queued must leave the queue idle")
+	if f.s.Report().Sizing != nil || len(f.pub.all()) != n {
+		t.Fatal("Stop with nothing queued or walking must leave the queue idle and publish nothing")
+	}
+}
+
+// a row open walks one project with nothing queued behind it: Stop ends that walk too
+func TestSizingStopEndsALoneWalkWithNothingQueued(t *testing.T) {
+	f := newSizingFx(t)
+	p, folders := f.project(5)
+	entered, _ := f.hold()
+	if err := f.size([]string{p}, false); err != nil {
+		t.Fatal(err)
+	}
+	recv(t, entered)
+	f.s.StopSizing()
+	f.idle()
+	if k, ok := f.kept(folders[0]); ok {
+		t.Fatalf("kept %+v for a walk Stop cut", k)
+	}
+}
+
+// Stop keeps the folders of the project in hand that were walked to the end before it, and drops the one it cut
+func TestSizingStopKeepsTheFoldersWalkedBeforeIt(t *testing.T) {
+	f := newSizingFx(t)
+	p, folders := f.project(10, 5)
+	cut := make(chan string, 1)
+	inner := f.s.sizeWalk
+	f.s.sizeWalk = func(ctx context.Context, dir string) int64 {
+		if dir == folders[1] {
+			cut <- dir
+			<-ctx.Done()
+			return 1 // a part of the folder: what a walk cut short has counted
+		}
+		return inner(ctx, dir)
+	}
+	if err := f.size([]string{p}, true); err != nil {
+		t.Fatal(err)
+	}
+	recv(t, cut)
+	f.s.StopSizing()
+	f.idle()
+	if k, _ := f.kept(folders[0]); k.Bytes != 10 || k.Ts != sizingBase.UnixMilli() {
+		t.Fatalf("the folder walked before Stop must keep its size, got %+v", k)
+	}
+	if k, ok := f.kept(folders[1]); ok {
+		t.Fatalf("the folder Stop cut must keep nothing, got %+v", k)
+	}
+	it := itemByID(f.category().Items, folders[0])
+	if it.Bytes != 10 {
+		t.Fatalf("the report must carry the kept size, got %+v", it)
 	}
 }
 

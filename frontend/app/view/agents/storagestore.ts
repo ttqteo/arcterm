@@ -140,7 +140,8 @@ export function sizeBuildOutput(projects: string[], force = false): void {
     });
 }
 
-/** The Size all button while it reads Stop sizing: the walk in progress finishes, the rest of the queue is dropped. */
+/** The Size all button while it reads Stop sizing: the walk in progress ends (its project keeps the folders walked to
+ *  the end before it) and the rest of the queue is dropped. */
 export function stopSizingBuildOutput(): void {
     fireAndForget(async () => {
         try {
