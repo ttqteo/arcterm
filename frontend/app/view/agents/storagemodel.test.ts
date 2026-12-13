@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     buildDetailText,
+    buildHeadText,
     buildProjectRows,
     cleanableTotal,
     cleanAllIds,
@@ -421,6 +422,35 @@ describe("kept build sizes", () => {
                 folder("/new", "dist", 9 * MB, NOW - DAY, NOW - DAY),
             ]);
             expect(rows.map((r) => r.name)).toEqual(["old", "sized", "unsized", "new"]);
+        });
+    });
+
+    describe("buildHeadText", () => {
+        it("says not sized when no project has a size, rather than 0 KB beside rows that say not sized", () => {
+            const rows = rowsOf([
+                folder("/p", "node_modules", 0),
+                folder("/p", "target", 0, 0),
+                folder("/q", "dist", 0),
+            ]);
+            expect(buildHeadText(rows)).toBe("not sized");
+        });
+        it("adds how many projects read not sized beside the sum that leaves them out", () => {
+            const rows = rowsOf([
+                folder("/p", "node_modules", 7 * MB, NOW - 3 * DAY),
+                folder("/q", "dist", 0),
+                folder("/r", "target", 0),
+            ]);
+            expect(buildHeadText(rows)).toBe("7 MB · 2 not sized");
+        });
+        it("counts a partly sized project as sized, as its row does (call 11)", () => {
+            const rows = rowsOf([folder("/p", "node_modules", 7 * MB, NOW - DAY), folder("/p", "target", 0)]);
+            expect(buildHeadText(rows)).toBe("7 MB");
+        });
+        it("is the plain sum once every project was sized, 0 included, and 0 KB with no build output at all", () => {
+            expect(buildHeadText(rowsOf([folder("/p", "dist", 2 * MB, NOW), folder("/q", "dist", 0, NOW)]))).toBe(
+                "2 MB"
+            );
+            expect(buildHeadText([])).toBe("0 KB");
         });
     });
 

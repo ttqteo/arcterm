@@ -49,6 +49,19 @@ func TestDirSizeSumsFilesAndSkipsLinks(t *testing.T) {
 	}
 }
 
+func TestDirSizeCtxStopsWhenItsContextEnds(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a", "one"), 3)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := dirSizeCtx(ctx, root); got != 0 {
+		t.Fatalf("dirSizeCtx = %d with its context ended, want 0: nothing walked", got)
+	}
+	if got := dirSizeCtx(context.Background(), root); got != 3 {
+		t.Fatalf("dirSizeCtx = %d, want 3", got)
+	}
+}
+
 func TestDirSizeOfAMissingDirIsZero(t *testing.T) {
 	if got := dirSize(filepath.Join(t.TempDir(), "gone")); got != 0 {
 		t.Fatalf("dirSize = %d, want 0", got)

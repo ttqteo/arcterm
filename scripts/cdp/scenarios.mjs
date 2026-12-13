@@ -45440,10 +45440,20 @@ const agentSleep = {
         let closeShown = false;
         let closeAsked = false;
         let closeKept = false;
+        let closeFit = null;
         if (slBox != null) {
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: slBox.x, y: slBox.y });
             closeShown = await polishWaitFor(h, `${AS_CLOSE} != null && getComputedStyle(${AS_CLOSE}).opacity === "1"`, 3000);
             await h.shot("cdp-shots/agent-sleep-row-hover.png");
+            // the × sits inside the name's box, so it never covers a mark after the name (unread count, pane tag, pin)
+            closeFit = await h.ev(`(() => {
+                const b = ${AS_CLOSE};
+                const box = b?.closest("[data-agent-name-box]");
+                if (!b || !box) return null;
+                const r = b.getBoundingClientRect();
+                const n = box.getBoundingClientRect();
+                return { inside: r.left >= n.left - 0.5 && r.right <= n.right + 0.5, close: Math.round(r.right), box: Math.round(n.right) };
+            })()`);
             await h.ev(`${AS_CLOSE}?.click()`);
             const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Close agent")`;
             closeAsked = await polishWaitFor(h, dialogUp, 3000);
@@ -45456,6 +45466,11 @@ const agentSleep = {
             "1c. hovered, the × shows; its click asks before it closes, and Escape keeps the agent",
             closeShown && closeAsked && closeKept,
             JSON.stringify({ slBox, closeShown, closeAsked, closeKept })
+        );
+        rec(
+            "1d. the hovered × stays inside the name's box, clear of the marks after the name",
+            closeFit?.inside === true,
+            JSON.stringify(closeFit)
         );
 
         // 2. focused, the sleeping agent's conversation covers the terminal in its cell: the one chat pane (its root is the
@@ -63767,8 +63782,9 @@ const jarvisModes = {
 // Session ideas' fixture mode (no model call); teardown seeds its store empty. Steps 7c-7f drive build output's lazy
 // sizes (docs/superpowers/specs/2026-11-27-storage-lazy-build-sizes-design.md): the scan lists the fixture's
 // node_modules without a size (7c), opening its row sizes it (7d), a size kept two days back is walked again on open
-// and a fresh one is not (7e, written to <data>/storage/buildsizes.json), and Size all walks the oldest size first
-// (7f). arrange keeps the sizes file as it found it, and teardown puts it back. Teardown removes every fixture and puts storage:autoclean, storage:nudgegb and the
+// and a fresh one is not (7e, written to <data>/storage/buildsizes.json), Size all walks the oldest size first and Stop
+// sizing ends the queue (7f), and the card's head says not sized while no folder is (7g). arrange keeps the sizes file
+// as it found it, and teardown puts it back. Teardown removes every fixture and puts storage:autoclean, storage:nudgegb and the
 // nudge's day back; settings.json is the vault's, shared with the packaged app.
 const SS_PROJECT = "verify-storage";
 const SS_BROKEN = "verify-storage-broken";
@@ -63799,9 +63815,9 @@ const ssToast = (text) =>
     `[...document.querySelectorAll('[data-notification-toast]')].some((t) => (t.textContent || '').includes(${JSON.stringify(text)}))`;
 // How long a wait on the server's scan or sizing lasts, in seconds: 180 for a scan (it lists build output, walks none and
 // leaves the package caches to a background walk, so what is left to wait for is the listing: 1m23s measured under load,
-// spec "Added in fix round 1"), 600 for Stop sizing, which lets the walk in progress finish (the next real repo, minutes
-// under load), and for the package caches to land (step 7b). ARC_STORAGE_SCAN_WAIT_S replaces the default for a run on a
-// loaded machine.
+// spec "Added in fix round 1"), 60 for Stop sizing, which ends the walk in progress (it used to let it finish, and one
+// real repo's walk ran past 600 s on 2026-12-08), and 600 for the package caches to land (step 7b).
+// ARC_STORAGE_SCAN_WAIT_S replaces the default for a run on a loaded machine.
 const ssWaitSecs = (dflt) => (Number(process.env.ARC_STORAGE_SCAN_WAIT_S) > 0 ? Number(process.env.ARC_STORAGE_SCAN_WAIT_S) : dflt);
 // a scan that started at or after `since` has landed in the page, and none is running
 const ssWaitScan = (h, since) =>
@@ -63922,6 +63938,9 @@ const ssWaitStorage = async (h, done, secs, napMs = 250) => {
 const ssUsedTotal = (report) =>
     (report?.categories ?? []).filter((c) => c.category !== "packagecaches").reduce((n, c) => n + (c.bytes ?? 0), 0) +
     (report?.storebytes ?? 0);
+// storagemodel.ts formatSize: decimal units, as the page draws a size
+const ssFormatSize = (bytes) =>
+    bytes < 1e6 ? `${Math.round(bytes / 1e3)} KB` : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${Number((bytes / 1e9).toFixed(1))} GB`;
 // what the page draws for a row of the build output card
 const ssRowFlags = (cat, suffix) => `(() => {
     const r = ${ssRow(cat, suffix)};
@@ -64382,7 +64401,7 @@ const settingsStorage = {
         // the total deterministic: every other listed folder is written as sized now (its own bytes kept), and the fixture's
         // as 0 bytes two days old (by 7e it holds its real size, and keeping that would leave the total unchanged), then a
         // rescan. Size all walks the oldest size first, so the fixture goes first, and the head's total grows by its bytes.
-        // Stop sizing lets the walk in progress (the next real repo) finish, so its wait is the long one.
+        // Stop sizing ends the walk in progress (the next real repo) and drops the rest, so the queue is idle at once.
         const allBuild = await ssBuildItems(h);
         const fixtureIds = new Set((await ssBuildItems(h, repoName)).map((i) => i.id));
         const wroteAt = Date.now();
@@ -64404,7 +64423,9 @@ const settingsStorage = {
             const b = ${ssSizeAll};
             return b ? { text: b.textContent.trim(), disabled: b.disabled } : null;
         })()`);
-        // the page watches its own button: a queue of a few small projects is over before a poll could read the label
+        // the page watches its own button: a queue of a few small projects is over before a poll could read the label. The
+        // report that starts the queue goes out at once (wshserver_storage.go sizingTurned), so the fixture's row spins
+        // even though its walk takes milliseconds; the progress after it comes with the storage:scan bursts, 1.5 s apart.
         await h.ev(`(() => {
             window.__ssSizeAll = { label: null, busy: false, rowSizing: false };
             const look = () => {
@@ -64439,21 +64460,29 @@ const settingsStorage = {
         // a repo that moved off its written size before the fixture did would have been walked first
         const walkedBefore = others.filter((i) => i.sizedts !== wroteAt && i.sizedts < fixtureTs);
         const headGrew = ssUsedTotal(walkedReport) - ssUsedTotal(baseReport);
+        // the label is waited for, not read once: on 2026-12-08 the observer was let go about a second after the press,
+        // before the page had heard of the queue (its first report was held 1.5 s then), so Stop was never pressed
+        await polishWaitFor(h, `window.__ssSizeAll.label != null`, 15000);
         await h.ev(`${ssCard("buildoutput")}?.scrollIntoView({ block: "start" })`);
         await polishNap(150);
         await h.shot("cdp-shots/settings-storage-7f-size-all.png");
         const sizeSeen = await h.ev(`(window.__ssSizeObserver.disconnect(), window.__ssSizeAll)`);
         const labelAt = /^Stop sizing \((\d+) of (\d+)\)$/.exec(sizeSeen?.label ?? "");
-        // Stop sizing while the queue still runs; if every listed project was already walked, there is nothing to stop
-        const stopPressed = await h.ev(`(() => {
+        // Stop sizing while the queue still runs. The Final's app lists every repo an agent worked in, the next of which
+        // takes minutes to walk, so the queue runs when the fixture is done: a queue already over fails the step, since
+        // Stop was not exercised. The label at the press says how many projects were left to drop.
+        const stopAt = await h.ev(`(() => {
             const b = ${ssSizeAll};
-            if (b && b.textContent.trim().startsWith('Stop sizing')) {
+            const label = b ? b.textContent.trim() : null;
+            if (b && label.startsWith('Stop sizing')) {
                 b.click();
-                return true;
+                return { pressed: true, label };
             }
-            return false;
+            return { pressed: false, label };
         })()`);
-        const stopSecs = ssWaitSecs(600);
+        const stopPressed = stopAt?.pressed === true;
+        const stopLabel = /^Stop sizing \((\d+) of (\d+)\)$/.exec(stopAt?.label ?? "");
+        const stopSecs = ssWaitSecs(60);
         const stoppedAt = Date.now();
         const idle = await ssWaitStorage(h, (r) => r.sizing == null, stopSecs, 1000);
         const idleBtn = await polishWaitFor(
@@ -64464,9 +64493,13 @@ const settingsStorage = {
             })()`,
             10000
         );
-        const unwalked = ssItemsOf(idle.report).filter((i) => !fixtureIds.has(i.id) && i.sizedts === wroteAt).length;
+        // the queue holds projects, a report's items are folders: 2026-12-08's 49 unwalked were the folders of 19 projects
+        const unwalked = ssItemsOf(idle.report).filter((i) => !fixtureIds.has(i.id) && i.sizedts === wroteAt);
+        const unwalkedProjects = new Set(unwalked.map((i) => projectKey(i.detail ?? ""))).size;
+        // pressed at N of M, projects N+1..M were dropped: at least one is left unwalked (N itself was cut, or finished)
+        const droppedRest = stopLabel == null || Number(stopLabel[1]) >= Number(stopLabel[2]) || unwalkedProjects >= 1;
         rec(
-            "7f. Size all walks the fixture project first and the head's total grows by its bytes; while it runs the button reads Stop sizing (N of M) with M every listed project; Stop sizing lets the walk in progress finish and drops the rest, and the button reads Size all again",
+            "7f. Size all walks the fixture project first and the head's total grows by its bytes; while it runs the button reads Stop sizing (N of M) with M every listed project, and the fixture's row spins; pressing Stop sizing while the queue runs ends the walk in progress and drops the rest (a project is left unwalked), the queue goes idle within a minute, and the button reads Size all again",
             sizeAllBtn != null &&
                 sizeAllBtn.text === "Size all" &&
                 !sizeAllBtn.disabled &&
@@ -64482,6 +64515,9 @@ const settingsStorage = {
                 Number(labelAt[1]) >= 1 &&
                 Number(labelAt[1]) <= Number(labelAt[2]) &&
                 Number(labelAt[2]) === listedCount &&
+                sizeSeen?.rowSizing === true &&
+                stopPressed &&
+                droppedRest &&
                 idle.ok &&
                 idleBtn,
             JSON.stringify({
@@ -64496,12 +64532,71 @@ const settingsStorage = {
                 label: sizeSeen?.label,
                 rowSizing: sizeSeen?.rowSizing,
                 listedCount,
+                queueTotal: walkedReport?.sizing?.total ?? null,
                 stopPressed,
+                stopLabel: stopAt?.label ?? null,
                 stopWaitedSecs: Math.round((Date.now() - stoppedAt) / 1000),
                 idle: idle.ok,
                 idleBtn,
-                unwalkedAfterStop: unwalked,
+                unwalkedProjects,
+                unwalkedFolders: unwalked.length,
             }) + (stopPressed ? "" : " (the queue ended before Stop sizing could be pressed: Stop was not exercised)")
+        );
+
+        // 7g. the card's head says what its rows say (it read 0 KB beside rows that said not sized): with no folder sized,
+        // not sized in the muted color; once one project is sized, that sum and how many projects read not sized. The kept
+        // sizes are emptied and a rescan reads them, then the fixture's row is opened again, which sizes it alone.
+        const cardSize = `${ssCard("buildoutput")}?.querySelector('[data-storage-cardsize]')`;
+        const headState = `(() => {
+            const e = ${cardSize};
+            return e ? { text: e.textContent, muted: e.classList.contains('text-muted') } : null;
+        })()`;
+        // buildProjectRows groups by an item's detail as it is
+        const projectsOf = (report) => {
+            const by = new Map();
+            for (const i of ssItemsOf(report)) by.set(i.detail ?? "", [...(by.get(i.detail ?? "") ?? []), i]);
+            return [...by.values()];
+        };
+        await ssWriteSizes(ctx.sizesFile, {});
+        await ssRescanAndWait(h, ssWaitSecs(180));
+        const noneReport = await h.rpc("getstorage", null);
+        const noneSized = ssItemsOf(noneReport).length > 0 && ssItemsOf(noneReport).every((i) => !(i.sizedts > 0));
+        const headNoneShown = await polishWaitFor(h, `${cardSize}?.textContent === 'not sized'`, 10000);
+        const headNone = await h.ev(headState);
+        const rowsNone = await h.ev(`[...(${ssCard("buildoutput")}?.querySelectorAll('[data-storage-row]:not([data-storage-folder])') ?? [])]
+            .every((r) => r.hasAttribute('data-storage-unsized'))`);
+        await h.ev(`${ssCard("buildoutput")}?.scrollIntoView({ block: "start" })`);
+        await polishNap(150);
+        await h.shot("cdp-shots/settings-storage-7g-head-not-sized.png");
+        await ssSetOpen(h, repoName, false);
+        await ssSetOpen(h, repoName, true);
+        const oneSized = await ssWaitStorage(
+            h,
+            (r) => ssItemsOf(r, repoName).some((i) => i.sizedts > 0) && r.sizing == null,
+            60
+        );
+        const projects = projectsOf(oneSized.report);
+        const sizedProjects = projects.filter((items) => items.some((i) => i.sizedts > 0));
+        const unsizedCount = projects.length - sizedProjects.length;
+        const sizedSum = sizedProjects.flat().reduce((n, i) => n + (i.bytes ?? 0), 0);
+        const wantPartly = unsizedCount > 0 ? `${ssFormatSize(sizedSum)} · ${unsizedCount} not sized` : ssFormatSize(sizedSum);
+        const headPartlyShown = await polishWaitFor(h, `${cardSize}?.textContent === ${JSON.stringify(wantPartly)}`, 10000);
+        const headPartly = await h.ev(headState);
+        await h.ev(`${ssCard("buildoutput")}?.scrollIntoView({ block: "start" })`);
+        await polishNap(150);
+        await h.shot("cdp-shots/settings-storage-7g-head-partly-sized.png");
+        rec(
+            "7g. Build output's head, with no folder sized, reads not sized in the muted color (not 0 KB) over rows that all read not sized; once the fixture project alone is sized, it reads that sum and how many projects are not sized",
+            noneSized &&
+                headNoneShown &&
+                headNone?.muted === true &&
+                rowsNone === true &&
+                oneSized.ok &&
+                sizedProjects.length === 1 &&
+                sizedSum > 0 &&
+                headPartlyShown &&
+                headPartly?.muted === false,
+            JSON.stringify({ noneSized, headNone, rowsNone, oneSized: oneSized.ok, projects: projects.length, sizedSum, wantPartly, headPartly })
         );
 
         // 7b. package caches: their own card, each cache a row with its own Remove or why it stays, no Clean all. No step
@@ -64663,11 +64758,11 @@ const settingsStorage = {
         };
         // The kept build sizes go back as arrange found them (no file at all when there was none). A Size all this run
         // pressed may still be walking a real repo, and its write would land after the restore, so Stop sizing comes
-        // first and the restore waits for the queue to go idle (the walk in progress finishes).
+        // first (it ends the walk in progress) and the restore waits for the queue to go idle.
         if (ctx.sizeAllPressed) {
             await step("stop the sizing and wait for it to end", async () => {
                 await h.rpc("stopsizingbuildoutput", null);
-                const idle = await ssWaitStorage(h, (r) => r?.sizing == null, ssWaitSecs(600), 1000);
+                const idle = await ssWaitStorage(h, (r) => r?.sizing == null, ssWaitSecs(60), 1000);
                 if (!idle.ok) throw new Error("the sizing was still running at the end of the wait");
             });
         }

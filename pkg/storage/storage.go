@@ -210,8 +210,17 @@ func report(cat StorageCategory, items []StorageItem, err error) StorageCategory
 // dirSize is the summed size of the regular files under root, not following links. A missing or unreadable
 // part counts as nothing: a scan reports what it can read.
 func dirSize(root string) int64 {
+	return dirSizeCtx(context.Background(), root)
+}
+
+// dirSizeCtx is dirSize, cut short when ctx ends (Stop sizing): what it returns then is a part of the folder, which the
+// caller must not keep.
+func dirSizeCtx(ctx context.Context, root string) int64 {
 	var total int64
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return filepath.SkipAll
+		}
 		if err != nil {
 			return nil
 		}

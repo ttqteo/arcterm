@@ -2199,14 +2199,26 @@ function ParentRow({
                                 <RuntimeGlyph runtime={agent.agent} state={shown} error={startError} />
                             )}
                         </DigitHint>
-                        <span
-                            className={cn(
-                                "min-w-0 flex-1 truncate text-[13px]",
-                                selected || unread ? "text-primary" : dim ? "text-ink-faint" : "text-secondary",
-                                unread && "font-semibold"
-                            )}
-                        >
-                            {agent.name}
+                        {/* the name's own box holds a sleeping agent's ×, so the × covers the name's end and never the
+                            marks after it (pane tag, pin, unread count) */}
+                        <span data-agent-name-box className="relative flex min-w-0 flex-1">
+                            <span
+                                className={cn(
+                                    "min-w-0 flex-1 truncate text-[13px]",
+                                    selected || unread ? "text-primary" : dim ? "text-ink-faint" : "text-secondary",
+                                    unread && "font-semibold"
+                                )}
+                            >
+                                {agent.name}
+                            </span>
+                            {agent.sleeping ? (
+                                <SleepingCloseButton
+                                    model={model}
+                                    agent={agent}
+                                    selected={selected}
+                                    marked={laterAt != null}
+                                />
+                            ) : null}
                         </span>
                         <PaneTag model={model} id={agent.id} />
                         {pinned && lead == null ? <PinMark /> : null}
@@ -2225,9 +2237,6 @@ function ParentRow({
                         {unreadBadge}
                     </div>
                 )}
-                {agent.sleeping && !renaming ? (
-                    <SleepingCloseButton model={model} agent={agent} selected={selected} marked={laterAt != null} />
-                ) : null}
                 <PairJudgeLineSlot
                     model={model}
                     workerId={agent.id}
@@ -3096,9 +3105,10 @@ function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined,
 }
 
 // A sleeping agent's ×, at the end of its name line while the row is hovered or the button has the keyboard: a parked
-// agent offers no Done chip (it is not finished), and closing one took the row menu. It sits on the row's own fill, so it
-// covers the name's end rather than pushing it, and it asks first as every Close does (confirmCloseSession). On a row
-// marked for later (`marked`) it steps left of the ribbon's press area (LaterMark), so neither covers the other.
+// agent offers no Done chip (it is not finished), and closing one took the row menu. It sits on the row's own fill inside
+// the name's box, so it covers the name's end rather than pushing it, and never the marks after the name (an unread
+// count, the pane tag, the pin); it asks first as every Close does (confirmCloseSession). On a row marked for later
+// (`marked`) it keeps 4px off the box's end, which the ribbon's press area (LaterMark) reaches when the name ends the line.
 function SleepingCloseButton({
     model,
     agent,
@@ -3122,8 +3132,8 @@ function SleepingCloseButton({
             title="Close this sleeping agent"
             aria-label={`Close ${agent.name}`}
             className={cn(
-                "pointer-events-none absolute top-[8px] flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
-                marked ? "right-[14px]" : "right-[6px]",
+                "pointer-events-none absolute top-1/2 flex h-[18px] -translate-y-1/2 w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
+                marked ? "right-[4px]" : "right-0",
                 selected ? "bg-surface-selected" : "bg-surface-hover"
             )}
         >
