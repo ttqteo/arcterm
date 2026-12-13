@@ -149,6 +149,7 @@ import {
     buildLibraryBindings,
     buildListNavBindings,
     buildStudyBindings,
+    buildStudyReadBindings,
     buildStudyTourBindings,
     buildUsageBindings,
     closeTarget,
@@ -1770,6 +1771,164 @@ describe("study surface bindings", () => {
                         expect(seen.get(b.keys), `${b.keys}: ${seen.get(b.keys)} and ${b.id}`).toBeUndefined();
                         seen.set(b.keys, b.id);
                     }
+                }
+            }
+        }
+    });
+});
+
+describe("study read bindings", () => {
+    const next = vi.fn(() => true);
+    const back = vi.fn(() => true);
+    const listen = vi.fn(() => true);
+    const addWord = vi.fn(() => true);
+    const bindings = () => buildStudyReadBindings({ next, back, listen, addWord });
+    const find = (id: string) => {
+        const b = bindings().find((x) => x.id === id);
+        if (b == null) {
+            throw new Error(`no binding ${id}`);
+        }
+        return b;
+    };
+    const study = ctx("study");
+
+    beforeEach(() => {
+        next.mockClear();
+        back.mockClear();
+        listen.mockClear();
+        addWord.mockClear();
+        vi.stubGlobal("document", { activeElement: null });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("binds Enter, Space and j to the next part, k to back, l to Listen and w to add a word, and nothing else", () => {
+        expect(bindings().map((b) => [b.id, b.keys])).toEqual([
+            ["study-read:next-enter", "Enter"],
+            ["study-read:next-space", "Space"],
+            ["study-read:next", "j"],
+            ["study-read:back", "k"],
+            ["study-read:listen", "l"],
+            ["study-read:add-word", "w"],
+        ]);
+    });
+
+    it("runs each key's handler, and lets the key pass when the handler did not apply", () => {
+        for (const id of ["study-read:next-enter", "study-read:next-space", "study-read:next"]) {
+            expect(find(id).run(study), id).toBe(true);
+        }
+        expect(next).toHaveBeenCalledTimes(3);
+        expect(find("study-read:back").run(study)).toBe(true);
+        expect(find("study-read:listen").run(study)).toBe(true);
+        expect(find("study-read:add-word").run(study)).toBe(true);
+        expect(back).toHaveBeenCalledTimes(1);
+        expect(listen).toHaveBeenCalledTimes(1);
+        expect(addWord).toHaveBeenCalledTimes(1);
+        next.mockReturnValueOnce(false);
+        back.mockReturnValueOnce(false);
+        listen.mockReturnValueOnce(false);
+        addWord.mockReturnValueOnce(false);
+        expect(find("study-read:next").run(study)).toBe(false);
+        expect(find("study-read:back").run(study)).toBe(false);
+        expect(find("study-read:listen").run(study)).toBe(false);
+        expect(find("study-read:add-word").run(study)).toBe(false);
+    });
+
+    it("is live on the Study surface only, and not in a text field (the summary box) or over a modal", () => {
+        for (const b of bindings()) {
+            expect(b.when?.(study), b.id).toBe(true);
+            expect(b.when?.(ctx("usage")), b.id).toBe(false);
+            expect(b.when?.(ctx("library")), b.id).toBe(false);
+            expect(b.when?.(ctx("agent")), b.id).toBe(false);
+            expect(b.when?.({ ...study, editable: true }), b.id).toBe(false);
+            expect(b.when?.({ ...study, modalOpen: true }), b.id).toBe(false);
+        }
+    });
+
+    it("leaves Enter and Space to a focused button, which presses itself, and keeps the letters", () => {
+        vi.stubGlobal("document", { activeElement: { tagName: "BUTTON", getAttribute: () => null } });
+        expect(find("study-read:next-enter").when?.(study)).toBe(false);
+        expect(find("study-read:next-space").when?.(study)).toBe(false);
+        for (const id of ["study-read:next", "study-read:back", "study-read:listen", "study-read:add-word"]) {
+            expect(find(id).when?.(study), id).toBe(true);
+        }
+    });
+
+    // The focused element as the dispatcher sees it: `closest` answers for the selectors a binding asks about
+    const focus = (el: { tagName: string; role?: string; inStudy?: boolean }) =>
+        vi.stubGlobal("document", {
+            activeElement: {
+                tagName: el.tagName,
+                getAttribute: (name: string) => (name === "role" ? (el.role ?? null) : null),
+                closest: (sel: string) => (sel === "[data-study-surface]" && el.inStudy === true ? {} : null),
+            },
+        });
+
+    it("keeps all six keys when the focus is on a tab of the Study strip, which the dispatcher counts as editable", () => {
+        // a click on the Read tab leaves the focus there, and the strip is data-owns-keys: ctx.editable is true
+        focus({ tagName: "BUTTON", role: "tab", inStudy: true });
+        const onTab = { ...study, editable: true };
+        for (const b of bindings()) {
+            expect(b.when?.(onTab), b.id).toBe(true);
+        }
+        expect(find("study-read:next-enter").when?.(study)).toBe(true);
+        expect(find("study-read:next-space").when?.(study)).toBe(true);
+    });
+
+    it("stays off over a modal, in a text field, in another region that owns its keys and off the Study surface", () => {
+        const editable = { ...study, editable: true };
+        focus({ tagName: "BUTTON", role: "tab", inStudy: true });
+        for (const b of bindings()) {
+            expect(b.when?.({ ...study, modalOpen: true }), `${b.id} over a modal`).toBe(false);
+            expect(b.when?.({ ...editable, modalOpen: true }), `${b.id} on a tab over a modal`).toBe(false);
+            expect(b.when?.({ ...editable, surface: "usage" }), `${b.id} on a tab off the surface`).toBe(false);
+        }
+        // the summary box
+        focus({ tagName: "TEXTAREA", inStudy: true });
+        for (const b of bindings()) {
+            expect(b.when?.(editable), `${b.id} in the summary box`).toBe(false);
+        }
+        // a tab of another strip, outside the Study surface
+        focus({ tagName: "BUTTON", role: "tab", inStudy: false });
+        for (const b of bindings()) {
+            expect(b.when?.(editable), `${b.id} on a tab outside the Study surface`).toBe(false);
+        }
+        // a region of the Study surface that owns its keys but is no tab (the Today card's select, the translate box)
+        focus({ tagName: "DIV", inStudy: true });
+        for (const b of bindings()) {
+            expect(b.when?.(editable), `${b.id} in a region that owns its keys`).toBe(false);
+        }
+    });
+
+    it("claims no key another binding holds on the Study surface", () => {
+        const model = { ...stubModel(), surfaceAtom: {}, paletteOpenAtom: {}, launcherAtom: {} };
+        globalStore.set(listNavAtom, null);
+        const all = [...buildGlobalBindings(model), ...buildListNavBindings(model), ...bindings()];
+        for (const editable of [false, true]) {
+            for (const modalOpen of [false, true]) {
+                for (const leader of [null, "g"] as const) {
+                    const c = { surface: "study", editable, modalOpen, leader } as KeyContext;
+                    const seen = new Map<string, string>();
+                    for (const b of all.filter((x) => x.keys !== "" && (x.when ? x.when(c) : true))) {
+                        expect(seen.get(b.keys), `${b.keys}: ${seen.get(b.keys)} and ${b.id}`).toBeUndefined();
+                        seen.set(b.keys, b.id);
+                    }
+                }
+            }
+        }
+    });
+
+    it("claims no key another binding holds while a Study tab has the focus and the context is editable", () => {
+        focus({ tagName: "BUTTON", role: "tab", inStudy: true });
+        const model = { ...stubModel(), surfaceAtom: {}, paletteOpenAtom: {}, launcherAtom: {} };
+        globalStore.set(listNavAtom, null);
+        const all = [...buildGlobalBindings(model), ...buildListNavBindings(model), ...bindings()];
+        for (const modalOpen of [false, true]) {
+            for (const leader of [null, "g"] as const) {
+                const c = { surface: "study", editable: true, modalOpen, leader } as KeyContext;
+                const seen = new Map<string, string>();
+                for (const b of all.filter((x) => x.keys !== "" && (x.when ? x.when(c) : true))) {
+                    expect(seen.get(b.keys), `${b.keys}: ${seen.get(b.keys)} and ${b.id}`).toBeUndefined();
+                    seen.set(b.keys, b.id);
                 }
             }
         }

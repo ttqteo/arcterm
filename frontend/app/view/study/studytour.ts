@@ -1,7 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Study surface's first-time tour (spec 2026-12-10-study-five-features-design.md, decision 6 and "Tour"): the eight steps, in
+// The Study surface's first-time tour (spec 2026-12-10-study-five-features-design.md, decision 6 and "Tour"; the Read step
+// is spec 2026-12-13-study-listen-slow-read-design.md's): the nine steps, in
 // one text of plain English (Easy level, which every level reads), and the first-open flag. Pure, so studytourview.tsx only
 // measures and draws. The box math is the Jarvis tour's (jarvistour.ts stepView, mergeBoxes), and the lit controls are found
 // by jarvistouractions.ts targetRects; both read a Jarvis `TourStep`, which holds a text in two languages, so a step here is
@@ -50,6 +51,12 @@ export const STUDY_TOUR_STEPS: readonly StudyTourStep[] = [
         target: ['[data-study-tab-btn="words"]'],
     },
     {
+        id: "study:read",
+        title: "Read slowly",
+        body: "Read one long reply from your agents, all of it, one part at a time. Then say in a sentence or two what it was about. Do it every day.",
+        target: ['[data-study-tab-btn="read"]'],
+    },
+    {
         id: "study:overview",
         title: "See how you are doing",
         body: "Overview shows how your English is going. Every Monday it adds a recap: your level for the week, your top mistakes and 10 words to review. Read it every week.",
@@ -88,7 +95,7 @@ export function studyTourBack(index: number): number {
     return Math.max(0, index - 1);
 }
 
-/** The count the card shows: `3 / 8`. */
+/** The count the card shows: `3 / 9`. */
 export function studyTourCount(index: number, total: number): string {
     return `${Math.min(index, total - 1) + 1} / ${total}`;
 }

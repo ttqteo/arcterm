@@ -177,6 +177,29 @@ const WORDS_DAILY = {
 };
 const FIRST_NEW_WORD = DAILY_WORDS[3][0];
 
+// the slow read (step 19), as wavesrv sends it: a day with nothing to read (no blocks), a text waiting (340 words, kept the
+// day before DATE, which is a Tuesday: "yesterday"), and the same text once its summary is checked
+const READ_NONE = { date: DATE };
+const READ_WAITING = {
+    date: DATE,
+    from: "2026-12-08",
+    project: "arcterm",
+    words: 340,
+    blocks: [
+        "The build fails because the lockfile is stale.",
+        "Regenerating it fixes the install, and the tests then pass.",
+        "The lockfile should be committed with the change that updates it.",
+    ],
+};
+const READ_DONE = {
+    ...READ_WAITING,
+    answer: "The build fails because the lockfile is out of date.",
+    got: "yes",
+    main: "The build fails when the lockfile is stale.",
+    fixes: [],
+    done: true,
+};
+
 // the hours (step 14): the default as wavesrv resolves an empty setting, and what the editor is set to
 const DEFAULT_HOURS = "mon-fri 09:00-18:00";
 const NEW_HOURS = "mon-sat 08:30-17:30";
@@ -302,6 +325,27 @@ const DAILY_READ = `(() => {
     };
 })()`;
 
+// the Slow read card of Today as drawn (null while there is none): its kind, the lines it says, its button, and whether it
+// sits after the day's questions and before the Words of the day (null when the pane shows no such block)
+const READ_CARD = `(() => {
+    const flat = ${FLAT};
+    const pane = ${PANE};
+    const card = pane?.querySelector("[data-study-read-card]");
+    if (!card) return null;
+    const text = (s) => (card.querySelector(s) ? flat(card.querySelector(s)) : null);
+    const follows = (a, b) => (a && b ? !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) : null);
+    return {
+        kind: card.getAttribute("data-kind"),
+        none: card.getAttribute("data-kind") === "none" ? flat(card) : null,
+        head: text("[data-study-read-head]"),
+        title: text("[data-study-read-title]"),
+        line: text("[data-study-read-line]"),
+        open: text("[data-study-read-open]"),
+        afterQuestions: follows(pane.querySelector("[data-study-steps], [data-study-done]"), card),
+        beforeWords: follows(card, pane.querySelector("[data-study-daily]")),
+    };
+})()`;
+
 // step 16's recorder of the tip the Tips tab is asked to land on (studyTipFocusAtom), taken down
 const TIP_RECORDER_CLEANUP = `(() => {
     window.__studyRailFociStop?.();
@@ -339,16 +383,23 @@ const TRANSLATE_NAV = `document.querySelector("[data-nav-translate]")`;
 const TRANSLATE_PANEL = `document.querySelector("[data-translate-panel]")`;
 const TRANSLATE_INPUT = `document.querySelector("[data-translate-input]")`;
 const TRANSLATE_OUTPUT = `(document.querySelector("[data-translate-output]")?.textContent ?? "")`;
-const ADD_BUTTON = `document.querySelector("[data-translate-add]")`;
+// The panel's own button, never the Study rail's Translate card's: the card shows the same Add to notebook under the
+// same state and comes first in the page, but it is outside the panel, so pressing it is an outside press that closes
+// the panel (translatepanel.tsx's pointerdown handler) and leaves the step with no box to type into.
+const ADD_SCOPE = `[data-translate-panel]`;
+const ADD_BUTTON = `document.querySelector("${ADD_SCOPE} [data-translate-add]")`;
+const ADD_ADDED = `document.querySelector("${ADD_SCOPE} [data-translate-add][data-added]")`;
+const ADD_ERROR = `document.querySelector("${ADD_SCOPE} [data-translate-add-error]")`;
 const ADD_READ = `(() => {
     const flat = ${FLAT};
     const b = ${ADD_BUTTON};
+    const err = ${ADD_ERROR};
     return b
         ? {
               text: flat(b),
               added: b.hasAttribute("data-added"),
               ariaDisabled: b.getAttribute("aria-disabled"),
-              error: document.querySelector("[data-translate-add-error]") ? flat(document.querySelector("[data-translate-add-error]")) : null,
+              error: err ? flat(err) : null,
           }
         : null;
 })()`;
@@ -403,17 +454,23 @@ export default function (kit) {
 
     // --- input ------------------------------------------------------------------------------------------------------
 
-    // A mouse click at the middle of the element `expr` evaluates to; false when none is drawn. Something still moving
-    // into place is clicked where it settles.
+    // A mouse click at the middle of the element `expr` evaluates to; false when none is drawn. The element is scrolled
+    // into view first, so a row under its pane's fold (the Today pane is short once the Translate card sits above it) is
+    // pressed where it is drawn, not at the place its box has below the clip. Something still moving into place is
+    // clicked where it settles. Where it settles, the element there has to be the one asked for or inside it: when
+    // something else covers the point (Jarvis's corner hologram is a button over the window's bottom-right corner) nothing
+    // is pressed, what covers it is logged and false comes back, so a press that would land on something else is a failed
+    // step, not a silent miss.
     async function click(h, expr) {
-        const measure = () =>
+        const measure = (scroll) =>
             h.ev(`(() => {
                 const el = ${expr};
                 if (!el) return null;
+                ${scroll ? `el.scrollIntoView({ block: "center", inline: "nearest" });` : ""}
                 const r = el.getBoundingClientRect();
                 return r.width > 0 && r.height > 0 ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null;
             })()`);
-        let box = await measure();
+        let box = await measure(true);
         for (let i = 0; i < 8 && box != null; i++) {
             await polishNap(120);
             const again = await measure();
@@ -422,6 +479,26 @@ export default function (kit) {
             if (steady) break;
         }
         if (box == null) return false;
+        const cover = await h.ev(`(() => {
+            const el = ${expr};
+            const top = document.elementFromPoint(${box.x}, ${box.y});
+            if (el && top && (top === el || el.contains(top))) return null;
+            return {
+                gone: !el,
+                tag: top ? top.tagName.toLowerCase() : null,
+                data: top ? [...top.attributes].map((a) => a.name).filter((n) => n.startsWith("data-")) : [],
+            };
+        })()`);
+        if (cover != null) {
+            const at = `(${box.x}, ${box.y}), where ${expr} was to be pressed`;
+            const why = cover.gone
+                ? `the element is gone from ${at}`
+                : cover.tag == null
+                  ? `nothing is drawn at ${at}`
+                  : `<${cover.tag}${cover.data.map((n) => ` ${n}`).join("")}> covers ${at}`;
+            console.error(`study-rail: not pressed: ${why}`);
+            return false;
+        }
         await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
         for (const type of ["mousePressed", "mouseReleased"]) {
             await h.cdp("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
@@ -505,7 +582,7 @@ export default function (kit) {
             if (window.${MOCK_KEY}) return "already-installed";
             const prev = api.mockClient ?? null;
             const copy = (v) => JSON.parse(JSON.stringify(v));
-            const m = { api, prev, calls: [], failCheck: false, data: { state: ${JSON.stringify(STATE())}, today: ${JSON.stringify(TODAY())}, words: ${JSON.stringify(WORDS)} } };
+            const m = { api, prev, calls: [], failCheck: false, data: { state: ${JSON.stringify(STATE())}, today: ${JSON.stringify(TODAY())}, words: ${JSON.stringify(WORDS)}, read: ${JSON.stringify(READ_NONE)} } };
             const results = ${JSON.stringify(RESULTS)};
             const summary = ${JSON.stringify(SUMMARY)};
             api.setMockRpcClient({
@@ -517,6 +594,9 @@ export default function (kit) {
                             return Promise.resolve(copy(m.data.today));
                         case "studywords":
                             return Promise.resolve(copy(m.data.words));
+                        // the day's slow read (step 19); the card on Today draws it, nothing here checks one
+                        case "studyread":
+                            return Promise.resolve(copy(m.data.read));
                         case "studyset": {
                             m.calls.push({ command, data });
                             const s = m.data.state;
@@ -596,7 +676,7 @@ export default function (kit) {
     const mockCalls = (h, command) =>
         h.ev(`(window.${MOCK_KEY}?.calls ?? []).filter((c) => c.command === ${JSON.stringify(command)})`);
     const clearMockCalls = (h) => h.ev(`(() => { if (window.${MOCK_KEY}) window.${MOCK_KEY}.calls.length = 0; return true; })()`);
-    // replaces parts of the stub's data (state, today, words), then has the stores read it again: what a study:changed
+    // replaces parts of the stub's data (state, today, words, read), then has the stores read it again: what a study:changed
     // event does
     const setData = (h, patch) =>
         AC.agentPage(
@@ -604,7 +684,8 @@ export default function (kit) {
             `Object.assign(window.${MOCK_KEY}.data, ${JSON.stringify(patch)});
             const S = await mod("app/view/study/studystore.ts");
             const R = await mod("app/view/study/studyrailstore.ts");
-            await Promise.all([S.loadStudyState(), R.loadStudyToday(), R.loadStudyWords()]);
+            const Q = await mod("app/view/study/studyreadstore.ts");
+            await Promise.all([S.loadStudyState(), R.loadStudyToday(), R.loadStudyWords(), Q.loadStudyRead()]);
             return true;`
         );
     const setFailCheck = (h, on) => h.ev(`(() => { window.${MOCK_KEY}.failCheck = ${on}; return true; })()`);
@@ -953,6 +1034,12 @@ export default function (kit) {
                 // the rail's Translate button toggles the panel, so press it only when the panel is not up already
                 const opened = (await h.ev(`!!${TRANSLATE_PANEL}`)) || (await click(h, TRANSLATE_NAV));
                 const up = await until(`!!${TRANSLATE_PANEL}`, WAIT_MS);
+                if (!up) {
+                    // a failed step, not a throw out of retype on a box that is not there
+                    await h.ev(TRANSLATE_CLEANUP);
+                    rec(name, false, "the nav button's click did not bring up the Translate panel");
+                    return;
+                }
                 const paired = await setTranslatePair(h, "en", "vi");
                 await retype(h, TRANSLATE_INPUT, LOOKUP_WORD);
                 const shown = await until(`!!${ADD_BUTTON}`, WAIT_MS);
@@ -965,7 +1052,7 @@ export default function (kit) {
                 await shot(h, "9-lookup");
 
                 const pressed = await click(h, ADD_BUTTON);
-                const added = await until(`!!document.querySelector("[data-translate-add][data-added]")`, WAIT_MS);
+                const added = await until(`!!${ADD_ADDED}`, WAIT_MS);
                 const after = await h.ev(ADD_READ);
                 const adds = await mockCalls(h, "studywordadd");
                 await shot(h, "9-added");
@@ -1410,6 +1497,103 @@ export default function (kit) {
                         wheeled.scrollLeft > 0 &&
                         wheeled.mask.startsWith("linear-gradient(to right, transparent"),
                     { before, wide, wheeled }
+                );
+            });
+
+            // 19. the Slow read card (spec 2026-12-13-study-listen-slow-read-design.md, decision 2), between the day's questions
+            // and the Words of the day: with nothing to read one muted line; with a text waiting its head, its title and Read it;
+            // once the summary is checked the result's first line and See it. Both buttons land on the Study surface's Read tab.
+            // A read alone (state.readdue, with the practice and the ten words done) lights the dot
+            await run("19. slow read card", async (name) => {
+                const set = async (patch) => {
+                    await setData(h, patch);
+                    await polishNap(300);
+                };
+                const kindIs = (kind) => until(`${PANE}?.querySelector("[data-study-read-card]")?.getAttribute("data-kind") === ${JSON.stringify(kind)}`, WAIT_MS);
+                // where a press landed: the Study surface, and the tab it is on
+                const landed = () =>
+                    AC.agentPage(
+                        h,
+                        `const S = await mod("app/view/study/studysurfacestore.ts");
+                        const model = agentsModel();
+                        const ok = await until(() => globalStore.get(model.surfaceAtom) === "study", 5000);
+                        await until(() => !!document.querySelector("[data-study-surface]"), 5000);
+                        return {
+                            ok,
+                            tab: globalStore.get(S.studyTabAtom),
+                            dom: document.querySelector("[data-study-surface]")?.getAttribute("data-study-tab") ?? null,
+                        };`
+                    );
+                // the day's list of ten words is there, so the card has its neighbours on both sides
+                await set({ state: STATE({ todaydone: 0, daily: DAILY(3) }), today: TODAY(), words: WORDS, read: READ_NONE });
+                await toToday();
+                const noneUp = await kindIs("none");
+                const none = await h.ev(READ_CARD);
+                await shot(h, "19-slow-read-none");
+
+                await set({ read: READ_WAITING });
+                const readyUp = await kindIs("ready");
+                const ready = await h.ev(READ_CARD);
+                await shot(h, "19-slow-read-ready");
+                const readIt = await click(h, `${PANE}?.querySelector("[data-study-read-open]")`);
+                const readLanded = await landed();
+                await shot(h, "19-slow-read-opened");
+
+                await set({ read: READ_DONE });
+                await toToday();
+                const doneUp = await kindIs("done");
+                const done = await h.ev(READ_CARD);
+                await shot(h, "19-slow-read-done");
+                const seeIt = await click(h, `${PANE}?.querySelector("[data-study-read-open]")`);
+                const seeLanded = await landed();
+
+                // a read alone: the practice and the ten words done, no test due, the read waiting
+                await toToday();
+                const dotAt = async (patch) => {
+                    await set({ state: STATE({ todaydone: 3, daily: DAILY(10), ...patch }) });
+                    return { tab: await tabDot(), sub: (await today())?.subDot ?? null };
+                };
+                const dotQuiet = await dotAt({});
+                const dotRead = await dotAt({ readdue: true });
+                await shot(h, "19-slow-read-dot");
+                const dotChecked = await dotAt({ readdue: false });
+                rec(
+                    `${name}: with nothing to read the card is one muted line, "Slow read: a long English reply from your agents becomes your next read.", after the day's questions and before the Words of the day; a text waiting reads "Slow read · about 4 min" over "A reply in arcterm, from yesterday" with Read it, which opens the Study surface on its Read tab; once checked the card reads "✓ Slow read done · You got the main point." with See it, which opens the same tab; a state with only readdue true (practice and ten words done, no test due) lights the Study tab and the Today sub-tab, and they go out when readdue is off`,
+                    noneUp &&
+                        none?.kind === "none" &&
+                        none.none === "Slow read: a long English reply from your agents becomes your next read." &&
+                        none.open == null &&
+                        none.afterQuestions === true &&
+                        none.beforeWords === true &&
+                        readyUp &&
+                        ready?.kind === "ready" &&
+                        ready.head === "Slow read · about 4 min" &&
+                        ready.title === "A reply in arcterm, from yesterday" &&
+                        ready.open === "Read it" &&
+                        ready.afterQuestions === true &&
+                        ready.beforeWords === true &&
+                        readIt &&
+                        readLanded.ok === true &&
+                        readLanded.tab === "read" &&
+                        readLanded.dom === "read" &&
+                        doneUp &&
+                        done?.kind === "done" &&
+                        done.line === "✓ Slow read done · You got the main point." &&
+                        done.open === "See it" &&
+                        done.head == null &&
+                        done.afterQuestions === true &&
+                        done.beforeWords === true &&
+                        seeIt &&
+                        seeLanded.ok === true &&
+                        seeLanded.tab === "read" &&
+                        seeLanded.dom === "read" &&
+                        dotQuiet.tab === false &&
+                        dotQuiet.sub === false &&
+                        dotRead.tab === true &&
+                        dotRead.sub === true &&
+                        dotChecked.tab === false &&
+                        dotChecked.sub === false,
+                    { noneUp, none, readyUp, ready, readIt, readLanded, doneUp, done, seeIt, seeLanded, dotQuiet, dotRead, dotChecked }
                 );
             });
 

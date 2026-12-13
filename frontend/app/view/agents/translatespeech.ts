@@ -44,13 +44,26 @@ export function cannotSpeak(voices: readonly SpeechSynthesisVoice[], code: strin
     return null;
 }
 
-/** Reads a text in a Google language, cutting off whatever was being read. */
-export function speak(text: string, code: string): void {
+// Raised whenever speak() or stopSpeaking() cancels what was being read. A caller that reads a text in several
+// utterances (Study's Listen) compares it before each next part: a cancel it did not make fires its utterance's
+// onend/onerror, and without this it would read on over the caller that cut it off.
+let epoch = 0;
+
+/** A count of the cancels made by speak() and stopSpeaking(): changes whenever either cut off the speech. */
+export function speechEpoch(): number {
+    return epoch;
+}
+
+/** Reads a text in a Google language, cutting off whatever was being read. `rate` is the speech rate (1 when
+ *  omitted); `onEnd` runs when the text has been read or the reading was cut short (it is the utterance's onend and
+ *  onerror both). */
+export function speak(text: string, code: string, opts?: { rate?: number; onEnd?: () => void }): void {
     const s = synth();
     const lang = speechLang(code);
     if (s == null || lang == null || text.trim() === "") {
         return;
     }
+    epoch++;
     s.cancel();
     const u = new SpeechSynthesisUtterance(text);
     const voice = pickVoice(s.getVoices(), lang);
@@ -58,10 +71,23 @@ export function speak(text: string, code: string): void {
     if (voice != null) {
         u.voice = voice;
     }
+    if (opts?.rate != null) {
+        u.rate = opts.rate;
+    }
+    if (opts?.onEnd != null) {
+        const onEnd = opts.onEnd;
+        u.onend = () => onEnd();
+        u.onerror = () => onEnd();
+    }
     s.speak(u);
 }
 
 /** Stops reading. */
 export function stopSpeaking(): void {
-    synth()?.cancel();
+    const s = synth();
+    if (s == null) {
+        return;
+    }
+    epoch++;
+    s.cancel();
 }

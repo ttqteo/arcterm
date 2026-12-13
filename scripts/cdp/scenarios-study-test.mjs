@@ -1,7 +1,7 @@
 // English study mode, five more features (docs/superpowers/specs/2026-12-10-study-five-features-design.md): the Test tab (the
 // monthly test) and the Overview chart of its results. The scenario study-test:
 //
-//   study-test: 1 not started: the Test tab is the fourth tab, the header reads "A rough level check, once a month", and the
+//   study-test: 1 not started: the Test tab is the fifth tab, the header reads "A rough level check, once a month", and the
 //   page says what the test checks, "about 25 minutes", "A rough level, not an official one." and offers Start. 2 writing:
 //   Start shows "Writing your test" while the paper is written, then the writing part with its task and an empty box;
 //   typing updates the count against the aim of 120 and, a second later, sends one StudyTestSave with the text. 3 reading:
@@ -509,10 +509,10 @@ export default function (kit) {
                 const got = await read();
                 await shot(h, "study-test", "1-not-started");
                 rec(
-                    `${name}: the Test tab is the fourth tab and selected, the header reads "A rough level check, once a month", and the page says what the test is, "about 25 minutes", "A rough level, not an official one." and offers Start the test; no test has been started`,
+                    `${name}: the Test tab is the fifth tab and selected, the header reads "A rough level check, once a month", and the page says what the test is, "about 25 minutes", "A rough level, not an official one." and offers Start the test; no test has been started`,
                     got?.tab === "test" &&
-                        got.tabs.map((t) => t.id).join() === "overview,words,tips,test" &&
-                        got.tabs[3].selected === true &&
+                        got.tabs.map((t) => t.id).join() === "overview,words,read,tips,test" &&
+                        got.tabs[4].selected === true &&
                         got.header === "A rough level check, once a month" &&
                         got.phase === "none" &&
                         got.intro?.includes("about 25 minutes") === true &&
