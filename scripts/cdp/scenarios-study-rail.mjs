@@ -339,16 +339,23 @@ const TRANSLATE_NAV = `document.querySelector("[data-nav-translate]")`;
 const TRANSLATE_PANEL = `document.querySelector("[data-translate-panel]")`;
 const TRANSLATE_INPUT = `document.querySelector("[data-translate-input]")`;
 const TRANSLATE_OUTPUT = `(document.querySelector("[data-translate-output]")?.textContent ?? "")`;
-const ADD_BUTTON = `document.querySelector("[data-translate-add]")`;
+// The panel's own button, never the Study rail's Translate card's: the card shows the same Add to notebook under the
+// same state and comes first in the page, but it is outside the panel, so pressing it is an outside press that closes
+// the panel (translatepanel.tsx's pointerdown handler) and leaves the step with no box to type into.
+const ADD_SCOPE = `[data-translate-panel]`;
+const ADD_BUTTON = `document.querySelector("${ADD_SCOPE} [data-translate-add]")`;
+const ADD_ADDED = `document.querySelector("${ADD_SCOPE} [data-translate-add][data-added]")`;
+const ADD_ERROR = `document.querySelector("${ADD_SCOPE} [data-translate-add-error]")`;
 const ADD_READ = `(() => {
     const flat = ${FLAT};
     const b = ${ADD_BUTTON};
+    const err = ${ADD_ERROR};
     return b
         ? {
               text: flat(b),
               added: b.hasAttribute("data-added"),
               ariaDisabled: b.getAttribute("aria-disabled"),
-              error: document.querySelector("[data-translate-add-error]") ? flat(document.querySelector("[data-translate-add-error]")) : null,
+              error: err ? flat(err) : null,
           }
         : null;
 })()`;
@@ -403,17 +410,20 @@ export default function (kit) {
 
     // --- input ------------------------------------------------------------------------------------------------------
 
-    // A mouse click at the middle of the element `expr` evaluates to; false when none is drawn. Something still moving
-    // into place is clicked where it settles.
+    // A mouse click at the middle of the element `expr` evaluates to; false when none is drawn. The element is scrolled
+    // into view first, so a row under its pane's fold (the Today pane is short once the Translate card sits above it) is
+    // pressed where it is drawn, not at the place its box has below the clip. Something still moving into place is
+    // clicked where it settles.
     async function click(h, expr) {
-        const measure = () =>
+        const measure = (scroll) =>
             h.ev(`(() => {
                 const el = ${expr};
                 if (!el) return null;
+                ${scroll ? `el.scrollIntoView({ block: "center", inline: "nearest" });` : ""}
                 const r = el.getBoundingClientRect();
                 return r.width > 0 && r.height > 0 ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null;
             })()`);
-        let box = await measure();
+        let box = await measure(true);
         for (let i = 0; i < 8 && box != null; i++) {
             await polishNap(120);
             const again = await measure();
@@ -953,6 +963,12 @@ export default function (kit) {
                 // the rail's Translate button toggles the panel, so press it only when the panel is not up already
                 const opened = (await h.ev(`!!${TRANSLATE_PANEL}`)) || (await click(h, TRANSLATE_NAV));
                 const up = await until(`!!${TRANSLATE_PANEL}`, WAIT_MS);
+                if (!up) {
+                    // a failed step, not a throw out of retype on a box that is not there
+                    await h.ev(TRANSLATE_CLEANUP);
+                    rec(name, false, "the nav button's click did not bring up the Translate panel");
+                    return;
+                }
                 const paired = await setTranslatePair(h, "en", "vi");
                 await retype(h, TRANSLATE_INPUT, LOOKUP_WORD);
                 const shown = await until(`!!${ADD_BUTTON}`, WAIT_MS);
@@ -965,7 +981,7 @@ export default function (kit) {
                 await shot(h, "9-lookup");
 
                 const pressed = await click(h, ADD_BUTTON);
-                const added = await until(`!!document.querySelector("[data-translate-add][data-added]")`, WAIT_MS);
+                const added = await until(`!!${ADD_ADDED}`, WAIT_MS);
                 const after = await h.ev(ADD_READ);
                 const adds = await mockCalls(h, "studywordadd");
                 await shot(h, "9-added");
