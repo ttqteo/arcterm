@@ -2,9 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { blockDropTarget, OTHER_BLOCK, type BlockItem, type BlockPlace, type BlockPlaces } from "./agentblocks";
+import {
+    blockDropTarget,
+    BOARDS_BLOCK,
+    boardsBlockKey,
+    OTHER_BLOCK,
+    type BlockItem,
+    type BlockPlace,
+    type BlockPlaces,
+} from "./agentblocks";
 import {
     blockRenameId,
+    boardsKept,
     effortTitleMap,
     foldBlocks,
     foldMarks,
@@ -143,17 +152,19 @@ describe("the divider rows", () => {
         { kind: "parent" },
         { kind: "divider", block: { key: "label:Rail", label: "Rail" } },
         { kind: "parent" },
+        { kind: "divider", block: { key: BOARDS_BLOCK, label: "Boards" } },
+        { kind: "board" },
         { kind: "divider", block: { key: OTHER_BLOCK, label: "Other" } },
         { kind: "parent" },
         { kind: "divider" },
         { kind: "terminal" },
     ];
 
-    it("shownBlockKeys lists the blocks as drawn, Other and the plain divider left out", () => {
+    it("shownBlockKeys lists the blocks as drawn, Other, Boards and the plain divider left out", () => {
         expect(shownBlockKeys(rows)).toEqual(["effort:e1", "label:Rail"]);
     });
 
-    it("mergeTargets lists every other block but Other, in drawn order", () => {
+    it("mergeTargets lists every other block but Other and Boards, in drawn order", () => {
         expect(mergeTargets(rows, "label:Rail")).toEqual([{ key: "effort:e1", label: "Thesis" }]);
         expect(mergeTargets(rows, "effort:e1")).toEqual([{ key: "label:Rail", label: "Rail" }]);
     });
@@ -361,8 +372,8 @@ describe("itemDropPlan", () => {
         expect(itemDropPlan(member(), gap(), "work", blockDropTarget(rows, 11))).toEqual({ ok: false });
     });
 
-    it("lets an item drawn in no block (a queued plan, a board, a council) reorder among the others, never inside a block", () => {
-        for (const key of ["queuedentry:q", "board:p/b", "council:c"]) {
+    it("lets an item drawn in no block (a queued plan, a council) reorder among the others, never inside a block", () => {
+        for (const key of ["queuedentry:q", "council:c"]) {
             const loose = member({ key, block: undefined, session: undefined });
             expect(itemDropPlan(loose, gap(), "work", blockDropTarget(rows, 1))).toEqual({ ok: true });
             expect(itemDropPlan(loose, gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: false });
@@ -378,10 +389,72 @@ describe("itemDropPlan", () => {
         expect(itemDropPlan(pinned, gap(), "work", blockDropTarget(rows, 7))).toEqual({ ok: false });
     });
 
-    it("reads no blocks in Flat and By project, only canDrop", () => {
+    it("reads no work blocks in Flat and By project, only canDrop", () => {
         expect(itemDropPlan(member(), gap(), "flat")).toEqual({ ok: true });
         expect(itemDropPlan(member(), gap({ project: "q" }), "project")).toEqual({ ok: false });
         expect(itemDropPlan(member(), gap({ project: "p" }), "project")).toEqual({ ok: true });
+        const plain = { kind: "parent" };
+        const flatDrop = blockDropTarget([plain, plain], 1);
+        expect(itemDropPlan(member({ block: undefined }), gap(), "flat", flatDrop)).toEqual({ ok: true });
+    });
+
+    describe("a board", () => {
+        // 0 [A], 1 agent, 2 [Boards], 3-4 boards, 5 [Other], 6 agent
+        const withBoards = [
+            { kind: "divider", block: { key: "label:A" } },
+            { kind: "parent" },
+            { kind: "divider", block: { key: BOARDS_BLOCK } },
+            { kind: "board" },
+            { kind: "board" },
+            { kind: "divider", block: { key: OTHER_BLOCK } },
+            { kind: "parent" },
+        ];
+        const board = member({ key: "board:p/b", block: BOARDS_BLOCK, session: undefined });
+
+        it("drags within its Boards block and lands in no work block, nor above the blocks", () => {
+            for (const index of [3, 4, 5]) {
+                expect(itemDropPlan(board, gap(), "work", blockDropTarget(withBoards, index))).toEqual({ ok: true });
+            }
+            for (const index of [1, 2, 6, withBoards.length]) {
+                expect(itemDropPlan(board, gap(), "work", blockDropTarget(withBoards, index))).toEqual({ ok: false });
+            }
+            expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 1))).toEqual({ ok: false });
+        });
+
+        it("is the only item that lands among the boards: an agent, a council or a pinned agent is refused there", () => {
+            const drop = blockDropTarget(withBoards, 4);
+            expect(itemDropPlan(member(), gap(), "work", drop)).toEqual({ ok: false });
+            expect(itemDropPlan(member({ key: "council:c", block: undefined }), gap(), "work", drop)).toEqual({
+                ok: false,
+            });
+            const pinnedGap = gap({ pinnedAbove: true, pinnedBelow: true });
+            expect(itemDropPlan(member({ pinned: true, block: undefined }), pinnedGap, "work", drop)).toEqual({
+                ok: false,
+            });
+        });
+
+        it("keeps to its Boards divider in Flat and By project too", () => {
+            const flatRows = [{ kind: "parent" }, { kind: "divider", block: { key: BOARDS_BLOCK } }, { kind: "board" }];
+            expect(itemDropPlan(board, gap(), "flat", blockDropTarget(flatRows, 3))).toEqual({ ok: true });
+            expect(itemDropPlan(board, gap(), "flat", blockDropTarget(flatRows, 1))).toEqual({ ok: false });
+            expect(itemDropPlan(member({ block: undefined }), gap(), "flat", blockDropTarget(flatRows, 3))).toEqual({
+                ok: false,
+            });
+            const key = boardsBlockKey("p");
+            const folder = [
+                { kind: "group" },
+                { kind: "parent" },
+                { kind: "divider", block: { key } },
+                { kind: "board" },
+            ];
+            const inFolder = member({ key: "board:p/b", block: key, session: undefined });
+            expect(itemDropPlan(inFolder, gap(), "project", blockDropTarget(folder, 4))).toEqual({ ok: true });
+            expect(itemDropPlan(inFolder, gap(), "project", blockDropTarget(folder, 2))).toEqual({ ok: false });
+            // another folder's boards: canDrop refuses the folder first
+            expect(itemDropPlan(inFolder, gap({ project: "q" }), "project", blockDropTarget(folder, 4))).toEqual({
+                ok: false,
+            });
+        });
     });
 });
 
@@ -517,5 +590,62 @@ describe("foldMarks", () => {
         // Other shuts only sleepers, and this one's row has no agent
         expect(out[4].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 0 });
         expect(shut).toEqual([false, false, true, true, false, false, false, false]);
+    });
+});
+
+describe("foldMarks under Boards", () => {
+    type Row = {
+        kind: string;
+        block?: { key: string };
+        agent?: { id: string };
+        boardProject?: string;
+        boardId?: string;
+    };
+    const board = (id: string, project = "p"): Row => ({ kind: "board", boardProject: project, boardId: id });
+    const rows: Row[] = [
+        { kind: "divider", block: { key: "label:A" } },
+        { kind: "parent", agent: { id: "a1" } },
+        { kind: "divider", block: { key: BOARDS_BLOCK } },
+        board("b1"),
+        board("b2"),
+        board("b3"),
+        { kind: "divider", block: { key: OTHER_BLOCK } },
+        { kind: "parent", agent: { id: "o1" } },
+    ];
+
+    it("shuts the boards of a folded Boards block, keeping the one on the stage and the unread ones", () => {
+        const { rows: out, shut } = foldMarks(rows, [BOARDS_BLOCK], undefined, boardsKept("p/b2", { "p/b3": 1 }));
+        expect(out[2].block).toEqual({ key: BOARDS_BLOCK, folded: true });
+        expect(shut).toEqual([false, false, false, true, false, false, false, false]);
+        // with nothing kept, every board shuts and Other is untouched
+        expect(foldMarks(rows, [BOARDS_BLOCK]).shut).toEqual([false, false, false, true, true, true, false, false]);
+    });
+
+    it("keeps no board open in a fold for the focus, and folds no board when Boards is open", () => {
+        expect(foldMarks(rows, ["label:A"], "a1", boardsKept(null, {})).shut).toEqual(rows.map(() => false));
+        expect(foldBlocks(rows, [], undefined, new Set())).toEqual(rows);
+    });
+
+    it("ends a folder's folded Boards divider at the next folder (By project)", () => {
+        const key = boardsBlockKey("p");
+        const project: Row[] = [
+            { kind: "group" },
+            { kind: "parent", agent: { id: "a1" } },
+            { kind: "divider", block: { key } },
+            board("b1"),
+            { kind: "group" },
+            { kind: "parent", agent: { id: "a2" } },
+            { kind: "divider", block: { key: boardsBlockKey("q") } },
+            board("b9", "q"),
+        ];
+        expect(foldMarks(project, [key]).shut).toEqual([false, false, false, true, false, false, false, false]);
+    });
+});
+
+describe("boardsKept", () => {
+    it("is the board on the stage and every unread board, by key", () => {
+        expect([...boardsKept("p/a", { "p/b": 2, "q/c": 1 })].sort()).toEqual(["p/a", "p/b", "q/c"]);
+        expect([...boardsKept(null, {})]).toEqual([]);
+        expect([...boardsKept(undefined, { "p/b": 1 })]).toEqual(["p/b"]);
     });
 });

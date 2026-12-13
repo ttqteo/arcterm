@@ -40,9 +40,9 @@ export function treeItemKey(row: ProjectTreeRow): string | undefined {
 }
 
 /** Pure: `stored` with the keys of `seen` it does not hold added. A new key goes right before the first of its `anchors`
- *  the order holds (orderAnchors: a board just drawn sits by its chat, so the chat's agent does not jump to the top when
- *  it becomes the board's bubble); one with none goes in front, in `seen`'s order. Returns `stored` itself when nothing
- *  is new, and holds at most 500 keys (the oldest at the end go). */
+ *  the order holds (orderAnchors: an item that takes in agents keeps the place they had); one with none goes in front,
+ *  in `seen`'s order, so a board just drawn heads its Boards block. Returns `stored` itself when nothing is new, and
+ *  holds at most 500 keys (the oldest at the end go). */
 export function reconcileOrder(
     stored: readonly string[],
     seen: readonly string[],
@@ -72,43 +72,32 @@ export function reconcileOrder(
 // rows that end the item before them: nothing after one belongs to that item
 const ENDS_ITEM = new Set<ProjectTreeRow["kind"]>(["group", "divider", "service", "terminal"]);
 
-/** Pure: for each item the list shows (treeItemKey), the keys a new one takes its place by, first first (reconcileOrder).
- *  A board: the item its chat is in now, then its chat's own key; then, for any item, its nested agents' own keys (the
- *  places they had before they nested). */
+/** Pure: for each item the list shows (treeItemKey), the keys a new one takes its place by, first first (reconcileOrder):
+ *  its nested agents' own keys (the places they had before they nested). A board has none: it stands in its Boards
+ *  block, apart from its chat's item, so a new one goes in front and heads that block. */
 export function orderAnchors(rows: readonly ProjectTreeRow[]): Map<string, string[]> {
-    const itemOf = new Map<string, string>(); // agent id -> the key of the item it is in
     const members = new Map<string, string[]>(); // item key -> its nested agents
-    const chats = new Map<string, string>(); // board item key -> its chat
     let current: string | undefined;
     for (const r of rows) {
         const key = treeItemKey(r);
         if (key != null) {
             current = key;
-            members.set(key, []);
+            if (r.kind !== "board") {
+                members.set(key, []);
+            }
         } else if (ENDS_ITEM.has(r.kind)) {
             current = undefined;
         }
-        if (r.kind === "board" && key != null && r.chatId !== "") {
-            chats.set(key, r.chatId);
-        }
-        if (r.kind !== "parent") {
-            continue;
-        }
-        if (key != null) {
-            itemOf.set(r.agent.id, key);
-        } else if (current != null && rowDepth(r) > 0) {
-            itemOf.set(r.agent.id, current);
+        if (r.kind === "parent" && key == null && current != null && rowDepth(r) > 0) {
             members.get(current)?.push(r.agent.id);
         }
     }
     const out = new Map<string, string[]>();
     for (const [key, ids] of members) {
-        const chat = chats.get(key);
-        const list = [
-            ...(chat != null ? [itemOf.get(chat), `agent:${chat}`] : []),
-            ...ids.map((id) => `agent:${id}`),
-        ].filter((a): a is string => a != null && a !== key);
-        out.set(key, [...new Set(list)]);
+        out.set(
+            key,
+            [...new Set(ids.map((id) => `agent:${id}`))].filter((a) => a !== key)
+        );
     }
     return out;
 }

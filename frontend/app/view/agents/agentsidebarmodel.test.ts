@@ -8,6 +8,7 @@ import {
     agentExited,
     agentsElsewhere,
     ALL_PROJECTS,
+    boardChatLine,
     canResumeCouncil,
     councilInTree,
     councilRowsByProject,
@@ -917,11 +918,19 @@ describe("projectTree", () => {
                     treeBoards(list, new Set(["waveterm/b3"]), agents, { "waveterm/b3": 9 }).map((b) => b.boardId)
                 ).toEqual(["b3", "b1"]);
             });
-            it("names the chat from the roster, else the board's own title", () => {
+            it("names the chat from the roster, else the board's own title, marking a chat that has closed", () => {
                 const gone = { ...board("b0", "gone"), agenttitle: "claude · old" };
                 const [live, ended] = treeBoards([board("b3", "a"), gone], new Set(["waveterm/b0"]), agents);
                 expect(live).toMatchObject({ chatId: "a", chat: "alpha" });
-                expect(ended).toMatchObject({ chatId: "gone", chat: "claude · old" });
+                expect(live).not.toHaveProperty("chatClosed");
+                expect(ended).toMatchObject({ chatId: "gone", chat: "claude · old", chatClosed: true });
+            });
+            it("gives the board's second line: the drawer's name, `<name> · closed` once closed, none with no chat", () => {
+                const gone = { ...board("b0", "gone"), agenttitle: "claude · old" };
+                const never = board("b9", "");
+                const open = new Set(["waveterm/b0", "waveterm/b9"]);
+                const lines = treeBoards([board("b3", "a"), gone, never], open, agents).map(boardChatLine);
+                expect(lines).toEqual(["alpha", "claude · old · closed", ""]);
             });
             it("keeps a board with unread drawings listed: removed, its chat ended, or its chat on a newer board", () => {
                 const list = [board("b3", "a", 9), board("b2", "a", 5), board("b1", "b", 3), board("b0", "gone", 1)];

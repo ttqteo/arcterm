@@ -33,6 +33,20 @@ export type BlockPlaces = Readonly<Record<string, BlockPlace>>;
 export const OTHER_BLOCK = "*other";
 export const LABEL_PREFIX = "label:";
 export const EFFORT_PREFIX = "effort:";
+// the Boards block (By work and Flat), after the work blocks and before Other: every board the rail lists, under a divider
+// drawn like theirs. A key no work block can take; its fold is kept in the same list as theirs (collapsedBlocksAtom)
+export const BOARDS_BLOCK = "*boards";
+
+/** The key of a Boards divider: By work's and Flat's block (one key, so a fold holds in both), or with `project` the
+ *  divider that closes that folder's items in By project. */
+export function boardsBlockKey(project?: string): string {
+    return project == null ? BOARDS_BLOCK : `${BOARDS_BLOCK}:${project}`;
+}
+
+/** Pure: whether `key` is a Boards divider's (boardsBlockKey), in any mode. */
+export function isBoardsBlock(key: string | null | undefined): boolean {
+    return key != null && (key === BOARDS_BLOCK || key.startsWith(`${BOARDS_BLOCK}:`));
+}
 
 export interface AgentBlock {
     key: string; // `effort:<oid>`, `label:<text>` or OTHER_BLOCK
@@ -243,9 +257,12 @@ export function blockDropTarget(rows: readonly BlockRow[], index: number): Block
     }
     const below = index < rows.length ? rows[index] : undefined;
     let before: string | null | undefined;
-    if (below?.block != null) {
-        // Other has no place in the order: landing right above it is landing at the end
-        before = below.block.key === OTHER_BLOCK ? null : below.block.key;
+    if (isBoardsBlock(inside)) {
+        // the Boards block stands after every work block: no divider lands among its rows or between it and Other
+        before = undefined;
+    } else if (below?.block != null) {
+        // Other and Boards have no place in the order: landing right above either is landing at the end
+        before = below.block.key === OTHER_BLOCK || isBoardsBlock(below.block.key) ? null : below.block.key;
     } else if (inside != null && (below == null || ENDS_BLOCKS.has(below.kind))) {
         before = null;
     }
@@ -380,8 +397,8 @@ export function ungrouped(items: readonly BlockItem[], places: BlockPlaces): str
 
 /** Pure: the labels a grouping turn may reuse, which is all it is ever sent as `Known`: those of the label blocks
  *  drawn, in drawn order. An initiative's block is not one (a reply names a label, and a label that spelled an
- *  initiative's title would be a second block of the same name beside it), nor is Other. Takes what the rail holds of
- *  a block (the divider row's `block` field), and so what `cutBlocks` gives. */
-export function knownLabels(blocks: readonly { key: string; label: string; source: AgentBlock["source"] }[]): string[] {
+ *  initiative's title would be a second block of the same name beside it), nor is Other or Boards. Takes what the rail
+ *  holds of a block (the divider row's `block` field), and so what `cutBlocks` gives. */
+export function knownLabels(blocks: readonly { key: string; label: string }[]): string[] {
     return [...new Set(blocks.filter((b) => b.key.startsWith(LABEL_PREFIX)).map((b) => b.label))];
 }
