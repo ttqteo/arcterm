@@ -849,10 +849,10 @@ export default function (kit) {
                 const levels = await menuLevels(h);
                 await closeMenu(h);
                 rec(
-                    `${name}: the header says English only is on for all agents at level Medium since 3 Dec, over a tab strip of four tabs (Overview selected, Words, Tips, Test); the recap card reads "Monday recap · week of 1 Dec – 7 Dec", Easy → Medium, the Vietnamese reason, the top mistakes with their counts, the ten words and Review these 10, and offers Keep Easy and Change level; Keep Easy sends StudySet{level: Easy}, after which the card says "You set the level to Easy." and drops Keep; Change level opens the four levels`,
+                    `${name}: the header says English only is on for all agents at level Medium since 3 Dec, over a tab strip of five tabs (Overview selected, Words, Read, Tips, Test); the recap card reads "Monday recap · week of 1 Dec – 7 Dec", Easy → Medium, the Vietnamese reason, the top mistakes with their counts, the ten words and Review these 10, and offers Keep Easy and Change level; Keep Easy sends StudySet{level: Easy}, after which the card says "You set the level to Easy." and drops Keep; Change level opens the four levels`,
                     drawn &&
                         top?.header === "English only is on for all agents · level Medium since 3 Dec" &&
-                        top.tabs.map((t) => t.id).join() === "overview,words,tips,test" &&
+                        top.tabs.map((t) => t.id).join() === "overview,words,read,tips,test" &&
                         top.tabs[0].selected === true &&
                         got?.recap != null &&
                         got.recap.label === "Monday recap · week of 1 Dec – 7 Dec" &&
@@ -1558,11 +1558,14 @@ export default function (kit) {
             await until(`!!document.querySelector("[data-study-overview]")`, WAIT_MS);
             await polishNap(400);
 
-            // 1. the third tab: the arrow keys reach it, and its five sections hold every tip of the catalogue
+            // 1. the fourth tab: the arrow keys reach it (through Read, which sits between Words and Tips), and its five sections
+            // hold every tip of the catalogue
             await run("1. tab", async (name) => {
                 await h.ev(`${SURF}?.querySelector('[data-study-tab-btn="overview"]')?.focus()`);
                 await pressArrow(h, "ArrowRight");
                 const second = await head();
+                await pressArrow(h, "ArrowRight");
+                await until(`${SURF}?.getAttribute("data-study-tab") === "read"`, WAIT_MS);
                 await pressArrow(h, "ArrowRight");
                 await until(`!!document.querySelector("[data-study-tips]")`, WAIT_MS);
                 await polishNap(300);
@@ -1575,13 +1578,13 @@ export default function (kit) {
                 const secs = got?.sections ?? [];
                 const mistakeIds = cat.tips.filter((t) => t.section === "mistakes").map((t) => t.id);
                 rec(
-                    `${name}: → on the tab strip steps Overview → Words → Tips (Tips is the third of the four pills, Overview Words Tips Test, and takes the selection); the header reads "Five habits that make English stick" with no range buttons, the panel is labelled Tips; five sections in order (Reading Đọc, Learning words Học từ, Common mistakes Lỗi hay gặp, Writing and speaking Viết và nói, 20 minutes a day), which between them draw every tip of the catalogue with its title, Vietnamese explanation and English example (14 cards, and a row for each of the 7 mistake tips); nothing is ringed`,
+                    `${name}: → on the tab strip steps Overview → Words → Read → Tips (Tips is the fourth of the five pills, Overview Words Read Tips Test, and takes the selection); the header reads "Five habits that make English stick" with no range buttons, the panel is labelled Tips; five sections in order (Reading Đọc, Learning words Học từ, Common mistakes Lỗi hay gặp, Writing and speaking Viết và nói, 20 minutes a day), which between them draw every tip of the catalogue with its title, Vietnamese explanation and English example (14 cards, and a row for each of the 7 mistake tips); nothing is ringed`,
                     second?.tab === "words" &&
                         second.tabs[1].selected === true &&
                         third?.tab === "tips" &&
-                        third.tabs.map((t) => t.id).join() === "overview,words,tips,test" &&
-                        third.tabs[2].selected === true &&
-                        third.tabs[2].text === "Tips" &&
+                        third.tabs.map((t) => t.id).join() === "overview,words,read,tips,test" &&
+                        third.tabs[3].selected === true &&
+                        third.tabs[3].text === "Tips" &&
                         third.header === "Five habits that make English stick" &&
                         third.ranges.length === 0 &&
                         got?.drawn === true &&
