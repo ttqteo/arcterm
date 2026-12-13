@@ -53,6 +53,16 @@ export function toastStackBottom(hologramPx: number | null): number {
     return hologramPx == null ? TOAST_EDGE_PX : HOLOGRAM_BOTTOM_PX + hologramPx + TOAST_GAP_PX;
 }
 
+/**
+ * The room a scroll pane that ends at the window's foot keeps under its last row, so the row can be scrolled up clear of
+ * the corner hologram: nothing while no hologram draws there, else the hologram's height and the gap it floats above the
+ * foot. The hologram is a button that opens Jarvis's peek and takes any press in that corner, so a row left under it at
+ * the end of the pane (an edit box's switch, say) could not be pressed at any scroll position.
+ */
+export function scrollRoomAboveHologram(hologramPx: number | null): number {
+    return hologramPx == null ? 0 : HOLOGRAM_BOTTOM_PX + hologramPx;
+}
+
 export const HOLOGRAM_SIZE_NAME: Record<HologramSize, string> = { s: "S", m: "M", l: "L" };
 
 /** A stored choice, or L for anything that is not one of the three. */
