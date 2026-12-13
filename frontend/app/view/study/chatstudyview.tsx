@@ -21,20 +21,26 @@
 // tip id), [data-chat-study-tip-chip] (aria-expanded), [data-chat-study-tip-text] and [data-chat-study-more] (data-tip),
 // [data-chat-study-reading], [data-chat-study-word], [data-chat-study-read-tip] with [data-chat-study-read-sentence] and
 // [data-chat-study-bold], [data-chat-study-summary] (the item it is under) and [data-chat-study-fold] (short or vi) with
-// [data-chat-study-fold-text] once open.
+// [data-chat-study-fold-text] once open, and [data-chat-study-listen] (data-state idle or playing) under a reply: Listen
+// reads the reply's text blocks aloud, and the block being read wears [data-study-speaking].
 
 import { MOTION, springReveal, turnTransition } from "@/app/element/motiontokens";
 import { pageHidden } from "@/app/element/pagehidden";
 import { usePartMotion } from "@/app/element/springbatch";
 import { openTarget } from "@/app/view/jarvis/openref";
 import { cn, fireAndForget } from "@/util/util";
-import { Check, ChevronRight, Loader2 } from "lucide-react";
+import { atom, useAtomValue } from "jotai";
+import { Check, ChevronRight, Loader2, Square, Volume2 } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
-import { memo, useRef, useState, type ReactNode, type Ref } from "react";
+import { memo, useMemo, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import type { AgentsViewModel } from "../agents/agents";
 import { CardSlot, FOCUS_RING } from "../agents/chatbrainstormparts";
+import { replyBlocks } from "../agents/chatfocusreadview";
+import { cannotSpeak, useSpeechVoices } from "../agents/translatespeech";
 import type { BoxRow, FixTip, ReadTipDraw, StudyDraw } from "./chatstudy";
 import { countStudyOpen, type ChatStudyDraw, type SummaryDraw } from "./chatstudystore";
+import { speechParts } from "./studylisten";
+import { listeningAtom, startListening, stopListening } from "./studylistenstore";
 
 // `More` on a tip: Tips, scrolled to and ringed at that tip, through the one router
 function openTip(model: AgentsViewModel, tip: string): void {
@@ -490,7 +496,7 @@ function ReadingTip({ tip, onMore }: { tip: ReadTipDraw; onMore: ((tip: string) 
     );
 }
 
-// the two rows under a study reply, folded until pressed
+// the rows under a study reply: the two summaries, folded until pressed, and Listen
 const StudyReply = memo(function StudyReply({
     itemKey,
     session,
@@ -539,12 +545,73 @@ const StudyReply = memo(function StudyReply({
                                 onOpen={() => countStudyOpen(session, noteKey, "vi-opened")}
                             />
                         ) : null}
+                        <ListenRow owner={`reply:${session}:${itemKey}`} itemKey={itemKey} />
                     </div>
                 </StudyShell>
             ) : null}
         </AnimatePresence>
     );
 });
+
+// the attribute the block being read wears: tailwindsetup.css tints it
+const SPEAKING = "data-study-speaking";
+
+/** `Listen`, the third control under a reply: reads its text blocks aloud one after another (studylistenstore.ts), the
+ *  block being read tinted, and reads `Stop` while this reply is the one being read. One reply reads at a time in the
+ *  whole app, so the state is the player's (`listeningAtom`), not this button's: another reply's Listen, or other speech,
+ *  ends this reading and the button follows. Like Today's Listen it is aria-disabled rather than disabled when it cannot
+ *  speak, so its title can say why. */
+function ListenRow({ owner, itemKey }: { owner: string; itemKey: string }) {
+    // a button re-renders only when its own reading starts or ends, not at every block of a reading
+    const playingAtom = useMemo(() => atom((get) => get(listeningAtom)?.owner === owner), [owner]);
+    const playing = useAtomValue(playingAtom);
+    const reason = cannotSpeak(useSpeechVoices(), "en");
+    const onPress = (e: MouseEvent<HTMLButtonElement>) => {
+        if (reason != null) {
+            return;
+        }
+        if (playing) {
+            stopListening(owner);
+            return;
+        }
+        // the blocks as the page draws them now: the reply's item is a row of the conversation this button's row is in
+        const item = e.currentTarget
+            .closest("[data-chat-conversation]")
+            ?.querySelector(`:scope > [data-chat-item="${CSS.escape(itemKey)}"]`);
+        if (item == null) {
+            return;
+        }
+        const blocks = replyBlocks(item);
+        // speechParts tags each part with its block's index in this array, which is how the tint finds the element
+        const parts = speechParts(blocks.map((b) => ({ kind: b.kind, text: b.el.innerText })));
+        let lit: HTMLElement | null = null;
+        startListening(owner, parts, (block) => {
+            lit?.removeAttribute(SPEAKING);
+            lit = block != null ? (blocks[block]?.el ?? null) : null;
+            lit?.setAttribute(SPEAKING, "");
+        });
+    };
+    const Icon = playing ? Square : Volume2;
+    return (
+        <button
+            type="button"
+            data-chat-study-listen=""
+            data-state={playing ? "playing" : "idle"}
+            aria-pressed={playing}
+            aria-disabled={reason != null}
+            title={reason ?? undefined}
+            onClick={onPress}
+            className={cn(
+                "flex h-[26px] w-fit cursor-pointer items-center gap-[6px] rounded-[4px] border-0 bg-transparent p-0 text-[12.5px] transition-colors duration-[140ms] hover:text-secondary motion-reduce:transition-none aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:text-muted",
+                playing ? "text-secondary" : "text-muted",
+                FOCUS_RING
+            )}
+        >
+            <Icon size={12} strokeWidth={2} aria-hidden className="flex-none" />
+            {playing ? "Stop" : "Listen"}
+        </button>
+    );
+}
 
 /** A `›` row that opens in place into its text on the spring; closed by default, and its open state local, since a fold is
  *  a glance. The brainstorm cards' Fold (chatbrainstormparts.tsx) draws a list of ✓ rows, so this is its twin for a
