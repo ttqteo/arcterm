@@ -37,6 +37,9 @@ and a picture given to a line that is not big.
 
 - Agent list, By work: agents with no block are no longer filed into blocks on their own; Other's divider carries
   **Sort N**, and only a press asks the model to file them, so blocks never move while you look.
+- Agent list: picking several agents is easier to find and use. Hover a row and its status mark turns into a checkbox;
+  a pick opens a bar at the top of the list with the count, **Discuss together**, **Pair** and **Close**, every row
+  shows its checkbox, and a plain click picks. **Done** or Esc leaves.
 - Agent list: an agent you send a message to from arcterm (a wake of a sleeping one included) moves to the top of its
   block, folder or list; one pinned moves to the top of Pinned. Nothing else moves a row.
 - Agent list, By work: a pinned agent belongs to no block. A block's count is the agents drawn under it, and a pin no

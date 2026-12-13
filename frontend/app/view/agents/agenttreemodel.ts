@@ -881,12 +881,16 @@ export function buildAgentTree(
 
 // ---- multi-select ----
 
-/** What the tree has multi-selected: the agent rows picked with Ctrl/Cmd+click or a Shift+click range, in the order they
- *  were picked (the first is the council's project in Discuss together), and the row the next Shift+click extends from.
- *  `focusIdAtom` stays the one selected agent: with no `ids` the focused agent is the selection. */
+/** What the tree has multi-selected: the agent rows picked with a row's checkbox, Ctrl/Cmd+click or a Shift+click range,
+ *  in the order they were picked (the first is the council's project in Discuss together), and the row the next
+ *  Shift+click extends from. `focusIdAtom` stays the one selected agent: with no `ids` the focused agent is the selection.
+ *  `mode` is select mode, on from the first pick until Done, Escape or a plain pick (selectOnly): the tree shows its
+ *  select bar and every row's checkbox, and a plain click on a row picks it instead of focusing it. It stays on with
+ *  every row unticked, so the bar does not leave under the pointer. */
 export interface RowSelection {
     ids: readonly string[];
     anchor: string | null;
+    mode?: boolean;
 }
 
 export const NO_ROW_SELECTION: RowSelection = { ids: [], anchor: null };
@@ -905,8 +909,9 @@ export function selectableRowIds(rows: readonly AgentRowLike[]): string[] {
     return rows.flatMap((r) => ((r.kind === "parent" || r.kind === "lead") && r.agent ? [r.agent.id] : []));
 }
 
-/** Pure: Ctrl/Cmd+click on `id`: toggles it in the selection, which the first time starts from the focused agent's row
- *  (the one already highlighted) so adding a second row makes two. The row becomes the anchor. A row that is no agent row
+/** Pure: Ctrl/Cmd+click on `id`: toggles it in the selection and turns select mode on. The first time it starts from the
+ *  focused agent's row (the one already highlighted) so adding a second row makes two; a row's checkbox and a click in
+ *  select mode pass no `focusId`, so they pick that row alone. The row becomes the anchor. A row that is no agent row
  *  changes nothing. `rows` is selectableRowIds. */
 export function toggleRow(
     sel: RowSelection,
@@ -919,11 +924,11 @@ export function toggleRow(
     }
     const live = sel.ids.filter((x) => rows.includes(x));
     const base = live.length === 0 && focusId != null && focusId !== id && rows.includes(focusId) ? [focusId] : live;
-    return { ids: base.includes(id) ? base.filter((x) => x !== id) : [...base, id], anchor: id };
+    return { ids: base.includes(id) ? base.filter((x) => x !== id) : [...base, id], anchor: id, mode: true };
 }
 
 /** Pure: Shift+click on `id`: the agent rows from the anchor (else the focused agent, else the row itself) through `id`,
- *  in the order drawn. The anchor stays, so the next Shift+click ranges from the same row. */
+ *  in the order drawn, with select mode on. The anchor stays, so the next Shift+click ranges from the same row. */
 export function extendRow(
     sel: RowSelection,
     id: string,
@@ -936,7 +941,17 @@ export function extendRow(
     }
     const start = [sel.anchor, focusId].find((x) => x != null && rows.includes(x)) ?? id;
     const from = rows.indexOf(start);
-    return { ids: rows.slice(Math.min(from, to), Math.max(from, to) + 1), anchor: start };
+    return { ids: rows.slice(Math.min(from, to), Math.max(from, to) + 1), anchor: start, mode: true };
+}
+
+/** Pure: Done or Escape in select mode: no row picked and the mode off. The anchor stays for the next Shift+click. */
+export function exitSelect(sel: RowSelection): RowSelection {
+    return { ids: [], anchor: sel.anchor };
+}
+
+/** Pure: what the select bar says: how many rows are picked, or what to do while none is. */
+export function selectBarLabel(picked: number): string {
+    return picked === 0 ? "Pick agents" : `${picked} selected`;
 }
 
 /** Pure: the agent rows that count as selected: the multi-selection's rows still in the tree, else the focused agent's
@@ -967,8 +982,8 @@ export function closingRow<T extends { name: string; state: string; sleeping?: u
 /** Pure: what Close on a multi-selection takes, in the order the rows were picked. A picked agent that works for no run
  *  closes alone; one that works for a run (a lead, a Quick run's agent, a worker or stage session drawn as a row of its
  *  own) closes that whole run: every session it still holds (runSessionsOf), each run once however many of its rows are
- *  picked. `runOf` reads what the label and confirm say of a run. Empty with fewer than two rows picked: one row's own
- *  menu has Close agent. */
+ *  picked. `runOf` reads what the label and confirm say of a run. Empty with no row picked; the select bar closes one,
+ *  while a row's menu offers it only from two on (one row's own menu has Close agent). */
 export function closablePicked<
     T extends { id: string; name: string; state: string; runId?: string; sleeping?: unknown },
 >(
@@ -980,7 +995,7 @@ export function closablePicked<
 ): { agents: ClosingRow<T>[]; runs: ClosingRun<T>[] } {
     const out: { agents: ClosingRow<T>[]; runs: ClosingRun<T>[] } = { agents: [], runs: [] };
     const ids = sel.ids.filter((x) => rows.includes(x));
-    if (ids.length < 2) {
+    if (ids.length === 0) {
         return out;
     }
     const byId = new Map(agents.map((a) => [a.id, a]));

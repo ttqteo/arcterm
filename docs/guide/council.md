@@ -22,8 +22,8 @@ arcterm tự chọn chế độ theo câu hỏi của bạn; chip chế độ tr
 
 - **Từ hộp thoại New** (`Ctrl+N`): chọn **Council** và một project, rồi **Set up council**. Search → Start → "New
   council…" cũng mở đúng màn đó.
-- **Ngồi chung với các agent đang chạy**: trong cây Agent, `Ctrl`+click (hay `Shift`+click) để chọn hai agent trở lên,
-  chuột phải → **Discuss together**. Màn Setup mở với các agent đó đã được xếp ghế.
+- **Ngồi chung với các agent đang chạy**: trong cây Agent, tick ô của hai agent trở lên (ô hiện khi rê chuột lên hàng; hay
+  `Ctrl`+click, `Shift`+click), rồi bấm **Discuss together** trên thanh ở đỉnh cây (hoặc chuột phải → **Discuss together**). Màn Setup mở với các agent đó đã được xếp ghế.
 - **Nhờ agent mở**: agent Claude có skill `arc:council`. Khi cuộc trò chuyện có một câu hỏi thật sự còn bỏ ngỏ, nó đề
   nghị một council kèm chi phí ước tính và chỉ mở khi bạn đồng ý; nó mở ngay khi bạn bảo "hỏi council". Khi council xong,
   agent tóm tắt báo cáo ngay trong cuộc trò chuyện.
