@@ -104,14 +104,15 @@ const ITEM_HEADS = new Set([
     "parked",
 ]);
 
-/** What foldMarks reads of a row: its kind, the block a divider opens, and of an agent's row how deep it sits and whether
- *  it sleeps (`sleeping`, AgentVM's; one asleep while it waits on you, `asking`, still counts as awake). */
+/** What foldMarks reads of a row: its kind, the block a divider opens, and of an agent's row how deep it sits, its id and
+ *  state, and whether it sleeps (`sleeping`, AgentVM's; one asleep while it waits on you, `asking`, still counts as
+ *  awake). */
 export type FoldRow = {
     kind: string;
     block?: { key: string };
     depth?: number;
     nested?: boolean;
-    agent?: { sleeping?: { asking?: boolean } };
+    agent?: { id?: string; state?: string; sleeping?: { asking?: boolean } };
 };
 
 function headsItem(r: FoldRow): boolean {
@@ -123,26 +124,37 @@ function sleeps(r: FoldRow): boolean {
     return r.agent?.sleeping != null && r.agent.sleeping.asking !== true;
 }
 
+// an agent a fold never hides: the one open (`focusId`) and one waiting on you, awake or put to sleep on its question
+function keepsOpen(r: FoldRow, focusId: string | undefined): boolean {
+    const a = r.agent;
+    return a != null && (a.state === "asking" || a.sleeping?.asking === true || (focusId != null && a.id === focusId));
+}
+
 /** Pure: By work's rows with the blocks in `collapsed` folded, as the tree draws them: every row is kept, a folded
  *  block's divider is marked `folded`, and `shut[i]` is true for each row under it, up to the next divider or the tail:
- *  the rows the tree closes (foldmotion.ts shutVariants). Other folds only its sleepers: an item there is shut when it
- *  holds agents and every one of them is asleep, the rest stay open, and its divider counts what it shut (`asleep`). A
- *  block not drawn is ignored. */
+ *  the rows the tree closes (foldmotion.ts shutVariants). A fold shuts whole items, and never one holding the agent open
+ *  (`focusId`) or an agent asking you: those stay drawn under the folded divider. Other folds only its sleepers besides:
+ *  an item there is shut when it holds agents and every one of them is asleep, and its divider counts what it shut
+ *  (`asleep`). A block not drawn is ignored. */
 export function foldMarks<R extends FoldRow>(
     rows: readonly R[],
-    collapsed: readonly string[]
+    collapsed: readonly string[],
+    focusId?: string
 ): { rows: R[]; shut: boolean[] } {
     const out: R[] = [];
     const shut: boolean[] = [];
-    let hiding = false;
-    // folding Other: the index of its divider in `out`, the rows of the item being read and whether all its agents sleep
-    let other = -1;
+    // the folded block being read: the index of its divider in `out` (-1 for none) and whether it is Other, which counts
+    // the sleepers it shut
+    let fold = -1;
+    let other = false;
     let asleep = 0;
+    // the item being read: its rows, how many agents it holds, whether one is awake and whether one keeps it open
     let item: number[] = [];
     let agents = 0;
     let awake = false;
+    let kept = false;
     const closeItem = () => {
-        if (item.length > 0 && agents > 0 && !awake) {
+        if (item.length > 0 && !kept && (!other || (agents > 0 && !awake))) {
             for (const i of item) {
                 shut[i] = true;
             }
@@ -151,29 +163,30 @@ export function foldMarks<R extends FoldRow>(
         item = [];
         agents = 0;
         awake = false;
+        kept = false;
     };
-    const closeOther = () => {
+    const closeFold = () => {
         closeItem();
-        if (other >= 0) {
-            const div = out[other];
-            out[other] = { ...div, block: { ...div.block, asleep } };
+        if (fold >= 0 && other) {
+            const div = out[fold];
+            out[fold] = { ...div, block: { ...div.block, asleep } };
         }
-        other = -1;
+        fold = -1;
+        other = false;
         asleep = 0;
     };
     for (const r of rows) {
         if (ENDS_BLOCK.has(r.kind)) {
-            hiding = false;
-            closeOther();
+            closeFold();
         }
         if (r.kind === "divider" && r.block != null && collapsed.includes(r.block.key)) {
-            hiding = r.block.key !== OTHER_BLOCK;
-            if (r.block.key === OTHER_BLOCK) {
-                other = out.length;
-            }
+            fold = out.length;
+            other = r.block.key === OTHER_BLOCK;
             out.push({ ...r, block: { ...r.block, folded: true } });
             shut.push(false);
-        } else if (other >= 0) {
+            continue;
+        }
+        if (fold >= 0) {
             if (headsItem(r)) {
                 closeItem();
             }
@@ -181,21 +194,19 @@ export function foldMarks<R extends FoldRow>(
             if (r.agent != null) {
                 agents++;
                 awake ||= !sleeps(r);
+                kept ||= keepsOpen(r, focusId);
             }
-            out.push(r);
-            shut.push(false);
-        } else {
-            out.push(r);
-            shut.push(hiding);
         }
+        out.push(r);
+        shut.push(false);
     }
-    closeOther();
+    closeFold();
     return { rows: out, shut };
 }
 
 /** Pure: foldMarks's rows without the shut ones: what the keys (j/k, the digits) step through. */
-export function foldBlocks<R extends FoldRow>(rows: readonly R[], collapsed: readonly string[]): R[] {
-    const { rows: marked, shut } = foldMarks(rows, collapsed);
+export function foldBlocks<R extends FoldRow>(rows: readonly R[], collapsed: readonly string[], focusId?: string): R[] {
+    const { rows: marked, shut } = foldMarks(rows, collapsed, focusId);
     return marked.filter((_, i) => !shut[i]);
 }
 

@@ -113,5 +113,5 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
                 : {}),
         }
     );
-    return mode === "work" && !opts?.unfolded ? foldBlocks(rows, globalStore.get(collapsedBlocksAtom)) : rows;
+    return mode === "work" && !opts?.unfolded ? foldBlocks(rows, globalStore.get(collapsedBlocksAtom), focusId) : rows;
 }
