@@ -172,7 +172,10 @@ Thao tác trên hàng:
 
 - Bấm: chọn agent và hiện terminal của nó. Bấm hai lần vào hàng lead hoặc hàng có subagent: gấp/mở worker hoặc subagent.
 - Chuột phải: **Rename** (sửa tại chỗ, `Enter` lưu, `Esc` hủy), **Duplicate** (mở tab mới chạy lại cùng agent ở cùng thư mục), **Open in split**, **Copy name**, **Copy id** (id trần, dán vào tin nhắn để nói với một agent về agent khác), **Mark for later** (đánh dấu để quay lại; hội thoại đứng đầu project cho tới khi bạn chọn **Done**), **Sleep**, **Close agent**.
-- `Ctrl`+click hoặc `Shift`+click để chọn nhiều agent; chuột phải một agent đã chọn → **Discuss together** mở [Council](council.md) với các agent đó được xếp ghế.
+- Chọn nhiều agent: rê chuột lên một hàng thì dấu trạng thái của nó thành ô tick; tick ô (hoặc `Ctrl`+click, `Shift`+click
+  để chọn một dải) là vào chế độ chọn. Khi đó mọi hàng hiện ô tick, bấm thường vào hàng là chọn/bỏ chọn, và thanh ở đỉnh cây
+  đếm số agent đã chọn với **Discuss together** (mở [Council](council.md) với các agent đó được xếp ghế), **Pair: worker +
+  judge** (đúng hai agent) và **Close**. **Done** hoặc `Esc` thoát chế độ chọn. Chuột phải một agent đã chọn vẫn có các mục đó.
 - Kéo hàng thả lên một ô terminal để chia lưới (xem [Lưới terminal](#lưới-terminal-2x2)).
 - Chip **N subagents** gấp/mở subagent của agent; bấm một subagent để xem phần bên trong của nó thay cho terminal cha (`Esc` hoặc "back to <agent>" để quay lại).
 

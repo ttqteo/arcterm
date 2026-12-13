@@ -276,10 +276,11 @@ export default function (kit) {
     const { polishWaitFor, polishNap } = kit;
     const until = (h, expr, ms = WAIT_MS) => polishWaitFor(h, expr, ms);
 
-    // the picks are the worker's row (plain click) and `second`'s (Ctrl+click): the worker is the first picked
+    // the picks are the worker's row (plain click) and `second`'s (Ctrl+click): the worker is the first picked. The last
+    // picks clear first: in select mode a plain click picks instead of focusing
     const pick = async (h, second) => {
-        await mouseNear(h, rowOf(PAIR.worker), NAME_LINE);
         await clearPicks(h);
+        await mouseNear(h, rowOf(PAIR.worker), NAME_LINE);
         await mouseNear(h, rowOf(second), { ...NAME_LINE, modifiers: TOGGLE_BIT });
         return until(h, `${PICKED}.length === 2`);
     };

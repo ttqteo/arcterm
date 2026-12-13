@@ -62655,7 +62655,8 @@ const jobqueueRunTag = {
 // askers, a scribe here made working) with the lead focused; Ctrl/Cmd+click picks rows, and the right-click menu of a
 // picked row offers one Close for them all, the picked lead's run whole (docs/superpowers/specs/
 // 2026-11-29-bulk-close-runs-design.md): "Close 1 run and 2 agents". The confirm is only read and cancelled: the
-// fixture's tabs are not real, so nothing is closed.
+// fixture's tabs are not real, so nothing is closed. A pick turns select mode on: the select bar heads the tree, every
+// row shows its checkbox, Done or Escape leaves it, and a row's checkbox (shown on hover) picks that row alone.
 const TMC_TREE = `document.querySelector("[data-agent-tree]")`;
 const tmcRow = (id) => `${TMC_TREE}?.querySelector('[data-agent-row="${id}"]')`;
 // the picked lead's run (its lead alone open, working) and the wave asker and the scribe (made working)
@@ -62720,6 +62721,30 @@ const treeMultiClose = {
                 { c1, up1, picked1 }
             );
 
+            // 1b. select mode: the bar at the tree's top counts them with Discuss, Pair (off: three picked) and Close, every
+            // pickable row shows its checkbox, and the tree holds the focus, owning its keys
+            const bar1 = await polishWaitFor(h, `!!document.querySelector("[data-agent-select-bar]")`, 3000);
+            await polishNap(450); // the bar has opened on the spring
+            const mode1 = await h.ev(`(() => {
+                const bar = document.querySelector("[data-agent-select-bar]");
+                const act = (k) => bar?.querySelector('[data-agent-select-action="' + k + '"]');
+                const rows = [...${TMC_TREE}.querySelectorAll("[data-agent-row]")].filter((r) => r.querySelector("[data-agent-pick-box]"));
+                return {
+                    count: bar?.querySelector("[data-agent-select-count]")?.textContent ?? null,
+                    pairOff: act("pair")?.disabled === true,
+                    closeOn: act("close")?.disabled === false,
+                    boxes: rows.length > 0 && rows.every((r) => getComputedStyle(r.querySelector("[data-agent-pick-box]")).display !== "none"),
+                    focusInTree: ${TMC_TREE}.contains(document.activeElement),
+                    owns: ${TMC_TREE}.hasAttribute("data-owns-keys"),
+                };
+            })()`);
+            await h.shot("cdp-shots/tree-multi-select-bar.png");
+            rec(
+                "1b. select mode: the bar at the tree's top reads `3 selected`, Pair is off with three picked and Close is on, every pickable row shows its checkbox, and the tree holds the focus and owns its keys",
+                bar1 && mode1.count === "3 selected" && mode1.pairOff && mode1.closeOn && mode1.boxes && mode1.focusInTree && mode1.owns,
+                { bar1, mode1 }
+            );
+
             // 2. the right-click menu of a picked row offers one Close: the lead's run whole and the two plain agents
             const c2 = await clickRow("fx-idle", { button: "right" });
             const open2 = await polishWaitFor(h, menuOpen, 3000);
@@ -62764,7 +62789,10 @@ const treeMultiClose = {
                 { pressed3, asked3, dialog3, gone3, picked3 }
             );
 
-            // 4. a row's menu with no multi-selection has no Close N (one row's own menu has Close agent)
+            // 4. a row's menu with no multi-selection has no Close N (one row's own menu has Close agent). Done leaves select
+            // mode first: in it a plain click picks
+            const done4 = await h.ev(`(() => { const b = document.querySelector("[data-agent-select-done]"); b?.click(); return !!b; })()`);
+            const barGone4 = await polishWaitFor(h, `!document.querySelector("[data-agent-select-bar]")`, 3000);
             await clickRow("fx-ask-siem");
             await polishWaitFor(h, `${TMC_TREE}?.querySelectorAll("[data-agent-picked]").length === 0`, 3000);
             const c4 = await clickRow("fx-ask-siem", { button: "right" });
@@ -62772,9 +62800,37 @@ const treeMultiClose = {
             const menu4 = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((el) => el.getAttribute("data-menu-item"))`);
             await escape();
             rec(
-                "4. a plain click empties the picks, and that row's menu has Close agent and no Close N agents",
-                c4 && open4 && menu4.includes("Close agent") && !menu4.some((x) => /^Close \d+ agents/.test(x ?? "")),
-                { c4, open4, menu4 }
+                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Close agent and no Close N agents",
+                done4 && barGone4 && c4 && open4 && menu4.includes("Close agent") && !menu4.some((x) => /^Close \d+ agents/.test(x ?? "")),
+                { done4, barGone4, c4, open4, menu4 }
+            );
+
+            // 5. a row's checkbox shows on hover and picks that row alone (the focused row is not seeded); Escape leaves
+            // select mode and unpicks it
+            const name5 = await h.ev(caCenter(`${tmcRow("fx-idle")}?.firstElementChild`));
+            if (name5 != null) {
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(name5.x), y: Math.round(name5.y) });
+            }
+            await polishNap(200);
+            const box5 = await h.ev(caCenter(`${tmcRow("fx-idle")}?.querySelector("[data-agent-pick-box]")`));
+            if (box5 != null) {
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(box5.x), y: Math.round(box5.y) });
+                for (const type of ["mousePressed", "mouseReleased"]) {
+                    await h.cdp("Input.dispatchMouseEvent", { type, x: Math.round(box5.x), y: Math.round(box5.y), button: "left", clickCount: 1 });
+                }
+            }
+            const up5 = await polishWaitFor(h, `document.querySelector("[data-agent-select-count]")?.textContent === "1 selected"`, 3000);
+            const picked5 = await picked();
+            await escape();
+            const gone5 = await polishWaitFor(
+                h,
+                `!document.querySelector("[data-agent-select-bar]") && ${TMC_TREE}?.querySelectorAll("[data-agent-picked]").length === 0`,
+                3000
+            );
+            rec(
+                "5. hovering the idle scribe's row shows its checkbox; ticking it picks that row alone with the bar reading `1 selected`, and Escape leaves select mode with nothing picked",
+                box5 != null && up5 && JSON.stringify(picked5) === JSON.stringify(["fx-idle"]) && gone5,
+                { box5, up5, picked5, gone5 }
             );
         } catch (e) {
             rec("a call failed before the steps finished", false, String(e?.stack ?? e));
