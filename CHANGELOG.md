@@ -35,8 +35,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
-- Agent list, By work: agents with no block are no longer filed into blocks on their own; Other's divider carries
-  **Sort N**, and only a press asks the model to file them, so blocks never move while you look.
+- Agent list, By work: agents with no block are filed into blocks only while **Auto sort** is on, a switch in the
+  By work menu of the app bar. It starts off, so blocks never move while you look until you turn it on.
 - Agent list: picking several agents is easier to find and use. Hover a row and its status mark turns into a checkbox;
   a pick opens a bar at the top of the list with the count, **Discuss together**, **Pair** and **Close**, every row
   shows its checkbox, and a plain click picks. **Done** or Esc leaves.
