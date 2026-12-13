@@ -23,6 +23,7 @@ import { formatAgo } from "../agentsviewmodel";
 import { CardFooter, Segmented, SettingCard, SettingRow, Toggle, writeConfig } from "../settingsui";
 import {
     buildDetailText,
+    buildHeadText,
     buildProjectRows,
     CARD_COPY,
     CARD_ORDER,
@@ -34,6 +35,7 @@ import {
     DEFAULT_SESSION_DAYS,
     formatSize,
     isWalking,
+    NOT_SIZED,
     NUDGE_GB_CHOICES,
     SESSION_DAYS,
     sizeAllLabel,
@@ -345,6 +347,13 @@ function CategoryCard({
     const shown = open ? entries : entries.slice(0, ROWS_SHOWN);
     const ids = card != null ? cleanAllIds(card) : [];
     const cleaningAll = ids.some((id) => cleaning[id]);
+    // build output's head says what its rows say: a folder never sized has no size to add
+    const headSize =
+        card == null
+            ? "…"
+            : category === "buildoutput"
+              ? buildHeadText(buildProjectRows(card))
+              : formatSize(card.bytes);
     return (
         <SettingCard
             id={category}
@@ -366,8 +375,14 @@ function CategoryCard({
         >
             <div className="flex flex-col gap-1 px-4 py-3">
                 <div className="flex min-h-[26px] items-center gap-3">
-                    <span className="text-[13px] font-semibold tabular-nums text-primary">
-                        {card == null ? "…" : formatSize(card.bytes)}
+                    <span
+                        data-storage-cardsize
+                        className={cn(
+                            "text-[13px] font-semibold tabular-nums",
+                            headSize === NOT_SIZED ? "text-muted" : "text-primary"
+                        )}
+                    >
+                        {headSize}
                     </span>
                     {noun != null && card != null ? (
                         <span data-storage-count={card.rows.length} className="text-[12px] text-muted">

@@ -60,7 +60,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   measured.
 - [ ] (arcterm) **Storage: Size all and Stop sizing.** Press Size all on Build output: the button turns to `Stop sizing
   (1 of N)` and counts up as each project lands, the card's size and the head's total growing with it. Press Stop
-  sizing: the project in hand finishes, the button goes back to `Size all` and the rest stay as they were. Leave
+  sizing: the project in hand stops at once, the button goes back to `Size all` and the rest stay as they were. Leave
   Settings and come back mid-run: the button and the spinner are still there.
 - [ ] (arcterm) **A sleeping agent's question and permission in Chat** (`sleepheldview.tsx`, `permissioncard.tsx`,
   `permissionrow.tsx`, the sleep-keeps-ask run). The run's Final passed `sleep-keeps-ask` on a fixture tab (end state
@@ -340,7 +340,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   measured.
 - [ ] (arcterm) **Storage: Size all and Stop sizing.** Press Size all on Build output: the button turns to `Stop sizing
   (1 of N)` and counts up as each project lands, the card's size and the head's total growing with it. Press Stop
-  sizing: the project in hand finishes, the button goes back to `Size all` and the rest stay as they were. Leave
+  sizing: the project in hand stops at once, the button goes back to `Size all` and the rest stay as they were. Leave
   Settings and come back mid-run: the button and the spinner are still there.
 - [ ] (arcterm) **A sleeping agent's question and permission in Chat** (`sleepheldview.tsx`, `permissioncard.tsx`,
   `permissionrow.tsx`, the sleep-keeps-ask run). The run's Final passed `sleep-keeps-ask` on a fixture tab (end state
