@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The page of an agent on your other machine now shows its last 5 messages, your prompts and its answers, instead of
+  only its last answer. Scroll up to the top, or press Earlier messages, and it reads the 5 before them. A Claude Code
+  agent only; the other machine needs this version too, and until it has it the page shows the last answer as before.
+
 ## 1.18.24 — 2026-12-14
 
 ### Changed

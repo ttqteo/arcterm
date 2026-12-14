@@ -97,6 +97,30 @@ export function answerKey(a: Pick<AgentInfo, "tabid" | "state" | "sleptat">): st
     return `${a.tabid}|${a.state}|${a.state === SLEEPING ? (a.sleptat ?? 0) : ""}`;
 }
 
+// how many messages the page reads at once: the last ones when it opens, then a page before them each time the person
+// scrolls up to the oldest
+export const PEER_PAGE = 5;
+
+// how close to the top the person scrolls before the page reads the messages before the oldest one shown
+export const PEER_OLDER_EDGE_PX = 160;
+
+/** The page's conversation, oldest first. The machine clips each message it sends; when the newest is an answer, the
+ *  full last answer, read with it, stands in for its clipped copy. */
+export function peerConversation(messages: readonly SessionPeekMessage[], answer: string): SessionPeekMessage[] {
+    const out = [...messages];
+    const last = out.length - 1;
+    if (last >= 0 && out[last].role === "assistant" && answer.trim() !== "") {
+        out[last] = { ...out[last], text: answer };
+    }
+    return out;
+}
+
+/** Whether a scroll at `scrollTop` reads the page before the oldest message shown: near the top, with something older
+ *  left and no read on its way or failed (a failed one is tried again by its button, not by every scroll). */
+export function peerWantsOlder(scrollTop: number, before: number, busy: boolean, failed: boolean): boolean {
+    return scrollTop <= PEER_OLDER_EDGE_PX && before > 0 && !busy && !failed;
+}
+
 /** What the page says under a prompt it sent: the agent was mid-turn and reads it once that turn ends, or it was
  *  free and its answer shows here when read again. */
 export function sentNote(midTurn: boolean): string {
