@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.20 — 2026-12-14
+
 ### Added
 
 - **Blocks inside blocks**, in the Agent list's By work: right-click a block's divider and pick Move into… to keep it as a
