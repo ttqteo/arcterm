@@ -38,6 +38,10 @@ and a picture given to a line that is not big.
 - In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
 - A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place; the review and the builder check still open in the center.
 
+### Fixed
+
+- In a split, clicking the ◇ initiative chip or the Brainstorm icon on a cell you had not focused now opens its tab on the right; before, the click only focused the cell.
+
 ## 1.18.18 — 2026-12-14
 
 ### Changed
