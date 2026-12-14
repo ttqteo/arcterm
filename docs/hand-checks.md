@@ -33,6 +33,11 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 - [ ] (arcterm) **An agent's dev-server ports on a line of their own** (`agenttree.tsx`, `data-agent-server-line`;
   typecheck only). An agent that left dev servers running shows the server glyph and its ports on a third line under
   the model line, with more ports before `+N` than before; the model, branch and columns line no longer holds them.
+- [ ] (arcterm) **One file header in Code and the File tab** (`fileheader.tsx`; end state seen in CDP shots, motion not
+  traced). Open a deep file in Code: folders read grey, the name bold, the head folds to `…` (its tip is the full
+  path), and a folder click shows it in Files. Open `⋯`: it grows from the button as other menus do, Wrap shows `Alt+Z`
+  and a tick when on, Blame shows `B` (press `b` with the menu open), Pin ticks. In the agent panel's File tab at 300 px
+  the name never cuts below a few letters; Esc in its menu closes only the menu, not the file.
 - [ ] (arcterm) **The Code view's sticky line is opaque** (`monacotheme.ts`, `editorStickyScroll.background`; unit
   test only). With `editor:stickyscrollenabled` on, open a long file and scroll inside a function: the pinned `def` /
   `function` line at the top has a solid ground, and the line under it no longer shows through its text. Switch theme:

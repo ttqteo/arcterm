@@ -46,6 +46,9 @@ and a picture given to a line that is not big.
 - The ports of an agent's running dev servers sit on their own line in the sidebar, so more of them show.
 - A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the
   view fits a whole drawing instead of the pan and zoom you left. The panel comes back as it was when the board closes.
+- A file's header in Code and in the agent panel's File tab is quieter and the same in both: the path reads as folders
+  and a bold file name (a folder in Code shows it in Files), Preview, Source and Diff are icons, and Wrap, Blame, Pin,
+  Back to the top, Open in Diff and the copy items moved into a `⋯` menu that shows what is on and its key.
 
 ### Fixed
 

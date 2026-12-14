@@ -10,7 +10,6 @@
 // way to an agent's Diff.
 
 import { SkeletonLine } from "@/app/element/skeleton";
-import { ContextMenuModel } from "@/app/store/contextmenu";
 import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { isHtmlPath, isMarkdownPath, languageForPath } from "@/app/view/code/codeclassify";
@@ -18,11 +17,12 @@ import { isPinned } from "@/app/view/code/codepins";
 import { codePinsAtom } from "@/app/view/code/codepinsstore";
 import { toggleCodePinIn } from "@/app/view/code/codestore";
 import { toggleWrap, useWrap } from "@/app/view/code/codewrap";
+import { FileCrumbs, FileMenuButton, HEAD_ICON_BTN, HEAD_ROW, ViewSwitch } from "@/app/view/code/fileheader";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { PLATFORM, PlatformMacOS } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
-import { ArrowUpToLine, Check, ChevronLeft, ChevronRight, FileCode2, GitCompare, Pin, WrapText } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileCode2 } from "lucide-react";
 import type * as MonacoTypes from "monaco-editor";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { agentDiffScope, openDiff } from "./agentdiffnav";
@@ -74,14 +74,9 @@ const OPTIONS: MonacoTypes.editor.IEditorOptions = {
 };
 const LIVE_POLL_MS = 1000;
 const WATCH_POLL_MS = 1500;
-const COPIED_MS = 1200;
 // the line a link named: a grey fill (selection is grey, DESIGN.md) and an accent mark in the gutter
 const HIT_LINE = "bg-surface-hover";
 const HIT_MARK = "border-l-2 border-accent";
-const ICON_BTN =
-    "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent text-muted hover:bg-surface-hover hover:text-secondary disabled:cursor-default disabled:text-edge-strong disabled:hover:bg-transparent";
-// an icon toggle that is on (Wrap, Pin): the accent, as a labelled toggle's border and text are
-const ICON_ON = "text-accent-soft hover:text-accent-soft";
 const BTN =
     "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] border border-edge-mid bg-transparent px-2 text-[11.5px] font-medium text-secondary hover:border-edge-strong";
 
@@ -155,7 +150,6 @@ export function FileTab({
     const drafts = useAtomValue(mdCommentAtom(owner));
     const pins = useAtomValue(codePinsAtom);
     const [following, setFollowing] = useState(!!ref?.live);
-    const [copied, setCopied] = useState(false);
     const followingRef = useRef(following);
     followingRef.current = following;
     const stampRef = useRef<string | undefined>(undefined);
@@ -332,6 +326,47 @@ export function FileTab({
             }
         }
     };
+
+    // the ⋯ menu: the path's copy items, then the toggles this file has, then the way to the agent's whole Diff
+    const toggles: ContextMenuItem[] = [];
+    if (diffable || (state.kind === "text" && !preview)) {
+        toggles.push({
+            label: "Wrap long lines",
+            type: "checkbox",
+            checked: wrap,
+            attrs: { "data-file-wrap": "" },
+            click: () => toggleWrap(ref.abs),
+        });
+    }
+    if (pin != null) {
+        toggles.push({
+            label: "Pin to the top of Files",
+            title: "Pinned here and in Code",
+            type: "checkbox",
+            checked: pinned,
+            attrs: { "data-file-pin": "" },
+            click: () => toggleCodePinIn(pin.folder, pin.rel),
+        });
+    }
+    if (topable) {
+        // a Preview's: Source and Diff have Monaco's Ctrl+Home
+        toggles.push({ label: "Back to the top", attrs: { "data-file-top": "" }, click: toTop });
+    }
+    const menuItems: ContextMenuItem[] = [
+        ...pathMenuItems(ref.abs, fileRel(ref)),
+        ...(toggles.length > 0 ? [{ type: "separator" } satisfies ContextMenuItem, ...toggles] : []),
+        ...(diff != null && agent != null
+            ? [
+                  { type: "separator" } satisfies ContextMenuItem,
+                  {
+                      label: "Open in Diff, with the agent's other changes",
+                      attrs: { "data-file-open-diff": "" },
+                      // a path relative to its own folder is no path the Diff surface knows: it opens on the whole
+                      click: () => openWholeDiff(diff.cwd == null ? diff.rel : undefined),
+                  } satisfies ContextMenuItem,
+              ]
+            : []),
+    ];
 
     let body: ReactNode;
     if (state.kind === "loading") {
@@ -537,7 +572,7 @@ export function FileTab({
     return (
         // data-owns-keys: the panel's own keys (Esc here) reach it before the surface's (dispatcher.ts ownsKeys)
         <div data-rail-file={ref.abs} data-owns-keys onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
-            <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border px-2.5">
+            <div className={HEAD_ROW}>
                 {/* Back and Forward show once there is somewhere to go, so a first file's header is not two dead arrows */}
                 {history ? (
                     <>
@@ -546,7 +581,7 @@ export function FileTab({
                             aria-label="Back"
                             disabled={file.back.length === 0}
                             onClick={() => railFileBack(owner)}
-                            className={ICON_BTN}
+                            className={HEAD_ICON_BTN}
                         >
                             <ChevronLeft size={14} aria-hidden />
                         </button>
@@ -555,96 +590,21 @@ export function FileTab({
                             aria-label="Forward"
                             disabled={file.forward.length === 0}
                             onClick={() => railFileForward(owner)}
-                            className={ICON_BTN}
+                            className={HEAD_ICON_BTN}
                         >
                             <ChevronRight size={14} aria-hidden />
                         </button>
                     </>
                 ) : null}
-                {/* the path is the copy button: a click copies the absolute path. It hugs the path, as in Code's
-                    path bar, so the empty strip up to the controls neither fills grey nor raises the path's tip */}
-                <div className="flex min-w-0 flex-1">
-                    <button
-                        type="button"
-                        data-file-head
-                        aria-label={copied ? "Copied" : `Copy path: ${ref.abs}`}
-                        title={copied ? "Copied" : `${ref.abs}\nClick to copy`}
-                        onClick={() => {
-                            void navigator.clipboard?.writeText(ref.abs);
-                            setCopied(true);
-                            window.setTimeout(() => setCopied(false), COPIED_MS);
-                        }}
-                        onContextMenu={(ev) =>
-                            ContextMenuModel.getInstance().showContextMenu(pathMenuItems(ref.abs, fileRel(ref)), ev)
-                        }
-                        className="flex min-w-0 cursor-pointer items-center gap-1 rounded-[4px] border-0 bg-transparent px-1 py-[2px] text-left text-[11.5px] hover:bg-surface-hover"
-                    >
-                        <span className="min-w-0 truncate">
-                            <span className="text-muted">{dir}</span>
-                            <span className="text-ink-hi">{name}</span>
-                            {ref.line != null ? <span className="text-muted">:{ref.line}</span> : null}
-                        </span>
-                        {copied ? (
-                            <Check size={12} strokeWidth={2} aria-hidden className="flex-none text-accent-soft" />
-                        ) : null}
-                    </button>
-                </div>
-                {views.length > 0 ? (
-                    <div
-                        role="group"
-                        aria-label="View"
-                        className="flex flex-none items-center gap-0.5 rounded-[6px] border border-border p-[2px]"
-                    >
-                        {views.map((m) => (
-                            <button
-                                key={m}
-                                type="button"
-                                data-file-view={m}
-                                data-md-mode={m === "diff" ? undefined : m}
-                                aria-pressed={view === m}
-                                onClick={() => {
-                                    setDiffOn(m === "diff");
-                                    if (m !== "diff" && (markdown || html)) {
-                                        setMdMode(m);
-                                    }
-                                }}
-                                className={cn(
-                                    "cursor-pointer rounded-[4px] border-0 px-2 py-[2px] text-[11px] capitalize",
-                                    view === m
-                                        ? "bg-accent/10 text-accent-soft"
-                                        : "bg-transparent text-muted hover:text-primary"
-                                )}
-                            >
-                                {m}
-                            </button>
-                        ))}
-                    </div>
-                ) : null}
-                {topable ? (
-                    <button
-                        type="button"
-                        data-file-top
-                        aria-label="Back to the top"
-                        title="Back to the top"
-                        onClick={toTop}
-                        className={ICON_BTN}
-                    >
-                        <ArrowUpToLine size={13} aria-hidden />
-                    </button>
-                ) : null}
-                {diffable || (state.kind === "text" && !preview) ? (
-                    <button
-                        type="button"
-                        data-file-wrap
-                        aria-pressed={wrap}
-                        aria-label="Wrap long lines"
-                        title={wrap ? "Stop wrapping long lines" : "Wrap long lines"}
-                        onClick={() => toggleWrap(ref.abs)}
-                        className={cn(ICON_BTN, wrap && ICON_ON)}
-                    >
-                        <WrapText size={13} aria-hidden />
-                    </button>
-                ) : null}
+                <FileCrumbs
+                    dir={dir}
+                    name={name}
+                    abs={ref.abs}
+                    rel={fileRel(ref)}
+                    maxDirs={2}
+                    line={ref.line}
+                    attrs={{ "data-file-head": "" }}
+                />
                 {ref.live ? (
                     <button
                         type="button"
@@ -668,31 +628,20 @@ export function FileTab({
                         Live
                     </button>
                 ) : null}
-                {pin != null ? (
-                    <button
-                        type="button"
-                        data-file-pin
-                        aria-pressed={pinned}
-                        aria-label="Pin"
-                        title={pinned ? "Unpin this file" : "Pin this file to the top of Files, here and in Code"}
-                        onClick={() => toggleCodePinIn(pin.folder, pin.rel)}
-                        className={cn(ICON_BTN, pinned && ICON_ON)}
-                    >
-                        <Pin size={13} fill={pinned ? "currentColor" : "none"} aria-hidden />
-                    </button>
-                ) : null}
-                {diff != null && agent != null ? (
-                    <button
-                        type="button"
-                        data-file-open-diff
-                        aria-label="Open in Diff"
-                        title="Open in Diff, with the agent's other changes"
-                        // a path relative to its own folder is no path the Diff surface knows: it opens on the whole
-                        onClick={() => openWholeDiff(diff.cwd == null ? diff.rel : undefined)}
-                        className={ICON_BTN}
-                    >
-                        <GitCompare size={13} aria-hidden />
-                    </button>
+                {views.length > 0 ? (
+                    <ViewSwitch
+                        choices={views.map((m) => ({
+                            key: m,
+                            attrs: { "data-file-view": m, "data-md-mode": m === "diff" ? undefined : m },
+                        }))}
+                        current={view}
+                        onPick={(m) => {
+                            setDiffOn(m === "diff");
+                            if (m !== "diff" && (markdown || html)) {
+                                setMdMode(m as "preview" | "source");
+                            }
+                        }}
+                    />
                 ) : null}
                 {ref.live ? null : (
                     <button
@@ -701,11 +650,12 @@ export function FileTab({
                         aria-label="Open in Code"
                         title="Open in Code, to edit"
                         onClick={openCode}
-                        className={ICON_BTN}
+                        className={HEAD_ICON_BTN}
                     >
-                        <FileCode2 size={13} aria-hidden />
+                        <FileCode2 size={14} aria-hidden />
                     </button>
                 )}
+                <FileMenuButton items={menuItems} attrs={{ "data-file-menu": "" }} />
             </div>
             <div
                 ref={bodyRef}
