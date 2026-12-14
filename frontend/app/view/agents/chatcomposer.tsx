@@ -1006,7 +1006,7 @@ function ComposerBox({
     const picked = pickedChip(tabChips, pickedText);
     // As the person types, the chips the text matches light up and Tab walks only those (chatsuggest.ts tabWalk), and the
     // first chip the text starts shows its rest as ghost text after the caret at the end, which → or Tab takes, putting
-    // the chip's whole text in the box (chipGhost: "dong" takes "đóng agent"). Bash mode's own ghost comes first; a
+    // the chip's whole text in the box (chipGhost: "luu" takes "lưu trữ agent"). Bash mode's own ghost comes first; a
     // picked chip owns Enter, so it shows none.
     const walkChips = tabWalk(tabChips, text);
     const chipGhostNow =

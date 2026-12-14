@@ -9,7 +9,7 @@ import { runAgentsOf, runFinished, type Lineage, type RunInfo } from "./runlinea
 
 export const DONE_TITLE = "Committed in its last turn: archive this agent";
 export const ORIGIN_DONE_TITLE = "A run it started landed: archive this agent and the run's sessions";
-export const LANDED_TITLE = "The run landed: close its sessions";
+export const LANDED_TITLE = "The run landed: archive its sessions";
 
 /** Pure: a run offers ✓ Close once it landed and still holds open sessions (its lead, workers, reviewers): the engine
  *  leaves them for you to read, and they hold RAM until closed. Drawn on the ✓ row Chat folds the run's card into, and

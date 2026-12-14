@@ -178,10 +178,10 @@ export function confirmCloseRun(title: string, tabIds: string[]) {
     }
     const sessions = tabIds.length === 1 ? "its 1 open session" : `its ${tabIds.length} open sessions`;
     modalsModel.pushModal("ConfirmModal", {
-        title: "Close run",
-        message: `Close "${title}" and ${sessions}? This stops those agents and can't be undone.`,
-        confirmLabel: "Close run",
-        destructive: true,
+        title: "Archive run",
+        message: `Archive "${title}" and ${sessions}? This stops those agents. Their conversations stay in History.`,
+        confirmLabel: "Archive run",
+        destructive: false,
         onConfirm: () => closeTabs(ws.oid, tabIds, "close run (run row)"),
     });
 }
@@ -251,10 +251,10 @@ export function confirmCloseAgents(
         return;
     }
     modalsModel.pushModal("ConfirmModal", {
-        title: runs.length > 0 ? "Close runs" : "Close agents",
+        title: runs.length > 0 ? "Archive runs" : "Archive agents",
         message: ask,
         confirmLabel: more.label ?? closePickedLabel(rows, runs),
-        destructive: true,
+        destructive: false,
         onConfirm: closeNow,
     });
 }
