@@ -12,9 +12,15 @@
 // row of chips over the options (a link in the footer alone was missed). Resting on a chip peeks at its board
 // (chatboardpeek.tsx); the card at rest holds no board frame.
 
+import { springReveal } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
-import { Check, Lightbulb, PanelsTopLeft } from "lucide-react";
-import { useState } from "react";
+import { atom, useAtomValue } from "jotai";
+import { atomFamily } from "jotai/utils";
+import { Check, Lightbulb, PanelRight, PanelsTopLeft } from "lucide-react";
+import { motion } from "motion/react";
+import { useContext, useState } from "react";
+import { openRailBrainstorm, railShownAtom } from "./agentrailstore";
+import { railShows } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { optionLetter, pickedLine, sendPickedLabel, togglePick } from "./brainstormmodel";
@@ -46,10 +52,14 @@ import {
     OptionRows,
     PRIMARY_BTN,
     SMALL_BTN,
+    SlotSettled,
+    StateDot,
     TickBox,
     openBrainstorm,
+    type CardState,
 } from "./chatbrainstormparts";
 import { answeredText } from "./chatbrainstormwire";
+import { railVisibleAtom } from "./railstore";
 
 // Send under the rows of a question that takes several, joining the ticked labels with " + " as the Brainstorm pane does.
 // It is always there, off until a row is ticked (then it names them: "Send A + C"), so ticking the first row shoves
@@ -229,6 +239,65 @@ function QuestionBox({ agent, q, onPick }: { agent: AgentVM; q: QuestionCard; on
                 />
             </div>
         </CardShell>
+    );
+}
+
+// whether the rail now shows the agent's Brainstorm tab (railShows, agentrailtabs.ts): a boolean per agent, so a
+// conversation re-renders when that flips and not each time the rail moves to another tab or agent
+const railOnBrainstormAtom = atomFamily((agentId: string) =>
+    atom((get) => railShows(get(railShownAtom), get(railVisibleAtom), agentId, "brainstorm"))
+);
+
+/** Whether the rail shows this agent's Brainstorm tab now, so Chat draws one pointer line in place of the question card or
+ *  the Confirm the design card (railPointerLine). Nothing is read for an empty id (a conversation with no agent). */
+export function useRailShowsBrainstorm(agentId: string): boolean {
+    return useAtomValue(railOnBrainstormAtom(agentId));
+}
+
+/** The one line Chat draws in place of a card while the rail shows the agent's Brainstorm tab (railPointerLine says which
+ *  cards, and what the line reads): "Question 3 is open in the Brainstorm tab", or "The design is done: review it from the
+ *  Brainstorm tab". It is a button that opens the tab with the keyboard focus in it, so its letter keys work at once
+ *  (openRailBrainstorm). It sits in the conversation's CardSlot under a key of its own (`rail:<card key>`), so the card and
+ *  the line swap on the slot's spring, and enters and leaves on springReveal as a card does. The amber dot stays while the
+ *  step waits on you, as the card's state tag would show it. */
+export function ChatBrainstormRailLine({
+    agent,
+    kind,
+    state,
+    line,
+}: {
+    agent: AgentVM;
+    kind: "question" | "confirm";
+    state: CardState;
+    line: string;
+}) {
+    // in a CardSlot that is already on screen, the line draws at once: the slot springs its height
+    const inSettledSlot = useContext(SlotSettled);
+    return (
+        <motion.div
+            variants={springReveal}
+            initial={inSettledSlot ? false : "initial"}
+            animate="animate"
+            exit="exit"
+            className="overflow-hidden rounded-[10px]"
+        >
+            <button
+                type="button"
+                data-chat-bscard-rail={kind}
+                data-chat-bscard-rail-state={state}
+                title="Open the Brainstorm tab"
+                onClick={() => openRailBrainstorm(agent.id, true)}
+                className={cn(
+                    "flex w-full min-w-0 cursor-pointer items-center gap-[10px] rounded-[10px] border border-edge-mid bg-surface px-[14px] py-[9px] text-left text-[12.5px] hover:border-edge-strong hover:bg-surface-hover",
+                    "transition-colors duration-[140ms] motion-reduce:transition-none",
+                    FOCUS_RING
+                )}
+            >
+                <PanelRight size={14} strokeWidth={2} className="flex-none text-muted" aria-hidden />
+                <span className="min-w-0 flex-1 truncate font-medium text-primary">{line}</span>
+                {state === "waiting" ? <StateDot state="waiting" /> : null}
+            </button>
+        </motion.div>
     );
 }
 

@@ -3,8 +3,16 @@
 //
 // The fixture plays a mid-brainstorm report: the user asked for current trends, and the agent kept question 2 open
 // with a summary in its why and the findings as notes. The pane's first read is what the user has seen.
+//
+// The question and its New findings link are the rail's Brainstorm tab's while the brainstorm talks
+// (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P1, P4, P8): the link opens the design in the center
+// over Chat or the terminal, with the findings open, and its back chip then reads Close the design. The recon entries marked
+// new are Decided so far's, which the tab holds open under the question.
 
 const TOPIC = "lag-alerts-findings";
+const TALK = `document.querySelector("[data-brainstorm-talk]")`;
+// Decided so far: the details rail's own, else the first one drawn (a design opened beside it has a second)
+const DECIDED = `(document.querySelector('aside[aria-label="Agent details"] [data-brainstorm-rail]') ?? document.querySelector("[data-brainstorm-rail]"))`;
 const NAME = "brainstorm-new-findings";
 
 const Q2 = {
@@ -81,14 +89,46 @@ const file = (over) => ({
 const ASKING = file({});
 const REPORTED = file({ question: Q2_REPORTED, parts: [...PARTS, ...FINDINGS], history: [Q1, RECON_OLD, RECON_NEW] });
 
-export default function (kit) {
-    const { bsBoardScenario, bsWrite, bsUntil, bsBrief, bsCloseDesign, bsPartSel, polishWaitFor, BS_PANE } = kit;
+// bsShowFile waits for the center's pane, and in the talk phase the center draws none: the question is the rail's Brainstorm
+// tab's. So when it finds no pane, the rail is put on that tab and the talk view is what must be drawn. Null once it is, else
+// why not. When bsShowFile itself knows the talk phase this changes nothing
+function talkShower(kit) {
+    const { bsShowFile, bsShowTalk, polishWaitFor } = kit;
+    return async (h, ctx) => {
+        const missing = await bsShowFile(h, ctx);
+        if (missing == null || ctx.launchError != null || !ctx.inRoster) return missing;
+        if ((await bsShowTalk(h, ctx)) && (await polishWaitFor(h, `!!${TALK}`, 3000))) return null;
+        return missing;
+    };
+}
 
-    const LINK = `${BS_PANE}?.querySelector("[data-brainstorm-new-findings]")`;
+export default function (kit) {
+    const { bsArrangeAgent, bsTeardownAgent, skipStep, bsWrite, bsUntil, bsBrief, bsCloseDesign, bsPartSel, polishWaitFor, BS_PANE } = kit;
+    const showFile = talkShower(kit);
+
+    // as bsBoardScenario: arrange the agent with `file`, show it (its question in the rail's tab), then `check` what is drawn
+    const talkScenario = (name, topic, file, check) => ({
+        name,
+        surface: "agent",
+        arrange: (h) => bsArrangeAgent(h, topic, file),
+        async assert(h, ctx) {
+            const missing = await showFile(h, ctx);
+            if (missing != null) return [skipStep(name, `could not verify: ${missing}`)];
+            const steps = [];
+            const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+            await check(h, ctx, rec);
+            return steps;
+        },
+        teardown: (h, ctx) => bsTeardownAgent(h, ctx, name),
+    });
+
+    // the link is the question's, in the tab; the design it opens, its back chip and its rows are the center pane's
+    const LINK = `${TALK}?.querySelector("[data-brainstorm-new-findings]")`;
     const readMarks = (h) =>
         h.ev(`(() => {
             const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
             const pane = ${BS_PANE};
+            const decided = ${DECIDED};
             return {
                 link: ${LINK} ? flat(${LINK}) : null,
                 back: flat(pane?.querySelector("[data-brainstorm-back]")),
@@ -97,19 +137,19 @@ export default function (kit) {
                     .filter((p) => p.querySelector("[data-brainstorm-row-toggle]")?.getAttribute("aria-expanded") === "true")
                     .map((p) => p.getAttribute("data-brainstorm-part")),
                 newTag: [...(pane?.querySelectorAll("[data-brainstorm-part][data-unseen]") ?? [])].every((p) => flat(p).includes("New")),
-                recon: [...(pane?.querySelectorAll("[data-brainstorm-history] > div") ?? [])]
+                recon: [...(decided?.querySelectorAll("[data-brainstorm-history] > div") ?? [])]
                     .filter((r) => flat(r.querySelector("span")).startsWith("Recon"))
                     .map((r) => flat(r.querySelector("span"))),
             };
         })()`);
 
     return [
-        bsBoardScenario(NAME, TOPIC, ASKING, async (h, ctx, rec) => {
+        talkScenario(NAME, TOPIC, ASKING, async (h, ctx, rec) => {
             const s1 = await bsUntil(h, ctx, (s) => s.question.includes(Q2.text));
             const m1 = await readMarks(h);
             rec(
-                "1. question 2 open, nothing added since the pane first read the file: no New findings link, no recon marked new",
-                s1.ok && m1.link === null && JSON.stringify(m1.recon) === JSON.stringify(["Recon"]),
+                "1. question 2 open in the rail's Brainstorm tab, nothing added since the tab first read the file: no New findings link, no recon marked new",
+                s1.ok && s1.talk && m1.link === null && JSON.stringify(m1.recon) === JSON.stringify(["Recon"]),
                 { ...bsBrief(s1), marks: m1 }
             );
 
@@ -120,10 +160,11 @@ export default function (kit) {
             const m2 = await readMarks(h);
             await h.shot("cdp-shots/brainstorm-new-findings.png");
             rec(
-                "2. the question stays open with the summary in its why, New findings · 2 under it, and the new recon marked new in the rail",
+                "2. the question stays open in the tab with the summary in its why, New findings · 2 under it, and the new recon marked new in Decided so far; the center holds no design",
                 s2.ok &&
                     linked &&
-                    s2.view === "design" &&
+                    s2.talk &&
+                    s2.view === null &&
                     s2.question.includes(Q2.text) &&
                     m2.link === "New findings · 2" &&
                     JSON.stringify(m2.recon) === JSON.stringify(["Recon · new", "Recon"]),
@@ -137,9 +178,9 @@ export default function (kit) {
             await h.shot("cdp-shots/brainstorm-new-findings-open.png");
             const ids = FINDINGS.map((p) => p.id);
             rec(
-                "3. New findings opens the design over the question with both findings open and marked New; the note seen before is not",
+                "3. New findings in the tab opens the design in the center, over Chat or the terminal, with both findings open and marked New and Close the design as its back chip; the note seen before is not marked",
                 opened &&
-                    m3.back === `Back to question ${Q2.n}` &&
+                    m3.back === "Close the design" &&
                     ids.every((id) => m3.unseen.includes(id) && m3.open.includes(id)) &&
                     !m3.unseen.includes("today") &&
                     m3.newTag,
@@ -149,7 +190,7 @@ export default function (kit) {
             const closed = await bsCloseDesign(h);
             const m4 = await readMarks(h);
             rec(
-                "4. back on the question the marks are cleared: no link, the recon no longer new",
+                "4. with the design closed the marks are cleared: no link in the tab, the recon no longer new",
                 closed && m4.link === null && JSON.stringify(m4.recon) === JSON.stringify(["Recon", "Recon"]),
                 { closed, marks: m4 }
             );

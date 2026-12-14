@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { BrainstormBandModel } from "./brainstormband";
-import { brainstormPaneState, railBrainstormRows } from "./railbrainstorm";
+import type { BrainstormFile } from "./brainstormmodel";
+import {
+    brainstormPaneState,
+    railBoardsFold,
+    railBrainstormBody,
+    railBrainstormRows,
+    railEscStep,
+} from "./railbrainstorm";
 
 const model = (o: Partial<BrainstormBandModel> = {}): BrainstormBandModel => ({
     title: "Lịch 3 ngày tới trên Overview",
@@ -8,6 +15,79 @@ const model = (o: Partial<BrainstormBandModel> = {}): BrainstormBandModel => ({
     boards: [],
     decided: [],
     ...o,
+});
+
+describe("railBrainstormBody", () => {
+    // a design the user is done with: the pane's view is the design, with no question or writing under it
+    const done = { talk: false, view: "design", main: "design", done: true, centerOnBrainstorm: false } as const;
+    it("draws the talk view for a question, the judge's wait and the agent writing", () => {
+        for (const main of ["question", "judging", "working"] as const) {
+            expect(railBrainstormBody({ ...done, talk: true, main, done: false })).toBe("talk");
+        }
+    });
+    it("offers Review the design for a done design while the center is not on the brainstorm", () => {
+        expect(railBrainstormBody(done)).toBe("review");
+    });
+    it("keeps the timeline once the center shows the brainstorm", () => {
+        expect(railBrainstormBody({ ...done, centerOnBrainstorm: true })).toBe("timeline");
+    });
+    it("keeps the timeline for a design that is not done", () => {
+        expect(railBrainstormBody({ ...done, done: false })).toBe("timeline");
+    });
+    it("keeps the timeline for the check, the run, an exited agent, an error and a removed file", () => {
+        for (const view of ["check", "run", "exited", "error", "removed"] as const) {
+            expect(railBrainstormBody({ ...done, view })).toBe("timeline");
+        }
+    });
+    it("keeps the timeline while the file is being read", () => {
+        expect(railBrainstormBody({ ...done, main: null, done: false })).toBe("timeline");
+    });
+    it("keeps the timeline for a question that is not the talk phase's, as in the builder check", () => {
+        expect(railBrainstormBody({ ...done, view: "check", main: "question", done: false })).toBe("timeline");
+    });
+});
+
+describe("railBoardsFold", () => {
+    const board = (name: string, part: string) => ({ name, part, isNew: false });
+    const boards = [board("a.dc.html", "Vị trí"), board("b.dc.html", "Vị trí"), board("c.dc.html", "Màu")];
+    const file = (question: string | null, parts: { id: string; boards?: string[] }[]) =>
+        ({
+            question: question == null ? null : { n: 1, text: "?", part: question },
+            parts: parts.map((p) => ({ id: p.id, title: p.id, boards: p.boards })),
+        }) as unknown as BrainstormFile;
+    it("lists the open question's part's boards, in that part's order", () => {
+        const f = file("loc", [
+            { id: "loc", boards: ["b.dc.html", "a.dc.html"] },
+            { id: "col", boards: ["c.dc.html"] },
+        ]);
+        const r = railBoardsFold(model({ boards }), f);
+        expect(r.scoped).toBe(true);
+        expect(r.boards.map((b) => b.name)).toEqual(["b.dc.html", "a.dc.html"]);
+    });
+    it("lists every board when the question's part has none", () => {
+        const f = file("loc", [{ id: "loc" }, { id: "col", boards: ["c.dc.html"] }]);
+        const r = railBoardsFold(model({ boards }), f);
+        expect(r.scoped).toBe(false);
+        expect(r.boards.map((b) => b.name)).toEqual(["a.dc.html", "b.dc.html", "c.dc.html"]);
+    });
+    it("lists every board when no question is open or the question names no part", () => {
+        expect(railBoardsFold(model({ boards }), file(null, [{ id: "loc", boards: ["a.dc.html"] }])).scoped).toBe(
+            false
+        );
+        expect(railBoardsFold(model({ boards }), file("", [{ id: "loc", boards: ["a.dc.html"] }])).scoped).toBe(false);
+    });
+    it("skips a board the part names that the model does not list", () => {
+        const f = file("loc", [{ id: "loc", boards: ["gone.dc.html", "a.dc.html"] }]);
+        expect(railBoardsFold(model({ boards }), f).boards.map((b) => b.name)).toEqual(["a.dc.html"]);
+    });
+    it("is empty with no boards, and with no file read", () => {
+        expect(railBoardsFold(model(), file("loc", [{ id: "loc", boards: ["a.dc.html"] }])).boards).toEqual([]);
+        expect(railBoardsFold(model({ boards }), null).boards.map((b) => b.name)).toEqual([
+            "a.dc.html",
+            "b.dc.html",
+            "c.dc.html",
+        ]);
+    });
 });
 
 describe("railBrainstormRows", () => {
@@ -93,5 +173,55 @@ describe("brainstormPaneState", () => {
     });
     it("has nothing to read with no brainstorm attached", () => {
         expect(brainstormPaneState(false, null, null)).toBe("empty");
+    });
+});
+
+describe("railEscStep", () => {
+    const asking: BrainstormFile = {
+        v: 1,
+        title: "Lag alerts",
+        spec: "",
+        question: { n: 1, text: "Which way?", part: "a" },
+        working: null,
+        parts: [],
+        history: [],
+        done: false,
+        check: null,
+        run: null,
+    };
+    // the store's state as the tab reads it: the center on the design opened over Chat, no board open
+    const state = {
+        mode: "brainstorm" as "terminal" | "brainstorm",
+        file: asking as BrainstormFile | null,
+        error: null,
+        removed: false,
+        exited: false,
+        showDesign: false,
+        board: null as string | null,
+        designOpen: false,
+        sent: null,
+    };
+
+    it("leaves the design opened over Chat in the talk phase", () => {
+        expect(railEscStep(state, state.file)).toBe("leave");
+    });
+    it("closes a board open in the design's dialog first, and the design stays", () => {
+        expect(railEscStep({ ...state, board: "B.dc.html" }, state.file)).toBe("board");
+        // with the board closed, the next press leaves the design
+        expect(railEscStep({ ...state, board: null }, state.file)).toBe("leave");
+    });
+    it("closes an open board after the talk phase too, where the center shows the design", () => {
+        const done = { ...asking, question: null, done: true };
+        expect(railEscStep({ ...state, file: done, board: "B.dc.html" }, done)).toBe("board");
+    });
+    it("gives the keyboard to Chat's box when the center is not on the brainstorm", () => {
+        expect(railEscStep({ ...state, mode: "terminal" }, state.file)).toBe("box");
+        // a board kept in the store while the center shows Chat is not drawn in the design's dialog
+        expect(railEscStep({ ...state, mode: "terminal", board: "B.dc.html" }, state.file)).toBe("box");
+    });
+    it("gives the keyboard to Chat's box when there is no brainstorm, or no step to take", () => {
+        expect(railEscStep(null, null)).toBe("box");
+        expect(railEscStep({ ...state, file: null }, null)).toBe("box");
+        expect(railEscStep({ ...state, exited: true }, state.file)).toBe("box");
     });
 });

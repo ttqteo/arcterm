@@ -80,7 +80,7 @@ export function BoardChip({
                 {...getReferenceProps({
                     onClick: () => {
                         setOpen(false);
-                        openChatBoard(agent.id, name);
+                        openChatBoard(agent, name);
                     },
                 })}
                 className={cn(SMALL_BTN, FOCUS_RING, "text-accent-soft")}

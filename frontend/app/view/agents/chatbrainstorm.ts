@@ -720,6 +720,25 @@ export function brainstormCard(input: CardInput): ChatCard | null {
     return { ...card, state: input.exited ? "static" : "working", sent: answer?.text ?? null };
 }
 
+/** The one line Chat draws in place of `card` while the rail shows the agent's Brainstorm tab, or null where the card stays
+ *  (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P7, decisions 5 and 6). The line names the step and
+ *  points to the tab:
+ *  - a question that waits, that the judge weighs, or that the agent is writing up, while the brainstorm is in the talk
+ *    phase (`talk`, talkInRail). A talk question asked during the builder check is the center's, so it stays a card;
+ *  - the Confirm the design card, which is not static.
+ *  A static card (the agent exited), the check card and the run card are never a line. */
+export function railPointerLine(card: ChatCard, talk: boolean): string | null {
+    switch (card.kind) {
+        case "question":
+            return talk && card.state !== "static" ? `Question ${card.n} is open in the Brainstorm tab` : null;
+        case "confirm":
+            return card.state !== "static" ? "The design is done: review it from the Brainstorm tab" : null;
+        case "check":
+        case "run":
+            return null;
+    }
+}
+
 /** What the conversation shows at its end, given the card the brainstorm makes now (`next`) and the one it showed last
  *  (`shown`): `next` whenever there is one. With none, a question card shown last stays, as `working`, while the agent
  *  is at work (`agentWorking`): the agent wiping the question as it writes the next one must not take the card away

@@ -57,6 +57,11 @@ and a picture given to a line that is not big.
   brings it back. Under it, a red Delete stops a Claude agent and moves its conversation to the trash in one step
   (not for an agent in a run). Picked rows, finished runs, a landed run's ✓ and the Chat chip say Archive too.
 - In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
+- A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place; the review and the builder check still open in the center.
+
+### Fixed
+
+- In a split, clicking the ◇ initiative chip or the Brainstorm icon on a cell you had not focused now opens its tab on the right; before, the click only focused the cell.
 - The ports of an agent's running dev servers sit on their own line in the sidebar, so more of them show.
 - A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the
   view fits a whole drawing instead of the pan and zoom you left. The panel comes back as it was when the board closes.

@@ -188,7 +188,7 @@ const CR_KEYS = {
 };
 
 export default function (kit) {
-    const { bsArrangeAgent, bsShowFile, bsTeardownAgent, skipStep, bsWrite, bsUntil, bsBrief, bsClick, bsMouseClick, bsKeysArrive, bsMark, bsTyped, bsAgentTook, bsRailOpen } = kit;
+    const { bsArrangeAgent, bsShowFile, bsTeardownAgent, skipStep, bsWrite, bsUntil, bsBrief, bsClick, bsMouseClick, bsKeysArrive, bsMark, bsTyped, bsAgentTook, bsHoldAgent, bsRailOpen } = kit;
     const { bsOpenDesign, bsTermText, polishWaitFor, polishNap, BS_PANE, BS_POLL_WAIT_MS } = kit;
     const ROW = (id) => `${BS_PANE}?.querySelector('[data-brainstorm-review-row="${id}"]')`;
     const REVIEW = `${BS_PANE}?.querySelector("[data-brainstorm-review]")`;
@@ -219,7 +219,9 @@ export default function (kit) {
                 const s = review?.querySelector('[data-brainstorm-review-links="' + kind + '"]');
                 return { head: flat(s?.querySelector("h2")), links: [...(s?.querySelectorAll("[data-brainstorm-review-link]") ?? [])].map(flat) };
             };
-            const rail = pane?.querySelector('aside[aria-label="The builder check"]');
+            // the check's rail is the pane's, or drawn in the details rail's slot outside the talk phase (RailRow portals it
+            // there), so it is read from the document, as bsRead reads its rail
+            const rail = document.querySelector('aside[aria-label="The builder check"]');
             return {
                 title: flat(review?.querySelector("h1")),
                 summary: flat(review?.querySelector("[data-brainstorm-review-summary]")),
@@ -316,7 +318,10 @@ export default function (kit) {
 
     // as bsBoardScenario, with a step that can be skipped when CDP keys cannot reach the page
     const checkReview = crScenario("brainstorm-check-review", CR_TOPIC, crFile(), async (h, ctx, rec, skip) => {
-        const prompt = await atPrompt(h, ctx);
+        // the lines steps 3 to 4b send are typed only into a shell that holds a process, which crScenario's hold started; a
+        // failed hold fails them, and their detail carries it
+        const hold = ctx.hold;
+        const prompt = hold?.ok === true && (await atPrompt(h, ctx));
         await h.ev(CR_TYPED_INSTALL);
         try {
             const drawn = await bsUntil(h, ctx, (s) => s.question.includes(CR_Q16.text));
@@ -418,7 +423,7 @@ export default function (kit) {
                 rec(
                     "3. clicking a row moves the cursor to it; j moves it on, Enter opens it, y keeps it and u on the next row puts mine back",
                     prompt && clickCursor && jCursor && entered && yTyped.ok && jCursor2 && uTyped.ok,
-                    { prompt, clickCursor, jCursor, entered, y: yTyped.detail, jCursor2, u: uTyped.detail }
+                    { hold, prompt, clickCursor, jCursor, entered, y: yTyped.detail, jCursor2, u: uTyped.detail }
                 );
             }
 
@@ -430,14 +435,14 @@ export default function (kit) {
             rec(
                 "4. Keep the change, Put mine back and That’s right send their lines by click; Edit opens the edit box",
                 prompt && keep.ok && restore.ok && confirm.ok && editClicked === "clicked" && editOpen,
-                { keep: keep.detail, restore: restore.detail, confirm: confirm.detail, editClicked, editOpen }
+                { hold, prompt, keep: keep.detail, restore: restore.detail, confirm: confirm.detail, editClicked, editOpen }
             );
             await h.ev(`${ROW("torch")}?.querySelector("[data-brainstorm-edit]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
 
             const keepAll = await sends(h, ctx, "brainstorm: keep every change", () =>
                 bsClick(h, `${REVIEW}?.querySelector('[data-brainstorm-review-section="changed"]')`, "Keep all 8 changes")
             );
-            rec("4b. Keep all 8 changes sends brainstorm: keep every change", prompt && keepAll.ok, keepAll.detail);
+            rec("4b. Keep all 8 changes sends brainstorm: keep every change", prompt && keepAll.ok, { hold, prompt, ...keepAll.detail });
 
             const openLink = async (kind, title, id) => {
                 await bsClick(h, `${REVIEW}?.querySelector('[data-brainstorm-review-links="${kind}"]')`, title);
@@ -498,6 +503,9 @@ export default function (kit) {
             async assert(h, ctx) {
                 const missing = await bsShowFile(h, ctx);
                 if (missing != null) return [skipStep(name, `could not verify: ${missing}`)];
+                // wavesrv types a sent line only into a shell that holds a process (it refuses a block whose shell holds
+                // nothing, as a killed agent's): bsHoldAgent starts a nested shell in the terminal, with the pane shown
+                ctx.hold = await bsHoldAgent(h, ctx);
                 const steps = [];
                 const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
                 const skip = (step, why) => steps.push(skipStep(step, why));
