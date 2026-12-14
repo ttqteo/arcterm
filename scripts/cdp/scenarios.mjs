@@ -26973,8 +26973,16 @@ const finalStageScenario = {
 // The dag is seeded with a failed round 1 while t-1 is still at work, so the engine leaves the stage alone
 // (docs/reference/cdp-run-fixtures.md, "A run with a final stage"). A rerun resets it to round 1 not started, which
 // the same busy dag then keeps, so the stage is reseeded as failed for each surface in turn.
+// seedDag writes outside the dag lock, so a tick that loaded the dag before the seed (the one a rerun schedules, or the
+// watchdog's) commits its whole copy over it, and seedDag's read-back can pass before that commit lands. frSeedFailed
+// therefore settles each seed with a resubmit of the same dag as a barrier: a resubmit of the same proposal is taken
+// as a retry and runs one tick before it answers, which queues on the dag lock behind any tick still holding it. Once
+// it returns, every tick that read the dag before the seed has committed, and a seed still stored is the one every
+// later tick loads. A seed it lost is written again. pkg/wshrpc/wshserver/wshserver_dagseed_test.go replays this.
 
 const FR_LABEL = "Rerun final stage";
+// the most times frSeedFailed writes the seed before it gives up
+const FR_SEED_TRIES = 5;
 const FR_SHEET_BTN = `document.querySelector("[data-run-sheet] [data-final-rerun]")`;
 const FR_PANE_BTN = `document.querySelector("[data-final-pane] [data-final-rerun]")`;
 const FR_FAILED = {
@@ -26984,10 +26992,24 @@ const FR_FAILED = {
 };
 const frPrint = (dag) =>
     JSON.stringify([dag?.final?.state ?? null, dag?.final?.round ?? null, (dag?.final?.detail ?? "").length]);
-const frSeedFailed = (h, ctx) => seedDag(h, ctx, (dag) => ({ ...dag, final: FR_FAILED }), frPrint);
 const frStored = async (h, ctx) => (await waveService(h, "object", "GetObject", [`dag:${ctx.dagId}`]))?.final ?? null;
 // the stage after a rerun: round 1 again, not started, with nothing left of the failure
 const frReran = (f) => f?.state === "" && f?.round === 1 && (f?.detail ?? "") === "";
+
+// seeds the stage as failed and settles the seed with a resubmit of the arrange's dag, as the header says. It returns
+// once the stored stage reads failed after a resubmit, and writes the seed again when it does not.
+async function frSeedFailed(h, ctx) {
+    let stored = null;
+    for (let i = 0; i < FR_SEED_TRIES; i++) {
+        await seedDag(h, ctx, (dag) => ({ ...dag, final: FR_FAILED }), frPrint);
+        await h.rpc("dagsubmit", ctx.dagSubmit);
+        stored = await frStored(h, ctx);
+        if (stored?.state === FR_FAILED.state) return;
+    }
+    throw new Error(
+        `the seeded final stage did not survive ${FR_SEED_TRIES} resubmits: the stored stage is ${JSON.stringify(stored)}`
+    );
+}
 
 // polls the stored stage until a rerun shows, and returns the last read either way
 async function frWaitReran(h, ctx, ms = 15_000) {
@@ -27010,13 +27032,15 @@ const finalRerunScenario = {
         try {
             fstGitInit(ctx.cwd);
             await arrangeFixtureRun(h, ctx, stamp, FST_LEAD);
-            await h.rpc("dagsubmit", {
+            // kept: frSeedFailed sends it again, and a retry is taken only when it is the same proposal
+            ctx.dagSubmit = {
                 channelid: ctx.channelId,
                 runid: ctx.runId,
                 title: `verify ${stamp}`,
                 parallelism: 1,
                 tasks: RUN_SHEET_POLISH_TASKS,
-            });
+            };
+            await h.rpc("dagsubmit", ctx.dagSubmit);
             // a seed written while t-1 is still being dispatched would be overwritten by that tick
             await waitForDispatch(h, ctx, "t-1");
             ctx.dagId = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group?.oid;
@@ -27070,11 +27094,7 @@ const finalRerunScenario = {
 
         // --- the Final verification pane on the Agent surface
         await frSeedFailed(h, ctx);
-        // the tick the sheet's rerun scheduled (RerunFinalStage's caller) can still be running here and write its
-        // copy of the dag, with the stage reset, over this seed after seedDag read it back: seed again until the row shows
-        let a = await fstAgent(h, (s) => s.rows.length === 1 && s.rows[0].tone === "fail", {
-            nudge: () => frSeedFailed(h, ctx),
-        });
+        let a = await fstAgent(h, (s) => s.rows.length === 1 && s.rows[0].tone === "fail");
         await finalShotsClick(h, FST_ROW);
         a = await fstUntil(h, FST_AGENT, (s) => s.rows[0]?.selected && s.pane != null);
         const paneOffered = await polishWaitFor(h, `${FR_PANE_BTN} != null`, 15_000);
