@@ -38,6 +38,12 @@ and a picture given to a line that is not big.
 - In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
   that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
 
+### Fixed
+
+- Review no longer draws an agent twice. After reopening the page or pressing Read again, a stray copy of a row could
+  stay under the list reading "Reading…", overlapping the rows. A group's heading now also folds in and out instead of
+  appearing at once.
+
 ## 1.18.24 — 2026-12-14
 
 ### Changed
