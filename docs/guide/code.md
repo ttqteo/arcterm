@@ -2,7 +2,7 @@
 
 **Code** là nơi đọc và sửa file của một project ngay trong arcterm, không cần mở editor riêng: cây thư mục, trình soạn thảo Monaco có tô màu cú pháp, tìm trong nội dung, xem file Markdown và LaTeX như tài liệu, và một cột phụ chỉ-đọc để đặt hai file cạnh nhau. Code nhìn trực tiếp vào cây làm việc mà agent cũng đang sửa, nên nó cũng cho bạn thấy file nào vừa đổi trên đĩa.
 
-Code mở một file tại một thời điểm. Không có hàng tab; để quay lại file trước bạn dùng **Back** / **Forward** (`Alt+←` / `Alt+→`), và để nhìn hai file cùng lúc bạn dùng [cột phụ](#cột-phụ-hai-file-cạnh-nhau). (File tab bạn thấy trong rail của một agent là việc của [Agent](agent.md), không phải của Code.)
+Code mở một file tại một thời điểm. Không có hàng tab; để quay lại file trước bạn dùng **Back** / **Forward** (`Alt+←` / `Alt+→`), và để nhìn hai file cùng lúc bạn dùng [cột phụ](#cột-phụ-hai-file-cạnh-nhau). (Hàng tab file bạn thấy ở tab Files trong rail của một agent là việc của [Agent](agent.md), không phải của Code.)
 
 Muốn xem một commit hay một khoảng lịch sử đã đổi gì, dùng [Diff](diff.md); Code chỉ trả lời "file này trông thế nào và tôi muốn sửa gì".
 
@@ -170,9 +170,9 @@ Nhiều chỗ trong app mở thẳng một file trong Code:
 |---|---|---|
 | [Diff](diff.md) | Nút **Open in Code** | File, tại dòng đầu tiên khác nhau |
 | Search trong Code | Bấm một kết quả | File, tại dòng khớp |
-| Ô tìm kiếm chung (`Ctrl+P`) | Phạm vi Files, chọn một file | File (từ surface Agent, file nằm dưới thư mục của agent đang chọn thì mở ở File tab của agent) |
+| Ô tìm kiếm chung (`Ctrl+P`) | Phạm vi Files, chọn một file | File (từ surface Agent, file nằm dưới thư mục của agent đang chọn thì mở ở tab Files của agent) |
 | Markdown preview | Liên kết tương đối | File được liên kết |
-| Terminal thường | Bấm đường dẫn trong output | File, tại dòng nếu có. Trong terminal hay transcript của một agent, đường dẫn mở ở File tab của agent đó, xem [Agent](agent.md) |
+| Terminal thường | Bấm đường dẫn trong output | File, tại dòng nếu có. Trong terminal hay transcript của một agent, đường dẫn mở ở tab Files của agent đó, xem [Agent](agent.md) |
 | Dòng lệnh | `wsh view <file hoặc thư mục>` (còn gọi `wsh preview`, `wsh open`) | File ở preview; thư mục thì chỉ duyệt project |
 | Dòng lệnh | `wsh edit <file>` | File ở source |
 

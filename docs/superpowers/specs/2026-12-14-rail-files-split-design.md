@@ -121,6 +121,9 @@ Made by the lead of the autonomous run, beyond the list above, each with its rea
 - **Hide file tree in a narrow view.** When the narrow-window rule hides the tree, the button stays but is disabled,
   titled that the panel is too narrow for the tree, so it never flips the shared switch from a view where the tree
   cannot show anyway.
+- **The narrow line counts the panel's border.** The panel has a 1px left border (`CollapsibleRail`), so the file gets
+  the panel's width less 1px less the tree's 250px. The tree fits from a 611px panel and hides at 610px, where the file
+  would get 359px (`filesTreeFits`, `RAIL_BORDER_PX`; set in the final stage's fix round).
 - **Shortcut chord.** `Ctrl:Shift:y` literally, Control on a Mac too, not `Mod`: on a Mac Cmd+Shift+Y is the
   system's "Make New Sticky Note" service. The binding is registered only while the Files view shows a file beside a
   tree it has room for.

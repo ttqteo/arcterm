@@ -33,6 +33,14 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The agent panel's Files tab now shows the open file and the file tree side by side, so opening a file no longer takes
+  you away from the tree. The files you have open are a row of tabs above the file (the panel strip's Files icon counts
+  them), a single click on a file in the tree opens it in an italic preview tab that the next click replaces, and a
+  double click keeps it. A button at the right of the file's header, or Ctrl+Shift+Y, hides the tree. A board's panel
+  does the same once a file is open there.
+
 ## 1.18.20 — 2026-12-14
 
 ### Added
@@ -53,11 +61,6 @@ and a picture given to a line that is not big.
 
 - A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place;
   the review and the builder check still open in the center.
-- The agent panel's Files tab now shows the open file and the file tree side by side, so opening a file no longer takes
-  you away from the tree. The files you have open are a row of tabs above the file (the panel strip's Files icon counts
-  them), a single click on a file in the tree opens it in an italic preview tab that the next click replaces, and a
-  double click keeps it. A button at the right of the file's header, or Ctrl+Shift+Y, hides the tree. A board's panel
-  does the same once a file is open there.
 
 ### Fixed
 
