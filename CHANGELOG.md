@@ -33,6 +33,16 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
+  that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
+
+### Fixed
+
+- Folding a block in the Agent list now hides a paused run, in Other too, and Other's folded header says how many
+  ("2 paused"). A paused run's background commands no longer read running under it: the pause stopped them.
+
 ## 1.18.27 — 2026-12-15
 
 ### Changed
@@ -41,20 +51,11 @@ and a picture given to a line that is not big.
 - An agent's page on your other machine opens with its last 20 messages, not 5, and scrolling up reads 20 more at a time.
 
 ## 1.18.26 — 2026-12-15
-### Added
-
-- In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
-  that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
 
 ### Changed
 
 - A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
   so it no longer looks like a file of the project; a file inside the project still shows only its name.
-
-### Fixed
-
-- Folding a block in the Agent list now hides a paused run, in Other too, and Other's folded header says how many
-  ("2 paused"). A paused run's background commands no longer read running under it: the pause stopped them.
 
 ## 1.18.25 — 2026-12-15
 
