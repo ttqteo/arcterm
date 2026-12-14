@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.20 — 2026-12-14
+
 ### Added
 
 - Your other machine on the tailnet gets a block at the end of the Agent list, with its agents awake first and the
