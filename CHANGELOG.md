@@ -51,6 +51,10 @@ and a picture given to a line that is not big.
 
 - A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
   so it no longer looks like a file of the project; a file inside the project still shows only its name.
+- An orchestrator run now gets three Final rounds instead of two. When the last one fails, the lead's question to you
+  offers **One more round** next to Land anyway and Keep the land held: pick it and the lead submits one more fix plan
+  with your words, which the run posts to its channel. An autonomous run never gets that round, since nobody is there to
+  grant it.
 
 ### Fixed
 
