@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## Unreleased
+
+### Changed
+
+- The Agent sidebar is 280px wide again, down from 320px, so Chat has more room.
+
 ## 1.18.17 — 2026-12-14
 
 ### Added

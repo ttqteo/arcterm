@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { AGENT_TREE_PX, DEFAULT_ROW_FIELDS, rowFieldsOf } from "./rowfields";
 
 describe("AGENT_TREE_PX", () => {
-    it("is one fixed 320px, whichever fields are on", () => {
-        expect(AGENT_TREE_PX).toBe(320);
+    it("is one fixed 280px, whichever fields are on", () => {
+        expect(AGENT_TREE_PX).toBe(280);
     });
 });
 
