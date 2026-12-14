@@ -25,6 +25,11 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A run lands by itself after main's history was rewritten under it** (`linkRewrittenBase` in
+  `pkg/orchestrate/landrewrite.go`; Go tests rewrite a real repo's main, but no live run has landed across a rewrite
+  yet). The next time you rewrite main (a path scrub) while a branch-landed run is open, its run-finished wake should
+  not list a conflict per base commit, and its land should land. Check main's log for `Merge main's copy of the run's
+  base into wave/<run> before landing`, and that `git grep` of a scrubbed path on main finds nothing.
 - [ ] (arcterm) **The lead offers One more round after a failed last Final round** (`finalFailedWake` / `grantedRoundOption`
   in `pkg/orchestrate/queue.go`, the final-stage-failed rule in `pkg/jarvis/leadprompt.go`; Go tests read the wake's and
   the rules' text and drive `AppendRound` with a grant, but no lead was ever asked and no one answered it). On the next

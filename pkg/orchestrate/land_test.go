@@ -31,7 +31,13 @@ func landFixture(t *testing.T) (*mergeFixture, string) {
 	writeFile(t, filepath.Join(tree, "feature.txt"), "feature\n")
 	gitCmd(t, tree, "add", ".")
 	gitCmd(t, tree, "commit", "-m", "feat(coupons): add feature")
-	head := gitCmd(t, tree, "rev-parse", "HEAD")
+	f.markLandable(t, base, gitCmd(t, tree, "rev-parse", "HEAD"))
+	return f, tree
+}
+
+// markLandable makes the fixture's run a done run that started on main at base, whose final stage passed on head.
+func (f *mergeFixture) markLandable(t *testing.T, base, head string) {
+	t.Helper()
 	if err := wstore.UpdateRun(f.ctx, f.channel, f.ownerID, func(r *waveobj.Run) error {
 		r.BaseBranch, r.BaseCommit, r.Status = "main", base, jarvis.RunStatus_Done
 		return nil
@@ -45,7 +51,6 @@ func landFixture(t *testing.T) (*mergeFixture, string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return f, tree
 }
 
 // markResolverTried marks the run's land as one a resolver already tried, so a conflict holds for a human instead of

@@ -49,6 +49,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A run still going when you rewrite main's history (to scrub local paths, say) now lands by itself. Before, its land
+  met every commit it started from as a conflict, and the lead had to merge main by hand. The land puts the run's own
+  changes on main's copy of those commits, so files the run did not touch keep main's scrubbed version. When it cannot
+  find that copy, or the run changed a line the rewrite changed too, the land holds and says why.
 - A run whose own tree went missing mid-run no longer stops at every merge until you add the tree back by hand: the
   engine checks it out again from the run's branch and runs the plan's Setup there before the next Verify.
 - When a merged task changes `package.json` or a lockfile, the run's Setup runs again in the run's tree before Verify,
