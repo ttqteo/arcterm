@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.24 — 2026-12-14
+
 ### Changed
 
 - The agent panel's Files tab now shows the open file and the file tree side by side, so opening a file no longer takes
