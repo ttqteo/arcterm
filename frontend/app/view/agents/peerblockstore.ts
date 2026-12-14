@@ -6,7 +6,9 @@
 // of this machine's own file: no tailnet call), read when the tree mounts. A machine's agents are read when its block is
 // opened and when the person presses its refresh; an agent's last answer and its last PEER_PAGE messages when its page
 // opens and on Read again (an answer read before stands while the agent is in the same state, answerKey), and the
-// messages before those only when the person scrolls up to them (readPeerOlder).
+// messages before those only when the person scrolls up to them (readPeerOlder). After the person sends from the page,
+// it looks at that agent every few seconds until it has answered (waitPeerAnswer): bounded, started by the send, and
+// stopped when the page closes.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -16,7 +18,14 @@ import { atom, type PrimitiveAtom } from "jotai";
 import { atomFamily, atomWithStorage } from "jotai/utils";
 import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
-import { answerKey, PEER_PAGE } from "./peerblock";
+import {
+    answerKey,
+    PEER_PAGE,
+    PEER_WAIT_MAX_FAILS,
+    PEER_WAIT_POLL_MS,
+    peerWaitStep,
+    type PeerWaitEnd,
+} from "./peerblock";
 
 // a list crosses the tailnet: the peer's own list answers in about a second, and the call gives up at 4 s (pkg/peer)
 const LIST_TIMEOUT_MS = 15_000;
@@ -242,4 +251,89 @@ export async function sendToPeer(machine: string, tab: string, text: string): Pr
         { machine, tab, text, fromoref: "" },
         { timeout: SEND_TIMEOUT_MS }
     );
+}
+
+// the wait on its way for each `<machine>:<tab>`: a newer send, or the page closing, takes its number away
+const waits = new Map<string, number>();
+let waitSeq = 0;
+
+/** Stops the wait for an answer on a peer agent's page, when the page closes. */
+export function stopPeerWait(machine: string, tab: string): void {
+    waits.delete(`${machine}:${tab}`);
+}
+
+/** Waits for a peer agent to answer the prompt the page sent it: looks at it every PEER_WAIT_POLL_MS (a read without
+ *  messages) until peerWaitStep ends it, keeping its state in the machine's list so the page's header follows it, and
+ *  once it answered reads its messages again. Resolves with how it ended, or null when the page closed or sent again
+ *  first. */
+export async function waitPeerAnswer(
+    machine: string,
+    agent: AgentInfo,
+    sent: CommandAgentsSendRtnData
+): Promise<PeerWaitEnd | null> {
+    const id = `${machine}:${agent.tabid}`;
+    const mine = ++waitSeq;
+    waits.set(id, mine);
+    const live = () => waits.get(id) === mine;
+    const start = Date.now();
+    let started = false;
+    let fails = 0;
+    let state = agent.state;
+    try {
+        while (live()) {
+            await new Promise((r) => setTimeout(r, PEER_WAIT_POLL_MS));
+            if (!live()) {
+                return null;
+            }
+            let rd: CommandAgentsReadRtnData;
+            try {
+                rd = await RpcApi.PeerAgentsReadCommand(
+                    TabRpcClient,
+                    { machine, tab: agent.tabid },
+                    { timeout: READ_TIMEOUT_MS }
+                );
+            } catch (e) {
+                console.warn("peer page: a read while waiting for an answer failed", e);
+                if (++fails >= PEER_WAIT_MAX_FAILS) {
+                    return "unreachable";
+                }
+                continue;
+            }
+            fails = 0;
+            if (!live()) {
+                return null;
+            }
+            state = rd?.state || state;
+            setPeerAgentState(machine, agent.tabid, state);
+            const step = peerWaitStep(
+                { state, answerts: rd?.answerts ?? 0 },
+                { sentts: sent.sentts, midturn: sent.midturn },
+                started,
+                Date.now() - start
+            );
+            started = step.started;
+            if (step.end === "answered") {
+                await readPeerAnswer(machine, { ...agent, state }, true);
+            }
+            if (step.end != null) {
+                return step.end;
+            }
+        }
+        return null;
+    } finally {
+        if (live()) {
+            waits.delete(id);
+        }
+    }
+}
+
+/** Puts a state read from one agent into its machine's list, so what shows it (the page's header, the block's row)
+ *  follows without reading the whole machine again. */
+function setPeerAgentState(machine: string, tab: string, state: string): void {
+    const slot = peerListAtom(machine);
+    const cur = globalStore.get(slot);
+    if (!cur.agents.some((a) => a.tabid === tab && a.state !== state)) {
+        return;
+    }
+    globalStore.set(slot, { ...cur, agents: cur.agents.map((a) => (a.tabid === tab ? { ...a, state } : a)) });
 }
