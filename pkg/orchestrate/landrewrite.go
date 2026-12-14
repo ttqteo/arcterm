@@ -10,6 +10,7 @@ import (
 	"log"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/wavetermdev/waveterm/pkg/gitexec"
@@ -56,11 +57,32 @@ func keyedCommits(ctx context.Context, dir string, args ...string) ([]keyedCommi
 	return commits, nil
 }
 
-// findBaseReplay carries the run's branch, at head, onto tip's copy of its base when the base branch's history was
-// rewritten under the run: tip no longer holds the run's base commit. It returns nil when the base branch still holds
-// it, or when the branch already holds the copy (the link is made, or the lead merged the base by hand), since a plain
-// merge then reaches back to the right commit. why is set when the base branch was rewritten and the engine cannot
-// prove which of its commits is the run's base, so the land must hold, not merge across the rewrite:
+// findBaseReplay decides how the land crosses a rewrite of the base branch's history: it carries the run's branch, at
+// head, onto tip's copy of its base, merges plainly, or says why not (why). The base branch was rewritten when tip no
+// longer holds the run's base commit, start (Run.BaseCommit, set once when the run starts), or start no longer exists.
+// A base branch that still holds start returns nil: today's plain merge. Once it does not:
+//
+//  1. start's existence is checked first, with git rev-parse --verify --quiet, before any git call that names it. A
+//     start the person purged (refs/original deleted, reflog expired, gc --prune=now) is never named, so the land does
+//     not hold on a git error for it.
+//  2. A branch that already holds tip needs no proof: the person merged the base by hand, as a hold asks. It returns
+//     nil, and the land merges.
+//  3. A branch that no longer holds start, or whose start is purged, was rewritten too. A plain merge, with no link, is
+//     right only when the branch and tip share the rewritten history, as after one pass over both (`git filter-branch
+//     -- --branches`, which AGENTS.md asks for). After two passes it would bring back what the base branch's rewrite
+//     took out (a dropped secret.txt), though no commit of the branch has a copy on tip. So it merges only on a
+//     proof, and otherwise why names the proof that failed. With start in the repository, the merge base of head and
+//     tip must not be under start: in one pass it is the shared rewritten base, which the old history never held; in
+//     two it is the pre-rewrite fork, which lies under start; unrelated histories are no proof. With start purged,
+//     nothing ties the new history to the old, and the proof is author dates, which a rewrite keeps: every non-merge
+//     commit a merge would bring from the branch must be authored at or after the run's CreatedTs. A run with no
+//     CreatedTs, such as an initiative's synthetic run, has no such proof.
+//  4. A branch rewritten in a pass of its own holds copies of tip's commits but not start, so rule 3 holds it: its
+//     merge base lies under start, or its stale copies predate the run.
+//
+// A branch that still holds start was not rewritten, as when the base branch alone was. The detection below carries it
+// onto tip's copy of its base, and sets why when the engine cannot prove which of tip's commits is the run's base, so
+// the land must hold, not merge across the rewrite:
 //   - the base is the branch's newest commit that tip holds under another hash, matched by subject and author date
 //     (AGENTS.md: a branch is matched against main by subjects, not by hashes), and it must hold the run's base commit;
 //   - every commit under it that tip lacks has a copy on tip, and none of the run's commits after it has one;
@@ -75,12 +97,35 @@ func findBaseReplay(ctx context.Context, run *waveobj.Run, head, tip string) (*b
 	if start == "" {
 		return nil, "", nil
 	}
-	kept, err := gitAsk(ctx, dir, "merge-base", "--is-ancestor", start, tip)
+	exists, err := gitAsk(ctx, dir, "rev-parse", "--verify", "--quiet", start+"^{commit}")
 	if err != nil {
-		return nil, "", fmt.Errorf("reading whether %s holds the run's base %s: %w", run.BaseBranch, shortSha(start), err)
+		return nil, "", fmt.Errorf("reading whether the run's base %s exists: %w", shortSha(start), err)
 	}
-	if kept {
+	if exists {
+		kept, err := gitAsk(ctx, dir, "merge-base", "--is-ancestor", start, tip)
+		if err != nil {
+			return nil, "", fmt.Errorf("reading whether %s holds the run's base %s: %w", run.BaseBranch, shortSha(start), err)
+		}
+		if kept {
+			return nil, "", nil
+		}
+	}
+	if merged, err := gitAsk(ctx, dir, "merge-base", "--is-ancestor", tip, head); err != nil {
+		return nil, "", fmt.Errorf("reading whether the run's branch holds %s: %w", run.BaseBranch, err)
+	} else if merged {
 		return nil, "", nil
+	}
+	if !exists {
+		why, err := authoredSinceTheRunBegan(ctx, run, head, tip)
+		return nil, why, err
+	}
+	holdsStart, err := gitAsk(ctx, dir, "merge-base", "--is-ancestor", start, head)
+	if err != nil {
+		return nil, "", fmt.Errorf("reading whether the run's branch holds its base %s: %w", shortSha(start), err)
+	}
+	if !holdsStart {
+		why, err := sharesRewrittenHistory(ctx, run, head, tip)
+		return nil, why, err
 	}
 	onTip, err := keyedCommits(ctx, dir, tip, "^"+start)
 	if err != nil {
@@ -137,6 +182,71 @@ func findBaseReplay(ctx context.Context, run *waveobj.Run, head, tip string) (*b
 		return nil, why, err
 	}
 	return r, "", nil
+}
+
+// sharesRewrittenHistory says why head and tip do not share rewritten history, for a branch that no longer holds the
+// run's base start, which still exists: the merge base of head and tip must not be under start. In one pass over both,
+// the shared commits are new ones, which the old history never held. In two, the newest commit they share is one
+// neither pass changed, from before the rewrites, which lies under start; a plain merge from there would put back
+// whatever the base branch's rewrite took out. No merge base at all (unrelated histories) is no proof either.
+func sharesRewrittenHistory(ctx context.Context, run *waveobj.Run, head, tip string) (string, error) {
+	dir, start, branch := run.ProjectPath, run.BaseCommit, "wave/"+run.ID
+	out, err := git(ctx, dir, "merge-base", "--all", head, tip)
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 && ctx.Err() == nil {
+			return fmt.Sprintf("%s shares no history with %s, so a merge would bring in every commit of both", branch, run.BaseBranch), nil
+		}
+		return "", fmt.Errorf("finding what %s and %s share: %w", branch, run.BaseBranch, err)
+	}
+	for shared := range strings.FieldsSeq(out) {
+		under, err := gitAsk(ctx, dir, "merge-base", "--is-ancestor", shared, start)
+		if err != nil {
+			return "", fmt.Errorf("reading whether %s, which %s and %s share, is under the run's base %s: %w", shortSha(shared), branch, run.BaseBranch, shortSha(start), err)
+		}
+		if under {
+			return fmt.Sprintf("%s was rewritten in a pass of its own: the newest commit it shares with %s, %s, lies under the run's base %s, so a plain merge would bring back what %s's rewrite took out", branch, run.BaseBranch, shortSha(shared), shortSha(start), run.BaseBranch), nil
+		}
+	}
+	return "", nil
+}
+
+// authoredSinceTheRunBegan says why head and tip do not share rewritten history, for a run whose base no longer exists
+// in the repository: no object ties the new history to the old, so the proof rests on author dates, which a rewrite
+// keeps. Every non-merge commit a merge would bring from the branch must be authored at or after the run's CreatedTs
+// (milliseconds; git's dates are whole seconds, and a commit of the same second does not count as after). The run's
+// own commits are; a copy of a base commit keeps its date from before the run, which means the branch was rewritten in
+// a pass of its own. A run with no CreatedTs, such as an initiative's synthetic run, has no such proof.
+func authoredSinceTheRunBegan(ctx context.Context, run *waveobj.Run, head, tip string) (string, error) {
+	branch := "wave/" + run.ID
+	gone := fmt.Sprintf("the run's base %s no longer exists in the repository", shortSha(run.BaseCommit))
+	if run.CreatedTs <= 0 {
+		return fmt.Sprintf("%s, and the run has no start time to tell its own commits from its base's, so the engine cannot tell whether %s was rewritten with %s or in a pass of its own", gone, branch, run.BaseBranch), nil
+	}
+	out, err := git(ctx, run.ProjectPath, "log", "--no-merges", "--format=%at %h", head, "^"+tip)
+	if err != nil {
+		return "", fmt.Errorf("listing the commits a merge of %s would bring from %s: %w", run.BaseBranch, branch, err)
+	}
+	var older []string
+	total := 0
+	for line := range strings.SplitSeq(out, "\n") {
+		secs, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		total++
+		at, err := strconv.ParseInt(secs, 10, 64)
+		if err != nil {
+			return "", fmt.Errorf("reading the author date of %s: %w", sha, err)
+		}
+		if at*1000 < run.CreatedTs {
+			older = append(older, sha)
+		}
+	}
+	if len(older) == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("%s, and %d of the %d commits a merge of %s would bring from %s were authored before the run began (%s): it was rewritten in a pass of its own, and a plain merge would bring back what %s's rewrite took out", gone, len(older), total, run.BaseBranch, branch, clipList(older, 5), run.BaseBranch), nil
 }
 
 // baseHistoryCopied says why base is not the run's whole base: a commit under it that tip lacks has no copy on tip
@@ -301,8 +411,9 @@ func linkRewrittenBase(ctx context.Context, run *waveobj.Run) (replay *baseRepla
 }
 
 // rewriteUnprovenHold is the land's reason when the base branch was rewritten under the run and the engine cannot
-// prove which of its commits is the run's base. A plain merge, or a resolver taking the run's side of an add/add
-// conflict, would put back what the rewrite took out, so the merge is the human's.
+// prove which of its commits is the run's base, or that the run's branch shares the base branch's rewritten history
+// (it was rewritten in a pass of its own). A plain merge, or a resolver taking the run's side of an add/add conflict,
+// would put back what the rewrite took out, so the merge is the human's.
 func rewriteUnprovenHold(run *waveobj.Run, why string) string {
 	return fmt.Sprintf("%s was rewritten under the run: it no longer holds the run's base %s, and the engine cannot carry the run onto a copy of it: %s. Merge %s into wave/%s in %s by hand, keeping %s's version of every file the run did not change, then %s", run.BaseBranch, shortSha(run.BaseCommit), why, run.BaseBranch, run.ID, run.LandPath, run.BaseBranch, againHint(run, "Land again"))
 }
