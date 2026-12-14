@@ -6,6 +6,42 @@
 // the boards of its part under it; boards whose part is not decided yet list after it as Open parts. Pure.
 
 import type { BandBoard, BrainstormBandModel } from "./brainstormband";
+import type { BrainstormFile, MainView, PaneView } from "./brainstormmodel";
+
+/** What the wide Brainstorm tab draws (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P8): `talk` while
+ *  the agent asks its design questions (the question, the judge's wait or the writing note, with Decided so far and Boards
+ *  folded under it), `review` once the design is done and the center is not on it (a Review the design button over the
+ *  timeline), and `timeline` for everything else: reading, the check, the run, an exited agent, an error, a removed file. */
+export type RailBrainstormBody = "talk" | "review" | "timeline";
+
+/** Pure. `talk` is talkInRail (brainstormmodel.ts); `view` is the pane's step (paneView); `main` is what the design's main
+ *  area holds with no design opened over it (`mainView(f, false, linePending)`), null while no file has been read; `done`
+ *  is the file's `done`; `centerOnBrainstorm` is the agent's mode: the center already shows the brainstorm. */
+export function railBrainstormBody(i: {
+    talk: boolean;
+    view: PaneView;
+    main: MainView | null;
+    done: boolean;
+    centerOnBrainstorm: boolean;
+}): RailBrainstormBody {
+    if (i.talk) {
+        return "talk";
+    }
+    return i.view === "design" && i.main === "design" && i.done && !i.centerOnBrainstorm ? "review" : "timeline";
+}
+
+/** The boards the tab's Boards fold lists: the open question's part's, in the part's own order, when it has some the model
+ *  lists; else every board. `scoped` says which, so the fold can say so. Pure. */
+export function railBoardsFold(
+    m: BrainstormBandModel,
+    f: BrainstormFile | null
+): { boards: BandBoard[]; scoped: boolean } {
+    const partId = f?.question?.part;
+    const names = partId ? (f!.parts.find((p) => p.id === partId)?.boards ?? []) : [];
+    const byName = new Map(m.boards.map((b) => [b.name, b]));
+    const scoped = [...new Set(names)].flatMap((n) => byName.get(n) ?? []);
+    return scoped.length > 0 ? { boards: scoped, scoped: true } : { boards: m.boards, scoped: false };
+}
 
 export type RailBrainstormRow = {
     id: string;
