@@ -37,7 +37,14 @@ const (
 	// wake after it waited behind the working state. A lead running a long command uses CPU, so it is left alone and
 	// judged again one window later; a lead waiting on a person's answer is never counted.
 	LeadHungAfter = 30 * time.Minute
+	// LeadFirstTurnWait bounds how long wakes wait for a lead started with a first message to begin it. Claude Code
+	// reports a new or resumed session idle from SessionStart before that message's UserPromptSubmit, seconds later on
+	// a busy machine; a lead still idle from SessionStart past this never got its message, and a wake starts its turn.
+	LeadFirstTurnWait = 2 * time.Minute
 )
+
+// sessionStartHook is the Claude Code hook a new or resumed session reports idle from, before its first message runs.
+const sessionStartHook = "SessionStart"
 
 // why a lead stopped getting wakes; each lands on the lead-wake-failed row and on every ask it hands over.
 const (
@@ -119,9 +126,33 @@ func SetLaunchLeadForTest(fn func(ctx context.Context, channelId, runId, wake st
 	return func() { launchLeadFn = old }
 }
 
+// wakeLine is one judgment line held for a lead. dagID, taskID and runID name the task attempt it is about, by the
+// worker's run: a line about an attempt the task has since moved off (a retry, skip, escalate or stop) is dropped
+// before it is typed. Empty for a line about no attempt.
+type wakeLine struct {
+	text                 string
+	dagID, taskID, runID string
+}
+
+func lineTexts(lines []wakeLine) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l.text
+	}
+	return out
+}
+
+func untaggedLines(texts []string) []wakeLine {
+	out := make([]wakeLine, len(texts))
+	for i, t := range texts {
+		out[i] = wakeLine{text: t}
+	}
+	return out
+}
+
 type runWake struct {
 	channelId string
-	lines     []string
+	lines     []wakeLine
 	// quiet is what the lead should read that needs no judgment (a task passed review); it rides on the next
 	// wake, after its own lines, and never starts one
 	quiet []string
@@ -141,7 +172,7 @@ type runWake struct {
 	// launching is a first lead still starting; launchLines, launchQuiet and launchCaveats are what it was started
 	// with, put back on the queue when the launch fails.
 	launching     bool
-	launchLines   []string
+	launchLines   []wakeLine
 	launchQuiet   []string
 	launchCaveats []string
 	// launchedAt is the UnixMilli its first lead's spawn returned, 0 for a lead the run started with.
@@ -180,7 +211,7 @@ func (rw *runWake) requeueSent() {
 	if rw.sent == HandoffCompact {
 		rw.handoff = true
 	} else if rw.sent != "" {
-		rw.lines = append([]string{rw.sent}, rw.lines...)
+		rw.lines = append([]wakeLine{{text: rw.sent}}, rw.lines...)
 	}
 	rw.sentAt, rw.sent, rw.retried = 0, "", false
 }
@@ -220,6 +251,21 @@ func (w *waker) runLocked(channelId, runId string) *runWake {
 // PostWake hands a judgment event to runId's lead: typed now if the lead can take it, held and joined
 // with later events if it is busy.
 func PostWake(ctx context.Context, channelId, runId, line string) {
+	postWake(ctx, channelId, runId, wakeLine{text: line})
+}
+
+// PostTaskWake is PostWake for a line about one attempt of a task of g, the one its worker run runID works: held while
+// the lead is busy, it is dropped if the task moves off that run before the lead can take it. Run fb1b4a93: a stall's
+// "worker exited" wake reached the lead after its retry had started a new worker, and read as if the new one died.
+func PostTaskWake(ctx context.Context, g *waveobj.TaskGroup, taskID, runID, line string) {
+	l := wakeLine{text: line}
+	if runID != "" {
+		l.dagID, l.taskID, l.runID = g.OID, taskID, runID
+	}
+	postWake(ctx, g.ChannelId, g.RunID, l)
+}
+
+func postWake(ctx context.Context, channelId, runId string, line wakeLine) {
 	// a done run's lead completed: nobody reads the wake, and a dead or absent lead would be relaunched for it
 	if run, err := wstore.GetRun(ctx, channelId, runId); err == nil && run.Status == jarvis.RunStatus_Done {
 		return
@@ -228,12 +274,49 @@ func PostWake(ctx context.Context, channelId, runId, line string) {
 	defer wakes.lock.Unlock()
 	rw := wakes.runLocked(channelId, runId)
 	if rw.dead {
-		rw.missed = append(rw.missed, line)
-		appendRunEvent(ctx, channelId, runId, waveobj.RunEventKindLeadWakeFailed, nil, map[string]any{"reason": leadDeadNote, "lines": []string{line}})
+		rw.missed = append(rw.missed, line.text)
+		appendRunEvent(ctx, channelId, runId, waveobj.RunEventKindLeadWakeFailed, nil, map[string]any{"reason": leadDeadNote, "lines": []string{line.text}})
 		return
 	}
 	rw.lines = append(rw.lines, line)
 	wakes.flushLocked(ctx, runId, rw)
+}
+
+// wakeDagFn reads a dag for the waker's check of held task lines. A var for tests.
+var wakeDagFn = wstore.GetDag
+
+// dropMovedLines drops the held lines about a task attempt the task has since moved off: retried, skipped, escalated
+// or stopped, by the lead, the human or the engine. The action was the answer, and the task's status says where it is
+// now. A dag that cannot be read keeps its lines: a wake read twice beats one never read.
+func dropMovedLines(ctx context.Context, runId string, lines []wakeLine) []wakeLine {
+	var dags map[string]*waveobj.TaskGroup
+	kept := lines[:0]
+	for _, l := range lines {
+		if l.runID == "" {
+			kept = append(kept, l)
+			continue
+		}
+		if dags == nil {
+			dags = map[string]*waveobj.TaskGroup{}
+		}
+		g, read := dags[l.dagID]
+		if !read {
+			var err error
+			if g, err = wakeDagFn(ctx, l.dagID); err != nil {
+				log.Printf("wake: run %s keeps its held lines about dag %s, which it cannot read: %v", runId, l.dagID, err)
+				g = nil
+			}
+			dags[l.dagID] = g
+		}
+		if g != nil {
+			if task := taskByID(g, l.taskID); task == nil || task.RunID != l.runID {
+				log.Printf("wake: run %s drops a held wake about task %s's worker run %s, which the task has moved off: %q", runId, l.taskID, l.runID, wakeFact(l.text))
+				continue
+			}
+		}
+		kept = append(kept, l)
+	}
+	return kept
 }
 
 // PostQuiet queues a line the lead should read but that needs no judgment: it rides on the next wake instead of
@@ -427,6 +510,7 @@ func (w *waker) flushLocked(ctx context.Context, runId string, rw *runWake) {
 	if rw.sentAt != 0 || rw.dead || rw.launching || rw.hangStopping {
 		return
 	}
+	rw.lines = dropMovedLines(ctx, runId, rw.lines)
 	asks := leadAsks(runId)
 	untold := false
 	for _, p := range asks {
@@ -461,6 +545,14 @@ func (w *waker) flushLocked(ctx context.Context, runId string, rw *runWake) {
 		w.leadDiedLocked(ctx, runId, rw, leadNotRunningNote)
 		return
 	}
+	// a lead started with a first message reads idle from SessionStart before that message runs: a wake typed then
+	// waits in its input behind the whole first turn, and is read after what that turn did. Run fb1b4a93's lead,
+	// resumed after a restart, retried a stalled task in its first turn and then read the stall's wake, typed 38 s
+	// before the retry, as if the new worker had died
+	if rw.firstTurnPending(runId, st) {
+		rw.clearHoldClock()
+		return
+	}
 	asking := leadAsking(st.BlockId)
 	if !atPrompt(st.State) || asking {
 		rw.logHeld(runId, st, asking)
@@ -486,7 +578,7 @@ func (w *waker) flushLocked(ctx context.Context, runId string, rw *runWake) {
 	if untold {
 		questions = questionsLine(asks)
 	}
-	text := composeWake(rw.lines, questions, rw.caveats, rw.quiet)
+	text := composeWake(lineTexts(rw.lines), questions, rw.caveats, rw.quiet)
 	sendWakeFn(st.BlockId, text)
 	rw.lines, rw.quiet, rw.caveats, rw.sentAt, rw.sent, rw.retried = nil, nil, nil, wakeNow(), text, false
 	rw.noteWrapUpSent(text)
@@ -494,6 +586,21 @@ func (w *waker) flushLocked(ctx context.Context, runId string, rw *runWake) {
 		rw.told[askTold(p)] = true
 	}
 	appendRunEvent(ctx, rw.channelId, runId, waveobj.RunEventKindLeadWoken, nil, map[string]any{"text": text})
+}
+
+// firstTurnPending reports a lead whose first message has not begun: started with one (launchedAt) less than
+// LeadFirstTurnWait ago, and idle from SessionStart, which a new or resumed Claude Code session reports before that
+// message's UserPromptSubmit. Its wakes wait for the turn to end; the flush then drops the lines that turn made stale.
+func (rw *runWake) firstTurnPending(runId string, st leadState) bool {
+	if rw.launchedAt == 0 || st.Hook != sessionStartHook || !atPrompt(st.State) || wakeNow()-rw.launchedAt >= LeadFirstTurnWait.Milliseconds() {
+		return false
+	}
+	const why = "its first message has not begun (idle from SessionStart since it was started)"
+	if rw.held != why {
+		rw.held = why
+		log.Printf("wake: run %s holds its lead's wake: %s", runId, why)
+	}
+	return true
 }
 
 // checkHungLocked judges a lead whose wakes have waited LeadHungAfter behind its working state. Its process tree is
@@ -612,7 +719,7 @@ func (rw *runWake) logHeld(runId string, st leadState, asking bool) {
 // reviveLocked takes back a lead given up on: what it missed is its next wake, and the row tells the
 // cockpit it is no longer down. Questions already moved to the human stay with the human.
 func (w *waker) reviveLocked(ctx context.Context, runId string, rw *runWake) {
-	rw.lines = append(rw.missed, rw.lines...)
+	rw.lines = append(untaggedLines(rw.missed), rw.lines...)
 	rw.missed, rw.sentAt, rw.retried, rw.dead = nil, 0, false, false
 	rw.clearHoldClock()
 	appendRunEvent(ctx, rw.channelId, runId, waveobj.RunEventKindLeadRevived, nil, map[string]any{})
@@ -636,7 +743,7 @@ func (w *waker) reviveLive(ctx context.Context, channelId, runId string) bool {
 // message (spec §1, G5). A clean finish is not a judgment: the engine closes a run nobody has to judge
 // (MaybeCompleteLeadFreeRun), so run finished alone starts nothing.
 func (w *waker) launchLocked(ctx context.Context, runId string, rw *runWake, asks map[string]agentask.PendingAsk, untold bool) {
-	if !untold && nothingToLaunchFor(rw.lines) {
+	if !untold && nothingToLaunchFor(lineTexts(rw.lines)) {
 		rw.lines, rw.quiet, rw.caveats, rw.handoff = nil, nil, nil, false
 		return
 	}
@@ -644,7 +751,7 @@ func (w *waker) launchLocked(ctx context.Context, runId string, rw *runWake, ask
 	if untold {
 		questions = questionsLine(asks)
 	}
-	text := composeWake(rw.lines, questions, rw.caveats, rw.quiet)
+	text := composeWake(lineTexts(rw.lines), questions, rw.caveats, rw.quiet)
 	rw.launchQuiet, rw.launchCaveats, rw.quiet, rw.caveats = rw.quiet, rw.caveats, nil, nil
 	rw.launching, rw.launchLines, rw.lines = true, rw.lines, nil
 	for _, p := range asks {
@@ -898,7 +1005,7 @@ func clearLeadTab(ctx context.Context, channelId, runId string) error {
 // leadDiedLocked hands the lead's judgment to the human (G8): held events go on the lead-wake-failed
 // row, and every question the lead owns moves to the user.
 func (w *waker) leadDiedLocked(ctx context.Context, runId string, rw *runWake, reason string) {
-	lines := rw.lines
+	lines := lineTexts(rw.lines)
 	rw.missed = append(rw.missed, lines...)
 	rw.lines, rw.sentAt, rw.retried, rw.dead, rw.handoff = nil, 0, false, true, false
 	// the hold ends with the lead: a replacement must not be stopped for the old one's clock
