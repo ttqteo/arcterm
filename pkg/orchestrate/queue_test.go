@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
@@ -258,7 +259,7 @@ func TestChildFailureWakesLeadOnlyWhenRetryIsSpent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "wake: task t-0 failed (tool_call_error): tool call errored: connection refused, retry spent. wsh jarvis dag status t-0"
+	want := "wake: task t-0 failed (tool_call_error): tool call errored: connection refused; exited with code 2 without reporting complete, retry spent. wsh jarvis dag status t-0"
 	if len(f.sends) != 1 || f.sends[0] != want {
 		t.Fatalf("want %q, got %q", want, f.sends)
 	}
@@ -724,6 +725,11 @@ func TestTaskWakesCarryTheFactAndNameTheTasksStatus(t *testing.T) {
 	long := taskFailedWake("t-1", FailureKindUnknown, strings.Repeat("x", 3*MaxFailureDetailLen))
 	if len(long) > 2*MaxFailureDetailLen {
 		t.Fatalf("a long detail must be cut, got %d chars", len(long))
+	}
+	// a worker's terminal tail is cut mid-rune at the byte limit: the wake is typed into the lead and must stay valid
+	runes := taskFailedWake("t-1", FailureKindWorkerExit, "x"+strings.Repeat("⎿", MaxFailureDetailLen))
+	if !utf8.ValidString(runes) {
+		t.Fatalf("a cut through a multi-byte rune must not reach the lead, got %q", runes)
 	}
 }
 

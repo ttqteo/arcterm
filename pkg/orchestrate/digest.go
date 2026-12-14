@@ -76,6 +76,9 @@ func BuildDigest(sn DagDigestSnapshot) wshrpc.DagStatusDigest {
 	for i := range g.Tasks {
 		td := buildTaskDigest(g, &g.Tasks[i], askByTask, retried, gateClock, sn.Now.UnixMilli())
 		td.ForwardedTs = forwardedFailureTs(&g.Tasks[i], sn.Retained)
+		if g.Tasks[i].State == TaskState_Failed {
+			td.FailureDetail = failureDetailOf(g.Tasks[i].ID, sn.Retained)
+		}
 		if g.Tasks[i].State == TaskState_Pending {
 			td.HeldReason = sn.HeldBack[g.Tasks[i].ID]
 		}
@@ -178,6 +181,53 @@ func retriedTaskSet(retained []waveobj.RunEvent) map[string]bool {
 		}
 	}
 	return out
+}
+
+// failedRow is what the digest reads off a task-failed row.
+type failedRow struct {
+	TaskId string `json:"taskid"`
+	RunId  string `json:"runid"`
+	Detail string `json:"detail"`
+}
+
+// failureDetailOf is why task taskID failed last: the detail of its newest task-failed row, unless an attempt started
+// after it (a task-spawned or task-retried row). "" when that failure recorded none.
+func failureDetailOf(taskID string, retained []waveobj.RunEvent) string {
+	var failedTs, restartTs int64
+	var detail string
+	for _, ev := range retained {
+		switch ev.Kind {
+		case waveobj.RunEventKindTaskFailed:
+			var row failedRow
+			if json.Unmarshal(ev.Detail, &row) == nil && row.TaskId == taskID && ev.Ts >= failedTs {
+				failedTs, detail = ev.Ts, row.Detail
+			}
+		case waveobj.RunEventKindTaskSpawned, waveobj.RunEventKindTaskRetried:
+			if eventTaskID(ev) == taskID {
+				restartTs = max(restartTs, ev.Ts)
+			}
+		}
+	}
+	if failedTs == 0 || restartTs > failedTs {
+		return ""
+	}
+	return detail
+}
+
+// workerFailedTs is when the engine failed task taskID on the exit of its worker run runID (its newest task-failed row
+// naming that run), 0 when it has none.
+func workerFailedTs(retained []waveobj.RunEvent, taskID, runID string) int64 {
+	var best int64
+	for _, ev := range retained {
+		if ev.Kind != waveobj.RunEventKindTaskFailed {
+			continue
+		}
+		var row failedRow
+		if json.Unmarshal(ev.Detail, &row) == nil && row.TaskId == taskID && row.RunId == runID && ev.Ts > best {
+			best = ev.Ts
+		}
+	}
+	return best
 }
 
 // eventTaskID reads the taskid detail key an event carries ("taskid" for task/merge/cleanup kinds).
@@ -862,9 +912,17 @@ func taskDuration(g *waveobj.TaskGroup, t *waveobj.TaskNode, runByID map[string]
 	if t.RunID != "" {
 		hasRow = true
 		if run, ok := runByID[t.RunID]; ok {
+			// the engine fails a task on its worker's exit and leaves the run as it was: that exit ends the phase, or a
+			// worker that ran 18 minutes reads 0 s (run 40bd8364's t-1)
+			var failedTs int64
+			if t.State == TaskState_Failed {
+				failedTs = workerFailedTs(retained, t.ID, t.RunID)
+			}
 			for _, p := range run.Phases {
 				if p.StartedTs > 0 && p.DoneTs > 0 {
 					td.RunMs += p.DoneTs - p.StartedTs
+				} else if p.StartedTs > 0 && failedTs >= p.StartedTs {
+					td.RunMs += failedTs - p.StartedTs
 				} else if p.StartedTs > 0 || p.DoneTs > 0 {
 					// a phase with only one bound: still executing or pruned
 					td.Partial = true

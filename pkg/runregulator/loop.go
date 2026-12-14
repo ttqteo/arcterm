@@ -115,7 +115,7 @@ func candidates(ctx context.Context, runs []*waveobj.Run, tight bool) []Candidat
 		if r == nil || !runqueue.TopLevel(r) {
 			continue
 		}
-		c := Candidate{RunID: r.ID, ChannelID: r.ChannelOID, CreatedTs: r.CreatedTs}
+		c := Candidate{RunID: r.ID, ChannelID: r.ChannelOID, CreatedTs: r.CreatedTs, NoAutoPauseUntil: r.NoAutoPauseUntil}
 		if r.Status == jarvis.RunStatus_Paused {
 			c.Paused = true
 			if p := r.Pause; p != nil {

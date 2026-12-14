@@ -27,7 +27,8 @@ Cột **Project** của hộp New liệt kê các project đã đăng ký, khôn
 Mặc định một run orchestrator **đáp xuống branch riêng**:
 
 - Lúc khởi chạy, engine tạo branch `wave/<runId>` trong một worktree ở `<project>/.waveterm/worktrees/<runId>`, và ghi lại branch mà checkout đang đứng làm **base** của run.
-- Lead làm việc trong cây đó, các lane squash-merge vào đó, Verify chạy ở đó. Setup của plan chạy ở đó một lần khi plan được submit (hoặc `.arc/setup` của project nếu plan không có dòng Setup).
+- Lead làm việc trong cây đó, các lane squash-merge vào đó, Verify chạy ở đó. Setup của plan chạy ở đó một lần khi plan được submit (hoặc `.arc/setup` của project nếu plan không có dòng Setup), và chạy lại trước Verify hay final stage kế tiếp khi một lane đã merge đổi `package.json` hay một lockfile, để gói lane đó thêm vào được cài. Plan không có Setup thì không có gì để cài lại: task đổi manifest cần một dòng Setup có cài đặt.
+- Cây đó mất giữa run (bị xóa, hoặc bị làm rỗng và gỡ đăng ký) thì merge kế tiếp, hay final stage, checkout nó lại từ `wave/<runId>` ở đúng chỗ cũ, và Setup của plan chạy lại trong đó trước Verify kế tiếp; lead nhận một dòng báo việc này. Thư mục còn file mà git không còn nhận là cây đó thì engine không đụng tới, và merge vẫn bị giữ với lỗi nêu cây, để bạn xem.
 - Checkout của bạn **không nhúc nhích**, và index bẩn ở đó không chặn merge của run.
 - Khi run hoàn tất, **engine tự merge branch về base** ([Land về base](#land-về-base)).
 - Với repo arcterm có thêm một lý do: dev app phục vụ frontend từ checkout chính, nên merge rơi thẳng vào đó sẽ kích hoạt HMR giữa chừng.

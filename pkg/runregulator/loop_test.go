@@ -257,6 +257,24 @@ func TestTickHonoursTheNoFlapHoldOnAPausedRun(t *testing.T) {
 	}
 }
 
+func TestTickLeavesARunThePersonResumedRunningUntilItsHoldEnds(t *testing.T) {
+	f := install(t)
+	f.pressure = jobqueue.PressureCritical
+	r := f.liveRun("a", 1, dagWith(0, 4))
+	r.NoAutoPauseUntil = at(20 * time.Minute).UnixMilli()
+	var st State
+
+	f.tickAt(&st, 0)
+	f.tickAt(&st, 19*time.Minute)
+	if len(f.pauses) != 0 {
+		t.Fatalf("paused %v while the person's resume holds it", f.pauses)
+	}
+	f.tickAt(&st, 21*time.Minute)
+	if want := []string{"ch-a/a/auto"}; !reflect.DeepEqual(f.pauses, want) {
+		t.Fatalf("pauses = %v, want %v after the hold", f.pauses, want)
+	}
+}
+
 func TestTickLeavesARunPausedByThePersonPaused(t *testing.T) {
 	f := install(t)
 	f.pressure = jobqueue.PressureNormal
