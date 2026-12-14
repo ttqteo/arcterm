@@ -15,7 +15,13 @@
 // back on Chat the way the header's Chat segment does (chatmodestore.ts selectCellView). Chat draws the card inside the
 // conversation, and a conversation with no message yet draws its empty state instead, so step 5 also gives the agent's
 // status a transcript (`transcriptpath`, as a real agent's hook reports it). Step 6 is a pane step again: it shows the Brainstorm
-// pane (bsShowPane) before it writes its file.
+// pane (bsShowPane) once the agent has taken step 5's line.
+//
+// The kickoff bar is the design's, so it stays in the center's pane at every step (docs/superpowers/specs/2026-12-14-brainstorm-
+// in-right-rail-design.md P2). What moved is the "Working · …" note a pending line draws: a line Arc sent reads as the agent
+// writing, which is the brainstorm's talk phase (P1), so the note is the rail's Brainstorm tab's now (WORKING reads it there
+// as well) and the center never swaps the bar for it. The talk phase also sends the header's Brainstorm to the rail's tab, not
+// the center: that is why step 6 settles step 5's pending line before it shows the pane.
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
 import { rpcCalls, stubRpc, unstubRpc } from "./council/fixtures.mjs";
@@ -40,8 +46,9 @@ const KICKOFF = {
 
 const BAR = `document.querySelector("[data-brainstorm-pane] [data-brainstorm-kickoff-bar]")`;
 const HANDOFF_BTN = `${BAR}?.querySelector("[data-brainstorm-handoff]")`;
-// the pane's "Working · <line>" view, which replaces the bar while a line Arc sent has not been taken (brainstormui.tsx WorkingMain)
-const WORKING = `document.querySelector("[data-brainstorm-pane] [data-brainstorm-working]")`;
+// the "Working · <line>" view a line Arc sent draws until the agent has taken it (brainstormui.tsx WorkingMain): the rail's
+// Brainstorm tab's talk view while the brainstorm talks, and the pane's where the center still draws one
+const WORKING = `document.querySelector("[data-brainstorm-pane] [data-brainstorm-working], [data-brainstorm-talk] [data-brainstorm-working]")`;
 const chatCard = (tab) => `document.querySelector('[data-agent-chat="${tab}"] [data-chat-bscard-kind="check"]')`;
 
 // everything a pane step judges on the bar, in one read
@@ -279,6 +286,8 @@ export default function (kit) {
                         ts: new Date(at - 50_000).toISOString(),
                     }),
                 ]);
+                // kept for step 6, which has the agent end its turn again with the same transcript
+                ctx.transcript = transcript;
                 await h.rpc("eventpublish", {
                     event: "agent:status",
                     scopes: [`block:${ctx.blockId}`],
@@ -327,10 +336,25 @@ export default function (kit) {
             });
 
             await run("6. a kickoff that lands on the initiative branch says so and can hand off", async () => {
-                // step 5 left the agent on its terminal: the Brainstorm pane is shown again, then the agent writes a kickoff
-                // whose landing is the branch (the second answer to the kickoff's last question)
-                const pane = (await bsShowPane(h)) || (await bsShowFile(h, ctx)) == null;
+                // Step 5 left the agent on its terminal, and the line its Hand off sent ("brainstorm: approved") not yet taken. A
+                // pending line reads as the agent writing, so the brainstorm is in its talk phase, and in that phase the header's
+                // Brainstorm opens the rail's tab and draws no pane in the center. So the agent takes the line first: it writes
+                // a kickoff whose landing is the branch (the second answer to the kickoff's last question) and ends its turn,
+                // as bsAgentTook does for the others (that one reads the pane, which a terminal in the center has none of); then
+                // the Brainstorm pane is shown again. The header's press is repeated while the page settles the line.
                 bsWrite(ctx, kickoffFile({ ...KICKOFF, landing: "branch" }));
+                await h.rpc("eventpublish", {
+                    event: "agent:status",
+                    scopes: [`block:${ctx.blockId}`],
+                    persist: 1,
+                    data: { oref: `block:${ctx.blockId}`, state: "idle", agent: "claude", cwd: ctx.cwd, transcriptpath: ctx.transcript, ts: Date.now() },
+                });
+                let pane = false;
+                for (let i = 0; i < 6 && !pane; i++) {
+                    pane = await bsShowPane(h);
+                    if (!pane) await polishNap(500);
+                }
+                if (!pane) pane = (await bsShowFile(h, ctx)) == null;
                 const landsOn = `(${BAR}?.querySelector('[data-brainstorm-kickoff-row="Lands on"]')?.lastElementChild?.innerText ?? "").replace(/\\s+/g, " ").trim()`;
                 const shown = await wait(`${landsOn} === ${JSON.stringify(LANDING_BRANCH)} && ${HANDOFF_BTN}?.disabled === false && ${WORKING} == null`);
                 const bar = await read();

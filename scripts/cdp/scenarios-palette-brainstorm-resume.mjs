@@ -7,8 +7,11 @@
 //   2. The older row's alt (Mod+Enter, the row's own second action; no key handler of the picker's) dismisses it: the row
 //      goes and an empty `dismissed` file sits beside its brainstorm.json, none beside the other.
 //   3. Enter on the row left starts the default runtime on the resume prompt in the project and attaches the brainstorm
-//      file to the new tab (session:brainstorm), and the new agent's brainstorm pane shows that brainstorm: its open
-//      question as the pane's heading, which is what the pane draws for an open question (the file's title is not on it).
+//      file to the new tab (session:brainstorm), and the new agent's brainstorm shows that brainstorm: its open question as
+//      the heading, which is what the brainstorm draws for an open question (the file's title is not on it). The open
+//      question is the rail's Brainstorm tab's while the brainstorm talks (docs/superpowers/specs/2026-12-14-brainstorm-in-
+//      right-rail-design.md P1, decision 7: the first question opens the rail on that tab when its agent is focused), so
+//      step 3b reads it in the tab's talk view and finds no pane in the center.
 // Step 3 would start a real agent (the harness's default runtime, on a prompt that has it read and carry on the file), so
 // the page's rpc client is wrapped for it: the block's start request (setmeta with controller "cmd") is recorded and
 // replaced by a plain shell in ~, as openCanvasTerminal makes its terminal, and the tab's own setmeta is recorded. What the
@@ -111,7 +114,7 @@ const norm = (p) => String(p ?? "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").
 const sameKeys = (got, want) => JSON.stringify(got.map(norm)) === JSON.stringify(want.map(norm));
 
 export default function (kit) {
-    const { bsFile, bsParts, bsShowPane, bsTabMeta, bsPublishStatus, bsUntil, polishNap, polishReload, polishWaitFor, skipStep, waitForProjectInConfig, waveService, openPalette, BS_SWITCH } = kit;
+    const { bsFile, bsParts, bsShowTalk, bsTabMeta, bsPublishStatus, bsUntil, polishNap, polishReload, polishWaitFor, skipStep, waitForProjectInConfig, waveService, openPalette, BS_SWITCH } = kit;
 
     const fileOf = (ctx, topic) => join(ctx.cwd, ".superpowers", "brainstorm", topic, "brainstorm.json");
     const keyOf = (ctx, topic) => `brainstorm:${fileOf(ctx, topic)}`;
@@ -292,19 +295,21 @@ export default function (kit) {
             await bsPublishStatus(h, ctx.resumed);
             await h.ev(`document.querySelector('[data-agent-row="${ctx.resumed.tabId}"]')?.click()`);
             const switched = await polishWaitFor(h, `!!${BS_SWITCH}`, 10000);
-            const shown = switched && (await bsShowPane(h));
-            // the question view's h1 is the open question itself; the dismissed brainstorm asks another one
+            // The open question is the rail's Brainstorm tab's (the center holds no pane while the brainstorm talks). The agent's
+            // first question opened that tab when the agent took the focus; bsShowTalk finds it shown, or opens and selects it
+            const shown = switched && (await bsShowTalk(h, ctx.resumed));
+            // the talk view's h1 is the open question itself; the dismissed brainstorm asks another one
             const pane = await bsUntil(
                 h,
                 ctx.resumed,
-                (s) => s.title === QUESTIONS[OPEN_NEW].text && s.question.startsWith(`${QUESTIONS[OPEN_NEW].n} → `),
+                (s) => s.talk && s.title === QUESTIONS[OPEN_NEW].text && s.question.startsWith(`${QUESTIONS[OPEN_NEW].n} → `),
                 7000
             );
             await h.shot("cdp-shots/palette-brainstorm-resume-3-resumed.png");
             rec(
-                "3b. the resumed agent's tab has the brainstorm attached before the agent writes anything: its brainstorm pane asks the resumed brainstorm's open question, numbered as the file numbers it",
-                switched && shown === true && pane.ok,
-                { switched, shown, title: pane.title, question: (pane.question ?? "").slice(0, 80) }
+                "3b. the resumed agent's tab has the brainstorm attached before the agent writes anything: the rail's Brainstorm tab asks the resumed brainstorm's open question, numbered as the file numbers it, and the center holds no brainstorm pane",
+                switched && shown === true && pane.ok && pane.view == null,
+                { switched, shown, talk: pane.talk, view: pane.view, title: pane.title, question: (pane.question ?? "").slice(0, 80) }
             );
             return steps;
         },
