@@ -22,6 +22,10 @@
 // writing, which is the brainstorm's talk phase (P1), so the note is the rail's Brainstorm tab's now (WORKING reads it there
 // as well) and the center never swaps the bar for it. The talk phase also sends the header's Brainstorm to the rail's tab, not
 // the center: that is why step 6 settles step 5's pending line before it shows the pane.
+//
+// A Hand off that went through is spent for good (setKickoffHandedOff, brainstormsend.ts; shownBrainstormFile forces it into
+// the file every view draws), and a spent kickoff draws no bar and no Chat card. Steps 3 and 5 spend it, so steps 4 to 6 each
+// start by clearing the flag through the store (`unspend`), as a kickoff no one has handed off reads.
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
 import { rpcCalls, stubRpc, unstubRpc } from "./council/fixtures.mjs";
@@ -144,6 +148,16 @@ export default function (kit) {
             const wait = (expr, ms = BS_POLL_WAIT_MS) => polishWaitFor(h, expr, ms);
             const read = () => h.ev(READ_BAR);
             const calls = () => rpcCalls(h, HANDOFF);
+            // A Hand off that went through is spent for good: setKickoffHandedOff keeps `handedOff` on the brainstorm's state, and
+            // shownBrainstormFile forces it into the file every view draws, so kickoffReady is false and the bar and the Chat
+            // card are gone, whatever file the agent writes after it. The stubbed command creates no initiative for a record to
+            // say otherwise, so a step that needs a kickoff Hand off can press starts by clearing the flag through the store,
+            // as a kickoff no one has handed off would read. It is cleared before the step writes its file
+            const unspend = () =>
+                AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/agents/brainstormstore.ts"); S.updateBrainstorm(${JSON.stringify(ctx.tabId)}, (s) => ({ ...s, handedOff: false })); return true;`
+                );
             await h.ev(BS_TYPED_INSTALL);
             await stubRpc(h, [HANDOFF]);
 
@@ -219,7 +233,9 @@ export default function (kit) {
                 // is pending the pane shows "Working · Taking in your change." in place of the bar, and a press on a bar
                 // about to be swapped for it reads nothing (this step failed once that way in spec 1's Final). So the bar
                 // counts as back only once it draws this file's edit with no working line, and is read twice, a beat
-                // apart, so a swap that follows the edit is seen before the press, not after it.
+                // apart, so a swap that follows the edit is seen before the press, not after it. Step 3's Hand off spent the
+                // kickoff, so this step starts from one that is not handed off
+                await unspend();
                 bsWrite(ctx, kickoffFile({ ...KICKOFF, done: `${KICKOFF.done} ${STEP4_EDIT}` }));
                 const backNow = `${HANDOFF_BTN}?.disabled === false && (${BAR}?.innerText ?? "").includes(${JSON.stringify(STEP4_EDIT)}) && ${WORKING} == null`;
                 const drawn = await wait(backNow);
@@ -267,7 +283,9 @@ export default function (kit) {
 
             await run("5. the Chat card reads Hand off and hands off", async () => {
                 // the same file, answered by the stub again. The pane reads it before the agent leaves the pane: step 4 left
-                // the bar enabled on its own edit, so an enabled button proves nothing, and the edit going does
+                // the bar enabled on its own edit, so an enabled button proves nothing, and the edit going does. The kickoff
+                // is not handed off here: step 4 refused it, and step 3's spend was cleared before that step
+                await unspend();
                 bsWrite(ctx, kickoffFile(KICKOFF));
                 await stubRpc(h, [HANDOFF]);
                 const read = await wait(
@@ -341,7 +359,9 @@ export default function (kit) {
                 // Brainstorm opens the rail's tab and draws no pane in the center. So the agent takes the line first: it writes
                 // a kickoff whose landing is the branch (the second answer to the kickoff's last question) and ends its turn,
                 // as bsAgentTook does for the others (that one reads the pane, which a terminal in the center has none of); then
-                // the Brainstorm pane is shown again. The header's press is repeated while the page settles the line.
+                // the Brainstorm pane is shown again. The header's press is repeated while the page settles the line. Step 5's
+                // Hand off spent the kickoff, so this step starts from one that is not handed off
+                await unspend();
                 bsWrite(ctx, kickoffFile({ ...KICKOFF, landing: "branch" }));
                 await h.rpc("eventpublish", {
                     event: "agent:status",

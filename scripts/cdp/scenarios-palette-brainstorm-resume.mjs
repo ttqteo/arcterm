@@ -45,6 +45,8 @@ const HOUR_MS = 3_600_000;
 const AGE_MS = { [APPROVED]: 0.5 * HOUR_MS, [OPEN_NEW]: 3 * HOUR_MS, [OPEN_OLD]: 48 * HOUR_MS };
 const AGE_TEXT = { [OPEN_NEW]: "3h", [OPEN_OLD]: "2d" };
 const DISMISS_ECHO = "Dismisses it until it next changes";
+// the command row that drills into the picker (palette-commands.ts)
+const DRILL_KEY = "cmd:resume-brainstorm";
 
 const ON_MAC = process.platform === "darwin";
 // Mod is Command on a Mac and Control elsewhere, as the picker's Mod+Enter reads it
@@ -150,6 +152,7 @@ export default function (kit) {
         return { ...(r ?? {}), ok: false };
     }
     const rowKeys = (r) => (r.rows ?? []).map((x) => x.key);
+    const selectedKey = (r) => (r.rows ?? []).find((x) => x.selected)?.key ?? null;
 
     const scenario = {
         name: NAME,
@@ -194,10 +197,27 @@ export default function (kit) {
             if (!(await openPalette(h))) return [skipStep(NAME, "could not verify: the palette did not open")];
             // the input takes the keyboard a frame after it opens
             await polishWaitFor(h, `document.activeElement === ${PALETTE_INPUT}`, 2000);
-            // "c:" narrows to Commands; the drill row is the best match for what follows, so it is the selected one
+            // "c:" narrows to Commands. The query also leads the verb rows of the real sessions ("Resume · <session title>",
+            // command-palette.tsx's verbItems, from the sessions in ~/.claude, among them the one this run is driven from), and
+            // they can rank above the drill row: the drill row is arrowed to by its key and checked selected before Enter,
+            // never taken as whatever ranks first (Enter on a session row resumes that session)
             await h.cdp("Input.insertText", { text: "c:resume brainstorm" });
-            const drillRow = await until(h, (r) => (r.rows ?? []).some((x) => x.key === "cmd:resume-brainstorm" && x.selected));
-            const entered = await h.ev(paletteKey("Enter"));
+            let drillRead = await until(h, (r) => rowKeys(r).includes(DRILL_KEY));
+            const listedKeys = rowKeys(drillRead);
+            let arrows = 0;
+            // ArrowDown wraps, so one lap reaches every row
+            while (drillRead.ok && selectedKey(drillRead) !== DRILL_KEY && arrows < rowKeys(drillRead).length) {
+                const from = selectedKey(drillRead);
+                await h.ev(paletteKey("ArrowDown"));
+                arrows += 1;
+                drillRead = await until(h, (r) => selectedKey(r) !== from);
+            }
+            // read once more a beat later: rows that arrive late can reorder the list under the selected index
+            await polishNap(300);
+            const settled = await h.ev(READ).catch(() => null);
+            const drillRow = { ...drillRead, ok: drillRead.ok && selectedKey(drillRead) === DRILL_KEY && settled != null && selectedKey(settled) === DRILL_KEY };
+            // nothing is entered on a row that is not the drill row
+            const entered = drillRow.ok ? await h.ev(paletteKey("Enter")) : false;
             const picker = await until(h, (r) => r.chip.includes("Brainstorm") && rowKeys(r).length === 2);
             await h.shot("cdp-shots/palette-brainstorm-resume-1-list.png");
             const [first, second] = picker.rows ?? [];
@@ -222,7 +242,7 @@ export default function (kit) {
                     !picker.list.includes(TITLES[APPROVED]) &&
                     first.selected &&
                     picker.dialog.includes(DISMISS_ECHO),
-                { drill: drillRow.ok, entered, chip: picker.chip, placeholder: picker.placeholder, keys: rowKeys(picker), first: first?.text, second: second?.text }
+                { drill: drillRow.ok, arrows, listed: listedKeys, entered, chip: picker.chip, placeholder: picker.placeholder, keys: rowKeys(picker), first: first?.text, second: second?.text }
             );
             if (!picker.ok) return steps;
 
