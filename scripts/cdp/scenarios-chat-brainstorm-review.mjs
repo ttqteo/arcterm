@@ -236,6 +236,11 @@ const LAUNCHER = `document.querySelector('[data-launcher]')`;
 const RAIL_STRIP = `document.querySelector('aside[aria-label="Agent details"] [role="tablist"][aria-label="Agent panel"]')`;
 const RAIL_TAB = `${RAIL_STRIP}?.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("data-rail-key") ?? null`;
 const RAIL_FIRST_MS = 6000;
+// The first open itself, as the page draws it: the tab's talk view (the rail is open on the question) or, with the rail on
+// Brainstorm, Chat's pointer line in place of the card. The tab alone is not it: it is up as soon as the brainstorm attaches,
+// before the file is read and the first open has run
+const RAIL_TALK = `!!document.querySelector('aside[aria-label="Agent details"] [data-rail-brainstorm] [data-brainstorm-talk]')`;
+const railOpenedOf = (id) => `(${RAIL_TALK} || !!${layerOf(id)}?.querySelector('[data-chat-bscard-rail]'))`;
 const ESCAPE =`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
 // helpers every reading shares: a node or one inside it, a button's text and off state, a fold's toggle and list
 const HELP = `
@@ -441,12 +446,14 @@ export default function (kit) {
                 return polishWaitFor(h, `(${RAIL_TAB}) === "brainstorm"`, SHORT_MS);
             };
             // Keeps the rail off Brainstorm, so Chat draws the cards these steps read (see the header). The first question opens
-            // the rail on that tab a beat after the file is read, so it is waited for, once, and then the rail is closed; it
-            // stays closed, since that open does not repeat for a brainstorm. A rail that shows Brainstorm for any other reason
-            // (it is on by default, and a brainstorm attached makes it the tab shown) is closed the same way
+            // the rail on that tab a beat after the file is read, so that open is waited for, once (the tab's talk view or Chat's
+            // pointer line, not the tab itself: the tab is up as soon as the brainstorm attaches, before the file is read, and a
+            // rail closed then is opened again by the first open, which turns the question card into the line), and then the
+            // rail is closed; it stays closed, since that open does not repeat for a brainstorm. A rail that shows Brainstorm
+            // for any other reason (it is on by default, and a brainstorm attached makes it the tab shown) is closed the same way
             const railAway = async (file) => {
                 if (!ctx.railOpened && file.question != null) {
-                    ctx.railOpened = await polishWaitFor(h, `(${RAIL_TAB}) === "brainstorm"`, RAIL_FIRST_MS);
+                    ctx.railOpened = await polishWaitFor(h, railOpenedOf(A), RAIL_FIRST_MS);
                 }
                 if ((await h.ev(RAIL_TAB)) === "brainstorm") await setRail(false);
             };
@@ -728,9 +735,11 @@ export default function (kit) {
                 const questionBack = await waitCard("question", "waiting");
                 await polishNap(400);
                 const questionAfter = await readLine();
-                // the design done with guesses to confirm (F2): the same rule for the Confirm the design card
-                await writeBrainstorm(h, ctx, F2);
+                // the design done with guesses to confirm (F2): the same rule for the Confirm the design card. The rail is put
+                // back on Brainstorm before F2 is written, so the Confirm card is never drawn on the way to its line: a card that
+                // mounts and leaves marks the guesses seen (chatbrainstormconfirm.tsx), and step 2 reads New on the unseen one
                 await showRailBrainstorm();
+                await writeBrainstorm(h, ctx, F2);
                 const confirmUp = await polishWaitFor(h, `${LINE("confirm")} != null`, WAIT_MS);
                 await polishNap(600);
                 await scrollEnd();
