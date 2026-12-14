@@ -7,8 +7,8 @@
 import type { AgentVM } from "./agentsviewmodel";
 import { runAgentsOf, runFinished, type Lineage, type RunInfo } from "./runlineage";
 
-export const DONE_TITLE = "Committed in its last turn: close this agent";
-export const ORIGIN_DONE_TITLE = "A run it started landed: close this agent and the run's sessions";
+export const DONE_TITLE = "Committed in its last turn: archive this agent";
+export const ORIGIN_DONE_TITLE = "A run it started landed: archive this agent and the run's sessions";
 export const LANDED_TITLE = "The run landed: close its sessions";
 
 /** Pure: a run offers ✓ Close once it landed and still holds open sessions (its lead, workers, reviewers): the engine

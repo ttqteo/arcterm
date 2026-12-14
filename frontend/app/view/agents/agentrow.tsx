@@ -12,6 +12,7 @@ import { REGION_LABEL } from "@/app/view/jarvis/briefstyle";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue, type Atom } from "jotai";
 import {
+    Archive,
     ArrowUpRight,
     Check,
     Copy,
@@ -21,11 +22,12 @@ import {
     PanelRight,
     Plus,
     SquareTerminal,
+    Trash2,
     X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useMemo, useRef, useState, type Ref } from "react";
-import { confirmCloseSession, driveAgent, NUDGE_INPUT } from "./agentactions";
+import { confirmCloseSession, confirmDeleteAgent, driveAgent, NUDGE_INPUT } from "./agentactions";
 import { AgentComposer, type AgentComposerHandle } from "./agentcomposer";
 import {
     agentRowMenuItems,
@@ -60,6 +62,7 @@ import { NarrationTimeline } from "./narrationtimeline";
 import { AgentPathLinks } from "./pathlinkcontext";
 import { SubLabel } from "./sectionlabel";
 import { SUBAGENT_STATE_COLOR, type SubagentVM } from "./session-models/sessionviewmodel";
+import { canDeleteAgent } from "./sessiondelete";
 import { ActivityLine, StatusLine } from "./statusline";
 import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
@@ -305,7 +308,8 @@ export const AgentRow = memo(function AgentRow({
             mute: <Minimize2 size={15} />,
             copy: <Copy size={15} />,
             id: <Hash size={15} />,
-            close: <X size={15} />,
+            close: <Archive size={15} />,
+            delete: <Trash2 size={15} />,
         };
         const clicks: Record<string, () => void> = {
             open: onOpen,
@@ -315,18 +319,22 @@ export const AgentRow = memo(function AgentRow({
             copy: () => void navigator.clipboard.writeText(agent.name),
             id: () => void navigator.clipboard.writeText(shortTabId(agent.id)),
             close: () => confirmCloseSession(agent, undefined, "row menu"),
+            delete: () => confirmDeleteAgent(agent, "row menu"),
         };
-        const items: ContextMenuItem[] = agentRowMenuItems({ hasDiff: !!diff, hasMute: !!muteAction }).map(
-            (it: AgentRowMenuItem) =>
-                "separator" in it
-                    ? { type: "separator" }
-                    : {
-                          label: it.label,
-                          sublabel: it.key === "id" ? shortTabId(agent.id) : undefined,
-                          icon: icons[it.key],
-                          click: clicks[it.key],
-                          danger: it.danger,
-                      }
+        const items: ContextMenuItem[] = agentRowMenuItems({
+            hasDiff: !!diff,
+            hasMute: !!muteAction,
+            hasDelete: canDeleteAgent(agent),
+        }).map((it: AgentRowMenuItem) =>
+            "separator" in it
+                ? { type: "separator" }
+                : {
+                      label: it.label,
+                      sublabel: it.key === "id" ? shortTabId(agent.id) : undefined,
+                      icon: icons[it.key],
+                      click: clicks[it.key],
+                      danger: it.danger,
+                  }
         );
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };

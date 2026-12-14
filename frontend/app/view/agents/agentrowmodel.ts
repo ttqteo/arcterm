@@ -46,10 +46,19 @@ export function mentionToken(tabId: string): string {
 }
 
 export type AgentRowMenuItem =
-    | { key: "open" | "terminal" | "diff" | "mute" | "copy" | "id" | "close"; label: string; danger?: boolean }
+    | {
+          key: "open" | "terminal" | "diff" | "mute" | "copy" | "id" | "close" | "delete";
+          label: string;
+          danger?: boolean;
+      }
     | { separator: true };
 
-export function agentRowMenuItems(flags: { hasDiff: boolean; hasMute: boolean }): AgentRowMenuItem[] {
+// Archive is a plain row (it can be undone); Delete, only where canDeleteAgent allows it (hasDelete), is the red one
+export function agentRowMenuItems(flags: {
+    hasDiff: boolean;
+    hasMute: boolean;
+    hasDelete?: boolean;
+}): AgentRowMenuItem[] {
     const items: AgentRowMenuItem[] = [
         { key: "open", label: "Open" },
         { key: "terminal", label: "Open terminal" },
@@ -63,6 +72,9 @@ export function agentRowMenuItems(flags: { hasDiff: boolean; hasMute: boolean })
     items.push({ key: "copy", label: "Copy name" });
     items.push({ key: "id", label: "Copy id" });
     items.push({ separator: true });
-    items.push({ key: "close", label: "Close agent", danger: true });
+    items.push({ key: "close", label: "Archive" });
+    if (flags.hasDelete) {
+        items.push({ key: "delete", label: "Delete", danger: true });
+    }
     return items;
 }

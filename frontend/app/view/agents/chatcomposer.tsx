@@ -1946,7 +1946,7 @@ function SuggestChips({
                                         (c.text === armed
                                             ? `Send “${sends}” in place of the text in the box · Esc keeps your text`
                                             : c.kind === "close"
-                                              ? "Its work is committed: close this agent, as the header's ✓ Close does"
+                                              ? "Its work is committed: archive this agent, as the header's ✓ Archive does"
                                               : ticks
                                                 ? `Mark “${c.chunk}” done and move on to the next chunk`
                                                 : goes
