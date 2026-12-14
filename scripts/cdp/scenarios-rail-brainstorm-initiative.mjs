@@ -132,10 +132,12 @@ const part = (id, title, state, extra = {}) => ({
     ...extra,
 });
 
-// Four decisions that are the user's (intent, scope, policy with two boards, timeout with one) and a fifth, the agent's guess,
-// whose board is therefore on an open part: the timeline's four rows, a board under two of them and Open parts. No question
-// is open and the agent is not writing (it was "Drawing a board for each way to page."): that is the brainstorm's talk phase,
-// in which the tab draws the question or the working note, not the timeline these steps read
+// Four decisions that are the user's (intent, scope, policy with two boards, timeout with one) and a fifth, still asked (not
+// decided, so its board is on an open part): the timeline's four rows, a board under two of them and Open parts. No question
+// is open and the agent is not writing, so the file is out of the talk phase, in which the tab draws the question or the
+// working note instead of the timeline these steps read. The fifth part is not a guess: a guess is a decision to confirm
+// (awaitsReview, brainstormmodel.ts), which makes the idle fixture agent read as asking, so the header's Brainstorm dot is the
+// amber one (no data-brainstorm-tab-new) and the tab's dot never clears
 const fileOf = (topic, canvas) => ({
     v: 1,
     title: "Page on-call: who is paged first",
@@ -148,7 +150,7 @@ const fileOf = (topic, canvas) => ({
         part("scope", PART.scope, "yours"),
         part("policy", PART.policy, "yours", { boards: [BOARDS[0], BOARDS[1]] }),
         part("timeout", PART.timeout, "yours", { boards: [BOARDS[2]] }),
-        part("logging", PART.logging, "guess", { boards: [OPEN_BOARD] }),
+        part("logging", PART.logging, "asked", { boards: [OPEN_BOARD] }),
     ],
     history: [{ kind: "question", n: 1, q: "Which retry policy should the client use?", a: "Exponential backoff", into: ["policy"], part: "policy" }],
     done: false,
@@ -1688,7 +1690,10 @@ export default function (kit) {
     const COUNCIL = "fx-council-rail-split";
     const TITLE_SPA = "Split: the A initiative";
     const TITLE_SPB = "Split: the B initiative";
-    const SPLIT_WIDTH = 1900;
+    // 1900 plus the 300 the rail's first open adds: it opens on Brainstorm at 600 (the tab's own width), not Overview's 300, and
+    // the cells of a 2x2 split share what it leaves. At 1900 each cell's header was 374px, under TINY_PX (480, headermodel.ts),
+    // which hides the ◇ chip and the name; at 2200 each keeps the room it had with the rail at 300 (about 524px)
+    const SPLIT_WIDTH = 2200;
     const VERIFY_SCENARIO = "chat-council-card";
     const VERIFY_CONFIG = { watch: ["frontend/**/*.tsx"], rerun: "task verify:ui -- <name>" };
 
@@ -1808,6 +1813,8 @@ export default function (kit) {
                     return {
                         bar: !!bar,
                         barHeight: br ? Math.round(br.h) : 0,
+                        // the bar is as wide as its cell: read with nameWidth, it says whether the name lost its room to the chip
+                        barWidth: br ? Math.round(br.w) : 0,
                         // nothing in the bar spills out of it or wraps onto a second line
                         barFits: !!bar && bar.scrollWidth <= bar.clientWidth + 1 && bar.scrollHeight <= bar.clientHeight + 1,
                         nameWidth: Math.round(bar?.querySelector("span.truncate")?.getBoundingClientRect().width ?? 0),
@@ -1904,7 +1911,7 @@ export default function (kit) {
                         d.cellFocused &&
                         d.unlinkedChip &&
                         d.chip == null,
-                    { grown, four, a: { chip: a2.chip, dot: a2.dot, width: a2.width, focused: a.cellFocused }, b: { chip: b2.chip, dot: b2.dot, focused: b.cellFocused }, c: { unlinked: c.unlinkedChip, focused: c.cellFocused }, d: { unlinked: d.unlinkedChip, focused: d.cellFocused } }
+                    { grown, four, window: SPLIT_WIDTH, a: { chip: a2.chip, dot: a2.dot, width: a2.width, focused: a.cellFocused }, b: { chip: b2.chip, dot: b2.dot, width: b2.width, focused: b.cellFocused }, c: { unlinked: c.unlinkedChip, focused: c.cellFocused }, d: { unlinked: d.unlinkedChip, focused: d.cellFocused } }
                 );
             });
 

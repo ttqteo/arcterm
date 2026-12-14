@@ -196,7 +196,9 @@ const TALK = `document.querySelector("[data-brainstorm-talk]")`;
 const PANE = `document.querySelector("[data-brainstorm-pane]")`;
 const DESIGN = `document.querySelector('[data-brainstorm-pane][data-brainstorm-view="design"]')`;
 const BOARD_DIALOG = `document.querySelector("[data-brainstorm-board-dialog]")`;
-const CHAT_DIALOG = `document.querySelector("[data-chat-board-dialog]")`;
+// a board open over Chat: the dialog's root [data-chat-board-dialog] stays mounted with no board open, so it is the board's own
+// preview inside it that says one is open
+const CHAT_DIALOG = `document.querySelector("[data-chat-board-dialog] [data-bsband-preview]")`;
 const GRIP = `${ASIDE}?.querySelector('[role="separator"][aria-label="Resize panel"]')`;
 const WIDTH = `Math.round(${ASIDE}?.getBoundingClientRect().width ?? 0)`;
 const GRIP_MAX = `Number(${GRIP}?.getAttribute("aria-valuemax") ?? NaN)`;
@@ -342,8 +344,20 @@ export default function (kit) {
         })()`);
     const focusBox = (h, A) => h.ev(`(() => { const el = ${inputOf(A)}; el?.focus(); return !!el && (el === document.activeElement || el.contains(document.activeElement)); })()`);
     const boxText = (h, A) => h.ev(`(${FLAT})(${inputOf(A)})`);
-    const clearBox = (h, A) =>
-        h.ev(`(() => { const el = ${inputOf(A)}; if (!el) return false; el.focus(); document.execCommand("selectAll"); document.execCommand("delete"); return true; })()`);
+    // the box emptied as a person does it: focus, Ctrl/Cmd+A, Backspace as keys (scenarios.mjs acClear, which the kit does not carry).
+    // execCommand("selectAll") then ("delete") leaves Chat's Lexical box as it was: the editor has not heard of the new selection yet.
+    // True once the box reads empty; false when it is not there or stays full
+    async function clearBox(h, A) {
+        const there = await h.ev(`(() => { const el = ${inputOf(A)}; if (!el) return false; el.focus(); return true; })()`);
+        if (!there) return false;
+        const mac = await h.ev(`/Mac/i.test(navigator.platform)`);
+        const send = async (k) => {
+            for (const type of ["keyDown", "keyUp"]) await h.cdp("Input.dispatchKeyEvent", { type, ...k });
+        };
+        await send({ key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: mac ? 4 : 2, commands: ["selectAll"] });
+        await send({ key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+        return polishWaitFor(h, `(${FLAT})(${inputOf(A)}) === ""`, 2000);
+    }
     const focusSurface = (h) => h.ev(`document.activeElement?.blur?.(); document.querySelector("[data-cockpit-surface-wrap]")?.focus?.(); true`);
 
     // --- the brainstorm file --------------------------------------------------------------------------------------------
@@ -685,14 +699,15 @@ export default function (kit) {
                 if (!keys) return skip(name, noKeys);
                 await h.ev(BS_TYPED_INSTALL);
                 await bsShowTalk(h, ctx);
-                await clearBox(h, A);
+                const empty = await clearBox(h, A);
                 const inBox = await focusBox(h, A);
                 await press(h, "a");
                 const typed = await h.ev(`(() => {
                     const el = ${inputOf(A)};
                     return { box: (el?.textContent ?? "").trim(), option: document.activeElement?.getAttribute?.("data-brainstorm-option") ?? null, inBox: !!el && el.contains(document.activeElement) };
                 })()`);
-                await clearBox(h, A);
+                // the box must read empty again: step 7 presses b with the box as it is left here
+                const emptied = await clearBox(h, A);
                 const inTab = await focusTab(h);
                 await press(h, "b");
                 const option = await h.ev(`document.activeElement?.getAttribute?.("data-brainstorm-option") ?? null`);
@@ -700,7 +715,7 @@ export default function (kit) {
                 const mark = await bsMark(h, ctx, line);
                 await press(h, "Enter");
                 const sent = await bsTyped(h, ctx, mark, line);
-                rec(name, inBox && typed.box === "a" && typed.option == null && typed.inBox && inTab && option === "1" && sent.ok, { inBox, typed, inTab, option, line, ...sent.detail });
+                rec(name, empty && inBox && typed.box === "a" && typed.option == null && typed.inBox && emptied && inTab && option === "1" && sent.ok, { empty, inBox, typed, emptied, inTab, option, line, ...sent.detail });
             });
 
             // 4. the part link opens the design in the center, the rail keeps the question
@@ -778,14 +793,15 @@ export default function (kit) {
             await run("7. with the rail closed and the focus on no field, b opens the rail on Brainstorm with the focus inside the tab, and types nothing into Chat's box", async (name) => {
                 if (!keys) return skip(name, noKeys);
                 const closed = await bsCloseRail(h);
-                await clearBox(h, A);
+                // the box is empty before b is pressed: step 3's "a" must not be left in it
+                const empty = await clearBox(h, A);
                 // off every field and off the Agent surface: on the surface a bare letter is Chat's, not a shortcut
                 const parked = await h.ev(`(() => { const b = ${NAV_BUTTON}; b?.focus(); return !!b && document.activeElement === b; })()`);
                 await press(h, "b");
                 const shown = await waitRail(h, "brainstorm", 4000);
                 const focused = await polishWaitFor(h, `!!${TAB} && ${TAB}.contains(document.activeElement)`, 3000);
                 const box = await boxText(h, A);
-                rec(name, closed && parked && shown && focused && box === "", { closed, parked, shown, focused, box });
+                rec(name, closed && empty && parked && shown && focused && box === "", { closed, empty, parked, shown, focused, box });
             });
 
             // 8. a later question does not reopen a closed rail
