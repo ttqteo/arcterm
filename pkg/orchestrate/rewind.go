@@ -62,12 +62,16 @@ func attemptBase(ctx context.Context, g *waveobj.TaskGroup, taskID, wt, head str
 // left behind as the task's cleanup debt. The caller must not hold the dag lock: dumping and removing the tree take
 // tens of seconds on Windows.
 //
-// A skipped task can be preparing: its lane's tree is being checked out and set up, with no lock, by a prepare that
-// started before the skip. Removing the tree under it, or moving the branch the tree is on, would break the prepare
-// half-way, so the rewind waits for the prepare to return first, for as long as a prepare can run. No tick spawns into
-// the tree meanwhile: the skip holds the dag's action lock, which a tick only tries (scheduleLocked). A wait that
-// runs out fails the skip before anything is rewound, and it can be repeated.
+// A skipped task can be preparing: a tick claimed it and registered the prepare of its lane's tree, which runs with no
+// lock. A prepare that has not started yet is withdrawn: it never checks the tree out, so a skipped task gets no tree
+// and no Setup, and the rewind meets no prepare. One that started is checking the tree out and setting it up: removing
+// the tree under it, or moving the branch the tree is on, would break it half-way, so the rewind waits for it to return
+// first, for as long as a prepare can run. No tick spawns into the tree meanwhile: the skip holds the dag's action
+// lock, which a tick only tries (scheduleLocked). A wait that runs out fails the skip before anything is rewound, and
+// it can be repeated.
 func dropSkippedAttempt(ctx context.Context, g *waveobj.TaskGroup, taskID string) error {
+	// before the returns below: a first attempt has nothing to rewind, and its prepare would still make a stray tree
+	withdrawTreePrep(g.OID, taskID)
 	base, err := taskStartBase(ctx, g, taskID)
 	if err != nil || base == "" {
 		return err
@@ -86,7 +90,7 @@ func dropSkippedAttempt(ctx context.Context, g *waveobj.TaskGroup, taskID string
 		return nil
 	}
 	// after the returns above, which a skip made from inside its own prepare's Setup (no earlier attempt) takes: waiting
-	// there would be waiting on itself
+	// there would be waiting on itself. A prepare still queued was withdrawn above, so this waits only for a started one
 	if err := waitTreePrep(ctx, g.OID, taskID, treePrepBound); err != nil {
 		return fmt.Errorf("task %s's lane was not rewound: %w", taskID, err)
 	}
