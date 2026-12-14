@@ -36,6 +36,7 @@ import {
     questionCard,
     questionHead,
     questionPlaceholder,
+    railPointerLine,
     recordKind,
     runCardView,
     runDoneLine,
@@ -1405,6 +1406,82 @@ describe("brainstormCard: an agent that exited", () => {
     ] as [ChatCard["kind"], CardInput][])("turns the %s card static", (kind, input) => {
         expect(brainstormCard({ ...input, exited: false })?.kind).toBe(kind);
         expect(brainstormCard({ ...input, exited: true })).toMatchObject({ kind, state: "static" });
+    });
+});
+
+// ---- railPointerLine: the one line Chat draws in place of a card while the rail's Brainstorm tab shows ----
+
+describe("railPointerLine", () => {
+    const WEIGHED: BrainstormQuestion = {
+        n: 3,
+        text: "How should it arrive?",
+        part: "motion",
+        approaches: [
+            { name: "Spring", description: "", facts: [] },
+            { name: "Tween", description: "", facts: [] },
+        ],
+    };
+    const waiting = () => brainstormCard(inp());
+    const weighing = () =>
+        brainstormCard(inp({ file: file({ question: WEIGHED, working: "The judge is weighing 2 approaches." }) }));
+    const working = () =>
+        holdCard(null, brainstormCard(inp({ file: file({ working: "Taking in your change." }) })), true, false);
+
+    it("names the question that waits, while the talk phase holds", () => {
+        expect(pick(waiting(), "question").state).toBe("waiting");
+        expect(railPointerLine(waiting()!, true)).toBe("Question 2 is open in the Brainstorm tab");
+    });
+
+    it("names the question the judge is weighing", () => {
+        expect(pick(weighing(), "question").state).toBe("weighing");
+        expect(railPointerLine(weighing()!, true)).toBe("Question 3 is open in the Brainstorm tab");
+    });
+
+    it("names the question that is answered and being written up", () => {
+        expect(pick(working(), "question").state).toBe("working");
+        expect(railPointerLine(working()!, true)).toBe("Question 2 is open in the Brainstorm tab");
+    });
+
+    it("leaves a question to its card when the talk phase does not hold (a talk question during the check)", () => {
+        expect(railPointerLine(waiting()!, false)).toBeNull();
+        expect(railPointerLine(weighing()!, false)).toBeNull();
+        expect(railPointerLine(working()!, false)).toBeNull();
+    });
+
+    it("leaves a static question (the agent exited) a card", () => {
+        const c = brainstormCard(inp({ exited: true }));
+        expect(pick(c, "question").state).toBe("static");
+        expect(railPointerLine(c!, true)).toBeNull();
+    });
+
+    it("points the Confirm card to the tab, whether or not the talk phase holds", () => {
+        const c = brainstormCard(inp({ file: review() }));
+        expect(pick(c, "confirm").state).toBe("waiting");
+        expect(railPointerLine(c!, true)).toBe("The design is done: review it from the Brainstorm tab");
+        expect(railPointerLine(c!, false)).toBe("The design is done: review it from the Brainstorm tab");
+    });
+
+    it("points the Confirm card to the tab while the agent writes up a click on it", () => {
+        const c = brainstormCard(inp({ file: review({ working: "Taking in your change." }) }));
+        expect(pick(c, "confirm").state).toBe("working");
+        expect(railPointerLine(c!, false)).toBe("The design is done: review it from the Brainstorm tab");
+    });
+
+    it("leaves a static Confirm card a card", () => {
+        const c = brainstormCard(inp({ file: review(), exited: true }));
+        expect(pick(c, "confirm").state).toBe("static");
+        expect(railPointerLine(c!, false)).toBeNull();
+    });
+
+    it("never takes the check card or the run card", () => {
+        const check = brainstormCard(inp({ file: settled({ check: BUILDER_CHECK }) }));
+        expect(pick(check, "check").kind).toBe("check");
+        expect(railPointerLine(check!, true)).toBeNull();
+        expect(railPointerLine(check!, false)).toBeNull();
+        const run = brainstormCard(inp({ file: settled({ check: BUILDER_DONE, run: "run-1" }) }));
+        expect(pick(run, "run").runId).toBe("run-1");
+        expect(railPointerLine(run!, true)).toBeNull();
+        expect(railPointerLine(run!, false)).toBeNull();
     });
 });
 
