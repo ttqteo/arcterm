@@ -23,6 +23,7 @@ import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ChevronLeft, ChevronRight, FileCode2 } from "lucide-react";
 import type * as MonacoTypes from "monaco-editor";
+import { motion, type MotionValue } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { agentDiffScope, openDiff } from "./agentdiffnav";
 import {
@@ -127,19 +128,26 @@ function addQuoteAction(
 
 // `owner`: the panel's key (railowner.ts), whose file tabs these are. `agent`: the agent the panel is, null for a board's.
 // `cwd`: the agent's folder, or the board project's root, whose pins (Code's, codepins.ts) the Pin toggle sets, as the
-// Files tab beside it lists them
+// Files tab beside it lists them. `headEnd`: a control at the header's right end, after the ⋯ menu and past a divider (the
+// Files view's Hide file tree). `inset`: room kept free on the right of the body and the comment tray, under the header, in
+// px or as a motion value that moves while a pane laid over it slides (the Files view's tree strip, which is not inside
+// this tab so its keys never reach this tab's handler); the header keeps the full width.
 export function FileTab({
     model,
     owner,
     agent,
     file,
     cwd,
+    headEnd,
+    inset,
 }: {
     model: AgentsViewModel;
     owner: string;
     agent: AgentVM | null;
     file: FileHistory;
     cwd: string | null;
+    headEnd?: ReactNode;
+    inset?: number | MotionValue<number>;
 }) {
     const ref = file.current;
     const [state, setState] = useState<PanelFile>({ kind: "loading" });
@@ -625,27 +633,39 @@ export function FileTab({
                     </button>
                 )}
                 <FileMenuButton items={menuItems} attrs={{ "data-file-menu": "" }} />
-            </div>
-            <div
-                ref={bodyRef}
-                className={cn("relative flex min-h-0 flex-1 flex-col", preview ? "bg-background" : "bg-surface-code")}
-            >
-                {body}
-                {finding ? (
-                    <DocFindBar
-                        docRef={bodyRef}
-                        query={findQuery}
-                        onQuery={setFindQuery}
-                        textKey={state.kind === "text" ? state.text : ""}
-                        focusKey={findKey}
-                        onClose={closeFind}
-                    />
+                {headEnd != null ? (
+                    <>
+                        <span aria-hidden className="mx-0.5 h-3.5 w-px flex-none bg-edge-strong" />
+                        {headEnd}
+                    </>
                 ) : null}
             </div>
-            {agent != null &&
-            (markdown || drafts.comments.length > 0 || drafts.lastSend != null || drafts.box != null) ? (
-                <MdCommentTray model={model} agent={agent} shownAbs={ref.abs} />
-            ) : null}
+            {/* one box for the body and the tray, so the inset keeps both clear of what is laid over their right side */}
+            <motion.div className="flex min-h-0 flex-1 flex-col" style={{ marginRight: inset }}>
+                <div
+                    ref={bodyRef}
+                    className={cn(
+                        "relative flex min-h-0 flex-1 flex-col",
+                        preview ? "bg-background" : "bg-surface-code"
+                    )}
+                >
+                    {body}
+                    {finding ? (
+                        <DocFindBar
+                            docRef={bodyRef}
+                            query={findQuery}
+                            onQuery={setFindQuery}
+                            textKey={state.kind === "text" ? state.text : ""}
+                            focusKey={findKey}
+                            onClose={closeFind}
+                        />
+                    ) : null}
+                </div>
+                {agent != null &&
+                (markdown || drafts.comments.length > 0 || drafts.lastSend != null || drafts.box != null) ? (
+                    <MdCommentTray model={model} agent={agent} shownAbs={ref.abs} />
+                ) : null}
+            </motion.div>
         </div>
     );
 }

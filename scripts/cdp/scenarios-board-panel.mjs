@@ -1,11 +1,17 @@
 // Scenario `board-panel`: the right panel follows the board on the stage (docs/superpowers/specs/2026-12-12-board-panel-design.md;
 // boardrail.tsx, railowner.ts, boardbubbles.ts panelBoard). Agent A works in project P1; a board of project P2 opens on its own
 // on the stage while A holds the focus (A is no bubble of it: its project differs), and the panel becomes the board's
-// (`aside[aria-label="Board panel"]`, its body `[data-board-rail]`): only the Files tab, listing P2's root, and a file opened
-// there is a file tab of the board's, resolved against P2's root, with no way to quote, comment or open an agent's Diff, and
-// the focus still on A. A link in that file opens in the same panel. With P2 unregistered the panel says so in one line and
+// (`aside[aria-label="Board panel"]`, its body `[data-board-rail]`): only the Files tab, listing P2's root at the panel's 300px.
+// A file opened there widens it to the joined Files view (docs/superpowers/specs/2026-12-14-rail-files-split-design.md: the
+// file left of the tree at the Files width, a preview tab, Hide file tree) and closing the last one returns the tree alone.
+// The file is a tab of the board's open-files row, resolved against P2's root, with no way to quote, comment or open an
+// agent's Diff, and the focus still on A. A link in that file opens in the same panel. With P2 unregistered the panel says so in one line and
 // has no tab. Closing the board brings back A's own panel (`aside[aria-label="Agent details"]`) with its tabs as they were.
 // Opened again with agent C of P2 as its bubble, focusing C shows C's own panel over the board.
+//
+// A board coming on the stage closes the right panel, so the board has the width (agentsurface.tsx railBeforeBoardRef); `d`
+// opens it again, and the last board leaving puts the panel back as it was before the first came. So each step that brings the
+// board on records that the arrival closed the panel, then opens it the way a person does (railVisibleAtom, through the store).
 //
 // Two fixture claude agents over real tabs (no controller, so nothing runs) and a mock roster for them. The board commands are
 // stubbed in the page (boards-fixtures.mjs): no drawer runs and wavesrv holds no board. P1 and P2 are real registered
@@ -29,6 +35,8 @@ const OWNER = `board:${KEY}`;
 const WAIT_MS = 15_000;
 // the config watcher's reload after createproject / deleteproject has taken past 10 s under memory pressure
 const CONFIG_WAIT_MS = 30_000;
+// the board's arrival closes the right panel from an effect, one render after the stage changes
+const ARRIVAL_WAIT_MS = 5_000;
 const NOTE = "b-notes.md";
 const OTHER = "b-other.md";
 
@@ -43,7 +51,8 @@ export default function (kit) {
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
     // board.bubbles: which agents are bubbles of which board (saved), so the run starts with none and leaves none
     // agent.rail.mdMode: step 3 reads a markdown file in Preview, where an agent's panel offers Comment and Quote
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "board.bubbles", "board.tree.hidden", "board.unread", "agent.rail.visible", "agent.rail.mdMode"];
+    // agent.rail.filesWidth / agent.rail.filesTree: the Files view's width and its shared Hide file tree switch (step 2b flips it)
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "board.bubbles", "board.tree.hidden", "board.unread", "agent.rail.visible", "agent.rail.mdMode", "agent.rail.filesWidth", "agent.rail.filesTree"];
 
     const rosterRows = (ctx) =>
         [
@@ -109,7 +118,7 @@ export default function (kit) {
 
                 at = "resetting the grid";
                 await h.ev(`localStorage.setItem(${q(GRID_KEY)}, ${q(JSON.stringify(GRID_EMPTY))})`);
-                for (const k of ["agent.chatmode", "agent.openboards", "board.bubbles", "board.unread"]) {
+                for (const k of ["agent.chatmode", "agent.openboards", "board.bubbles", "board.unread", "agent.rail.filesWidth", "agent.rail.filesTree"]) {
                     await h.ev(`localStorage.removeItem(${q(k)})`);
                 }
                 await h.ev(`localStorage.setItem("agent.rail.visible", "true")`);
@@ -194,7 +203,25 @@ export default function (kit) {
                     const body = document.querySelector("[data-board-rail]");
                     const keys = (el) => (el ? [...el.querySelectorAll("[data-rail-tab]")].map((t) => t.getAttribute("data-rail-key")) : null);
                     const inBoard = (sel) => board?.querySelectorAll(sel).length ?? 0;
+                    const box = (el) => {
+                        if (!el) return null;
+                        const b = el.getBoundingClientRect();
+                        return { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width) };
+                    };
+                    const toggle = board?.querySelector("[data-rail-files-tree-toggle]");
                     return {
+                        // the panel's width, and the joined view's own drawing (railfilesview.tsx): present once a file is open
+                        width: Math.round(board?.getBoundingClientRect().width ?? 0),
+                        gripMax: Number(board?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN),
+                        filesTree: board?.querySelector("[data-rail-files]")?.getAttribute("data-rail-files-tree") ?? null,
+                        fileTabs: [...(board?.querySelectorAll("[data-rail-file-tab]") ?? [])].map((t) => ({
+                            name: (t.textContent ?? "").trim(),
+                            on: t.getAttribute("aria-selected") === "true",
+                            preview: t.hasAttribute("data-preview"),
+                        })),
+                        strip: box(board?.querySelector("[data-rail-files-tree-strip]")),
+                        fileBody: box(board?.querySelector("[data-rail-file]")?.children[1] ?? null),
+                        toggle: toggle ? { label: toggle.getAttribute("aria-label"), pressed: toggle.getAttribute("aria-pressed") } : null,
                         focus: globalStore.get(model.focusIdAtom),
                         stage: globalStore.get(BB.stageShownAtom(model)),
                         owner: globalStore.get(BB.boardPanelAtom(model)),
@@ -226,6 +253,35 @@ export default function (kit) {
                     S.openBoard(agentsModel(), ${q(A)}, ${q(P2)}, ${q(BOARD)});
                     return true;`
                 );
+            // the right panel's open flag (railstore.ts): `d` flips it; openRail is that press, through the store
+            const railVisible = () =>
+                AC.agentPage(
+                    h,
+                    `const R = await mod("app/view/agents/railstore.ts");
+                    return globalStore.get(R.railVisibleAtom);`
+                );
+            const openRail = () =>
+                AC.agentPage(
+                    h,
+                    `const R = await mod("app/view/agents/railstore.ts");
+                    globalStore.set(R.railVisibleAtom, true);
+                    return true;`
+                );
+            // A board on the stage, then the panel open as a person opens it. The arrival closes the panel from an effect, so
+            // the open waits until that has happened: sent at once it could land first and be undone. Opening the panel does
+            // not change what the surface restores when the last board leaves (railBeforeBoardRef holds the state from before
+            // the first board), so step 5 still finds the panel as it was. Resolves to whether the arrival closed the panel,
+            // and the flag it last read.
+            const openBoardWithPanel = async () => {
+                await openBoardOn();
+                let visible = null;
+                const closed = await until(async () => {
+                    visible = await railVisible();
+                    return visible === false && (await state()).stage === KEY;
+                }, ARRIVAL_WAIT_MS);
+                await openRail();
+                return { closed, visible };
+            };
             const closeBoards = () =>
                 AC.agentPage(
                     h,
@@ -257,13 +313,15 @@ export default function (kit) {
             });
 
             await run("2. a board of P2 opened on its own: the panel lists P2's root, with the Files tab only", async (name) => {
-                await openBoardOn();
+                const arrival = await openBoardWithPanel();
+                // the panel settles at its 300px once it is open and the board's tree is listed
                 await until(async () => {
                     const s = await state();
-                    return s.boardPanel && s.rows.includes(NOTE);
+                    return s.boardPanel && s.rows.includes(NOTE) && Math.abs(s.width - 300) <= 2;
                 });
                 const s = await state();
                 const c = checks();
+                c.is("the board's arrival closed the right panel", arrival.closed, arrival);
                 c.eq("the board in front", s.stage, KEY);
                 c.eq("the panel's owner", s.owner, KEY);
                 c.eq("focus still on A", s.focus, A);
@@ -272,8 +330,60 @@ export default function (kit) {
                 c.eq("root", norm(s.root), norm(ctx.rootB));
                 c.hasAll("P2's files", s.rows, [NOTE, OTHER, "src"]);
                 c.is("none of P1's files", !s.rows.includes("a-only.md"), s.rows);
+                // no file open: the tree pane alone at the panel's 300px, so the board on the stage keeps its width
+                c.is("the tree alone at 300px", Math.abs(s.width - 300) <= 2 && s.filesTree === null, { width: s.width, filesTree: s.filesTree });
                 await shot("2-board-files");
                 rec(name, c, s);
+            });
+
+            await run("2b. a board's first file opens the joined view: the file left of the tree at the Files width, a preview tab, Hide file tree; closing it returns the tree alone at 300px", async (name) => {
+                const alone = await state();
+                // a click on a file row opens it in the preview tab
+                await h.ev(`document.querySelector(${q(`${BOARD_PANEL} [data-rail-tree-row="${NOTE}"]`)})?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+                await until(async () => (await state()).fileTabs.length === 1);
+                // the strip is 250px once the panel has settled at its Files width
+                await until(async () => {
+                    const s = await state();
+                    return s.strip?.w === 250 && s.fileBody != null && s.fileBody.r <= s.strip.l + 1;
+                });
+                const open = await state();
+                const wantWidth = Math.min(780, open.gripMax);
+                await shot("2b-joined-view");
+                // Hide file tree: the strip goes, the file takes its room, the panel keeps its width
+                await h.ev(`document.querySelector(${q(`${BOARD_PANEL} [data-rail-files-tree-toggle]`)})?.click()`);
+                await until(async () => (await state()).strip == null);
+                const hidden = await state();
+                await h.ev(`document.querySelector(${q(`${BOARD_PANEL} [data-rail-files-tree-toggle]`)})?.click()`);
+                await until(async () => {
+                    const s = await state();
+                    return s.strip?.w === 250 && s.fileBody != null && s.fileBody.r <= s.strip.l + 1;
+                });
+                const shown = await state();
+                // closing the only file: the tree alone again, at the panel's 300px
+                await h.ev(`document.querySelector(${q(`${BOARD_PANEL} [data-rail-file-close]`)})?.click()`);
+                await until(async () => {
+                    const s = await state();
+                    return s.fileTabs.length === 0 && s.filesTree === null && Math.abs(s.width - 300) <= 2 && s.rows.includes(NOTE);
+                });
+                const closed = await state();
+                await shot("2b-closed");
+                const c = checks();
+                c.is("the tree alone at 300px before", Math.abs(alone.width - 300) <= 2 && alone.filesTree === null, { width: alone.width, joined: alone.filesTree });
+                c.eq("the joined view's tree shows", open.filesTree, "shown");
+                c.eq("one tab, the preview one", open.fileTabs, [{ name: NOTE, on: true, preview: true }]);
+                c.is("the file left of the 250px strip", open.strip?.w === 250 && open.fileBody != null && open.fileBody.r <= open.strip.l + 1, { strip: open.strip, fileBody: open.fileBody });
+                c.is("at the Files width", Math.abs(open.width - wantWidth) <= 2, { width: open.width, wantWidth });
+                c.eq("Hide file tree offered", open.toggle, { label: "Hide file tree", pressed: "true" });
+                c.is("hidden: no strip, the file widened, the panel as wide", hidden.strip == null && hidden.filesTree === "hidden" && hidden.width === open.width && hidden.fileBody.w >= open.fileBody.w + 248, {
+                    filesTree: hidden.filesTree,
+                    width: [open.width, hidden.width],
+                    fileWidth: [open.fileBody?.w, hidden.fileBody?.w],
+                });
+                c.eq("Show file tree while hidden", hidden.toggle, { label: "Show file tree", pressed: "false" });
+                c.is("shown again beside the file", shown.filesTree === "shown" && shown.strip?.w === 250, { filesTree: shown.filesTree, strip: shown.strip });
+                c.eq("closed: the file view gone, the tree back", { files: closed.filesTree, rows: closed.rows.includes(NOTE), tabs: closed.boardTabs }, { files: null, rows: true, tabs: ["tree"] });
+                c.is("closed: 300px again", Math.abs(closed.width - 300) <= 2, closed.width);
+                rec(name, c, { alone: alone.width, open, hidden: { filesTree: hidden.filesTree, width: hidden.width, fileBody: hidden.fileBody }, shown: { filesTree: shown.filesTree, strip: shown.strip }, closed: { width: closed.width, filesTree: closed.filesTree, tabs: closed.fileTabs } });
             });
 
             await run("3. a file opened there is a file tab of the board's, rooted at P2, read-only toward agents", async (name) => {
@@ -311,7 +421,9 @@ export default function (kit) {
                 const opened = s.panelBoard?.files?.[0]?.current ?? null;
                 const c = checks();
                 c.is("the file on show", norm(s.file).endsWith(`/${NOTE}`), s.file);
-                c.eq("tabs", s.boardTabs, ["tree", "file:1"]);
+                // Files is the board's only tab: the open file is a tab of its row, not of the strip
+                c.eq("tabs", s.boardTabs, ["tree"]);
+                c.eq("the file's tab, kept by the double click", s.fileTabs, [{ name: NOTE, on: true, preview: false }]);
                 c.eq("resolved against P2's root", norm(opened?.root), norm(ctx.rootB));
                 c.eq("focus still on A", s.focus, A);
                 c.eq("A's panel untouched", s.panelA, before);
@@ -373,7 +485,8 @@ export default function (kit) {
             });
 
             await run("6. a bubble of the board in focus: that bubble's own panel over the board", async (name) => {
-                await openBoardOn();
+                // the board comes on the stage again, closing the panel again: open it, as step 2 does
+                await openBoardWithPanel();
                 await until(async () => (await state()).boardPanel);
                 await AC.agentPage(
                     h,
@@ -385,7 +498,8 @@ export default function (kit) {
                 );
                 await until(async () => {
                     const s = await state();
-                    return s.agentPanel && !s.boardPanel;
+                    // the tabs draw only in an open panel: wait for them, not for the aside alone
+                    return s.agentPanel && !s.boardPanel && s.agentTabs.length > 0;
                 });
                 const s = await state();
                 const c = checks();
