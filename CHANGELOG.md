@@ -39,6 +39,7 @@ and a picture given to a line that is not big.
   the agent.
 - By work forgets a block once its last open or asleep agent closes: an old session you resume later no longer brings
   its block name back.
+- The Agent sidebar is one fixed 320px wide, so titles show more. It no longer shrinks when you turn RAM or Tokens off.
 
 ## 1.18.16 — 2026-12-14
 

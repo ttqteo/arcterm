@@ -25,6 +25,10 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **The Agent sidebar is a fixed 320px** (`AGENT_TREE_PX` in `rowfields.ts`, `agenttree.tsx`; unit
+  tests and typecheck only). Turn Tokens or RAM off in Settings → Appearance → Agent sidebar: the sidebar stays 320px
+  and long titles show more words. The right panel's drag still stops with Chat at 420px or more. Scenario
+  `sidebar-columns` (steps 1 and 9) checks the width.
 - [ ] (arcterm) **Closing the last agent of a block drops the block** (`closetab.ts` `dropEmptyBlocks`,
   `agentgroupstore.ts` `dropEmptyBlocksAfterClose`; unit tests only). By work: make a block with New block… on one
   agent, then Close agent on it. The block's divider and its name in Move to block go. Close one agent of a block that
