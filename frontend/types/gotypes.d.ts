@@ -3302,6 +3302,16 @@ declare global {
         resolvedids: {[key: string]: ORef};
     };
 
+    // wshrpc.CommandReviewSidebarData
+    type CommandReviewSidebarData = {
+        agents: SidebarReviewAgent[];
+    };
+
+    // wshrpc.CommandReviewSidebarKeepData
+    type CommandReviewSidebarKeepData = {
+        transcriptpaths: string[];
+    };
+
     // wshrpc.CommandReviewTokenEstimatesData
     type CommandReviewTokenEstimatesData = {
         days?: number;
@@ -3689,6 +3699,12 @@ declare global {
         context: string;
     };
 
+    // wshrpc.CommandStudyReadCheckData
+    type CommandStudyReadCheckData = {
+        date: string;
+        answer: string;
+    };
+
     // wshrpc.CommandStudyReviewData
     type CommandStudyReviewData = {
         word: string;
@@ -3909,6 +3925,25 @@ declare global {
         filename: string;
         data64: string;
         keep?: boolean;
+    };
+
+    // wshrpc.CommandZedFindRtnData
+    type CommandZedFindRtnData = {
+        bin: string;
+    };
+
+    // wshrpc.CommandZedOpenData
+    type CommandZedOpenData = {
+        kind: string;
+        folder?: string;
+        path?: string;
+        line?: number;
+    };
+
+    // wshrpc.CommandZedOpenRtnData
+    type CommandZedOpenRtnData = {
+        notrepo?: boolean;
+        refused?: boolean;
     };
 
     // wconfig.ConfigError
@@ -5694,6 +5729,7 @@ declare global {
         "session:pins"?: {[key: string]: number};
         "session:groups"?: {[key: string]: any};
         "session:handblocks"?: string[];
+        "session:blockparents"?: {[key: string]: string};
         "session:helper"?: boolean;
         "session:conductor"?: boolean;
         "code:pins"?: {[key: string]: string[]};
@@ -6874,6 +6910,28 @@ declare global {
         endts?: number;
     };
 
+    // wshrpc.SidebarReviewAgent
+    type SidebarReviewAgent = {
+        id: string;
+        transcriptpath: string;
+        harness: string;
+        title: string;
+        project?: string;
+        state: string;
+        agems: number;
+        committed?: boolean;
+        unread?: number;
+    };
+
+    // wshrpc.SidebarReviewResult
+    type SidebarReviewResult = {
+        id: string;
+        status: string;
+        summary?: string;
+        suggest?: string;
+        error?: string;
+    };
+
     // baseds.SleptData
     type SleptData = {
         from: number;
@@ -7075,6 +7133,22 @@ declare global {
         learned: number;
         due: number;
         tests?: StudyTestResult[];
+        readdays?: number;
+    };
+
+    // wshrpc.StudyRead
+    type StudyRead = {
+        date: string;
+        from?: string;
+        project?: string;
+        words?: number;
+        blocks?: string[];
+        answer?: string;
+        got?: string;
+        main?: string;
+        missed?: string;
+        fixes?: StudyFix[];
+        done?: boolean;
     };
 
     // wshrpc.StudyReadTip
@@ -7135,6 +7209,7 @@ declare global {
         testdue?: boolean;
         offprojects?: string[];
         report?: StudyReport;
+        readdue?: boolean;
     };
 
     // wshrpc.StudyTest

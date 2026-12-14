@@ -11,7 +11,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { setFixtureRoster } from "./agentcontrollerstore";
 import type { AgentVM } from "./agentsviewmodel";
-import { liveAgentsAtom } from "./liveagents";
+import { liveAgentsAtom, rosterSeededAtom } from "./liveagents";
 
 const FIXTURE_URL = "/cockpit-fixtures/active.json";
 
@@ -26,8 +26,24 @@ export function chooseRoster(devMock: AgentVM[] | null, live: AgentVM[]): AgentV
 
 export const devRosterAtom: Atom<AgentVM[]> = atom((get) => chooseRoster(get(devMockAgentsAtom), get(liveAgentsAtom)));
 
+// The boot fetch of the fixture has come back: a fixture is in devMockAgentsAtom, or none was served (404, index.html, a
+// body that is no roster). Latched: once true it stays true, so a later re-read (window.__reloadDevMockRoster) never closes
+// the gate again.
+const devMockSettledAtom = atom(false) as PrimitiveAtom<boolean>;
+
+// Whether devRosterAtom is the roster the page keeps. A reader that acts on the roster as a whole, as one that prunes
+// what no agent on it holds, waits for this and not for rosterSeededAtom alone: between the roster seeding and the
+// fixture landing, devRosterAtom is still the live roster (empty in the verify app, the person's own agents in their
+// dev app), and reading it then would take every item the fixture holds for gone. Once it is true, devRosterAtom is
+// the roster the page draws from here on. A production build has no fixture and never calls loadDevMockRoster, so
+// there it is rosterSeededAtom alone.
+export const devRosterReadyAtom: Atom<boolean> = atom(
+    (get) => get(rosterSeededAtom) && (!import.meta.env.DEV || get(devMockSettledAtom))
+);
+
 // Fetch the active fixture once at boot. Absent file / parse error / SPA fallback -> leave the atom
-// null (live path). Safe to call unconditionally in dev; it no-ops when no fixture is present.
+// null (live path). Safe to call unconditionally in dev; it no-ops when no fixture is present. Either way the fetch is
+// marked settled on the way out (devRosterReadyAtom).
 export async function loadDevMockRoster(): Promise<void> {
     try {
         const res = await fetch(FIXTURE_URL, { cache: "no-store" });
@@ -42,6 +58,8 @@ export async function loadDevMockRoster(): Promise<void> {
         }
     } catch {
         // no fixture served (or the dev server returned index.html) -> stay on the live roster
+    } finally {
+        globalStore.set(devMockSettledAtom, true);
     }
 }
 

@@ -29,6 +29,10 @@ type JarvisCommands interface {
 	// RefreshRouteCatalogCommand clears the cached run-route model catalog; the next
 	// ListHarnessesCommand re-enumerates from the installed harnesses. It also forgets refused routes.
 	RefreshRouteCatalogCommand(ctx context.Context) error
+	// GetClaudeSettingsModelCommand is the model ~/.claude/settings.json names, which a claude launch with no --model
+	// runs on; "" when it names none or the file cannot be read. Read fresh on each call (the New agent dialog's
+	// Default row), never from the 24h route catalog.
+	GetClaudeSettingsModelCommand(ctx context.Context) (string, error)
 	ListRefusedRoutesCommand(ctx context.Context) (*CommandListRefusedRoutesRtnData, error)                              // routes a provider refused (401/403) within runroute.RefusedRouteTTL; a file read, cheap enough for every picker open
 	JarvisStateCommand(ctx context.Context, data CommandJarvisStateData) (*CommandJarvisStateRtnData, error)             // work-ledger query: per-project active/shipped/timeline/delta + source health
 	JarvisStatusCommand(ctx context.Context, data CommandJarvisStatusData) (*CommandJarvisStatusRtnData, error)          // capture accounting: note counts, distill queue

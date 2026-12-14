@@ -18,8 +18,8 @@ import {
 const VIEW = { width: 1600, height: 950 };
 
 describe("the steps", () => {
-    it("has eight, each with a unique id, a title and a body", () => {
-        expect(STUDY_TOUR_STEPS).toHaveLength(8);
+    it("has nine, each with a unique id, a title and a body", () => {
+        expect(STUDY_TOUR_STEPS).toHaveLength(9);
         const ids = new Set<string>();
         for (const s of STUDY_TOUR_STEPS) {
             expect(ids.has(s.id)).toBe(false);
@@ -29,13 +29,14 @@ describe("the steps", () => {
         }
     });
 
-    it("follows the spec's order: the four Agent surface steps, Words, Overview, Test, the study agent", () => {
+    it("follows the spec's order: the four Agent surface steps, Words, Read, Overview, Test, the study agent", () => {
         expect(STUDY_TOUR_STEPS.map((s) => s.id)).toEqual([
             "study:toggle",
             "study:correction",
             "study:say",
             "study:today",
             "study:words",
+            "study:read",
             "study:overview",
             "study:test",
             "study:agent",
@@ -49,19 +50,29 @@ describe("the steps", () => {
         const often = (id: string) =>
             STUDY_TOUR_STEPS.find((s) => s.id === id)!.body.match(/every (day|week|month)/)?.[1];
         expect(often("study:words")).toBe("day");
+        expect(often("study:read")).toBe("day");
         expect(often("study:overview")).toBe("week");
         expect(often("study:test")).toBe("month");
     });
 
-    it("lights the three tabs and New study agent, and names nothing for the four Agent surface steps", () => {
+    it("lights the four tabs and New study agent, and names nothing for the four Agent surface steps", () => {
         const targets = Object.fromEntries(STUDY_TOUR_STEPS.map((s) => [s.id, s.target]));
         expect(targets["study:words"]).toEqual(['[data-study-tab-btn="words"]']);
+        expect(targets["study:read"]).toEqual(['[data-study-tab-btn="read"]']);
         expect(targets["study:overview"]).toEqual(['[data-study-tab-btn="overview"]']);
         expect(targets["study:test"]).toEqual(['[data-study-tab-btn="test"]']);
         expect(targets["study:agent"]).toEqual(["[data-study-new-agent]"]);
         for (const id of ["study:toggle", "study:correction", "study:say", "study:today"]) {
             expect(targets[id], id).toBeUndefined();
         }
+    });
+
+    it("names the Read step by its title and says what to do: read it all, then say what it was about", () => {
+        const read = STUDY_TOUR_STEPS.find((s) => s.id === "study:read")!;
+        expect(read.title).toBe("Read slowly");
+        expect(read.body).toBe(
+            "Read one long reply from your agents, all of it, one part at a time. Then say in a sentence or two what it was about. Do it every day."
+        );
     });
 
     it("names the Words review keys: Space, then 1 to 4", () => {
@@ -113,9 +124,9 @@ describe("the Jarvis tour's box math reads a step", () => {
 
 describe("stepping", () => {
     it("goes on, and past the last step the tour is over", () => {
-        expect(studyTourNext(0, 8)).toBe(1);
-        expect(studyTourNext(6, 8)).toBe(7);
-        expect(studyTourNext(7, 8)).toBeNull();
+        expect(studyTourNext(0, 9)).toBe(1);
+        expect(studyTourNext(7, 9)).toBe(8);
+        expect(studyTourNext(8, 9)).toBeNull();
     });
 
     it("goes back, never before the first step", () => {
@@ -124,9 +135,9 @@ describe("stepping", () => {
     });
 
     it("counts from 1, and a step index past the end shows the last count", () => {
-        expect(studyTourCount(0, 8)).toBe("1 / 8");
-        expect(studyTourCount(7, 8)).toBe("8 / 8");
-        expect(studyTourCount(12, 8)).toBe("8 / 8");
+        expect(studyTourCount(0, 9)).toBe("1 / 9");
+        expect(studyTourCount(8, 9)).toBe("9 / 9");
+        expect(studyTourCount(12, 9)).toBe("9 / 9");
     });
 });
 

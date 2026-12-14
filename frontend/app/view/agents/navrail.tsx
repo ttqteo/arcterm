@@ -25,7 +25,7 @@ import {
     Settings,
     type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { showTerminal } from "./agentcenter";
 import type { AgentsViewModel, SurfaceKey } from "./agents";
 import { workingCount } from "./agentsviewmodel";
@@ -37,7 +37,8 @@ import { answeredAskIdsAcross } from "./jarvisderive";
 import { setupRailTitle } from "./memorymodel";
 import { ensureMemoryFeed, memoryToReviewAtom } from "./memorystore";
 import { CORE_ITEMS, TOOL_ITEMS } from "./navitems";
-import { navRailCollapsed } from "./navrailwidth";
+import { navRailLabelsAtom } from "./navrailstore";
+import { navRailNarrow } from "./navrailwidth";
 import { railDot, railItemTitle, railPins } from "./railapps";
 import { appSurfaceIdAtom, moveRailPin, railPinsAtom, setRailPinned } from "./railappsstore";
 import { serviceMenuItems } from "./servicemenu";
@@ -65,6 +66,11 @@ const ICON: Record<SurfaceKey, LucideIcon> = {
 };
 
 // the rail's surfaces live in navitems.ts, a module with no component imports (why: its header)
+
+function subscribeResize(onChange: () => void): () => void {
+    window.addEventListener("resize", onChange);
+    return () => window.removeEventListener("resize", onChange);
+}
 
 // a badge says the surface wants you (asking); Agent's says something finished that you have not read, which is news
 // rather than a request, so it takes the unread blue
@@ -211,12 +217,17 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
         ensureServicesFeed();
         ensureMemoryFeed();
     }, []);
-    const [narrow, setNarrow] = useState(() => navRailCollapsed(window.innerWidth));
-    useEffect(() => {
-        const onResize = () => setNarrow(navRailCollapsed(window.innerWidth));
-        window.addEventListener("resize", onResize);
-        return () => window.removeEventListener("resize", onResize);
-    }, []);
+    // icons only while the person turned the labels off, else below a narrow window (navrailwidth.ts). The snapshot is
+    // the boolean, so a window drag re-renders the rail only when it crosses the threshold, and the choice changing
+    // re-reads it in the same render. The width snaps, as on a resize: animating it would animate the Agent grid.
+    const [showLabels, setShowLabels] = useAtom(navRailLabelsAtom);
+    const narrow = useSyncExternalStore(subscribeResize, () => navRailNarrow(showLabels, window.innerWidth));
+    // a right-click anywhere on the rail but a pinned app, whose own menu stops the event (RailAppItem)
+    const railMenu = (e: React.MouseEvent) =>
+        ContextMenuModel.getInstance().showContextMenu(
+            [{ label: "Show labels", type: "checkbox", checked: showLabels, click: () => setShowLabels(!showLabels) }],
+            e
+        );
     const renderItem = (key: SurfaceKey, label: string, badge = 0, tool = false) => {
         const Icon = ICON[key];
         const isActive = active === key;
@@ -279,6 +290,8 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
     };
     return (
         <nav
+            data-nav-rail
+            onContextMenu={railMenu}
             className={cn(
                 "relative isolate flex shrink-0 select-none flex-col gap-[3px] border-r border-border bg-surface py-2.5",
                 narrow ? "w-[56px]" : "w-[78px]"

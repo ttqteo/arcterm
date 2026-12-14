@@ -17,8 +17,8 @@ import { useAtomValue } from "jotai";
 import { PanelsTopLeft, X } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import type { AgentVM } from "./agentsviewmodel";
-import { setAgentView } from "./agentview";
 import { BoardDialog } from "./brainstormrail";
+import { openDesignAt, showBrainstorm } from "./brainstormroute";
 import {
     brainstormAtom,
     brainstormBandAtom,
@@ -42,9 +42,13 @@ import { SWAP_BTN } from "./swapbar";
 // a mouse press must not take focus off whatever has it: the dialog's keys live on its root
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
-/** Opens the agent's Brainstorm tab: the tab is what the user looks at, so it takes the board names as seen. */
-export function openBrainstorm(agentId: string): void {
-    setAgentView(agentId, "brainstorm", Date.now());
+/** The part of an agent the brainstorm's door reads (brainstormroute.ts): its id, its block and whether it sleeps. */
+type BrainstormAgent = Pick<AgentVM, "id" | "blockId" | "sleeping">;
+
+/** Shows the agent's brainstorm through the one door (showBrainstorm): the rail's Brainstorm tab while the agent asks, the
+ *  center after. In the center the view is what the user looks at, so it takes the board names as seen. */
+export function openBrainstorm(agent: BrainstormAgent): void {
+    showBrainstorm(agent);
 }
 
 /** Whether a board of the agent's brainstorm can open over Chat now: wavesrv serves the design folder (the poller asks it
@@ -59,13 +63,24 @@ export function startBoardPreview(agentId: string, name: string): boolean {
     return true;
 }
 
-/** Opens `name` large in the dialog over the agent's Chat, or the Brainstorm tab when the board cannot open there yet. */
-export function openChatBoard(agentId: string, name: string): void {
-    if (!startBoardPreview(agentId, name)) {
-        openBrainstorm(agentId);
+/** Opens `name` large in the dialog over the agent's Chat, or the brainstorm when the board cannot open there yet. */
+export function openChatBoard(agent: BrainstormAgent, name: string): void {
+    if (!startBoardPreview(agent.id, name)) {
+        openBrainstorm(agent);
         return;
     }
-    globalStore.set(chatBoardPreviewAtom(agentId), name);
+    globalStore.set(chatBoardPreviewAtom(agent.id), name);
+}
+
+/** A board chip of the rail's Brainstorm tab. With the design open in the center (the agent's brainstorm mode; the cell
+ *  grid is hidden then, and a dialog over it would show nothing) it asks the design to open the board large in its own
+ *  dialog (openDesignAt); otherwise it opens the dialog over the agent's cell (openChatBoard). */
+export function openTabBoard(agent: BrainstormAgent, name: string): void {
+    if (getBrainstorm(agent.id)?.mode === "brainstorm") {
+        openDesignAt(agent.id, [], name);
+        return;
+    }
+    openChatBoard(agent, name);
 }
 
 /** One board of the brainstorm, large, in the board dialog over the agent's cell: a head (the board's name and the part it
@@ -220,7 +235,7 @@ export function ChatBoardDialog({ agent, barred }: { agent: AgentVM; barred: boo
 
     const toBrainstorm = () => {
         setPreview(null);
-        openBrainstorm(agent.id);
+        openBrainstorm(agent);
     };
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
         if (preview == null || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) {

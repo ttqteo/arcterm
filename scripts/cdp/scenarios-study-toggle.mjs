@@ -3,11 +3,11 @@
 //
 //   study-toggle: in an agent's Chat, [data-chat-study] sits in the footer row left of the model chip. Off, it reads
 //   "English: off" (data-chat-study="off", aria-pressed false) and the empty box says "Reply to <agent>, …"; a click sends
-//   StudySet{englishonly: true}, and it becomes the pill "English only · all agents" with the level "Easy" beside it
+//   StudySet{englishonly: true}, and it becomes the pill "English" with the level "Easy" beside it
 //   (data-chat-study="on"), the box saying "Write to <agent> in English. Stuck? Vietnamese is fine."; the second fixture
 //   agent shows the same pill (one flag for every agent); a click there turns it off for both. Then the English hours
 //   (docs/superpowers/specs/2026-12-09-study-tips-design.md, decision 17), the stub's clock now inside them: a click on
-//   turns it on as "English only · all agents · until 18:00" (the state's until), a click on that turns it off as
+//   turns it on as "English · until 18:00" (the state's until), a click on that turns it off as
 //   "English: off for today" (offtoday), for both agents, and a click on that turns it on again (englishonly true).
 //
 // The study RPCs are stubbed in the page, as scenarios-chat-suggest-card.mjs mocks wavesrv: no real agent, no model call, and
@@ -26,8 +26,8 @@ const PROJECT = "verify-study-toggle";
 const MOCK_KEY = "__studyToggleMock";
 
 const OFF_TEXT = "English: off";
-const ON_TEXT = "English only · all agents";
-const ON_UNTIL_TEXT = "English only · all agents · until 18:00";
+const ON_TEXT = "English";
+const ON_UNTIL_TEXT = "English · until 18:00";
 const OFF_TODAY_TEXT = "English: off for today";
 const OFF_PLACEHOLDER = /^Reply to .+, @ to mention, \/ for commands$/;
 const ON_PLACEHOLDER = /^Write to .+ in English\. Stuck\? Vietnamese is fine\.$/;
@@ -305,7 +305,7 @@ export default function (kit) {
                 );
             });
 
-            // 2. a click turns it on: StudySet reaches the stub, the pill names every agent and the level, the box asks for English
+            // 2. a click turns it on: StudySet reaches the stub, the pill reads "English" and the level, the box asks for English
             await run("2. click on", async (name) => {
                 await clearCalls(h);
                 const clicked = await click(h, chipOf(A));

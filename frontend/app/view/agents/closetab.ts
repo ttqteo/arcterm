@@ -14,6 +14,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { WorkspaceService } from "@/app/store/services";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import type { LiveAgent } from "./agentblocks";
 import { shortTabId } from "./agentrowmodel";
 import { closeLogLine, type CloseEvent } from "./closelog";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
@@ -77,10 +78,43 @@ function mayHaveJudges(tabId: string): boolean {
     );
 }
 
-export function closeTabLogged(workspaceId: string, tabId: string, why: string): Promise<CloseTabRtnType> {
-    logClose({ kind: "close", tabId, why });
-    if (!mayHaveJudges(tabId)) {
-        return WorkspaceService.CloseTab(workspaceId, tabId);
+// the tabs closed since the app started: the roster can still list one for a moment after its close returns
+const closedTabs = new Set<string>();
+
+// After a close: By work's blocks no open agent is in any more go, names and all (agentgroupstore.ts
+// dropEmptyBlocksAfterClose). Live is every agent on the roster, asleep ones too, less the tabs closed, each as the
+// session and initiative that decide its block. The roster is devmock.ts's, the one the rail draws (the live roster, or a dev
+// fixture standing in for it), and only once it is ready (devRosterReadyAtom: seeded, and in a dev build the fixture fetch
+// settled), so a close during launch never reads a roster that is still empty (or still the live one, under a fixture) as
+// "no agent open". The modules load here, not at import, for the same cycle as judgesToClose's.
+async function dropEmptyBlocks(tabId: string): Promise<void> {
+    closedTabs.add(tabId);
+    try {
+        const [{ devRosterAtom, devRosterReadyAtom }, { dropEmptyBlocksAfterClose }, { laterKey }] = await Promise.all([
+            import("./devmock"),
+            import("./agentgroupstore"),
+            import("./latermodel"),
+        ]);
+        if (!globalStore.get(devRosterReadyAtom)) {
+            return;
+        }
+        const live: LiveAgent[] = [];
+        for (const agent of globalStore.get(devRosterAtom)) {
+            if (!closedTabs.has(agent.id)) {
+                live.push({ sessionId: laterKey(agent.transcriptPath), effortId: agent.effortId });
+            }
+        }
+        await dropEmptyBlocksAfterClose(live);
+    } catch (err) {
+        console.error(`dropping the empty blocks after closing ${tabId} failed`, err);
     }
-    return closeWithJudges(workspaceId, tabId);
+}
+
+export async function closeTabLogged(workspaceId: string, tabId: string, why: string): Promise<CloseTabRtnType> {
+    logClose({ kind: "close", tabId, why });
+    const rtn = mayHaveJudges(tabId)
+        ? await closeWithJudges(workspaceId, tabId)
+        : await WorkspaceService.CloseTab(workspaceId, tabId);
+    void dropEmptyBlocks(tabId);
+    return rtn;
 }

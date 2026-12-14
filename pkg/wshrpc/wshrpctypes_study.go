@@ -44,6 +44,11 @@ type StudyCommands interface {
 	StudyTestSubmitCommand(ctx context.Context, data CommandStudyTestSaveData) (*StudyTest, error)
 	// the day's English report (pkg/study/report.go): its note for tomorrow written again after a failed call
 	StudyReportRetryCommand(ctx context.Context) error
+	// the slow read (pkg/study/read.go, docs/superpowers/specs/2026-12-13-study-listen-slow-read-design.md): the day's
+	// long reply of the person's own agents, split into the parts the Read tab shows one at a time, and the check of the
+	// summary the person wrote after the last part (one haiku call)
+	StudyReadCommand(ctx context.Context) (*StudyRead, error)
+	StudyReadCheckCommand(ctx context.Context, data CommandStudyReadCheckData) (*StudyRead, error)
 }
 
 // the levels (StudyState.Level), easiest first
@@ -79,7 +84,7 @@ const (
 
 // the sources of a word (StudyWord.Source): say is the English a SAY line gave for a Vietnamese phrase the person put into
 // an English sentence, list a word of the built-in word lists that filled a day's list, hand a word typed into the Words
-// tab's + Add word box, chat a word picked in Chat with Add to words
+// tab's + Add word box, chat a word picked in Chat with Add to words, read a word picked in the Read tab's text
 const (
 	StudySource_Reply  = "reply"
 	StudySource_Paste  = "paste"
@@ -88,6 +93,7 @@ const (
 	StudySource_List   = "list"
 	StudySource_Hand   = "hand"
 	StudySource_Chat   = "chat"
+	StudySource_Read   = "read"
 )
 
 // the fixed kinds of a mistake (StudyFix.Kind, StudyMistakeCount.Kind): pkg/study CategorizeKind maps whatever the model
@@ -144,6 +150,16 @@ const (
 	StudyPart_Test     = "test"
 	// a new day's report was made (StudyState.Report carries it): the cockpit toasts it once
 	StudyPart_Report = "report"
+	// the slow read changed: a long reply was kept as a candidate, the day's text was picked, or its summary was checked
+	StudyPart_Read = "read"
+)
+
+// the answers of a slow read's check (StudyRead.Got): the summary names the text's main point (yes), a side point or half
+// of it (partly), or neither (no)
+const (
+	StudyReadGot_Yes    = "yes"
+	StudyReadGot_Partly = "partly"
+	StudyReadGot_No     = "no"
 )
 
 // StudyChangedData is the event study:changed: which part of the study facts changed, and for the notes part the session
@@ -183,6 +199,8 @@ type StudyState struct {
 	OffProjects []string `json:"offprojects,omitempty"`
 	// Report is the newest day's English report of the last week, nil for none (pkg/study/report.go)
 	Report *StudyReport `json:"report,omitempty"`
+	// ReadDue says today's slow read waits: the day has a text (picked, or a candidate it would pick) and no check yet
+	ReadDue bool `json:"readdue,omitempty"`
 }
 
 // the states of StudyReport.NoteState
@@ -489,6 +507,8 @@ type StudyOverview struct {
 	Due                int                 `json:"due"`
 	// Tests are the finished monthly tests' results, oldest first (the Overview's level lines); empty with none
 	Tests []StudyTestResult `json:"tests,omitempty"`
+	// ReadDays is the days of this week whose slow read was checked (the Overview's Slow reads tile, "<n> of 7")
+	ReadDays int `json:"readdays,omitempty"`
 }
 
 // CommandStudyOverviewData picks the range of the Overview's charts and lists: 4 or 12 weeks, 0 for all.
@@ -571,4 +591,31 @@ type CommandStudyTestSaveData struct {
 	Writing   string `json:"writing"`
 	Reading   []int  `json:"reading"`
 	Listening []int  `json:"listening"`
+}
+
+// StudyRead is the day's slow read as the cockpit sees it: Date is the day (YYYY-MM-DD, wavesrv's clock); From is the
+// day the reply was written and Project the base name of the folder its agent worked in ("" for none); Words is the
+// text's prose word count; Blocks are the text's parts, the ones the Read tab shows one at a time. No Blocks means the day
+// has nothing to read yet. Once the person's summary is checked, Answer is that summary, Got is StudyReadGot_*, Main the
+// text's main point in one sentence, Missed what the summary left out (for partly and no), Fixes the mistakes in the
+// summary's English, and Done is true.
+type StudyRead struct {
+	Date    string     `json:"date"`
+	From    string     `json:"from,omitempty"`
+	Project string     `json:"project,omitempty"`
+	Words   int        `json:"words,omitempty"`
+	Blocks  []string   `json:"blocks,omitempty"`
+	Answer  string     `json:"answer,omitempty"`
+	Got     string     `json:"got,omitempty"`
+	Main    string     `json:"main,omitempty"`
+	Missed  string     `json:"missed,omitempty"`
+	Fixes   []StudyFix `json:"fixes,omitempty"`
+	Done    bool       `json:"done,omitempty"`
+}
+
+// CommandStudyReadCheckData checks the summary Answer of the slow read of Date (today, or yesterday for a read finished
+// after midnight).
+type CommandStudyReadCheckData struct {
+	Date   string `json:"date"`
+	Answer string `json:"answer"`
 }

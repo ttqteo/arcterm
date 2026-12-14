@@ -99,10 +99,10 @@ func (v Vault) AddWords(words []wshrpc.StudyWord) error {
 	return v.addWords(words, false)
 }
 
-// AddYouAdded adds one word the person chose themselves, in the Words tab's box or with Chat's Add to words (source hand
-// or chat, as w says): a new card with the tag "you added", due from the start of the next local day (the person met it
-// today; review begins tomorrow) and never held back behind the day's list (waitFunc). A word the notebook already has
-// is left exactly as it is: existed says so, and nothing is written.
+// AddYouAdded adds one word the person chose themselves, in the Words tab's box, with Chat's Add to words or with w on
+// the Read tab (source hand, chat or read, as w says): a new card with the tag "you added", due from the start of the
+// next local day (the person met it today; review begins tomorrow) and never held back behind the day's list
+// (waitFunc). A word the notebook already has is left exactly as it is: existed says so, and nothing is written.
 func (v Vault) AddYouAdded(w wshrpc.StudyWord) (existed bool, err error) {
 	w.Word = strings.Join(strings.Fields(w.Word), " ")
 	key := normWord(w.Word)

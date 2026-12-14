@@ -24,7 +24,7 @@ import {
 } from "@floating-ui/react";
 import { TableOfContents } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { activeItem, outlineItems, type OutlineItem } from "./docoutline";
+import { activeItem, atScrollEnd, outlineItems, scrollTarget, type OutlineItem } from "./docoutline";
 
 const MAX_HEIGHT = 420;
 const READ_MARGIN = 24;
@@ -84,7 +84,8 @@ function useOutline(rootRef: RefObject<HTMLElement | null>, selector: string, te
                 : activeItem(
                       els.map((el) => offsetIn(at, el)),
                       at.scrollTop,
-                      READ_MARGIN
+                      READ_MARGIN,
+                      atScrollEnd(at.scrollTop, at.clientHeight, at.scrollHeight)
                   )
         );
     };
@@ -99,7 +100,14 @@ function useOutline(rootRef: RefObject<HTMLElement | null>, selector: string, te
             el.scrollIntoView({ block: "start", behavior: "smooth" });
             return;
         }
-        at.scrollTo({ top: Math.max(0, offsetIn(at, el) - SCROLL_MARGIN), behavior: "smooth" });
+        at.scrollTo({
+            top: scrollTarget(
+                items.findIndex((x) => x.index === it.index),
+                offsetIn(at, el),
+                SCROLL_MARGIN
+            ),
+            behavior: "smooth",
+        });
     };
 
     return { items, active, readActive, go };

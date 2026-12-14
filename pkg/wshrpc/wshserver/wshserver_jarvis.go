@@ -79,6 +79,10 @@ func (ws *WshServer) RefreshRouteCatalogCommand(ctx context.Context) error {
 	return runroute.ClearRefused()
 }
 
+func (ws *WshServer) GetClaudeSettingsModelCommand(ctx context.Context) (string, error) {
+	return runroute.ClaudeSettingsModel(), nil
+}
+
 func (ws *WshServer) ListRefusedRoutesCommand(ctx context.Context) (*wshrpc.CommandListRefusedRoutesRtnData, error) {
 	routes := []wshrpc.RefusedRouteInfo{}
 	for _, r := range runroute.RefusedRoutes(time.Now().UnixMilli()) {

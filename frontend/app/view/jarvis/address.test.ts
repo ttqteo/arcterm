@@ -210,11 +210,13 @@ describe("parseAddress", () => {
         });
     });
 
-    // the Study surface's three tabs: the rail's Review N cards opens Words; Tips takes a tip id after a "#"
+    // the Study surface's tabs: the rail's Review N cards opens Words, its Slow read card opens Read; Tips takes a tip id
+    // after a "#"
     describe("study:", () => {
-        it("reads the Overview, the Words and the Tips tab", () => {
+        it("reads the Overview, the Words, the Read, the Tips and the Test tab", () => {
             expect(parseAddress("study:overview")).toEqual({ kind: "study", tab: "overview" });
             expect(parseAddress("study:words")).toEqual({ kind: "study", tab: "words" });
+            expect(parseAddress("study:read")).toEqual({ kind: "study", tab: "read" });
             expect(parseAddress("study:tips")).toEqual({ kind: "study", tab: "tips" });
             expect(parseAddress("study:test")).toEqual({ kind: "study", tab: "test" });
         });
@@ -254,6 +256,7 @@ describe("parseAddress", () => {
             // only Tips has rows to land on
             "study:words#read-skim",
             "study:test#read-skim",
+            "study:read#read-skim",
             "study:overview#read-skim",
         ])("refuses %s", (address) => {
             expect(parseAddress(address)).toEqual({ kind: "unsupported", message: CANNOT_OPEN });

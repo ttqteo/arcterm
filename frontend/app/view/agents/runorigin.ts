@@ -101,7 +101,7 @@ export function finishedRunsToClose<
 
 // closeFinishedRunsLabel is that menu entry, and the button of the confirm it asks when a session in them is working
 export function closeFinishedRunsLabel(n: number): string {
-    return n === 1 ? "Close the finished run" : `Close the ${n} finished runs`;
+    return n === 1 ? "Archive the finished run" : `Archive the ${n} finished runs`;
 }
 
 // The run ids the person hid from their sessions' run chips (localStorage agents.hiddenRuns), newest last. Bad or

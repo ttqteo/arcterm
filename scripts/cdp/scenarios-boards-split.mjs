@@ -621,7 +621,7 @@ export default function (kit) {
                 );
             });
 
-            await run("1b. the tree row opens the board alone on the stage: the grid's only visible cell over its whole area, the chat it reads (A, dragged on: an open attaches no agent) a bubble in the corner with its window open, folded to the bubble Chat's pane is the same node, hidden", async (name) => {
+            await run("1b. the tree row opens the board alone on the stage: the grid's only visible cell over its whole area, the chat it reads (A, dragged on: an open attaches no agent) a folded bubble in the corner that a click opens, folded to the bubble Chat's pane is the same node, hidden", async (name) => {
                 // the tree's row attaches no agent: A goes on as the person's drag puts it (griddropoverlay.tsx attachToBoard)
                 await AC.agentPage(
                     h,
@@ -632,8 +632,13 @@ export default function (kit) {
                 const clicked = await click(TREE_ROW(B1));
                 const shown = await until(async () => (await box(STAGE(B1))) != null);
                 const ready = await canvasReady(B1);
-                // the bubble in focus opens its chat window at once, floating over the board's lower right
-                const windowed = await until(async () => (await lookOf(A)) === "window", 4000);
+                // the board opens with the bubble in focus folded (a board comes on the stage with its chats folded); a click on
+                // the bubble opens its chat window, floating over the board's lower right
+                const foldedFirst = await until(async () => (await lookOf(A)) === "bubble", 4000);
+                await polishNap(400);
+                const stillFolded = (await lookOf(A)) === "bubble";
+                await click(BUBBLE(A));
+                const windowed = foldedFirst && stillFolded && (await until(async () => (await lookOf(A)) === "window", 4000));
                 await polishNap(500);
                 const grid = await box(GRID);
                 const wrap = await box(BOARD);
@@ -1016,7 +1021,8 @@ export default function (kit) {
                 const reopened = await click(TREE_ROW(B1));
                 const back = await until(async () => (await box(STAGE(B1))) != null && (await count(BUBBLE(A))) === 1);
                 await canvasReady(B1);
-                const windowBack = await until(async () => (await lookOf(A)) === "window", 4000);
+                // the board comes back with its chat folded to the bubble (a board opens with its chats folded)
+                const windowBack = await until(async () => (await lookOf(A)) === "bubble", 4000);
                 const stBack = await state();
                 const unhidden = !(KEY(B1) in (await hiddenBoards()));
                 await shot("8-reopened");
@@ -1052,7 +1058,7 @@ export default function (kit) {
                         reopened &&
                         back &&
                         unhidden &&
-                        // the window opens again with the focus on a bubble of the board in front
+                        // the bubble stays folded, though the focus is on it
                         windowBack &&
                         stBack.stage === KEY(B1) &&
                         (stBack.bubbles[KEY(B1)] ?? []).join() === A,
@@ -1300,11 +1306,12 @@ export default function (kit) {
                 const dShown = await shownCells(`[data-agent-terminal="${D}"]`);
                 const stAway = await state();
                 await shot("9-other-alone");
-                // the board is still open and the bubble still its: focusing the bubble from anywhere shows the board, its window open
+                // the board is still open and the bubble still its: focusing the bubble from anywhere shows the board, the
+                // bubble folded (a board comes on the stage with its chats folded)
                 await AC.focusAgent(h, A);
                 const back = await until(async () => (await shownCells("[data-board-cell]")) === 1);
                 const ready = await canvasReady(B1);
-                const windowed = await until(async () => (await lookOf(A)) === "window", 4000);
+                const windowed = await until(async () => (await lookOf(A)) === "bubble", 4000);
                 const stBack = await state();
                 await shot("9-bubble-focused");
                 await foldWindows();

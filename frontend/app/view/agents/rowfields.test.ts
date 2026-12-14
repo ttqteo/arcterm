@@ -2,20 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { AGENT_TREE_NARROW_PX, AGENT_TREE_WIDE_PX, agentTreeWidth, DEFAULT_ROW_FIELDS, rowFieldsOf, type RowFields } from "./rowfields";
+import { AGENT_TREE_PX, DEFAULT_ROW_FIELDS, rowFieldsOf } from "./rowfields";
 
-describe("agentTreeWidth", () => {
-    it("widens the tree while RAM and tokens are both on, with age or without", () => {
-        expect(agentTreeWidth(DEFAULT_ROW_FIELDS)).toBe(AGENT_TREE_WIDE_PX);
-        const namesOff: RowFields = { ...DEFAULT_ROW_FIELDS, model: false, branch: false };
-        expect(agentTreeWidth(namesOff)).toBe(AGENT_TREE_WIDE_PX);
-        expect(agentTreeWidth({ ...DEFAULT_ROW_FIELDS, age: false })).toBe(AGENT_TREE_WIDE_PX);
-    });
-
-    it("keeps the tree narrow once RAM or tokens is off", () => {
-        expect(agentTreeWidth({ ...DEFAULT_ROW_FIELDS, ram: false })).toBe(AGENT_TREE_NARROW_PX);
-        expect(agentTreeWidth({ ...DEFAULT_ROW_FIELDS, tokens: false })).toBe(AGENT_TREE_NARROW_PX);
-        expect(agentTreeWidth({ ...DEFAULT_ROW_FIELDS, ram: false, tokens: false, age: false })).toBe(AGENT_TREE_NARROW_PX);
+describe("AGENT_TREE_PX", () => {
+    it("is one fixed 280px, whichever fields are on", () => {
+        expect(AGENT_TREE_PX).toBe(280);
     });
 });
 

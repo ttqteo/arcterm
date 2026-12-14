@@ -366,6 +366,8 @@ func (s *Service) HookBegin(ctx context.Context, d wshrpc.CommandStudyHookBeginD
 		if study, _ := s.lastWasStudy(d.Session); !study {
 			return none, nil
 		}
+		// a long reply is kept as a candidate for the slow read; a failure is logged there and costs the note nothing
+		s.captureRead(d.BlockId, d.Session, d.Text)
 		var created bool
 		if note, created = s.notes.Ensure(d.Session, key, kind, ""); created {
 			s.emit(wshrpc.StudyPart_Notes, d.Session)
@@ -745,6 +747,7 @@ func (s *Service) stateView() wshrpc.StudyState {
 	s.scheduleView(&v)
 	s.dailyView(&v)
 	v.Report = s.vault.LatestReport(s.now())
+	v.ReadDue = s.readDue(s.now())
 	return v
 }
 

@@ -1,9 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The words of the chat box's footer: the agent's model, how full its context is, and the permission mode Claude Code
-// shows on its own footer (read by tuiscreen.ts). Pure; chatfooter.tsx draws them.
+// The words of the chat box's footer: the agent's model, how full its context is, the permission mode Claude Code
+// shows on its own footer (read by tuiscreen.ts), and at the left the git branch and the session's total tokens. Pure;
+// chatfooter.tsx draws them.
 
+import { formatTokens } from "./agentsviewmodel";
 import type { ClaudeMode, EffortLevel } from "./tuiscreen";
 
 const modeLabels: Record<ClaudeMode, string> = {
@@ -48,6 +50,46 @@ export function footerParts(
     return parts;
 }
 
+export interface FooterLeft {
+    /** the git branch the agent works on; absent when none is known */
+    branch?: string;
+    /** the session's token total, cache reads included; absent when there is none */
+    total?: { text: string; title: string };
+}
+
+/**
+ * The footer's left part: the agent's git branch, then the session's total tokens ("main · 1.6M tokens"). Any branch
+ * shows, the default one too. A part with nothing to say is left out, so no branch leaves the total alone (and no
+ * `·`), and neither leaves null. `quiet` (asleep, or falling asleep: the line's left holds the moon and its words) and
+ * `compact` (a bubble's narrow window) leave the whole part out.
+ */
+export function footerLeft({
+    branch,
+    total,
+    quiet,
+    compact,
+}: {
+    branch: string | undefined;
+    total: number | undefined;
+    quiet: boolean;
+    compact: boolean;
+}): FooterLeft | null {
+    if (quiet || compact) {
+        return null;
+    }
+    const left: FooterLeft = {};
+    if (branch != null && branch !== "") {
+        left.branch = branch;
+    }
+    if (total != null && Number.isFinite(total) && total > 0) {
+        left.total = {
+            text: `${formatTokens(total)} tokens`,
+            title: `${total.toLocaleString("en-US")} tokens processed this session, cache reads included`,
+        };
+    }
+    return left.branch == null && left.total == null ? null : left;
+}
+
 // The model menu's choices, newest family first. A pick types `/model <id>` with the full model id, which Claude Code
 // switches to without opening its own menu (a family alias like `fable` may not exist in every Claude Code version).
 export type ModelFamily = "fable" | "opus" | "sonnet" | "haiku";
@@ -70,6 +112,9 @@ export const MORE_MODEL_CHOICES: { id: string; label: string }[] = [
     { id: "claude-sonnet-5", label: "Sonnet 5" },
     { id: "claude-sonnet-4-6", label: "Sonnet 4.6" },
     { id: "claude-haiku-4-5", label: "Haiku 4.5" },
+    // Mythos is invite-only: Claude Code lists it under its own More models only for accounts that have it
+    { id: "claude-mythos-5-2", label: "Mythos 5.2" },
+    { id: "claude-mythos-5-1", label: "Mythos 5.1" },
 ];
 
 // a model name or id reduced to its family and version digits: "opus 5.5", "Opus 5.5" and "claude-opus-5-5[1m]" all

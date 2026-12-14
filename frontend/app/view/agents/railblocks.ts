@@ -7,6 +7,7 @@
 // inputs, and agentgroupstore.ts does the writes.
 
 import {
+    BOARDS_BLOCK,
     isBoardsBlock,
     LABEL_PREFIX,
     moveChoices,
@@ -60,55 +61,92 @@ export function movedByHand(places: BlockPlaces, transcriptPath: string | undefi
     return key != null && places[key]?.by === "hand";
 }
 
+// How deep a row's block sits: flatlist.ts blockRows sets `blockDepth` on a nested block's divider and on every row of that
+// block's own items, and leaves it off at the top level, so absent is 0 (Flat and By project rows never carry it).
+type Depth = { blockDepth?: number };
+
+function depthOf(r: Depth): number {
+    return r.blockDepth ?? 0;
+}
+
+// the rows that close a block's run of rows: the next divider, the services and terminals of the list's tail, and in By
+// project the next folder (a folder's Boards divider is the only block there). Of a nested list a divider closes only the
+// run of a block at its own depth or deeper (endsRun)
+const ENDS_BLOCK = new Set(["divider", "service", "terminal", "group"]);
+
+// whether `r` ends the run of the block whose divider sits at `depth`: a divider at that depth or above (one with no block
+// ends every run), a row of a shallower block (the parent's own agents, drawn after its child blocks), a folder, a service
+// or a terminal. What follows a block's divider while none of that holds is its run: its child blocks and its own items.
+function endsRun(r: Depth & { kind: string; block?: unknown }, depth: number): boolean {
+    if (r.kind === "divider") {
+        return r.block == null || depthOf(r) <= depth;
+    }
+    return ENDS_BLOCK.has(r.kind) || depthOf(r) < depth;
+}
+
 /** Pure: the agents drawn under a block the person made by hand (a divider whose block's source is "hand"), up to the next
  *  divider or folder. Their rows carry no moved mark: the divider's hand already says each of them was put there by hand,
- *  and a mark on every row would only repeat it. */
+ *  and a mark on every row would only repeat it. An agent's row is judged by its own block, the one whose divider sits at
+ *  its depth (a parent's own agents, drawn after its child blocks, by the parent's mark, not the last child's). */
 export function handBlockAgents(
-    rows: readonly { kind: string; block?: { source: string }; agent?: { id: string } }[]
+    rows: readonly { kind: string; blockDepth?: number; block?: { source: string }; agent?: { id: string } }[]
 ): Set<string> {
     const out = new Set<string>();
-    let inHand = false;
+    // the divider above, one per depth: whether its block was made by hand
+    const hand: boolean[] = [];
     for (const r of rows) {
-        if (r.kind === "divider" || r.kind === "group") {
-            inHand = r.block?.source === "hand";
-        } else if (inHand && r.agent != null) {
-            out.add(r.agent.id);
+        const d = depthOf(r);
+        if (r.kind === "divider" && r.block != null) {
+            hand.length = Math.min(hand.length, d);
+            hand[d] = r.block.source === "hand";
+        } else if (ENDS_BLOCK.has(r.kind)) {
+            hand.length = 0;
+        } else {
+            // a row at a depth closes the blocks deeper than it: its own block's child blocks came before it
+            hand.length = Math.min(hand.length, d + 1);
+            if (hand[d] === true && r.agent != null) {
+                out.add(r.agent.id);
+            }
         }
     }
     return out;
 }
 
-/** The rows the helpers below read: a block divider carries its block, anything else none. */
-type DividerRow = { kind: string; block?: { key: string; label: string } };
+/** The rows the helpers below read: a block divider carries its block (and how deep it sits), anything else none. */
+type DividerRow = { kind: string; blockDepth?: number; block?: { key: string; label: string } };
 
-// a work block's divider: one the person orders and merges into, which a Boards divider (agentblocks.ts BOARDS_BLOCK) and
-// Other are not
+// a work block's divider: one the person merges into, which a Boards divider (agentblocks.ts BOARDS_BLOCK) and Other are
+// not
 function isWorkBlock(key: string): boolean {
     return key !== OTHER_BLOCK && !isBoardsBlock(key);
 }
 
-/** Pure: the work block keys as the divider rows draw them, top to bottom, Other and Boards left out: what `moveBlock`
- *  seeds its order from. */
-export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
-    return rows.flatMap((r) =>
-        r.kind === "divider" && r.block != null && isWorkBlock(r.block.key) ? [r.block.key] : []
-    );
+/** Pure: whether a block's divider drags to reorder the blocks: a work block, Other, and By work's Boards block. A
+ *  folder's Boards divider in By project closes its folder and stays put. */
+export function isOrderedBlock(key: string): boolean {
+    return key === BOARDS_BLOCK || !isBoardsBlock(key);
 }
 
-// the rows that close a block's run of rows: the next divider, the services and terminals of the list's tail, and in By
-// project the next folder (a folder's Boards divider is the only block there)
-const ENDS_BLOCK = new Set(["divider", "service", "terminal", "group"]);
+/** Pure: the keys of the blocks that take a place in the order (isOrderedBlock), as the divider rows draw them, top to
+ *  bottom: what `moveBlock` seeds its order from. */
+export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
+    return rows.flatMap((r) =>
+        r.kind === "divider" && r.block != null && isOrderedBlock(r.block.key) ? [r.block.key] : []
+    );
+}
 
 // the kinds of row that head an item besides an agent's own top-level row; mirrors treeorder.ts treeItemKey, which needs
 // a whole row to name the item and so is not called here
 const ITEM_HEADS = new Set(["lead", "run", "board", "split", "council", "queuedentry", "startingrun", "parked"]);
 
-/** What foldMarks reads of a row: its kind, the block a divider opens, of an agent's row how deep it sits, its id and
- *  state, and whether it sleeps (`sleeping`, AgentVM's; one asleep while it waits on you, `asking`, still counts as
- *  awake), and of a board's row the board (`boardProject`, `boardId`). */
+/** What foldMarks reads of a row: its kind, the block a divider opens, how deep its block sits (`blockDepth`: absent at the
+ *  top level), of an agent's row how deep it sits under another agent, its id and state, and whether it sleeps
+ *  (`sleeping`, AgentVM's; one asleep while it waits on you, `asking`, still counts as awake), and of a board's row the
+ *  board (`boardProject`, `boardId`). */
 export type FoldRow = {
     kind: string;
     block?: { key: string };
+    blockDepth?: number;
     depth?: number;
     nested?: boolean;
     agent?: { id?: string; state?: string; question?: boolean; sleeping?: { asking?: boolean } };
@@ -122,6 +160,12 @@ export function boardsKept(stage: string | null | undefined, unread: Readonly<Re
     return new Set([...(stage != null ? [stage] : []), ...Object.keys(unread)]);
 }
 
+/** Pure: the agents a fold keeps drawn by id, besides those asking you and those working: the one open (`focusId`) and
+ *  those with a finished turn you have not read (unreadAgentsAtom's keys). */
+export function agentsKept(focusId: string | null | undefined, unread: ReadonlyMap<string, number>): Set<string> {
+    return new Set([...(focusId != null ? [focusId] : []), ...unread.keys()]);
+}
+
 function headsItem(r: FoldRow): boolean {
     // agenttreemodel.ts rowDepth, written out so this file stays clear of that module's imports
     return r.kind === "parent" ? (r.depth ?? (r.nested ? 1 : 0)) === 0 : ITEM_HEADS.has(r.kind);
@@ -131,11 +175,16 @@ function sleeps(r: FoldRow): boolean {
     return r.agent?.sleeping != null && r.agent.sleeping.asking !== true;
 }
 
-// an agent a fold never hides: the one open (`focusId`) and one waiting on you (askingjump.ts waitsOnYou: asking, put to
-// sleep on its question, or idle on a question its last message wrote)
-function keepsOpen(r: FoldRow, focusId: string | undefined): boolean {
+// an agent a fold never hides: one waiting on you (askingjump.ts waitsOnYou: asking, put to sleep on its question, or idle
+// on a question its last message wrote), one working, and one of `kept` (agentsKept: the one open, the unread ones)
+function keepsOpen(r: FoldRow, kept: ReadonlySet<string> | undefined): boolean {
     const a = r.agent;
-    return a != null && (waitsOnYou(a) || (focusId != null && a.id === focusId));
+    return (
+        a != null &&
+        (waitsOnYou(a) ||
+            (a.state === "working" && a.sleeping == null) ||
+            (kept != null && a.id != null && kept.has(a.id)))
+    );
 }
 
 // a board a fold never hides: one of `boards` (boardsKept)
@@ -144,23 +193,31 @@ function keepsBoard(r: FoldRow, boards: ReadonlySet<string> | undefined): boolea
 }
 
 /** Pure: the rows with the blocks in `collapsed` folded, as the tree draws them: every row is kept, a folded block's
- *  divider is marked `folded`, and `shut[i]` is true for each row under it, up to the next divider, folder or the tail:
- *  the rows the tree closes (foldmotion.ts shutVariants). The blocks are By work's, and the Boards dividers of every
- *  mode. A fold shuts whole items, and never one holding the agent open (`focusId`) or an agent asking you, nor a board
- *  of `boards` (boardsKept: the one on the stage, the unread ones): those stay drawn under the folded divider. Other
- *  folds only its sleepers besides: an item there is shut when it holds agents and every one of them is asleep, and its
- *  divider counts what it shut (`asleep`). A block not drawn is ignored. */
+ *  divider is marked `folded`, and `shut[i]` is true for each row in its run, up to the next divider at its own level or
+ *  above, folder or the tail: the rows the tree closes (foldmotion.ts shutVariants). The blocks are By work's, and the
+ *  Boards dividers of every mode. A fold shuts its whole run, the child blocks' dividers and rows too, and a fold inside a
+ *  folded run changes nothing more; a fold of a child block alone ends at its parent's own items. It shuts whole items, and
+ *  never one holding an agent asking you or working, or one of `keptAgents` (agentsKept: the one open, the unread ones),
+ *  nor a board of `boards` (boardsKept: the one on the stage, the unread ones): those stay drawn under the folded
+ *  divider, flattened to its level, with no child divider drawn for them. Other folds only its sleepers besides: an item
+ *  there is shut when it holds agents and every one of them is asleep, and its divider counts what it shut (`asleep`). A
+ *  block not drawn is ignored.
+ *
+ *  `levels[i]` is the depth row `i` is drawn at: its own `blockDepth` (absent: 0), and for a row kept under a fold, the
+ *  folded divider's. The rows themselves keep their `blockDepth`, so a kept agent's drag still knows its real block. */
 export function foldMarks<R extends FoldRow>(
     rows: readonly R[],
     collapsed: readonly string[],
-    focusId?: string,
+    keptAgents?: ReadonlySet<string>,
     boards?: ReadonlySet<string>
-): { rows: R[]; shut: boolean[] } {
+): { rows: R[]; shut: boolean[]; levels: number[] } {
     const out: R[] = [];
     const shut: boolean[] = [];
-    // the folded block being read: the index of its divider in `out` (-1 for none) and whether it is Other, which counts
-    // the sleepers it shut
+    const levels: number[] = [];
+    // the folded block being read: the index of its divider in `out` (-1 for none), its depth and whether it is Other,
+    // which counts the sleepers it shut
     let fold = -1;
+    let foldDepth = 0;
     let other = false;
     let asleep = 0;
     // the item being read: its rows, how many agents it holds, whether one is awake and whether one keeps it open
@@ -169,11 +226,18 @@ export function foldMarks<R extends FoldRow>(
     let awake = false;
     let kept = false;
     const closeItem = () => {
-        if (item.length > 0 && !kept && (!other || (agents > 0 && !awake))) {
-            for (const i of item) {
-                shut[i] = true;
+        if (item.length > 0) {
+            if (!kept && (!other || (agents > 0 && !awake))) {
+                for (const i of item) {
+                    shut[i] = true;
+                }
+                asleep++;
+            } else {
+                // an item the fold keeps is drawn right under the folded divider, at its level
+                for (const i of item) {
+                    levels[i] = foldDepth;
+                }
             }
-            asleep++;
         }
         item = [];
         agents = 0;
@@ -187,18 +251,31 @@ export function foldMarks<R extends FoldRow>(
             out[fold] = { ...div, block: { ...div.block, asleep } };
         }
         fold = -1;
+        foldDepth = 0;
         other = false;
         asleep = 0;
     };
     for (const r of rows) {
-        if (ENDS_BLOCK.has(r.kind)) {
+        const depth = depthOf(r);
+        if (fold >= 0 && endsRun(r, foldDepth)) {
             closeFold();
+        }
+        if (r.kind === "divider" && fold >= 0) {
+            // a child block's divider inside the folded run: shut with it, whatever its own fold says, and never kept on
+            // its own. It parts the items, and what its block keeps is drawn under the folded divider, not under it.
+            closeItem();
+            out.push(r);
+            shut.push(true);
+            levels.push(depth);
+            continue;
         }
         if (r.kind === "divider" && r.block != null && collapsed.includes(r.block.key)) {
             fold = out.length;
+            foldDepth = depth;
             other = r.block.key === OTHER_BLOCK;
             out.push({ ...r, block: { ...r.block, folded: true } });
             shut.push(false);
+            levels.push(depth);
             continue;
         }
         if (fold >= 0) {
@@ -210,39 +287,57 @@ export function foldMarks<R extends FoldRow>(
             if (r.agent != null) {
                 agents++;
                 awake ||= !sleeps(r);
-                kept ||= keepsOpen(r, focusId);
+                kept ||= keepsOpen(r, keptAgents);
             }
         }
         out.push(r);
         shut.push(false);
+        levels.push(depth);
     }
     closeFold();
-    return { rows: out, shut };
+    return { rows: out, shut, levels };
 }
 
 /** Pure: for each folded block, the finished turns not read yet (`unread`, by agent id: unreadagentsstore's map) of the
- *  agents in its shut rows, so a folded divider still says a turn waits to be read. An agent drawn on two rows counts
- *  once; a block with none is left out. */
+ *  agents in its shut rows, so a folded divider still says a turn waits to be read. A shut row counts toward the outermost
+ *  folded divider whose run holds it (the dividers foldMarks marked `folded`; with none marked, the block the row sits in,
+ *  as a list with no nesting reads), so a folded parent adds up its child blocks. An agent drawn on two rows counts once;
+ *  a block with none is left out. */
 export function foldedUnread(
-    rows: readonly { kind: string; block?: { key: string }; agent?: { id: string } }[],
+    rows: readonly {
+        kind: string;
+        blockDepth?: number;
+        block?: { key: string; folded?: boolean };
+        agent?: { id: string };
+    }[],
     shut: readonly boolean[],
     unread: ReadonlyMap<string, number>
 ): Map<string, number> {
     const out = new Map<string, number>();
     const seen = new Set<string>();
-    let block: string | undefined;
+    // the dividers above the row, one per depth: the blocks the row sits in, the outermost first
+    const chain: { key: string; folded: boolean }[] = [];
     rows.forEach((r, i) => {
-        if (ENDS_BLOCK.has(r.kind)) {
-            block = r.block?.key;
+        const d = depthOf(r);
+        if (r.kind === "divider" && r.block != null) {
+            chain.length = Math.min(chain.length, d);
+            chain.push({ key: r.block.key, folded: r.block.folded === true });
             return;
         }
+        if (ENDS_BLOCK.has(r.kind)) {
+            chain.length = 0;
+            return;
+        }
+        // a row closes the blocks deeper than its own: they ended before it
+        chain.length = Math.min(chain.length, d + 1);
         const id = r.agent?.id;
-        if (block == null || !shut[i] || id == null || seen.has(id)) {
+        if (chain.length === 0 || !shut[i] || id == null || seen.has(id)) {
             return;
         }
         seen.add(id);
         const n = unread.get(id) ?? 0;
         if (n > 0) {
+            const block = (chain.find((b) => b.folded) ?? chain[chain.length - 1]).key;
             out.set(block, (out.get(block) ?? 0) + n);
         }
     });
@@ -253,10 +348,10 @@ export function foldedUnread(
 export function foldBlocks<R extends FoldRow>(
     rows: readonly R[],
     collapsed: readonly string[],
-    focusId?: string,
+    keptAgents?: ReadonlySet<string>,
     boards?: ReadonlySet<string>
 ): R[] {
-    const { rows: marked, shut } = foldMarks(rows, collapsed, focusId, boards);
+    const { rows: marked, shut } = foldMarks(rows, collapsed, keptAgents, boards);
     return marked.filter((_, i) => !shut[i]);
 }
 
@@ -321,6 +416,33 @@ export function mergeTargets(rows: readonly DividerRow[], from: string): { key: 
             ? [{ key: r.block.key, label: r.block.label }]
             : []
     );
+}
+
+/** Pure: the blocks a block can be moved into (spec D9): every work block the rows draw, shut ones included, but `from` and
+ *  the blocks in its run (its child blocks, at any depth: a block never lands inside itself), Other and Boards left out.
+ *  The block it sits in now is listed, as the board shows. In drawn order. A `from` the rows do not draw excludes only
+ *  itself, which is not there. */
+export function moveIntoTargets(rows: readonly DividerRow[], from: string): { key: string; label: string }[] {
+    const out: { key: string; label: string }[] = [];
+    // the depth of `from`'s divider while the rows being read are its run, -1 outside it
+    let inside = -1;
+    for (const r of rows) {
+        if (inside >= 0) {
+            if (!endsRun(r, inside)) {
+                continue;
+            }
+            inside = -1;
+        }
+        if (r.kind !== "divider" || r.block == null || !isWorkBlock(r.block.key)) {
+            continue;
+        }
+        if (r.block.key === from) {
+            inside = depthOf(r);
+        } else {
+            out.push({ key: r.block.key, label: r.block.label });
+        }
+    }
+    return out;
 }
 
 /** The id a divider's rename box goes by in `renamingRowAtom`, apart from every tab id. */

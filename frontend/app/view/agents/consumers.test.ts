@@ -713,34 +713,36 @@ describe("picking agents to close", () => {
         expect(ids(pickedRows(view, new Set(["z2", "gone", "work", "w1", "lead"])))).toEqual(["work", "z2"]);
     });
 
-    it("words the Close button with how many it closes and how many of them are working", () => {
-        expect(closePickedLabel([byId("z1")])).toBe("Close 1 agent");
-        expect(closePickedLabel([byId("z1"), byId("idle")])).toBe("Close 2 agents");
-        expect(closePickedLabel([byId("z1"), byId("work")])).toBe("Close 2 agents · 1 working");
+    it("words the Archive button with how many it archives and how many of them are working", () => {
+        expect(closePickedLabel([byId("z1")])).toBe("Archive 1 agent");
+        expect(closePickedLabel([byId("z1"), byId("idle")])).toBe("Archive 2 agents");
+        expect(closePickedLabel([byId("z1"), byId("work")])).toBe("Archive 2 agents · 1 working");
     });
 
     it("asks first only when a picked agent is working, naming it", () => {
         expect(closePickedConfirm([byId("z1"), byId("idle")])).toBeNull();
         expect(closePickedConfirm([byId("z1"), byId("work")])).toBe(
-            "Lumen is working. Closing stops it mid-turn and can't be undone; its conversation stays under Conversations."
+            "Lumen is working. Archiving stops it mid-turn; its conversation stays in History."
         );
         expect(closePickedConfirm([byId("work"), { ...byId("idle"), state: "working", name: "Fern" }])).toBe(
-            "Lumen and Fern are working. Closing stops them mid-turn and can't be undone; their conversations stay under Conversations."
+            "Lumen and Fern are working. Archiving stops them mid-turn; their conversations stay in History."
         );
     });
 
     it("counts whole runs and agents apart, and the working sessions in either", () => {
         const done = (title: string, ...sessions: ReturnType<typeof byId>[]) => ({ title, finished: true, sessions });
         expect(closePickedLabel([byId("z1"), byId("idle")], [done("A", byId("z2")), done("B", byId("z2"))])).toBe(
-            "Close 2 runs and 2 agents"
+            "Archive 2 runs and 2 agents"
         );
-        expect(closePickedLabel([], [done("A", byId("z2"))])).toBe("Close 1 run");
-        expect(closePickedLabel([], [done("A", byId("z2")), done("B", byId("work"))])).toBe("Close 2 runs · 1 working");
-        expect(closePickedLabel([byId("z1")], [done("A", byId("z2"))])).toBe("Close 1 run and 1 agent");
-        expect(closedPickedToast([byId("z1")])).toBe(`Closed ${byId("z1").name}`);
-        expect(closedPickedToast([byId("z1"), byId("idle")])).toBe("Closed 2 agents");
-        expect(closedPickedToast([], [done("A", byId("z2")), done("B", byId("z2"))])).toBe("Closed 2 runs");
-        expect(closedPickedToast([byId("z1")], [done("A", byId("z2"))])).toBe("Closed 1 run and 1 agent");
+        expect(closePickedLabel([], [done("A", byId("z2"))])).toBe("Archive 1 run");
+        expect(closePickedLabel([], [done("A", byId("z2")), done("B", byId("work"))])).toBe(
+            "Archive 2 runs · 1 working"
+        );
+        expect(closePickedLabel([byId("z1")], [done("A", byId("z2"))])).toBe("Archive 1 run and 1 agent");
+        expect(closedPickedToast([byId("z1")])).toBe(`Archived ${byId("z1").name}`);
+        expect(closedPickedToast([byId("z1"), byId("idle")])).toBe("Archived 2 agents");
+        expect(closedPickedToast([], [done("A", byId("z2")), done("B", byId("z2"))])).toBe("Archived 2 runs");
+        expect(closedPickedToast([byId("z1")], [done("A", byId("z2"))])).toBe("Archived 1 run and 1 agent");
     });
 
     it("asks first for a run still going even when every session in it is idle, naming it", () => {
@@ -751,16 +753,16 @@ describe("picking agents to close", () => {
         });
         expect(closePickedConfirm([byId("idle")], [run("Fix login", true, byId("z1"))])).toBeNull();
         expect(closePickedConfirm([], [run("Fix login", false, byId("idle"))])).toBe(
-            `"Fix login" is still going. Closing stops it and can't be undone; its conversations stay under Conversations.`
+            `"Fix login" is still going. Archiving stops it; its conversations stay in History.`
         );
         expect(closePickedConfirm([], [run("A", false, byId("idle")), run("B", false, byId("z1"))])).toBe(
-            `"A" and "B" are still going. Closing stops them and can't be undone; their conversations stay under Conversations.`
+            `"A" and "B" are still going. Archiving stops them; their conversations stay in History.`
         );
         expect(closePickedConfirm([], [run("A", true, byId("work"))])).toBe(
-            "Lumen is working. Closing stops it mid-turn and can't be undone; its conversation stays under Conversations."
+            "Lumen is working. Archiving stops it mid-turn; its conversation stays in History."
         );
         expect(closePickedConfirm([byId("work")], [run("A", false, byId("idle"))])).toBe(
-            `Lumen is working, and "A" is still going. Closing stops them and can't be undone; their conversations stay under Conversations.`
+            `Lumen is working, and "A" is still going. Archiving stops them; their conversations stay in History.`
         );
     });
 });

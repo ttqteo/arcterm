@@ -253,3 +253,19 @@ func (ws *WshServer) StudyReportRetryCommand(ctx context.Context) error {
 	_, err := studyDo("StudyReportRetry", func() (struct{}, error) { return struct{}{}, studyService().ReportRetry(ctx) })
 	return err
 }
+
+func (ws *WshServer) StudyReadCommand(ctx context.Context) (*wshrpc.StudyRead, error) {
+	read, err := studyDo("StudyRead", func() (wshrpc.StudyRead, error) { return studyService().Read(ctx) })
+	if err != nil {
+		return nil, err
+	}
+	return &read, nil
+}
+
+func (ws *WshServer) StudyReadCheckCommand(ctx context.Context, data wshrpc.CommandStudyReadCheckData) (*wshrpc.StudyRead, error) {
+	read, err := studyDo("StudyReadCheck", func() (wshrpc.StudyRead, error) { return studyService().ReadCheck(ctx, data) })
+	if err != nil {
+		return nil, err
+	}
+	return &read, nil
+}

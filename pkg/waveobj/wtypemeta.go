@@ -81,21 +81,22 @@ type MetaTSType struct {
 	TermOsc52               string   `json:"term:osc52,omitempty"`
 
 	// for session sidebar (Wave Agent Sessions fork)
-	SessionPinned          bool             `json:"session:pinned,omitempty"`          // tab
-	SessionAgent           string           `json:"session:agent,omitempty"`           // tab
-	SessionLabel           string           `json:"session:label,omitempty"`           // tab (user-set custom name; overrides the agent-derived row label)
-	SessionProject         string           `json:"session:project,omitempty"`         // tab (launch-time project name; roster group + boot label below the ai-title)
-	SessionEffort          string           `json:"session:effort,omitempty"`          // tab ("effort:<oid>": the initiative the session was launched from or picked in the header, else the first it read or wrote through `wsh effort`)
-	SessionBrainstorm      string           `json:"session:brainstorm,omitempty"`      // tab (absolute path of the brainstorm.json the session's agent writes)
-	SessionForkOf          string           `json:"session:forkof,omitempty"`          // tab (a Chat fork: the transcript it resumes, which Chat shows until the fork's own file is written at its first message)
-	SessionForkedAt        int64            `json:"session:forkedat,omitempty"`        // tab (a Chat fork: when it was made, UnixMilli; a turn whose prompt is older is history it copied)
-	SessionCollapsedGroups []string         `json:"session:collapsedgroups,omitempty"` // workspace
-	SessionLater           map[string]int64 `json:"session:later,omitempty"`           // workspace (session id, its transcript's file stem -> when it was marked for later)
-	SessionPins            map[string]int64 `json:"session:pins,omitempty"`            // workspace (session id -> when its agent was pinned: the top of its folder in the Agent tree, never in the asleep group)
-	SessionGroups          map[string]any   `json:"session:groups,omitempty"`          // workspace (session id -> the block it was put in: {block, by, at})
-	SessionHandBlocks      []string         `json:"session:handblocks,omitempty"`      // workspace (the keys of the blocks made by hand, "label:<name>": By work keeps such a block with one agent; written with session:groups, which it never outlives)
-	SessionHelper          bool             `json:"session:helper,omitempty"`          // tab (a short-lived helper terminal, e.g. the Claude sign-in dialog's; the sidebar skips it)
-	SessionConductor       bool             `json:"session:conductor,omitempty"`       // tab (this tab is an initiative's conductor; session:effort names the initiative)
+	SessionPinned          bool              `json:"session:pinned,omitempty"`          // tab
+	SessionAgent           string            `json:"session:agent,omitempty"`           // tab
+	SessionLabel           string            `json:"session:label,omitempty"`           // tab (user-set custom name; overrides the agent-derived row label)
+	SessionProject         string            `json:"session:project,omitempty"`         // tab (launch-time project name; roster group + boot label below the ai-title)
+	SessionEffort          string            `json:"session:effort,omitempty"`          // tab ("effort:<oid>": the initiative the session was launched from or picked in the header, else the first it read or wrote through `wsh effort`)
+	SessionBrainstorm      string            `json:"session:brainstorm,omitempty"`      // tab (absolute path of the brainstorm.json the session's agent writes)
+	SessionForkOf          string            `json:"session:forkof,omitempty"`          // tab (a Chat fork: the transcript it resumes, which Chat shows until the fork's own file is written at its first message)
+	SessionForkedAt        int64             `json:"session:forkedat,omitempty"`        // tab (a Chat fork: when it was made, UnixMilli; a turn whose prompt is older is history it copied)
+	SessionCollapsedGroups []string          `json:"session:collapsedgroups,omitempty"` // workspace
+	SessionLater           map[string]int64  `json:"session:later,omitempty"`           // workspace (session id, its transcript's file stem -> when it was marked for later)
+	SessionPins            map[string]int64  `json:"session:pins,omitempty"`            // workspace (session id -> when its agent was pinned: the top of its folder in the Agent tree, never in the asleep group)
+	SessionGroups          map[string]any    `json:"session:groups,omitempty"`          // workspace (session id -> the block it was put in: {block, by, at})
+	SessionHandBlocks      []string          `json:"session:handblocks,omitempty"`      // workspace (the keys of the blocks made by hand, "label:<name>": By work keeps such a block with one agent; written with session:groups, which it never outlives)
+	SessionBlockParents    map[string]string `json:"session:blockparents,omitempty"`    // workspace (child block key -> the key of the block it sits in, "" for a block put at the top level by hand; an entry is also the mark of a block placed by hand, so it stands with one item; written with session:groups and session:handblocks)
+	SessionHelper          bool              `json:"session:helper,omitempty"`          // tab (a short-lived helper terminal, e.g. the Claude sign-in dialog's; the sidebar skips it)
+	SessionConductor       bool              `json:"session:conductor,omitempty"`       // tab (this tab is an initiative's conductor; session:effort names the initiative)
 
 	CodePins map[string][]string `json:"code:pins,omitempty"` // workspace (the Code surface's pinned files: absolute project path -> repo-relative paths, in pin order; written whole, also by scripts through `wsh setmeta`)
 

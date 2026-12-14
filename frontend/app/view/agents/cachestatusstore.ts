@@ -18,6 +18,11 @@ export interface CacheStatus {
 
 export const agentCacheStatusAtom = atom<CacheStatus | null>(null) as PrimitiveAtom<CacheStatus | null>;
 
+// The agent `agentCacheStatusAtom` holds the status of: the one the rail loaded last. A reader that is not the rail (Chat's
+// context popover) shows the countdown only when this is its own agent, never another's. Written beside every write of the
+// status.
+export const agentCacheStatusIdAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
 const current = { id: "" };
 
 // each agent's last status, so a switch back shows its countdown at once while it is read again (agentmemory.ts)
@@ -29,6 +34,7 @@ function showCacheStatus(id: string, status: CacheStatus | null): void {
     } else {
         cacheMemory.set(id, status);
     }
+    globalStore.set(agentCacheStatusIdAtom, id);
     globalStore.set(agentCacheStatusAtom, status);
 }
 
@@ -50,6 +56,7 @@ export async function loadCacheStatusForAgent(
     const remembered = opts?.silent ? undefined : cacheMemory.get(id);
     const silent = opts?.silent || remembered != null;
     if (!opts?.silent) {
+        globalStore.set(agentCacheStatusIdAtom, id);
         globalStore.set(agentCacheStatusAtom, remembered ?? null);
     }
     try {

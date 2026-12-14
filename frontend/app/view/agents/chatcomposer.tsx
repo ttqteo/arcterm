@@ -12,8 +12,8 @@
 // the context ring (chatfooter.tsx), with the asleep words at that line's left. The parts fold in place when the agent
 // sleeps or wakes. The box is one object that changes shape by state (chatboxstate.ts: idle, running, drop, suggest, bash,
 // asleep): its root is `data-chat-box` carrying `data-chat-box-state` and `data-chat-box-layout` (row or grown), its
-// height springs to its content's measured height, a running agent puts Stop where Send was (Send stays beside it once
-// there is a message to send), a drag of files turns the box into a dashed drop zone. The wrapper around the chips, the
+// height springs to its content's measured height, a running agent puts Stop where Send was (Send comes back in its place
+// once there is a message to send; Esc still stops), a drag of files turns the box into a dashed drop zone. The wrapper around the chips, the
 // box and the line under it carries `data-agent-chat-composer` (and the sleeping overlay's `data-sleeping-composer`).
 // What it sends and how a sleeping agent is woken is
 // useAgentSend's (agentcomposer.tsx), the same path as the compact composer; this adds attachments
@@ -1006,7 +1006,7 @@ function ComposerBox({
     const picked = pickedChip(tabChips, pickedText);
     // As the person types, the chips the text matches light up and Tab walks only those (chatsuggest.ts tabWalk), and the
     // first chip the text starts shows its rest as ghost text after the caret at the end, which → or Tab takes, putting
-    // the chip's whole text in the box (chipGhost: "dong" takes "đóng agent"). Bash mode's own ghost comes first; a
+    // the chip's whole text in the box (chipGhost: "luu" takes "lưu trữ agent"). Bash mode's own ghost comes first; a
     // picked chip owns Enter, so it shows none.
     const walkChips = tabWalk(tabChips, text);
     const chipGhostNow =
@@ -1076,9 +1076,11 @@ function ComposerBox({
     if (showWord) {
         sendWord.current = waking ? "Waking…" : wakeOnly ? "Wake" : "Send";
     }
-    // Stop takes Send's place while the agent works and there is nothing to send; a message ready to go brings Send back
-    // beside it (a running agent queues what is sent), so a box with text never loses its way to send
+    // One button: Stop takes Send's place while the agent works and there is nothing to send; a message ready to go brings
+    // Send back in its place (a running agent queues what is sent), so a box with text never loses its way to send, and
+    // Esc still stops the turn
     const showSend = !(showStop && !ready);
+    const showStopButton = showStop && !showSend;
     // the box's shape (chatboxstate.ts): the root says it, and the pane words the empty box from it
     const state = boxState({
         asleep,
@@ -1523,8 +1525,8 @@ function ComposerBox({
                                     </Fold>
                                 ) : null}
                             </AnimatePresence>
-                            {/* Send and Stop at the row's right (grown, the bottom row's right): Stop last, at the far right,
-                    while the agent works; Send folds out before it with nothing to send */}
+                            {/* Send or Stop at the row's right (grown, the bottom row's right), one at a time: Stop while
+                    the agent works and the box has nothing to send, Send otherwise */}
                             <div className="ml-auto flex flex-none items-center gap-1.5">
                                 {/* bash mode, as Claude Desktop marks its shell: a pill naming the shell beside Send. The
                                 `!` before the command stays (Backspace at its start leaves bash mode); the pill's title says
@@ -1580,7 +1582,7 @@ function ComposerBox({
                                 <AnimatePresence initial={false}>
                                     {showSend ? (
                                         <Fold key="send">
-                                            {/* The return arrow, bright once there is something to send. Asleep (and while a wake
+                                            {/* The return arrow on a filled accent square, dimmed until there is something to send. Asleep (and while a wake
                                     is in flight) the button widens to its word on the accent, the arrow and the word
                                     crossfading: Waking… is the one sign that the message was taken. The widths are the
                                     board's (CSS cannot transition to auto). */}
@@ -1597,17 +1599,16 @@ function ComposerBox({
                                                           ? "Run in the agent's shell"
                                                           : wakeOnly
                                                             ? "Wake: relaunch the agent where its conversation left off"
-                                                            : "Send")
+                                                            : showStop
+                                                              ? "Send: the agent takes it after its turn · Esc stops the agent"
+                                                              : "Send")
                                                 }
                                                 aria-label={hold != null ? "Queue" : showWord ? undefined : "Send"}
                                                 onClick={submit}
                                                 disabled={!(ready || wakeOnly) || held}
                                                 style={turnTransition}
                                                 className={cn(
-                                                    "relative flex h-[28px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-full transition-[width,background-color,color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised disabled:cursor-default motion-reduce:transition-none",
-                                                    showWord
-                                                        ? "bg-accent text-background shadow-inset-highlight hover:opacity-90 disabled:opacity-40 disabled:hover:opacity-40"
-                                                        : "bg-transparent text-primary hover:bg-surface-hover disabled:text-ink-faint disabled:hover:bg-transparent",
+                                                    "relative flex h-[28px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] bg-accent text-background shadow-inset-highlight transition-[width,background-color,color,opacity] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised disabled:cursor-default disabled:opacity-40 disabled:hover:opacity-40 motion-reduce:transition-none",
                                                     waking ? "w-[84px]" : asleep ? "w-[64px]" : "w-[28px]"
                                                 )}
                                             >
@@ -1636,7 +1637,7 @@ function ComposerBox({
                                     ) : null}
                                 </AnimatePresence>
                                 <AnimatePresence initial={false}>
-                                    {showStop ? (
+                                    {showStopButton ? (
                                         <Fold key="stop">
                                             <button
                                                 type="button"
@@ -1653,9 +1654,9 @@ function ComposerBox({
                                                         stop();
                                                     }
                                                 }}
-                                                className="flex size-[28px] flex-none cursor-pointer items-center justify-center rounded-full bg-primary hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
+                                                className="flex size-[28px] flex-none cursor-pointer items-center justify-center rounded-[8px] transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised motion-reduce:transition-none"
                                             >
-                                                <span aria-hidden className="size-[9px] rounded-[2px] bg-background" />
+                                                <span aria-hidden className="size-[12px] rounded-[3px] bg-primary" />
                                             </button>
                                         </Fold>
                                     ) : null}
@@ -1725,9 +1726,10 @@ function ComposerBox({
                                 </Fold>
                             ) : null}
                         </AnimatePresence>
-                        {/* in a bubble's window the account is left out: the narrow line keeps to the model, the mode
-                            and the context. A bubble's Chat at full width (its board open, the window not) keeps it */}
-                        <ChatFooter agent={agent} entries={entries} noAccount={inBubble} />
+                        {/* in a bubble's window the account and the branch and total at the left are left out: the
+                            narrow line keeps to the model, the mode and the context. A bubble's Chat at full width (its
+                            board open, the window not) keeps them */}
+                        <ChatFooter agent={agent} entries={entries} compact={inBubble} />
                     </div>
                 </motion.div>
             </MotionConfig>
@@ -1944,7 +1946,7 @@ function SuggestChips({
                                         (c.text === armed
                                             ? `Send “${sends}” in place of the text in the box · Esc keeps your text`
                                             : c.kind === "close"
-                                              ? "Its work is committed: close this agent, as the header's ✓ Close does"
+                                              ? "Its work is committed: archive this agent, as the header's ✓ Archive does"
                                               : ticks
                                                 ? `Mark “${c.chunk}” done and move on to the next chunk`
                                                 : goes

@@ -347,13 +347,13 @@ export default function (kit) {
                         Object.fromEntries(Object.entries(got.rows).map(([id, r]) => [id, r?.overflow]))
                     );
 
-                    // a column turned off gives its room back: the tree is 248px again (agentTreeWidth in rowfields.ts);
-                    // teardown restores the stored fields
+                    // a column turned off leaves the width alone: the tree stays 280px (AGENT_TREE_PX in rowfields.ts);
+                    // wait for the Tokens cell to go, then read; teardown restores the stored fields
                     const narrowed = await AC.agentPage(
                         h,
                         `const F = await mod("app/view/agents/rowfieldsstore.ts");
                         globalStore.set(F.rowFieldsAtom, "tokens", false);
-                        return await until(() => Math.round(document.querySelector("[data-agent-tree]")?.getBoundingClientRect().width ?? 0) === 248, 5000);`
+                        return await until(() => document.querySelector("[data-agent-tree] [data-row-col='tokens']") == null, 5000);`
                     );
                     await polishNap(300);
                     const narrow = await h.ev(readRows(Object.values(IDS)));
@@ -363,9 +363,9 @@ export default function (kit) {
                         ["ram", "age"].map((k) => [k, narrowRows.filter(Boolean).map((r) => r.cells.find((c) => c.key === k)?.right ?? null)])
                     );
                     rec(
-                        "9. with Tokens turned off the sidebar is 248px, every row ends with RAM · age lined up down the list, and no second line spills past its row",
+                        "9. with Tokens turned off the sidebar stays 280px, every row ends with RAM · age lined up down the list, and no second line spills past its row",
                         narrowed === true &&
-                            narrow.width === 248 &&
+                            narrow.width === 280 &&
                             narrowRows.every((r) => r != null && r.cells.map((c) => c.key).join(",") === "ram,age" && r.overflow === false) &&
                             Object.values(narrowEdges).every((xs) => xs.every((x) => x != null) && Math.max(...xs) - Math.min(...xs) <= 1),
                         { narrowed, width: narrow.width, edges: narrowEdges, overflow: Object.fromEntries(Object.entries(narrow.rows).map(([id, r]) => [id, r?.overflow])) }

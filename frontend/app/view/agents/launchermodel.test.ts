@@ -6,6 +6,7 @@ import { buildLaunchMeta, splitCommandLine } from "./launch";
 import {
     applyLaunchEffort,
     applyLaunchModel,
+    defaultModelNote,
     LAUNCH_MODELS,
     launchEffortLabel,
     launchEffortOf,
@@ -39,7 +40,7 @@ describe("nextLaunchModel", () => {
 
 describe("launchModelLabel", () => {
     it("names each pick as the chat footer's menu does", () => {
-        expect(LAUNCH_MODELS.map(launchModelLabel)).toEqual([
+        expect(LAUNCH_MODELS.map((m) => launchModelLabel(m))).toEqual([
             "Default",
             "Fable 5.2",
             "Opus 5.5",
@@ -47,6 +48,22 @@ describe("launchModelLabel", () => {
             "Haiku 5.5",
         ]);
         expect(launchModelLabel("claude-opus-4-8")).toBe("Opus 4.8");
+    });
+    it("names the model settings.json gives Default, and only Default", () => {
+        expect(launchModelLabel("default", "claude-opus-5-5")).toBe("Default · Opus 5.5");
+        expect(launchModelLabel("default", "sonnet")).toBe("Default · Sonnet 5.5");
+        expect(launchModelLabel("default", "claude-opus-4-8")).toBe("Default · Opus 4.8");
+        expect(launchModelLabel("default", "my-proxy-model")).toBe("Default · my-proxy-model");
+        expect(launchModelLabel("claude-haiku-5-5", "claude-opus-5-5")).toBe("Haiku 5.5");
+    });
+    it("leaves Default bare when settings.json names no model", () => {
+        expect(launchModelLabel("default", "")).toBe("Default");
+        expect(launchModelLabel("default", "  ")).toBe("Default");
+        expect(launchModelLabel("default")).toBe("Default");
+    });
+    it("notes where Default's model comes from, else that Claude Code decides", () => {
+        expect(defaultModelNote("claude-opus-5-5")).toBe("Opus 5.5 · settings.json");
+        expect(defaultModelNote("")).toBe("Claude Code decides");
     });
     it("names an effort, and none for Default", () => {
         expect(launchEffortLabel("xhigh")).toBe("Extra high");

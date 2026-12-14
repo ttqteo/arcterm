@@ -143,12 +143,14 @@ A second spec, `docs/superpowers/specs/2026-12-09-study-tips-design.md` (its "Bu
 tips, the English hours schedule, Say lines, the words of the day and the use-it sentence; they are described after the
 flow and in "Where files live". A third, `docs/superpowers/specs/2026-12-10-study-five-features-design.md` (its "Builder's
 decisions" are binding), adds English-first meanings, adding words (the Words tab's box, Chat's `w`, Quick translate), the
-monthly test, the study agent and the first-time tour; they follow the use-it step.
+monthly test, the study agent and the first-time tour; they follow the use-it step. A fourth,
+`docs/superpowers/specs/2026-12-13-study-listen-slow-read-design.md` (its Decisions are binding), adds Listen under a
+reply and the slow read; they follow the tour.
 
 **One owner: `pkg/study` in wavesrv holds every study fact** (toggle, level, notes, notebook, counters, recaps). The hook,
 the mod and the cockpit only ask it, through the `StudyCommands` RPCs (`pkg/wshrpc/wshrpctypes_study.go`; the glue is
 `wshserver/wshserver_study.go`, over one `study.Service` per wavesrv). wavesrv publishes `study:changed {part, session?}`
-(parts `notes` with the session, `words`, `state`, `today`, `overview`, `test`) and the cockpit's feed re-reads on it. Nothing
+(parts `notes` with the session, `words`, `state`, `today`, `overview`, `test`, `read`) and the cockpit's feed re-reads on it. Nothing
 reads a study file but wavesrv.
 
 **The flow of one message:**
@@ -254,13 +256,60 @@ reads a study file but wavesrv.
     English tutor, launched by the Study header's New study agent button or the palette's `cmd:new-study-agent` with
     `ARC_STUDY_AGENT=1` in its block's `cmd:env` and a first message (`tutorPrompt`) that makes it the person's tutor.
     Its mark is read where "Who is eligible" is decided: see below.
-12. **The first-time tour** (`studytour.ts`, `studytourview.tsx`, `studytourstore.ts`): eight steps in one text of plain
+12. **The first-time tour** (`studytour.ts`, `studytourview.tsx`, `studytourstore.ts`): nine steps in one text of plain
     English, using the Jarvis tour's box math (`jarvistour.ts`) and `targetRects` (`jarvistouractions.ts`). The four steps
     about the Agent surface (the toggle, a correction, a Say line, Today) show their card in the middle; the others light
     `[data-study-tab-btn=…]` or `[data-study-new-agent]`. It shows when the Study surface first mounts and
     `localStorage` `study.tour.offered` is unset, and marks the flag as it shows; Tips' Take the tour again starts it from
     step 1. Its keys are `buildStudyTourBindings`, gated on `studyTourAtom` (the step index), so the Jarvis tour's keys
     and its never act on each other. The CDP harness (`scripts/cdp/verify.mjs`) sets the flag so no other scenario sees it.
+    The sixth step, Read slowly, lights the Read tab's button.
+13. **The slow read** (`read.go`, Read tab) **and Listen** (frontend only). The slow read is one long reply of the person's
+    own agents a day, read one part at a time, then a one- or two-sentence summary that haiku checks for the main idea.
+    - **Where the text lives.** `captureRead` runs in `StudyHookBegin` for a reply that passed the study checks and keeps
+      it as a candidate when its prose (the text minus fenced code blocks and Markdown table rows) has 150 words or more,
+      in `<data dir>/study/reads/<YYYY-MM-DD>.json` beside the day's pick and result. The text is cut to 600 prose words at
+      a block boundary (a first block longer than that, at a sentence end); a day keeps its first 20, the same text is not
+      kept twice, and a file older than 14 days is deleted when a new one is written. **Reads are machine-only, never in
+      the vault:** an agent's reply holds work text (code, paths, customer names) and the vault is pushed to a remote; only
+      the day's `reads` counter (`Day.Reads`, `FieldReads`) goes there. A kept candidate publishes `read` and `state`, so
+      the Today card and the Study tab's dot show it at once; a reply that is not kept publishes nothing.
+    - **The pick and the blocks.** The first `StudyRead` of a day picks the candidate whose prose is nearest 350 words (the
+      newer on a tie) from the newest earlier day of the last 7 that has one, else from the day's own candidates so far,
+      never a text that was an earlier day's pick. The pick is stored and does not change that day; a day with no
+      candidate answers `{date}` with no blocks and writes nothing, and picks once one exists. The blocks are the text
+      split at blank lines, a fenced code block one block whatever it holds, a text block under 6 words (a heading) joined
+      to the next, and a text block over 120 words cut after the first sentence that brings a part to 100 words (a
+      remainder under 30 words joins the part before).
+    - **The RPCs.** `StudyRead` answers the day's `StudyRead` (`date`, `from`, `project`, `words`, `blocks`, and once
+      checked `answer`, `got`, `main`, `missed`, `fixes`, `done`). `StudyReadCheck {date, answer}` makes one haiku call on
+      the headless path (the text clipped head and tail, as a reply's call is) and reads `GOT: yes|partly|no`, `MAIN`
+      (25 words at most), `MISSED` (for partly and no) and up to 3 `FIX` lines; an answer with no usable `GOT` is a failed
+      call that stores and counts nothing. `date` is today or yesterday: a read finished after midnight is checked, stored
+      and counted in its own day. The first check of a read counts 1 in its day's `reads`; a second check replaces the
+      result and counts nothing. The server does not enforce the 3 to 60 words; the Read tab does.
+    - **Events and state.** The `read` part of `study:changed` goes out when a candidate is kept (with `state`), when the
+      first `StudyRead` of a day picks, and after a check (with `state` and `overview`). `StudyState.readdue` is true while
+      the day has a text (picked, or a candidate it would pick) and no check: it lights the Study tab's dot
+      (`studyTabDot`) for a read alone. `StudyOverview.readdays` (days of this week with a checked read) is the Overview's
+      Slow reads tile. Both are optional on the TS side and read with `=== true` and `?? 0`. The Today card does not read
+      `readdue`: `readCard` (`studytoday.ts`) draws none, ready or done from the day's `StudyRead` itself.
+    - **The cockpit** (`frontend/app/view/study/`): `studyread.ts` is the pure logic (the header line and minutes, the
+      stage the tab shows, the 3 to 60 words a summary needs), `studyreadstore.ts` holds the day's read, the place in it by
+      date, the summary draft and the check in atoms (the Study surface unmounts on a switch) and `startReadFeed` (reloads
+      on `read` and `state`; the Today card and the Read tab both mount it), `studyreadview.tsx` is the Read tab
+      (`study:read`; its keys are `buildStudyReadBindings`). A word picked in the text is added with the source `read`
+      (`StudySource_Read`, tagged `you added`, never Waiting).
+    - **Listen** makes no model call, no network and holds nothing while silent. `studylisten.ts` is pure: a reply's blocks
+      become speech parts (text blocks only; a URL is read as "link", a path as its last segment; a part is 220 characters
+      at most, split at sentence ends) at rate 0.9. `studylistenstore.ts` is the player: one reading at a time in the whole
+      app (`listeningAtom {owner, block}`; the owner is the button's key), speaking through `translatespeech.ts`. Every
+      start and stop raises a generation, and the player keeps `speechEpoch()` from its own last `speak()`, so the
+      `onend`/`onerror` of a cancelled utterance, or of speech another caller started (Quick translate, Today's Listen, the
+      monthly test), never starts the next part. With no speech in the webview nothing starts and nothing throws. Under a
+      study reply the button is in `chatstudyview.tsx` (`ListenRow`), and the block being read wears
+      `data-study-speaking`, which `tailwindsetup.css` tints; the Read tab's Listen uses the same player and attribute.
+      Leaving the surface does not stop a reading.
 
 **Mistake kinds and tips.** A `kind` is one of eight fixed ids (`kinds.go`: `article`, `plural`, `third-s`, `tense`,
 `literal`, `preposition`, `word-order`, `other`). `CategorizeKind` maps free text onto them by a keyword table, on write
@@ -297,14 +346,16 @@ unchanged. Its messages count toward the Monday rule like any agent's.
   Whole-file writes, temp then rename. A word in `words.json` may carry `def` and `syn` (the English meaning and a
   close word), which an older file lacks until the backfill fills them; there is no migration.
 - **This machine** (`<wave data dir>/study/`, never the vault): `notes/<session>.json` (each message's correction and each
-  reply's summary), `interview-index.json`, `counted.json` (the counts already made) and `schedule.json` (the newest
-  start or end of the hours this machine applied). The notes folder and the hours are the per-machine settings
+  reply's summary), `interview-index.json`, `counted.json` (the counts already made), `schedule.json` (the newest
+  start or end of the hours this machine applied) and `reads/<YYYY-MM-DD>.json` (the day's slow-read candidates, its pick
+  and the result of its check; kept 14 days, and never in the vault since it holds an agent's reply). The notes folder and the hours are the per-machine settings
   `study:notesdir` and `study:hours`, in `machineLocalKeys` (`pkg/wconfig/vaultlayer.go`).
 - **`pkg/study`**: `service.go` (the Service), `hooks.go`, `headless.go`, `prompts.go` and `parse.go` (the calls),
   `notes.go`, `state.go`, `words.go` and `srs.go` (notebook and spaced review), `days.go`, `mistakes.go`, `weekly.go`,
   `levels.go`, `todaystore.go`, `practice.go` and `interview.go`; and the tips spec's `kinds.go`, `tipcount.go`,
   `schedule.go`, `daily.go`, `useit.go` and `decks.go` (with `decks/*.json`); and the five-features spec's `define.go`
-  and `wordadd.go` (the English meaning, adding a word and the backfill) and `monthtest.go` (the monthly test).
+  and `wordadd.go` (the English meaning, adding a word and the backfill) and `monthtest.go` (the monthly test); and the
+  Listen and slow read spec's `read.go` (the day's text, its pick, its parts and its check).
 - **`frontend/app/view/study/`**: `studystore.ts` (the ref-counted state feed, `startStudyFeed()`), `studytoggle.ts` and
   `studytogglechip.tsx` (the composer switch), `chatstudy*` (Chat), `studyrail*`, `studytoday*` and `studynotebookview.tsx`
   (the rail's Study tab, in `view/agents/agentrailtabs.ts`), and the Study surface's Overview, Words and Tips views
@@ -312,9 +363,11 @@ unchanged. Its messages count toward the Monday rule like any agent's.
   review card). Quick translate (`view/agents/translatestore.ts`) counts English lookups and adds words to the notebook.
   The five-features spec adds `studyaddword.ts` (`addStudyWord`, the one add every caller uses; Chat's `w` is
   `view/agents/chatquotemenu.tsx` with `chatwordadd.ts`), `studytest*.ts(x)` (the Test tab and its store), `studyagent.ts`
-  and `studytour*.ts(x)`.
+  and `studytour*.ts(x)`. The Listen and slow read spec adds `studylisten.ts` and `studylistenstore.ts` (Listen),
+  `studyread.ts`, `studyreadstore.ts` and `studyreadview.tsx` (the Read tab) and the Slow read card in `studytodayview.tsx`.
 - **The mod and the skill:** `claude/arc-mod/hooks/study-core.ts`, `skills/study/SKILL.md` (`/study`, listed as `arc:study`
   in Claude).
 - **Scenarios** (`scripts/cdp/`): `study-toggle`, `study-chat`, `study-rail` and `study-surface-*`, and the five-features
-  spec's `study-words-add`, `study-chat-add`, `study-test`, `study-agent` and `study-tour`, with the study RPCs stubbed in
-  the page; no real agent runs and no model is called.
+  spec's `study-words-add`, `study-chat-add`, `study-test`, `study-agent` and `study-tour`, and the Listen and slow read
+  spec's `study-read` (and a Listen step in `study-chat`), with the study RPCs stubbed in the page and `speechSynthesis`
+  faked where a step reads aloud; no real agent runs, no model is called and nothing speaks.

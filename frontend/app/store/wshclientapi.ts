@@ -1218,6 +1218,12 @@ export class RpcApiType {
         return client.wshRpcCall("getclaudesession", data, opts);
     }
 
+    // command "getclaudesettingsmodel" [call]
+    GetClaudeSettingsModelCommand(client: WshClient, opts?: RpcOpts): Promise<string> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getclaudesettingsmodel", null, opts);
+        return client.wshRpcCall("getclaudesettingsmodel", null, opts);
+    }
+
     // command "getconsumers" [call]
     GetConsumersCommand(client: WshClient, opts?: RpcOpts): Promise<CommandGetConsumersRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getconsumers", null, opts);
@@ -2124,6 +2130,18 @@ export class RpcApiType {
         return client.wshRpcCall("resumerun", data, opts);
     }
 
+    // command "reviewsidebar" [responsestream]
+	ReviewSidebarCommand(client: WshClient, data: CommandReviewSidebarData, opts?: RpcOpts): AsyncGenerator<SidebarReviewResult, void, boolean> {
+        if (this.mockClient) return this.mockClient.mockWshRpcStream(client, "reviewsidebar", data, opts);
+        return client.wshRpcStream("reviewsidebar", data, opts);
+    }
+
+    // command "reviewsidebarkeep" [call]
+    ReviewSidebarKeepCommand(client: WshClient, data: CommandReviewSidebarKeepData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "reviewsidebarkeep", data, opts);
+        return client.wshRpcCall("reviewsidebarkeep", data, opts);
+    }
+
     // command "reviewtokenestimates" [call]
     ReviewTokenEstimatesCommand(client: WshClient, data: CommandReviewTokenEstimatesData, opts?: RpcOpts): Promise<CommandReviewTokenEstimatesRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "reviewtokenestimates", data, opts);
@@ -2508,6 +2526,18 @@ export class RpcApiType {
         return client.wshRpcCall("studyprompt", data, opts);
     }
 
+    // command "studyread" [call]
+    StudyReadCommand(client: WshClient, opts?: RpcOpts): Promise<StudyRead> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyread", null, opts);
+        return client.wshRpcCall("studyread", null, opts);
+    }
+
+    // command "studyreadcheck" [call]
+    StudyReadCheckCommand(client: WshClient, data: CommandStudyReadCheckData, opts?: RpcOpts): Promise<StudyRead> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyreadcheck", data, opts);
+        return client.wshRpcCall("studyreadcheck", data, opts);
+    }
+
     // command "studyreportretry" [call]
     StudyReportRetryCommand(client: WshClient, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "studyreportretry", null, opts);
@@ -2752,6 +2782,18 @@ export class RpcApiType {
     XmasTreeCommand(client: WshClient, opts?: RpcOpts): Promise<XmasTreeData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "xmastree", null, opts);
         return client.wshRpcCall("xmastree", null, opts);
+    }
+
+    // command "zedfind" [call]
+    ZedFindCommand(client: WshClient, opts?: RpcOpts): Promise<CommandZedFindRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "zedfind", null, opts);
+        return client.wshRpcCall("zedfind", null, opts);
+    }
+
+    // command "zedopen" [call]
+    ZedOpenCommand(client: WshClient, data: CommandZedOpenData, opts?: RpcOpts): Promise<CommandZedOpenRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "zedopen", data, opts);
+        return client.wshRpcCall("zedopen", data, opts);
     }
 
 }

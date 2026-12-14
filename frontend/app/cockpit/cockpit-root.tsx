@@ -150,7 +150,7 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
     );
     useEffect(() => startResMonPolling(), []);
     // Kill the native browser context menu app-wide so it never leaks on elements without a themed
-    // handler (e.g. navrail items). Themed menus (ContextMenuModel) render via portal and are
+    // handler (e.g. a surface's empty space). Themed menus (ContextMenuModel) render via portal and are
     // unaffected — preventDefault only suppresses the native menu. Native stays only inside editable
     // fields, where right-click copy/paste is expected.
     useEffect(() => {

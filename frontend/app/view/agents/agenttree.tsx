@@ -34,6 +34,7 @@ import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import {
     AppWindow,
+    Archive,
     ArrowDown,
     ArrowRight,
     ArrowUp,
@@ -43,9 +44,11 @@ import {
     BookmarkCheck,
     Bot,
     Check,
+    CheckCheck,
     ChevronDown,
     ChevronRight,
     ChevronUp,
+    CircleDot,
     CirclePause,
     Clock,
     Columns2,
@@ -113,8 +116,24 @@ import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "../library/boarddelete";
 import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/boardrename";
 import { showLibraryBoard } from "../library/librarystore";
 import { activeNavRows } from "./activenav";
-import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
-import { blockDropTarget, isBoardsBlock, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
+import {
+    confirmCloseAgents,
+    confirmCloseProject,
+    confirmCloseRun,
+    confirmCloseSession,
+    confirmDeleteAgent,
+} from "./agentactions";
+import {
+    blockDropTarget,
+    canPlaceBlock,
+    EFFORT_PREFIX,
+    isInsideBlock,
+    knownLabels,
+    OTHER_BLOCK,
+    rowBlock,
+    type BlockDrop,
+    type LiveAgent,
+} from "./agentblocks";
 import {
     centerModeAtom,
     heldSelAtom,
@@ -127,15 +146,19 @@ import {
 import { activeGapAtom, beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAtom } from "./agentdragstore";
 import { placementStyle } from "./agentgrid";
 import {
-    blockPlacesAtom,
     autoSortAtom,
+    blockParentsAtom,
+    blockPlacesAtom,
     groupingUnavailableAtom,
     madeBlocksAtom,
     mergeBlockLabels,
+    moveBlockInto,
     moveToBlock,
     moveToNewBlock,
+    placeBlockAt,
     renameBlockLabels,
     runGroupingTurn,
+    syncBlockLinks,
 } from "./agentgroupstore";
 import { agentOwnRamAtom, agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
@@ -205,6 +228,7 @@ import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
 import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
+import { showBrainstorm } from "./brainstormroute";
 import { BrainstormRowLine } from "./brainstormrowline";
 import { runStepView, runTreeText } from "./brainstormrunmodel";
 import { brainstormAtom, shownBrainstormFile } from "./brainstormstore";
@@ -231,6 +255,7 @@ import {
     useCouncils,
 } from "./councilstore";
 import { detachedReadingAtom, dismissDetached, useDetachedPoll } from "./detachedstore";
+import { devRosterAtom, devRosterReadyAtom } from "./devmock";
 import { DigitHint } from "./digithint";
 import { parseDocReview } from "./docreview";
 import { openReview } from "./docreviewstore";
@@ -268,6 +293,7 @@ import { pinMarksAtom, setPinned } from "./pinstore";
 import { collapsedBlocksAtom, collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import {
+    agentsKept,
     blockRenameId,
     boardsKept,
     effortTitleMap,
@@ -276,9 +302,11 @@ import {
     groupingSessions,
     handBlockAgents,
     isLabelBlock,
+    isOrderedBlock,
     itemDropPlan,
     mergeTargets,
     movedByHand,
+    moveIntoTargets,
     moveMenuOf,
     newBlockId,
     renamedBlockKey,
@@ -287,7 +315,7 @@ import {
 import { dockedTerminalAtom } from "./railstore";
 import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { rowCols, type RamReading, type RowCell, type RowColKey } from "./rowcols";
-import { AGENT_TREE_WIDE_PX, agentTreeWidth } from "./rowfields";
+import { AGENT_TREE_PX } from "./rowfields";
 import { rowFieldsAtom } from "./rowfieldsstore";
 import { RenameBox, startRowRename } from "./rowrename";
 import { renamingRowAtom } from "./rowrenameatom";
@@ -369,6 +397,7 @@ import {
     subagentExpanded,
     visibleSubagents,
 } from "./session-models/sessionviewmodel";
+import { ARCHIVE_LABEL, canDeleteAgent, DELETE_AGENT_LABEL } from "./sessiondelete";
 import { sessionsArchiveAtom } from "./sessionsarchivestore";
 import { openSettingsSection } from "./settingsstore";
 import { startingMeta, type StartingRun } from "./startingrunsmodel";
@@ -406,8 +435,8 @@ import {
 } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
 import { blockOrderAtom, setAgentItems, treeModeAtom, treeOrderAtom } from "./treeviewstore";
-import { unreadLabel } from "./unreadagents";
-import { unreadAgentsAtom } from "./unreadagentsstore";
+import { nestedIds, unreadLabel, unreadMenuChoice } from "./unreadagents";
+import { markAllRead, markLastTurnUnread, unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking } from "./wakingstore";
 import { folderName } from "./worktreegone";
 import { goneTerminalIdsAtom } from "./worktreegonestore";
@@ -602,6 +631,27 @@ function runMenuItems(
     return { items, danger };
 }
 
+// Mark as read for an agent with unread turns, Mark as unread for one without (its last finished turn counts again).
+// Left out where a count would be dropped at once (unreadMenuChoice): an agent asking, a run's worker, a dead launch.
+function unreadMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
+    const count = globalStore.get(unreadAgentsAtom).get(agent.id) ?? 0;
+    const agents = globalStore.get(model.agentsAtom);
+    const choice = unreadMenuChoice(count, agent, nestedIds(globalStore.get(model.lineageAtom), agents));
+    if (choice === "read") {
+        return [{ label: "Mark as read", icon: <CheckCheck size={15} />, click: () => markAllRead(agent.id) }];
+    }
+    if (choice === "unread") {
+        return [
+            {
+                label: "Mark as unread",
+                icon: <CircleDot size={15} />,
+                click: () => markLastTurnUnread(model, agent.id),
+            },
+        ];
+    }
+    return [];
+}
+
 // Wake for a sleeping agent, Sleep for an awake idle one that the server may sleep: a terminal, a background agent,
 // a codex agent and anything a run owns (its engine wakes and ends those) are refused there, so the menu leaves
 // them out. A failed Wake toasts here; Sleep owns its confirm and toasts in sleepWithConfirm.
@@ -672,6 +722,8 @@ function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMe
             effortTitles: effortTitleMap(globalStore.get(effortSummariesAtom)),
             order: globalStore.get(blockOrderAtom),
             made: globalStore.get(madeBlocksAtom),
+            // the list is the one the rail draws, child blocks included
+            parents: globalStore.get(blockParentsAtom),
         },
         agent.id
     );
@@ -720,8 +772,34 @@ function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMe
     ];
 }
 
+// An open agent's way out, last in its menus: Archive (a plain row: the conversation stays in History and the reopen chord
+// brings it back), then a red Delete for a Claude agent outside a run (canDeleteAgent). A run's worker passes noDelete: it
+// shares its run with the others. `from` names the menu in the [close] lines.
+function archiveMenuItems(model: AgentsViewModel | undefined, agent: AgentVM, from: string): ContextMenuItem[] {
+    return [
+        {
+            label: ARCHIVE_LABEL,
+            icon: <Archive size={15} />,
+            // not while a wake relaunches it (confirmCloseSession refuses then too)
+            enabled: !isWaking(agent.id),
+            click: () => confirmCloseSession(agent, model, from),
+        },
+        ...(canDeleteAgent(agent)
+            ? [
+                  {
+                      label: DELETE_AGENT_LABEL,
+                      icon: <Trash2 size={15} />,
+                      danger: true,
+                      enabled: !isWaking(agent.id),
+                      click: () => confirmDeleteAgent(agent, from),
+                  },
+              ]
+            : []),
+    ];
+}
+
 // An agent's row menu, which ParentRow and the agent's cell in a split row (SplitCell) share. A lead's row is also its
-// run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Close agent. The lead's terminal is
+// run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Archive. The lead's terminal is
 // the row itself. `later` is whether its transcript is marked to read later. `selection` is what the row's menu offers for
 // the agents picked with it (Discuss together, from two).
 function agentRowMenuItems(
@@ -746,26 +824,20 @@ function agentRowMenuItems(
         idMenuItem(agent),
         ...(lead == null ? [pinMenuItem(model, agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
+        ...unreadMenuItems(model, agent),
         ...moveToBlockMenuItems(model, agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
         ...(runMenu != null ? [{ type: "separator" } as const, ...runMenu.items] : []),
         { type: "separator" },
         ...(runMenu?.danger ?? []),
-        {
-            label: "Close agent",
-            icon: <X size={15} />,
-            danger: true,
-            // not while a wake relaunches it (confirmCloseSession refuses then too)
-            enabled: !isWaking(agent.id),
-            click: () => confirmCloseSession(agent, model, "tree menu"),
-        },
+        ...archiveMenuItems(model, agent, "tree menu"),
     ];
 }
 
 // A board bubble's right-click menu (chatbubbleview.tsx BubbleStack): its chat window first (open or fold it, show the agent
 // alone off the board), then the agent's own items that make sense away from its tree row (no Rename: its box is the
-// row's), Remove from board, and Close agent last.
+// row's), Remove from board, and Archive (and Delete) last.
 export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
     const open = globalStore.get(bubbleOpenAtom).has(agent.id);
     return [
@@ -789,29 +861,19 @@ export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): Context
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
         { type: "separator" },
-        {
-            label: "Close agent",
-            icon: <X size={15} />,
-            danger: true,
-            enabled: !isWaking(agent.id),
-            click: () => confirmCloseSession(agent, model, "bubble menu"),
-        },
+        ...archiveMenuItems(model, agent, "bubble menu"),
     ];
 }
 
 // The short menu of a run's worker or stage row (WorkerRow, StageRow) and of its cell in a split row: the split items
-// (none once the task is `ended`, whose transcript has no terminal to split), a separator, Close agent.
+// (none once the task is `ended`, whose transcript has no terminal to split), a separator, Archive. No Delete: a worker
+// shares its run (canDeleteAgent says no for any agent with a runId).
 function taskRowMenuItems(model: AgentsViewModel, agent: AgentVM, ended = false): ContextMenuItem[] {
     const split = ended ? [] : splitMenuItem(model, agent);
     return [
         ...split,
         ...(split.length > 0 ? [{ type: "separator" as const }] : []),
-        {
-            label: "Close agent",
-            icon: <X size={15} />,
-            danger: true,
-            click: () => confirmCloseSession(agent, undefined, "tree menu"),
-        },
+        ...archiveMenuItems(undefined, agent, "tree menu"),
     ];
 }
 
@@ -962,6 +1024,13 @@ function PaneTag({ model, id }: { model: AgentsViewModel; id: string }) {
                 e.stopPropagation();
                 globalStore.set(model.focusIdAtom, id);
                 showTerminal();
+                // the brainstorm goes through its one door: during the talk phase that is the rail's Brainstorm tab, with
+                // Chat or the terminal staying in the center. The agent is read now, not subscribed to per row
+                const agent = globalStore.get(model.agentsAtom).find((a) => a.id === id);
+                if (!showing && pane === "brainstorm" && agent != null) {
+                    showBrainstorm(agent);
+                    return;
+                }
                 setAgentView(id, showing ? "terminal" : pane, Date.now());
             }}
             title={
@@ -2199,7 +2268,6 @@ function ParentRow({
             {/* a lead's run that landed and still holds sessions: the same ✓, closing the whole run (on the session
                 that started it instead, while that one is open) */}
             {lead != null ? <LandedClose model={model} run={lead.run} variant="chip" /> : null}
-            <ServerMark servers={servers} ports />
             {cols}
         </>
     );
@@ -2404,6 +2472,13 @@ function ParentRow({
                         {badges}
                     </div>
                 )}
+                {/* the dev servers it left running, on a line of their own: on the second line the ports fought the
+                    model, the branch and the columns for room, and most of them went into `+N` */}
+                {servers.length > 0 ? (
+                    <div data-agent-server-line={agent.id} className={cn(CONVERSATION_META, "mt-[3px]")}>
+                        <ServerMark servers={servers} ports />
+                    </div>
+                ) : null}
                 <PermissionRowLine
                     agentId={agent.id}
                     perm={perm}
@@ -2552,9 +2627,8 @@ function RunRow({
             { type: "separator" },
             ...runMenu.danger,
             {
-                label: "Close run",
-                icon: <X size={15} />,
-                danger: true,
+                label: "Archive run",
+                icon: <Archive size={15} />,
                 click: () => confirmCloseRun(run.title, tabIds),
             },
         ];
@@ -2949,14 +3023,7 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
         if (agent == null) {
             return;
         }
-        const items: ContextMenuItem[] = [
-            {
-                label: "Close agent",
-                icon: <X size={15} />,
-                danger: true,
-                click: () => confirmCloseSession(agent, undefined, "tree menu"),
-            },
-        ];
+        const items: ContextMenuItem[] = archiveMenuItems(undefined, agent, "tree menu");
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
     return (
@@ -3202,8 +3269,8 @@ function SleepingCloseButton({
                 confirmCloseSession(agent, model, "tree sleeping ×");
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            title="Close this sleeping agent"
-            aria-label={`Close ${agent.name}`}
+            title="Archive this sleeping agent"
+            aria-label={`Archive ${agent.name}`}
             className={cn(
                 "pointer-events-none absolute top-1/2 flex h-[18px] -translate-y-1/2 w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
                 marked ? "right-[4px]" : "right-0",
@@ -3322,6 +3389,7 @@ function DraftWord({ id }: { id: string }) {
 }
 
 // a row under a folder row sits one step in; a list the project filter left flat has no folder to sit under
+const FOLDER_INDENT_PX = 14;
 const UNDER_FOLDER = "pl-[14px]";
 const rowIndent = (filtered: boolean): string | undefined => (filtered ? undefined : UNDER_FOLDER);
 
@@ -4887,7 +4955,14 @@ function useGapDrop(id: string, ok: boolean, drop: () => void): boolean {
 // the line is drawn. `end` is the gap after the list's last row, which hangs off that row's bottom edge.
 const gapClass = (end?: boolean) =>
     cn("pointer-events-none absolute inset-x-0 z-10 h-[6px]", end ? "bottom-[-3px]" : "top-[-3px]");
-const GapLine = () => <div className="absolute inset-x-[8px] top-[2px] h-[2px] bg-accent" />;
+// `level`: how many blocks deep the gap sits (a gap among a parent's child blocks), which steps the line in as the rows of
+// those blocks are
+const GapLine = ({ level = 0 }: { level?: number }) => (
+    <div
+        className="absolute inset-x-[8px] top-[2px] h-[2px] bg-accent"
+        style={level > 0 ? { marginLeft: LEVEL_PX * level } : undefined}
+    />
+);
 
 // The gap a list drag over a part of the list means: the one whose line is nearest the pointer (treeorder.ts
 // nearestGap), so the whole height of every row takes the drop, the rows under an item (its workers, its terminal)
@@ -4996,33 +5071,68 @@ function TreeGap({
 }
 
 // A place where a dragged block divider may land (agentblocks.ts blockDropTarget): right above a block's divider, or at the
-// end of the blocks. `before` is the key of the block it would go right before, null for the end. The same edge and
-// accent line as TreeGap; a drop reorders the blocks (blockOrderAtom) and leaves the agents inside them as they were.
+// end of a level's blocks. `before` is the key of the block it would go right before, null for the end of its level, and
+// `parent` the level the gap belongs to: the block whose child blocks it lies among, null for the top level. `ok` is
+// whether the dragged block may land there (canPlaceBlock): a gap among another block's children, or inside the dragged
+// block, is drawn but refuses, so it lights no line and the cursor says no. The same edge and accent line as TreeGap; a
+// drop files the block at that level and place (placeBlockAt: it marks the block placed by hand only when its level
+// changes) and leaves the agents inside it as they were.
 function BlockGap({
     id,
     before,
+    parent,
+    level,
+    ok,
     dragged,
     shown,
     end,
 }: {
     id: string;
     before: string | null;
+    parent: string | null;
+    level: number;
+    ok: boolean;
     dragged: string;
     shown: readonly string[]; // the block keys as drawn, which seed the order when the person never stored one
     end?: boolean;
 }) {
-    const on = useGapDrop(id, true, () =>
-        globalStore.set(blockOrderAtom, moveBlock(globalStore.get(blockOrderAtom), dragged, before, shown))
-    );
+    const on = useGapDrop(id, ok, () => void placeBlockAt(dragged, parent, before, shown));
     return (
         <div
             data-drop-gap={id}
             data-block-gap={before ?? "end"}
+            data-block-gap-parent={parent ?? ""}
             data-block-gap-on={on ? "" : undefined}
+            data-block-gap-refused={ok ? undefined : ""}
             className={gapClass(end)}
         >
-            {on ? <GapLine /> : null}
+            {on ? <GapLine level={level} /> : null}
         </div>
+    );
+}
+
+// By work's nested blocks (spec D10): a row `level` blocks deep is drawn `level` steps in, LEVEL_PX each beyond the folder's
+// own indent `base`, and a 1px guide per step runs down its wrapper through the chevron column of the block at that step
+// (the divider's 10px padding and the middle of its 10px chevron), as a nested agent's own guides do (Guides). A row at
+// level 0 is drawn as it always was.
+const BLOCK_GUIDE_PX = 15;
+
+function blockLevelPad(level: number, base: number): React.CSSProperties | undefined {
+    return level > 0 ? { paddingLeft: base + LEVEL_PX * level } : undefined;
+}
+
+function BlockGuides({ level, base }: { level: number; base: number }) {
+    return (
+        <>
+            {Array.from({ length: level }, (_, i) => (
+                <span
+                    key={i}
+                    aria-hidden
+                    className="pointer-events-none absolute inset-y-0 w-px bg-edge-strong"
+                    style={{ left: base + BLOCK_GUIDE_PX + LEVEL_PX * i }}
+                />
+            ))}
+        </>
     );
 }
 
@@ -5031,6 +5141,20 @@ export type DividerBlock = NonNullable<Extract<ProjectTreeRow, { kind: "divider"
 // The initiatives the Brief last loaded (briefingstore.ts), which By work's blocks take their titles from. The selection
 // keeps the array across the briefing's loading flag, so the tree is drawn again only when the summaries move.
 const effortSummariesAtom = selectAtom(briefingStateAtom, (s) => s.snapshot?.state.efforts);
+
+// What the links' prune (syncBlockLinks) reads, as strings so the tree redraws for it only when a block could change:
+// the roster, one line per agent with the two things that decide its block (its session and its initiative:
+// agentblocks.ts blockKeyOf); and the oids of the initiatives the Brief last loaded, sorted, one per line, or null while
+// the Brief has not loaded them in full (sources.efforts), when no initiative's link may be pruned.
+const blockRosterKeyAtom = atom((get) =>
+    get(devRosterAtom)
+        .map((a) => `${laterKey(a.transcriptPath) ?? ""}\t${a.effortId ?? ""}`)
+        .join("\n")
+);
+const blockEffortsKeyAtom = atom((get): string | null => {
+    const state = get(briefingStateAtom).snapshot?.state;
+    return state?.sources?.efforts === true ? [...effortTitleMap(state.efforts).keys()].sort().join("\n") : null;
+});
 
 // The mark of a block the model made: eight short rays, as the board draws it.
 function SparkMark() {
@@ -5222,11 +5346,14 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 
 // A block's divider in By work (flatlist.ts's `divider` row that carries a `block`): a thin row, not an agent row. A 10px
 // mark for where the block came from, the label at 11px in medium `secondary`, the count in `ink-faint`, then a 1px rule to
-// the right edge: no caps, no background, no box, one step of tone and a rule. Every block but Other drags, which reorders
-// the blocks (Other is always last), and a label block's right-click menu renames it or merges it into another block.
+// the right edge: no caps, no background, no box, one step of tone and a rule. Every block drags, Other and Boards too,
+// which reorders the blocks (and, dropped in a gap among the blocks of another level, moves a nested block out), and a work
+// block's right-click menu moves it into another block: a label block's also renames it or merges it into another block.
+// `depth` is how many blocks deep the divider is drawn (0 at the top level); the row's wrapper steps it in.
 // A press on the chevron, the mark or the label folds the block (its rows go, the divider stays) or opens it again; every
 // block starts open. A folded block keeps the agent open and the ones asking drawn under its divider. A Boards divider
-// (By work's and Flat's Boards block, a folder's in By project) is drawn by the same component, with no drag and no menu,
+// (By work's and Flat's Boards block, a folder's in By project) is drawn by the same component, with no menu (it drags
+// only in By work),
 // and goes by `data-boards-divider` instead of `data-block-divider`, which names a work block; folded, it keeps the board
 // on the stage and the unread ones drawn.
 // A folded block whose shut agents finished turns you have not read carries their count (`unread`), as an agent's row does.
@@ -5237,6 +5364,7 @@ export function BlockDivider({
     onMenu,
     drag,
     unread = 0,
+    depth = 0,
     note,
     trailing,
 }: {
@@ -5246,6 +5374,7 @@ export function BlockDivider({
     onMenu?: (e: React.MouseEvent) => void;
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
     unread?: number;
+    depth?: number;
     // what a folded divider says after its count in place of "N asleep" (another machine's states at its last read)
     note?: string;
     // drawn after the rule (another machine's "read 3m ago" and its refresh)
@@ -5264,6 +5393,7 @@ export function BlockDivider({
         <div
             {...identity}
             data-block-source={block.source}
+            data-block-depth={depth}
             data-block-count={block.count}
             data-block-folded={open ? undefined : ""}
             draggable={drag != null && !renaming ? true : undefined}
@@ -5504,8 +5634,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const pinnedList = useAtomValue(pinnedProjectsAtom);
     const center = useAtomValue(centerModeAtom);
     const overviewProject = useAtomValue(overviewProjectAtom);
-    // 280px while RAM and tokens are both on; either one off and the tree is back to 248px (rowfields.ts)
-    const wide = agentTreeWidth(useAtomValue(rowFieldsAtom)) === AGENT_TREE_WIDE_PX;
     // One tree per project: each project's live agents, a divider, then its terminals and tools (projectTree), a collapsed
     // project folding to its folder row. Ended conversations are the Library surface's.
     const filter = useAtomValue(model.projectFilterAtom);
@@ -5640,6 +5768,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // loaded once when none is in, as the Cockpit does for a conductor. A title it is not holding shows as the oid.
     const blockPlaces = useAtomValue(blockPlacesAtom);
     const madeBlocks = useAtomValue(madeBlocksAtom);
+    // where each child block sits (session:blockparents): the cut draws it inside its parent, and the rail prunes the links
+    // that lost their meaning
+    const blockParents = useAtomValue(blockParentsAtom);
     const blockOrder = useAtomValue(blockOrderAtom);
     const effortSummaries = useAtomValue(effortSummariesAtom);
     const effortTitles = useMemo(() => effortTitleMap(effortSummaries), [effortSummaries]);
@@ -5652,10 +5783,37 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const blocks = useMemo(
         () =>
             mode === "work"
-                ? { places: blockPlaces, effortTitles, order: blockOrder, now: minute * 60_000, made: madeBlocks }
+                ? {
+                      places: blockPlaces,
+                      effortTitles,
+                      order: blockOrder,
+                      now: minute * 60_000,
+                      made: madeBlocks,
+                      parents: blockParents,
+                  }
                 : undefined,
-        [mode, blockPlaces, effortTitles, blockOrder, minute, madeBlocks]
+        [mode, blockPlaces, effortTitles, blockOrder, minute, madeBlocks, blockParents]
     );
+    // The links prune (agentgroupstore.ts syncBlockLinks): on every change of the places, the links, the roster or the
+    // initiatives, in any mode, once the roster is ready (devRosterReadyAtom: seeded, and in a dev build the fixture fetch
+    // settled). Seeded alone is not enough: until a dev fixture lands, devRosterAtom is still the live roster, which does
+    // not hold the fixture's agents, so the prune would read every link as dead and write it away on each boot. The roster is
+    // every agent the sidebar's source holds, asleep ones too, never the drawn rows (a project filter cuts those); the
+    // initiatives are passed only when the Brief loaded them in full, so one it has not loaded is not read as gone. Both are
+    // read as strings, so a redraw comes only when a block could change; the write happens only when the map changes.
+    const rosterKey = useAtomValue(blockRosterKeyAtom);
+    const effortsKey = useAtomValue(blockEffortsKeyAtom);
+    const rosterReady = useAtomValue(devRosterReadyAtom);
+    useEffect(() => {
+        if (!rosterReady) {
+            return;
+        }
+        const live: LiveAgent[] = globalStore
+            .get(devRosterAtom)
+            .map((a) => ({ sessionId: laterKey(a.transcriptPath), effortId: a.effortId }));
+        const efforts = effortsKey == null ? undefined : new Set(effortsKey === "" ? [] : effortsKey.split("\n"));
+        void syncBlockLinks(live, efforts);
+    }, [rosterReady, rosterKey, effortsKey, blockPlaces, blockParents]);
     // the line under the Other block while the grouping turn has no key to run on, whether Auto sort is on, and the
     // divider being renamed
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
@@ -5697,11 +5855,15 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, blocks });
     // the blocks the person folded (By work's, and the Boards dividers of every mode): their dividers are marked, and
     // their rows stay in the list but shut (`shut[i]`), so they close on the spring instead of leaving it, and open from
-    // where they are (foldmotion.ts shutVariants). The item of the agent open and of one asking you stay drawn under the
-    // fold, and under Boards the board on the stage and those with a drawing you have not seen
+    // where they are (foldmotion.ts shutVariants). The item of the agent open, of one asking you, one working and one
+    // with a turn you have not read stay drawn under the fold, and under Boards the board on the stage and those with a
+    // drawing you have not seen
     const stageBoard = useAtomValue(stageShownAtom(model));
     const keptBoards = useMemo(() => boardsKept(stageBoard, unreadBoards), [stageBoard, unreadBoards]);
-    const { rows, shut } = foldMarks(orderedRows, collapsedBlocks, focusId, keptBoards);
+    const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
+    // `levels[i]` is how many blocks deep row `i` is drawn: its own `blockDepth`, or the folded divider's for a row kept under
+    // a fold (the rows keep their own `blockDepth`, so a kept agent's drag still knows its real block)
+    const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards);
     // a folded block still says how many finished turns wait to be read under it
     const unreadByBlock = foldedUnread(rows, shut, unreadAgents);
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
@@ -5743,8 +5905,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // where each agent's row is, for a hovered run to light its origin's row, or the fold that hides it
     const originTargets = originLitTargets(rows, tree, roots);
     useLayoutEffect(() => setOriginTargets(originTargets));
-    // which item each drawn agent moves with, so a message you send it brings that item to the top (bumpAgentInTree)
-    useLayoutEffect(() => setAgentItems(agentItemKeys(orderedRows)));
+    // which item each drawn agent moves with, so a message you send it brings that item to the top (bumpAgentInTree),
+    // and the items drawn, whose keys that send's cut of the order spares
+    useLayoutEffect(() => setAgentItems(agentItemKeys(orderedRows), itemKeys));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
     useTreeMoveLog(orderedRows, agents, order, waits, pinnedAgents);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
@@ -5904,12 +6067,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     click: () => showCouncilSetupWithAgents(seats, model),
                 });
             }
-            // from two on: one row's own menu has Close agent
+            // from two on: one row's own menu has Archive
             if (picked.length >= 2 && closable.agents.length + closable.runs.length > 0) {
                 items.push({
                     label: closePickedLabel(closable.agents, closable.runs),
-                    icon: <X size={15} />,
-                    danger: true,
+                    icon: <Archive size={15} />,
                     click: () => closePicked(closable),
                 });
             }
@@ -5980,16 +6142,33 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             }
             const atEnd = at === rows.length - 1;
             if (isDividerDrag(treeDrag)) {
-                const top = blockDropTarget(rows, at).before;
-                const last = atEnd ? blockDropTarget(rows, rows.length).before : undefined;
+                // a gap offers the dragged block its level (blockDropTarget's `parent`); one among another block's children
+                // is drawn but refuses (canPlaceBlock)
+                const dragged = treeDrag.divider;
+                const blockGap = (id: string, drop: BlockDrop, end?: boolean): React.ReactNode => {
+                    if (drop.before === undefined) {
+                        return null;
+                    }
+                    const parent = drop.parent ?? null;
+                    const parentRow =
+                        parent == null ? undefined : rows.find((x) => x.kind === "divider" && x.block?.key === parent);
+                    return (
+                        <BlockGap
+                            id={id}
+                            before={drop.before}
+                            parent={parent}
+                            level={parent == null ? 0 : (parentRow?.blockDepth ?? 0) + 1}
+                            ok={canPlaceBlock(rows, dragged, drop)}
+                            dragged={dragged}
+                            shown={shownBlocks}
+                            end={end}
+                        />
+                    );
+                };
                 return (
                     <>
-                        {top !== undefined ? (
-                            <BlockGap id={`b${at}`} before={top} dragged={treeDrag.divider} shown={shownBlocks} />
-                        ) : null}
-                        {last !== undefined ? (
-                            <BlockGap id="bend" before={last} dragged={treeDrag.divider} shown={shownBlocks} end />
-                        ) : null}
+                        {blockGap(`b${at}`, blockDropTarget(rows, at))}
+                        {atEnd ? blockGap("bend", blockDropTarget(rows, rows.length), true) : null}
                     </>
                 );
             }
@@ -6029,14 +6208,15 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             // the drop also needs the block the item is drawn under (railblocks.ts itemDropPlan: a board's is its
             // Boards divider's, in every mode) and under By work the session that files it; a pinned agent has no block
             // of its own to leave, and a board, a council, a run with no lead or an agent with no transcript no session
-            // to file
+            // to file. Its block is read from its own row (rowBlock: the divider at its own depth), which a block's child
+            // blocks before it do not change, and which a row kept under a fold keeps true (levels move only where it is drawn)
             const head = row.kind === "parent" || row.kind === "lead" ? row.agent : undefined;
             const item: TreeItemDrag = {
                 key: itemKey,
                 pinned,
                 project: row.project,
                 ...(mode === "work" && head != null && !pinned ? { session: laterKey(head.transcriptPath) } : {}),
-                ...(!pinned ? { block: blockDropTarget(rows, i).inside ?? undefined } : {}),
+                ...(!pinned ? { block: rowBlock(rows, i) ?? undefined } : {}),
             };
             return (
                 <div
@@ -6050,17 +6230,23 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         };
         // the rows other than an agent's slide into place but never fade: a terminal and a divider
         // come and go with no entrance or exit of their own, save when their folder folds or opens
+        // how many blocks deep this row is drawn (nested blocks, By work): its wrapper steps in and draws a guide per step
+        const level = levels[i] ?? 0;
+        const levelBase = filtered ? 0 : FOLDER_INDENT_PX;
         const plain = (key: string, body: React.ReactNode) => (
             <motion.div
                 key={key}
                 layout="position"
                 className={cn("relative", rowIndent(filtered))}
+                style={blockLevelPad(level, levelBase)}
+                data-block-level={level > 0 ? level : undefined}
                 variants={blockShut(foldVariants(foldAt[i]), r)}
                 custom={fold}
                 initial={foldIn(i) ? "foldIn" : false}
                 animate={shut?.[i] ? "shut" : "animate"}
                 exit="exit"
             >
+                {level > 0 ? <BlockGuides level={level} base={levelBase} /> : null}
                 {gaps(i)}
                 {dragHandle(r, body)}
             </motion.div>
@@ -6128,11 +6314,13 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             onToggle={() =>
                                 globalStore.set(collapsedBlocksAtom, toggleFold(collapsedBlocks, block.key))
                             }
+                            depth={level}
                             renaming={renamingRow === blockRenameId(block.key)}
-                            onMenu={isLabelBlock(block.key) ? (e) => openBlockMenu(block, e) : undefined}
-                            // Other is always last and Boards stands before it: neither has a place in the block order
+                            onMenu={offersBlockMenu(block.key) ? (e) => openBlockMenu(block, e) : undefined}
+                            // every block of By work drags, Other and Boards too; a folder's Boards divider in By
+                            // project, and Flat's lone Boards divider, stay put
                             drag={
-                                block.key === OTHER_BLOCK || isBoardsBlock(block.key)
+                                mode !== "work" || !isOrderedBlock(block.key)
                                     ? undefined
                                     : {
                                           start: (e) => beginTreeDrag(e, { divider: block.key }),
@@ -6344,12 +6532,15 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 key={key}
                 layout="position"
                 className={cn("relative", rowIndent(filtered))}
+                style={blockLevelPad(level, levelBase)}
+                data-block-level={level > 0 ? level : undefined}
                 variants={blockShut(foldVariants(foldAt[i], cardVariants), r)}
                 custom={fold}
                 initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
                 animate={shut?.[i] ? "shut" : "animate"}
                 exit="exit"
             >
+                {level > 0 ? <BlockGuides level={level} base={levelBase} /> : null}
                 <AnimatePresence initial={false}>
                     {newBlockHere ? <NewBlockRow key="new-block" at={newBlockAt} /> : null}
                 </AnimatePresence>
@@ -6359,32 +6550,72 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         );
     };
 
-    // A label block's divider menu: Rename (the name edited in place) and Merge into…, which folds the block into another
-    // one, an initiative's too (Other is no target). An initiative's block and Other have no menu: nothing is behind them.
+    // Whether a block's divider has a menu (spec D9): a label block always (Rename), an initiative's block when it has
+    // somewhere to move into; Other and Boards never.
+    function offersBlockMenu(key: string): boolean {
+        return isLabelBlock(key) || (key.startsWith(EFFORT_PREFIX) && moveIntoTargets(rows, key).length > 0);
+    }
+
+    // Move into…: the block `key` becomes a child block of `parent`, which stays a block of its own (a merge folds it away). The
+    // target and every folded block above it open first (the links say who is above), so the moved block stays in view: a block
+    // that vanished under a fold after a pick would read as lost.
+    function moveBlockIntoOpen(key: string, parent: string): void {
+        const folded = globalStore.get(collapsedBlocksAtom);
+        const links = globalStore.get(blockParentsAtom);
+        const open = folded.filter((k) => !isInsideBlock(links, parent, k));
+        if (open.length !== folded.length) {
+            globalStore.set(collapsedBlocksAtom, open);
+        }
+        void moveBlockInto(key, parent);
+    }
+
+    // A work block's divider menu: a label block's Rename (the name edited in place) and Merge into…, which folds the block
+    // into another one, an initiative's too (Other is no target); and, for either kind, Move into…, which keeps the block as
+    // a child block of another one (its own children and everything under them go with it). An initiative's block has Move
+    // into… only: its title is the initiative's, and a merge folds a label away. Other and Boards have no menu.
     function openBlockMenu(block: DividerBlock, e: React.MouseEvent): void {
-        const into = mergeTargets(rows, block.key);
-        ContextMenuModel.getInstance().showContextMenu(
-            [
-                {
-                    label: "Rename",
-                    icon: <Pencil size={15} />,
-                    click: () => globalStore.set(renamingRowAtom, blockRenameId(block.key)),
-                },
-                ...(into.length > 0
-                    ? [
-                          {
-                              label: "Merge into…",
-                              icon: <ArrowRight size={15} />,
-                              submenu: into.map((t) => ({
-                                  label: t.label,
-                                  click: () => void mergeBlockLabels(block.key, t.key),
-                              })),
-                          },
-                      ]
-                    : []),
-            ],
-            e
-        );
+        const label = isLabelBlock(block.key);
+        const into = label ? mergeTargets(rows, block.key) : [];
+        const nest = moveIntoTargets(rows, block.key);
+        const items: ContextMenuItem[] = [
+            ...(label
+                ? [
+                      {
+                          label: "Rename",
+                          icon: <Pencil size={15} />,
+                          click: () => globalStore.set(renamingRowAtom, blockRenameId(block.key)),
+                      },
+                  ]
+                : []),
+            ...(into.length > 0
+                ? [
+                      {
+                          label: "Merge into…",
+                          icon: <ArrowRight size={15} />,
+                          submenu: into.map((t) => ({
+                              label: t.label,
+                              click: () => void mergeBlockLabels(block.key, t.key),
+                          })),
+                      },
+                  ]
+                : []),
+            ...(nest.length > 0
+                ? [
+                      {
+                          label: "Move into…",
+                          icon: <FolderInput size={15} />,
+                          submenu: nest.map((t) => ({
+                              label: t.label,
+                              attrs: { "data-move-into": t.key },
+                              click: () => moveBlockIntoOpen(block.key, t.key),
+                          })),
+                      },
+                  ]
+                : []),
+        ];
+        if (items.length > 0) {
+            ContextMenuModel.getInstance().showContextMenu(items, e);
+        }
     }
 
     return (
@@ -6410,10 +6641,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             }}
             // a run's row that goes from under the pointer fires no leave of its own: leaving the tree clears its light
             onPointerLeave={() => globalStore.set(hoveredOriginAtom, null)}
-            className={cn(
-                "relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface outline-none",
-                wide ? "w-[280px]" : "w-[248px]"
-            )}
+            // one fixed width, whichever row fields are on (AGENT_TREE_PX in rowfields.ts)
+            style={{ width: AGENT_TREE_PX }}
+            className="relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface outline-none"
         >
             <PanelWeb />
             <TreeSpider sensing={asking > 0} />

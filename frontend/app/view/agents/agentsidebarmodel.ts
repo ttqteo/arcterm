@@ -334,7 +334,11 @@ export function councilRowsByProject(
     return out;
 }
 
-export type ProjectTreeRow =
+// Every row may carry `blockDepth`: how many blocks deep By work draws it (flatlist.ts blockRows), absent at the top level
+// and in every other mode. On a divider it is the block's own depth, on any other row the depth of the block it belongs to.
+export type ProjectTreeRow = ProjectTreeRowKind & { blockDepth?: number };
+
+type ProjectTreeRowKind =
     // a project's folder: the agents it holds (done workers aside), the terminals and the held services it lists, the
     // agents among them waiting on you, and those working now. A pinned folder says so, and `empty` when it holds no
     // row at all (projectTree's `pinned`); both are left out on the others.

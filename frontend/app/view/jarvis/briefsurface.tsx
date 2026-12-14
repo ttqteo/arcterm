@@ -41,7 +41,9 @@ import { RollingCount } from "@/app/view/agents/rollingcount";
 import { resumePausedRun, resumingRunIdsAtom } from "@/app/view/agents/runactions";
 import { leadAsker } from "@/app/view/agents/runmodel";
 import { queuedRowsAtom, useRunQueueFeed } from "@/app/view/agents/runqueuestore";
+import { SessionPeek } from "@/app/view/agents/sessionpeek";
 import {
+    handSession,
     lookupSessions,
     overlayLive,
     sessionLookupAtom,
@@ -843,21 +845,30 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         () => capRegion(laterAll, LATER_CAP, foldOpen(laterOpen, query)),
         [laterAll, laterOpen, query]
     );
-    // a live session's agent, an ended one's transcript; never a launch
+    // the session read in the Quick look dialog (sessionpeek.tsx) over the Brief; never a launch. Its Open leaves the
+    // Brief: a live session's agent, an ended one's transcript
+    const [laterPeek, setLaterPeek] = useState<LiveSession | null>(null);
     const openLater = useCallback(
         (r: LaterRow<LiveSession>) => {
-            const s = r.session;
-            if (s == null) {
+            if (r.session == null) {
                 return;
             }
             setStoredCursor(r.navId);
+            setLaterPeek(r.session);
+        },
+        [setStoredCursor]
+    );
+    const openLaterFull = useCallback(
+        (s: LiveSession) => {
+            setLaterPeek(null);
             if (s.live) {
                 runSessionPrimary(model, s);
             } else {
+                handSession(s);
                 showLibrarySession(model, `${s.runtime}:${s.id}`);
             }
         },
-        [model, setStoredCursor]
+        [model]
     );
     const resumeLater = useCallback(
         (r: LaterRow<LiveSession>) => {
@@ -2704,6 +2715,8 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
                 Mounted here rather than beside the surface switch because it is the Brief's own overlay —
                 the three-pane composition opens a record on the Stage instead. */}
             <BriefPeek model={model} />
+            {/* For later's Quick look: a row's click reads its session here, without leaving the Brief */}
+            <SessionPeek model={model} session={laterPeek} onClose={() => setLaterPeek(null)} onOpen={openLaterFull} />
             {/* the detail sheet, drawing the surface's active subject: a channel's run body (or its launcher), an
                 initiative (initiativesheet.tsx), a council's report or a queued plan. */}
             <BriefSheet model={model} />
