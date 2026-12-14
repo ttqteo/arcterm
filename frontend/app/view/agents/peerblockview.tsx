@@ -19,6 +19,7 @@ import type { AgentsViewModel } from "./agents";
 import { BlockDivider, CONVERSATION_META, RuntimeGlyph, SleepGlyph, Slot, type DividerBlock } from "./agenttree";
 import type { ShownState } from "./bgactivity";
 import {
+    machineShort,
     peerAgentMeta,
     peerAgentName,
     peerBlockList,
@@ -78,39 +79,45 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
     const { shown, elsewhere } = peerInProject(list.agents, project);
     const block: DividerBlock = {
         key: `*peer:${machine}`,
-        label: machine,
+        label: machineShort(machine),
         count: read && list.err === "" ? shown.length : -1,
         source: "machine",
         folded: !open,
     };
     // folded, the divider keeps what the last read saw; nothing before the first
-    const note = !read
-        ? project || undefined
-        : list.err !== ""
-          ? "offline"
-          : [project, peerCountsLine(shown)].filter(Boolean).join(" · ");
-    const trailing = !open ? null : list.reading ? (
-        <span role="status" className="flex-none text-[11px] text-ink-faint">
-            reading…
-        </span>
-    ) : read ? (
+    const note = !read ? undefined : list.err !== "" ? "offline" : peerCountsLine(shown);
+    // the project is the second step of the divider's path: drawn once the machine was read (its menu lists what the
+    // read saw), or before it when a project is picked, so the narrowing always shows
+    const pickable = project !== "" || (read && list.err === "");
+    const labelTail = !pickable ? null : (
         <>
-            {list.err === "" ? <ProjectPicker machine={machine} project={project} agents={list.agents} /> : null}
-            <span data-peer-read-at className="flex-none text-[11px] tabular-nums text-ink-faint">
-                {readAgoLine(list.readAt, now)}
+            <span aria-hidden className="flex-none text-[11px] text-ink-faint">
+                /
             </span>
-            <button
-                type="button"
-                data-peer-refresh={machine}
-                aria-label={`Read ${machine}'s agents again`}
-                title="Read again"
-                onClick={() => void readPeerList(machine)}
-                className="-my-[2px] -mr-[4px] flex h-[20px] w-[20px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-muted outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
-            >
-                <RotateCw size={11} strokeWidth={2} aria-hidden />
-            </button>
+            <ProjectPicker machine={machine} project={project} agents={list.agents} />
         </>
-    ) : null;
+    );
+    const ago = readAgoLine(list.readAt, now);
+    // the read's age is the refresh's tooltip, not a word on the divider: the rail is too narrow for both and the path
+    const trailing = !open ? null : (
+        <button
+            type="button"
+            data-peer-refresh={machine}
+            data-peer-reading={list.reading ? "" : undefined}
+            aria-label={list.reading ? `Reading ${machine}'s agents` : `Read ${machine}'s agents again`}
+            title={list.reading ? "Reading…" : read ? `${ago[0].toUpperCase()}${ago.slice(1)}. Read again` : "Read"}
+            disabled={list.reading}
+            onClick={() => void readPeerList(machine)}
+            className="-my-[2px] -mr-[4px] flex h-[20px] w-[20px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-muted outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:hover:bg-transparent"
+        >
+            <RotateCw
+                size={11}
+                strokeWidth={2}
+                aria-hidden
+                className={cn(list.reading && "animate-spin motion-reduce:animate-none")}
+            />
+        </button>
+    );
     const view = peerBlockList(shown, false);
     const rest = peerBlockList(shown, true).asleep.slice(view.asleep.length);
     return (
@@ -121,6 +128,8 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                 onToggle={() => togglePeerBlock(machine)}
                 note={note}
                 trailing={trailing}
+                labelTitle={machine}
+                labelTail={labelTail}
             />
             <AnimatePresence initial={false}>
                 {open ? (
@@ -145,7 +154,14 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                         ) : (
                             <>
                                 {[...view.awake, ...view.asleep].map((a) => (
-                                    <PeerRow key={a.tabid} model={model} machine={machine} agent={a} now={now} />
+                                    <PeerRow
+                                        key={a.tabid}
+                                        model={model}
+                                        machine={machine}
+                                        agent={a}
+                                        now={now}
+                                        narrowed={project !== ""}
+                                    />
                                 ))}
                                 <AnimatePresence initial={false}>
                                     {all && rest.length > 0 ? (
@@ -157,6 +173,7 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                                                     machine={machine}
                                                     agent={a}
                                                     now={now}
+                                                    narrowed={project !== ""}
                                                 />
                                             ))}
                                         </motion.div>
@@ -236,12 +253,12 @@ function ProjectPicker({ machine, project, agents }: { machine: string; project:
             }
             onClick={open}
             className={cn(
-                "-my-[2px] flex h-[20px] min-w-0 max-w-[120px] flex-shrink cursor-pointer items-center gap-[3px] rounded-[4px] px-[5px] text-[11px] outline-none hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-accent",
-                project ? "text-secondary" : "text-muted hover:text-secondary"
+                "-mx-[3px] -my-[2px] flex h-[20px] min-w-0 cursor-pointer items-center gap-[2px] rounded-[4px] px-[3px] text-[11px] outline-none hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-accent",
+                project ? "font-medium text-secondary" : "text-muted hover:text-secondary"
             )}
         >
-            <span className="min-w-0 truncate">{project || "All projects"}</span>
-            <ChevronDown size={10} strokeWidth={2} aria-hidden className="flex-none" />
+            <span className="min-w-0 truncate">{project || "all"}</span>
+            <ChevronDown size={10} strokeWidth={2} aria-hidden className="flex-none text-muted" />
         </button>
     );
 }
@@ -291,11 +308,14 @@ function PeerRow({
     machine,
     agent,
     now,
+    narrowed,
 }: {
     model: AgentsViewModel;
     machine: string;
     agent: AgentInfo;
     now: number;
+    // the block shows one project: the row leaves it out of its meta line
+    narrowed: boolean;
 }) {
     const center = useAtomValue(centerModeAtom);
     const sel = useAtomValue(peerSelAtom);
@@ -344,7 +364,7 @@ function PeerRow({
                 <span className={cn("flex-none", STATE_TEXT[agent.state] ?? "text-muted")}>
                     {peerStateWord(agent.state)}
                 </span>
-                <span className="min-w-0 truncate">{peerAgentMeta(agent, now)}</span>
+                <span className="min-w-0 truncate">{peerAgentMeta(agent, now, !narrowed)}</span>
             </div>
         </div>
     );

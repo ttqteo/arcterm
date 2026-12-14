@@ -5367,6 +5367,8 @@ export function BlockDivider({
     depth = 0,
     note,
     trailing,
+    labelTitle,
+    labelTail,
 }: {
     block: DividerBlock;
     renaming: boolean;
@@ -5377,8 +5379,12 @@ export function BlockDivider({
     depth?: number;
     // what a folded divider says after its count in place of "N asleep" (another machine's states at its last read)
     note?: string;
-    // drawn after the rule (another machine's "read 3m ago" and its refresh)
+    // drawn after the rule (another machine's refresh)
     trailing?: React.ReactNode;
+    // the label's tooltip when the label is shortened (another machine's full name)
+    labelTitle?: string;
+    // drawn right after the label, before the count (another machine's project picker, the second step of its path)
+    labelTail?: React.ReactNode;
 }) {
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
@@ -5428,7 +5434,7 @@ export function BlockDivider({
                 {renaming ? null : (
                     <span
                         data-block-label
-                        title={block.label}
+                        title={labelTitle ?? block.label}
                         className="min-w-0 truncate text-[11px] font-medium text-secondary"
                     >
                         {block.label}
@@ -5436,6 +5442,7 @@ export function BlockDivider({
                 )}
             </button>
             {renaming ? <BlockRenameBox blockKey={block.key} initial={block.label} /> : null}
+            {labelTail}
             {block.count >= 0 ? (
                 <span data-block-count-text className="flex-none text-[11px] tabular-nums text-ink-faint">
                     {block.count}
