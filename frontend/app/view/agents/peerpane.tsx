@@ -2,25 +2,37 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The page of an agent on the person's other machine, in the Agent surface's centre (`peer` mode, agentcenter.ts). Its
-// terminal stays on that machine: the page shows the agent's last answer, read when the page opens (unless one read in
-// the same state stands) and on Read again, and sends it the person's prompt as typed there (peerblockstore.ts).
+// terminal stays on that machine: the page shows the agent's last few prompts and answers (its last answer alone from a
+// harness or build that sends none), read when the page opens (unless one read in the same state stands) and on Read
+// again, reads the ones before them when the person scrolls up to the oldest, and sends it the person's prompt as typed
+// there, then waits for its answer while the page stays open (peerblockstore.ts).
 
 import { MOTION, sentRise, springFoldHeight } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ArrowUp, Loader2, Monitor, RotateCw } from "lucide-react";
+import { ArrowUp, ChevronUp, Loader2, Monitor, RotateCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { showTerminal } from "./agentcenter";
 import { formatAgo } from "./agentsviewmodel";
 import { RuntimeGlyph, SleepGlyph } from "./agenttree";
 import type { ShownState } from "./bgactivity";
 import { youBubbleBox } from "./chatconversation";
 import { MarkdownMessage } from "./markdownmessage";
-import { peerAgentName, peerStateWord, sentNote } from "./peerblock";
-import { peerAnswerAtom, peerListAtom, peerSelAtom, readPeerAnswer, sendToPeer } from "./peerblockstore";
+import { peerAgentName, peerConversation, peerStateWord, peerWantsOlder, sentEndNote, sentNote } from "./peerblock";
+import {
+    peerAnswerAtom,
+    peerListAtom,
+    peerSelAtom,
+    readPeerAnswer,
+    readPeerOlder,
+    sendToPeer,
+    stopPeerWait,
+    waitPeerAnswer,
+    type PeerAnswerState,
+} from "./peerblockstore";
 
 export function PeerPane() {
     const sel = useAtomValue(peerSelAtom);
@@ -40,7 +52,8 @@ export function PeerPane() {
     return <PeerBody key={`${sel.machine}:${sel.tab}`} machine={sel.machine} agent={agent} offline={list.err !== ""} />;
 }
 
-type Sent = { text: string; note: string };
+// waiting: the page is looking for its answer
+type Sent = { text: string; note: string; waiting: boolean };
 
 function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentInfo; offline: boolean }) {
     const answer = useAtomValue(peerAnswerAtom(`${machine}:${agent.tabid}`));
@@ -56,6 +69,8 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
     const asleep = agent.state === "sleeping";
     // the page takes the keyboard when it opens: the box is what it is for
     useEffect(() => boxRef.current?.focus({ preventScroll: true }), []);
+    // a wait for an answer ends with the page
+    useEffect(() => () => stopPeerWait(machine, agent.tabid), [machine, agent.tabid]);
 
     const canSend = !offline && !sending && draft.trim() !== "";
     const send = async () => {
@@ -67,8 +82,24 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
         setSendErr("");
         try {
             const rtn = await sendToPeer(machine, agent.tabid, text);
-            setSent({ text, note: sentNote(rtn?.midturn === true) });
+            setSent({ text, note: sentNote(rtn?.midturn === true), waiting: true });
             setDraft("");
+            setSending(false);
+            if (rtn == null) {
+                return;
+            }
+            const end = await waitPeerAnswer(machine, agent, rtn);
+            if (end == null) {
+                return;
+            }
+            // an answer is drawn in the conversation, read again with the prompt in it
+            setSent((cur) =>
+                cur?.text !== text
+                    ? cur
+                    : end === "answered"
+                      ? null
+                      : { text, note: sentEndNote(end, machine), waiting: false }
+            );
         } catch (e) {
             setSendErr(String(e).replace(/^Error:\s*/, ""));
         } finally {
@@ -77,6 +108,10 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
     };
     const reading = answer == null || answer.reading;
     const failed = answer != null && answer.err !== "" && !answer.reading;
+    const convo = peerConversation(answer?.messages ?? [], answer?.answer ?? "");
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const loadOlder = () => void readPeerOlder(machine, agent.tabid);
+    usePeerScroll(scrollRef, answer, convo);
 
     return (
         <div data-peer-pane={`${machine}:${agent.tabid}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -108,7 +143,24 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                 </button>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-[22px]">
+            <div
+                ref={scrollRef}
+                data-peer-scroll
+                onScroll={(e) => {
+                    if (
+                        answer?.messages != null &&
+                        peerWantsOlder(
+                            e.currentTarget.scrollTop,
+                            answer.before,
+                            answer.older || answer.reading,
+                            answer.olderErr !== ""
+                        )
+                    ) {
+                        loadOlder();
+                    }
+                }}
+                className="min-h-0 flex-1 overflow-y-auto px-[22px] [overflow-anchor:none]"
+            >
                 <div className="mx-auto flex w-full max-w-[760px] flex-col gap-[14px] pt-[24px] pb-4">
                     {reading && !(answer?.answer ?? "") ? (
                         <div className="flex flex-col gap-[10px]">
@@ -145,7 +197,29 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                                     transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
                                 }}
                             >
-                                {(answer?.answer ?? "") !== "" ? (
+                                {answer?.messages != null && convo.length > 0 ? (
+                                    <div className="flex flex-col gap-[14px]">
+                                        <OlderRow answer={answer} onLoad={loadOlder} />
+                                        {convo.map((m, i) =>
+                                            m.role === "user" ? (
+                                                <div
+                                                    key={`${m.ts}:${i}`}
+                                                    data-peer-msg="user"
+                                                    className={cn(youBubbleBox(), "self-end whitespace-pre-wrap")}
+                                                >
+                                                    {m.text}
+                                                </div>
+                                            ) : (
+                                                <div key={`${m.ts}:${i}`} data-peer-msg="assistant">
+                                                    <MarkdownMessage
+                                                        text={m.text}
+                                                        className="text-[14px] text-primary"
+                                                    />
+                                                </div>
+                                            )
+                                        )}
+                                    </div>
+                                ) : (answer?.answer ?? "") !== "" ? (
                                     <MarkdownMessage text={answer?.answer ?? ""} className="text-[14px] text-primary" />
                                 ) : (
                                     <div className="text-[13px] text-muted">It has not answered yet.</div>
@@ -179,7 +253,15 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                                 className="flex origin-bottom-right flex-col items-end gap-[6px] self-end"
                             >
                                 <div className={cn(youBubbleBox(), "whitespace-pre-wrap")}>{sent.text}</div>
-                                <div role="status" className="text-[11px] text-muted">
+                                <div role="status" className="flex items-center gap-[6px] text-[11px] text-muted">
+                                    {sent.waiting ? (
+                                        <Loader2
+                                            size={11}
+                                            strokeWidth={1.8}
+                                            aria-hidden
+                                            className="animate-spin motion-reduce:animate-none"
+                                        />
+                                    ) : null}
                                     {sent.note}
                                 </div>
                             </motion.div>
@@ -188,7 +270,7 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                     <div className="mt-[8px] flex items-center gap-[6px] text-[11px] text-ink-faint">
                         <Monitor size={12} strokeWidth={1.8} aria-hidden className="flex-none" />
                         <span>
-                            Runs on {machine}: its terminal stays there. This page shows its last answer and sends it
+                            Runs on {machine}: its terminal stays there. This page shows its last messages and sends it
                             prompts.
                         </span>
                     </div>
@@ -266,6 +348,83 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                     </div>
                 </div>
             </div>
+        </div>
+    );
+}
+
+/** The page's scroll: the newest message in view once a read lands (the page opens at the end of the conversation), and
+ *  what the person was reading kept in place when older messages go in front of it. */
+function usePeerScroll(
+    ref: React.RefObject<HTMLDivElement | null>,
+    answer: PeerAnswerState | null,
+    convo: readonly SessionPeekMessage[]
+) {
+    const prev = useRef<{ end: string; first: string; height: number } | null>(null);
+    // the newest message and the oldest: a new newest is a fresh read, a new oldest with the same newest is an older page
+    const end = `${answer?.answerTs ?? 0}:${answer?.messages == null ? "-" : "m"}:${convo.at(-1)?.ts ?? 0}`;
+    const first = convo.length > 0 ? `${convo[0].ts}:${convo.length}` : "";
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (el == null) {
+            return;
+        }
+        const was = prev.current;
+        if (was == null || was.end !== end) {
+            el.scrollTop = el.scrollHeight;
+        } else if (was.first !== first) {
+            el.scrollTop += el.scrollHeight - was.height;
+        }
+        prev.current = { end, first, height: el.scrollHeight };
+    }, [ref, end, first]);
+}
+
+/** The row above the oldest message shown: the way to the messages before it (scrolling up to it reads them too), the
+ *  read on its way, why it failed, or the start of the conversation. One height in every state, so nothing under it
+ *  moves when it changes. */
+function OlderRow({ answer, onLoad }: { answer: PeerAnswerState; onLoad: () => void }) {
+    const row = "flex h-[26px] items-center justify-center gap-[6px] text-[12px]";
+    if (answer.older) {
+        return (
+            <div role="status" data-peer-older="reading" className={cn(row, "text-muted")}>
+                <Loader2 size={12} strokeWidth={1.8} aria-hidden className="animate-spin motion-reduce:animate-none" />
+                Reading earlier messages…
+            </div>
+        );
+    }
+    if (answer.olderErr !== "") {
+        return (
+            <div role="alert" data-peer-older="failed" className={cn(row, "text-error")}>
+                <span className="min-w-0 truncate" title={answer.olderErr}>
+                    Could not read earlier messages: {answer.olderErr}
+                </span>
+                <button
+                    type="button"
+                    onClick={onLoad}
+                    className="flex-none cursor-pointer rounded-[4px] px-[4px] text-muted underline outline-none hover:text-primary focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                    Try again
+                </button>
+            </div>
+        );
+    }
+    if (answer.before > 0) {
+        return (
+            <div className={row}>
+                <button
+                    type="button"
+                    data-peer-older="more"
+                    onClick={onLoad}
+                    className="flex h-[26px] cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] text-muted outline-none hover:bg-surface-hover hover:text-primary focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                    <ChevronUp size={12} strokeWidth={1.8} aria-hidden />
+                    Earlier messages
+                </button>
+            </div>
+        );
+    }
+    return (
+        <div data-peer-older="start" className={cn(row, "text-ink-faint")}>
+            Start of the conversation
         </div>
     );
 }

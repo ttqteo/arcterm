@@ -376,6 +376,8 @@ type ProjectTreeRowKind =
               folded?: boolean;
               // folded Other only: how many of its items it shut, those whose agents all sleep (railblocks.ts foldMarks)
               asleep?: number;
+              // folded Other only: how many paused runs it shut, apart from `asleep`; left out at none (foldMarks)
+              paused?: number;
           };
       }
     // `place` names the folder it runs in when that is not the project's root (terminalPlace)
