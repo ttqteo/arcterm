@@ -231,8 +231,9 @@ export async function dropEmptyBlocksAfterClose(live: readonly LiveAgent[]): Pro
 
 /** Prune the links that lost their meaning (`pruneParents`): a label's whose block no live agent is in or below, one whose
  *  child or parent is an initiative `efforts` does not hold, and one that names itself, Other, Boards or no work block.
- *  The rail calls it on every change of the places, the links, the live roster or the initiatives, once the roster has
- *  seeded. `live` is the whole roster as `closetab.ts` reads it, never the drawn rows (a project filter cuts those).
+ *  The rail calls it on every change of the places, the links, the live roster or the initiatives, once the roster it
+ *  reads is ready (devmock.ts `devRosterReadyAtom`: seeded, and in a dev build the fixture fetch settled). `live` is the
+ *  whole roster as `closetab.ts` reads it (`devRosterAtom`), never the drawn rows (a project filter cuts those).
  *  `efforts` is the oids of the Brief's initiatives, given only when the Brief loaded in full: without it no initiative's
  *  link is pruned, since an initiative the Brief has not loaded is not one that is gone. Writes only when the map changes.
  *  Never rejects. */
