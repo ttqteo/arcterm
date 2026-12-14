@@ -403,7 +403,7 @@ func (ws *WshServer) DagSubmitCommand(ctx context.Context, data wshrpc.CommandDa
 	if run.LandPath != "" && run.DagORef == "" {
 		ctx = context.WithoutCancel(ctx)
 		setupCtx := jobobject.WithOwner(ctx, jobobject.Owner{Kind: jobobject.OwnerKind_RunCmd, Id: run.ID, Cmd: orchestrate.PlanCmd_Setup})
-		if tail, _, err := orchestrate.PrepareTree(setupCtx, run.LandPath, plan.Setup); err != nil {
+		if tail, _, err := orchestrate.PrepareLandingTree(setupCtx, run.LandPath, plan.Setup); err != nil {
 			return nil, &setupFailedError{landPath: run.LandPath, command: plan.Setup, tail: tail, err: err}
 		}
 	}

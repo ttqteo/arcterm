@@ -296,6 +296,7 @@ type DagTaskDigest struct {
 	ForwardedTs      int64    `json:"forwardedts,omitempty"`      // UnixMilli the lead forwarded this task's open failure to the human; 0 while the lead still holds it
 	MergeHeldBy      string   `json:"mergeheldby,omitempty"`      // the task whose merge-point Verify holds this tip (mergestate "held")
 	VerifyFailLine   string   `json:"verifyfailline,omitempty"`   // the failing Verify check's first line, for a verify-failed task
+	FailureDetail    string   `json:"failuredetail,omitempty"`    // why a failed task failed: its task-failed row's detail (a worker's exit code and last terminal lines)
 	HeldReason       string   `json:"heldreason,omitempty"`       // why the engine holds back this ready task (the worker cap, memory)
 }
 

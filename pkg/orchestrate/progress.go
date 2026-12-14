@@ -16,11 +16,15 @@ import (
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentask"
+	"github.com/wavetermdev/waveterm/pkg/agentobserve"
+	"github.com/wavetermdev/waveterm/pkg/agentsleep"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
 // StagnationThreshold is how long a worker's worktree may stay unchanged while the worker is active before the
-// lead hears of it. Unmeasured: no worker on record looped (the longest stretch without an edit was 3.8 min).
+// lead hears of it. No worker on record looped: of the 64 task-suspect rows from 2026-10-08 to 12-10, every task went
+// on to a review, a done, an ask or an ordinary stall. Run b742c35c's two were a worker writing its harness into the
+// app's data dir (t-2) and one waiting on a 30-minute `wsh council wait` in the background (t-6): workingElsewhere.
 const StagnationThreshold = 20 * time.Minute
 
 // ActiveWindow is how recent a transcript write or a busy CPU sample must be for a worker to count as active. A
@@ -84,6 +88,24 @@ func statusPaths(out string) []string {
 	return paths
 }
 
+// workingElsewhere is checkProgress's last look before it flags a worker whose tree has not changed: a claude worker
+// waiting on its own background shell, within backgroundShellBound as the stall check counts one, or one that wrote a
+// file since the tree last changed (outside the tree, since a write inside it changes the fingerprint) is working, not
+// looping. A write by a shell command is not seen. It reads the transcript whole, under the dag lock, so only when a
+// flag is due: at most once per StagnationThreshold of an unchanged tree. Other runtimes have neither record to read.
+func workingElsewhere(t *waveobj.TaskNode, run *waveobj.Run, now int64) bool {
+	path, runtime, tracked := transcriptForRun(run)
+	if !tracked || path == "" || runtime != defaultWorkerRuntime {
+		return false
+	}
+	lines, err := workerTranscriptFn(path)
+	if err != nil {
+		log.Printf("orchestrate: progress check for dag task %s (run %s): reading its transcript: %v", t.ID, run.ID, err)
+		return false
+	}
+	return backgroundWatch.busy(run.ID, agentsleep.BackgroundRunning(lines), now) || agentobserve.WroteFileSince(lines, t.ProgressTs)
+}
+
 // suspectReason names the stagnation, then what the worker is running now, so the lead can tell a slow test from a
 // loop.
 func suspectReason(unchangedMs int64, latestTool string) string {
@@ -96,8 +118,9 @@ func suspectReason(unchangedMs int64, latestTool string) string {
 
 // checkProgress flags a running task whose worker is active but not progressing: its worktree unchanged for
 // StagnationThreshold while active. It fires once per episode and re-arms on a tree change. A worker waiting on an ask
-// is the question queue's, and its unchanged-tree clock restarts while it waits. (A repeated-failure scan of the
-// transcript used to fire too; it was dropped on 2026-11-26: in 7 weeks of runs it never fired here, and its two
+// is the question queue's, and its unchanged-tree clock restarts while it waits; so does one whose work the tree cannot
+// show (workingElsewhere: a background shell it waits on, files it writes outside the tree). (A repeated-failure scan
+// of the transcript used to fire too; it was dropped on 2026-11-26: in 7 weeks of runs it never fired here, and its two
 // firings in the fork came after the worker had already moved past the failure.)
 // detail is the task-suspect row's.
 func checkProgress(ctx context.Context, t *waveobj.TaskNode, run *waveobj.Run, now int64) (reason string, detail map[string]any, flagged bool) {
@@ -128,6 +151,11 @@ func checkProgress(ctx context.Context, t *waveobj.TaskNode, run *waveobj.Run, n
 	active := now-max(t.LastActivity, t.BusyTs) <= ActiveWindow.Milliseconds()
 	unchanged := now - t.ProgressTs
 	if t.SuspectTs != 0 || !active || unchanged < StagnationThreshold.Milliseconds() {
+		return "", nil, false
+	}
+	if workingElsewhere(t, run, now) {
+		// the wait or the writes are the progress the tree cannot show: the clock restarts, as an ask's does
+		t.ProgressTs = now
 		return "", nil, false
 	}
 	t.SuspectTs = now
