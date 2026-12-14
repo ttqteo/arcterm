@@ -5377,7 +5377,7 @@ export function BlockDivider({
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
     unread?: number;
     depth?: number;
-    // what a folded divider says after its count in place of "N asleep" (another machine's states at its last read)
+    // what a folded divider says after its count in place of "N asleep" (another machine that did not answer: "offline")
     note?: string;
     // drawn after the rule (another machine's refresh)
     trailing?: React.ReactNode;
