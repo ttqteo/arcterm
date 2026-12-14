@@ -7,7 +7,7 @@
 
 import { isUnderRoot, toRel } from "@/app/cockpit/openfileroute";
 import { normalizeRepoPath } from "@/util/paths";
-import { AGENT_TREE_WIDE_PX } from "./rowfields";
+import { AGENT_TREE_PX } from "./rowfields";
 
 // "tree" is the Files tab, the agent's worktree (docs/superpowers/specs/2026-10-08-rail-worktree-files-design.md); it is
 // "tree" because "files" already names the Files changed count. "changes" is the Changes tab: the Files changed list on
@@ -443,9 +443,9 @@ export function selectKey(p: PanelState, key: string, has: RailHas): PanelState 
     return key.startsWith("file:") ? selectFile(p, Number(key.slice(5))) : selectTab(p, key as RailTab, has);
 }
 
-// the widest a wide tab may be: what leaves Chat its min-width beside the nav rail and the tree, whose width follows
-// the row fields (agentTreeWidth in rowfields.ts), or only its strip while it is folded
-export function wideWidthMax(windowWidth: number, navWidth: number, treeWidth = AGENT_TREE_WIDE_PX): number {
+// the widest a wide tab may be: what leaves Chat its min-width beside the nav rail and the tree (AGENT_TREE_PX in
+// rowfields.ts), or only its strip while it is folded
+export function wideWidthMax(windowWidth: number, navWidth: number, treeWidth = AGENT_TREE_PX): number {
     return Math.max(RAIL_WIDE_MIN_PX, windowWidth - navWidth - treeWidth - CHAT_MIN_PX);
 }
 
