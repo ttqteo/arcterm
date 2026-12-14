@@ -1654,9 +1654,9 @@ function ComposerBox({
                                                         stop();
                                                     }
                                                 }}
-                                                className="flex size-[28px] flex-none cursor-pointer items-center justify-center rounded-[8px] bg-primary hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
+                                                className="flex size-[28px] flex-none cursor-pointer items-center justify-center rounded-[8px] transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised motion-reduce:transition-none"
                                             >
-                                                <span aria-hidden className="size-[9px] rounded-[2px] bg-background" />
+                                                <span aria-hidden className="size-[12px] rounded-[3px] bg-primary" />
                                             </button>
                                         </Fold>
                                     ) : null}

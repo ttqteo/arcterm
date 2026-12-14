@@ -38,6 +38,7 @@ and a picture given to a line that is not big.
 ### Changed
 
 - The Agent sidebar is 280px wide again, down from 320px, so Chat has more room.
+- Chat's stop button is now a plain filled square, with no white button around it.
 
 ## 1.18.17 — 2026-12-14
 
