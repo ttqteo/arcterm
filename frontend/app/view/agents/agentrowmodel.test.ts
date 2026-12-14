@@ -59,7 +59,7 @@ describe("isFinishTransition", () => {
 });
 
 describe("agentRowMenuItems", () => {
-    it("always includes open, terminal, the two copies, a separator, and a danger close", () => {
+    it("always includes open, terminal, the two copies, a separator, and a plain Archive", () => {
         const items = agentRowMenuItems({ hasDiff: false, hasMute: false });
         expect(items).toEqual([
             { key: "open", label: "Open" },
@@ -67,7 +67,14 @@ describe("agentRowMenuItems", () => {
             { key: "copy", label: "Copy name" },
             { key: "id", label: "Copy id" },
             { separator: true },
-            { key: "close", label: "Close agent", danger: true },
+            { key: "close", label: "Archive" },
+        ]);
+    });
+    it("adds a red Delete after Archive when the agent can be deleted", () => {
+        const items = agentRowMenuItems({ hasDiff: false, hasMute: false, hasDelete: true });
+        expect(items.slice(-2)).toEqual([
+            { key: "close", label: "Archive" },
+            { key: "delete", label: "Delete", danger: true },
         ]);
     });
     it("adds Review changes when there is a diff", () => {

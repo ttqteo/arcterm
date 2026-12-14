@@ -769,7 +769,7 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
             id: "close-agent",
             keys: closeAgentChord(),
             group: "Agent",
-            label: "Close the agent or terminal in focus",
+            label: "Archive the agent or close the terminal in focus",
             // a chord, so it works from inside the terminal; the close still asks first
             when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen,
             run: () => {
