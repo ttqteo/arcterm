@@ -229,7 +229,7 @@ function talkShower(kit) {
 }
 
 export default function (kit) {
-    const { bsArrangeAgent, bsTeardownAgent, skipStep, bsWrite, bsUntil, bsBrief, bsClick } = kit;
+    const { bsArrangeAgent, bsTeardownAgent, skipStep, bsWrite, bsUntil, bsBrief, bsClick, bsShowPane, polishWaitFor, BS_POLL_WAIT_MS } = kit;
     const showFile = talkShower(kit);
 
     // as bsBoardScenario: arrange the agent with `file`, show it (its question in the rail's tab), then `check` what is drawn
@@ -322,16 +322,23 @@ export default function (kit) {
                 { ...bsBrief(s3), marks: m3 }
             );
 
+            // DONE asks nothing and has no working note, so the brainstorm is out of its talk phase: the tab's body is the
+            // timeline (it has no Decided fold) and the center stays on Chat until the brainstorm is shown through the door,
+            // which sends it to the center only once the poller (3 s) has read the file. Q4's row is the design's Decided column's
             bsWrite(ctx, DONE);
+            const left = await polishWaitFor(h, `!${TALK}`, BS_POLL_WAIT_MS);
+            const centered = await bsShowPane(h);
             const s4 = await bsUntil(h, ctx, (s) => s.history.some((r) => r.label.startsWith("Q4")));
             const row = s4.history.find((r) => r.label.startsWith("Q4"));
             await h.shot("cdp-shots/brainstorm-judged-question-answered.png");
             rec(
-                "4. answered: the rail's Q4 row marks the picked answer as the Judge’s pick, not the Agent’s",
-                s4.ok &&
+                "4. answered: the design's Decided column in the center marks the picked answer of its Q4 row as the Judge’s pick, not the Agent’s",
+                left &&
+                    centered &&
+                    s4.ok &&
                     eq(row?.picked, [`${OPTIONS[0].label} Judge’s pick ${OPTIONS[0].detail}`]) &&
                     !row.text.includes("Agent’s pick"),
-                { ...bsBrief(s4), row }
+                { left, centered, ...bsBrief(s4), row }
             );
         }),
     ];
@@ -343,7 +350,7 @@ export default function (kit) {
 function judgeWaitScenario(kit) {
     const { bsArrangeAgent, bsTeardownAgent, skipStep, waveService, polishWaitFor, polishNap } = kit;
     const { bsWrite, bsUntil, bsBrief, bsClick, bsMouseClick, bsMark, bsTyped, bsNothingTyped, bsPublishStatus } = kit;
-    const { bsOpenDesignFromTab, bsCloseDesign, bsShowPane, bsKeysArrive, bsKey, bsFill, bsTermText, BS_PANE, BS_TREE_LINE } = kit;
+    const { bsOpenDesignFromTab, bsCloseDesign, bsShowPane, bsKeysArrive, bsKey, bsFill, bsHoldAgent, bsTermText, BS_PANE, BS_POLL_WAIT_MS, BS_TREE_LINE } = kit;
     const showFile = talkShower(kit);
     const name = WAIT_NAME;
 
@@ -446,7 +453,10 @@ function judgeWaitScenario(kit) {
     };
 
     async function check(h, ctx, rec, skip) {
-        const prompt = await atPrompt(h, ctx);
+        // the lines steps 3 to 6 send are typed only into a shell that holds a process, which assert's hold started; a failed
+        // hold fails step 3, whose detail carries it
+        const hold = ctx.hold;
+        const prompt = hold?.ok === true && (await atPrompt(h, ctx));
         await h.ev(WAIT_TYPED_INSTALL);
         try {
             // 1. the wait
@@ -515,7 +525,7 @@ function judgeWaitScenario(kit) {
             rec(
                 "3. a click on the second row sends exactly its name, the judge's record turns stopped, and the pane shows Writing up your answer.",
                 prompt && clicked === "clicked" && typed3.ok && state3 === "stopped" && w3.ok && !w3.judging,
-                { prompt, clicked, ...typed3.detail, judgestate: state3, working: w3.working }
+                { hold, prompt, clicked, ...typed3.detail, judgestate: state3, working: w3.working }
             );
             await bsAgentTook(h, ctx);
 
@@ -599,10 +609,14 @@ function judgeWaitScenario(kit) {
             // 8. the same wait in the builder check's pane. The check is the center's phase (the rail's tab holds only the
             // timeline then), so the brainstorm is put in the center first, as the person's Brainstorm option does
             bsWrite(ctx, WAIT_IN_CHECK);
+            // the poller (3 s) has to read the file first: until it does the brainstorm is still in its talk phase, where the
+            // door only opens the tab and leaves the center on Chat. The phase is over once the tab's talk view is gone
+            const left = await polishWaitFor(h, `!${TALK}`, BS_POLL_WAIT_MS);
             const centered = await bsShowPane(h);
             const w8 = await waitFor(h, (w) => w.view === "check" && !w.talk && drawn(w), 7000);
             await h.shot("cdp-shots/brainstorm-judge-wait-8-check.png");
-            rec("8. the builder check's pane shows the wait in the center: the status line, the heading and the 7 rows", centered && w8.ok && w8.list === WAIT_HEAD, {
+            rec("8. the builder check's pane shows the wait in the center: the status line, the heading and the 7 rows", left && centered && w8.ok && w8.list === WAIT_HEAD, {
+                left,
                 centered,
                 view: w8.view,
                 talk: w8.talk,
@@ -633,6 +647,9 @@ function judgeWaitScenario(kit) {
         async assert(h, ctx) {
             const missing = await showFile(h, ctx);
             if (missing != null) return [skipStep(name, `could not verify: ${missing}`)];
+            // wavesrv types a sent line only into a shell that holds a process (it refuses a block whose shell holds nothing,
+            // as a killed agent's): bsHoldAgent starts a nested shell in the terminal, with the tab shown
+            ctx.hold = await bsHoldAgent(h, ctx);
             const steps = [];
             const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
             const skip = (step, why) => steps.push(skipStep(step, why));
