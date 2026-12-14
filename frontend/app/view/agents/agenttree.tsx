@@ -296,6 +296,7 @@ import {
     agentsKept,
     blockRenameId,
     boardsKept,
+    canMoveInto,
     effortTitleMap,
     foldedUnread,
     foldMarks,
@@ -327,6 +328,7 @@ import {
     laneLabel,
     runAgentsOf,
     runFocusAgent,
+    runPausedFor,
     runProgress,
     runTitle,
     stageLabel,
@@ -1990,17 +1992,26 @@ function ParentRow({
     // since closing the agent would end them, and once its turn ends its glyph reads working, or waiting when they only
     // watch (bgactivity.ts); Servers and the rail's Background tasks list them
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id));
-    const background = runningBackgroundTasks(bgTasks);
+    // a pause ended its run's processes, its background commands with them, while its transcript still names them as
+    // running: none of them is work, a reason to hold Close, or a row under it until the run resumes
+    const pausedRun = runPausedFor(lineage, agent);
+    const liveTasks = pausedRun ? undefined : bgTasks;
+    const background = runningBackgroundTasks(liveTasks);
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     // a controller that refused to start started nothing: no background work can make its row read as working
     const startError = agent.startError;
-    const shown = startError != null ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));
+    const shown = startError != null ? "idle" : shownState(agent.state, backgroundActivity(liveTasks, machineServers));
     // the dev servers it left listening: not work, so a green server glyph beside the state instead of a working dot
     // and what it started with `wsh detach`, which Servers names it the owner of (treeservers.ts)
     const servers = rowServers(machineServers, agent.id, launchedServers(bgTasks, machineServers));
-    // its running ones as rows under it: only while its process lives, since a sleeping or terminal-less agent's
+    // its running ones as rows under it: only while its process lives, since a sleeping, terminal-less or paused agent's
     // transcript still reads them as running
-    const taskRows = backgroundTaskRows(bgTasks, agent.blockId != null && !agent.sleeping, now, machineServers);
+    const taskRows = backgroundTaskRows(
+        bgTasks,
+        agent.blockId != null && !agent.sleeping && !pausedRun,
+        now,
+        machineServers
+    );
     // what it started with `wsh detach`, running or stopped, as rows after those: they outlive its turn and an arcterm
     // restart, so they show while it sleeps, and they are not its work, so `shown` above does not read them
     const detachedRows = rowDetached(useAtomValue(detachedReadingAtom).launches, agent.id, now);
@@ -5111,6 +5122,28 @@ function BlockGap({
     );
 }
 
+// The middle of a block's divider while a block divider is dragged: a drop there moves the dragged block into this one, as
+// Move into… does (railblocks.ts canMoveInto). It registers as one more gap of the list, its line the divider's middle, so
+// the drop zone's nearest-gap pick gives it the middle half of the divider and leaves the edges to the gaps above and
+// below, which still reorder. Lit, it rings the whole divider with the accent, as a folder of the file tree does under a
+// drop, at once and with no fade, as a gap's line. The dragged block itself, a block inside it, the block it sits in now,
+// Other and Boards are drawn but refuse, so the cursor says no over their middle.
+function BlockInto({ id, target, ok, drop }: { id: string; target: string; ok: boolean; drop: () => void }) {
+    const on = useGapDrop(id, ok, drop);
+    return (
+        <div
+            data-drop-gap={id}
+            data-block-into={target}
+            data-block-into-on={on ? "" : undefined}
+            data-block-into-refused={ok ? undefined : ""}
+            className={cn(
+                "pointer-events-none absolute inset-0 z-10 rounded-[6px]",
+                on && "bg-accent/15 ring-1 ring-inset ring-accent"
+            )}
+        />
+    );
+}
+
 // By work's nested blocks (spec D10): a row `level` blocks deep is drawn `level` steps in, LEVEL_PX each beyond the folder's
 // own indent `base`, and a 1px guide per step runs down its wrapper through the chevron column of the block at that step
 // (the divider's 10px padding and the middle of its 10px chevron), as a nested agent's own guides do (Guides). A row at
@@ -5347,8 +5380,9 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 // A block's divider in By work (flatlist.ts's `divider` row that carries a `block`): a thin row, not an agent row. A 10px
 // mark for where the block came from, the label at 11px in medium `secondary`, the count in `ink-faint`, then a 1px rule to
 // the right edge: no caps, no background, no box, one step of tone and a rule. Every block drags, Other and Boards too,
-// which reorders the blocks (and, dropped in a gap among the blocks of another level, moves a nested block out), and a work
-// block's right-click menu moves it into another block: a label block's also renames it or merges it into another block.
+// which reorders the blocks (and, dropped in a gap among the blocks of another level, moves a nested block out); a work
+// block dropped on the middle of another work block's divider (`into`, BlockInto) moves into it, as the right-click menu's
+// Move into… does: a label block's menu also renames it or merges it into another block.
 // `depth` is how many blocks deep the divider is drawn (0 at the top level); the row's wrapper steps it in.
 // A press on the chevron, the mark or the label folds the block (its rows go, the divider stays) or opens it again; every
 // block starts open. A folded block keeps the agent open and the ones asking drawn under its divider. A Boards divider
@@ -5369,12 +5403,15 @@ export function BlockDivider({
     trailing,
     labelTitle,
     labelTail,
+    into,
 }: {
     block: DividerBlock;
     renaming: boolean;
     onToggle: () => void;
     onMenu?: (e: React.MouseEvent) => void;
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
+    // the drop on this divider's middle while a block divider is dragged (BlockInto), laid over the whole divider
+    into?: React.ReactNode;
     unread?: number;
     depth?: number;
     // what a folded divider says after its count in place of "N asleep" (another machine that did not answer: "offline")
@@ -5388,6 +5425,7 @@ export function BlockDivider({
 }) {
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
+    const paused = block.paused ?? 0;
     const identity = {
         [block.source === "boards"
             ? "data-boards-divider"
@@ -5409,7 +5447,7 @@ export function BlockDivider({
             // a label block takes the keyboard focus, so Shift+F10 (or the menu key) raises its menu without the pointer
             tabIndex={onMenu != null ? 0 : undefined}
             className={cn(
-                "flex items-center gap-[6px] px-[10px] pb-[3px] pt-[8px]",
+                "relative flex items-center gap-[6px] px-[10px] pb-[3px] pt-[8px]",
                 onMenu != null && "rounded-[6px] outline-none focus-visible:bg-surface-hover"
             )}
         >
@@ -5477,6 +5515,20 @@ export function BlockDivider({
                 ) : null}
             </AnimatePresence>
             <AnimatePresence initial={false}>
+                {!open && paused > 0 ? (
+                    <motion.span
+                        key="paused"
+                        data-block-paused={paused}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        exit={{ opacity: 0, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        className="flex-none text-[11px] text-ink-faint"
+                    >
+                        {paused} paused
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
                 {!open && unread > 0 ? (
                     <motion.span
                         key="unread"
@@ -5493,6 +5545,7 @@ export function BlockDivider({
             </AnimatePresence>
             <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
             {trailing}
+            {into}
         </div>
     );
 }
@@ -5870,7 +5923,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
     // `levels[i]` is how many blocks deep row `i` is drawn: its own `blockDepth`, or the folded divider's for a row kept under
     // a fold (the rows keep their own `blockDepth`, so a kept agent's drag still knows its real block)
-    const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards);
+    const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards, focusId);
     // a folded block still says how many finished turns wait to be read under it
     const unreadByBlock = foldedUnread(rows, shut, unreadAgents);
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
@@ -6137,6 +6190,22 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
 
     // the block each gap lies in, and the block keys as drawn, which a dragged divider's drop seeds the order from
     const shownBlocks = shownBlockKeys(rows);
+    // the drop on the middle of block `target`'s divider while a block divider is dragged (only By work drags them): it
+    // moves the dragged block into `target` (BlockInto), opening the folds above it as Move into… does
+    const dropInto = (target: string): React.ReactNode => {
+        if (mode !== "work" || treeDrag == null || !isDividerDrag(treeDrag)) {
+            return null;
+        }
+        const dragged = treeDrag.divider;
+        return (
+            <BlockInto
+                id={`in-${target}`}
+                target={target}
+                ok={canMoveInto(rows, dragged, target)}
+                drop={() => moveBlockIntoOpen(dragged, target)}
+            />
+        );
+    };
     // One row of the list, drawn in the pinned block or in the scrolling part below it: `i` is its index in `rows`, whichever
     // part holds it, so the drop gaps, the fold variants and the digits are the list's own.
     const renderRow = (r: ProjectTreeRow, i: number): React.ReactNode => {
@@ -6334,6 +6403,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                           end: endAgentDrag,
                                       }
                             }
+                            into={dropInto(block.key)}
                         />
                         <AnimatePresence initial={false}>
                             {block.key === OTHER_BLOCK && groupingUnavailable === "nokey" && !block.folded ? (

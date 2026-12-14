@@ -2,7 +2,8 @@
 // frontend/app/view/agents/agenttree.tsx BlockDivider, BlockGap and openBlockMenu, agentblocks.ts, railblocks.ts,
 // agentgroupstore.ts moveBlockInto / placeBlockAt / syncBlockLinks). Move into… in a block's right-click menu keeps it as a block
 // of its own inside another one, drawn a step in under its parent's divider and folding with it; dragging its divider to a gap
-// at a level above puts it back, and a gap among another block's children refuses the drop.
+// at a level above puts it back, and a gap among another block's children refuses the drop. Dropped on the middle of another
+// block's divider (BlockInto, railblocks.ts canMoveInto), a divider moves into that block as Move into… does.
 //
 // The roster is a fixture the page holds (AC.setRoster), so nothing starts a process and nothing is written to ~/.claude: in
 // the project arc-verify-subblocks, thesis (one own agent), evo-pov (two agents the model placed), evo-read (one agent) and SIEM
@@ -160,6 +161,8 @@ const FOLDED = [THESIS + "@0", "er1@0", SIEM + "@0", "si1@0", EFFORT_KEY + "@0",
 const OUT = [THESIS + "@0", EVO_POV + "@1", "ep1+ep2@1", "th0@0", EVO_READ + "@0", "er1@0", SIEM + "@0", "si1@0", EFFORT_KEY + "@0", "ia+ib@0"];
 // step 9: thesis with no agent of its own, kept by evo-pov inside it
 const NO_OWN = [THESIS + "@0", EVO_POV + "@1", "ep1+ep2@1", EVO_READ + "@0", "er1@0", SIEM + "@0", "si1@0", EFFORT_KEY + "@0", "ia+ib@0"];
+// step 10: evo-read dropped on the middle of SIEM's divider, inside SIEM before SIEM's own agent
+const INTO_SIEM = [THESIS + "@0", EVO_POV + "@1", "ep1+ep2@1", SIEM + "@0", EVO_READ + "@1", "er1@1", "si1@0", EFFORT_KEY + "@0", "ia+ib@0"];
 
 // ---- the page's side ----
 
@@ -194,6 +197,65 @@ const dragDivider = (h, blockKey, gapSel) =>
         (await mod("app/view/agents/agentdragstore.ts")).endAgentDrag();
         await nap(100);
         return { started: true, gapsUp, on, refused, parent };`
+    );
+
+// a synthetic drag of a divider over another block's divider, at heights on it as the pointer would be (`probe`: 0 its top
+// edge, 0.5 its middle, 1 its bottom): the event lands on the divider and bubbles to the list's drop zone, which picks the gap
+// nearest that height (treeorder.ts nearestGap), so this drives the real hit test, not a gap's own element. It says whether the
+// target's middle refuses the drag (data-block-into-refused) and, at each height, what lit: the divider's middle
+// (data-block-into-on) or a gap between the blocks (data-block-gap-on). The drag stays on (its DataTransfer on window), so a
+// step can take its picture before dragFinish drops it.
+const dragOverDivider = (h, blockKey, targetKey, probe) =>
+    agentPage(
+        h,
+        `const dt = new DataTransfer();
+        window.__subBlocksDrag = dt;
+        const div = (k) => document.querySelector('[data-block-divider="' + k + '"]');
+        const fireAt = (el, type, frac) => {
+            const r = el.getBoundingClientRect();
+            el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height * frac) }));
+        };
+        const lit = () => {
+            const into = document.querySelector("[data-block-into-on]");
+            const gap = document.querySelector("[data-block-gap-on]");
+            if (into) return { into: into.getAttribute("data-block-into") };
+            if (gap) return { gap: gap.getAttribute("data-block-gap"), parent: gap.getAttribute("data-block-gap-parent") };
+            return null;
+        };
+        if (!div(${q(blockKey)}) || !div(${q(targetKey)})) return { started: false, why: "no divider" };
+        div(${q(targetKey)}).scrollIntoView({ block: "nearest" });
+        div(${q(blockKey)}).dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        const into = () => document.querySelector('[data-block-into="' + ${q(targetKey)} + '"]');
+        const up = await until(() => into() != null, 3000);
+        const refused = into()?.hasAttribute("data-block-into-refused") ?? null;
+        const seen = {};
+        for (const frac of ${q(probe)}) {
+            fireAt(div(${q(targetKey)}), "dragover", frac);
+            await nap(120);
+            seen[frac] = lit();
+        }
+        return { started: true, up, refused, seen };`
+    );
+
+// ends the drag dragOverDivider left on: drops it on the target's divider at height `dropAt` (as dragOverDivider's probe), or
+// with null drops nothing, then ends the drag
+const dragFinish = (h, blockKey, targetKey, dropAt) =>
+    agentPage(
+        h,
+        `const dt = window.__subBlocksDrag ?? new DataTransfer();
+        delete window.__subBlocksDrag;
+        const div = (k) => document.querySelector('[data-block-divider="' + k + '"]');
+        const target = div(${q(targetKey)});
+        if (target && ${q(dropAt)} != null) {
+            const r = target.getBoundingClientRect();
+            target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height * ${q(dropAt)}) }));
+            await nap(250);
+        }
+        const again = div(${q(blockKey)});
+        if (again) again.dispatchEvent(new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        (await mod("app/view/agents/agentdragstore.ts")).endAgentDrag();
+        await nap(100);
+        return true;`
     );
 
 // the workspace's maps this scenario writes, as the page holds them
@@ -562,6 +624,60 @@ export default function (kit) {
                             blockOf(rail9, EVO_POV)?.depth === 1 &&
                             sortedLinks(links9) === sortedLinks({ [EVO_READ]: "", [EVO_POV]: THESIS }),
                         { kept9, outline: outline(rail9), thesis9, links9 }
+                    );
+
+                    // 10. drop-into: no divider has a drop on its middle until a divider drags. Dragging evo-read's divider over SIEM's,
+                    //     its top edge lights the gap above SIEM (a reorder) and its middle rings SIEM's divider; dropped on the
+                    //     middle, evo-read goes inside SIEM (depth 1, before SIEM's own agent), as Move into… → SIEM would put it
+                    const noneBefore10 = await h.ev(`document.querySelectorAll("[data-block-into]").length === 0`);
+                    const drag10 = await dragOverDivider(h, EVO_READ, SIEM, [0.05, 0.5]);
+                    await shot(h, "10-drop-into-hover");
+                    await dragFinish(h, EVO_READ, SIEM, 0.5);
+                    const in10 = await waitOutline(INTO_SIEM);
+                    await polishNap(SETTLE_MS);
+                    const rail10 = await read();
+                    const want10 = { [EVO_READ]: SIEM, [EVO_POV]: THESIS };
+                    const linked10 = await waitLinks(want10);
+                    const noneAfter10 = await h.ev(`document.querySelectorAll("[data-block-into]").length === 0`);
+                    await shot(h, "10-drop-into");
+                    rec(
+                        "10. drop-into: dragging evo-read's divider over SIEM's lights the gap above SIEM at its top edge and rings SIEM's divider at its middle; dropped on the middle, evo-read sits inside SIEM (depth 1, before SIEM's own agent), SIEM counts 2, `session:blockparents` holds evo-read → SIEM; no divider offers the drop before or after the drag",
+                        noneBefore10 === true &&
+                            drag10.started &&
+                            drag10.up === true &&
+                            drag10.refused === false &&
+                            same(drag10.seen?.["0.05"], { gap: SIEM, parent: "" }) &&
+                            same(drag10.seen?.["0.5"], { into: SIEM }) &&
+                            in10 &&
+                            blockOf(rail10, EVO_READ)?.depth === 1 &&
+                            blockOf(rail10, SIEM)?.count === 2 &&
+                            linked10 &&
+                            noneAfter10 === true,
+                        { noneBefore10, drag10, in10, outline: outline(rail10), linked10, links: await parentsNow(h), noneAfter10 }
+                    );
+
+                    // 11. into-refused: evo-pov dragged over the middle of thesis's divider (the block it sits in now) and thesis over
+                    //     evo-pov's (a block inside it) light nothing (data-block-into-refused), and a drop there changes nothing
+                    const before11 = { outline: outline(await read()), links: await parentsNow(h) };
+                    const drag11a = await dragOverDivider(h, EVO_POV, THESIS, [0.5]);
+                    await shot(h, "11-into-refused");
+                    await dragFinish(h, EVO_POV, THESIS, 0.5);
+                    const drag11b = await dragOverDivider(h, THESIS, EVO_POV, [0.5]);
+                    await dragFinish(h, THESIS, EVO_POV, 0.5);
+                    await polishNap(SETTLE_MS);
+                    const after11 = { outline: outline(await read()), links: await parentsNow(h) };
+                    rec(
+                        "11. into-refused: evo-pov over the middle of thesis's divider (its parent now) and thesis over evo-pov's (inside it) are refused with nothing lit, and the drops change nothing",
+                        drag11a.started &&
+                            drag11a.refused === true &&
+                            drag11a.seen?.["0.5"] === null &&
+                            drag11b.started &&
+                            drag11b.refused === true &&
+                            drag11b.seen?.["0.5"] === null &&
+                            same(after11.outline, before11.outline) &&
+                            same(after11.outline, INTO_SIEM) &&
+                            sortedLinks(after11.links) === sortedLinks(before11.links),
+                        { drag11a, drag11b, before11, after11 }
                     );
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));

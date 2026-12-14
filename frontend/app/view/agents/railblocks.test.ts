@@ -15,6 +15,7 @@ import {
     agentsKept,
     blockRenameId,
     boardsKept,
+    canMoveInto,
     effortTitleMap,
     foldBlocks,
     foldedUnread,
@@ -632,6 +633,52 @@ describe("foldMarks keeps the agent open, the ones asking, working or unread", (
     });
 });
 
+describe("foldMarks with a paused run", () => {
+    const paused = { status: "paused" };
+    // a pause ends the run's processes without putting its agents to sleep: the lead reads idle and awake, a worker can
+    // still read working from its last report, and a run whose lead left the roster has no agent of its own
+    const rows = [
+        { kind: "divider", block: { key: OTHER_BLOCK } },
+        { kind: "lead", id: "lead", agent: { id: "lead", state: "idle" }, run: paused },
+        { kind: "worker", id: "w", agent: { id: "w", state: "working" }, run: paused, depth: 1 },
+        { kind: "run", id: "run", run: paused },
+        { kind: "worker", id: "w2", agent: { id: "w2", state: "idle" }, run: paused, depth: 1 },
+        { kind: "lead", id: "asks", agent: { id: "asks", state: "asking" }, run: paused },
+        { kind: "lead", id: "live", agent: { id: "live", state: "idle" }, run: { status: "executing" } },
+        { kind: "parent", id: "asleep", agent: { id: "asleep", sleeping: {} } },
+    ];
+    const closed = (rs: typeof rows, folded: string[], kept?: ReadonlySet<string>, open?: string) => {
+        const { shut } = foldMarks(rs, folded, kept, undefined, open);
+        return rs.filter((_, i) => shut[i]).map((r) => r.id);
+    };
+
+    it("shuts a paused run in Other, an awake lead, a worker reading working and a lead-less run alike", () => {
+        expect(closed(rows, [OTHER_BLOCK])).toEqual(["lead", "w", "run", "w2", "asleep"]);
+    });
+    it("counts the paused runs Other shut apart from its sleepers", () => {
+        const { rows: out } = foldMarks(rows, [OTHER_BLOCK]);
+        expect(out[0].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 1, paused: 2 });
+    });
+    it("shuts a paused run with turns you have not read, which the folded divider still counts", () => {
+        const label = [{ kind: "divider", block: { key: "label:A" } }, ...rows.slice(1)];
+        const unread = new Map([["lead", 2]]);
+        // an idle agent goes in a label block anyway; the paused lead goes even though it has unread turns
+        expect(closed(label, ["label:A"], agentsKept(undefined, unread))).toEqual([
+            "lead",
+            "w",
+            "run",
+            "w2",
+            "live",
+            "asleep",
+        ]);
+        const { rows: out, shut } = foldMarks(label, ["label:A"], agentsKept(undefined, unread));
+        expect(foldedUnread(out, shut, unread)).toEqual(new Map([["label:A", 2]]));
+    });
+    it("leaves a paused run drawn while an agent in it waits on you, or is the one open", () => {
+        expect(closed(rows, [OTHER_BLOCK], agentsKept("lead", new Map()), "lead")).toEqual(["run", "w2", "asleep"]);
+    });
+});
+
 describe("foldMarks", () => {
     it("keeps every row, marks the folded divider and shuts the rows under it up to the next divider", () => {
         const rows = [
@@ -1060,6 +1107,44 @@ describe("nested blocks", () => {
             expect(moveIntoTargets(flat, "label:Rail")).toEqual(mergeTargets(flat, "label:Rail"));
             expect(moveIntoTargets(flat, "effort:e1")).toEqual(mergeTargets(flat, "effort:e1"));
             expect(moveIntoTargets(flat, "label:Gone").map((t) => t.key)).toEqual(["effort:e1", "label:Rail"]);
+        });
+    });
+
+    describe("canMoveInto", () => {
+        const board: NRow[] = [
+            ...rows.slice(0, 8),
+            agent("s1"),
+            div("effort", EFFORT),
+            agent("e1"),
+            div("boards", BOARDS_BLOCK),
+            { kind: "board", id: "b1" },
+            div("other", OTHER_BLOCK),
+            agent("o1"),
+        ];
+
+        it("takes a drop on any work block Move into… lists, an initiative's too", () => {
+            expect(canMoveInto(board, READ, THESIS)).toBe(true);
+            expect(canMoveInto(board, READ, SIEM)).toBe(true);
+            expect(canMoveInto(board, SIEM, POV)).toBe(true);
+            expect(canMoveInto(board, SIEM, EFFORT)).toBe(true);
+            expect(canMoveInto(board, EFFORT, READ)).toBe(true);
+        });
+
+        it("refuses the block itself, a block inside it, and the block it sits in now", () => {
+            expect(canMoveInto(board, POV, POV)).toBe(false);
+            expect(canMoveInto(board, POV, READ)).toBe(false);
+            expect(canMoveInto(board, THESIS, READ)).toBe(false);
+            // the drop would change nothing: evo-read is in evo-pov already, evo-pov in thesis
+            expect(canMoveInto(board, READ, POV)).toBe(false);
+            expect(canMoveInto(board, POV, THESIS)).toBe(false);
+        });
+
+        it("refuses Other and Boards, as a target or as the block dragged, and a block the rows do not draw", () => {
+            expect(canMoveInto(board, SIEM, OTHER_BLOCK)).toBe(false);
+            expect(canMoveInto(board, SIEM, BOARDS_BLOCK)).toBe(false);
+            expect(canMoveInto(board, OTHER_BLOCK, SIEM)).toBe(false);
+            expect(canMoveInto(board, BOARDS_BLOCK, SIEM)).toBe(false);
+            expect(canMoveInto(board, SIEM, "label:Gone")).toBe(false);
         });
     });
 });
