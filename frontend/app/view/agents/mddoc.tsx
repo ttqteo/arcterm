@@ -8,11 +8,11 @@
 // which block a card hangs after is mdcomments.ts. Beside Comment, Quote (or q) puts the selection into the agent's chat
 // box under its file and lines (chatquote.ts quoteFileInChat), while the agent has a chat box. A board's panel
 // (railowner.ts) is no agent's: its document reads, links and ticks task boxes, and takes no comment or quote.
+// The reading itself (the scroller, the frontmatter card, the rendered text, the saved place) is MdDocCore, which the
+// file window's Preview uses without any of this; MdDoc renders it and hangs the comments, the outline rail and Focus
+// read on its seams.
 
-import { Markdown } from "@/app/element/markdown";
 import { globalStore } from "@/app/store/jotaiStore";
-import { splitFrontmatter } from "@/app/view/code/codefrontmatter";
-import { FrontmatterCard } from "@/app/view/code/frontmattercard";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -36,14 +36,11 @@ import { FOCUS_LINE_CLASS, FOCUS_LINE_TITLE, useFocusRead } from "./chatfocusrea
 import { hasChatBox } from "./chatinsert";
 import { quoteFileInChat } from "./chatquote";
 import { OUTLINE_SELECTOR, OutlineRail } from "./docoutlineview";
-import { savedScroll, saveScroll } from "./filescroll";
 import { toggleTaskInFile } from "./filetabload";
 import { FocusReadPill } from "./focusreadpill";
 import { CardSlot, MdDocContext, type MdDocCtx } from "./mdcommentcards";
 import {
     blockForLine,
-    blockKind,
-    bodyOffset,
     cardNumbers,
     coveredIndexes,
     hostIndex,
@@ -52,14 +49,12 @@ import {
     panelLink,
     plusTarget,
     selectionTarget,
-    type MdBlock,
     type MdComment,
     type MdTarget,
 } from "./mdcomments";
 import { mdCommentAtom, openBox, setBoxRange } from "./mdcommentstore";
+import { MD_GUTTER, MD_OWN_NODES, MdDocCore, toBlock } from "./mddoccore";
 
-// the text column's left inset: room for the gutter +
-const GUTTER = 30;
 const FLOAT_BTN_BASE =
     "flex cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-0 bg-accent px-[10px] py-[5px] text-[12.5px] font-semibold leading-[1.2] text-background shadow-popover-sm hover:bg-accenthover";
 const FLOAT_BTN = "absolute z-10 " + FLOAT_BTN_BASE;
@@ -71,15 +66,6 @@ interface Overlay {
     top: number;
     height: number;
     lines: string;
-}
-
-function lineOf(el: Element): { start: number; end: number } {
-    return { start: Number(el.getAttribute("data-src-start")), end: Number(el.getAttribute("data-src-end")) };
-}
-
-function toBlock(el: Element): MdBlock {
-    const src = el.getAttribute("data-md-src");
-    return { kind: blockKind(el.tagName), ...lineOf(el), ...(src != null ? { src } : {}) };
 }
 
 // Shows the agent's open comment box with the caret in it (spec item 11): `shownAbs` is the file the File tab shows.
@@ -131,15 +117,8 @@ export function MdDoc({
     const focusTickRef = useRef<HTMLDivElement>(null);
     const readerId = `${DOC_READER_PREFIX}${owner}:${fileRef.abs}`;
     useFocusRead(readerId, scrollRef, focusTickRef, focusRead, false, focusReadSize, false, "doc");
-    const doc = useMemo(() => splitFrontmatter(text), [text]);
-    const offset = useMemo(() => bodyOffset(text, doc.body), [text, doc]);
     const fileLines = useMemo(() => text.split(/\r?\n/), [text]);
-    // memoized: Markdown is memo'd, and a new header element would re-render the whole document
-    const header = useMemo(() => (doc.fields.length > 0 ? <FrontmatterCard fields={doc.fields} /> : null), [doc]);
-    const resolveOpts = useMemo(
-        () => ({ connName: "local", baseDir: fileRef.abs.replace(/[\\/][^\\/]*$/, "") }),
-        [fileRef.abs]
-    );
+    // the stamped blocks in document order, from MdDocCore (it keeps them current as the rendered DOM changes)
     const [els, setEls] = useState<Element[]>([]);
     const blocks = useMemo(() => els.map(toBlock), [els]);
     const [hover, setHover] = useState<{ index: number; top: number } | null>(null);
@@ -165,79 +144,6 @@ export function MdDoc({
     const box = state.box?.file === fileRef.abs ? state.box : undefined;
     const line = fileRef.line;
     const hitIndex = line != null ? blockForLine(blocks, line) : -1;
-
-    // the stamped blocks in document order; again whenever the rendered DOM changes (an image resolves late), but not
-    // for our own cards and buttons
-    useLayoutEffect(() => {
-        const root = contentRef.current;
-        if (root == null) {
-            return;
-        }
-        let raf = 0;
-        const collect = () => {
-            raf = 0;
-            const next = [...root.querySelectorAll("[data-src-start]")];
-            setEls((prev) => (prev.length === next.length && prev.every((e, i) => e === next[i]) ? prev : next));
-        };
-        collect();
-        const mo = new MutationObserver((records) => {
-            if (records.every((r) => (r.target as Element).closest?.("[data-md-slot],[data-md-overlay]") != null)) {
-                return;
-            }
-            if (raf === 0) {
-                raf = requestAnimationFrame(collect);
-            }
-        });
-        mo.observe(root, { childList: true, subtree: true });
-        return () => {
-            mo.disconnect();
-            cancelAnimationFrame(raf);
-        };
-    }, [text]);
-
-    // back where the reader left this file, tried again as the document fills in (images, diagrams) until it lands or
-    // the reader scrolls; a saved place wins over the line the file was opened at
-    const pending = useRef(savedScroll(fileRef, "preview"));
-    const restoredTo = useRef<number | null>(null);
-    useLayoutEffect(() => {
-        const el = scrollRef.current;
-        const place = pending.current;
-        if (el == null || place == null) {
-            return;
-        }
-        el.scrollTop = place;
-        restoredTo.current = el.scrollTop;
-        if (Math.abs(el.scrollTop - place) < 1) {
-            pending.current = undefined;
-        }
-    }, [els]);
-    const onScroll = () => {
-        const el = scrollRef.current;
-        if (el == null) {
-            return;
-        }
-        if (pending.current != null) {
-            if (el.scrollTop === restoredTo.current) {
-                return;
-            }
-            pending.current = undefined;
-        }
-        // a hidden document has no height and clamps to the top: not the reader's place
-        if (el.clientHeight > 0) {
-            saveScroll(fileRef, "preview", el.scrollTop);
-        }
-    };
-
-    // opened at a line: centre its block once per open, not on every later DOM change. Per open, not per file and line:
-    // following the same link again is a new ref (openFile) and goes back to the line the reader scrolled away from.
-    const scrolledTo = useRef<FileRef | null>(pending.current != null ? fileRef : null);
-    useLayoutEffect(() => {
-        if (line == null || hitIndex < 0 || scrolledTo.current === fileRef) {
-            return;
-        }
-        els[hitIndex]?.scrollIntoView({ block: "center" });
-        scrolledTo.current = fileRef;
-    }, [hitIndex, els, fileRef, line]);
 
     // the marks (the :line block, the open box's blocks), each comment's gutter bar, and each image's top-right corner
     // for its Comment button, in content coordinates
@@ -302,7 +208,7 @@ export function MdDoc({
             const range = s.getRangeAt(0);
             const common = range.commonAncestorContainer;
             const commonEl = common instanceof Element ? common : common.parentElement;
-            if (!range.intersectsNode(root) || commonEl?.closest("[data-md-slot],[data-md-overlay]") != null) {
+            if (!range.intersectsNode(root) || commonEl?.closest(MD_OWN_NODES) != null) {
                 setSel(null);
                 return;
             }
@@ -391,8 +297,8 @@ export function MdDoc({
             return;
         }
         const base = root.getBoundingClientRect();
-        const probe = document.elementFromPoint(Math.max(e.clientX, base.left + GUTTER + 2), e.clientY);
-        if (probe == null || probe.closest("[data-md-slot],[data-md-overlay]") != null) {
+        const probe = document.elementFromPoint(Math.max(e.clientX, base.left + MD_GUTTER + 2), e.clientY);
+        if (probe == null || probe.closest(MD_OWN_NODES) != null) {
             return;
         }
         const el = probe.closest("[data-src-start]");
@@ -475,26 +381,24 @@ export function MdDoc({
     );
 
     return (
-        <div ref={frameRef} className="relative flex min-h-0 flex-1 flex-col">
-            <div
-                ref={scrollRef}
-                tabIndex={-1}
-                data-md-doc
+        <MdDocContext.Provider value={ctx}>
+            <MdDocCore
+                fileRef={fileRef}
+                text={text}
+                onLink={onClickLink}
+                onToggleTask={onToggleTask}
+                blockAfter={blockAfter}
+                frameRef={frameRef}
+                scrollRef={scrollRef}
+                contentRef={contentRef}
+                onContentMouseMove={onMove}
+                onContentMouseLeave={() => {
+                    setHover(null);
+                    setHoverImg(null);
+                }}
                 onKeyDown={onKeyDown}
-                onScroll={onScroll}
-                className="min-h-0 flex-1 overflow-y-auto bg-background outline-none focus:ring-1 focus:ring-inset focus:ring-accent/40"
-            >
-                <div
-                    ref={contentRef}
-                    onMouseMove={onMove}
-                    onMouseLeave={() => {
-                        setHover(null);
-                        setHoverImg(null);
-                    }}
-                    // pr-9 always: the right lane holds the Focus read pill, and the outline rail when there is one
-                    className="relative pb-10 pr-9 pt-4"
-                    style={{ paddingLeft: GUTTER }}
-                >
+                onBlocks={setEls}
+                overlay={
                     <div data-md-overlay aria-hidden className="pointer-events-none absolute inset-0">
                         {geo.marks.map((m) => (
                             <div
@@ -517,131 +421,116 @@ export function MdDoc({
                             />
                         ))}
                     </div>
-                    {/* positioned, and after the overlay, so the text paints over the marks' fill; focus read walks
-                        its blocks (data-md-doc-body) */}
-                    <div data-md-doc-body className="relative">
-                        <MdDocContext.Provider value={ctx}>
-                            <Markdown
-                                text={doc.body}
-                                header={header}
-                                scrollable={false}
-                                className="markdown-doc markdown-rail"
-                                contentClassName="p-0"
-                                fontSizeOverride={14}
-                                resolveOpts={resolveOpts}
-                                srcLineOffset={offset}
-                                contentBlocks={false}
-                                blockAfter={blockAfter}
-                                onClickLink={onClickLink}
-                                onToggleTask={onToggleTask}
-                            />
-                        </MdDocContext.Provider>
-                    </div>
-                    {talks && hover != null && sel == null ? (
-                        <button
-                            type="button"
-                            data-md-overlay
-                            data-md-plus
-                            title="Comment on this block (Shift+click another for a range)"
-                            aria-label="Comment on this block"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={(e) => plus(hover.index, e.shiftKey)}
-                            className="absolute left-1.5 flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[5px] border-0 bg-accent p-0 text-background hover:bg-accenthover"
-                            style={{ top: hover.top }}
-                        >
-                            <Plus size={12} strokeWidth={2.6} aria-hidden />
-                        </button>
-                    ) : null}
-                    {/* one per image and always in the DOM, so Tab reaches it (spec item 17); seen while its image is
-                    hovered or it has keyboard focus */}
-                    {(talks ? geo.images : []).map((m) => (
-                        <button
-                            key={m.index}
-                            type="button"
-                            data-md-overlay
-                            data-md-image-comment
-                            title="Comment on this image"
-                            // the pointer can reach the corner before the image: show the button it is over
-                            onMouseEnter={() => setHoverImg(m.index)}
-                            onClick={() => commentImage(m.index)}
-                            className={cn(
-                                FLOAT_BTN,
-                                hoverImg === m.index && sel == null ? null : "opacity-0 focus-visible:opacity-100"
-                            )}
-                            style={{ top: m.top, right: m.right }}
-                        >
-                            <MessageSquarePlus size={13} strokeWidth={2.2} aria-hidden />
-                            Comment
-                        </button>
-                    ))}
-                    {sel != null ? (
-                        <div
-                            data-md-overlay
-                            className="absolute z-10 flex gap-1.5"
-                            style={{ top: sel.top, left: sel.left }}
-                            // keep the selection: a press would otherwise collapse it before the click
-                            onMouseDown={(e) => e.preventDefault()}
-                        >
+                }
+                floating={
+                    <>
+                        {talks && hover != null && sel == null ? (
                             <button
                                 type="button"
-                                data-md-comment
-                                title={`Comment on the selection (${formatChordString("c")})`}
-                                onClick={commentSelection}
-                                className={FLOAT_BTN_BASE}
+                                data-md-overlay
+                                data-md-plus
+                                title="Comment on this block (Shift+click another for a range)"
+                                aria-label="Comment on this block"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => plus(hover.index, e.shiftKey)}
+                                className="absolute left-1.5 flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[5px] border-0 bg-accent p-0 text-background hover:bg-accenthover"
+                                style={{ top: hover.top }}
+                            >
+                                <Plus size={12} strokeWidth={2.6} aria-hidden />
+                            </button>
+                        ) : null}
+                        {/* one per image and always in the DOM, so Tab reaches it (spec item 17); seen while its image is
+                    hovered or it has keyboard focus */}
+                        {(talks ? geo.images : []).map((m) => (
+                            <button
+                                key={m.index}
+                                type="button"
+                                data-md-overlay
+                                data-md-image-comment
+                                title="Comment on this image"
+                                // the pointer can reach the corner before the image: show the button it is over
+                                onMouseEnter={() => setHoverImg(m.index)}
+                                onClick={() => commentImage(m.index)}
+                                className={cn(
+                                    FLOAT_BTN,
+                                    hoverImg === m.index && sel == null ? null : "opacity-0 focus-visible:opacity-100"
+                                )}
+                                style={{ top: m.top, right: m.right }}
                             >
                                 <MessageSquarePlus size={13} strokeWidth={2.2} aria-hidden />
                                 Comment
-                                <span className={KBD}>{formatChordString("c")}</span>
                             </button>
-                            {sel.quotable ? (
+                        ))}
+                        {sel != null ? (
+                            <div
+                                data-md-overlay
+                                className="absolute z-10 flex gap-1.5"
+                                style={{ top: sel.top, left: sel.left }}
+                                // keep the selection: a press would otherwise collapse it before the click
+                                onMouseDown={(e) => e.preventDefault()}
+                            >
                                 <button
                                     type="button"
-                                    data-md-quote
-                                    title={`Quote the selection in the chat box (${formatChordString("q")})`}
-                                    onClick={quoteSelection}
+                                    data-md-comment
+                                    title={`Comment on the selection (${formatChordString("c")})`}
+                                    onClick={commentSelection}
                                     className={FLOAT_BTN_BASE}
                                 >
-                                    <TextQuote size={13} strokeWidth={2.2} aria-hidden />
-                                    Quote
-                                    <span className={KBD}>{formatChordString("q")}</span>
+                                    <MessageSquarePlus size={13} strokeWidth={2.2} aria-hidden />
+                                    Comment
+                                    <span className={KBD}>{formatChordString("c")}</span>
                                 </button>
-                            ) : null}
-                        </div>
-                    ) : null}
-                </div>
-            </div>
-            {/* centred on the right edge, clear of the scrollbar and of the Focus read pill above it in the same lane;
+                                {sel.quotable ? (
+                                    <button
+                                        type="button"
+                                        data-md-quote
+                                        title={`Quote the selection in the chat box (${formatChordString("q")})`}
+                                        onClick={quoteSelection}
+                                        className={FLOAT_BTN_BASE}
+                                    >
+                                        <TextQuote size={13} strokeWidth={2.2} aria-hidden />
+                                        Quote
+                                        <span className={KBD}>{formatChordString("q")}</span>
+                                    </button>
+                                ) : null}
+                            </div>
+                        ) : null}
+                    </>
+                }
+            >
+                {/* centred on the right edge, clear of the scrollbar and of the Focus read pill above it in the same lane;
                 the text keeps pr-9 off both */}
-            <OutlineRail
-                rootRef={frameRef}
-                selector={OUTLINE_SELECTOR.markdown}
-                textKey={text}
-                className={cn(
-                    "absolute right-2.5 top-1/2 z-10 -translate-y-1/2",
-                    focusRead ? "max-h-[calc(100%-256px)]" : "max-h-[calc(100%-80px)]"
-                )}
-            />
-            {/* Focus read, one switch for every markdown Preview (chatfocusreadstore.ts): the pill in the top of the
-                rail's lane, and the reading line's tick in the gutter, placed by useFocusRead. */}
-            <FocusReadPill
-                readerId={readerId}
-                on={focusRead}
-                setOn={setDocFocusReadOn}
-                scrollRef={scrollRef}
-                onTitle={(keys) => `Focus read: on for every markdown file (${keys} or click to turn off)`}
-                offTitle={(keys) => `Focus read: read this document one block at a time (${keys})`}
-                className="right-2.5 top-2"
-            />
-            {focusRead ? (
-                <div
-                    ref={focusTickRef}
-                    data-chat-focus-line
-                    aria-hidden
-                    title={FOCUS_LINE_TITLE}
-                    style={{ display: "none" }}
-                    className={FOCUS_LINE_CLASS}
+                <OutlineRail
+                    rootRef={frameRef}
+                    selector={OUTLINE_SELECTOR.markdown}
+                    textKey={text}
+                    className={cn(
+                        "absolute right-2.5 top-1/2 z-10 -translate-y-1/2",
+                        focusRead ? "max-h-[calc(100%-256px)]" : "max-h-[calc(100%-80px)]"
+                    )}
                 />
-            ) : null}
-        </div>
+                {/* Focus read, one switch for every markdown Preview (chatfocusreadstore.ts): the pill in the top of the
+                rail's lane, and the reading line's tick in the gutter, placed by useFocusRead. */}
+                <FocusReadPill
+                    readerId={readerId}
+                    on={focusRead}
+                    setOn={setDocFocusReadOn}
+                    scrollRef={scrollRef}
+                    onTitle={(keys) => `Focus read: on for every markdown file (${keys} or click to turn off)`}
+                    offTitle={(keys) => `Focus read: read this document one block at a time (${keys})`}
+                    className="right-2.5 top-2"
+                />
+                {focusRead ? (
+                    <div
+                        ref={focusTickRef}
+                        data-chat-focus-line
+                        aria-hidden
+                        title={FOCUS_LINE_TITLE}
+                        style={{ display: "none" }}
+                        className={FOCUS_LINE_CLASS}
+                    />
+                ) : null}
+            </MdDocCore>
+        </MdDocContext.Provider>
     );
 }

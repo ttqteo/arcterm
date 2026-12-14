@@ -1,7 +1,6 @@
 // The brainstorm's talk phase in the right rail: the question is drawn in the rail's Brainstorm tab, not in the center
-// (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md, plan
-// docs/superpowers/plans/2026-12-14-brainstorm-in-right-rail.md, Task 7). The two scenarios of this file are written against
-// the plan's "Shared contract" selectors, not against the components:
+// (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md). The two scenarios of this file are written
+// against the selectors the tab and the design share, not against the components:
 //
 //   brainstorm-rail-tab    the tab's width and its own grip, the question in [data-brainstorm-talk], the keys that work only
 //                          while the focus is in the tab, the design opened from the tab over Chat and the board dialogs, the

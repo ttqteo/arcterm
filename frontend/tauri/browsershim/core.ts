@@ -33,6 +33,9 @@ export const BROWSER_COMMANDS: readonly string[] = [
     "sidecar_form",
     "sidecar_pids",
     "sidecar_corner",
+    "open_file_window",
+    "file_window_pin",
+    "file_window_pids",
     "app_frame_action",
     "clipboard_text",
     ...NO_OPS,
@@ -69,6 +72,15 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
         case "sidecar_corner":
             // a page has no native Mac window whose corner radius could be read: sidecar.tsx keeps its 12px frame when the call fails
             throw new Error("Sidecar is a window of the Tauri host");
+        case "open_file_window":
+            // the Open in new window row's toast shows this: a page has no second window to open
+            throw new Error("A file window is a window of the Tauri host");
+        case "file_window_pin":
+            // a file window's pin is a native window's always-on-top
+            throw new Error("A file window is a window of the Tauri host");
+        case "file_window_pids":
+            // no WebView2 to ask which process draws a file window: there is none, so none is named
+            return [] as T;
         case "app_frame_action":
             return false as T; // a page cannot reach into a cross-origin frame: Home and the window's history stand in
         case "clipboard_text":
