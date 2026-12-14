@@ -9,6 +9,7 @@ import {
     collapseAll,
     dragPaths,
     EMPTY_RAIL_TREE,
+    followShown,
     moveCursorTo,
     openToDir,
     pruneExpanded,
@@ -212,6 +213,60 @@ describe("revealRow", () => {
 
     it("does not add a folder that is already open", () => {
         expect(revealRow(state({ expanded: ["src"] }), "src/util.ts").expanded).toEqual(["src"]);
+    });
+});
+
+describe("followShown", () => {
+    it("reveals the row of a file in the tree: its folders open, it the only row selected, under the cursor", () => {
+        const s = state({ expanded: ["docs"], selected: ["README.md", "docs/guide.md"], anchor: "README.md" });
+        expect(followShown(s, "src/app/main.ts")).toEqual({
+            expanded: ["docs", "src", "src/app"],
+            selected: ["src/app/main.ts"],
+            anchor: "src/app/main.ts",
+            cursor: "src/app/main.ts",
+        });
+    });
+
+    it("reveals what revealRow does", () => {
+        const s = state({ expanded: ["src"], selected: ["src/util.ts"], cursor: "src/util.ts" });
+        expect(followShown(s, "docs/guide.md")).toEqual(revealRow(s, "docs/guide.md"));
+    });
+
+    it("clears the selection, the anchor and the cursor for a file outside the worktree, and keeps the open folders", () => {
+        const s = state({
+            expanded: ["src", "src/app"],
+            selected: ["src/app/main.ts", "src/util.ts"],
+            anchor: "src/app/main.ts",
+            cursor: "src/util.ts",
+        });
+        expect(followShown(s, null)).toEqual({
+            expanded: ["src", "src/app"],
+            selected: [],
+            anchor: null,
+            cursor: null,
+        });
+    });
+
+    it("hands back the same state when it already is as it would leave it", () => {
+        const onFile = state({
+            expanded: ["src"],
+            selected: ["src/util.ts"],
+            anchor: "src/util.ts",
+            cursor: "src/util.ts",
+        });
+        expect(followShown(onFile, "src/util.ts")).toBe(onFile);
+        const empty = state({ expanded: ["src"] });
+        expect(followShown(empty, null)).toBe(empty);
+    });
+
+    it("changes the selection when the same file's row is not the one selected", () => {
+        const s = state({
+            expanded: ["src"],
+            selected: ["src/util.ts", "src/app"],
+            anchor: "src/app",
+            cursor: "src/app",
+        });
+        expect(followShown(s, "src/util.ts").selected).toEqual(["src/util.ts"]);
     });
 });
 

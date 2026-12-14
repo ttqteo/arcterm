@@ -12,21 +12,13 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { parseBoardKey } from "@/app/view/boards/boardentries";
 import { formatChordString } from "@/util/keysym";
 import { useAtomValue } from "jotai";
-import { ChevronLeft, FileText, FolderTree } from "lucide-react";
+import { ChevronLeft, FolderTree } from "lucide-react";
 import { RailResizeGrip, RailTabStrip, useWideWidth } from "./agentrailpanel";
 import { railPanelsAtom, selectRailTab } from "./agentrailstore";
-import {
-    activeFile,
-    fileTabLabel,
-    panelFor,
-    RAIL_OVERVIEW_PX,
-    shownTab,
-    wideTabOf,
-    type ResizableTab,
-} from "./agentrailtabs";
+import { activeFile, panelFor, RAIL_OVERVIEW_PX, shownTab } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
-import { FileTab } from "./filetab";
 import { KeyTip } from "./keytip";
+import { RailFilesView } from "./railfilesview";
 import { RailJarvisSlot } from "./railjarvisslot";
 import { boardOwnerKey, boardRailHas, boardRoot } from "./railowner";
 import { railVisibleAtom } from "./railstore";
@@ -43,13 +35,14 @@ export function BoardRail({ model, board }: { model: AgentsViewModel; board: str
     const shown = shownTab(panel, has);
     const openTab = activeFile(panel);
     const fileRef = openTab?.current ?? null;
-    const onFile = root != null && shown === "file" && openTab != null && fileRef != null;
-    // Files keeps the panel's fixed width, a file the wide tabs' dragged one, as on an agent's panel
-    const wideTab: ResizableTab = wideTabOf(shown) ?? "file";
-    const wide = useWideWidth(wideTab);
+    // Files with a file open draws RailFilesView (the file beside the tree, the board's root) at the Files view's own dragged
+    // width, as on an agent's panel; with none the tree alone at the panel's fixed 300px, so the board on the stage keeps
+    // its width
+    const onFile = root != null && shown === "tree" && openTab != null && fileRef != null;
+    const wide = useWideWidth("files");
     const surface = useAtomValue(model.surfaceAtom);
-    const show = (tab: "tree" | "file") => {
-        selectRailTab(owner, tab, has);
+    const showFiles = () => {
+        selectRailTab(owner, "tree", has);
         globalStore.set(railVisibleAtom, true);
     };
 
@@ -87,7 +80,17 @@ export function BoardRail({ model, board }: { model: AgentsViewModel; board: str
                 ) : (
                     <div data-board-rail={board} data-board-rail-root={root} className="flex min-h-0 flex-1 flex-col">
                         {onFile ? (
-                            <FileTab model={model} owner={owner} agent={null} file={openTab} cwd={root} />
+                            // the board's root as the tree: the joined view, drawn only once a file is open
+                            <RailFilesView
+                                model={model}
+                                owner={owner}
+                                agent={null}
+                                panel={panel}
+                                treeCwd={root}
+                                cwd={root}
+                                agentState={null}
+                                width={wide.width}
+                            />
                         ) : (
                             // keyed by owner and root: the pane's reload bookkeeping (railtreepane.tsx) belongs to one of each
                             <RailTreePane
@@ -101,29 +104,20 @@ export function BoardRail({ model, board }: { model: AgentsViewModel; board: str
                     </div>
                 )
             }
-            edge={onFile ? <RailResizeGrip tab={wideTab} width={wide.width} max={wide.max} /> : undefined}
-            stripTabs={[
-                ...(root != null
+            edge={onFile ? <RailResizeGrip tab="files" width={wide.width} max={wide.max} /> : undefined}
+            // Files: the root of the board's project, and the open files beside it (there is no icon of their own)
+            stripTabs={
+                root != null
                     ? [
                           {
                               key: "tree",
                               icon: <FolderTree size={17} strokeWidth={1.8} aria-hidden />,
                               ariaLabel: "Files",
-                              onClick: () => show("tree"),
+                              onClick: showFiles,
                           },
                       ]
-                    : []),
-                ...(root != null && fileRef != null
-                    ? [
-                          {
-                              key: "file",
-                              icon: <FileText size={17} strokeWidth={1.8} aria-hidden />,
-                              ariaLabel: `File ${fileTabLabel(fileRef)}`,
-                              onClick: () => show("file"),
-                          },
-                      ]
-                    : []),
-            ]}
+                    : []
+            }
             foot={<RailJarvisSlot onScreen={surface === "agent"} />}
             strip={{
                 content: (

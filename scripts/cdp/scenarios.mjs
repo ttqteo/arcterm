@@ -40030,16 +40030,27 @@ const RAIL_TABS_KEYS = [
     RAIL_SECTIONS_KEY,
     "agent.rail.tab",
     "agent.rail.wideWidth",
+    "agent.rail.filesWidth",
+    "agent.rail.filesTree",
     "code.project.last",
     "agent.launch.recentprojects",
     "agent.chatmode",
     "agent.projectFilter",
     "cockpit.view",
 ];
+// the Files view's default width (RAIL_FILES_DEFAULT_PX) and the shared wide tabs' (RAIL_WIDE_DEFAULT_PX, agentrailtabs.ts),
+// mirrored: both are capped to the window's room (railTabsMax)
+const RAIL_TABS_FILES_PX = 780;
+const RAIL_TABS_WIDE_PX = 520;
 const RAIL_TABS_ASIDE = `document.querySelector('aside[aria-label="Agent details"]')`;
 const RAIL_TABS_CARD = `document.querySelector('[data-cockpit-surface] [data-agent-id="${RAIL_TABS_AGENT}"]')`;
 // only the strip's own tabs: a tab's panel can hold tabs of its own (the Study panel's), which have no aria-label
 const railTabLabels = `[...(${RAIL_TABS_ASIDE}?.querySelector('[role="tablist"][aria-label="Agent panel"]')?.querySelectorAll('[role="tab"]') ?? [])].map((t) => t.getAttribute("aria-label") + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`;
+// the open files as the Files view's row draws them (railfilesview.tsx), a `*` on the one on show and a `~` on the preview tab
+const railFileTabs = `[...(${RAIL_TABS_ASIDE}?.querySelectorAll("[data-rail-file-tab]") ?? [])].map((t) => t.textContent.trim() + (t.getAttribute("aria-selected") === "true" ? "*" : "") + (t.hasAttribute("data-preview") ? "~" : ""))`;
+// shows the file tab of that name, by its button
+const railFileTabPick = (name) =>
+    `[...(${RAIL_TABS_ASIDE}?.querySelectorAll("[data-rail-file-tab]") ?? [])].find((t) => t.textContent.trim() === ${JSON.stringify(name)})?.click()`;
 const railTabsWidth = `Math.round(${RAIL_TABS_ASIDE}?.getBoundingClientRect().width ?? 0)`;
 const railTabsFileText = `(${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file]")?.innerText ?? "")`;
 // the widest a wide tab may be in this window, as the open tab's grip states it (aria-valuemax, agentrailpanel.tsx
@@ -40179,7 +40190,7 @@ const agentRailTabs = {
             // a known rail: open, every section at its default, Overview, the default width; the palette's project
             await h.ev(`(() => {
                 localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, "true");
-                for (const k of ${JSON.stringify([RAIL_SECTIONS_KEY, "agent.rail.tab", "agent.rail.wideWidth"])}) localStorage.removeItem(k);
+                for (const k of ${JSON.stringify([RAIL_SECTIONS_KEY, "agent.rail.tab", "agent.rail.wideWidth", "agent.rail.filesWidth", "agent.rail.filesTree"])}) localStorage.removeItem(k);
                 localStorage.setItem("agent.launch.recentprojects", ${JSON.stringify(JSON.stringify([RAIL_TABS_PROJECT]))});
                 // the Cockpit's grid of every project, as cards: both are read at boot, so an earlier scenario's
                 // project scope or the Office cannot keep the fixture agent's card off it
@@ -40259,13 +40270,16 @@ const agentRailTabs = {
         const editor2 = clicked2 && (await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] .monaco-editor")`, 10000));
         const surface2 = await h.activeSurfaceLabel();
         const tabs2 = await h.ev(railTabLabels);
+        const files2 = await h.ev(railFileTabs);
+        const count2 = await h.ev(`${RAIL_TABS_ASIDE}?.querySelector("[data-rail-files-count]")?.textContent.trim() ?? null`);
         const w2 = await h.ev(railTabsWidth);
-        const wide = await h.ev(`Math.min(520, ${railTabsMax})`);
+        const wide = await h.ev(`Math.min(${RAIL_TABS_FILES_PX}, ${railTabsMax})`);
         await h.shot("cdp-shots/agent-rail-tabs-file.png");
         rec(
-            "2. a.txt in the Cockpit card's tool row opens the Agent surface with a.txt on the File tab, at the wide width",
-            clicked2 && editor2 && surface2 === "Agent" && JSON.stringify(tabs2) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English", "File a.txt*"]) && Math.abs(w2 - wide) <= 2,
-            JSON.stringify({ clicked2, editor2, surface2, tabs2, w2, wide })
+            "2. a.txt in the Cockpit card's tool row opens the Agent surface on the Files tab with a.txt as the one tab of its open-files row, the Files icon counting 1, at the Files width",
+            clicked2 && editor2 && surface2 === "Agent" && JSON.stringify(tabs2) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English"]) &&
+                JSON.stringify(files2) === JSON.stringify(["a.txt*"]) && count2 === "1" && Math.abs(w2 - wide) <= 2,
+            JSON.stringify({ clicked2, editor2, surface2, tabs2, files2, count2, w2, wide })
         );
 
         // 3. an inline-code link, at its line
@@ -40280,20 +40294,23 @@ const agentRailTabs = {
         const cOpen = (await railTabsClickLink(h, `(p) => p.endsWith("c.txt")`)) && (await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] .monaco-editor")`, 8000));
         rmSync(join(ctx.files, "c.txt"), { force: true });
         const tabs4 = await h.ev(railTabLabels);
-        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[role="tab"][aria-label="File blob.bin"]')?.click()`);
+        const files4 = await h.ev(railFileTabs);
+        await h.ev(railFileTabPick("blob.bin"));
         const back = await polishWaitFor(h, `${railTabsFileText}.includes("Binary file")`, 8000);
-        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[role="tab"][aria-label="File c.txt"]')?.click()`);
+        await h.ev(railFileTabPick("c.txt"));
         const gone = await polishWaitFor(h, `${railTabsFileText}.includes("This file no longer exists")`, 8000);
         await h.shot("cdp-shots/agent-rail-tabs-file-states.png");
         rec(
-            "4. a 3 MB file says Large file, a binary says Binary file, each in a tab of its own beside a.txt's (after Transcript); blob.bin's tab shows it again, and a file deleted since it opened says so",
+            "4. a 3 MB file says Large file, a binary says Binary file, each in a tab of its own in the open-files row beside a.txt's (the panel strip gains none); blob.bin's tab shows it again, and a file deleted since it opened says so",
             big && blob && cOpen && back && gone &&
-                tabs4.includes("Transcript") && tabs4.includes("File a.txt") && tabs4.includes("File big.txt") && tabs4.includes("File blob.bin") && tabs4.includes("File c.txt*"),
-            JSON.stringify({ big, blob, cOpen, tabs4, back, gone })
+                JSON.stringify(tabs4) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English"]) &&
+                JSON.stringify(files4) === JSON.stringify(["a.txt", "big.txt", "blob.bin", "c.txt*"]),
+            JSON.stringify({ big, blob, cOpen, tabs4, files4, back, gone })
         );
 
-        // 4b. Overview's 300px with the four files open: the file tabs fold into one icon tab with the count, and the
-        // strip's row (four icons, the folded tab, the counts, the panel's own buttons) fits without cutting a tab
+        // 4b. Overview's 300px with the four files open: the strip shows one Files icon with the count of open files beside
+        // it (the files are the Files view's row, not tabs of the strip), and the strip's row (five icons, the count, the
+        // counts, the panel's own buttons) fits without cutting a tab
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="overview"]')?.click()`);
         await railTabsNap(700);
         const fit4b = await h.ev(`(() => {
@@ -40316,7 +40333,7 @@ const agentRailTabs = {
                 row: box,
                 rowOverflow: row.scrollWidth - row.clientWidth,
                 labels: tabs.map((t) => t.getAttribute("aria-label")),
-                folded: tabs.find((t) => t.dataset.railTab === "file")?.textContent.trim() ?? null,
+                folded: tabs.find((t) => t.dataset.railTab === "tree")?.textContent.trim() ?? null,
                 tabsCut: tabs.filter((t) => { const b = r(t); return b.l < box.l - 0.5 || b.r > box.r + 0.5 || t.getBoundingClientRect().width < 20; }).map((t) => t.getAttribute("aria-label")),
                 listOverflow: list.scrollWidth - list.clientWidth,
                 counts: counts ? { n: counts.querySelectorAll("button").length, ...r(counts), overflow: counts.scrollWidth - counts.clientWidth, widths: [...counts.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().width)) } : null,
@@ -40330,16 +40347,16 @@ const agentRailTabs = {
         })()`);
         await h.shot("cdp-shots/agent-rail-tabs-overview-folded.png");
         rec(
-            "4b. on Overview's 300px with four files open, the strip shows Overview, Files, Changes, Transcript, Study English and one folded file tab reading 4, and the tabs, counts and buttons fit, the counts on a row under the tabs when they cannot sit beside them: no tab cut, nothing overlapping on a row, nothing scrolled out",
+            "4b. on Overview's 300px with four files open, the strip shows Overview, Files, Changes, Transcript and Study English, the Files icon reading 4, and the tabs, counts and buttons fit, the counts on a row under the tabs when they cannot sit beside them: no tab cut, nothing overlapping on a row, nothing scrolled out",
             fit4b != null && Math.abs(fit4b.width - 300) <= 2 &&
-                JSON.stringify(fit4b.labels.slice(0, 5)) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English"]) &&
-                fit4b.labels.length === 6 && fit4b.folded === "4" &&
+                JSON.stringify(fit4b.labels) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English"]) &&
+                fit4b.folded === "4" &&
                 fit4b.tabsCut.length === 0 && fit4b.listOverflow <= 0 && fit4b.rowOverflow <= 0 && fit4b.overlaps === 0 &&
                 (fit4b.counts == null || fit4b.counts.overflow <= 0),
             JSON.stringify(fit4b)
         );
-        // back on File, where each file's tab has its close button
-        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="file"]')?.click()`);
+        // back on Files, where each file's tab in the row has its close button
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
         await railTabsNap(700);
         // a.txt alone again, for the steps that follow
         for (const name of ["big.txt", "blob.bin", "c.txt"]) {
@@ -40349,7 +40366,7 @@ const agentRailTabs = {
 
         // 5. the tab keys and Esc, which the panel owns while it has focus
         await railTabsClickLink(h, `(p) => p !== "a.txt" && p.endsWith("a.txt")`);
-        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="file"]') && ${RAIL_TABS_ASIDE}.querySelector('[data-rail-tab="overview"]').click()`);
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="overview"]')?.click()`);
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="overview"]')?.focus()`);
         await railTabsKey(h, "ArrowRight", "ArrowRight", 39);
         const tabs5a = await h.ev(railTabLabels);
@@ -40359,22 +40376,29 @@ const agentRailTabs = {
         const tabs5t = await h.ev(railTabLabels);
         await railTabsKey(h, "ArrowRight", "ArrowRight", 39);
         const tabs5s = await h.ev(railTabLabels);
+        // the open files are not tabs of the strip, so the next → wraps round to Overview
         await railTabsKey(h, "ArrowRight", "ArrowRight", 39);
         const tabs5 = await h.ev(railTabLabels);
         const surface5a = await h.activeSurfaceLabel();
+        // Esc in the open file closes it and stays on Files (closing never changes the tab), now the empty state beside the tree
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
+        await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-open-code]")`, 8000);
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-open-code]")?.focus()`);
         await railTabsKey(h, "Escape", "Escape", 27);
         const tabs5b = await h.ev(railTabLabels);
+        const files5b = await h.ev(railFileTabs);
+        const empty5b = await h.ev(`!!${RAIL_TABS_ASIDE}?.querySelector("[data-rail-files-empty]")`);
         const surface5b = await h.activeSurfaceLabel();
         rec(
-            "5. → in the tab strip selects Files, then Changes, then Transcript, then Study English, then File, without leaving the agent, and Esc in the File tab closes the file back to Study English (the tab → came from), not the surface",
-            JSON.stringify(tabs5a) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English", "File a.txt"]) &&
-                JSON.stringify(tabs5c) === JSON.stringify(["Overview", "Files", "Changes*", "Transcript", "Study English", "File a.txt"]) &&
-                JSON.stringify(tabs5t) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*", "Study English", "File a.txt"]) &&
-                JSON.stringify(tabs5s) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English*", "File a.txt"]) &&
-                JSON.stringify(tabs5) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English", "File a.txt*"]) && surface5a === "Agent" &&
-                JSON.stringify(tabs5b) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English*"]) && surface5b === "Agent",
-            JSON.stringify({ tabs5a, tabs5c, tabs5t, tabs5s, tabs5, surface5a, tabs5b, surface5b })
+            "5. → in the tab strip selects Files, then Changes, then Transcript, then Study English, then wraps to Overview (the open files are no tabs of the strip), without leaving the agent, and Esc in the open file closes it and stays on Files with the empty state, not the surface",
+            JSON.stringify(tabs5a) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English"]) &&
+                JSON.stringify(tabs5c) === JSON.stringify(["Overview", "Files", "Changes*", "Transcript", "Study English"]) &&
+                JSON.stringify(tabs5t) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*", "Study English"]) &&
+                JSON.stringify(tabs5s) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English*"]) &&
+                JSON.stringify(tabs5) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript", "Study English"]) && surface5a === "Agent" &&
+                JSON.stringify(tabs5b) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English"]) &&
+                files5b.length === 0 && empty5b && surface5b === "Agent",
+            JSON.stringify({ tabs5a, tabs5c, tabs5t, tabs5s, tabs5, surface5a, tabs5b, files5b, empty5b, surface5b })
         );
 
         // 6. the grip: drag left widens, keys reach both ends
@@ -40399,7 +40423,7 @@ const agentRailTabs = {
         const w6max = await h.ev(railTabsWidth);
         const max6 = await h.ev(railTabsMax);
         rec(
-            "6. dragging the grip 100px left widens the panel by 100 (to the max), Home narrows it to 360 and End widens it to the max",
+            "6. on Files, dragging the grip 100px left widens the panel by 100 (to the max), Home narrows it to 360 and End widens it to the max",
             grip != null && Math.abs(w6drag - want6) <= 2 && Math.abs(w6min - 360) <= 2 && Math.abs(w6max - max6) <= 2,
             JSON.stringify({ grip, w6drag, want6, w6min, w6max, max6 })
         );
@@ -40410,25 +40434,29 @@ const agentRailTabs = {
         const w7 = await h.ev(railTabsWidth);
         const strip7 = await h.ev(`[...(${RAIL_TABS_ASIDE}?.querySelectorAll("button[aria-label]") ?? [])].map((b) => b.getAttribute("aria-label"))`);
         await h.shot("cdp-shots/agent-rail-tabs-strip.png");
-        // the Transcript icon opens the panel on Transcript; then the panel folds again for the file's icon
+        // the Transcript icon opens the panel on Transcript; then the panel folds again for the Files icon
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Transcript"]')?.click()`);
         await railTabsNap(700);
         const tabs7t = await h.ev(railTabLabels);
         const w7t = await h.ev(railTabsWidth);
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Collapse panel"]')?.click()`);
         await railTabsNap(700);
-        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('button[aria-label^="File "]')?.click()`);
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Files"]')?.click()`);
         await railTabsNap(700);
         const tabs7 = await h.ev(railTabLabels);
         const w7f = await h.ev(railTabsWidth);
+        // Transcript keeps the shared wide width (520 by default, which step 6's drag of the Files grip left alone), Files
+        // the width step 6 gave it
+        const wide7 = Math.min(RAIL_TABS_WIDE_PX, max6);
         rec(
-            "7. collapsed, the strip shows Overview, Files, Changes, Transcript, Study English and the open file; the Transcript icon opens the panel on Transcript and the file's icon on File, both at the same wide width",
+            "7. collapsed, the strip shows Overview, Files, Changes, Transcript and Study English (the open file has no icon of its own); the Transcript icon opens the panel on Transcript at the shared wide width and the Files icon on Files at the Files width, which are not one width",
             Math.abs(w7 - 44) <= 2 &&
-                ["Overview", "Files", "Changes", "Transcript", "Study English", "File a.txt"].every((l) => strip7.includes(l)) &&
-                JSON.stringify(tabs7t) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*", "Study English", "File a.txt"]) &&
-                w7t > 302 && Math.abs(w7t - w7f) <= 2 &&
-                JSON.stringify(tabs7) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English", "File a.txt*"]),
-            JSON.stringify({ w7, strip7, tabs7t, w7t, tabs7, w7f })
+                ["Overview", "Files", "Changes", "Transcript", "Study English"].every((l) => strip7.includes(l)) &&
+                !strip7.some((l) => l.startsWith("File ")) &&
+                JSON.stringify(tabs7t) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*", "Study English"]) &&
+                w7t > 302 && Math.abs(w7t - wide7) <= 2 && Math.abs(w7f - w6max) <= 2 &&
+                JSON.stringify(tabs7) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English"]),
+            JSON.stringify({ w7, strip7, tabs7t, w7t, wide7, tabs7, w7f, w6max })
         );
 
         // 7b. the panel's width moves: a switch between Overview and a wide tab snaps (each frame of a slide made a Chat
@@ -40453,9 +40481,10 @@ const agentRailTabs = {
             })()`);
         const tab7b = (label) => `${RAIL_TABS_ASIDE}?.querySelector('[role="tab"][aria-label="${label}"]')?.click()`;
         const collapse7b = `${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Collapse panel"]')?.click()`;
-        const openFile7b = `${RAIL_TABS_ASIDE}?.querySelector('button[aria-label^="File "]')?.click()`;
+        // the folded panel's Files icon (a `button`; the open panel's Files tab is a `role=tab`, and is gone while folded)
+        const openFile7b = `${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Files"]')?.click()`;
         const toOverview7b = await widthPath7b(tab7b("Overview"));
-        const toFile7b = await widthPath7b(tab7b("File a.txt"));
+        const toFile7b = await widthPath7b(tab7b("Files"));
         const collapsed7b = await widthPath7b(collapse7b);
         const opened7b = await widthPath7b(openFile7b);
         let reducedCollapsed7b = null;
@@ -40473,7 +40502,7 @@ const agentRailTabs = {
         const snap7b = (path, to) => Array.isArray(path) && path.length === 2 && near7b(path[1], to);
         const slide7b = (path, to) => Array.isArray(path) && path.length > 2 && near7b(path.at(-1), to);
         rec(
-            "7b. Overview to File and back change the panel's width in one frame; collapsing and opening slide; under reduced motion collapsing and opening change it in one frame too",
+            "7b. Overview to Files and back change the panel's width in one frame; collapsing and opening slide; under reduced motion collapsing and opening change it in one frame too",
             snap7b(toOverview7b, 300) &&
                 snap7b(toFile7b, w7f) &&
                 slide7b(collapsed7b, 44) &&
@@ -40498,7 +40527,7 @@ const agentRailTabs = {
         if (paletteUp) await railTabsKey(h, "Enter", "Enter", 13);
         const viaPalette = paletteUp && (await polishWaitFor(h, `${railTabsFileText}.includes("a.txt")`, 8000));
         const surface8 = await h.activeSurfaceLabel();
-        rec("8. picking a.txt in the palette on the Agent surface opens it on the File tab", viaPalette && surface8 === "Agent", JSON.stringify({ paletteUp, fileRow, viaPalette, surface8 }));
+        rec("8. picking a.txt in the palette on the Agent surface opens it on the Files tab", viaPalette && surface8 === "Agent", JSON.stringify({ paletteUp, fileRow, viaPalette, surface8 }));
 
         // 9. the plain terminal: the hover hint, then a real Ctrl+click. A palette step 8 left open (its pick failed) is a
         // modal, and the cockpit's UI API refuses a reveal while one is up ("the user is busy"): uncaught, that threw the
@@ -42900,13 +42929,15 @@ const agentUploads = {
 };
 
 // The Agent panel's Files tab and dragging its rows onto a terminal (docs/superpowers/specs/2026-10-08-rail-worktree-files-
-// design.md), run on the dev app. Three fixture agents share the roster:
+// design.md), and the open files beside its tree (docs/superpowers/specs/2026-12-14-rail-files-split-design.md: the preview
+// tab, the open files' row, Hide file tree), run on the dev app. Four fixture agents share the roster:
 //   - A, whose block is a real shell (a drop reaches a live xterm). The shell starts in ~ (a shell in the temp dir would
 //     lock it), and its `cmd:cwd` is then set to a seeded git repo, which is where the rail and the drop target read the
 //     agent's cwd;
 //   - B, in a directory that is not a git repository;
-//   - C, in a repo holding one file more than the server lists (maxListFiles in pkg/gitinfo), all committed under bulk/.
-// B and C have no shell: their block ids are made up and their cwd comes from a one-line transcript. A plain terminal T
+//   - C, in a repo holding one file more than the server lists (maxListFiles in pkg/gitinfo), all committed under bulk/;
+//   - D, with no folder at all: nothing for its Files tab to list, so a file opened there shows alone.
+// B, C and D have no shell: their block ids are made up and the cwd of B and C comes from a one-line transcript. A plain terminal T
 // (in no agent row, `cmd:cwd` ~) is the other drop target. A pane starts its shell when it is first shown, so arrange
 // shows A and then T (which docks under the agent shown, and stays there). What a drop typed is read from the xterm
 // buffer's cursor line (window.__arcTermPathLinks.cursorLine), never from the block's term file, which strips the
@@ -42915,10 +42946,34 @@ const agentUploads = {
 const RWF_AGENT_A = "fx-rwf-a";
 const RWF_AGENT_B = "fx-rwf-b";
 const RWF_AGENT_C = "fx-rwf-c";
+// D has no cwd at all (no transcript, a made-up block): its Files has no tree, only the files opened in it
+const RWF_AGENT_D = "fx-rwf-d";
 const RWF_BLOCK_B = "fx-blk-rwf-b";
 const RWF_BLOCK_C = "fx-blk-rwf-c";
+const RWF_BLOCK_D = "fx-blk-rwf-d";
 const RWF_PROJECT = "verify-rail-files";
-const RWF_KEYS = [RAIL_VISIBLE_KEY, RAIL_SECTIONS_KEY, "agent.rail.tab", "agent.rail.wideWidth", "agent.rail.treeWidth", GRID_KEY];
+// agent.rail.filesWidth and agent.rail.filesTree: the Files view's own width and its shared Hide file tree switch
+const RWF_FILES_WIDTH_KEY = "agent.rail.filesWidth";
+const RWF_FILES_TREE_KEY = "agent.rail.filesTree";
+const RWF_KEYS = [
+    RAIL_VISIBLE_KEY,
+    RAIL_SECTIONS_KEY,
+    "agent.rail.tab",
+    "agent.rail.wideWidth",
+    "agent.rail.treeWidth",
+    RWF_FILES_WIDTH_KEY,
+    RWF_FILES_TREE_KEY,
+    GRID_KEY,
+];
+// RAIL_FILES_TREE_PX, RAIL_WIDE_MIN_PX and RAIL_BORDER_PX (agentrailtabs.ts), mirrored: the tree strip beside an open file,
+// the file's least width, and the panel's own 1px border (CollapsibleRail's border-l), which together are the narrowest
+// panel that shows the tree (611px; at 610px the file would keep 359px)
+const RWF_TREE_PX = 250;
+const RWF_FILE_MIN_PX = 360;
+const RWF_BORDER_PX = 1;
+const RWF_TREE_MIN_PANEL_PX = RWF_TREE_PX + RWF_FILE_MIN_PX + RWF_BORDER_PX;
+// TREE_TOO_NARROW_TITLE (railfilesmode.ts), mirrored
+const RWF_TOO_NARROW = "The panel is too narrow to show the file tree";
 // the server's listing cap (maxListFiles, pkg/gitinfo/gitinfo.go), mirrored: agent C's repo holds one file more
 const RWF_LISTING_CAP = 20000;
 // RAIL_PATHS_MIME (frontend/app/view/agents/pathdrop.ts), mirrored: what a drag from the tree carries
@@ -43006,6 +43061,8 @@ const rwfRoster = (ctx) =>
         { id: RWF_AGENT_A, name: "files agent", blockId: ctx.terminals[0]?.blockId },
         { id: RWF_AGENT_B, name: "plain dir agent", blockId: RWF_BLOCK_B, transcriptPath: ctx.transcriptB },
         { id: RWF_AGENT_C, name: "big repo agent", blockId: RWF_BLOCK_C, transcriptPath: ctx.transcriptC },
+        // no transcript and no cmd:cwd on its block: no cwd resolves, so its Files has no tree
+        { id: RWF_AGENT_D, name: "no folder agent", blockId: RWF_BLOCK_D },
     ].map((a) => ({
         project: RWF_PROJECT,
         task: "list the files",
@@ -43134,6 +43191,79 @@ const rwfDropExpr = (paneSel) => `(() => {
 const rwfHint = (paneSel) =>
     `document.querySelector(${JSON.stringify(paneSel)})?.querySelector("[data-upload-drop][data-paths-drop]")?.textContent ?? null`;
 
+// --- the Files view: the open files' row, the file, the tree's strip (railfilesview.tsx) --------------------------------
+// The panel's drawing as the steps read it. `file` and `head` are the open file's box and its header (FileTab's two
+// children), `strip` the tree's, `toggle` the Hide file tree button. Every box is in page pixels.
+const RWF_VIEW = `(() => {
+    const aside = ${RWF_ASIDE};
+    const box = (el) => {
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width) };
+    };
+    const root = aside?.querySelector("[data-rail-files]");
+    const file = aside?.querySelector("[data-rail-file]");
+    const toggle = aside?.querySelector("[data-rail-files-tree-toggle]");
+    const body = file?.children[1] ?? null;
+    return {
+        panel: Math.round(aside?.getBoundingClientRect().width ?? 0),
+        mode: root?.getAttribute("data-rail-files-tree") ?? null,
+        tabs: [...(aside?.querySelectorAll("[data-rail-file-tab]") ?? [])].map((t) => {
+            // the name is the last span of the tab (the file's icon comes first)
+            const spans = t.querySelectorAll("span");
+            const label = spans[spans.length - 1];
+            return {
+                id: t.getAttribute("data-rail-file-tab"),
+                name: (t.textContent ?? "").trim(),
+                on: t.getAttribute("aria-selected") === "true",
+                preview: t.hasAttribute("data-preview"),
+                italic: label != null && getComputedStyle(label).fontStyle === "italic",
+            };
+        }),
+        count: aside?.querySelector("[data-rail-files-count]")?.textContent?.trim() ?? null,
+        filesTab: aside?.querySelector('[role="tablist"][aria-label="Agent panel"] [data-rail-tab="tree"]')?.getAttribute("aria-selected") ?? null,
+        file: file?.getAttribute("data-rail-file") ?? null,
+        fileBox: box(file),
+        body: box(body),
+        head: box(file?.children[0] ?? null),
+        strip: box(aside?.querySelector("[data-rail-files-tree-strip]")),
+        empty: aside?.querySelector("[data-rail-files-empty]")?.textContent?.trim() ?? null,
+        emptyBox: box(aside?.querySelector("[data-rail-files-empty]")),
+        toggle: toggle
+            ? { label: toggle.getAttribute("aria-label"), pressed: toggle.getAttribute("aria-pressed"), disabled: toggle.disabled, title: toggle.getAttribute("title") }
+            : null,
+    };
+})()`;
+const rwfView = (h) => h.ev(RWF_VIEW);
+// the file beside the strip: its body ends where the strip starts (a pixel for a border), and the strip is the tree's 250px
+const rwfBeside = (v) =>
+    v.strip != null && v.body != null && v.strip.w === RWF_TREE_PX && v.body.r <= v.strip.l + 1 && v.body.w >= RWF_FILE_MIN_PX;
+// the strip has finished sliding in or out (it unmounts once out)
+const rwfStripIs = (h, shown, ms = 6000) =>
+    polishWaitFor(
+        h,
+        shown
+            ? `(() => { const s = ${RWF_ASIDE}?.querySelector("[data-rail-files-tree-strip]"); const f = ${RWF_ASIDE}?.querySelector("[data-rail-file]")?.children[1]; return !!s && !!f && Math.round(s.getBoundingClientRect().width) === ${RWF_TREE_PX} && f.getBoundingClientRect().right <= s.getBoundingClientRect().left + 1; })()`
+            : `!${RWF_ASIDE}?.querySelector("[data-rail-files-tree-strip]")`,
+        ms
+    );
+// the store's side of the Files view, for what the DOM cannot set: R is agentrailstore.ts, model the AgentsViewModel
+const rwfStore = (h, body) => agentPageFixtures.agentPage(h, `const R = await mod("app/view/agents/agentrailstore.ts"); const model = agentsModel(); ${body}`);
+// every file of the owner's panel closed, the one on show first
+const rwfCloseFiles = (h, owner) =>
+    rwfStore(
+        h,
+        `for (let i = 0; i < 12 && (globalStore.get(R.railPanelsAtom)[${JSON.stringify(owner)}]?.files.length ?? 0) > 0; i++) R.closeRailFile(${JSON.stringify(owner)});
+        return (globalStore.get(R.railPanelsAtom)[${JSON.stringify(owner)}]?.files.length ?? 0) === 0;`
+    );
+// a file opened in the panel the way Chat's link or Changes opens one: a real tab
+const rwfOpenFile = (h, owner, abs, root) =>
+    rwfStore(h, `R.openFileInPanel(model, ${JSON.stringify(owner)}, ${JSON.stringify({ abs, root })}); return true;`);
+// the file tab by its name, or null
+const rwfTabNamed = (v, name) => v.tabs.find((t) => t.name === name) ?? null;
+const rwfFileShown = (h, name, ms = 10000) =>
+    polishWaitFor(h, `((${RWF_ASIDE}?.querySelector("[data-rail-file]")?.getAttribute("data-rail-file") ?? "").split("\\\\").join("/")).endsWith(${JSON.stringify("/" + name)})`, ms);
+
 const agentRailWorktreeFiles = {
     name: "rail-worktree-files",
     surface: "agent",
@@ -43170,7 +43300,7 @@ const agentRailWorktreeFiles = {
             // is shown alone
             await h.ev(`(() => {
                 localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, "true");
-                for (const k of ${JSON.stringify([RAIL_SECTIONS_KEY, "agent.rail.tab", "agent.rail.wideWidth", "agent.rail.treeWidth"])}) localStorage.removeItem(k);
+                for (const k of ${JSON.stringify([RAIL_SECTIONS_KEY, "agent.rail.tab", "agent.rail.wideWidth", "agent.rail.treeWidth", RWF_FILES_WIDTH_KEY, RWF_FILES_TREE_KEY])}) localStorage.removeItem(k);
                 localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))});
             })()`);
             // the roster and the dev hooks (window.__arcTermPathLinks) are read once per page load
@@ -43178,7 +43308,7 @@ const agentRailWorktreeFiles = {
             await h.goto("agent");
             ctx.inRoster = await polishWaitFor(
                 h,
-                `${JSON.stringify([RWF_AGENT_A, RWF_AGENT_B, RWF_AGENT_C, t.tabId])}.every((id) => !!document.querySelector('[data-agent-terminal="' + id + '"]'))`,
+                `${JSON.stringify([RWF_AGENT_A, RWF_AGENT_B, RWF_AGENT_C, RWF_AGENT_D, t.tabId])}.every((id) => !!document.querySelector('[data-agent-terminal="' + id + '"]'))`,
                 15000
             );
             if (!ctx.inRoster) return ctx;
@@ -43204,7 +43334,7 @@ const agentRailWorktreeFiles = {
             steps.push({ step, ok: ok === true, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
         const ready = ctx.arrangeError == null && ctx.inRoster === true;
         rec(
-            "0. the three fixture agents and the plain terminal are in the surface",
+            "0. the four fixture agents and the plain terminal are in the surface",
             ready,
             ctx.arrangeError ?? JSON.stringify({ inRoster: ctx.inRoster, shellUpA: ctx.shellUpA, shellUpT: ctx.shellUpT })
         );
@@ -43272,7 +43402,10 @@ const agentRailWorktreeFiles = {
             );
 
             // --- 4. Ctrl-click ---------------------------------------------------------------------------------------
+            // a plain click on a file also opens it in the preview tab, and the tree then follows that tab: the nap lets it
+            // finish before the Ctrl-click adds to the selection
             await rwfClick(h, "README.md");
+            await polishNap(400);
             await rwfClick(h, "src/util.ts", { ctrlKey: true });
             await polishNap(200);
             const sel4 = rwfSelected(await snap());
@@ -43319,34 +43452,256 @@ const agentRailWorktreeFiles = {
                 { focused6, moved6, onSrc6, collapsed: rwfPaths(collapsed6), reopened: rwfPaths(reopened6) }
             );
 
-            // --- 7. Enter on a file ----------------------------------------------------------------------------------
-            await rwfClick(h, "README.md");
-            const focused7 = await rwfFocusTree(h);
-            await key("Enter", "Enter", 13);
-            const file7 = await polishWaitFor(h, `${railTabsFileText}.includes("README.md")`, 10000);
-            const tabs7 = await h.ev(railTabLabels);
-            await shot("7-enter-opens-file");
-            await h.ev(`${RWF_ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
-            const back7 = await rwfReady(h);
+            // --- 7. a single click opens the preview tab ---------------------------------------------------------------
+            // Steps 4-6 clicked files, so the panel may hold previews: this step starts from no file open, the empty state
+            // beside the tree at the Files width, and the click must not change the panel's width
+            const closed7 = await rwfCloseFiles(h, RWF_AGENT_A);
+            await rwfHasRows(h, ["src/util.ts", "README.md", ".gitignore"]);
+            await polishNap(300);
+            const before7 = await rwfView(h);
+            await rwfClick(h, "src/util.ts");
+            const file7 = await rwfFileShown(h, "src/util.ts");
+            const slid7 = await rwfStripIs(h, true);
+            const v7 = await rwfView(h);
+            await shot("7-single-click-preview");
             rec(
-                "7. Enter on README.md opens it on the File tab, and the Files tab is one click back",
-                focused7 && file7 && tabs7.includes("File README.md*") && back7,
-                { focused7, file7, tabs7, back7 }
+                "7. Files: a single click opens a preview tab beside the tree: one italic util.ts tab, the file left of the 250px strip, the panel as wide as before the click, and the Files icon counts 1",
+                closed7 && before7.tabs.length === 0 && (before7.empty ?? "").includes("Open files appear here") && before7.mode === "shown" &&
+                    file7 && slid7 && v7.tabs.length === 1 && v7.tabs[0].name === "util.ts" && v7.tabs[0].preview && v7.tabs[0].italic && v7.tabs[0].on &&
+                    v7.count === "1" && v7.mode === "shown" && rwfBeside(v7) && Math.abs(v7.panel - before7.panel) <= 1 && v7.filesTab === "true",
+                { closed7, before7, v7 }
             );
 
-            // --- 8. double-click a file ------------------------------------------------------------------------------
-            await rwfHasRows(h, ["src/util.ts"]);
+            // --- 7b. another click replaces the preview, a double click keeps it ------------------------------------------
+            await rwfClick(h, "README.md");
+            const file7b = await rwfFileShown(h, "README.md");
+            const replaced7b = await rwfView(h);
+            // a real double click is a click, a click and the double click: the preview is already README.md's
+            await rwfClick(h, "README.md");
+            await rwfClick(h, "README.md", {}, "dblclick");
+            const kept7b = await polishWaitFor(h, `!${RWF_ASIDE}?.querySelector("[data-rail-file-tab][data-preview]")`, 5000);
+            const keptView7b = await rwfView(h);
             await rwfClick(h, "src/util.ts");
-            await rwfClick(h, "src/util.ts", {}, "dblclick");
-            const file8 = await polishWaitFor(h, `${railTabsFileText}.includes("util.ts")`, 10000);
-            const tabs8 = await h.ev(railTabLabels);
-            await shot("8-double-click-opens-file");
-            await h.ev(`${RWF_ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
-            const back8 = await rwfReady(h);
+            const file7b2 = await rwfFileShown(h, "src/util.ts");
+            const second7b = await rwfView(h);
+            await shot("7b-replace-and-keep");
             rec(
-                "8. double-clicking src/util.ts opens it on the File tab, and the Files tab is one click back",
-                file8 && tabs8.some((l) => l.startsWith("File ") && l.includes("util.ts") && l.endsWith("*")) && back8,
-                { file8, tabs8, back8 }
+                "7b. Files: another click replaces the preview tab's file (still one tab), a double click keeps it (no preview tab left), and a further click opens a second tab, the preview one",
+                file7b && replaced7b.tabs.length === 1 && replaced7b.tabs[0].name === "README.md" && replaced7b.tabs[0].preview && replaced7b.count === "1" &&
+                    kept7b && keptView7b.tabs.length === 1 && keptView7b.tabs[0].name === "README.md" && !keptView7b.tabs[0].preview && !keptView7b.tabs[0].italic &&
+                    file7b2 && second7b.tabs.length === 2 && second7b.count === "2" &&
+                    second7b.tabs[0].name === "README.md" && !second7b.tabs[0].preview &&
+                    second7b.tabs[1].name === "util.ts" && second7b.tabs[1].preview && second7b.tabs[1].italic && second7b.tabs[1].on &&
+                    rwfBeside(second7b),
+                { replaced7b, keptView7b, second7b }
+            );
+
+            // --- 7c. Enter opens the preview tab ---------------------------------------------------------------------------
+            // the cursor moves down one row with the arrow key (which opens nothing), then Enter previews that file
+            const focused7c = await rwfFocusTree(h);
+            await key("ArrowDown", "ArrowDown", 40);
+            const rows7c = await snap();
+            const cursor7c = rows7c.find((r) => r.cursor)?.path ?? null;
+            // a file row has no aria-expanded; a folder's Enter would open or close it instead
+            const rowIsFile7c = cursor7c != null && rows7c.find((r) => r.path === cursor7c)?.expanded == null;
+            await key("Enter", "Enter", 13);
+            const file7c = rowIsFile7c && (await rwfFileShown(h, cursor7c));
+            const v7c = await rwfView(h);
+            const focusInTree7c = await h.ev(`document.activeElement === ${RWF_ASIDE}?.querySelector('[role="tree"]')`);
+            await shot("7c-enter-previews");
+            const name7c = cursor7c?.split("/").pop() ?? null;
+            rec(
+                "7c. Files: Enter on the cursor row opens its file in the preview tab (it takes util.ts's place beside the kept README.md) and leaves the focus in the tree",
+                focused7c && rowIsFile7c && file7c && v7c.tabs.length === 2 && v7c.tabs[0].name === "README.md" && !v7c.tabs[0].preview &&
+                    v7c.tabs[1].name === name7c && v7c.tabs[1].preview && v7c.tabs[1].on && rwfTabNamed(v7c, "util.ts") == null && focusInTree7c,
+                { focused7c, cursor7c, rowIsFile7c, file7c, v7c, focusInTree7c }
+            );
+
+            // --- 7d. the tree follows the tab ----------------------------------------------------------------------------------
+            // a file opened from outside the tree, in a folder the tree has closed; then each tab shown in turn
+            await rwfOpenFile(h, RWF_AGENT_A, join(ctx.repo, "src", "app", "main.ts"), ctx.repo);
+            const file7d = await rwfFileShown(h, "src/app/main.ts");
+            const rowsOn = (path) =>
+                polishWaitFor(
+                    h,
+                    `(() => { const on = [...(${RWF_ASIDE}?.querySelectorAll('[data-rail-tree-row][aria-selected="true"]') ?? [])]; return on.length === 1 && on[0].getAttribute("data-rail-tree-row") === ${JSON.stringify(path)} && on[0].hasAttribute("data-cursor"); })()`,
+                    5000
+                );
+            const follow7d = {};
+            follow7d["src/app/main.ts"] = await rowsOn("src/app/main.ts");
+            const tabClick = async (name) => {
+                const id = rwfTabNamed(await rwfView(h), name)?.id;
+                await h.ev(`${RWF_ASIDE}?.querySelector('[data-rail-file-tab="${id}"]')?.click()`);
+                return id != null;
+            };
+            const picked7d = [];
+            for (const [name, rel] of [["README.md", "README.md"], [name7c, cursor7c], ["main.ts", "src/app/main.ts"], [name7c, cursor7c]]) {
+                picked7d.push(await tabClick(name));
+                follow7d[`${name}`] = await rowsOn(rel);
+            }
+            const v7d = await rwfView(h);
+            await shot("7d-tree-follows-tab");
+            rec(
+                "7d. Files: the tree follows the tab: a file opened from outside the tree selects its row (opening src/app), and showing another tab selects that tab's row, alone",
+                file7d && picked7d.every(Boolean) && Object.values(follow7d).every(Boolean) && v7d.tabs.length === 3 &&
+                    v7d.tabs.map((t) => t.name).join("|") === `README.md|${name7c}|main.ts` && v7d.tabs.find((t) => t.on)?.name === name7c && v7d.count === "3",
+                { file7d, picked7d, follow7d, v7d }
+            );
+
+            // --- 7e. arrow keys in the open-files row -------------------------------------------------------------------------
+            const row7e = async () => {
+                const v = await rwfView(h);
+                const on = v.tabs.find((t) => t.on) ?? null;
+                const focused = await h.ev(`document.activeElement?.getAttribute?.("data-rail-file-tab") ?? null`);
+                return { on: on?.name ?? null, focused: on != null && focused === on.id };
+            };
+            const focusOn = await h.ev(`(() => { const b = ${RWF_ASIDE}?.querySelector('[role="tab"][data-rail-file-tab][aria-selected="true"]'); b?.focus(); return document.activeElement === b; })()`);
+            const walk7e = [];
+            for (const [k, code, vk] of [["ArrowRight", "ArrowRight", 39], ["ArrowRight", "ArrowRight", 39], ["Home", "Home", 36], ["End", "End", 35], ["ArrowLeft", "ArrowLeft", 37]]) {
+                await key(k, code, vk);
+                walk7e.push({ key: k, ...(await row7e()) });
+            }
+            const surface7e = await h.activeSurfaceLabel();
+            await shot("7e-row-arrows");
+            // from the preview tab (index 1) of README.md | <preview> | main.ts: → main.ts, → wraps to README.md, Home README.md,
+            // End main.ts, ← the preview tab
+            const want7e = ["main.ts", "README.md", "README.md", "main.ts", name7c];
+            rec(
+                "7e. Files: in the open-files row → and ← move between the files (wrapping at the ends), Home and End go to the first and last, and the focus goes with the selection",
+                focusOn && walk7e.every((w, i) => w.on === want7e[i] && w.focused) && surface7e === "Agent",
+                { focusOn, walk7e, want7e, surface7e }
+            );
+
+            // --- 8. Hide file tree ---------------------------------------------------------------------------------------------
+            // the toggle hides the strip, the file takes its room, the panel keeps its width; Ctrl+Shift+Y shows it again
+            const before8 = await rwfView(h);
+            await h.ev(`${RWF_ASIDE}?.querySelector("[data-rail-files-tree-toggle]")?.click()`);
+            const out8 = await rwfStripIs(h, false);
+            const hidden8 = await rwfView(h);
+            const stored8 = await h.ev(`localStorage.getItem(${JSON.stringify(RWF_FILES_TREE_KEY)})`);
+            await shot("8-tree-hidden");
+            // Control on every platform (Cmd+Shift+Y is macOS's Make New Sticky Note), so the bits are Ctrl and Shift
+            await railTabsKey(h, "Y", "KeyY", 89, 2 | 8);
+            const in8 = await rwfStripIs(h, true);
+            const shown8 = await rwfView(h);
+            const storedOn8 = await h.ev(`localStorage.getItem(${JSON.stringify(RWF_FILES_TREE_KEY)})`);
+            await shot("8-tree-shown-again");
+            // with the tree shown, Esc on a focused tree row must not reach the file: it stays open, and nothing of the tree
+            // is inside the file's box (it would put the tree's names in [data-rail-file]'s text)
+            const focusTree8 = await rwfFocusTree(h);
+            await key("Escape", "Escape", 27);
+            const esc8 = await rwfView(h);
+            const leak8Page = await h.ev(`(() => {
+                const aside = ${RWF_ASIDE};
+                const file = aside?.querySelector("[data-rail-file]");
+                const abs = file?.getAttribute("data-rail-file") ?? "";
+                const text = file?.innerText ?? "";
+                // a row's name that is not part of the open file's own path
+                const names = [...(aside?.querySelectorAll("[data-rail-tree-row]") ?? [])]
+                    .map((r) => (r.getAttribute("data-rail-tree-row") ?? "").split("/").pop())
+                    .filter((n) => n && !abs.includes(n));
+                return {
+                    names,
+                    inText: names.filter((n) => text.includes(n)),
+                    treeInside: file?.querySelector("[data-rail-tree], [data-rail-tree-row]") != null,
+                };
+            })()`);
+            // A name the open file's own content holds is in its text whether or not the tree leaked (the fixture's .gitignore
+            // reads `build/`, and the tree has a build row), so it says nothing: read the file here and drop those names.
+            let own8 = null;
+            try {
+                own8 = esc8.file != null ? readFileSync(esc8.file, "utf8") : null;
+            } catch {
+                own8 = null;
+            }
+            const leak8 = {
+                own: own8 != null,
+                names: own8 == null ? 0 : leak8Page.names.filter((n) => !own8.includes(n)).length,
+                inText: own8 == null ? leak8Page.inText : leak8Page.inText.filter((n) => !own8.includes(n)),
+                droppedForOwnText: own8 == null ? [] : leak8Page.names.filter((n) => own8.includes(n)),
+                treeInside: leak8Page.treeInside,
+            };
+            rec(
+                "8. Files: Hide file tree (the toggle, then Ctrl+Shift+Y) hides and shows the strip, the file widens by the strip's 250px, the panel keeps its width and agent.rail.filesTree is stored; Esc on a focused tree row leaves the file open, and none of the tree is inside the file",
+                before8.toggle?.label === "Hide file tree" && before8.toggle.pressed === "true" && !before8.toggle.disabled &&
+                    (before8.toggle.title ?? "").startsWith("Hide file tree (") && rwfBeside(before8) &&
+                    out8 && hidden8.mode === "hidden" && hidden8.strip == null && hidden8.panel === before8.panel &&
+                    hidden8.body.w >= before8.body.w + RWF_TREE_PX - 2 && hidden8.body.r >= before8.body.r + RWF_TREE_PX - 2 &&
+                    hidden8.toggle?.label === "Show file tree" && hidden8.toggle.pressed === "false" && stored8 === "false" &&
+                    in8 && shown8.mode === "shown" && rwfBeside(shown8) && shown8.panel === before8.panel &&
+                    shown8.toggle?.label === "Hide file tree" && shown8.toggle.pressed === "true" && storedOn8 === "true" &&
+                    focusTree8 && esc8.file != null && esc8.tabs.length === before8.tabs.length && leak8.names > 0 && leak8.inText.length === 0 && !leak8.treeInside,
+                { before8, out8, hidden8, stored8, in8, shown8, storedOn8, focusTree8, esc8: { file: esc8.file, tabs: esc8.tabs.length }, leak8 }
+            );
+
+            // --- 8b. a narrow panel hides the tree and disables the toggle ---------------------------------------------------------
+            // 610px leaves the file 359 (610 less the panel's 1px border, less the 250px strip: under its 360 least), 611
+            // leaves exactly 360. The width is set through the store, the grip's own stops being 16px apart. The panel must
+            // measure the width asked for to the pixel: a looser wait could not tell 610 from 611.
+            const narrow8b = RWF_TREE_MIN_PANEL_PX - 1;
+            const setWidth = (px) => rwfStore(h, `globalStore.set(R.railFilesWidthAtom, ${px}); return true;`);
+            const panelIs = (px) => polishWaitFor(h, `Math.round(${RWF_ASIDE}?.getBoundingClientRect().width ?? 0) === ${px}`, 5000);
+            const max8b = await h.ev(`Number(${RWF_ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN)`);
+            const room8b = max8b >= RWF_TREE_MIN_PANEL_PX;
+            await setWidth(narrow8b);
+            const at610 = room8b && (await panelIs(narrow8b));
+            const gone8b = await rwfStripIs(h, false);
+            const v610 = await rwfView(h);
+            const stored610 = await h.ev(`localStorage.getItem(${JSON.stringify(RWF_FILES_TREE_KEY)})`);
+            await shot("8b-narrow-panel");
+            await setWidth(RWF_TREE_MIN_PANEL_PX);
+            const at611 = room8b && (await panelIs(RWF_TREE_MIN_PANEL_PX));
+            const back8b = await rwfStripIs(h, true);
+            const v611 = await rwfView(h);
+            // the default again, for what follows
+            await setWidth(780);
+            rec(
+                "8b. Files: at 610px (the file would keep 359 inside the panel's 1px border) the tree hides and the toggle is disabled with the too-narrow title, agent.rail.filesTree unchanged; at 611px (the file keeps 360) the tree shows again",
+                room8b && at610 && gone8b && v610.panel === narrow8b && v610.mode === "hidden" && v610.strip == null && v610.toggle?.disabled === true &&
+                    v610.toggle.title === RWF_TOO_NARROW && v610.toggle.pressed === "false" && stored610 === storedOn8 &&
+                    at611 && back8b && v611.panel === RWF_TREE_MIN_PANEL_PX && v611.mode === "shown" && v611.toggle?.disabled === false &&
+                    (v611.toggle.title ?? "").startsWith("Hide file tree (") && rwfBeside(v611),
+                { max8b, at610, gone8b, v610, stored610, at611, back8b, v611 }
+            );
+            const filesPx = before8.panel;
+
+            // --- 8c. an owner with no tree shows the file alone -------------------------------------------------------------------
+            // D has no folder (no transcript, no cmd:cwd), so its Files has nothing to list and is not in its strip until a file
+            // is opened there
+            const shownD = await rwfShow(h, RWF_AGENT_D);
+            const noTab8c = shownD && (await polishWaitFor(h, `!${RWF_ASIDE}?.querySelector('[data-rail-tab="tree"]') && !!${RWF_ASIDE}?.querySelector('[data-rail-tab="overview"]')`, 8000));
+            await rwfOpenFile(h, RWF_AGENT_D, join(ctx.repo, "README.md"), null);
+            const fileD = await rwfFileShown(h, "README.md");
+            await polishNap(500);
+            const vD = await rwfView(h);
+            await shot("8c-no-tree");
+            rec(
+                "8c. Files: an agent with no folder shows a file opened in it alone, at the Files width: no tree strip, no Hide file tree button, the file across the whole panel",
+                shownD && noTab8c && fileD && vD.mode === "none" && vD.strip == null && vD.toggle == null && vD.filesTab === "true" &&
+                    vD.tabs.length === 1 && vD.tabs[0].name === "README.md" && !vD.tabs[0].preview && vD.count === "1" &&
+                    Math.abs(vD.panel - filesPx) <= 2 && vD.body != null && vD.body.w >= vD.panel - 2,
+                { shownD, noTab8c, fileD, vD, filesPx }
+            );
+            await rwfCloseFiles(h, RWF_AGENT_D);
+
+            // --- 8d. closing the last file shows the empty state -----------------------------------------------------------------------
+            const shownA8d = await rwfShow(h, RWF_AGENT_A);
+            const onFiles8d = shownA8d && (await polishWaitFor(h, `${RWF_ASIDE}?.querySelector('[role="tablist"][aria-label="Agent panel"] [data-rail-tab="tree"]')?.getAttribute("aria-selected") === "true" && !!${RWF_ASIDE}?.querySelector("[data-rail-file-tab]")`, 8000));
+            const labels8d = (await rwfView(h)).tabs.map((t) => t.name);
+            for (const name of labels8d) {
+                await h.ev(`${RWF_ASIDE}?.querySelector('[data-rail-file-close="${name}"]')?.click()`);
+                await polishNap(200);
+            }
+            const empty8d = await polishWaitFor(h, `!!${RWF_ASIDE}?.querySelector("[data-rail-files-empty]")`, 5000);
+            await polishNap(300);
+            const v8d = await rwfView(h);
+            await shot("8d-empty-state");
+            rec(
+                "8d. Files: closing the last file stays on Files and shows `Open files appear here` beside the tree, at the same width, with no tab row, no toggle and no count",
+                shownA8d && onFiles8d && labels8d.length === 3 && empty8d && (v8d.empty ?? "").includes("Open files appear here") && (v8d.empty ?? "").includes("Pick a file in the tree.") &&
+                    v8d.tabs.length === 0 && v8d.file == null && v8d.toggle == null && v8d.count == null && v8d.filesTab === "true" && v8d.mode === "shown" &&
+                    v8d.strip != null && v8d.strip.w === RWF_TREE_PX && v8d.emptyBox != null && v8d.emptyBox.r <= v8d.strip.l + 1 && Math.abs(v8d.panel - filesPx) <= 2,
+                { shownA8d, onFiles8d, labels8d, empty8d, v8d, filesPx }
             );
 
             // --- 9. Refresh ------------------------------------------------------------------------------------------
@@ -43394,6 +43749,8 @@ const agentRailWorktreeFiles = {
             await rwfEnsureOpen(h, "docs");
             await rwfEnsureOpen(h, "src");
             await rwfClick(h, "README.md");
+            // the click opened README.md in the preview tab and the tree follows it: let that settle, then add to the selection
+            await polishNap(400);
             await rwfClick(h, "src/util.ts", { ctrlKey: true });
             await polishNap(200);
             const sel12 = rwfSelected(await snap());
@@ -57420,9 +57777,11 @@ const machineServers = {
         const following = await h.ev(
             `${RAIL_ASIDE}?.querySelector("[data-rail-file] [data-file-live]")?.getAttribute("aria-pressed") ?? null`
         );
+        // the file's tab in the Files view's open-files row (railfilesview.tsx), which is titled by the log's ports and command
         const fileTab = await h.ev(`(() => {
-            const t = ${RAIL_ASIDE}?.querySelector('[data-rail-tab="file"]');
-            return t ? { aria: t.getAttribute("aria-label"), text: t.textContent.trim() } : null;
+            const t = ${RAIL_ASIDE}?.querySelector("[data-rail-file-tab]");
+            const files = ${RAIL_ASIDE}?.querySelector('[role="tablist"][aria-label="Agent panel"] [data-rail-tab="tree"]');
+            return t ? { on: t.getAttribute("aria-selected") === "true", text: t.textContent.trim(), filesShown: files?.getAttribute("aria-selected") === "true" } : null;
         })()`);
         const logText = await polishWaitFor(
             h,
@@ -57432,7 +57791,7 @@ const machineServers = {
         await h.shot("cdp-shots/machine-servers-log.png");
         const wantTitle = `:8100 ${rowLabel}`;
         rec(
-            "10. Log closes the popover and the fixture agent's rail shows the output file, followed live, in a tab titled `:8100 <the row's label>`",
+            "10. Log closes the popover and the fixture agent's rail shows the output file on Files, followed live, in an open-files tab titled `:8100 <the row's label>`",
             reopened5 &&
                 logUp &&
                 rowLabel != null &&
@@ -57440,7 +57799,8 @@ const machineServers = {
                 logClosed &&
                 fileUp &&
                 following === "true" &&
-                fileTab?.aria === `File ${wantTitle}` &&
+                fileTab?.on === true &&
+                fileTab.filesShown === true &&
                 fileTab.text === wantTitle &&
                 logText,
             JSON.stringify({ reopened5, logUp, rowLabel, logClick, logClosed, fileUp, following, fileTab, logText })

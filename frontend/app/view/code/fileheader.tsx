@@ -18,6 +18,9 @@ type DataAttrs = Record<`data-${string}`, string | undefined>;
 
 // the row both headers sit in, one height for both
 export const HEAD_ROW = "flex h-9 shrink-0 items-center gap-1.5 border-b border-border px-2.5";
+// its height in px (h-9, the border inside it): where a pane laid under the header starts (the Files view's tree strip,
+// railfilesview.tsx). Keep it equal to HEAD_ROW's height class.
+export const HEAD_ROW_PX = 36;
 export const HEAD_ICON_BTN =
     "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent text-muted hover:bg-surface-hover hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:text-edge-strong disabled:hover:bg-transparent";
 const COPIED_MS = 1200;
