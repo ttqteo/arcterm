@@ -205,6 +205,8 @@ above, this section stands.
    person flipped it. This narrows the line in "Keep" above ("marks every row still on Keep"). Why: a row nobody has
    read would otherwise fold away, unread, into the next review's Kept earlier, which is the very thing that group must
    not hide.
-18. **A global binding, `agent:review` ("Review the sidebar"), with no chord**, lands on the Agent surface and opens the
-   page (`openReview`). It serves the palette and the changelog line's `<!-- try: agent:review -->`. Why no chord: each
-   open can start haiku calls, as New council costs tokens and has none (`new-council` in `bindings.ts`).
+18. **A global binding, `review-sidebar` ("Review the sidebar"), with no chord**, lands on the Agent surface and opens the
+   page (`openReview`). It serves the palette and the changelog line's `<!-- try: review-sidebar -->`. Why no chord: each
+   open can start haiku calls, as New council costs tokens and has none (`new-council` in `bindings.ts`). Why not
+   `agent:review`, as planned: that id is already the document review's `r` binding (and a cockpit action), and What's
+   new's Try it finds a binding by its id, so two bindings on one id could run the wrong one (settled while building).

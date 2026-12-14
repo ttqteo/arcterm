@@ -1,6 +1,6 @@
-// Scenario `sidebar-review`: Review the sidebar (docs/superpowers/specs/2026-12-14-sidebar-review-design.md, plan
-// docs/superpowers/plans/2026-12-14-sidebar-review.md). The app bar's Review button opens a page on the Agent surface that
-// lists every agent in the sidebar, each with a summary and a Close / Keep switch, and Close N closes the ones set to Close.
+// Scenario `sidebar-review`: Review the sidebar (docs/superpowers/specs/2026-12-14-sidebar-review-design.md). The app
+// bar's Review button opens a page on the Agent surface that lists every agent in the sidebar, each with a summary and a
+// Close / Keep switch, and Close N closes the ones set to Close.
 // Written against the plan's DOM contract ([data-review-button], [data-review-page], [data-review-row], the switches, the
 // footer), so it runs without the page's code beside it; ten steps:
 //
