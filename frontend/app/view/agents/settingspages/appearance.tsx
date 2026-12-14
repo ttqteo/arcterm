@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Settings > Appearance: the palette every surface derives from, its role colors, the interface and code
-// faces, what an agent row in the sidebar shows, which buttons the agent header keeps out of More, and whether Chat
-// folds a long reply. The terminal's own face is a Terminal setting; Jarvis and
-// the office are Jarvis & Office.
+// faces, whether the nav rail shows its labels, what an agent row in the sidebar shows, which buttons the agent
+// header keeps out of More, and whether Chat folds a long reply. The terminal's own face is a Terminal setting; Jarvis
+// and the office are Jarvis & Office.
 
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
@@ -18,6 +18,7 @@ import { MONO_FONTS, SANS_FONTS } from "../fonts";
 import { fontMonoAtom, fontSansAtom } from "../fontstore";
 import { HEADER_BUTTON_ROWS } from "../headerbuttons";
 import { headerButtonsAtom } from "../headerbuttonsstore";
+import { navRailLabelsAtom } from "../navrailstore";
 import { ROW_FIELD_ROWS } from "../rowfields";
 import { rowFieldsAtom } from "../rowfieldsstore";
 import { Segmented, SettingCard, SettingRow, Toggle } from "../settingsui";
@@ -40,6 +41,9 @@ export function AppearancePage() {
             <SettingCard id="fonts" label="Fonts">
                 <FontRows />
             </SettingCard>
+            <SettingCard id="navrail" label="Nav rail">
+                <NavRailLabelsRow />
+            </SettingCard>
             <SettingCard id="agentrows" label="Agent sidebar">
                 <AgentRowFieldRows />
             </SettingCard>
@@ -50,6 +54,16 @@ export function AppearancePage() {
                 <ChatFoldRow />
             </SettingCard>
         </>
+    );
+}
+
+// the same choice as the rail's own right-click menu (navrailstore.ts)
+function NavRailLabelsRow() {
+    const [on, setOn] = useAtom(navRailLabelsAtom);
+    return (
+        <SettingRow id="navrail.labels">
+            <Toggle on={on} onToggle={() => setOn(!on)} label="Show labels" />
+        </SettingRow>
     );
 }
 

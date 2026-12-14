@@ -286,7 +286,7 @@ describe("settings pages", () => {
         expect(Object.keys(cards)).toEqual([
             "general/startup", "general/menubar", "general/notifications",
             "remote/remotemode", "remote/remotesetup",
-            "appearance/theme", "appearance/colors", "appearance/fonts", "appearance/agentrows", "appearance/agentheader", "appearance/chat",
+            "appearance/theme", "appearance/colors", "appearance/fonts", "appearance/navrail", "appearance/agentrows", "appearance/agentheader", "appearance/chat",
             "agents/claudeaccount", "agents/gitaccounts", "agents/sleep", "agents/flags",
             "runs/runs", "runs/whilework", "runs/dume", "runs/tokenburn",
             "terminal/text", "terminal/cursor", "terminal/behavior",
@@ -311,6 +311,7 @@ describe("settings pages", () => {
             "appearance.accent", "appearance.success", "appearance.warning", "appearance.error",
         ]);
         expect(cards["appearance/fonts"]).toEqual(["fonts.sans", "fonts.mono"]);
+        expect(cards["appearance/navrail"]).toEqual(["navrail.labels"]);
         expect(cards["appearance/agentrows"]).toEqual([
             "appearance.treemode", "appearance.rowmodel", "appearance.rowbranch", "appearance.rowram", "appearance.rowtokens", "appearance.rowage",
         ]);
@@ -371,8 +372,8 @@ describe("settings pages", () => {
         // today's 60, the nine rows the reorganization added, the two compaction rows, the pet's stay row, Chat's fold
         // , the agent row's RAM, the pet's form and hologram size, and About's build commit, less the two Radar rows
         // that went with Radar, plus DUM-E's toggle, the agent header's three buttons, Remote's eight rows
-        // and the Agent list row
-        expect(ids).toHaveLength(91 + RUNTIME_FLAGS.claude.length);
+        // , the Agent list row and the nav rail's Show labels
+        expect(ids).toHaveLength(92 + RUNTIME_FLAGS.claude.length);
     });
 
     it("finds moved rows by search", () => {

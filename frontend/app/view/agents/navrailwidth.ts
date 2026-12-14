@@ -12,3 +12,9 @@ export function navRailCollapsed(windowWidth: number): boolean {
     // a width of 0 is the unmeasured first frame, not the narrowest possible window
     return windowWidth > 0 && windowWidth < NAV_NARROW_WINDOW_PX;
 }
+
+// Whether the rail draws icons only (56px, no labels): always once the person turned its labels off (navrailstore.ts),
+// else only on a narrow window. The rail and the Agent list's width clamp both read it, so they agree on the rail's width.
+export function navRailNarrow(showLabels: boolean, windowWidth: number): boolean {
+    return !showLabels || navRailCollapsed(windowWidth);
+}

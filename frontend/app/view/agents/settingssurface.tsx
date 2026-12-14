@@ -38,6 +38,7 @@ import { DEFAULT_HEADER_BUTTONS, HEADER_BUTTON_ROWS } from "./headerbuttons";
 import { headerButtonsAtom } from "./headerbuttonsstore";
 import { RUNTIME_FLAGS, type Runtime } from "./launch";
 import { DEFAULT_REMEMBER_FLAGS, naFlagsAtom, naRememberFlagsAtom } from "./naflagsstore";
+import { DEFAULT_NAV_RAIL_LABELS, navRailLabelsAtom } from "./navrailstore";
 import { DEFAULT_HOURS, sanitizeHours } from "./officebehavior";
 import {
     DEFAULT_OFFICE_ANIMATION,
@@ -129,6 +130,7 @@ function useRowBindings(sections: SettingSectionDef[], flagRuntime: Runtime) {
     const [rowFields, setRowField] = useAtom(rowFieldsAtom);
     const [treeMode, setTreeMode] = useAtom(treeModeAtom);
     const [headerButtons, setHeaderButton] = useAtom(headerButtonsAtom);
+    const [navLabels, setNavLabels] = useAtom(navRailLabelsAtom);
 
     const local: Record<string, LocalBinding> = {
         "appearance.theme": {
@@ -189,6 +191,10 @@ function useRowBindings(sections: SettingSectionDef[], flagRuntime: Runtime) {
             revert: () => setSoundVol(DEFAULT_SOUND.volume),
         },
         "appearance.treemode": { changed: treeMode !== "work", revert: () => setTreeMode("work") },
+        "navrail.labels": {
+            changed: navLabels !== DEFAULT_NAV_RAIL_LABELS,
+            revert: () => setNavLabels(DEFAULT_NAV_RAIL_LABELS),
+        },
         "newagent.remember": {
             changed: remember !== DEFAULT_REMEMBER_FLAGS,
             revert: () => setRemember(DEFAULT_REMEMBER_FLAGS),
