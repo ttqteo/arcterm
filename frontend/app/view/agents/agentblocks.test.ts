@@ -6,23 +6,31 @@ import {
     blockLabel,
     BOARDS_BLOCK,
     boardsBlockKey,
+    canPlaceBlock,
     cutBlocks,
     dropEmptyBlocks,
     isBoardsBlock,
+    isInsideBlock,
     keepMade,
     knownLabels,
+    liveBlockKeys,
     mergeBlocks,
     moveBlock,
     moveChoices,
     OTHER_BLOCK,
     placeInBlock,
+    pruneParents,
     prunePlaces,
+    refileParents,
     renameBlock,
     renameInMade,
     renameInOrder,
+    rowBlock,
     ungrouped,
+    walkBlocks,
     type AgentBlock,
     type BlockItem,
+    type BlockParents,
     type BlockPlace,
     type BlockPlaces,
     type BlockRow,
@@ -218,6 +226,8 @@ describe("cutBlocks", () => {
             count: 0,
             source: "boards",
             items: [],
+            depth: 0,
+            children: [],
         });
     });
 
@@ -432,12 +442,12 @@ describe("cutBlocks: a block made by hand", () => {
 describe("dropEmptyBlocks", () => {
     it("keeps a closed session's place while a live session shares its block", () => {
         const places = { open: hand("label:A"), closed: model("label:A") };
-        expect(dropEmptyBlocks(places, new Set(["open"]))).toBe(places);
+        expect(dropEmptyBlocks(places, new Set(["label:A"]))).toBe(places);
     });
 
     it("drops every place of a block no live session is in", () => {
         const places = { open: hand("label:A"), gone1: model("label:B"), gone2: hand("label:B") };
-        expect(dropEmptyBlocks(places, new Set(["open"]))).toEqual({ open: hand("label:A") });
+        expect(dropEmptyBlocks(places, new Set(["label:A"]))).toEqual({ open: hand("label:A") });
     });
 
     it("drops them all when nothing is live, and the made list follows", () => {
@@ -445,6 +455,33 @@ describe("dropEmptyBlocks", () => {
         const next = dropEmptyBlocks(places, new Set());
         expect(next).toEqual({});
         expect(keepMade(["label:Mine"], next)).toEqual([]);
+    });
+
+    it("keeps a parent's places while a block inside it is live, at any depth", () => {
+        const places = { p1: hand("label:Top"), p2: model("label:Mid"), gone: model("label:Dead") };
+        const parents = { "label:Mid": "label:Top", "label:Leaf": "label:Mid" };
+        expect(dropEmptyBlocks(places, new Set(["label:Leaf"]), parents)).toEqual({
+            p1: hand("label:Top"),
+            p2: model("label:Mid"),
+        });
+        // without the links the same live set keeps none of them
+        expect(dropEmptyBlocks(places, new Set(["label:Leaf"]))).toEqual({});
+    });
+
+    it("lets an initiative child, which has no places, keep its label parent alive", () => {
+        const places = { p1: hand("label:Top") };
+        expect(dropEmptyBlocks(places, new Set(["effort:e1"]), { "effort:e1": "label:Top" })).toBe(places);
+    });
+
+    it("does not read a link as life: a parent whose child is dead goes too", () => {
+        const places = { p1: hand("label:Top") };
+        expect(dropEmptyBlocks(places, new Set(), { "label:Kid": "label:Top" })).toEqual({});
+    });
+
+    it("walks a cycle in the links once and ends", () => {
+        const places = { p1: hand("label:A"), p2: hand("label:B") };
+        const parents = { "label:A": "label:B", "label:B": "label:A" };
+        expect(dropEmptyBlocks(places, new Set(["label:A"]), parents)).toBe(places);
     });
 });
 
@@ -724,7 +761,7 @@ describe("blockDropTarget", () => {
     it("puts the loose councils above the blocks in no block, and right above the first divider before it", () => {
         const loose: BlockRow[] = [row("queuedentry"), row("council"), row("divider", "label:A"), row("parent")];
         expect(blockDropTarget(loose, 1)).toEqual({ inside: null, before: undefined });
-        expect(blockDropTarget(loose, 2)).toEqual({ inside: null, before: "label:A" });
+        expect(blockDropTarget(loose, 2)).toEqual({ inside: null, before: "label:A", parent: null });
     });
 
     it("puts a gap among the boards inside the Boards block, which no divider lands in; right above it is before Boards", () => {
@@ -738,12 +775,16 @@ describe("blockDropTarget", () => {
             row("divider", OTHER_BLOCK),
             row("parent"),
         ];
-        expect(blockDropTarget(withBoards, 2)).toEqual({ inside: "label:A", before: BOARDS_BLOCK });
+        expect(blockDropTarget(withBoards, 2)).toEqual({ inside: "label:A", before: BOARDS_BLOCK, parent: null });
         for (const index of [3, 4]) {
             expect(blockDropTarget(withBoards, index)).toEqual({ inside: BOARDS_BLOCK, before: undefined });
         }
-        expect(blockDropTarget(withBoards, 5)).toEqual({ inside: BOARDS_BLOCK, before: OTHER_BLOCK });
-        expect(blockDropTarget(withBoards, withBoards.length)).toEqual({ inside: OTHER_BLOCK, before: null });
+        expect(blockDropTarget(withBoards, 5)).toEqual({ inside: BOARDS_BLOCK, before: OTHER_BLOCK, parent: null });
+        expect(blockDropTarget(withBoards, withBoards.length)).toEqual({
+            inside: OTHER_BLOCK,
+            before: null,
+            parent: null,
+        });
         // a folder's Boards divider in By project: its gaps are inside it, up to the next folder
         const folder: BlockRow[] = [
             row("group"),
@@ -766,7 +807,11 @@ describe("blockDropTarget", () => {
 
     it("says a divider dropped at the end of the last block of a list with no Other lands at the end", () => {
         const blocksOnly = [row("divider", "label:A"), row("parent"), row("divider", "label:B"), row("parent")];
-        expect(blockDropTarget(blocksOnly, blocksOnly.length)).toEqual({ inside: "label:B", before: null });
+        expect(blockDropTarget(blocksOnly, blocksOnly.length)).toEqual({
+            inside: "label:B",
+            before: null,
+            parent: null,
+        });
     });
 
     it("says a divider may not land inside a block's rows, nor beside the rows that are no block's", () => {
@@ -959,5 +1004,622 @@ describe("the Boards block's key", () => {
         for (const key of [OTHER_BLOCK, "label:*boards", "effort:x", "label:Boards", null, undefined]) {
             expect(isBoardsBlock(key)).toBe(false);
         }
+    });
+});
+
+// ---- sub-blocks: a block inside a block (session:blockparents) ----
+
+const THESIS = "label:thesis";
+const EVO_POV = "label:evo-pov";
+const EVO_READ = "label:evo-read";
+const SIEM = "label:SIEM";
+
+/** The board's tree: thesis (one own item, made) › evo-pov (two) › evo-read (one, made). */
+function boardCase() {
+    const items = [item("t1"), item("p1"), item("p2"), item("r1")];
+    const places: BlockPlaces = {
+        "s-t1": hand(THESIS),
+        "s-p1": model(EVO_POV),
+        "s-p2": model(EVO_POV),
+        "s-r1": hand(EVO_READ),
+    };
+    const parents: BlockParents = { [EVO_POV]: THESIS, [EVO_READ]: EVO_POV };
+    const made = new Set([THESIS, EVO_READ]);
+    return { items, places, parents, made };
+}
+
+function cutTree(
+    items: BlockItem[],
+    places: BlockPlaces,
+    parents: BlockParents,
+    over: Partial<Parameters<typeof cutBlocks>[1]> = {}
+): AgentBlock[] {
+    return cutBlocks(items, { places, effortTitles: NO_TITLES, order: [], now: 0, parents, ...over });
+}
+
+const itemKeys = (b: AgentBlock) => b.items.map((i) => i.key);
+
+describe("cutBlocks: a block inside a block", () => {
+    it("cuts the board's tree: thesis > evo-pov > evo-read at depths 0, 1, 2, counting 4, 3, 1", () => {
+        const { items, places, parents, made } = boardCase();
+        const top = cutTree(items, places, parents, { made });
+        expect(keysOf(top)).toEqual([THESIS]);
+        const thesis = top[0];
+        expect(thesis).toMatchObject({ depth: 0, count: 4, source: "hand" });
+        expect(itemKeys(thesis)).toEqual(["t1"]);
+        expect(keysOf(thesis.children)).toEqual([EVO_POV]);
+        const pov = thesis.children[0];
+        expect(pov).toMatchObject({ depth: 1, count: 3, source: "model" });
+        expect(itemKeys(pov)).toEqual(["p1", "p2"]);
+        expect(keysOf(pov.children)).toEqual([EVO_READ]);
+        expect(pov.children[0]).toMatchObject({ depth: 2, count: 1, source: "hand", children: [] });
+        expect(itemKeys(pov.children[0])).toEqual(["r1"]);
+    });
+
+    it("lists a parent before its children in walkBlocks, each subtree whole before the next sibling", () => {
+        const { items, places, parents, made } = boardCase();
+        const withSiem = cutTree([...items, item("s1")], { ...places, "s-s1": hand(SIEM) }, parents, {
+            made: new Set([...made, SIEM]),
+        });
+        expect(keysOf(withSiem)).toEqual([THESIS, SIEM]);
+        expect(keysOf(walkBlocks(withSiem))).toEqual([THESIS, EVO_POV, EVO_READ, SIEM]);
+        expect(walkBlocks([])).toEqual([]);
+    });
+
+    it("stands a block of one item that has an entry: at depth 1 under its parent, at the top with an empty one", () => {
+        const items = [item("a1"), item("a2"), item("x")];
+        const places = { "s-a1": model("label:A"), "s-a2": model("label:A"), "s-x": hand("label:X") };
+        const under = cutTree(items, places, { "label:X": "label:A" });
+        expect(keysOf(under)).toEqual(["label:A"]);
+        expect(under[0].children[0]).toMatchObject({ key: "label:X", depth: 1, count: 1 });
+        expect(under[0].count).toBe(3);
+        const top = cutTree(items, places, { "label:X": "" });
+        expect(keysOf(top)).toEqual(["label:A", "label:X"]);
+        expect(top[1]).toMatchObject({ depth: 0, count: 1, children: [] });
+    });
+
+    it("sends a block of one item with no entry to Other, while its neighbour with an entry stands inside a parent", () => {
+        const items = [item("a1"), item("a2"), item("x"), item("y")];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-x": hand("label:X"),
+            "s-y": hand("label:Y"),
+        };
+        const top = cutTree(items, places, { "label:X": "label:A" });
+        expect(keysOf(top)).toEqual(["label:A", OTHER_BLOCK]);
+        expect(keysOf(top[0].children)).toEqual(["label:X"]);
+        expect(itemKeys(top[1])).toEqual(["y"]);
+    });
+
+    it("keeps the one item of a parent with no mark while a standing child hangs under it", () => {
+        const items = [item("p"), item("k1"), item("k2")];
+        const places = { "s-p": model("label:P"), "s-k1": model("label:K"), "s-k2": model("label:K") };
+        const top = cutTree(items, places, { "label:K": "label:P" });
+        expect(keysOf(top)).toEqual(["label:P"]);
+        expect(itemKeys(top[0])).toEqual(["p"]);
+        expect(top[0]).toMatchObject({ count: 3, children: [expect.objectContaining({ key: "label:K" })] });
+    });
+
+    it("stands a block with no items of its own through a standing child: the hand mark for a label, the diamond for an initiative", () => {
+        const items = [item("k1"), item("k2")];
+        const places = { "s-k1": model("label:Kid"), "s-k2": model("label:Kid") };
+        const label = cutTree(items, places, { "label:Kid": "label:Parent" });
+        expect(keysOf(label)).toEqual(["label:Parent"]);
+        expect(label[0]).toMatchObject({ label: "Parent", depth: 0, count: 2, source: "hand", items: [] });
+        expect(keysOf(label[0].children)).toEqual(["label:Kid"]);
+        const effort = cutTree(
+            items,
+            places,
+            { "label:Kid": "effort:e1" },
+            { effortTitles: new Map([["e1", "Release"]]) }
+        );
+        expect(effort[0]).toMatchObject({ key: "effort:e1", label: "Release", count: 2, source: "effort", items: [] });
+    });
+
+    it("does not stand a made block that has no items and no standing child", () => {
+        expect(keysOf(cutTree([], {}, {}, { made: new Set([THESIS]) }))).toEqual([]);
+        // a parent no child stands under is no block either
+        expect(keysOf(cutTree([item("a1")], { "s-a1": model("label:A") }, { "label:Ghost": "label:Parent" }))).toEqual([
+            OTHER_BLOCK,
+        ]);
+    });
+
+    it("puts both blocks of a cycle at the top, and a block hanging off the cycle under the one it names", () => {
+        const items = [item("a1"), item("a2"), item("b1"), item("b2"), item("c1"), item("c2")];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+            "s-c1": model("label:C"),
+            "s-c2": model("label:C"),
+        };
+        const top = cutTree(items, places, { "label:A": "label:B", "label:B": "label:A", "label:C": "label:A" });
+        expect(keysOf(top)).toEqual(["label:A", "label:B"]);
+        expect(top.map((b) => b.depth)).toEqual([0, 0]);
+        expect(keysOf(top[0].children)).toEqual(["label:C"]);
+        expect(top[1].children).toEqual([]);
+    });
+
+    it("puts a block whose entry names itself, Other, Boards or no block at the top", () => {
+        const items = [item("a1"), item("a2"), item("b1"), item("b2")];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+        };
+        for (const link of ["label:A", OTHER_BLOCK, BOARDS_BLOCK, "junk", ""]) {
+            const top = cutTree(items, places, { "label:A": link });
+            expect(keysOf(top)).toEqual(["label:A", "label:B"]);
+            expect(top.map((b) => b.depth)).toEqual([0, 0]);
+            expect(top[0].children).toEqual([]);
+        }
+    });
+
+    it("lifts, inside one parent, the child that holds the asking agent above its siblings", () => {
+        const quiet = [item("k1a"), item("k1b"), item("k2a"), item("k2b")];
+        const places = {
+            "s-k1a": model("label:K1"),
+            "s-k1b": model("label:K1"),
+            "s-k2a": model("label:K2"),
+            "s-k2b": model("label:K2"),
+        };
+        const parents = { "label:K1": "label:P", "label:K2": "label:P" };
+        const order = ["label:P", "label:K1", "label:K2"];
+        expect(keysOf(cutTree(quiet, places, parents, { order })[0].children)).toEqual(["label:K1", "label:K2"]);
+        const asking = quiet.map((it) => (it.key === "k2b" ? { ...it, askingMs: 4000 } : it));
+        expect(keysOf(cutTree(asking, places, parents, { order })[0].children)).toEqual(["label:K2", "label:K1"]);
+    });
+
+    it("lifts a top-level block by the longest wait anywhere in its subtree, longest first", () => {
+        const items = [
+            item("t1a"),
+            item("t1b"),
+            item("g1"),
+            item("g2", { askingMs: 3000 }),
+            item("t3a", { askingMs: 9000 }),
+            item("t3b"),
+        ];
+        const places = {
+            "s-t1a": model("label:T1"),
+            "s-t1b": model("label:T1"),
+            "s-g1": model("label:G"),
+            "s-g2": model("label:G"),
+            "s-t3a": model("label:T3"),
+            "s-t3b": model("label:T3"),
+        };
+        // T2 holds no item: its grandchild G has the 3 s wait
+        const parents = { "label:G": "label:C", "label:C": "label:T2" };
+        const order = ["label:T1", "label:T2", "label:T3"];
+        expect(keysOf(cutTree(items, places, parents, { order }))).toEqual(["label:T3", "label:T2", "label:T1"]);
+        const quiet = items.map((it) => ({ ...it, askingMs: undefined }));
+        expect(keysOf(cutTree(quiet, places, parents, { order }))).toEqual(["label:T1", "label:T2", "label:T3"]);
+    });
+
+    it("orders the children of a parent by the stored block order, a child it does not hold in front", () => {
+        const items = [item("k1a"), item("k1b"), item("k2a"), item("k2b"), item("k3a"), item("k3b")];
+        const places = Object.fromEntries(
+            items.map((it) => [`s-${it.key}`, model(`label:K${it.key.charAt(1)}`)])
+        ) as BlockPlaces;
+        const parents = { "label:K1": "label:P", "label:K2": "label:P", "label:K3": "label:P" };
+        expect(keysOf(cutTree(items, places, parents, { order: ["label:K3", "label:K1"] })[0].children)).toEqual([
+            "label:K2",
+            "label:K3",
+            "label:K1",
+        ]);
+    });
+
+    it("leaves the cut as it was with no links, and with links that name blocks nobody holds", () => {
+        const items = [item("a1"), item("a2"), item("x")];
+        const places = { "s-a1": model("label:A"), "s-a2": model("label:A") };
+        expect(cutTree(items, places, {})).toEqual(cut(items, places));
+        expect(cutTree(items, places, { "label:Z": "label:A", "label:Y": "" })).toEqual(cut(items, places));
+    });
+
+    it("carries an initiative's block into a parent, as one with no own title", () => {
+        const items = [item("e1", { effortId: "f" }), item("e2", { effortId: "f" }), item("l1"), item("l2")];
+        const places = { "s-l1": model("label:L"), "s-l2": model("label:L") };
+        const top = cutTree(items, places, { "effort:f": "label:L" }, { effortTitles: new Map([["f", "Release"]]) });
+        expect(keysOf(top)).toEqual(["label:L"]);
+        expect(top[0].children[0]).toMatchObject({ key: "effort:f", label: "Release", source: "effort", depth: 1 });
+        expect(top[0].count).toBe(4);
+    });
+});
+
+describe("moveChoices over nested blocks", () => {
+    it("lists every block of the tree, a parent before its children, marking the block that holds the item", () => {
+        const { items, places, parents, made } = boardCase();
+        const opts = { places, effortTitles: NO_TITLES, order: [], now: 0, made, parents };
+        expect(moveChoices(items, opts, "r1")).toEqual([
+            { key: THESIS, label: "thesis", current: false },
+            { key: EVO_POV, label: "evo-pov", current: false },
+            { key: EVO_READ, label: "evo-read", current: true },
+        ]);
+        expect(moveChoices(items, opts, "t1").map((c) => c.current)).toEqual([true, false, false]);
+    });
+});
+
+describe("keepMade with links", () => {
+    it("keeps a made key that some entry names as its parent, though no place points at it", () => {
+        const parents = { "label:Kid": "label:Top" };
+        expect(keepMade(["label:Top", "label:Gone"], { s1: hand("label:Kid") }, parents)).toEqual(["label:Top"]);
+    });
+
+    it("does not read an empty entry as a parent, and is as before with no links", () => {
+        expect(keepMade(["label:Top"], {}, { "label:Kid": "" })).toEqual([]);
+        expect(keepMade(["label:A", "label:B"], { s1: hand("label:A") })).toEqual(["label:A"]);
+    });
+});
+
+describe("liveBlockKeys", () => {
+    it("is the block of each agent on the roster: its place, or its initiative where a hand place does not win", () => {
+        const places = {
+            s1: hand("label:A"),
+            s2: model("label:B"),
+            s3: model("label:C"),
+            s4: hand("label:D"),
+        };
+        const live = liveBlockKeys(
+            [
+                { sessionId: "s1" },
+                { sessionId: "s2" },
+                { sessionId: "s3", effortId: "e1" }, // the initiative beats a model place
+                { sessionId: "s4", effortId: "e2" }, // a hand place beats the initiative
+                { effortId: "e3" }, // no transcript yet
+                { sessionId: "nobody" }, // no place, no initiative
+                {},
+            ],
+            places
+        );
+        expect([...live].sort()).toEqual(["effort:e1", "effort:e3", "label:A", "label:B", "label:D"]);
+    });
+
+    it("is empty for an empty roster", () => {
+        expect(liveBlockKeys([], { s1: hand("label:A") }).size).toBe(0);
+    });
+});
+
+describe("isInsideBlock", () => {
+    const parents = { b: "a", c: "b", top: "", loopA: "loopB", loopB: "loopA" };
+
+    it("is true for the block itself and for a block anywhere below it", () => {
+        expect(isInsideBlock(parents, "c", "c")).toBe(true);
+        expect(isInsideBlock(parents, "c", "b")).toBe(true);
+        expect(isInsideBlock(parents, "c", "a")).toBe(true);
+    });
+
+    it("is false for a block above it, a block beside it and a block put at the top", () => {
+        expect(isInsideBlock(parents, "a", "c")).toBe(false);
+        expect(isInsideBlock(parents, "b", "top")).toBe(false);
+        expect(isInsideBlock(parents, "top", "a")).toBe(false);
+        expect(isInsideBlock(parents, "unknown", "a")).toBe(false);
+    });
+
+    it("ends on a cycle in the links instead of looping", () => {
+        expect(isInsideBlock(parents, "loopA", "loopB")).toBe(true);
+        expect(isInsideBlock(parents, "loopA", "elsewhere")).toBe(false);
+    });
+});
+
+describe("pruneParents", () => {
+    const live = (...keys: string[]) => new Set(keys);
+
+    it("drops a label child's entry when no live agent is in it or in a block below it", () => {
+        const parents = { "label:Dead": "label:Top", "label:Alive": "label:Top" };
+        expect(pruneParents(parents, live("label:Alive"))).toEqual({ "label:Alive": "label:Top" });
+    });
+
+    it("keeps an entry while a block below it is live, and the entries of the blocks between", () => {
+        const parents = { "label:Mid": "label:Top", "label:Leaf": "label:Mid" };
+        expect(pruneParents(parents, live("label:Leaf"))).toBe(parents);
+    });
+
+    it("drops the empty entry of a dead label too: a block put at the top by hand dies with its agents", () => {
+        expect(pruneParents({ "label:Gone": "" }, live())).toEqual({});
+        const parents = { "label:Here": "" };
+        expect(pruneParents(parents, live("label:Here"))).toBe(parents);
+    });
+
+    it("keeps an initiative's entry with no live agent: a link outlives its initiative's block", () => {
+        const parents = { "effort:e1": "label:Top" };
+        expect(pruneParents(parents, live())).toBe(parents);
+        expect(pruneParents(parents, live(), new Set(["e1"]))).toBe(parents);
+    });
+
+    it("drops an entry of an initiative the Brief does not hold, as child and as parent", () => {
+        const parents = { "effort:gone": "label:Top", "label:Kid": "effort:gone", "effort:here": "label:Top" };
+        expect(pruneParents(parents, live("label:Kid"), new Set(["here"]))).toEqual({ "effort:here": "label:Top" });
+    });
+
+    it("prunes no initiative's entry when it is given no set of initiatives", () => {
+        const parents = { "effort:gone": "label:Top", "label:Kid": "effort:gone" };
+        expect(pruneParents(parents, live("label:Kid"))).toBe(parents);
+    });
+
+    it("drops an entry that names itself, Other, Boards or a key that is no work block, and one whose child is none", () => {
+        const parents = {
+            "label:A": "label:A",
+            "label:B": OTHER_BLOCK,
+            "label:C": BOARDS_BLOCK,
+            "label:D": "junk",
+            junk: "label:Top",
+            [OTHER_BLOCK]: "label:Top",
+            "label:Ok": "label:Top",
+        };
+        const everyone = live("label:A", "label:B", "label:C", "label:D", "label:Ok");
+        expect(pruneParents(parents, everyone)).toEqual({ "label:Ok": "label:Top" });
+    });
+
+    it("goes on until no entry hangs on one it dropped", () => {
+        const parents = {
+            "label:Leaf": "effort:gone",
+            "effort:gone": "label:Mid",
+            "label:Mid": "label:Root",
+        };
+        expect(pruneParents(parents, live("label:Leaf"), new Set())).toEqual({});
+    });
+
+    it("hands back the same object when nothing changes, and for no entries", () => {
+        const parents = { "label:Kid": "label:Top" };
+        expect(pruneParents(parents, live("label:Kid"))).toBe(parents);
+        const none = {};
+        expect(pruneParents(none, live())).toBe(none);
+    });
+});
+
+describe("refileParents", () => {
+    it("renames: the entry of the block moves to the new key and every child of it points at the new key", () => {
+        const parents = { "label:Old": "label:P", "label:Kid": "label:Old", "label:Other": "label:P" };
+        expect(refileParents(parents, "label:Old", "label:New", true)).toEqual({
+            "label:New": "label:P",
+            "label:Kid": "label:New",
+            "label:Other": "label:P",
+        });
+    });
+
+    it("renames a block put at the top by hand: the empty entry moves with it", () => {
+        expect(refileParents({ "label:Old": "" }, "label:Old", "label:New", true)).toEqual({ "label:New": "" });
+    });
+
+    it("renames a parent with no entry of its own: only its children are repointed", () => {
+        expect(refileParents({ "label:Kid": "label:Old" }, "label:Old", "label:New", true)).toEqual({
+            "label:Kid": "label:New",
+        });
+    });
+
+    it("renames into a key that has an entry already: that entry stays, the old one goes", () => {
+        const parents = { "label:Old": "label:P", "label:New": "label:Q" };
+        expect(refileParents(parents, "label:Old", "label:New", true)).toEqual({ "label:New": "label:Q" });
+    });
+
+    it("merges: the children of the block point at the target, its own entry goes, the target keeps its own", () => {
+        const parents = {
+            "label:From": "label:P",
+            "label:Kid1": "label:From",
+            "label:Kid2": "label:From",
+            "label:Into": "label:Q",
+        };
+        expect(refileParents(parents, "label:From", "label:Into", false)).toEqual({
+            "label:Kid1": "label:Into",
+            "label:Kid2": "label:Into",
+            "label:Into": "label:Q",
+        });
+    });
+
+    it("merges into a block inside the merged one with no cycle: the target takes the entry of the merged block", () => {
+        const parents = {
+            "label:From": "label:Top",
+            "label:Into": "label:From",
+            "label:Kid": "label:From",
+        };
+        const next = refileParents(parents, "label:From", "label:Into", false);
+        expect(next).toEqual({ "label:Into": "label:Top", "label:Kid": "label:Into" });
+        expect(isInsideBlock(next, "label:Kid", "label:Top")).toBe(true);
+        expect(isInsideBlock(next, "label:Top", "label:Kid")).toBe(false);
+    });
+
+    it("merges into a block deeper inside the merged one, and the merged block at the top leaves the target at the top", () => {
+        const deep = refileParents(
+            { "label:From": "label:Top", "label:Mid": "label:From", "label:Into": "label:Mid" },
+            "label:From",
+            "label:Into",
+            false
+        );
+        expect(deep).toEqual({ "label:Into": "label:Top", "label:Mid": "label:Into" });
+        const top = refileParents(
+            { "label:Mid": "label:From", "label:Into": "label:Mid" },
+            "label:From",
+            "label:Into",
+            false
+        );
+        expect(top).toEqual({ "label:Mid": "label:Into" });
+    });
+
+    it("hands back the same object when the block is in no entry, or the key does not change", () => {
+        const parents = { "label:A": "label:B" };
+        expect(refileParents(parents, "label:Nobody", "label:New", true)).toBe(parents);
+        expect(refileParents(parents, "label:Nobody", "label:Into", false)).toBe(parents);
+        expect(refileParents(parents, "label:A", "label:A", true)).toBe(parents);
+    });
+
+    it("never changes the map it was given", () => {
+        const parents = { "label:Old": "label:P", "label:Kid": "label:Old" };
+        refileParents(parents, "label:Old", "label:New", true);
+        expect(parents).toEqual({ "label:Old": "label:P", "label:Kid": "label:Old" });
+    });
+});
+
+describe("nested rows: rowBlock, blockDropTarget and canPlaceBlock", () => {
+    const row = (kind: string, block?: string, depth = 0): BlockRow => ({
+        kind,
+        ...(block != null ? { block: { key: block } } : {}),
+        ...(depth > 0 ? { blockDepth: depth } : {}),
+    });
+    // 0 council, 1 [thesis], 2 [evo-pov], 3 [evo-read], 4 its item, 5-6 evo-pov's own, 7 thesis's own, 8 [SIEM], 9 item,
+    // 10 [Other], 11 item, 12 terminal
+    const rows: BlockRow[] = [
+        row("council"),
+        row("divider", THESIS),
+        row("divider", EVO_POV, 1),
+        row("divider", EVO_READ, 2),
+        row("parent", undefined, 2),
+        row("parent", undefined, 1),
+        row("parent", undefined, 1),
+        row("parent"),
+        row("divider", SIEM),
+        row("parent"),
+        row("divider", OTHER_BLOCK),
+        row("parent"),
+        row("terminal"),
+    ];
+
+    describe("rowBlock", () => {
+        it("is a divider's own key", () => {
+            expect(rowBlock(rows, 1)).toBe(THESIS);
+            expect(rowBlock(rows, 3)).toBe(EVO_READ);
+            expect(rowBlock(rows, 10)).toBe(OTHER_BLOCK);
+        });
+
+        it("reads a nested block's item from the divider at its own depth", () => {
+            expect(rowBlock(rows, 4)).toBe(EVO_READ);
+            expect(rowBlock(rows, 5)).toBe(EVO_POV);
+            expect(rowBlock(rows, 6)).toBe(EVO_POV);
+        });
+
+        it("reads a parent's own item after its children as the parent's, not the last child's", () => {
+            expect(rowBlock(rows, 7)).toBe(THESIS);
+            expect(rowBlock(rows, 9)).toBe(SIEM);
+            expect(rowBlock(rows, 11)).toBe(OTHER_BLOCK);
+        });
+
+        it("is null for a loose row above the blocks, a terminal, a plain divider, and a row out of range", () => {
+            expect(rowBlock(rows, 0)).toBeNull();
+            expect(rowBlock(rows, 12)).toBeNull();
+            expect(rowBlock([row("divider", THESIS), row("divider"), row("parent")], 2)).toBeNull();
+            expect(rowBlock(rows, 99)).toBeNull();
+            expect(rowBlock(rows, -1)).toBeNull();
+        });
+
+        it("reads a flat list as before: the nearest divider above, up to a row that ends the blocks", () => {
+            const flat = [row("divider", "label:A"), row("parent"), row("service"), row("parent")];
+            expect(rowBlock(flat, 1)).toBe("label:A");
+            expect(rowBlock(flat, 3)).toBeNull();
+        });
+    });
+
+    describe("blockDropTarget", () => {
+        it("gives the gap above a top divider the top level, and one above a child divider that divider's level", () => {
+            expect(blockDropTarget(rows, 1)).toEqual({ inside: null, before: THESIS, parent: null });
+            expect(blockDropTarget(rows, 2)).toEqual({ inside: THESIS, before: EVO_POV, parent: THESIS });
+            expect(blockDropTarget(rows, 3)).toEqual({ inside: EVO_POV, before: EVO_READ, parent: EVO_POV });
+        });
+
+        it("gives the gap above a sibling child divider the level of the children", () => {
+            const siblings = [
+                row("divider", THESIS),
+                row("divider", "label:a", 1),
+                row("parent", undefined, 1),
+                row("divider", "label:b", 1),
+                row("parent", undefined, 1),
+                row("parent"),
+            ];
+            expect(blockDropTarget(siblings, 3)).toEqual({ inside: "label:a", before: "label:b", parent: THESIS });
+            expect(blockDropTarget(siblings, 5)).toEqual({ inside: "label:b", before: null, parent: THESIS });
+        });
+
+        it("gives the gap above a block's first own item after its child blocks the end of its children", () => {
+            // evo-pov's own item follows evo-read's rows
+            expect(blockDropTarget(rows, 5)).toEqual({ inside: EVO_READ, before: null, parent: EVO_POV });
+            // thesis's own item follows evo-pov's
+            expect(blockDropTarget(rows, 7)).toEqual({ inside: EVO_POV, before: null, parent: THESIS });
+        });
+
+        it("gives the outermost level where several end at one gap", () => {
+            // evo-read's item, then thesis's own item: evo-read's and evo-pov's levels end here, thesis's children too
+            const ends = [
+                row("divider", THESIS),
+                row("divider", EVO_POV, 1),
+                row("divider", EVO_READ, 2),
+                row("parent", undefined, 2),
+                row("parent"),
+                row("divider", SIEM),
+                row("parent"),
+            ];
+            expect(blockDropTarget(ends, 4)).toEqual({ inside: EVO_READ, before: null, parent: THESIS });
+            // and the next top divider: the top level takes the gap
+            const topNext = [
+                row("divider", THESIS),
+                row("divider", EVO_POV, 1),
+                row("parent", undefined, 1),
+                row("divider", SIEM),
+            ];
+            expect(blockDropTarget(topNext, 3)).toEqual({ inside: EVO_POV, before: SIEM, parent: null });
+            expect(blockDropTarget(rows, 8)).toEqual({ inside: THESIS, before: SIEM, parent: null });
+        });
+
+        it("gives no divider place among a block's own items, or right under its divider", () => {
+            expect(blockDropTarget(rows, 4)).toEqual({ inside: EVO_READ, before: undefined });
+            expect(blockDropTarget(rows, 6)).toEqual({ inside: EVO_POV, before: undefined });
+            expect(blockDropTarget(rows, 9)).toEqual({ inside: SIEM, before: undefined });
+        });
+
+        it("gives the end of the top level at the end of the list, and before a services or terminals tail", () => {
+            expect(blockDropTarget(rows, 12)).toEqual({ inside: OTHER_BLOCK, before: null, parent: null });
+            const nestedEnd = [row("divider", THESIS), row("divider", EVO_POV, 1), row("parent", undefined, 1)];
+            expect(blockDropTarget(nestedEnd, 3)).toEqual({ inside: EVO_POV, before: null, parent: null });
+            expect(blockDropTarget(rows, rows.length)).toEqual({ inside: null, before: undefined });
+        });
+
+        it("names the child's block as `inside` for the gap after a child's rows", () => {
+            expect(blockDropTarget(rows, 5).inside).toBe(EVO_READ);
+            expect(blockDropTarget(rows, 7).inside).toBe(EVO_POV);
+            expect(blockDropTarget(rows, 8).inside).toBe(THESIS);
+        });
+    });
+
+    describe("canPlaceBlock", () => {
+        const gap = (index: number) => blockDropTarget(rows, index);
+
+        it("allows the dragged block's own level", () => {
+            // evo-pov sits under thesis: above its own divider, and at the end of thesis's children
+            expect(canPlaceBlock(rows, EVO_POV, gap(2))).toBe(true);
+            expect(canPlaceBlock(rows, EVO_POV, gap(7))).toBe(true);
+            // evo-read sits under evo-pov: above its divider, and at the end of evo-pov's children
+            expect(canPlaceBlock(rows, EVO_READ, gap(3))).toBe(true);
+            expect(canPlaceBlock(rows, EVO_READ, gap(5))).toBe(true);
+        });
+
+        it("allows an ancestor's level, and the top", () => {
+            expect(canPlaceBlock(rows, EVO_READ, gap(7))).toBe(true); // thesis's children
+            expect(canPlaceBlock(rows, EVO_READ, gap(2))).toBe(true); // thesis's children, above evo-pov
+            expect(canPlaceBlock(rows, EVO_READ, gap(1))).toBe(true); // the top level, above thesis
+            expect(canPlaceBlock(rows, EVO_POV, gap(8))).toBe(true); // the top level, above SIEM
+            expect(canPlaceBlock(rows, THESIS, gap(8))).toBe(true);
+        });
+
+        it("refuses a gap inside the dragged block", () => {
+            expect(canPlaceBlock(rows, THESIS, gap(2))).toBe(false); // above evo-pov, inside thesis
+            expect(canPlaceBlock(rows, THESIS, gap(7))).toBe(false); // the end of thesis's children
+            expect(canPlaceBlock(rows, EVO_POV, gap(3))).toBe(false); // above evo-read, inside evo-pov
+            expect(canPlaceBlock(rows, EVO_POV, gap(5))).toBe(false);
+        });
+
+        it("refuses a gap among another block's children", () => {
+            expect(canPlaceBlock(rows, SIEM, gap(2))).toBe(false);
+            expect(canPlaceBlock(rows, SIEM, gap(3))).toBe(false);
+            expect(canPlaceBlock(rows, SIEM, gap(7))).toBe(false);
+        });
+
+        it("refuses a gap that is no place for a divider", () => {
+            expect(canPlaceBlock(rows, SIEM, gap(4))).toBe(false);
+            expect(canPlaceBlock(rows, SIEM, gap(9))).toBe(false);
+        });
+
+        it("allows only the top level for a block the rows do not hold", () => {
+            expect(canPlaceBlock(rows, "label:unseen", gap(8))).toBe(true);
+            expect(canPlaceBlock(rows, "label:unseen", gap(2))).toBe(false);
+        });
     });
 });

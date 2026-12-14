@@ -624,6 +624,95 @@ describe("By work blocks", () => {
         expect(dividers(sidebarRows(i, viewOf("work", true))).map((b) => b.key)).toEqual(["effort:e1", "*other"]);
     });
 
+    describe("a block inside a block", () => {
+        const place = (block: string, by: "hand" | "model" = "model") => ({ block, by, at: NOW });
+        // thesis (one own agent, made) > evo-pov (two) > evo-read (one, made), then Other
+        const agents = [ag("t1"), ag("p1"), ag("p2"), ag("r1"), ag("x1")];
+        const places: BlockPlaces = {
+            t1: place("label:thesis", "hand"),
+            p1: place("label:evo-pov"),
+            p2: place("label:evo-pov"),
+            r1: place("label:evo-read", "hand"),
+        };
+        const made = new Set(["label:thesis", "label:evo-read"]);
+        const parents = { "label:evo-pov": "label:thesis", "label:evo-read": "label:evo-pov" };
+        const depthOf = (r: ProjectTreeRow) => r.blockDepth ?? 0;
+
+        it("draws each block's divider, then its child blocks' rows, then its own items, a step deeper per level", () => {
+            const rows = work(agents, { blocks: blocksView({ places, made, parents }) });
+            expect(shape(rows)).toEqual([
+                "div:thesis",
+                "div:evo-pov",
+                "div:evo-read",
+                "a:r1",
+                "a:p1",
+                "a:p2",
+                "a:t1",
+                "div:Other",
+                "a:x1",
+            ]);
+            expect(rows.map(depthOf)).toEqual([0, 1, 2, 2, 1, 1, 0, 0, 0]);
+            expect(dividers(rows).map((b) => [b.key, b.count])).toEqual([
+                ["label:thesis", 4],
+                ["label:evo-pov", 3],
+                ["label:evo-read", 1],
+                ["*other", 1],
+            ]);
+        });
+
+        it("sets blockDepth above 0 only: a row at the top level carries no such field", () => {
+            const rows = work(agents, { blocks: blocksView({ places, made, parents }) });
+            expect(rows.filter((r) => "blockDepth" in r).map((r) => r.blockDepth)).toEqual([1, 2, 2, 1, 1]);
+            expect(dividers(rows)[0]).toStrictEqual({ key: "label:thesis", label: "thesis", count: 4, source: "hand" });
+        });
+
+        it("gives every row of a nested block's item the depth: a run's lead and workers too", () => {
+            const rows = flatTree(
+                [group(), leadRow(ag("lead")), workerRow(ag("w1"), "t1"), parentRow(ag("a1")), parentRow(ag("a2"))],
+                view({
+                    blocks: blocksView({
+                        places: {
+                            lead: place("label:Kid", "hand"),
+                            a1: place("label:Top"),
+                            a2: place("label:Top"),
+                        },
+                        made: new Set(["label:Kid"]),
+                        parents: { "label:Kid": "label:Top" },
+                    }),
+                })
+            );
+            expect(shape(rows)).toEqual(["div:Top", "div:Kid", "lead", "worker", "a:a1", "a:a2"]);
+            expect(rows.map(depthOf)).toEqual([0, 1, 1, 1, 0, 0]);
+        });
+
+        it("comes out as before with no links, and with an empty map of them", () => {
+            const before = work(agents, { blocks: blocksView({ places, made }) });
+            expect(shape(before)).toEqual([
+                "div:thesis",
+                "a:t1",
+                "div:evo-pov",
+                "a:p1",
+                "a:p2",
+                "div:evo-read",
+                "a:r1",
+                "div:Other",
+                "a:x1",
+            ]);
+            expect(before.some((r) => "blockDepth" in r)).toBe(false);
+            expect(work(agents, { blocks: blocksView({ places, made, parents: {} }) })).toEqual(before);
+        });
+
+        it("keeps the Boards block and Other at the top level, after the nested blocks", () => {
+            const rows = work(
+                agents,
+                { blocks: blocksView({ places, made, parents }) },
+                { boards: [tb("arcterm", "b1")] }
+            );
+            expect(shape(rows).slice(-4)).toEqual(["div:Boards", "board:b1", "div:Other", "a:x1"]);
+            expect(rows.slice(-4).map(depthOf)).toEqual([0, 0, 0, 0]);
+        });
+    });
+
     describe("pinnedRowCount", () => {
         it("is the leading rows of the pinned items, nested rows included, and 0 with no pin", () => {
             const pinnedAgents = new Set(["p1", "p2"]);
