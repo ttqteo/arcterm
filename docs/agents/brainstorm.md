@@ -113,17 +113,51 @@ pushback is a `superseded` history entry: the rail shows it as dropped, it count
 question, and the part it was asked for reads "Open · question N dropped" until a question asks it
 again.
 
-**What is new.** While a question is open it fills the pane, so notes and recon the agent adds then
-(a report the user asked for, say) are out of sight. Arc remembers, per brainstorm file, what the
+**What is new.** While a question is open it is in the Brainstorm tab of the right rail and the design (where
+notes and recon show) is closed, so notes and recon the agent adds then (a report the user asked for, say) are
+out of sight. Arc remembers, per brainstorm file, what the
 user has seen (`brainstormSeenAtom` in `brainstormstore.ts`): the file as first read, then the file as
 the design last drew it, taken when the design closes. Parts whose text changed since then and recon
 entries not seen before are new (`unseenSince` in `brainstormmodel.ts`): a part row reads "New", a
-recon row in the rail "Recon · new", and while new notes exist the question shows **New findings · N**,
-which opens the design with those notes open. Coming back from the design clears the marks. A part
+recon row in the rail "Recon · new", and while new notes exist the tab's question shows **New findings · N**,
+which opens the design in the center with those notes open (`openDesignAt`). Closing the design clears the marks. A part
 whose state alone changed (a confirm) is not new. The skill puts a summary of any report in the
 question's `why` too, since the link says only how many notes there are.
 
-**The right rail.** A part's mockups are not in its row: the rail (`BrainstormRail` in `brainstormrail.tsx`) draws
+**The right rail.** Two things are called the rail. The details rail's **Brainstorm tab** (`railbrainstormpane.tsx`)
+holds the question; the design's own **Boards and Decided column** (below) holds the mockups beside the design.
+
+The tab is wide: its own stored width (`agent.rail.brainstormWidth`, 600px by default, 360px at least, the shared
+`RailResizeGrip` on its left edge) apart from File's (`agent.rail.wideWidth`). Its body is one of three, from
+`railBrainstormBody` (`railbrainstorm.ts`):
+
+- **talk**, while `talkInRail` holds (`brainstormmodel.ts`): the design phase with the agent still running and a
+  question, the judge's wait or the agent writing under it. The question is drawn only here, as the same
+  `QuestionMain`, `JudgingMain` and `WorkingMain` the check uses, in their narrow form (`narrow`), under
+  `[data-brainstorm-talk]`; the center keeps Chat or the terminal. **Decided so far** (open) and **Boards** (closed)
+  are folds pinned under it, at most 45% of the tab and scrolling inside; each agent keeps its fold state. The Boards
+  fold lists the question's part's boards, else every board; a chip opens the board in the dialog over the agent's
+  cell (`openTabBoard`), or, with the design open in the center, large over the design.
+- **review**, once the design is done and the center is not on it: a **Review the design** button over the timeline.
+- **timeline**, for everything else (reading the file, the check, a run, an exited agent, an error, a removed file):
+  the brainstorm as one timeline with its **Open** button.
+
+A part's link, the new-findings link and **Open the design** open the design in the center over Chat
+(`openDesignAt`, which sets `designFocusAtom` so the design opens those rows); the rail keeps the question and the
+design's own column sits beside the design (`RailRow`, with no `BrainstormRailSlot`). The design's back chip then reads
+**Close the design** and Esc takes the same step (`paneBack` "leave"), both keyed on `talkInRail` rather than
+`designOpen`. Every entry to the brainstorm (`b`, `Ctrl+Shift+B`, the header's Brainstorm option, the tree's chip, Chat's
+Open in Brainstorm, the board dialog's `b`, Jarvis's `brainstorm:` addresses) goes through `showBrainstorm`
+(`brainstormroute.ts`): during the talk phase it opens the tab with the focus in it, otherwise it puts the brainstorm in
+the center. `Alt+C` skips Brainstorm during the talk phase. The first question of a brainstorm opens the rail on the tab
+once (`maybeOpenRailFirst`, per brainstorm path, in memory), for the focused agent only.
+
+With the focus in the tab: `a`–`d` focus that answer (the center's letters do nothing in the design phase, since
+`pickableOptions` is the check's alone), `b` picks B when B is an answer and otherwise opens the design over Chat (the
+review once the design is done), `[` / `]` open the last / first board of the Boards fold, and Esc leaves the design when
+it is open over Chat and gives the focus back to Chat's box.
+
+**The design's own rail.** A part's mockups are not in its row: the rail (`BrainstormRail` in `brainstormrail.tsx`) draws
 them, from `railGroups` in `brainstormmodel.ts`. It has two tabs, **Boards · N** and a second one that is Decided so
 far · N in the design and Builder check in the builder check (its own rail, `AskRail` or `AnsweredRail`). With no
 board or spike to show there is no tab strip, and the rail is Decided so far alone, 280px at the least (the check's rail,

@@ -142,6 +142,14 @@ describe("the brainstorm door", () => {
             expect(getBrainstorm("a1")?.mode).toBe("terminal");
             expect(getBrainstorm("a1")?.designOpen).toBe(false);
         });
+
+        it("drops an ask the design never took, so it does not replay the next time the design mounts", () => {
+            withFile(asking);
+            openDesignAt("a1", ["layout"], "B.dc.html");
+            expect(globalStore.get(designFocusAtom("a1"))?.nonce).toBe(1);
+            leaveDesign("a1");
+            expect(globalStore.get(designFocusAtom("a1"))).toBeNull();
+        });
     });
 
     describe("maybeOpenRailFirst", () => {

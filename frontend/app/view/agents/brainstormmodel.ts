@@ -1313,33 +1313,27 @@ export function checkClock(
     };
 }
 
-// how many of the asked question's options a letter key picks: as many as the pane draws, up to the keys there are.
-// During the judge's wait the pane draws the approaches as the rows, so a key picks one of them. A board widened in the
-// rail leaves the question on screen, so it does not change the count
+// how many of the asked question's options a letter key picks in the center: as many as the pane draws, up to the keys
+// there are. Only the builder check's main area draws answers there (the talk question, the builder's own, the judge's
+// approaches as rows during its wait): in the design phase the question is the right rail's Brainstorm tab's, whose own
+// keys pick (talkOptions), so the center's letters do nothing. A board widened in the rail leaves the check's question on
+// screen, so it does not change the count
 export function pickableOptions(
     f: BrainstormFile | null,
     s: { designOpen: boolean; removed: boolean; sent?: SentLine | null }
 ): number {
-    if (f == null || s.removed) {
+    if (f == null || s.removed || f.check == null) {
         return 0;
     }
-    const linePending = s.sent != null;
-    let options: unknown[] | undefined;
-    if (f.check != null) {
-        const main = checkMain(f, s.designOpen, linePending);
-        options =
-            main === "question"
-                ? f.question!.options
-                : main === "builder"
-                  ? openBuilderQuestion(f)!.options
-                  : main === "judging"
-                    ? f.question!.approaches
-                    : [];
-    } else if (isAsking(f) && mainView(f, s.designOpen) === "question") {
-        options = f.question!.options;
-    } else if (mainView(f, s.designOpen, linePending) === "judging") {
-        options = f.question!.approaches;
-    }
+    const main = checkMain(f, s.designOpen, s.sent != null);
+    const options =
+        main === "question"
+            ? f.question!.options
+            : main === "builder"
+              ? openBuilderQuestion(f)!.options
+              : main === "judging"
+                ? f.question!.approaches
+                : [];
     return Math.min(options?.length ?? 0, OPTION_KEYS.length);
 }
 
@@ -2420,13 +2414,15 @@ export function paneView(s: {
     return s.file?.check != null ? "check" : "design";
 }
 
-// The one level the pane's back control steps up, or null where it draws none: an open board's dialog closes, and the
-// design opened over the question or the working note goes back to it. Esc takes the same
+// The one level the pane's back control steps up, or null where it draws none: an open board's dialog closes, the check's
+// review opened over its question goes back to it, and the design opened over Chat during the talk phase is left (the
+// question stays in the rail's Brainstorm tab, so there is no question here to go back to). Esc takes the same
 // step (agent:brainstorm-back), so the key and the controls cannot disagree on when there is one
-export type PaneBack = "board" | "design";
+export type PaneBack = "board" | "design" | "leave";
 
+// `sent` is a line Arc sent that the agent has not taken yet: it reads as the agent writing, which is still the talk phase
 export function paneBack(
-    s: Parameters<typeof paneView>[0] & { designOpen: boolean },
+    s: Parameters<typeof paneView>[0] & { designOpen: boolean; sent: SentLine | null },
     f: BrainstormFile | null
 ): PaneBack | null {
     const view = paneView(s);
@@ -2441,6 +2437,11 @@ export function paneBack(
         return checkUnder(f, s.designOpen) !== "review" ? "design" : null;
     }
     if (view === "design") {
+        // keyed on the talk phase, not on designOpen: the link in the tab that opens the design does not set it (P4)
+        if (talkInRail(f, s, s.exited)) {
+            return "leave";
+        }
+        // an exited agent talks no more (talkInRail is false), so the design opened over its exit card steps back as before
         return designUnder(f, s.designOpen) !== "design" ? "design" : null;
     }
     return null;

@@ -22,6 +22,7 @@ import type { AgentsViewModel } from "../agents/agents";
 import { setAgentView } from "../agents/agentview";
 import { brainstormFilePath } from "../agents/brainstormmodel";
 import { pollBrainstormNow } from "../agents/brainstormpoller";
+import { showBrainstorm } from "../agents/brainstormroute";
 import { attachBrainstorm, brainstormOwner, SESSION_BRAINSTORM } from "../agents/brainstormstore";
 import { canvasDir, canvasProjectDir } from "../agents/canvasmodel";
 import { attachCanvas, canvasOwner, getCanvas, selectCanvasBoard } from "../agents/canvasstore";
@@ -760,7 +761,13 @@ async function selectBrainstorm(
     landing: BrainstormLanding
 ): Promise<OpenResult> {
     if ("owner" in landing) {
-        setAgentView(landing.owner, "brainstorm", Date.now());
+        // through the one door: during the talk phase that opens the rail's Brainstorm tab, not the center
+        const owner = globalStore.get(model.agentsAtom).find((a) => a.id === landing.owner);
+        if (owner != null) {
+            showBrainstorm(owner);
+        } else {
+            setAgentView(landing.owner, "brainstorm", Date.now());
+        }
         jumpToAgent(model, landing.owner);
         return OK;
     }
