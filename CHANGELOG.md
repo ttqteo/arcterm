@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.25 — 2026-12-15
+
 ### Changed
 
 - The page of an agent on your other machine now shows its last 5 messages, your prompts and its answers, instead of
