@@ -24,7 +24,7 @@ func serverTestHooks(t *testing.T) {
 	ListHook = func(ctx context.Context) ([]wshrpc.AgentInfo, error) {
 		return []wshrpc.AgentInfo{{TabId: "2e6f935f", Name: "notes", Origin: "github.com/example/notes"}}, nil
 	}
-	ReadHook = func(ctx context.Context, tab string) (*wshrpc.CommandAgentsReadRtnData, error) {
+	ReadHook = func(ctx context.Context, tab string, _ *wshrpc.AgentsMessagesQuery) (*wshrpc.CommandAgentsReadRtnData, error) {
 		return &wshrpc.CommandAgentsReadRtnData{TabId: tab, State: wshrpc.AgentsState_Idle, Answer: "42"}, nil
 	}
 	ReceiveHook = func(ctx context.Context, req SendRequest) (*wshrpc.CommandAgentsSendRtnData, error) {
@@ -94,6 +94,22 @@ func TestServerRoutes(t *testing.T) {
 		t.Errorf("read: %v %s", err, w.Body)
 	}
 
+	// a read asking for a page of messages hands the query to the hook, and the page comes back
+	var gotMsgs *wshrpc.AgentsMessagesQuery
+	ReadHook = func(ctx context.Context, tab string, msgs *wshrpc.AgentsMessagesQuery) (*wshrpc.CommandAgentsReadRtnData, error) {
+		gotMsgs = msgs
+		page := &wshrpc.CommandGetSessionPeekRtnData{Messages: []wshrpc.SessionPeekMessage{{Role: "user", Text: "hi", Ts: 1}}, Before: 77}
+		return &wshrpc.CommandAgentsReadRtnData{TabId: tab, Messages: page}, nil
+	}
+	w = serverRequest(h, http.MethodPost, PathRead, testOwner, `{"tab":"2e6f","messages":{"count":5,"before":120,"answered":true}}`)
+	rd = wshrpc.CommandAgentsReadRtnData{}
+	if err := json.Unmarshal(w.Body.Bytes(), &rd); err != nil || rd.Messages == nil || len(rd.Messages.Messages) != 1 || rd.Messages.Before != 77 {
+		t.Errorf("read with messages: %v %s", err, w.Body)
+	}
+	if want := (wshrpc.AgentsMessagesQuery{Count: 5, Before: 120, Answered: true}); gotMsgs == nil || *gotMsgs != want {
+		t.Errorf("messages query: got %+v, want %+v", gotMsgs, want)
+	}
+
 	var got SendRequest
 	ReceiveHook = func(ctx context.Context, req SendRequest) (*wshrpc.CommandAgentsSendRtnData, error) {
 		got = req
@@ -112,7 +128,7 @@ func TestServerRoutes(t *testing.T) {
 
 	// a hook error comes back as its text, not as a success and not as unreachable
 	const refusal = `tab "x" is not a live agent session: run wsh agents list`
-	ReadHook = func(context.Context, string) (*wshrpc.CommandAgentsReadRtnData, error) {
+	ReadHook = func(context.Context, string, *wshrpc.AgentsMessagesQuery) (*wshrpc.CommandAgentsReadRtnData, error) {
 		return nil, errors.New(refusal)
 	}
 	ReceiveHook = func(context.Context, SendRequest) (*wshrpc.CommandAgentsSendRtnData, error) {

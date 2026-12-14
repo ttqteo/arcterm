@@ -6,13 +6,16 @@ import {
     answerKey,
     ASLEEP_FIRST,
     machineShort,
+    PEER_OLDER_EDGE_PX,
     peerAgentMeta,
     peerAgentName,
     peerBlockList,
+    peerConversation,
     peerCountsLine,
     peerInProject,
     peerProjects,
     peerStateWord,
+    peerWantsOlder,
     readAgoLine,
 } from "./peerblock";
 
@@ -146,5 +149,38 @@ describe("machineShort", () => {
         expect(machineShort("LAPTOP-8K2Q")).toBe("8K2Q");
         expect(machineShort("macbook-air")).toBe("macbook-air");
         expect(machineShort("desktop-")).toBe("desktop-");
+    });
+});
+
+describe("peerConversation", () => {
+    const m = (role: string, text: string, ts = 1): SessionPeekMessage => ({ role, text, ts });
+
+    it("puts the full last answer in place of the newest message's clipped copy", () => {
+        const got = peerConversation(
+            [m("user", "q1"), m("assistant", "clipped…"), m("user", "q2"), m("assistant", "cut")],
+            "the whole answer"
+        );
+        expect(got.map((x) => x.text)).toEqual(["q1", "clipped…", "q2", "the whole answer"]);
+    });
+
+    it("leaves a newest prompt (a turn under way) and an empty answer alone", () => {
+        const msgs = [m("assistant", "a1"), m("user", "q2")];
+        expect(peerConversation(msgs, "a1 in full")).toEqual(msgs);
+        expect(peerConversation([m("assistant", "a1")], "  ")).toEqual([m("assistant", "a1")]);
+        expect(peerConversation([], "x")).toEqual([]);
+    });
+});
+
+describe("peerWantsOlder", () => {
+    it("reads older near the top while something older is left", () => {
+        expect(peerWantsOlder(0, 4096, false, false)).toBe(true);
+        expect(peerWantsOlder(PEER_OLDER_EDGE_PX, 4096, false, false)).toBe(true);
+    });
+
+    it("does not read further down, at the start of the conversation, during a read, or after a failure", () => {
+        expect(peerWantsOlder(PEER_OLDER_EDGE_PX + 1, 4096, false, false)).toBe(false);
+        expect(peerWantsOlder(0, 0, false, false)).toBe(false);
+        expect(peerWantsOlder(0, 4096, true, false)).toBe(false);
+        expect(peerWantsOlder(0, 4096, false, true)).toBe(false);
     });
 });

@@ -107,6 +107,11 @@ func (ws *WshServer) GetSessionPeekCommand(ctx context.Context, data wshrpc.Comm
 	if err != nil {
 		return nil, fmt.Errorf("reading session peek: %w", err)
 	}
+	return peekRtn(page), nil
+}
+
+// peekRtn is one page of a session's messages on the wire.
+func peekRtn(page agentsessions.PeekPage) *wshrpc.CommandGetSessionPeekRtnData {
 	out := make([]wshrpc.SessionPeekMessage, len(page.Messages))
 	for i, m := range page.Messages {
 		out[i] = wshrpc.SessionPeekMessage{Role: m.Role, Text: m.Text, Ts: m.Ts}
@@ -116,7 +121,7 @@ func (ws *WshServer) GetSessionPeekCommand(ctx context.Context, data wshrpc.Comm
 		Capped:   page.Capped,
 		Before:   page.Next.Before,
 		Answered: page.Next.Answered,
-	}, nil
+	}
 }
 
 // ForkAgentSessionCommand answers Chat's Fork and Fork from here (agentsessions.ForkCommand). Any .jsonl path is read,
