@@ -132,7 +132,8 @@ func TestCutRunCarriesTheListFields(t *testing.T) {
 }
 
 func TestRunsInLandLine(t *testing.T) {
-	land := func(state string) *waveobj.RunLand { return &waveobj.RunLand{State: state} }
+	// The store outlives the test, so the land driver must never take these lands: a Fixture land is skipped by its scan.
+	land := func(state string) *waveobj.RunLand { return &waveobj.RunLand{State: state, Fixture: true} }
 	runs := []*waveobj.Run{
 		{ID: "queued", Land: land("queued")},
 		{ID: "pending", Land: land("pending")},
