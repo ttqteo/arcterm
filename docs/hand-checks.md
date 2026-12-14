@@ -18,8 +18,8 @@ highest-numbered `hand-checks-N.md` until this file is under 250 lines; when tha
 its lines. Lines in an older part are ticked and removed where they are; a part left empty is deleted and taken off the
 list (its number is not reused).
 
-Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) ·
-[part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
+Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) ·
+[part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
 [part 9](hand-checks-9.md) · [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) ·
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
@@ -46,9 +46,27 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
   Open the Agent details rail's Context part on the same agent: it already holds the read (no second 30 s). Press
   Refresh: "Reading…" replaces the read time and the groups stay; press Compact on an awake agent: the popover closes and
   `/compact` is typed into the terminal.
+- [ ] (arcterm) **The nav rail's Show labels** (`navrail.tsx`, `navrailstore.ts`, `navrailwidth.ts` `navRailNarrow`;
+  unit tests and typecheck only, a run agent runs no CDP). On the Agent surface with a terminal up, right-click the
+  rail's empty space: one item, Show labels, checked. Click it: the rail snaps from 78px to 56px in one frame, the
+  labels go, the terminal grid widens once with no replay or flicker, and hovering an icon shows its name beside it.
+  Right-click Cockpit: the same menu, unchecked; right-click a pinned app: its own Unpin / Move menu. Shrink the window
+  under 900px and widen it again: icons only throughout. Settings → Appearance → Nav rail → Show labels is off with
+  the changed dot; turn it on and the rail snaps back to 78px with its labels. With the right panel dragged to its
+  widest, labels off lets it go 22px wider. Scenario `nav-rail-labels` checks the end states.
+- [ ] (arcterm) **The Agent sidebar is a fixed 320px** (`AGENT_TREE_PX` in `rowfields.ts`, `agenttree.tsx`; unit
+  tests and typecheck only). Turn Tokens or RAM off in Settings → Appearance → Agent sidebar: the sidebar stays 320px
+  and long titles show more words. The right panel's drag still stops with Chat at 420px or more. Scenario
+  `sidebar-columns` (steps 1 and 9) checks the width.
+- [ ] (arcterm) **Closing the last agent of a block drops the block** (`closetab.ts` `dropEmptyBlocks`,
+  `agentgroupstore.ts` `dropEmptyBlocksAfterClose`; unit tests only). By work: make a block with New block… on one
+  agent, then Close agent on it. The block's divider and its name in Move to block go. Close one agent of a block that
+  still holds another: the block stays. The first close also clears the old names: `wsh getmeta -b workspace
+  "session:*"` lists only blocks an open or asleep agent is in.
 - [ ] (arcterm) **Chat's Send is a filled accent square** (`chatcomposer.tsx` `data-chat-send`, `data-chat-stop`; no dev
   app was up, so not seen). Empty box: the square is dimmed. Type: it turns full accent with the white return arrow.
-  While the agent works: Stop is a white square beside it, same size and corners. Asleep: the square widens to Wake and
+  While the agent works: one button only. Empty box: Stop, a white square. Type: Stop folds out and Send folds in
+  at the same spot, with no jump; clear the text and Stop comes back. Esc with text in the box still stops the agent. Asleep: the square widens to Wake and
   Waking… without its corners jumping. Check a light theme too: the arrow stays readable on the accent.
 - [ ] (arcterm) **New agent's Model button names the model Default runs on** (`launchermodelpicker.tsx`,
   `launchermodel.ts` launchModelLabel/defaultModelNote, `GetClaudeSettingsModelCommand`; written by an Arc run agent,

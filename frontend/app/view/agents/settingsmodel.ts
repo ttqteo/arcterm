@@ -10,6 +10,7 @@ import { isMacOS } from "@/util/platformutil";
 import { formatAgo } from "./agentsviewmodel";
 import { HEADER_BUTTON_ROWS } from "./headerbuttons";
 import { RUNTIME_FLAGS, type Runtime } from "./launch";
+import { NAV_NARROW_WINDOW_PX } from "./navrailwidth";
 import { ROW_FIELD_ROWS } from "./rowfields";
 import { CARD_COPY, CARD_ORDER } from "./storagemodel";
 import { treeModeLabel } from "./treemodes";
@@ -356,6 +357,20 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                             title: "Code font",
                             desc: "Inline code, diffs, and file trees.",
                             key: "cockpit.font.mono",
+                            scope: "local",
+                        },
+                    ],
+                },
+                {
+                    id: "navrail",
+                    label: "Nav rail",
+                    keywords: ["icons", "compact", "sidebar"],
+                    rows: [
+                        {
+                            id: "navrail.labels",
+                            title: "Show labels",
+                            desc: `A name under each icon on the left rail, dropped by itself on a window under ${NAV_NARROW_WINDOW_PX}px wide. Off keeps the rail to icons at every width, each still named on hover. A right-click on the rail switches it too.`,
+                            key: "navrail.labels",
                             scope: "local",
                         },
                     ],

@@ -46,6 +46,15 @@ and a picture given to a line that is not big.
 
 - The English study pill in Chat's footer reads "English" instead of "English only · all agents"; hover it for the
   details.
+### Changed
+
+- The nav rail can drop its labels to take less room: right-click the rail, or Settings → Appearance → Nav rail → Show
+  labels. Each icon still names itself on hover.
+- Chat shows one button at a time while the agent works: Stop with an empty box, Send once you type. Esc still stops
+  the agent.
+- By work forgets a block once its last open or asleep agent closes: an old session you resume later no longer brings
+  its block name back.
+- The Agent sidebar is one fixed 320px wide, so titles show more. It no longer shrinks when you turn RAM or Tokens off.
 
 ## 1.18.16 — 2026-12-14
 

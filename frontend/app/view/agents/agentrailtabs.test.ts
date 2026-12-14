@@ -331,8 +331,7 @@ describe("quotePath", () => {
 describe("widths", () => {
     it("leaves Chat its 420px min-width beside the nav, the tree and the panel", () => {
         expect(CHAT_MIN_PX).toBe(420);
-        expect(wideWidthMax(1920, 78)).toBe(1920 - 78 - 280 - 420);
-        expect(wideWidthMax(1920, 78, 248)).toBe(1920 - 78 - 248 - 420);
+        expect(wideWidthMax(1920, 78)).toBe(1920 - 78 - 320 - 420);
         expect(wideWidthMax(1000, 78)).toBe(RAIL_WIDE_MIN_PX);
     });
 

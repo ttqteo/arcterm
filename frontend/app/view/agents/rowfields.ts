@@ -23,17 +23,9 @@ export function rowFieldsOf(raw: unknown): RowFields {
     return out;
 }
 
-// The Agent tree's width: 248px, widened to 280px while RAM and tokens are both on (age with them or not): those are the
-// two wide number columns (rowcols.ts), and together they leave line 2 too little room for its words at 248px (a
-// lead's `W… · 0/7`, a run cut to `buil…`). Age is narrow, so it with either one fits at 248px, and turning RAM or
-// tokens off gives the room back.
-export const AGENT_TREE_NARROW_PX = 248;
-export const AGENT_TREE_WIDE_PX = 280;
-
-/** Pure: the Agent tree's width in px for the fields the person keeps on. */
-export function agentTreeWidth(fields: Pick<RowFields, "ram" | "tokens" | "age">): number {
-    return fields.ram && fields.tokens ? AGENT_TREE_WIDE_PX : AGENT_TREE_NARROW_PX;
-}
+// The Agent tree's width: one fixed 320px, whichever fields are on. It once shrank to 248px when RAM or tokens was off,
+// which cut the titles short; the person wants the room for the titles kept.
+export const AGENT_TREE_PX = 320;
 
 /** The Settings row of each field: its id, title and what it shows. */
 export const ROW_FIELD_ROWS: { field: RowField; id: string; title: string; desc: string }[] = [

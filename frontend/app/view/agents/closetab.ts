@@ -77,10 +77,42 @@ function mayHaveJudges(tabId: string): boolean {
     );
 }
 
-export function closeTabLogged(workspaceId: string, tabId: string, why: string): Promise<CloseTabRtnType> {
-    logClose({ kind: "close", tabId, why });
-    if (!mayHaveJudges(tabId)) {
-        return WorkspaceService.CloseTab(workspaceId, tabId);
+// the tabs closed since the app started: the roster can still list one for a moment after its close returns
+const closedTabs = new Set<string>();
+
+// After a close: By work's blocks no open agent is in any more go, names and all (agentgroupstore.ts
+// dropEmptyBlocksAfterClose). Live is every agent on the roster, asleep ones too, less the tabs closed. Only once the
+// roster has seeded, so a close during launch never reads an empty roster as "no agent open". The modules load here,
+// not at import, for the same cycle as judgesToClose's.
+async function dropEmptyBlocks(tabId: string): Promise<void> {
+    closedTabs.add(tabId);
+    try {
+        const [{ liveAgentsAtom, rosterSeededAtom }, { dropEmptyBlocksAfterClose }, { laterKey }] = await Promise.all([
+            import("./liveagents"),
+            import("./agentgroupstore"),
+            import("./latermodel"),
+        ]);
+        if (!globalStore.get(rosterSeededAtom)) {
+            return;
+        }
+        const live = new Set<string>();
+        for (const agent of globalStore.get(liveAgentsAtom)) {
+            const key = closedTabs.has(agent.id) ? undefined : laterKey(agent.transcriptPath);
+            if (key != null) {
+                live.add(key);
+            }
+        }
+        await dropEmptyBlocksAfterClose(live);
+    } catch (err) {
+        console.error(`dropping the empty blocks after closing ${tabId} failed`, err);
     }
-    return closeWithJudges(workspaceId, tabId);
+}
+
+export async function closeTabLogged(workspaceId: string, tabId: string, why: string): Promise<CloseTabRtnType> {
+    logClose({ kind: "close", tabId, why });
+    const rtn = mayHaveJudges(tabId)
+        ? await closeWithJudges(workspaceId, tabId)
+        : await WorkspaceService.CloseTab(workspaceId, tabId);
+    void dropEmptyBlocks(tabId);
+    return rtn;
 }
