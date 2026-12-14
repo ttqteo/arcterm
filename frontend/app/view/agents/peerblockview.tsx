@@ -6,7 +6,7 @@
 // since they have no terminal here. It starts folded and reads its machine only when opened and on its refresh
 // (peerblockstore.ts); a row opens the agent's page in the centre (peerpane.tsx).
 
-import { springFoldHeight } from "@/app/element/motiontokens";
+import { MOTION, springFoldHeight } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { cn } from "@/util/util";
@@ -26,6 +26,7 @@ import {
     peerCountsLine,
     peerInProject,
     peerProjects,
+    peerStateCounts,
     peerStateWord,
     readAgoLine,
 } from "./peerblock";
@@ -60,6 +61,46 @@ export function PeerBlocks({ model }: { model: AgentsViewModel }) {
     );
 }
 
+// a state's dot on a folded divider: asleep is hollow, as it is faint everywhere else
+const STATE_DOT: Record<string, string> = {
+    asking: "bg-warning",
+    working: "bg-working",
+    idle: "bg-muted",
+    sleeping: "border border-ink-faint",
+};
+
+/** A folded divider's states, a dot and a number each in the state's colour (asking first), from the last read; the
+ *  words and the read's age are its tooltip. It fades in as the divider's other folded marks do. */
+function PeerStateDots({ machine, agents, ago }: { machine: string; agents: readonly AgentInfo[]; ago: string }) {
+    const counts = peerStateCounts(agents);
+    if (counts.length === 0) {
+        return null;
+    }
+    const words = `${peerCountsLine(agents)} · ${ago}`;
+    return (
+        <motion.span
+            data-peer-states={machine}
+            role="img"
+            aria-label={words}
+            title={words}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+            className="flex flex-none items-center gap-[7px] text-[11px] tabular-nums"
+        >
+            {counts.map((c) => (
+                <span
+                    key={c.state}
+                    data-peer-state={c.state}
+                    className={cn("flex items-center gap-[3px]", STATE_TEXT[c.state] ?? "text-muted")}
+                >
+                    <span aria-hidden className={cn("h-[6px] w-[6px] flex-none rounded-full", STATE_DOT[c.state])} />
+                    {c.n}
+                </span>
+            ))}
+        </motion.span>
+    );
+}
+
 const STATE_TEXT: Record<string, string> = {
     asking: "text-warning",
     working: "text-working",
@@ -80,12 +121,13 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
     const block: DividerBlock = {
         key: `*peer:${machine}`,
         label: machineShort(machine),
-        count: read && list.err === "" ? shown.length : -1,
+        // folded, the state dots say how many: the total would only repeat their sum
+        count: open && read && list.err === "" ? shown.length : -1,
         source: "machine",
         folded: !open,
     };
-    // folded, the divider keeps what the last read saw; nothing before the first
-    const note = !read ? undefined : list.err !== "" ? "offline" : peerCountsLine(shown);
+    // folded, the divider keeps what the last read saw (the state dots, or "offline"); nothing before the first
+    const note = read && list.err !== "" ? "offline" : undefined;
     // the project is the second step of the divider's path: drawn once the machine was read (its menu lists what the
     // read saw), or before it when a project is picked, so the narrowing always shows
     const pickable = project !== "" || (read && list.err === "");
@@ -99,7 +141,11 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
     );
     const ago = readAgoLine(list.readAt, now);
     // the read's age is the refresh's tooltip, not a word on the divider: the rail is too narrow for both and the path
-    const trailing = !open ? null : (
+    const trailing = !open ? (
+        read && list.err === "" ? (
+            <PeerStateDots machine={machine} agents={shown} ago={ago} />
+        ) : null
+    ) : (
         <button
             type="button"
             data-peer-refresh={machine}

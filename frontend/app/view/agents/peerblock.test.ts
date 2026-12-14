@@ -16,6 +16,7 @@ import {
     peerCountsLine,
     peerInProject,
     peerProjects,
+    peerStateCounts,
     peerStateWord,
     peerWaitStep,
     peerWantsOlder,
@@ -69,6 +70,11 @@ describe("the divider and the rows", () => {
         expect(peerCountsLine(agents)).toBe("2 working · 1 idle · 2 asleep");
         expect(peerCountsLine([agent("a", "asking"), agent("s", "sleeping")])).toBe("1 asking · 1 asleep");
         expect(peerCountsLine([])).toBe("");
+        expect(peerStateCounts([agent("s", "sleeping"), agent("a", "asking"), agent("s2", "sleeping")])).toEqual([
+            { state: "asking", n: 1 },
+            { state: "sleeping", n: 2 },
+        ]);
+        expect(peerStateCounts([])).toEqual([]);
     });
 
     it("names an agent by its task title, else its tab name, else its id", () => {

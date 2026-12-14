@@ -35,6 +35,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Another machine's folded block shows its agents' states as a coloured dot and a number each (asking in amber first, then working, idle, asleep), so its name and project no longer get cut off; hover for the words.
 - An agent's page on your other machine opens with its last 20 messages, not 5, and scrolling up reads 20 more at a time.
 
 ## 1.18.26 — 2026-12-15
