@@ -213,6 +213,7 @@ import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
 import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
+import { showBrainstorm } from "./brainstormroute";
 import { BrainstormRowLine } from "./brainstormrowline";
 import { runStepView, runTreeText } from "./brainstormrunmodel";
 import { brainstormAtom, shownBrainstormFile } from "./brainstormstore";
@@ -1003,6 +1004,13 @@ function PaneTag({ model, id }: { model: AgentsViewModel; id: string }) {
                 e.stopPropagation();
                 globalStore.set(model.focusIdAtom, id);
                 showTerminal();
+                // the brainstorm goes through its one door: during the talk phase that is the rail's Brainstorm tab, with
+                // Chat or the terminal staying in the center. The agent is read now, not subscribed to per row
+                const agent = globalStore.get(model.agentsAtom).find((a) => a.id === id);
+                if (!showing && pane === "brainstorm" && agent != null) {
+                    showBrainstorm(agent);
+                    return;
+                }
                 setAgentView(id, showing ? "terminal" : pane, Date.now());
             }}
             title={

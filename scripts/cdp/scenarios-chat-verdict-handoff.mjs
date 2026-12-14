@@ -167,7 +167,7 @@ const id8 = (runId) => runId.slice(0, 8);
 const block = (obj) => ["```arc-review", JSON.stringify(obj), "```"].join("\n");
 
 export default function (kit) {
-    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, fstWriteRun } = kit;
+    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, fstWriteRun, bsHoldAgent } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
     const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY];
 
@@ -303,6 +303,21 @@ export default function (kit) {
 
                 at = "setting the roster";
                 await AC.setRoster(h, rosterRows(ctx));
+
+                // A shell at its prompt with nothing under it reads as an agent that exited, and AgentPrompt refuses every line
+                // sent to it (unreachablePrompt, "back at its shell prompt, its agent gone"): Fix and Skip (chatverdictsend.ts)
+                // and the brainstorm line of step 7c (sendBrainstorm) would record nothing. A nested shell stands in for the
+                // agent, so those lines are typed and recorded. It is typed with the agent's terminal on screen, where its
+                // scrollback reads, and the agent goes back to Chat after. A hold that failed is not thrown: step 2, the first
+                // that sends, carries it in its detail, and the steps that send nothing are read as they were
+                at = "holding the terminal";
+                await AC.focusAgent(h, ctx.tab.tabId);
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "terminal")`);
+                if (!(await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${ctx.tab.tabId}"]')`, WAIT_MS))) {
+                    throw new Error("the agent's terminal never showed");
+                }
+                ctx.hold = await bsHoldAgent(h, { blockId: ctx.tab.blockId });
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "chat")`);
 
                 at = "recording the ask answers";
                 // the page's own answeragent call is recorded and resolved here, never forwarded
@@ -678,7 +693,7 @@ export default function (kit) {
                         rows.length === 1 &&
                         rows[0].text.includes("Code review · Changes requested · 3 findings — Fix 1") &&
                         bubbles === 0,
-                    { clicks, label, ticked: ticked.findings.map((f) => f.ticked), key, sent, taken, rowUp, gone, rows, bubbles }
+                    { hold: ctx.hold, clicks, label, ticked: ticked.findings.map((f) => f.ticked), key, sent, taken, rowUp, gone, rows, bubbles }
                 );
             });
 
@@ -1024,7 +1039,13 @@ export default function (kit) {
                 await setAgent({ ends: true });
                 const want = `Run ${short} held: ${reason}`;
                 const rowUp = await waitRow("run", want);
-                const gone = await noRunCard(runId, SHORT_MS);
+                // The ✓ row is up before the live card has left the page: round 1 still found [data-chat-run-card] after 5 s
+                // (SHORT_MS), and a shot 6.4 s later had none, so the card may have been in its exit motion (the end rows'
+                // AnimatePresence, chatconversation.tsx). The poll gets WAIT_MS, and the detail says how long the card took to
+                // go, so a slow exit reads as one
+                const foldedAt = Date.now();
+                const gone = await noRunCard(runId, WAIT_MS);
+                const goneAfterMs = Date.now() - foldedAt;
                 await polishNap(500);
                 await scrollEnd();
                 const bubbles = await readBubbles(`[arc] Run ${short}`);
@@ -1033,7 +1054,7 @@ export default function (kit) {
                 rec(
                     `${name}: the held run (not landed) draws a run card; once its message arrives the card folds into "✓ ${want}" and the message draws no bubble`,
                     cardUp && live != null && live.open && rowUp && gone && row != null && !row.text.includes("landed") && bubbles === 0,
-                    { cardUp, live, rowUp, gone, row, bubbles }
+                    { cardUp, live, rowUp, gone, goneAfterMs, row, bubbles }
                 );
             });
 
@@ -1065,7 +1086,8 @@ export default function (kit) {
                 await setAgent({ ends: true });
                 const want = `Run ${short} held: ${reason}`;
                 const rowUp = await waitRow("run", want);
-                const gone = await until(async () => (await cardByGoal()) == null, SHORT_MS);
+                // WAIT_MS, as 7b's card poll has: the card may still be in its exit motion when the ✓ row is up
+                const gone = await until(async () => (await cardByGoal()) == null, WAIT_MS);
                 await polishNap(500);
                 await scrollEnd();
                 const bubbles = await readBubbles(`[arc] Run ${short}`);

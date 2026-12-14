@@ -31,7 +31,7 @@ thì bấm số phiên bản ở góc dưới bên phải (**What's new**), nút
   token cho tới khi bạn đánh thức nó. Giữ 5 agent đóng gần nhất.
 - **Ctrl+Tab**: bộ chuyển tab giữa các agent và terminal, cái dùng gần nhất lên trước; nhấn nhanh thì quay về tab trước.
 - **`Alt`+`1`…`9`**: nhảy tới hàng thứ n của cây; giữ `Alt` một lúc để thấy số trên từng hàng.
-- **Đọc lại cả cuộc trò chuyện cạnh terminal**: `Ctrl+Shift+F` mở tab **Transcript** trên rail; nút **Compactions** đi
+- **Đọc lại cả cuộc trò chuyện cạnh terminal**: tab **Transcript** trên rail; nút **Compactions** đi
   ngược qua từng lần compact để đọc lại những gì đã bị cắt khỏi terminal.
 - **Đọc một phiên cũ mà không resume**: trong hộp New, **Transcript** trên một phiên (`Shift+Enter`), không tốn token.
 - **Ô Task của hộp New**: gõ `@` để chèn đường dẫn file của project; dán hay kéo ảnh vào; `Alt`+`1`…`9` đổi agent mà

@@ -40,9 +40,26 @@ and a picture given to a line that is not big.
   (diagrams and links work, and a link stays in the window, with Back and Forward), Source with Wrap, or Diff, refreshed
   when the file changes, with Ctrl+F to find in any of them. Pin it to keep it over other apps; open as many as you
   like; Open in Code brings the main window back to the file to edit it. <!-- big --> <!-- shot: none -->
+- With Zed installed, a file link's right-click menu has Open in Zed (the file at its line, in a window on the agent's
+  folder), Open folder in Zed and Show change in Zed. Zed stays open when arcterm quits.
+
+### Changed
+
+- A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place;
+  the review and the builder check still open in the center.
+
+### Fixed
+
+- In a split, clicking the ◇ initiative chip or the Brainstorm icon on a cell you had not focused now opens its tab on
+  the right; before, the click only focused the cell.
+
+## 1.18.19 — 2026-12-14
+
+### Added
+
 - **Review**, a button in the app bar beside the project switcher on the Agent surface, goes through every agent in the
-  sidebar for you: a small model reads each one and writes what it did and what is left, and suggests Close or Keep.
-  Flip any agent's Close / Keep switch, then one press closes the ones set to Close. The ones you keep rest in "Kept
+  sidebar for you: a small model reads each one and writes what it did and what is left, and suggests Archive or Keep.
+  Flip any agent's Archive / Keep switch, then one press archives the ones set to Archive. The ones you keep rest in "Kept
   earlier" until they have a new turn. <!-- try: review-sidebar --> <!-- big --> <!-- shot: 1.19.0-sidebar-review.webp -->
 - A board's drawings row has ‹ › buttons that step to the drawing before or after.
 - Right-click an agent in the sidebar to Mark as unread, or Mark as read when it has unread turns.
@@ -52,6 +69,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A click on a For later row in Jarvis opens the session in a Quick look dialog, so you stay on Jarvis. Its Open
+  button still takes you to the full session.
+- In the sidebar, a chain of agents that wait on each other now nests level by level: an agent waiting on an agent
+  that itself waits sits one step further in, instead of staying at the top with "waits on …".
 - Close agent is now called Archive: it stops the agent and keeps its conversation in History, where `Ctrl+Shift+T`
   brings it back. Under it, a red Delete stops a Claude agent and moves its conversation to the trash in one step
   (not for an agent in a run). Picked rows, finished runs, a landed run's ✓ and the Chat chip say Archive too.
@@ -62,9 +83,15 @@ and a picture given to a line that is not big.
 - A file's header in Code and in the agent panel's File tab is quieter and the same in both: the path reads as folders
   and a bold file name (a folder in Code shows it in Files), Preview, Source and Diff are icons, and Wrap, Blame, Pin,
   Back to the top, Open in Diff and the copy items moved into a `⋯` menu that shows what is on and its key.
+- `Ctrl+Shift+F` on the Agent surface now opens Code's Search on the focused agent's folder, with the search box
+  focused, from the terminal or Chat alike. It no longer opens the Transcript tab: click the tab instead.
 
 ### Fixed
 
+- At a narrow window (under 1200px) the app bar fits again, so the window's Close button stays on screen: the list mode
+  shows its icon only, and the RAM chip reads `10 GB · 58%` (its tooltip has the full words).
+- A file name in a Chat reply now opens when the agent reached the file with `cd` into another folder, such as the main
+  checkout from a worktree, instead of saying "File not found".
 - An old agent in the sidebar that you have not written to no longer jumps to the top of its block when a new agent
   starts.
 - In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.

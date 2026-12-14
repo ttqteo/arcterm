@@ -327,34 +327,83 @@ export function matchListedPath(p: string, cwd: string, files: readonly string[]
     return hit == null ? null : resolvePath(cwd, hit.slice(1));
 }
 
+const DRIVE_RE = /^[A-Za-z]:/;
+
+// a Git Bash path (/d/work) as Windows reads it (D:/work), on an agent that runs on Windows; any other path as it is
+function windowsForm(dir: string, onWindows: boolean): string {
+    const m = onWindows ? /^\/([A-Za-z])(\/.*)?$/.exec(dir) : null;
+    return m ? `${m[1].toUpperCase()}:${m[2] ?? "/"}` : dir;
+}
+
+// Pure: the folders a shell command cds into, in order, each against the one before it from `base`, absolute. A cd to
+// a variable, to ~ or back (`cd -`) names no folder here and ends the walk.
+export function commandCdDirs(command: string, base: string | null, onWindows: boolean): string[] {
+    const out: string[] = [];
+    const re = /(?:^|[;&|(\n])\s*cd\s+(?:"([^"]*)"|'([^']*)'|([^\s;&|)<>]+))/g;
+    let at = base;
+    for (const m of command.matchAll(re)) {
+        const target = m[1] ?? m[2] ?? m[3];
+        if (/[$`]/.test(target) || target === "-" || target.startsWith("~")) {
+            break;
+        }
+        const dir = resolvePath(at == null ? null : windowsForm(at, onWindows), windowsForm(target, onWindows));
+        if (dir == null) {
+            break;
+        }
+        out.push(dir);
+        at = dir;
+    }
+    return out;
+}
+
 // Pure: the other folders an agent's shell has worked in, from its transcript's raw lines, the most recent first, once
 // each, without `cwd`. Claude Code writes the shell's cwd on each line, and it moves when a Bash command cds, so a
-// relative path the agent names after `cd sub; ls docs/` is under `sub`, not its own cwd. Lines with no cwd add none.
+// relative path the agent names after `cd sub; ls docs/` is under `sub`, not its own cwd. Claude Code puts the shell
+// back in its own folder after a command that cds outside it, so the folders a command's `cd`s name count too: after
+// `cd /d/thesis/results; ls e.json` the agent names e.json from there. Lines with neither add none.
 export function transcriptCwds(lines: readonly string[], cwd: string | null): string[] {
+    const keyOf = (dir: string) => dir.replace(/\\/g, "/");
     const seen = new Set<string>();
     if (cwd != null) {
-        seen.add(cwd.replace(/\\/g, "/"));
+        seen.add(keyOf(windowsForm(cwd, DRIVE_RE.test(cwd))));
     }
     const out: string[] = [];
-    const re = /"cwd":("(?:[^"\\]|\\.)*")/;
-    for (let i = lines.length - 1; i >= 0; i--) {
-        const m = re.exec(lines[i]);
-        if (m == null) {
-            continue;
-        }
-        let dir: unknown;
-        try {
-            dir = JSON.parse(m[1]);
-        } catch {
-            continue;
-        }
-        if (typeof dir !== "string" || dir === "" || !isAbsolutePath(dir)) {
-            continue;
-        }
-        const norm = dir.replace(/\\/g, "/");
-        if (!seen.has(norm)) {
-            seen.add(norm);
+    const add = (dir: string) => {
+        const key = keyOf(dir);
+        if (!seen.has(key)) {
+            seen.add(key);
             out.push(dir);
+        }
+    };
+    const parse = (quoted: string): string | null => {
+        try {
+            const v: unknown = JSON.parse(quoted);
+            return typeof v === "string" ? v : null;
+        } catch {
+            return null;
+        }
+    };
+    const cwdRe = /"cwd":("(?:[^"\\]|\\.)*")/;
+    const cmdRe = /"command":("(?:[^"\\]|\\.)*")/g;
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const m = cwdRe.exec(lines[i]);
+        const raw = m == null ? null : parse(m[1]);
+        const lineCwd = raw != null && raw !== "" && isAbsolutePath(raw) ? raw : null;
+        const onWindows = DRIVE_RE.test(cwd ?? "") || DRIVE_RE.test(lineCwd ?? "");
+        const cds: string[] = [];
+        if (lines[i].includes('"command":')) {
+            for (const c of lines[i].matchAll(cmdRe)) {
+                const command = parse(c[1]);
+                if (command != null) {
+                    cds.push(...commandCdDirs(command, lineCwd ?? cwd, onWindows));
+                }
+            }
+        }
+        for (let j = cds.length - 1; j >= 0; j--) {
+            add(cds[j]);
+        }
+        if (lineCwd != null) {
+            add(windowsForm(lineCwd, onWindows));
         }
     }
     return out;

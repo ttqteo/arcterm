@@ -183,7 +183,13 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                     onClick={() => setOpen((v) => !v)}
                     className={cn(HALF, "gap-[5px] pl-[3px] pr-2 text-secondary")}
                 >
-                    {copy.text != null ? <span data-rail-mode-text>{copy.text}</span> : null}
+                    {/* below 1200px the words go and the chevron stays, the title and aria-label still naming the mode:
+                        at a 1000px window the bar pushed the window's Close past its edge (app-bar-narrow) */}
+                    {copy.text != null ? (
+                        <span data-rail-mode-text className="max-[1199px]:hidden">
+                            {copy.text}
+                        </span>
+                    ) : null}
                     <ChevronDown size={11} aria-hidden className="flex-none text-muted" />
                 </button>
             </div>

@@ -510,30 +510,30 @@ describe("buildReview: footer", () => {
         return build(agents, { reads });
     };
 
-    it("for none: Nothing will close. / Close nothing", () => {
+    it("for none: Nothing will be archived. / Archive nothing", () => {
         const view = closing(0);
-        expect(view.footer).toEqual({ count: 0, text: "Nothing will close.", button: "Close nothing" });
+        expect(view.footer).toEqual({ count: 0, text: "Nothing will be archived.", button: "Archive nothing" });
     });
 
     it("for none, with rows all on Keep", () => {
         const view = build([agent("a1")], { reads: { a1: read("a1") } });
         expect(view.footer.count).toBe(0);
-        expect(view.footer.button).toBe("Close nothing");
+        expect(view.footer.button).toBe("Archive nothing");
     });
 
     it("for one: singular sentence and button", () => {
         expect(closing(1).footer).toEqual({
             count: 1,
-            text: "1 agent will close. Its conversation stays in Conversations.",
-            button: "Close 1 agent",
+            text: "1 agent will be archived. Its conversation stays in History.",
+            button: "Archive 1 agent",
         });
     });
 
     it("for four: plural sentence and button", () => {
         expect(closing(4).footer).toEqual({
             count: 4,
-            text: "4 agents will close. Their conversations stay in Conversations.",
-            button: "Close 4 agents",
+            text: "4 agents will be archived. Their conversations stay in History.",
+            button: "Archive 4 agents",
         });
     });
 

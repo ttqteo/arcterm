@@ -11,14 +11,15 @@ import { confirmCloseSession } from "@/app/view/agents/agentactions";
 import { centerModeAtom } from "@/app/view/agents/agentcenter";
 import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
 import {
+    railBrainstormFocusAtom,
     railInitiativeFocusAtom,
     railInitiativeSectionAtom,
     railPanelsAtom,
-    railTranscriptFocusAtom,
 } from "@/app/view/agents/agentrailstore";
 import { RAIL_ORDER, SURFACE_ORDER, type SurfaceKey } from "@/app/view/agents/agents";
 import { setAgentView } from "@/app/view/agents/agentview";
 import type { BrainstormFile } from "@/app/view/agents/brainstormmodel";
+import { designFocusAtom, openDesignAt } from "@/app/view/agents/brainstormroute";
 import { sendBrainstorm } from "@/app/view/agents/brainstormsend";
 import {
     attachBrainstorm,
@@ -77,6 +78,7 @@ import { activeReviewKeyAtom, lineReviewsAtom, type LineReviewState } from "@/ap
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
 import {
     dockedTerminalAtom,
+    railCwdsAtom,
     railVisibleAtom,
     terminalDockFoldedAtom,
     terminalFullscreenAtom,
@@ -99,6 +101,7 @@ import {
     codeTreeFocusedAtom,
     findReferences,
     goToDefinition,
+    searchInCode,
 } from "@/app/view/code/codestore";
 import { autonomyPanelOpenAtom } from "@/app/view/jarvis/autonomyladder";
 import { councilSheetAtom } from "@/app/view/jarvis/councilsheetstore";
@@ -194,6 +197,8 @@ vi.mock("@/app/view/code/codestore", async (orig) => {
         caretWord: vi.fn(mod.caretWord),
         goToDefinition: vi.fn(mod.goToDefinition),
         findReferences: vi.fn(mod.findReferences),
+        // switches surface and project and focuses a DOM input: the agent:code-search cases check the call alone
+        searchInCode: vi.fn(),
     };
 });
 vi.mock("@/app/view/code/codereviewstore", async (orig) => {
@@ -868,6 +873,8 @@ describe("brainstorm pane Escape", () => {
             ],
         },
     };
+    // the builder check asking the talk question: the center draws its answers (the design phase's are the rail tab's)
+    const checking: BrainstormFile = { ...choosing, check: { yours: [], calls: [], answered: [] } };
     // the builder check with nothing left to ask: its review fills the main area
     const reviewing: BrainstormFile = {
         ...asking,
@@ -894,12 +901,40 @@ describe("brainstorm pane Escape", () => {
         vi.unstubAllGlobals();
     });
 
-    it("a board widened in the rail over the question: Esc shrinks it, and is the only Escape claim", () => {
+    it("a board widened in the rail over the design: Esc shrinks it, and is the only Escape claim", () => {
         openBrainstormBoard("a1", "Split.dc.html");
         expect(claiming()).toEqual(["agent:brainstorm-back"]);
         back().run(nav);
         expect(pane()).toEqual({ board: null, designOpen: false });
-        // the question is the top: nothing claims Esc there, as before
+        // the design is still over Chat, with the question in the rail's tab: the next Esc leaves it, and is the only claim
+        expect(getBrainstorm("a1")!.mode).toBe("brainstorm");
+        expect(claiming()).toEqual(["agent:brainstorm-back"]);
+    });
+
+    it("Esc in the design over a question leaves it for the terminal, and is the only Escape claim", () => {
+        expect(claiming()).toEqual(["agent:brainstorm-back"]);
+        back().run(nav);
+        expect(getBrainstorm("a1")!.mode).toBe("terminal");
+        expect(pane()).toEqual({ board: null, designOpen: false });
+        expect(back().when!(nav)).toBe(false);
+    });
+
+    it("Esc leaves the design over the judge's wait and over the agent writing, too", () => {
+        for (const file of [
+            { ...asking, question: null, working: "Writing it up" },
+            { ...asking, working: "Weighing" },
+        ]) {
+            setAgentView("a1", "brainstorm", 5);
+            updateBrainstorm("a1", (s) => ({ ...s, file }));
+            expect(claiming()).toEqual(["agent:brainstorm-back"]);
+            back().run(nav);
+            expect(getBrainstorm("a1")!.mode).toBe("terminal");
+        }
+    });
+
+    it("with nothing in the rail to leave (the design done), Esc in the design claims nothing", () => {
+        updateBrainstorm("a1", (s) => ({ ...s, file: { ...asking, question: null, done: true } }));
+        expect(back().when!(nav)).toBe(false);
         expect(claiming()).toEqual([]);
     });
 
@@ -916,15 +951,24 @@ describe("brainstorm pane Escape", () => {
         expect(pane()).toEqual({ board: null, designOpen: false });
     });
 
-    it("one level per press: a board opened off the design goes back to the design, and the design back to the question", () => {
+    it("one level per press: a board opened off the design goes back to the design, and the design back to Chat or the terminal", () => {
         openBrainstormDesign("a1", true);
         openBrainstormBoard("a1", "Split.dc.html");
         back().run(nav);
         expect(pane()).toEqual({ board: null, designOpen: true });
+        expect(getBrainstorm("a1")!.mode).toBe("brainstorm");
         expect(back().when!(nav)).toBe(true);
         back().run(nav);
         expect(pane()).toEqual({ board: null, designOpen: false });
+        expect(getBrainstorm("a1")!.mode).toBe("terminal");
         expect(back().when!(nav)).toBe(false);
+    });
+
+    it("leaving the design drops an ask the tab made of it that the design never took", () => {
+        openDesignAt("a1", ["layout"]);
+        expect(globalStore.get(designFocusAtom("a1"))?.nonce).toBe(1);
+        back().run(nav);
+        expect(globalStore.get(designFocusAtom("a1"))).toBeNull();
     });
 
     it("the design opened with no question under it has no step back, a pending builder check's design included", () => {
@@ -996,7 +1040,7 @@ describe("brainstorm pane Escape", () => {
         expect(claims("ArrowRight")).toEqual(["agent:next"]);
     });
 
-    it("a board cleared (the rail no longer shows Boards for it) leaves [ ], ← → and Esc to their other owners", () => {
+    it("a board cleared (the rail no longer shows Boards for it) leaves [ ] and ← → to their other owners, and Esc to the design's leave", () => {
         focusInAgentTree();
         loadBoard();
         openBrainstormBoard("a1", "Split.dc.html");
@@ -1007,12 +1051,13 @@ describe("brainstorm pane Escape", () => {
         expect(claims("]")).toEqual(["surface:next"]);
         expect(claims("ArrowLeft")).toEqual(["agent:prev"]);
         expect(claims("ArrowRight")).toEqual(["agent:next"]);
-        // Esc is the design's back when the design is open over the question, and nobody's on the question itself
-        expect(claims("Escape")).toEqual([]);
+        // Esc leaves the design over Chat, whether or not designOpen is set (the tab's link does not set it)
+        expect(claims("Escape")).toEqual(["agent:brainstorm-back"]);
         openBrainstormDesign("a1", true);
         expect(claims("Escape")).toEqual(["agent:brainstorm-back"]);
         back().run(nav);
         expect(pane()).toEqual({ board: null, designOpen: false });
+        expect(getBrainstorm("a1")!.mode).toBe("terminal");
     });
 
     it("the board keys follow the pane: a run, or the agent's exit, shows no rail, so a stale board holds no keys", () => {
@@ -1024,9 +1069,29 @@ describe("brainstorm pane Escape", () => {
         expect(claims("Escape")).toEqual([]);
     });
 
-    it("a letter key picks its answer while a board is widened, and stands down while that board is marked", () => {
-        loadBoard();
+    it("the letters do nothing in the design phase: the question is the rail tab's, and b leaves the design", () => {
         updateBrainstorm("a1", (s) => ({ ...s, file: choosing }));
+        for (const key of ["a", "b", "c", "d"]) {
+            expect(find(`agent:brainstorm-option-${key}`).when!(nav), key).toBe(false);
+        }
+        expect(claims("a")).toEqual([]);
+        expect(claims("b")).toEqual(["agent:brainstorm-close"]);
+        // the judge's wait offers its approaches in the tab, not here
+        updateBrainstorm("a1", (s) => ({
+            ...s,
+            file: {
+                ...choosing,
+                working: "Weighing",
+                question: { ...q, approaches: [{ label: "One" }, { label: "Two" }] } as any,
+            },
+        }));
+        expect(find("agent:brainstorm-option-a").when!(nav)).toBe(false);
+        expect(claims("b")).toEqual(["agent:brainstorm-close"]);
+    });
+
+    it("a letter key picks the builder check's answer while a board is widened, and stands down while that board is marked", () => {
+        loadBoard();
+        updateBrainstorm("a1", (s) => ({ ...s, file: checking }));
         const pick = (key: string) => find(`agent:brainstorm-option-${key}`);
         expect(pick("b").when!(nav)).toBe(true);
         openBrainstormBoard("a1", "Split.dc.html");
@@ -1047,7 +1112,7 @@ describe("brainstorm pane Escape", () => {
 
     it("a marking left on with no board widened does not hold the letter keys", () => {
         loadBoard();
-        updateBrainstorm("a1", (s) => ({ ...s, file: choosing }));
+        updateBrainstorm("a1", (s) => ({ ...s, file: checking }));
         openBrainstormBoard("a1", "Split.dc.html");
         setMarking("a1", true);
         openBrainstormBoard("a1", null);
@@ -2204,62 +2269,75 @@ describe("leader reachability and the fullscreen chord", () => {
     });
 });
 
-describe("agent:transcript", () => {
+describe("agent:code-search", () => {
     const inTerm: KeyContext = { surface: "agent", editable: true, modalOpen: false, leader: null };
     const modelWith = (focus: string | undefined, agents: any[]) => ({ ...stubModel(focus), agentsAtom: atom(agents) });
-    const find = (model: any) => buildAgentBindings(model).find((x) => x.id === "agent:transcript")!;
-    const withTranscript = { id: "a1", transcriptPath: "C:/s/a1.jsonl" };
+    const find = (model: any) => buildAgentBindings(model).find((x) => x.id === "agent:code-search")!;
+    const claude = { id: "a1", agent: "claude", transcriptPath: "C:/s/a1.jsonl", cwd: "C:/p/live" };
 
     beforeEach(() => {
-        globalStore.set(centerModeAtom, "terminal");
-        globalStore.set(railVisibleAtom, false);
-        globalStore.set(railPanelsAtom, {});
-        globalStore.set(railTranscriptFocusAtom, 0);
+        vi.mocked(searchInCode).mockClear();
+        globalStore.set(railCwdsAtom, {});
+        globalStore.set(codeProjectAtom, null);
     });
     afterEach(() => {
-        globalStore.set(railVisibleAtom, false);
-        globalStore.set(railPanelsAtom, {});
-        globalStore.set(railTranscriptFocusAtom, 0);
+        globalStore.set(railCwdsAtom, {});
+        globalStore.set(codeProjectAtom, null);
     });
 
-    it("is Mod+Shift+F, Open the transcript", () => {
-        const b = find(modelWith("a1", [withTranscript]));
+    it("is Mod+Shift+F, the agent key that the Transcript tab used to hold", () => {
+        const b = find(modelWith("a1", [claude]));
         expect(b.keys).toBe("Mod:Shift:f");
         expect(b.group).toBe("Agent");
-        expect(b.label).toBe("Open the transcript");
+        expect(b.label).toBe("Search the agent's files in Code");
+        expect(buildAgentBindings(modelWith("a1", [claude])).some((x) => x.id === "agent:transcript")).toBe(false);
     });
 
-    it("is live while the terminal holds focus, on the Agent surface only, and stands down for a modal or the centre's other modes", () => {
-        const b = find(modelWith("a1", [withTranscript]));
+    it("is live from the terminal, Chat's box and the centre's other modes, on the Agent surface only, and stands down for a modal", () => {
+        const b = find(modelWith("a1", [claude]));
         expect(b.when!(inTerm)).toBe(true);
         expect(b.when!({ ...inTerm, editable: false })).toBe(true);
+        globalStore.set(centerModeAtom, "project");
+        expect(b.when!(inTerm)).toBe(true);
+        globalStore.set(centerModeAtom, "terminal");
         expect(b.when!({ ...inTerm, surface: "cockpit" })).toBe(false);
         expect(b.when!({ ...inTerm, modalOpen: true })).toBe(false);
-        globalStore.set(centerModeAtom, "project");
-        expect(b.when!(inTerm)).toBe(false);
     });
 
-    it("opens the rail on the focused agent's Transcript tab and asks the tab for focus", () => {
-        const b = find(modelWith("a1", [{ id: "a0" }, withTranscript]));
-        expect(b.run(inTerm)).not.toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-        expect(globalStore.get(railPanelsAtom).a0).toBeUndefined();
-        expect(globalStore.get(railVisibleAtom)).toBe(true);
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(1);
-        // pressed again with the tab already shown: the rail stays open and the tab is asked again
-        b.run(inTerm);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(2);
+    it("searches the folder the panel's Files tab lists, keeping Code's query, in Chat as in Terminal", () => {
+        globalStore.set(railCwdsAtom, { a1: "C:/p/tree" });
+        const model = modelWith("a1", [{ id: "a0", cwd: "C:/p/other" }, claude]);
+        expect(find(model).run(inTerm)).not.toBe(false);
+        expect(searchInCode).toHaveBeenCalledWith(model, "C:/p/tree", null);
+        setChatMode("a1", "terminal");
+        find(model).run(inTerm);
+        expect(searchInCode).toHaveBeenCalledTimes(2);
+        setChatMode("a1", "chat");
     });
 
-    it("lets the key pass when the focused agent has no transcript, or the focus is on no agent", () => {
-        expect(find(modelWith("a1", [{ id: "a1" }])).run(inTerm)).toBe(false);
-        expect(find(modelWith("a1", [{ id: "a1", transcriptPath: "" }])).run(inTerm)).toBe(false);
-        expect(find(modelWith("t1", [withTranscript])).run(inTerm)).toBe(false); // a plain terminal
-        expect(find(modelWith(undefined, [withTranscript])).run(inTerm)).toBe(false);
-        expect(globalStore.get(railPanelsAtom)).toEqual({});
-        expect(globalStore.get(railVisibleAtom)).toBe(false);
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(0);
+    it("falls back to the agent's own cwd, then to Code's project, and lets the key pass with neither", () => {
+        const model = modelWith("a1", [claude]);
+        find(model).run(inTerm);
+        expect(searchInCode).toHaveBeenLastCalledWith(model, "C:/p/live", null);
+        // a plain terminal the roster has no row for, or no focus at all
+        const none = modelWith(undefined, []);
+        expect(find(none).run(inTerm)).toBe(false);
+        globalStore.set(codeProjectAtom, { name: "p", path: "C:/p/code" });
+        expect(find(none).run(inTerm)).not.toBe(false);
+        expect(searchInCode).toHaveBeenLastCalledWith(none, "C:/p/code", null);
+        expect(searchInCode).toHaveBeenCalledTimes(2);
+    });
+
+    it("passes the key to the panel's Files tab while focus is in it, which searches with its filter's text", () => {
+        const b = find(modelWith("a1", [claude]));
+        const inFiles = { closest: (sel: string) => (sel === "[data-rail-tree]" ? {} : null) };
+        vi.stubGlobal("document", { activeElement: inFiles });
+        try {
+            expect(b.run(inTerm)).toBe(false);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+        expect(searchInCode).not.toHaveBeenCalled();
     });
 });
 
@@ -2370,27 +2448,6 @@ describe("chat mode keys", () => {
         cycle.run(inTerm);
         expect([canvasMode(), getDocReview("a1")!.mode]).toEqual(["terminal", "terminal"]);
         expect(mode()).toBe("chat");
-    });
-
-    it("Mod+Shift+F passes the key while the agent shows Chat, and opens the transcript from Terminal", () => {
-        const b = find(modelWith("a1", [claude]), "agent:transcript");
-        expect(b.run(inTerm)).toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1).toBeUndefined();
-        setChatMode("a1", "terminal");
-        expect(b.run(inTerm)).not.toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-    });
-
-    it("Mod+Shift+F passes the key to the panel's Files tab while focus is in it", () => {
-        const b = find(modelWith("a1", [claude]), "agent:transcript");
-        setChatMode("a1", "terminal");
-        const inFiles = { closest: (sel: string) => (sel === "[data-rail-tree]" ? {} : null) };
-        vi.stubGlobal("document", { activeElement: inFiles });
-        try {
-            expect(b.run(inTerm)).toBe(false);
-        } finally {
-            vi.unstubAllGlobals();
-        }
     });
 });
 
@@ -4344,10 +4401,35 @@ describe("brainstorm pane view keys", () => {
     const all = () => [...buildGlobalBindings(model), ...buildListNavBindings(model), ...buildAgentBindings(model)];
     const find = (id: string) => all().find((b) => b.id === id)!;
 
+    // the design phase asking a question: the rail's Brainstorm tab holds it (talkInRail), so the center holds no question
+    const asking: BrainstormFile = {
+        v: 1,
+        title: "Forecast",
+        spec: "",
+        question: { n: 1, text: "Which grain?", part: "grain" },
+        working: null,
+        parts: [{ id: "grain", title: "Grain", state: "asked", body: "" }],
+        history: [],
+        done: false,
+        check: null,
+        run: null,
+    };
+    // every question answered and the design written up: the center holds the brainstorm, with no tab to hold it
+    const designDone: BrainstormFile = { ...asking, question: null, done: true };
+    const withFile = (file: BrainstormFile | null) => updateBrainstorm("a1", (s) => ({ ...s, file }));
+    const rail = () => ({
+        visible: globalStore.get(railVisibleAtom),
+        tab: globalStore.get(railPanelsAtom)["a1"]?.tab,
+        focus: globalStore.get(railBrainstormFocusAtom),
+    });
+
     beforeEach(() => {
         vi.stubGlobal("document", { activeElement: null });
         model = { ...stubModel("a1"), surfaceAtom: atom<SurfaceKey>("agent") };
         attachBrainstorm("a1", { topic: "forecast", cwd: "C:\\p" }, 0);
+        globalStore.set(railVisibleAtom, false);
+        globalStore.set(railPanelsAtom, {});
+        globalStore.set(railBrainstormFocusAtom, null);
     });
 
     afterEach(() => {
@@ -4355,10 +4437,49 @@ describe("brainstorm pane view keys", () => {
         detachCanvas("a1");
         syncDocReview("a1", undefined);
         globalStore.set(centerModeAtom, "terminal");
+        globalStore.set(railVisibleAtom, false);
+        globalStore.set(railPanelsAtom, {});
+        globalStore.set(railBrainstormFocusAtom, null);
         vi.unstubAllGlobals();
     });
 
+    it("b during a question leaves the center on the terminal and opens the rail on Brainstorm, with the focus", () => {
+        withFile(asking);
+        find("agent:brainstorm-open").run(nav);
+        expect(getBrainstorm("a1")!.mode).toBe("terminal");
+        expect(rail()).toEqual({ visible: true, tab: "brainstorm", focus: "a1" });
+    });
+
+    it("b with the design done sets brainstorm mode and leaves the rail alone", () => {
+        withFile(designDone);
+        find("agent:brainstorm-open").run(nav);
+        expect(getBrainstorm("a1")!.mode).toBe("brainstorm");
+        expect(rail()).toEqual({ visible: false, tab: undefined, focus: null });
+    });
+
+    it("b in the design opened over a question returns the center to the terminal", () => {
+        withFile(asking);
+        setAgentView("a1", "brainstorm", 1);
+        expect(find("agent:brainstorm-close").when!(nav)).toBe(true);
+        expect(find("agent:brainstorm-open").when!(nav)).toBe(false);
+        find("agent:brainstorm-close").run(nav);
+        expect(getBrainstorm("a1")!.mode).toBe("terminal");
+        expect(rail().focus).toBeNull();
+    });
+
+    it("the chord during a question opens the rail on Brainstorm, and from the design opened over it goes back to the terminal", () => {
+        withFile(asking);
+        const chord = find("agent:view-chord");
+        chord.run({ ...nav, editable: true });
+        expect(getBrainstorm("a1")!.mode).toBe("terminal");
+        expect(rail()).toEqual({ visible: true, tab: "brainstorm", focus: "a1" });
+        setAgentView("a1", "brainstorm", 2);
+        chord.run({ ...nav, editable: true });
+        expect(getBrainstorm("a1")!.mode).toBe("terminal");
+    });
+
     it("b shows the brainstorm from the terminal and goes back from it; the chord does both, typing included", () => {
+        withFile(designDone);
         find("agent:brainstorm-open").run(nav);
         expect(getBrainstorm("a1")!.mode).toBe("brainstorm");
         find("agent:brainstorm-close").run(nav);
@@ -4383,7 +4504,24 @@ describe("brainstorm pane view keys", () => {
         expect(chord.when!(nav)).toBe(false);
     });
 
+    it("Alt+C during a question skips Brainstorm: the rail holds it, so the key walks Terminal and Review only", () => {
+        withFile(asking);
+        syncDocReview("a1", docAsk("/r/notes/n.md"));
+        const cycle = find("agent:view-cycle");
+        const mode = () => ({ brainstorm: getBrainstorm("a1")!.mode, review: getDocReview("a1")?.mode });
+        // the header's options are Terminal and Review here, as the agent is no Claude agent: one step goes to Review
+        cycle.run(nav);
+        expect(mode()).toEqual({ brainstorm: "terminal", review: "review" });
+        cycle.run(nav);
+        expect(mode()).toEqual({ brainstorm: "terminal", review: "terminal" });
+        // with the design opened over the question the key goes on to the first option, never to Brainstorm again
+        setAgentView("a1", "brainstorm", 3);
+        cycle.run(nav);
+        expect(mode()).toEqual({ brainstorm: "terminal", review: "terminal" });
+    });
+
     it("Alt+C walks Terminal, Brainstorm and Review in the header's order, the brainstorm in the canvas's slot", () => {
+        withFile(designDone);
         attachCanvas("a1", { topic: "t", dir: "/p/.superpowers/design/t", projectDir: "/p" });
         const cycle = find("agent:view-cycle");
         const mode = () => ({

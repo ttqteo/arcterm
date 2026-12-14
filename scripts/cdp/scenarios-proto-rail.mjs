@@ -9,11 +9,18 @@
 // fixture draws its switch button at. Every step runs without a Tauri host (drawing a mark never needs the window capture; a
 // failed one leaves the mark standing), so no step here depends on one and none sends.
 //
+// The question is the rail's Brainstorm tab's while the brainstorm talks (docs/superpowers/specs/2026-12-14-brainstorm-in-right-
+// rail-design.md P1, P2, P8): its option rows, which the slot's chip lights, are drawn in the tab under [data-brainstorm-talk],
+// and the prototype's tile and the dialog it opens large are the design's, in the center. So the scenario opens the design
+// from the tab's link first; its column (Boards and Decided, no [data-brainstorm-rail-slot]) holds the tile.
+//
 // kit is scenarios.mjs's BS_KIT and CANVAS_KIT together.
 
 import { PROTO_MAIN, PROTO_SCREENS, PROTO_SLOT, writeProtoTopic } from "./proto-fixtures.mjs";
 
 const NAME = "proto-rail";
+// the rail's talk view, where the question's option rows are
+const TALK = `document.querySelector("[data-brainstorm-talk]")`;
 const TOPIC = "verify-proto-rail";
 const PART = "list";
 
@@ -38,19 +45,30 @@ const CLOSE_WAIT_MS = 3000;
 
 export default function (kit) {
     const {
-        BS_PANE,
         bsArrangeAgent,
         bsFile,
         bsKey,
         bsKeysArrive,
         bsMouseClick,
+        bsOpenDesignFromTab,
         bsShowFile,
+        bsShowTalk,
         bsTeardownAgent,
         bsUntil,
         polishNap,
         polishWaitFor,
         skipStep,
     } = kit;
+
+    // bsShowFile waits for the center's pane, and in the talk phase the center draws none: the question is the rail's Brainstorm
+    // tab's. So when it finds no pane, the rail is put on that tab and the talk view is what must be drawn. Null once it is,
+    // else why not. When bsShowFile itself knows the talk phase this changes nothing
+    const showFile = async (h, ctx) => {
+        const missing = await bsShowFile(h, ctx);
+        if (missing == null || ctx.launchError != null || !ctx.inRoster) return missing;
+        if ((await bsShowTalk(h, ctx)) && (await polishWaitFor(h, `!!${TALK}`, 3000))) return null;
+        return missing;
+    };
 
     const FILE = bsFile({
         canvas: TOPIC,
@@ -59,7 +77,8 @@ export default function (kit) {
     });
 
     const tile = `document.querySelector('[data-brainstorm-board-rail] [data-brainstorm-rail-board="${PROTO_MAIN}"] button')`;
-    const DIALOG = `${BS_PANE}?.querySelector("[data-brainstorm-board-dialog]")`;
+    // the design's board dialog, over the center (the tile's column and the dialog are the design's, not the tab's)
+    const DIALOG = `document.querySelector("[data-brainstorm-board-dialog]")`;
     const WIDE = `${DIALOG}?.querySelector("[data-brainstorm-rail-widened]")`;
     const FRAME = `${WIDE}?.querySelector('[data-canvas-frame="${PROTO_MAIN}"]')`;
     const MODE = (m) => `${WIDE}?.querySelector('[data-canvas-mode="${m}"]')`;
@@ -70,7 +89,7 @@ export default function (kit) {
     // toggle, the mark layer and tray, the pick bar and which option rows are lit (data-linked)
     const READ = `(() => {
         const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
-        const pane = ${BS_PANE};
+        const talk = ${TALK};
         const dialog = ${DIALOG};
         const wide = ${WIDE};
         const frame = ${FRAME};
@@ -102,7 +121,8 @@ export default function (kit) {
             pickBar: !!dialog?.querySelector("[data-brainstorm-board-pick-bar]"),
             pick: flat(pick),
             pickOption: pick?.getAttribute("data-brainstorm-board-pick") ?? null,
-            lit: [0, 1, 2].map((i) => pane?.querySelector('[data-brainstorm-option-row="' + i + '"]')?.hasAttribute("data-linked") ?? null),
+            // the question's rows are the tab's, which a chip pick in the design's dialog lights
+            lit: [0, 1, 2].map((i) => talk?.querySelector('[data-brainstorm-option-row="' + i + '"]')?.hasAttribute("data-linked") ?? null),
         };
     })()`;
     const read = (h) => h.ev(READ);
@@ -199,20 +219,23 @@ export default function (kit) {
                 return ctx;
             },
             async assert(h, ctx) {
-                const missing = await bsShowFile(h, ctx);
+                const missing = await showFile(h, ctx);
                 if (missing != null) return [skipStep(NAME, `could not verify: ${missing}`)];
                 const steps = [];
                 const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
 
-                // 0. the question is up with its three options and the prototype's tile in the rail
+                // 0. the question is up in the rail's tab with its three options; its link opens the design, whose column holds
+                // the prototype's tile
                 const asked = await bsUntil(h, ctx, (s) => s.question.includes(QUESTION.text) && s.options.length === 3);
+                const designUp = await bsOpenDesignFromTab(h);
                 const rail = await until(h, (r) => r.tiles.length === 1 && r.tiles[0].frame);
+                const slot = await h.ev(`!!document.querySelector("[data-brainstorm-rail-slot]")`);
                 rec(
-                    "0. the question is up with its three answers and the prototype's live tile in the rail, no board open",
-                    asked.ok && rail.ok && rail.tiles[0].name === PROTO_MAIN && !rail.dialog,
-                    { question: asked.ok, tiles: rail.tiles, dialog: rail.dialog }
+                    "0. the question is up in the rail's Brainstorm tab with its three answers; the tab's link opens the design in the center, whose column holds the prototype's live tile with no rail slot, no board open",
+                    asked.ok && asked.talk && designUp && rail.ok && rail.tiles[0].name === PROTO_MAIN && !slot && !rail.dialog,
+                    { question: asked.ok, talk: asked.talk, designUp, tiles: rail.tiles, slot, dialog: rail.dialog }
                 );
-                if (!asked.ok || !rail.ok) return steps;
+                if (!asked.ok || !designUp || !rail.ok) return steps;
 
                 // 1. the board opens in Try, with nothing over it: a click runs it (the screen changes, the dialog stays)
                 const opened = await openBoard(h);

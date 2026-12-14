@@ -112,9 +112,10 @@ const RUN_READ = (pane) => `(() => {
         close: close ? { text: flat(close), disabled: close.disabled } : null,
         closeError: flat(pane?.querySelector("[data-brainstorm-close-error]")),
         handedHead: flat(pane?.querySelector("[data-brainstorm-handed] h2")?.parentElement),
+        // a row is its dot, its title and a column of the gist over the from line (HandedRow)
         handed: [...(pane?.querySelectorAll("[data-brainstorm-handed-row]") ?? [])].map((r) => ({
             title: flat(r.children[1]),
-            from: flat(r.children[3]),
+            from: flat(r.children[2]?.children[1]),
         })),
         progress: !!pane?.querySelector("[data-brainstorm-progress]"),
         current: phases.filter((li) => li.getAttribute("aria-current") === "step").map(flat),
@@ -399,14 +400,18 @@ export default function (kit) {
                 return steps;
             }
             const deletes = `The ${LANDED.topic} canvas stays in the Canvas gallery. Closing deletes .superpowers/brainstorm/${LANDED.topic} and ends this agent.`;
+            // the fixture's worker tab stays in the roster after its cancel, so Close also ends the run's open session, which
+            // is what names the button Close brainstorm and run (closesRun)
+            const alsoEnds = "It also ends the run’s 1 open session.";
             s = await runUntil(h, (x) => x.close != null && (x.rail ?? "").includes("Done"));
             rec(
-                "2. with the final passed: Built and merged into main at <sha7>, Close the brainstorm, RunSection finished, all three phases done",
+                "2. with the final passed: Built and merged into main at <sha7>, Close brainstorm and run (the run's worker tab is still open, so Close ends it too), RunSection finished, all three phases done",
                 s.ok &&
                     s.card.includes(merged) &&
                     s.card.includes("The final check passed. The spec stays in docs/.") &&
                     s.card.includes(deletes) &&
-                    s.close?.text === "Close the brainstorm" &&
+                    s.card.includes(alsoEnds) &&
+                    s.close?.text === "Close brainstorm and run" &&
                     !s.close.disabled &&
                     s.closeWarn === "" &&
                     s.handedHead === "What you handed over · 7" &&
@@ -424,7 +429,7 @@ export default function (kit) {
             // a canvas that names another folder no longer matters: Close leaves every canvas in the gallery
             bsWrite(bs, { ...ctx.bsFile, canvas: "../escape" });
             s = await runUntil(h, (x) => x.close?.disabled === false);
-            const closed = s.ok ? await bsClick(h, BS_PANE, "Close the brainstorm") : "never enabled";
+            const closed = s.ok ? await bsClick(h, BS_PANE, "Close brainstorm and run") : "never enabled";
             const ended = await polishWaitFor(h, `!document.querySelector('[data-agent-row="${bs.tabId}"]')`, RUN_WAIT_MS);
             const after = {
                 closed,
@@ -435,7 +440,7 @@ export default function (kit) {
                 escape: existsSync(join(bs.escape, "keep.txt")),
             };
             rec(
-                "4. Close (the canvas naming ../escape) deletes only the brainstorm folder, keeps every canvas and ends the idle agent",
+                "4. Close brainstorm and run (the canvas naming ../escape) deletes only the brainstorm folder, keeps every canvas and ends the idle agent",
                 closed === "clicked" && ended && !after.brainstorm && after.canvas && after.sibling && after.escape,
                 after
             );

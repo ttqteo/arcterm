@@ -55,6 +55,7 @@ import { MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { activeNavOrder } from "./activenav";
 import { centerModeAtom, showTerminal, type CenterMode } from "./agentcenter";
+import { getProcExitAtom } from "./agentcontrollerstore";
 import { AgentDetailsRail } from "./agentdetailsrail";
 import {
     onScreenGrid,
@@ -75,10 +76,11 @@ import { AppPane } from "./apppane";
 import { appStatesAtom } from "./appstore";
 import { BoardRail } from "./boardrail";
 import { ChatBoardDialog } from "./brainstormbandview";
-import { compactedSummary } from "./brainstormmodel";
+import { compactedSummary, procExited, talkInRail } from "./brainstormmodel";
 import { BrainstormPane } from "./brainstormpane";
 import { brainstormRailSlotAtom } from "./brainstormrail";
-import { brainstormAtom } from "./brainstormstore";
+import { maybeOpenRailFirst } from "./brainstormroute";
+import { brainstormAtom, shownBrainstormFile } from "./brainstormstore";
 import { CanvasPane } from "./canvaspane";
 import { useCanvasPoller } from "./canvaspoller";
 import { canvasStateAtom } from "./canvasstore";
@@ -287,6 +289,14 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const showSub = focusSub != null && focusSub.parentId === agent?.id;
     const brainstorm = useAtomValue(brainstormAtom(agent?.id ?? ""));
     const brainstormMode = brainstorm?.mode === "brainstorm";
+    // The talk phase (talkInRail, the rule brainstormTalks reads off the store): the brainstorm's question lives in the
+    // details rail's Brainstorm tab, so the design the center may show over Chat keeps the details rail in the slot's
+    // place. Asked of the subscribed state, so the surface is drawn again when the file changes or the agent exits
+    const talkExit = useAtomValue(getProcExitAtom(agent?.blockId ?? ""));
+    const brainstormTalk =
+        brainstormMode &&
+        agent != null &&
+        talkInRail(shownBrainstormFile(brainstorm), brainstorm!, procExited(talkExit, agent.sleeping));
     // an agent with a brainstorm never shows its canvas: the brainstorm pane opens its boards
     const canvasMode = useAtomValue(canvasStateAtom(agent?.id ?? ""))?.mode === "canvas" && brainstorm == null;
     const reviewMode = useAtomValue(docReviewStateAtom(agent?.id ?? ""))?.mode === "review";
@@ -651,6 +661,16 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // review as its dialog, a Doc review in the terminal's place (openReview makes its state first, so this
     // effect, which runs before the shell's roster sync, still lands in review mode)
     const surface = useAtomValue(model.surfaceAtom);
+    // The first question of a brainstorm opens the details rail on its Brainstorm tab, once per brainstorm
+    // (maybeOpenRailFirst, brainstormroute.ts). The rail is the surface's, shared by every agent, so this is the focused
+    // agent's, and only while the Agent surface shows: another agent's first question opens nothing until it is focused,
+    // and the tab the person picks or the rail they close stays as they left it. This surface is always mounted, so it
+    // sees a question arrive wherever the person is
+    useEffect(() => {
+        if (agent != null) {
+            maybeOpenRailFirst(agent, surface === "agent");
+        }
+    }, [agent?.id, brainstorm?.file, surface]);
     // the sidebar's ended sessions: scanned after first paint on arriving here and when an agent exits, never at boot
     useSessionsScan(surface === "agent", agents);
     // The held services on screen (serviceseen.ts), reported whole to wavesrv, which puts a service to sleep ten minutes
@@ -977,7 +997,8 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     };
     // A click or a focus inside a cell makes it the focused one; the header, the rail and the tree follow focusIdAtom.
     // The x on the bar is left out: it removes its own cell, so focusing that cell first would, on one that is not
-    // focused, hand focus to a neighbour instead of keeping it where it was.
+    // focused, hand focus to a neighbour instead of keeping it where it was. So are the bar's ◇ chip and Brainstorm marker
+    // (CELL_BAR_OWN_PRESS): they focus the cell in their own click, after the press that a swapped bar would have lost.
     // A focus that a closing modal hands back is not a pick either: ModalShell restores focus to what had it when it
     // opened, which for a palette opened from a terminal is that cell's xterm, and counting it would undo the pick
     // the palette just made (Open in split, an agent already in the grid). relatedTarget cannot spot the restore (null
@@ -987,7 +1008,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // palette thing-action changes the selection a commit before the palette closes). Clicks come in through
     // onMouseDownCapture, which this does not gate.
     const focusCell = (id: string, e: { target: EventTarget }, viaFocus = false) => {
-        if (e.target instanceof Element && e.target.closest("[data-agent-cell-remove]") != null) {
+        if (e.target instanceof Element && e.target.closest(CELL_BAR_OWN_PRESS) != null) {
             return;
         }
         if (viaFocus && restoringModalFocus()) {
@@ -1484,9 +1505,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                     screen alone. A canvas or a review in the terminal's place keeps it, so swapping never moves the
                     header's controls; a brainstorm keeps the place and fills it with its own rail (Boards, Decided so
                     far, the check's, the run's), which its pane portals into the slot (brainstormrail.tsx RailRow).
-                    With the details rail closed the brainstorm's rail stays in the pane beside the question. A pair's
-                    conversation keeps the focused agent's rail too, Decided beside the talk (board R1); like the tree,
-                    it ignores fullscreen, which is the terminal's. */}
+                    With the details rail closed the brainstorm's rail stays in the pane beside the question. During the
+                    talk phase the question is the details rail's own Brainstorm tab, so the design opened over Chat
+                    keeps the details rail and mounts no slot: the design draws its Boards and Decided column itself.
+                    A pair's conversation keeps the focused agent's rail too, Decided beside the talk (board R1); like
+                    the tree, it ignores fullscreen, which is the terminal's. */}
                 {centerMode === "pair"
                     ? subject!.kind !== "terminal" && (
                           <LiveAgent model={model} agent={subject!}>
@@ -1497,7 +1520,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                 {!fullscreen && centerMode === "terminal" && railBoard != null ? (
                     <BoardRail model={model} board={railBoard} />
                 ) : !fullscreen && centerMode === "terminal" && subject!.kind !== "terminal" && !dockMax ? (
-                    swapped === "brainstorm" ? (
+                    swapped === "brainstorm" && !brainstormTalk ? (
                         railVisible ? (
                             <BrainstormRailSlot agentId={agent.id} />
                         ) : null
@@ -1556,6 +1579,11 @@ function BoardGridCell({
         </div>
     );
 }
+
+// The buttons on an unfocused cell's bar that take a press of their own (GridCellBar): the x removes its cell, and the ◇
+// chip and the Brainstorm marker focus it themselves in their click. Focusing the cell on mousedown would swap the bar for
+// the focused agent's header, so the button would be gone before mouseup and its click would never run.
+const CELL_BAR_OWN_PRESS = "[data-agent-cell-remove], [data-agent-cell-initiative], [data-agent-cell-brainstorm]";
 
 // A chat window open as a split column beside the board: its width, and the gap between it and the board.
 const SPLIT_COLUMN_PX = 400;

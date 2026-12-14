@@ -7,8 +7,11 @@
 //   2. The older row's alt (Mod+Enter, the row's own second action; no key handler of the picker's) dismisses it: the row
 //      goes and an empty `dismissed` file sits beside its brainstorm.json, none beside the other.
 //   3. Enter on the row left starts the default runtime on the resume prompt in the project and attaches the brainstorm
-//      file to the new tab (session:brainstorm), and the new agent's brainstorm pane shows that brainstorm: its open
-//      question as the pane's heading, which is what the pane draws for an open question (the file's title is not on it).
+//      file to the new tab (session:brainstorm), and the new agent's brainstorm shows that brainstorm: its open question as
+//      the heading, which is what the brainstorm draws for an open question (the file's title is not on it). The open
+//      question is the rail's Brainstorm tab's while the brainstorm talks (docs/superpowers/specs/2026-12-14-brainstorm-in-
+//      right-rail-design.md P1, decision 7: the first question opens the rail on that tab when its agent is focused), so
+//      step 3b reads it in the tab's talk view and finds no pane in the center.
 // Step 3 would start a real agent (the harness's default runtime, on a prompt that has it read and carry on the file), so
 // the page's rpc client is wrapped for it: the block's start request (setmeta with controller "cmd") is recorded and
 // replaced by a plain shell in ~, as openCanvasTerminal makes its terminal, and the tab's own setmeta is recorded. What the
@@ -42,6 +45,8 @@ const HOUR_MS = 3_600_000;
 const AGE_MS = { [APPROVED]: 0.5 * HOUR_MS, [OPEN_NEW]: 3 * HOUR_MS, [OPEN_OLD]: 48 * HOUR_MS };
 const AGE_TEXT = { [OPEN_NEW]: "3h", [OPEN_OLD]: "2d" };
 const DISMISS_ECHO = "Dismisses it until it next changes";
+// the command row that drills into the picker (palette-commands.ts)
+const DRILL_KEY = "cmd:resume-brainstorm";
 
 const ON_MAC = process.platform === "darwin";
 // Mod is Command on a Mac and Control elsewhere, as the picker's Mod+Enter reads it
@@ -111,7 +116,7 @@ const norm = (p) => String(p ?? "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").
 const sameKeys = (got, want) => JSON.stringify(got.map(norm)) === JSON.stringify(want.map(norm));
 
 export default function (kit) {
-    const { bsFile, bsParts, bsShowPane, bsTabMeta, bsPublishStatus, bsUntil, polishNap, polishReload, polishWaitFor, skipStep, waitForProjectInConfig, waveService, openPalette, BS_SWITCH } = kit;
+    const { bsFile, bsParts, bsShowTalk, bsTabMeta, bsPublishStatus, bsUntil, polishNap, polishReload, polishWaitFor, skipStep, waitForProjectInConfig, waveService, openPalette, BS_SWITCH } = kit;
 
     const fileOf = (ctx, topic) => join(ctx.cwd, ".superpowers", "brainstorm", topic, "brainstorm.json");
     const keyOf = (ctx, topic) => `brainstorm:${fileOf(ctx, topic)}`;
@@ -147,6 +152,7 @@ export default function (kit) {
         return { ...(r ?? {}), ok: false };
     }
     const rowKeys = (r) => (r.rows ?? []).map((x) => x.key);
+    const selectedKey = (r) => (r.rows ?? []).find((x) => x.selected)?.key ?? null;
 
     const scenario = {
         name: NAME,
@@ -191,10 +197,27 @@ export default function (kit) {
             if (!(await openPalette(h))) return [skipStep(NAME, "could not verify: the palette did not open")];
             // the input takes the keyboard a frame after it opens
             await polishWaitFor(h, `document.activeElement === ${PALETTE_INPUT}`, 2000);
-            // "c:" narrows to Commands; the drill row is the best match for what follows, so it is the selected one
+            // "c:" narrows to Commands. The query also leads the verb rows of the real sessions ("Resume · <session title>",
+            // command-palette.tsx's verbItems, from the sessions in ~/.claude, among them the one this run is driven from), and
+            // they can rank above the drill row: the drill row is arrowed to by its key and checked selected before Enter,
+            // never taken as whatever ranks first (Enter on a session row resumes that session)
             await h.cdp("Input.insertText", { text: "c:resume brainstorm" });
-            const drillRow = await until(h, (r) => (r.rows ?? []).some((x) => x.key === "cmd:resume-brainstorm" && x.selected));
-            const entered = await h.ev(paletteKey("Enter"));
+            let drillRead = await until(h, (r) => rowKeys(r).includes(DRILL_KEY));
+            const listedKeys = rowKeys(drillRead);
+            let arrows = 0;
+            // ArrowDown wraps, so one lap reaches every row
+            while (drillRead.ok && selectedKey(drillRead) !== DRILL_KEY && arrows < rowKeys(drillRead).length) {
+                const from = selectedKey(drillRead);
+                await h.ev(paletteKey("ArrowDown"));
+                arrows += 1;
+                drillRead = await until(h, (r) => selectedKey(r) !== from);
+            }
+            // read once more a beat later: rows that arrive late can reorder the list under the selected index
+            await polishNap(300);
+            const settled = await h.ev(READ).catch(() => null);
+            const drillRow = { ...drillRead, ok: drillRead.ok && selectedKey(drillRead) === DRILL_KEY && settled != null && selectedKey(settled) === DRILL_KEY };
+            // nothing is entered on a row that is not the drill row
+            const entered = drillRow.ok ? await h.ev(paletteKey("Enter")) : false;
             const picker = await until(h, (r) => r.chip.includes("Brainstorm") && rowKeys(r).length === 2);
             await h.shot("cdp-shots/palette-brainstorm-resume-1-list.png");
             const [first, second] = picker.rows ?? [];
@@ -219,7 +242,7 @@ export default function (kit) {
                     !picker.list.includes(TITLES[APPROVED]) &&
                     first.selected &&
                     picker.dialog.includes(DISMISS_ECHO),
-                { drill: drillRow.ok, entered, chip: picker.chip, placeholder: picker.placeholder, keys: rowKeys(picker), first: first?.text, second: second?.text }
+                { drill: drillRow.ok, arrows, listed: listedKeys, entered, chip: picker.chip, placeholder: picker.placeholder, keys: rowKeys(picker), first: first?.text, second: second?.text }
             );
             if (!picker.ok) return steps;
 
@@ -292,19 +315,21 @@ export default function (kit) {
             await bsPublishStatus(h, ctx.resumed);
             await h.ev(`document.querySelector('[data-agent-row="${ctx.resumed.tabId}"]')?.click()`);
             const switched = await polishWaitFor(h, `!!${BS_SWITCH}`, 10000);
-            const shown = switched && (await bsShowPane(h));
-            // the question view's h1 is the open question itself; the dismissed brainstorm asks another one
+            // The open question is the rail's Brainstorm tab's (the center holds no pane while the brainstorm talks). The agent's
+            // first question opened that tab when the agent took the focus; bsShowTalk finds it shown, or opens and selects it
+            const shown = switched && (await bsShowTalk(h, ctx.resumed));
+            // the talk view's h1 is the open question itself; the dismissed brainstorm asks another one
             const pane = await bsUntil(
                 h,
                 ctx.resumed,
-                (s) => s.title === QUESTIONS[OPEN_NEW].text && s.question.startsWith(`${QUESTIONS[OPEN_NEW].n} → `),
+                (s) => s.talk && s.title === QUESTIONS[OPEN_NEW].text && s.question.startsWith(`${QUESTIONS[OPEN_NEW].n} → `),
                 7000
             );
             await h.shot("cdp-shots/palette-brainstorm-resume-3-resumed.png");
             rec(
-                "3b. the resumed agent's tab has the brainstorm attached before the agent writes anything: its brainstorm pane asks the resumed brainstorm's open question, numbered as the file numbers it",
-                switched && shown === true && pane.ok,
-                { switched, shown, title: pane.title, question: (pane.question ?? "").slice(0, 80) }
+                "3b. the resumed agent's tab has the brainstorm attached before the agent writes anything: the rail's Brainstorm tab asks the resumed brainstorm's open question, numbered as the file numbers it, and the center holds no brainstorm pane",
+                switched && shown === true && pane.ok && pane.view == null,
+                { switched, shown, talk: pane.talk, view: pane.view, title: pane.title, question: (pane.question ?? "").slice(0, 80) }
             );
             return steps;
         },

@@ -164,10 +164,11 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
             </div>
 
             {/* the padding is drag room: at a narrow window the search otherwise fills the whole middle, and
-                the bar leaves nothing to grab but the wordmark and the 16px gaps */}
+                the bar leaves nothing to grab but the wordmark and the 16px gaps. Below 1200px it is 10px: at a 1000px
+                window the bar needs that room, or the window's Close goes past its edge (app-bar-narrow) */}
             <div
                 data-tauri-drag-region
-                className="relative flex min-w-0 flex-1 justify-center px-[clamp(24px,5vw,72px)]"
+                className="relative flex min-w-0 flex-1 justify-center px-[clamp(24px,5vw,72px)] max-[1199px]:px-[10px]"
             >
                 <button
                     type="button"
@@ -180,7 +181,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                         <path d="M9 9l3 3" strokeLinecap="round" />
                     </svg>
                     <span className="min-w-0 flex-1 truncate text-left text-[12.5px]">Search, or type a goal…</span>
-                    <ShortcutHint id="palette" className={clsx(HINT_SM, "border-border")} />
+                    <ShortcutHint id="palette" className={clsx(HINT_SM, HINT_FIT, "border-border")} />
                 </button>
             </div>
 
