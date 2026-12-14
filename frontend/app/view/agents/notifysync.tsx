@@ -24,9 +24,9 @@ import { useEffect, useRef } from "react";
 import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
 import { attentionAtom, attentionLoadedAtom } from "./attentionstore";
+import { devRosterReadyAtom } from "./devmock";
 import { floatMiniAtom, floatModeAtom } from "./floatstore";
 import { agentGridAtom } from "./gridstore";
-import { rosterSeededAtom } from "./liveagents";
 import {
     answerLine,
     coalesce,
@@ -100,7 +100,8 @@ export function NotifySync({ model }: { model: AgentsViewModel }): null {
     // yours (runwaits.ts). openNotifyTarget and stillWaiting read the whole list, since a wait that is open is open.
     const attention = useAtomValue(runWaitAtomsFor(model).outward);
     const attentionLoaded = useAtomValue(attentionLoadedAtom);
-    const rosterSeeded = useAtomValue(rosterSeededAtom);
+    // the gate runWaitAtomsFor holds waits on, so the outward list is a baseline until it is whole (outwardSnapshot)
+    const rosterReady = useAtomValue(devRosterReadyAtom);
     const focused = useAtomValue(atoms.documentHasFocus);
     const floating = useAtomValue(floatModeAtom);
     const folded = useAtomValue(floatMiniAtom);
@@ -195,12 +196,12 @@ export function NotifySync({ model }: { model: AgentsViewModel }): null {
 
     const prev = useRef<NotifySnapshot | null>(null);
     useEffect(() => {
-        // the outward list is a baseline until the roster is seeded too: before it, a run wait naming an origin is held
+        // the outward list is a baseline until the roster is ready too: before it, a run wait naming an origin is held
         // without an owner, and the ones that are yours would all read as news at every launch
-        const next = outwardSnapshot(agents, attention, attentionLoaded, rosterSeeded);
+        const next = outwardSnapshot(agents, attention, attentionLoaded, rosterReady);
         enqueue(diffEvents(prev.current, next));
         prev.current = next;
-    }, [agents, attention, attentionLoaded, rosterSeeded]);
+    }, [agents, attention, attentionLoaded, rosterReady]);
 
     useEffect(
         () =>

@@ -43,6 +43,9 @@ and a picture given to a line that is not big.
 - Review no longer draws an agent twice. After reopening the page or pressing Read again, a stray copy of a row could
   stay under the list reading "Reading…", overlapping the rows. A group's heading now also folds in and out instead of
   appearing at once.
+- With Auto sort on in By work, an agent the model keeps leaving out of every block is now asked about at most six
+  times, then stays in Other until arcterm restarts. Before, it cost a model call every half hour for as long as the
+  agent was on screen. A missing Background AI key does not count toward the six.
 
 ## 1.18.24 — 2026-12-14
 

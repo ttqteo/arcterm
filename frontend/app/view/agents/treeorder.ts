@@ -196,7 +196,7 @@ export function moveKey(
     return rest;
 }
 
-/** The gap above a row: `before` is the item head just below it in the same folder (By project) or list (Flat), null at
+/** The gap above a row: `before` is the item head just below it in the same folder (By project) or list (No grouping), null at
  *  the end; `after` the head just above it, null at the top; `project` the gap's folder; `pinnedAbove` / `pinnedBelow`
  *  say whether the item on that side is a pinned agent, and are left out when there is no item on that side. */
 export type DropGap = {

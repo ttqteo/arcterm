@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // How the Agent sidebar is laid out, kept on this machine like the other Appearance prefs (rowfieldsstore.ts):
-// By work (the default), Flat or By project, the hand-set order of its items (treeorder.ts) and of its blocks, and the
+// By work (the default), No grouping or By project, the hand-set order of its items (treeorder.ts) and of its blocks, and the
 // boards whose bubbles are folded away.
 
 import { getApi } from "@/app/store/global";
