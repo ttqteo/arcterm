@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- The block of your other machine in the Agent list has a project picker on its divider: pick `mit-thesis` and it
+  lists only that machine's `mit-thesis` agents, with a "N in other projects" row under them to show the rest again. It
+  is kept per machine and leaves the app bar's project filter for this machine alone.
+
 ### Changed
 
 - The agent panel's Files tab now shows the open file and the file tree side by side, so opening a file no longer takes
@@ -40,13 +46,6 @@ and a picture given to a line that is not big.
   them), a single click on a file in the tree opens it in an italic preview tab that the next click replaces, and a
   double click keeps it. A button at the right of the file's header, or Ctrl+Shift+Y, hides the tree. A board's panel
   does the same once a file is open there.
-
-## 1.18.20 — 2026-12-14
-### Added
-
-- The block of your other machine in the Agent list has a project picker on its divider: pick `mit-thesis` and it
-  lists only that machine's `mit-thesis` agents, with a "N in other projects" row under them to show the rest again. It
-  is kept per machine and leaves the app bar's project filter for this machine alone.
 
 ## 1.18.21 — 2026-12-14
 
