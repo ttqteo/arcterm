@@ -29,6 +29,13 @@
 //
 // A sub-step (2b, 4b, 9b…) is a button the lead's review asked to be clicked and its record asserted; it has its own shot
 // and its own assert, and starts by writing the state it needs, so a failed step does not take the next with it.
+//
+// The right rail: Chat draws the question card and the Confirm the design card only while the rail is closed or on another tab.
+// The first question of a brainstorm opens the rail on its Brainstorm tab, once, and while the rail shows that tab Chat draws one
+// line that points to it in place of those two cards ([data-chat-bscard-rail="question|confirm"]; docs/superpowers/specs/2026-12-14-
+// brainstorm-in-right-rail-design.md decisions 5 to 7, P7). The check card and the run card are never a line. So the steps keep
+// reading the cards with the rail off Brainstorm (put() closes the rail once step 1's question has opened it), and step 1c is the
+// one that has the rail on Brainstorm and reads the line.
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -224,7 +231,17 @@ const scrollerOf = (id) => `document.querySelector('[data-agent-chat="${id}"] .o
 const FLAT = `((el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim())`;
 const cardOf = (id, kind) => `${layerOf(id)}?.querySelector('[data-chat-bscard-kind="${kind}"]')`;
 const LAUNCHER = `document.querySelector('[data-launcher]')`;
-const ESCAPE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
+// The right rail beside Chat: its tab strip is drawn only while it is open, so the key of the tab on show ("brainstorm",
+// "overview", ...) is null while the rail is hidden. The first open is a beat behind the file that asks the question
+const RAIL_STRIP = `document.querySelector('aside[aria-label="Agent details"] [role="tablist"][aria-label="Agent panel"]')`;
+const RAIL_TAB = `${RAIL_STRIP}?.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("data-rail-key") ?? null`;
+const RAIL_FIRST_MS = 6000;
+// The first open itself, as the page draws it: the tab's talk view (the rail is open on the question) or, with the rail on
+// Brainstorm, Chat's pointer line in place of the card. The tab alone is not it: it is up as soon as the brainstorm attaches,
+// before the file is read and the first open has run
+const RAIL_TALK = `!!document.querySelector('aside[aria-label="Agent details"] [data-rail-brainstorm] [data-brainstorm-talk]')`;
+const railOpenedOf = (id) => `(${RAIL_TALK} || !!${layerOf(id)}?.querySelector('[data-chat-bscard-rail]'))`;
+const ESCAPE =`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
 // helpers every reading shares: a node or one inside it, a button's text and off state, a fold's toggle and list
 const HELP = `
 const flat = ${FLAT};
@@ -241,7 +258,8 @@ const fold = (root, name) => {
 export default function (kit) {
     const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, fstWriteRun, bsHoldAgent } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY];
+    // the rail's visibility is a key too: the steps close the rail, and the teardown puts it back
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY, "agent.rail.visible"];
 
     const ts = (ctx, offsetMs = 0) => ({ cwd: ctx.dir, ts: new Date(Date.now() + offsetMs).toISOString() });
     const append = (ctx, ...lines) => appendFileSync(ctx.transcript, lines.join("\n") + "\n");
@@ -415,11 +433,36 @@ export default function (kit) {
                 if (ends) ctx.idleSince = at;
                 await AC.setRoster(h, rosterRows(ctx));
             };
-            // the Chat and the file at a step's start: the agent focused, its side set, the file written
+            // The rail's visibility, through its own atom (railstore.ts)
+            const setRail = (on) =>
+                AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, ${JSON.stringify(on)}); return true;`);
+            // the rail open on the agent's Brainstorm tab: opened if it is hidden, the strip's tab clicked; true once it shows
+            const showRailBrainstorm = async () => {
+                await setRail(true);
+                await polishWaitFor(h, `!!${RAIL_STRIP}`, SHORT_MS);
+                if ((await h.ev(RAIL_TAB)) !== "brainstorm") {
+                    await h.ev(`${RAIL_STRIP}?.querySelector('[role="tab"][data-rail-key="brainstorm"]')?.click()`);
+                }
+                return polishWaitFor(h, `(${RAIL_TAB}) === "brainstorm"`, SHORT_MS);
+            };
+            // Keeps the rail off Brainstorm, so Chat draws the cards these steps read (see the header). The first question opens
+            // the rail on that tab a beat after the file is read, so that open is waited for, once (the tab's talk view or Chat's
+            // pointer line, not the tab itself: the tab is up as soon as the brainstorm attaches, before the file is read, and a
+            // rail closed then is opened again by the first open, which turns the question card into the line), and then the
+            // rail is closed; it stays closed, since that open does not repeat for a brainstorm. A rail that shows Brainstorm
+            // for any other reason (it is on by default, and a brainstorm attached makes it the tab shown) is closed the same way
+            const railAway = async (file) => {
+                if (!ctx.railOpened && file.question != null) {
+                    ctx.railOpened = await polishWaitFor(h, railOpenedOf(A), RAIL_FIRST_MS);
+                }
+                if ((await h.ev(RAIL_TAB)) === "brainstorm") await setRail(false);
+            };
+            // the Chat and the file at a step's start: the agent focused, its side set, the file written, the rail off Brainstorm
             const put = async (file, agent = {}) => {
                 await AC.focusAgent(h, A);
                 await setAgent(agent);
                 await writeBrainstorm(h, ctx, file);
+                await railAway(file);
             };
             // the agent takes a line: the user message lands in the transcript with a reply after it (its text is what proves
             // the line was read), then its turn ends and it writes the file, as a real agent does
@@ -662,6 +705,69 @@ export default function (kit) {
                         narrow.length === DECIDED.length &&
                         narrow.every((x) => x != null && x.title.b <= x.gist.t + 1 && x.gist.w >= x.li.w - 30),
                     { wide, narrow }
+                );
+            });
+
+            // 1c. the rail on Brainstorm: Chat gives the question card and the Confirm the design card way to one line that points
+            // to the tab, and draws the cards again once the rail is closed or on another tab (decisions 5 and 6, P7)
+            await run("1c. rail on Brainstorm: the pointer line", async (name) => {
+                const LINE = (kind) => `${layerOf(A)}?.querySelector('[data-chat-bscard-rail="${kind}"]')`;
+                const readLine = () =>
+                    h.ev(`(() => {
+                        ${HELP}
+                        const layer = ${layerOf(A)};
+                        return {
+                            tab: ${RAIL_TAB},
+                            lines: [...(layer?.querySelectorAll("[data-chat-bscard-rail]") ?? [])].map((l) => ({ kind: l.getAttribute("data-chat-bscard-rail"), text: flat(l) })),
+                            cards: [...(layer?.querySelectorAll("[data-chat-bscard-kind]") ?? [])].map((c) => c.getAttribute("data-chat-bscard-kind")),
+                        };
+                    })()`);
+                // the question of step 1 is still asked (F1): the line names it, and no question card is drawn
+                await AC.focusAgent(h, A);
+                const onTab = await showRailBrainstorm();
+                const questionUp = await polishWaitFor(h, `${LINE("question")} != null`, WAIT_MS);
+                await polishNap(600);
+                await scrollEnd();
+                const question = await readLine();
+                await shot("1c-pointer-line");
+                // the rail closed: the card is back and the line is gone
+                await setRail(false);
+                const questionBack = await waitCard("question", "waiting");
+                await polishNap(400);
+                const questionAfter = await readLine();
+                // the design done with guesses to confirm (F2): the same rule for the Confirm the design card. The rail is put
+                // back on Brainstorm before F2 is written, so the Confirm card is never drawn on the way to its line: a card that
+                // mounts and leaves marks the guesses seen (chatbrainstormconfirm.tsx), and step 2 reads New on the unseen one
+                await showRailBrainstorm();
+                await writeBrainstorm(h, ctx, F2);
+                const confirmUp = await polishWaitFor(h, `${LINE("confirm")} != null`, WAIT_MS);
+                await polishNap(600);
+                await scrollEnd();
+                const confirm = await readLine();
+                await shot("1c-pointer-line-confirm");
+                await setRail(false);
+                const confirmBack = await waitCard("confirm", "waiting");
+                await polishNap(400);
+                const confirmAfter = await readLine();
+                rec(
+                    `${name}: with the rail on Brainstorm Chat draws [data-chat-bscard-rail="question"] ("Question 1 is open in the Brainstorm tab") and no question card, then [data-chat-bscard-rail="confirm"] ("The design is done: review it from the Brainstorm tab") and no Confirm card; with the rail closed each card is back and its line is gone`,
+                    onTab &&
+                        questionUp &&
+                        question.tab === "brainstorm" &&
+                        question.lines.length === 1 &&
+                        question.lines[0].kind === "question" &&
+                        question.lines[0].text.includes("Question 1 is open in the Brainstorm tab") &&
+                        !question.cards.includes("question") &&
+                        questionBack &&
+                        questionAfter.lines.length === 0 &&
+                        confirmUp &&
+                        confirm.lines.length === 1 &&
+                        confirm.lines[0].kind === "confirm" &&
+                        confirm.lines[0].text.includes("The design is done: review it from the Brainstorm tab") &&
+                        !confirm.cards.includes("confirm") &&
+                        confirmBack &&
+                        confirmAfter.lines.length === 0,
+                    { onTab, question, questionBack, questionAfter, confirm, confirmBack, confirmAfter }
                 );
             });
 

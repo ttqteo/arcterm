@@ -27,9 +27,11 @@ import {
     openSummary,
     panelFor,
     quotePath,
+    RAIL_BRAINSTORM_DEFAULT_PX,
     RAIL_WIDE_DEFAULT_PX,
     RAIL_WIDE_MIN_PX,
     RAIL_WIDTHS,
+    railShows,
     railSummaryShown,
     selectFile,
     selectKey,
@@ -354,6 +356,17 @@ describe("widths", () => {
         expect(RAIL_WIDTHS.transcript).toEqual(RAIL_WIDTHS.file);
     });
 
+    it("gives Brainstorm its own default of 600px and File's minimum", () => {
+        expect(RAIL_BRAINSTORM_DEFAULT_PX).toBe(600);
+        expect(RAIL_WIDTHS.brainstorm).toEqual({ min: RAIL_WIDE_MIN_PX, def: RAIL_BRAINSTORM_DEFAULT_PX });
+        expect(clampWideWidth(Number.NaN, 900, "brainstorm")).toBe(600);
+        expect(clampWideWidth(200, 900, "brainstorm")).toBe(RAIL_WIDE_MIN_PX);
+        expect(clampWideWidth(2000, 900, "brainstorm")).toBe(900);
+        // the default gives way to a narrow window, so Chat keeps its min-width
+        expect(clampWideWidth(Number.NaN, 500, "brainstorm")).toBe(500);
+        expect(clampWideWidth(Number.NaN, 300, "brainstorm")).toBe(RAIL_WIDE_MIN_PX);
+    });
+
     it("widens File, Transcript, Council, Summary and Changes with a dragged width, and keeps the rest at Overview's", () => {
         expect(wideTabOf("file")).toBe("file");
         expect(wideTabOf("transcript")).toBe("transcript");
@@ -642,8 +655,8 @@ describe("brainstorm and initiative tabs", () => {
         expect(selectKey(p, "initiative", has({ brainstorm: true }))).toBe(p);
         expect(shownKey(selectTab(p, "initiative", all), all)).toBe("initiative");
     });
-    it("stay at Overview's fixed width", () => {
-        expect(wideTabOf("brainstorm")).toBeNull();
+    it("Brainstorm takes its own dragged width, Initiative stays at Overview's fixed one", () => {
+        expect(wideTabOf("brainstorm")).toBe("brainstorm");
         expect(wideTabOf("initiative")).toBeNull();
     });
     it("toggle back from Initiative to the tab before it, whatever that tab needs", () => {
@@ -838,5 +851,23 @@ describe("railSummaryShown", () => {
         expect(railSummaryShown({ ...open, tab: "overview" }, true)).toBe(false);
         expect(railSummaryShown(closeSummary(open), true)).toBe(false);
         expect(railSummaryShown(undefined, true)).toBe(false);
+    });
+});
+
+describe("railShows", () => {
+    const shown = { owner: "a1", tab: "brainstorm" } as const;
+    it("is true for the owner's tab while the rail is visible", () => {
+        expect(railShows(shown, true, "a1", "brainstorm")).toBe(true);
+    });
+    it("is false with the rail hidden", () => {
+        expect(railShows(shown, false, "a1", "brainstorm")).toBe(false);
+    });
+    it("is false for another owner's rail or another tab", () => {
+        expect(railShows(shown, true, "a2", "brainstorm")).toBe(false);
+        expect(railShows(shown, true, "a1", "overview")).toBe(false);
+        expect(railShows({ owner: "a1", tab: "tree" }, true, "a1", "brainstorm")).toBe(false);
+    });
+    it("is false while no rail is drawn", () => {
+        expect(railShows(null, true, "a1", "brainstorm")).toBe(false);
     });
 });

@@ -84,6 +84,7 @@ import { setAgentView, type AgentView } from "./agentview";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
 import { brainstormTabDot } from "./brainstormband";
 import { waitsOnUser } from "./brainstormmodel";
+import { brainstormTalks, showBrainstorm } from "./brainstormroute";
 import { closeBrainstorm } from "./brainstormsend";
 import { brainstormAtom, brainstormBandAtom, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
@@ -910,8 +911,9 @@ export function AgentHeader({
                 });
             }
         }
-        // a brainstorm on screen has no details rail (agentsurface.tsx), so nothing to show or hide
-        if (view !== "brainstorm") {
+        // a brainstorm on screen has no details rail (agentsurface.tsx), so nothing to show or hide; but the design opened
+        // over Chat during the talk phase keeps the rail, which holds the question
+        if (view !== "brainstorm" || brainstormTalks(agent)) {
             items.push({
                 label: railVisible ? "Hide details" : "Show details",
                 icon: <PanelRight size={15} />,
@@ -1244,7 +1246,11 @@ export function AgentHeader({
                                 if (pairHere) {
                                     showTerminal();
                                 }
-                                if (chatAsleep && v === "chat") {
+                                if (v === "brainstorm" && view !== "brainstorm") {
+                                    // through the one door: during the talk phase it is the rail's Brainstorm tab, and
+                                    // Chat or the terminal stays in the center
+                                    showBrainstorm(agent);
+                                } else if (chatAsleep && v === "chat") {
                                     // asleep, the slot shows Chat whatever the stored mode: keep the mode, so it wakes as it was
                                     setAgentView(agent.id, "terminal", Date.now());
                                 } else if (chatShown || v === "chat") {

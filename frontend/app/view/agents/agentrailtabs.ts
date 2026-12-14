@@ -14,8 +14,10 @@ import { AGENT_TREE_PX } from "./rowfields";
 // a tab of its own, every file of it rather than Overview's first few. "transcript" is the agent's conversation, drawn
 // beside its terminal (docs/superpowers/specs/2026-10-29-rail-transcript-tab-design.md). "council" is the chat of the
 // council the agent started (railcouncil.ts), there only while it has one (canvas rail-council-chat, board B).
-// "brainstorm" is the timeline of the brainstorm attached to the agent and "initiative" the agent's linked initiative,
-// each there only while the agent has the thing (docs/superpowers/specs/2026-11-20-agent-rail-brainstorm-initiative-tabs-design.md).
+// "brainstorm" is the brainstorm attached to the agent: its question, Decided so far and Boards while it asks, else its
+// timeline (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md); a wide tab with a width of its own.
+// "initiative" is the agent's linked initiative, each there only while the agent has the thing
+// (docs/superpowers/specs/2026-11-20-agent-rail-brainstorm-initiative-tabs-design.md).
 // "decided" is what the agent's pair has settled, there only while the agent is in a pair, as the working agent or as a
 // judge (raildecidedpane.tsx; docs/superpowers/specs/2026-11-25-agent-pair-judge-design.md).
 // "summary" is the summary the agent's last compaction kept, opened from Overview's Compacted line and there until its x
@@ -146,6 +148,8 @@ export const FILE_TABS_MAX = 5;
 export const RAIL_OVERVIEW_PX = 300;
 export const RAIL_WIDE_DEFAULT_PX = 520;
 export const RAIL_WIDE_MIN_PX = 360;
+// the Brainstorm tab opens wider than File: a question with its options and reasons reads at about this width
+export const RAIL_BRAINSTORM_DEFAULT_PX = 600;
 // Chat's min-width beside a wide panel: narrower than DESIGN.md's stage-min (640), so a file can be read wide (the
 // person's ask, 2026-11-22); at 420px Chat still reads
 export const CHAT_MIN_PX = 420;
@@ -285,6 +289,17 @@ function homeTab(has: RailHas): RailTab {
 // Opens the Summary tab and shows it; again on an open one only shows it
 export function openSummary(p: PanelState): PanelState {
     return { ...p, summary: true, tab: "summary", prevTab: p.tab === "summary" ? p.prevTab : p.tab };
+}
+
+/** What the agent surface's details rail draws now: whose rail it is (an agent id, or a board's owner key) and the tab it
+ *  shows. AgentDetailsRail publishes it (railShownAtom) so Chat can tell what the rail holds. */
+export type RailShown = { owner: string; tab: RailTab };
+
+/** Pure: whether the rail now draws `owner`'s `tab`: it is visible, and what it draws is that owner's panel on that tab.
+ *  `shown` is null while no rail is drawn (hidden by the surface, or replaced by a board's panel, a pair or the
+ *  brainstorm's slot). */
+export function railShows(shown: RailShown | null, railVisible: boolean, owner: string, tab: RailTab): boolean {
+    return railVisible && shown != null && shown.owner === owner && shown.tab === tab;
 }
 
 /** Pure: whether the rail shows the agent's Summary tab now (Chat's Compacted divider reads as pressed). */
@@ -449,23 +464,27 @@ export function wideWidthMax(windowWidth: number, navWidth: number, treeWidth = 
     return Math.max(RAIL_WIDE_MIN_PX, windowWidth - navWidth - treeWidth - CHAT_MIN_PX);
 }
 
-// the panel tabs that take a dragged width: File (a page of text) and Transcript (the conversation), which share one
-// remembered width, as do Council, Ask, Summary and Changes (wideTabOf). Overview and Files are fixed at Overview's
-export type ResizableTab = "file" | "transcript";
+// the panel tabs that take a dragged width: File (a page of text), Transcript (the conversation) and Brainstorm (the
+// question being answered), each its own remembered width, though File's is shared with Council, Ask, Summary and
+// Changes (wideTabOf). Overview and Files are fixed at Overview's
+export type ResizableTab = "file" | "transcript" | "brainstorm";
 
 export const RAIL_WIDTHS: Record<ResizableTab, { min: number; def: number }> = {
     file: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
     transcript: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
+    brainstorm: { min: RAIL_WIDE_MIN_PX, def: RAIL_BRAINSTORM_DEFAULT_PX },
 };
 
-// the dragged width a shown tab takes, or null for one fixed at Overview's width (Brainstorm, Initiative, Decided and
-// Study included).
+// the dragged width a shown tab takes, or null for one fixed at Overview's width (Initiative, Decided and Study
+// included). Brainstorm keeps a width of its own, so dragging it leaves File's as it was.
 // Council and Ask (chats), Summary (a long page) and Changes (every file's diff) read long, so they widen with File's
 // grip and width
 export function wideTabOf(tab: RailTab): ResizableTab | null {
     switch (tab) {
         case "transcript":
             return "transcript";
+        case "brainstorm":
+            return "brainstorm";
         case "file":
         case "council":
         case "ask":

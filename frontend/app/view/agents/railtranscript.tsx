@@ -15,7 +15,6 @@ import { cn } from "@/util/util";
 import { useAtomValue, type Atom } from "jotai";
 import { FoldVertical } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { railTranscriptFocusAtom } from "./agentrailstore";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { groupCompact } from "./compacttimeline";
 import { CompactTranscript } from "./compacttranscript";
@@ -50,10 +49,6 @@ import {
 // lines in each earlier chunk (Conversation History reads the same tail)
 const CHUNK_LINES = 2000;
 const NO_ENTRIES: AgentEntry[] = [];
-
-// the focus bump the tab last handled, kept outside the component: the bump of a key press can land before the tab
-// mounts (it was not showing), and a later mount from a plain tab click sees that same value and must not take focus
-let handledFocusBump = 0;
 
 type Load = "loaded" | "reread" | "stale" | "failed";
 
@@ -416,15 +411,6 @@ export function RailTranscript({ agent, surfaceAtom }: { agent: AgentVM; surface
             requestAppend();
         }
     }, [stamp]);
-
-    // Mod+Shift+F: focus goes to the scroller, so PgUp and PgDn read the conversation
-    const bump = useAtomValue(railTranscriptFocusAtom);
-    useEffect(() => {
-        if (bump !== handledFocusBump) {
-            handledFocusBump = bump;
-            scrollRef.current?.focus({ preventScroll: true });
-        }
-    }, [bump]);
 
     const showCompactions = view != null && showsCompactions(view.entries, view.win);
     return (

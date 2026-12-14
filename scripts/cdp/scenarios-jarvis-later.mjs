@@ -250,38 +250,28 @@ export default function (kit) {
             );
             await h.ev(`document.querySelector('[data-jarvis-brief-later-more]')?.click()`);
 
-            // 6. a click on the ended row opens its transcript in Library, full width, no agent started; Back returns to Jarvis
+            // 6. a click on the ended row opens its Quick look dialog over Jarvis: no agent started, the surface kept; its
+            //    close button shuts it and leaves Jarvis where it was
             await h.ev(`[...document.querySelectorAll('[data-jarvis-brief-row="later"]')].find((r) => r.dataset.jarvisLaterState === 'found')?.click()`);
-            await briefNap(800);
-            const opened6 = await agentPage(
-                h,
-                `const L = await mod("app/view/library/librarystore.ts");
-                const pane = document.querySelector('[data-library] [data-agent-session]');
-                return {
-                    tab: globalStore.get(L.libraryTabAtom),
-                    view: globalStore.get(L.libraryConvViewAtom),
-                    pane: !!pane,
-                    list: document.querySelector('[data-library] [data-agent-history]') != null,
-                    notInArchive: (pane?.textContent ?? '').includes('not in the archive'),
-                    title: (pane?.textContent ?? '').includes(${JSON.stringify(ENDED_TITLE)}),
-                };`
-            );
-            opened6.surface = await h.activeSurfaceLabel();
-            await h.shot("cdp-shots/jarvis-brief-later-open.png");
-            await h.ev(`document.querySelector("[data-agent-session-back]")?.click()`);
+            await briefNap(600);
+            const peek6 = await h.ev(`(() => {
+                const d = document.querySelector('[data-session-peek]');
+                return { open: !!d, title: (d?.textContent ?? '').includes(${JSON.stringify(ENDED_TITLE)}) };
+            })()`);
+            peek6.surface = await h.activeSurfaceLabel();
+            await h.shot("cdp-shots/jarvis-brief-later-peek.png");
+            await h.ev(`document.querySelector('[data-session-peek-close]')?.click()`);
             await briefNap(500);
-            const back6 = await h.activeSurfaceLabel();
+            peek6.closed = await h.ev(`!document.querySelector('[data-session-peek]')`);
+            peek6.after = await h.activeSurfaceLabel();
             rec(
-                "6. a click on an ended row opens its transcript in Library at full width, and its Back returns to Jarvis",
-                opened6?.surface === "Library" &&
-                    opened6.tab === "conversations" &&
-                    opened6.view === "session" &&
-                    opened6.pane === true &&
-                    opened6.list === false &&
-                    opened6.notInArchive === false &&
-                    opened6.title === true &&
-                    back6 === "Jarvis",
-                JSON.stringify({ ...opened6, back6 })
+                "6. a click on an ended row opens its Quick look dialog over Jarvis, and its close button shuts it",
+                peek6.open === true &&
+                    peek6.title === true &&
+                    peek6.surface === "Jarvis" &&
+                    peek6.closed === true &&
+                    peek6.after === "Jarvis",
+                JSON.stringify(peek6)
             );
 
             // 6b. on the Agent list, the live agent's row hangs the amber ribbon; a press on it clears the mark (the row's

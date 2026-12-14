@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
 import {
     BUILDER_PART,
+    OPTION_KEYS,
     QUESTION_MIN_W,
     RAIL_DEFAULT_FRAC,
     RAIL_MIN_W,
@@ -47,6 +48,7 @@ import {
     droppedQuestion,
     editLock,
     exitedSummary,
+    firstRailOpen,
     handoffData,
     handoffView,
     hasMockups,
@@ -113,6 +115,8 @@ import {
     spikeUrl,
     stopsJudge,
     suggestedShape,
+    talkInRail,
+    talkOptions,
     terminalAnswer,
     togglePick,
     treeLine,
@@ -1162,30 +1166,40 @@ describe("pickableOptions", () => {
     const widened = { ...s, board: "B.dc.html" };
     const check = { yours: [], calls: [], answered: [] };
 
-    it("is the options the question view draws", () => {
-        expect(pickableOptions(file({ question: q }), s)).toBe(3);
-        expect(pickableOptions(file({ question: { ...q, options: undefined } }), s)).toBe(0);
-    });
-
-    it("stops at the number of letter keys", () => {
-        expect(pickableOptions(file({ question: { ...q, options } }), s)).toBe(4);
-    });
-
-    it("is none when nothing draws them: no file, the agent writing, the design open, the file gone", () => {
-        expect(pickableOptions(null, s)).toBe(0);
-        expect(pickableOptions(file({ question: q, working: "w" }), s)).toBe(0);
+    it("is none in the design phase: the question is the rail tab's, and the center draws only the design", () => {
+        expect(pickableOptions(file({ question: q }), s)).toBe(0);
+        expect(pickableOptions(file({ question: { ...q, options } }), s)).toBe(0);
+        expect(pickableOptions(file({ question: q }), widened)).toBe(0);
         expect(pickableOptions(file({ question: q }), { ...s, designOpen: true })).toBe(0);
-        expect(pickableOptions(file({ question: q }), { ...s, removed: true })).toBe(0);
     });
 
-    it("is the same while a board is widened in the rail: the question stays on screen, so a letter key still picks", () => {
-        expect(pickableOptions(file({ question: q }), widened)).toBe(3);
-        expect(pickableOptions(file({ question: { ...q, options } }), widened)).toBe(4);
-        expect(pickableOptions(file({ question: { ...q, options: undefined } }), widened)).toBe(0);
+    it("during the judge's wait in the design phase, is none too: the tab draws the approaches and its own keys pick them", () => {
+        expect(pickableOptions(waitFile(), s)).toBe(0);
+        expect(pickableOptions(waitFile({ question: waitQuestion(2) }), s)).toBe(0);
+        expect(pickableOptions(waitFile({ question: waitQuestion(2) }), { ...s, sent: null })).toBe(0);
+        expect(pickableOptions(waitFile(), widened)).toBe(0);
+        expect(pickableOptions(waitFile(), { ...widened, designOpen: true })).toBe(0);
+    });
+
+    it("stops at the number of letter keys, in the check", () => {
+        expect(pickableOptions(file({ question: { ...q, options }, check }), s)).toBe(4);
+    });
+
+    it("is none when nothing draws them: no file, the agent writing, the review open, the file gone", () => {
+        expect(pickableOptions(null, s)).toBe(0);
+        expect(pickableOptions(file({ question: q, working: "w", check }), s)).toBe(0);
+        expect(pickableOptions(file({ question: q, check }), { ...s, designOpen: true })).toBe(0);
+        expect(pickableOptions(file({ question: q, check }), { ...s, removed: true })).toBe(0);
+    });
+
+    it("is the same while a board is widened in the rail: the check's question stays on screen, so a letter key still picks", () => {
+        expect(pickableOptions(file({ question: q, check }), widened)).toBe(3);
+        expect(pickableOptions(file({ question: { ...q, options }, check }), widened)).toBe(4);
+        expect(pickableOptions(file({ question: { ...q, options: undefined }, check }), widened)).toBe(0);
         // the rest of the rules hold under a widened board
-        expect(pickableOptions(file({ question: q }), { ...widened, designOpen: true })).toBe(0);
-        expect(pickableOptions(file({ question: q, working: "w" }), widened)).toBe(0);
-        expect(pickableOptions(file({ question: q }), { ...widened, removed: true })).toBe(0);
+        expect(pickableOptions(file({ question: q, check }), { ...widened, designOpen: true })).toBe(0);
+        expect(pickableOptions(file({ question: q, working: "w", check }), widened)).toBe(0);
+        expect(pickableOptions(file({ question: q, check }), { ...widened, removed: true })).toBe(0);
     });
 
     it("in the check, a widened board leaves the talk question's and the builder question's options pickable", () => {
@@ -1216,26 +1230,20 @@ describe("pickableOptions", () => {
         expect(pickableOptions(file({ check: { ...check, yours: [{ q: "B?", a: "yes", options }] } }), s)).toBe(0);
     });
 
-    it("during the judge's wait, is the approaches the pane draws as the rows, up to the letter keys", () => {
-        expect(pickableOptions(waitFile(), s)).toBe(4);
-        expect(pickableOptions(waitFile({ question: waitQuestion(2) }), s)).toBe(2);
-        expect(pickableOptions(waitFile({ question: waitQuestion(2) }), { ...s, sent: null })).toBe(2);
-    });
-
-    it("during the judge's wait in the check, is the approaches too", () => {
+    it("during the judge's wait in the check, is the approaches the pane draws as the rows, up to the letter keys", () => {
         expect(pickableOptions(waitFile({ check }), s)).toBe(4);
         expect(pickableOptions(waitFile({ check, question: waitQuestion(3) }), s)).toBe(3);
+        expect(pickableOptions(waitFile({ check, question: waitQuestion(2) }), { ...s, sent: null })).toBe(2);
     });
 
-    it("is none during the wait with a line sent or the design open, and a widened board changes neither", () => {
+    it("is none during the check's wait with a line sent or the review open, and a widened board changes neither", () => {
         const sent = { at: 1, modifiedMs: 1, kind: "line" } as const;
-        expect(pickableOptions(waitFile(), { ...s, sent })).toBe(0);
         expect(pickableOptions(waitFile({ check }), { ...s, sent })).toBe(0);
-        expect(pickableOptions(waitFile(), { ...s, designOpen: true })).toBe(0);
-        expect(pickableOptions(waitFile(), { ...widened, sent })).toBe(0);
-        expect(pickableOptions(waitFile(), { ...widened, designOpen: true })).toBe(0);
+        expect(pickableOptions(waitFile({ check }), { ...s, designOpen: true })).toBe(0);
+        expect(pickableOptions(waitFile({ check }), { ...widened, sent })).toBe(0);
+        expect(pickableOptions(waitFile({ check }), { ...widened, designOpen: true })).toBe(0);
         // the approaches are still the rows a key picks while a board is widened
-        expect(pickableOptions(waitFile(), widened)).toBe(4);
+        expect(pickableOptions(waitFile({ check }), widened)).toBe(4);
     });
 });
 
@@ -2753,7 +2761,9 @@ describe("paneBack", () => {
         showDesign: false,
         board: null,
         designOpen: false,
+        sent: null as SentLine | null,
     };
+    const sent: SentLine = { at: 1, modifiedMs: 1, kind: "line" };
     const back = (over: Partial<typeof s> & { file?: BrainstormFile | null; error?: string | null } = {}) => {
         const x = { ...s, ...over };
         return paneBack(x, x.file);
@@ -2768,9 +2778,9 @@ describe("paneBack", () => {
         expect(back({ board: "B.dc.html", file: file({ working: "w" }) })).toBe("board");
     });
 
-    it("a widened board is the step before the design's: one level per press, the board first", () => {
+    it("a widened board is the step before leaving the design: one level per press, the board first", () => {
         expect(back({ board: "B.dc.html", designOpen: true })).toBe("board");
-        expect(back({ designOpen: true })).toBe("design");
+        expect(back({ designOpen: true })).toBe("leave");
     });
 
     it("a widened board holds the step when the file is still being read", () => {
@@ -2786,19 +2796,40 @@ describe("paneBack", () => {
 
     it("a cleared board leaves the step to the design's own, or none", () => {
         // the rail clears the board when it no longer shows Boards for it: Esc and [ ] then belong to their other owners
-        expect(back({ board: null })).toBeNull();
+        expect(back({ board: null })).toBe("leave");
         expect(back({ board: null, file: file({ question: q, check }) })).toBeNull();
-        expect(back({ board: null, designOpen: true })).toBe("design");
+        expect(back({ board: null, designOpen: true })).toBe("leave");
     });
 
-    it("the design opened over the question or the working note steps back to it", () => {
-        expect(back({ designOpen: true })).toBe("design");
-        expect(back({ designOpen: true, file: file({ working: "w" }) })).toBe("design");
+    it("the design opened over Chat while a question or the working note is in the rail tab is left", () => {
+        expect(back({ designOpen: true })).toBe("leave");
+        expect(back({ designOpen: true, file: file({ working: "w" }) })).toBe("leave");
+        expect(back({ designOpen: true, file: waitFile() })).toBe("leave");
+    });
+
+    it("leaves the design in the talk phase whether or not designOpen is set: the tab's link does not set it", () => {
+        expect(back()).toBe("leave");
+        expect(back({ file: file({ working: "w" }) })).toBe("leave");
+        expect(back({ file: waitFile() })).toBe("leave");
+        expect(back({ board: null, designOpen: false })).toBe("leave");
+    });
+
+    it("leaves the design while a line Arc sent is pending, the agent writing under it", () => {
+        expect(back({ file: file({ working: "w" }), sent })).toBe("leave");
+        expect(back({ file: waitFile(), sent })).toBe("leave");
+        // a pending line over a design with nothing to write has nothing in the tab to go back to
+        expect(back({ file: file(), sent })).toBeNull();
+    });
+
+    it("the design opened over an exited agent's card steps back to it, as before", () => {
         expect(back({ designOpen: true, exited: true, showDesign: true })).toBe("design");
+        expect(back({ designOpen: false, exited: true, showDesign: true })).toBeNull();
     });
 
     it("the design opened with nothing under it has no step, a pending builder check's design included", () => {
         expect(back({ designOpen: true, file: file() })).toBeNull();
+        expect(back({ file: file() })).toBeNull();
+        expect(back({ file: file({ done: true }) })).toBeNull();
     });
 
     it("the check's review opened over its question, a builder question or the working note steps back to it", () => {
@@ -2808,13 +2839,121 @@ describe("paneBack", () => {
         expect(back({ designOpen: true, file: file({ check }) })).toBeNull();
     });
 
-    it("has no step from the question itself, a run, the exited card, or an unreadable or removed file", () => {
-        expect(back()).toBeNull();
+    it("has no step from the check's question itself, a run, the exited card, or an unreadable or removed file", () => {
         expect(back({ file: file({ question: q, check }) })).toBeNull();
         expect(back({ designOpen: true, file: file({ question: q, run: "r1" }) })).toBeNull();
         expect(back({ designOpen: true, exited: true })).toBeNull();
         expect(back({ designOpen: true, file: null, error: "bad" })).toBeNull();
         expect(back({ designOpen: true, removed: true })).toBeNull();
+    });
+});
+
+describe("talkInRail", () => {
+    const q = { n: 1, text: "Q", part: "a" };
+    const check = { yours: [], calls: [], answered: [] };
+    const s = { error: null, removed: false, showDesign: false, board: null, sent: null };
+    const sent: SentLine = { at: 1, modifiedMs: 1, kind: "line" };
+
+    it("is true for a design-phase question", () => {
+        expect(talkInRail(file({ question: q }), s, false)).toBe(true);
+    });
+
+    it("is true while the judge weighs the approaches", () => {
+        expect(talkInRail(waitFile(), s, false)).toBe(true);
+    });
+
+    it("is true while the agent writes, with no question", () => {
+        expect(talkInRail(file({ working: "Writing" }), s, false)).toBe(true);
+    });
+
+    it("is true under a board widened over the question, and with a line pending (the agent writing)", () => {
+        expect(talkInRail(file({ question: q }), { ...s, board: "B.dc.html" }, false)).toBe(true);
+        expect(talkInRail(file({ working: "w" }), { ...s, sent }, false)).toBe(true);
+        // the pane passes the file as shownBrainstormFile reads it; a pending line over the wait ends the wait, still talk
+        expect(talkInRail(waitFile(), { ...s, sent }, false)).toBe(true);
+    });
+
+    it("is false with no question and nothing being written: the design itself", () => {
+        expect(talkInRail(file(), s, false)).toBe(false);
+        expect(talkInRail(file({ done: true }), s, false)).toBe(false);
+    });
+
+    it("is false once a check or a run is in the file: the center owns that phase", () => {
+        expect(talkInRail(file({ question: q, check }), s, false)).toBe(false);
+        expect(talkInRail(file({ working: "w", check }), s, false)).toBe(false);
+        expect(talkInRail(file({ check }), s, false)).toBe(false);
+        expect(talkInRail(file({ question: q, run: "r1" }), s, false)).toBe(false);
+        expect(talkInRail(file({ check, run: "r1" }), s, false)).toBe(false);
+    });
+
+    it("is false for an exited agent, the design opened over its exit card included", () => {
+        expect(talkInRail(file({ question: q }), s, true)).toBe(false);
+        expect(talkInRail(file({ question: q }), { ...s, showDesign: true }, true)).toBe(false);
+    });
+
+    it("is false for a removed or an unreadable file", () => {
+        expect(talkInRail(file({ question: q }), { ...s, removed: true }, false)).toBe(false);
+        expect(talkInRail(null, s, false)).toBe(false);
+        expect(talkInRail(null, { ...s, error: "bad" }, false)).toBe(false);
+    });
+});
+
+describe("talkOptions", () => {
+    const options = ["A", "B", "C", "D", "E"].map((label) => ({ label, detail: "" }));
+    const q = { n: 1, text: "Q", part: "a", options: options.slice(0, 3) };
+    const s = { removed: false };
+    const sent: SentLine = { at: 1, modifiedMs: 1, kind: "line" };
+    const check = { yours: [], calls: [], answered: [] };
+
+    it("is the options of the question asked", () => {
+        expect(talkOptions(file({ question: q }), s)).toBe(3);
+        expect(talkOptions(file({ question: { ...q, options: undefined } }), s)).toBe(0);
+    });
+
+    it("is the approaches the judge weighs, during its wait", () => {
+        expect(talkOptions(waitFile({ question: waitQuestion(2) }), s)).toBe(2);
+        expect(talkOptions(waitFile({ question: waitQuestion(2) }), { ...s, sent: null })).toBe(2);
+    });
+
+    it("is never above the letter keys", () => {
+        expect(talkOptions(file({ question: { ...q, options } }), s)).toBe(OPTION_KEYS.length);
+        expect(talkOptions(waitFile(), s)).toBe(OPTION_KEYS.length);
+        expect(OPTION_KEYS.length).toBe(4);
+    });
+
+    it("is none while the agent writes with no approaches, or with no question", () => {
+        expect(talkOptions(file({ question: q, working: "w" }), s)).toBe(0);
+        expect(talkOptions(file({ working: "w" }), s)).toBe(0);
+        expect(talkOptions(file(), s)).toBe(0);
+        expect(talkOptions(null, s)).toBe(0);
+    });
+
+    it("is none with a check in the file, even one over the talk question", () => {
+        expect(talkOptions(file({ question: q, check }), s)).toBe(0);
+        expect(talkOptions(waitFile({ check }), s)).toBe(0);
+    });
+
+    it("is none while a line Arc sent is pending, and for a removed file", () => {
+        expect(talkOptions(file({ question: q }), { ...s, sent })).toBe(0);
+        expect(talkOptions(waitFile(), { ...s, sent })).toBe(0);
+        expect(talkOptions(file({ question: q }), { ...s, removed: true })).toBe(0);
+    });
+});
+
+describe("firstRailOpen", () => {
+    const f = file({ question: { n: 1, text: "Q", part: "a" } });
+
+    it("is true for the talk phase with a question whose brainstorm has not opened the rail", () => {
+        expect(firstRailOpen(true, f, false)).toBe(true);
+        expect(firstRailOpen(true, waitFile(), false)).toBe(true);
+    });
+
+    it("is false once it opened, outside the talk phase, or with no question", () => {
+        expect(firstRailOpen(true, f, true)).toBe(false);
+        expect(firstRailOpen(false, f, false)).toBe(false);
+        expect(firstRailOpen(true, file({ working: "w" }), false)).toBe(false);
+        expect(firstRailOpen(true, file(), false)).toBe(false);
+        expect(firstRailOpen(true, null, false)).toBe(false);
     });
 });
 

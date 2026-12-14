@@ -1427,19 +1427,22 @@ export async function openInCode(
     await openPath(target.rel, { line: target.line ?? null });
 }
 
-// Ctrl+Shift+F from the Agent panel's Files tab: the Code surface's Search on that folder, holding the Files filter's
-// text, run at once when it has some. A project switch clears the search (selectProject's resetSearch, before its
-// first await), so the query is set after that synchronous part; the index load goes on meanwhile.
-export function searchInCode(model: AgentsViewModel, projectPath: string, query: string): void {
+// Ctrl+Shift+F from the Agent surface: the Code surface's Search on the agent's folder. From the panel's Files tab it
+// holds the Files filter's text, run at once when it has some; from anywhere else (query null) it keeps the search Code
+// already holds for that folder, as Code's own Ctrl+Shift+F does. A project switch clears the search (selectProject's
+// resetSearch, before its first await), so the query is set after that synchronous part; the index load goes on meanwhile.
+export function searchInCode(model: AgentsViewModel, projectPath: string, query: string | null): void {
     const project = resolveJumpProject(projectPath);
     const cur = globalStore.get(codeProjectAtom);
     if (cur == null || !sameRepoPath(cur.path, project.path)) {
         fireAndForget(() => selectProject(project));
     }
-    globalStore.set(codeSearchQueryAtom, query);
+    if (query != null) {
+        globalStore.set(codeSearchQueryAtom, query);
+    }
     globalStore.set(codeSearchModeAtom, "search");
     landOn(model.surfaceAtom, "code");
-    if (query.trim() !== "") {
+    if (query != null && query.trim() !== "") {
         fireAndForget(() => runSearch(project, query, globalStore.get(codeSearchOptsAtom)));
     }
     // a collapsed sidebar opens (as code:search does), and the pane focuses its input on mount; one already showing

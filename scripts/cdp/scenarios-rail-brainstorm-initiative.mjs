@@ -6,7 +6,12 @@
 //
 //   rail-brainstorm-tab   the timeline of a brainstorm in the rail (the tab and its dot, the numbered decisions, a board under
 //                         its decision with `new`, Open parts), the board dialog over Chat and over the terminal (focus, ← / →,
-//                         Esc, `b`), and the tab's empty and error states. Also the What's new picture.
+//                         Esc, `b`), and the tab's empty and error states. Also the What's new picture. The tab is a wide
+//                         one (its own width, 600px on a fresh store, capped by the grip's maximum), and it draws the timeline
+//                         only outside the brainstorm's talk phase (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-
+//                         design.md P1, P5, P8): while a question is open or the agent writes it draws the question, so the
+//                         fixture's file has neither, and step 6 (Chat's question card) puts the rail on Overview once the
+//                         question's first open has put it on Brainstorm, where Chat draws a pointer line in the card's place.
 //   rail-initiative-tab   a linked agent: Alt+I, the head, the three sections, `m`, `n`, `w` (the waiting line, a failed switch,
 //                         told at once), the status menu, `All chunks`, Plan to review (Accept), folding, `i` back, the ◇ chip,
 //                         the header's "N to review" chip, Terminal view, no chunk (Pick a chunk…), a failed read and its
@@ -52,6 +57,9 @@ const PENDING_KEY = "chat.initiative.pending";
 const SEEN_KEY = "chat.brainstorm.seenBoards";
 const SENT_KEY = "chat.brainstorm.sent";
 const HINTS_KEY = "brainstorm.hintsSeen";
+// the Brainstorm tab's own dragged width (a fresh store opens it at min(600, the grip's maximum))
+const BS_WIDTH_KEY = "agent.rail.brainstormWidth";
+const BS_WIDTH_DEFAULT = 600;
 const MOCK_KEY = "__railTabsInputMock";
 
 // --- page expressions -----------------------------------------------------------------------------------------------------
@@ -124,21 +132,25 @@ const part = (id, title, state, extra = {}) => ({
     ...extra,
 });
 
-// Four decisions that are the user's (intent, scope, policy with two boards, timeout with one) and a fifth, the agent's guess,
-// whose board is therefore on an open part: the timeline's four rows, a board under two of them and Open parts
+// Four decisions that are the user's (intent, scope, policy with two boards, timeout with one) and a fifth, still asked (not
+// decided, so its board is on an open part): the timeline's four rows, a board under two of them and Open parts. No question
+// is open and the agent is not writing, so the file is out of the talk phase, in which the tab draws the question or the
+// working note instead of the timeline these steps read. The fifth part is not a guess: a guess is a decision to confirm
+// (awaitsReview, brainstormmodel.ts), which makes the idle fixture agent read as asking, so the header's Brainstorm dot is the
+// amber one (no data-brainstorm-tab-new) and the tab's dot never clears
 const fileOf = (topic, canvas) => ({
     v: 1,
     title: "Page on-call: who is paged first",
     spec: "docs/superpowers/specs/2026-11-20-rail-tabs-design.md",
     canvas,
     question: null,
-    working: "Drawing a board for each way to page.",
+    working: null,
     parts: [
         part("intent", PART.intent, "yours"),
         part("scope", PART.scope, "yours"),
         part("policy", PART.policy, "yours", { boards: [BOARDS[0], BOARDS[1]] }),
         part("timeout", PART.timeout, "yours", { boards: [BOARDS[2]] }),
-        part("logging", PART.logging, "guess", { boards: [OPEN_BOARD] }),
+        part("logging", PART.logging, "asked", { boards: [OPEN_BOARD] }),
     ],
     history: [{ kind: "question", n: 1, q: "Which retry policy should the client use?", a: "Exponential backoff", into: ["policy"], part: "policy" }],
     done: false,
@@ -279,12 +291,12 @@ export default function (kit) {
     // the keys a scenario touches, saved in arrange and put back in teardown; the rail is made visible and left on Overview
     async function saveKeys(h, ctx, extra = []) {
         ctx.prev = {};
-        for (const k of [RAIL_VISIBLE_KEY, RAIL_TAB_KEY, RAIL_SECTIONS_KEY, CHATMODE_KEY, GRID_KEY, PENDING_KEY, SEEN_KEY, SENT_KEY, HINTS_KEY, ...extra]) {
+        for (const k of [RAIL_VISIBLE_KEY, RAIL_TAB_KEY, BS_WIDTH_KEY, RAIL_SECTIONS_KEY, CHATMODE_KEY, GRID_KEY, PENDING_KEY, SEEN_KEY, SENT_KEY, HINTS_KEY, ...extra]) {
             ctx.prev[k] = await h.ev(`localStorage.getItem(${JSON.stringify(k)})`);
         }
         await h.ev(`(() => {
             localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, "true");
-            for (const k of [${JSON.stringify(RAIL_TAB_KEY)}, ${JSON.stringify(RAIL_SECTIONS_KEY)}, ${JSON.stringify(CHATMODE_KEY)}, ${JSON.stringify(PENDING_KEY)}, ${JSON.stringify(SENT_KEY)}]) localStorage.removeItem(k);
+            for (const k of [${JSON.stringify(RAIL_TAB_KEY)}, ${JSON.stringify(BS_WIDTH_KEY)}, ${JSON.stringify(RAIL_SECTIONS_KEY)}, ${JSON.stringify(CHATMODE_KEY)}, ${JSON.stringify(PENDING_KEY)}, ${JSON.stringify(SENT_KEY)}]) localStorage.removeItem(k);
             localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))});
             return true;
         })()`);
@@ -431,7 +443,12 @@ export default function (kit) {
                     const cell = document.querySelector('[data-agent-terminal="${A}"]');
                     const dr = dlg?.getBoundingClientRect();
                     const cr = cell?.getBoundingClientRect();
+                    // the tab's width is its own: the grip on the rail's left edge reads it and the most the window leaves it
+                    const grip = ${ASIDE}?.querySelector('[role="separator"][aria-label="Resize panel"]');
                     return {
+                        grip: grip ? { now: Number(grip.getAttribute("aria-valuenow")), max: Number(grip.getAttribute("aria-valuemax")), min: Number(grip.getAttribute("aria-valuemin")) } : null,
+                        railWidth: Math.round(${ASIDE}?.getBoundingClientRect().width ?? 0),
+                        talk: !!document.querySelector("[data-brainstorm-talk]"),
                         tab: !!tab,
                         tabDot: !!tab?.querySelector("[data-rail-tab-dot]"),
                         selected: ${SELECTED},
@@ -486,8 +503,11 @@ export default function (kit) {
                 const r3 = rows[2];
                 const r4 = rows[3];
                 rec(
-                    `${name}: the strip has a Brainstorm tab (after Changes and Transcript, before Initiative) with its accent dot while a board is new, the tab's body is the timeline: 4 rows numbered 1-4 over the decisions "${PART.intent}", "${PART.scope}", "${PART.policy}", "${PART.timeout}", with the two seen boards under "${PART.policy}" and the new one under "${PART.timeout}" carrying "new" and its number filled; "Open parts" lists ${OPEN_BOARD}; the head reads the title and "Decided 4 · 4 boards"; the header's Brainstorm switch has its dot`,
+                    `${name}: the strip has a Brainstorm tab (after Changes and Transcript, before Initiative) with its accent dot while a board is new, the tab is its own width (the grip reads min(${BS_WIDTH_DEFAULT}, its maximum), not the other tabs' 300px) and its body is the timeline, not the talk view (no question is open): 4 rows numbered 1-4 over the decisions "${PART.intent}", "${PART.scope}", "${PART.policy}", "${PART.timeout}", with the two seen boards under "${PART.policy}" and the new one under "${PART.timeout}" carrying "new" and its number filled; "Open parts" lists ${OPEN_BOARD}; the head reads the title and "Decided 4 · 4 boards"; the header's Brainstorm switch has its dot`,
                     up &&
+                        got.grip != null &&
+                        got.grip.now === Math.min(BS_WIDTH_DEFAULT, got.grip.max) &&
+                        got.talk === false &&
                         stripTabs.indexOf("brainstorm") > stripTabs.indexOf("changes") &&
                         stripTabs.indexOf("brainstorm") < stripTabs.indexOf("initiative") &&
                         before.tabDot === true &&
@@ -664,6 +684,14 @@ export default function (kit) {
                         };
                     })()`);
                 await write(ask(["Exponential", "Fixed"]));
+                // The question starts the brainstorm's talk phase: the rail shows Brainstorm (the first open, once) and holds the
+                // question, and Chat gives its card way to a line that points there. This step is about Chat's card, so the
+                // rail is put on Overview once it has taken the question; the later write in this step finds it there
+                await polishWaitFor(h, `(${SELECTED}) === "brainstorm" && !!document.querySelector("[data-brainstorm-talk]")`, SHORT_MS);
+                for (let i = 0; i < 3 && (await h.ev(SELECTED)) !== "overview"; i++) {
+                    await selectTab(h, "overview");
+                    await polishNap(300);
+                }
                 const up = await polishWaitFor(h, `(${CARD}?.querySelectorAll("[data-chat-bscard-option] ~ * [data-chat-bscard-board]").length ?? 0) === 2`, WAIT_MS);
                 await polishNap(500);
                 const linked = await readCard();
@@ -1662,7 +1690,10 @@ export default function (kit) {
     const COUNCIL = "fx-council-rail-split";
     const TITLE_SPA = "Split: the A initiative";
     const TITLE_SPB = "Split: the B initiative";
-    const SPLIT_WIDTH = 1900;
+    // 1900 plus the 300 the rail's first open adds: it opens on Brainstorm at 600 (the tab's own width), not Overview's 300, and
+    // the cells of a 2x2 split share what it leaves. At 1900 each cell's header was 374px, under TINY_PX (480, headermodel.ts),
+    // which hides the ◇ chip and the name; at 2200 each keeps the room it had with the rail at 300 (about 524px)
+    const SPLIT_WIDTH = 2200;
     const VERIFY_SCENARIO = "chat-council-card";
     const VERIFY_CONFIG = { watch: ["frontend/**/*.tsx"], rerun: "task verify:ui -- <name>" };
 
@@ -1782,6 +1813,8 @@ export default function (kit) {
                     return {
                         bar: !!bar,
                         barHeight: br ? Math.round(br.h) : 0,
+                        // the bar is as wide as its cell: read with nameWidth, it says whether the name lost its room to the chip
+                        barWidth: br ? Math.round(br.w) : 0,
                         // nothing in the bar spills out of it or wraps onto a second line
                         barFits: !!bar && bar.scrollWidth <= bar.clientWidth + 1 && bar.scrollHeight <= bar.clientHeight + 1,
                         nameWidth: Math.round(bar?.querySelector("span.truncate")?.getBoundingClientRect().width ?? 0),
@@ -1878,7 +1911,7 @@ export default function (kit) {
                         d.cellFocused &&
                         d.unlinkedChip &&
                         d.chip == null,
-                    { grown, four, a: { chip: a2.chip, dot: a2.dot, width: a2.width, focused: a.cellFocused }, b: { chip: b2.chip, dot: b2.dot, focused: b.cellFocused }, c: { unlinked: c.unlinkedChip, focused: c.cellFocused }, d: { unlinked: d.unlinkedChip, focused: d.cellFocused } }
+                    { grown, four, window: SPLIT_WIDTH, a: { chip: a2.chip, dot: a2.dot, width: a2.width, focused: a.cellFocused }, b: { chip: b2.chip, dot: b2.dot, width: b2.width, focused: b.cellFocused }, c: { unlinked: c.unlinkedChip, focused: c.cellFocused }, d: { unlinked: d.unlinkedChip, focused: d.cellFocused } }
                 );
             });
 

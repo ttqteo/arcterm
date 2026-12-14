@@ -15,7 +15,7 @@ import { activeNavOrder } from "@/app/view/agents/activenav";
 import { closeAgentChord, confirmCloseSession } from "@/app/view/agents/agentactions";
 import { centerModeAtom, leaveCenter } from "@/app/view/agents/agentcenter";
 import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
-import { openRailCouncil, openRailTranscript, toggleRailInitiative } from "@/app/view/agents/agentrailstore";
+import { openRailCouncil, toggleRailInitiative } from "@/app/view/agents/agentrailstore";
 import { AgentsViewModel, RAIL_ORDER, SURFACE_ORDER, type SurfaceKey } from "@/app/view/agents/agents";
 import { AGENT_DIGITS } from "@/app/view/agents/agentsidebarmodel";
 import { answerDigitTarget, canSubmitAsk, moveCursor, type AgentVM } from "@/app/view/agents/agentsviewmodel";
@@ -32,6 +32,7 @@ import {
     type BrainstormAction,
     type ReviewRow,
 } from "@/app/view/agents/brainstormmodel";
+import { brainstormTalks, leaveDesign, showBrainstorm } from "@/app/view/agents/brainstormroute";
 import { sendBrainstorm } from "@/app/view/agents/brainstormsend";
 import {
     focusedBrainstorm,
@@ -131,11 +132,13 @@ import {
     type MemVerdict,
 } from "@/app/view/agents/memorystore";
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
+import { searchFolderInCode } from "@/app/view/agents/pathlinkroute";
 import { canRequest } from "@/app/view/agents/proseanchor";
 import { changesShownAtom, stepChangesHunk } from "@/app/view/agents/railchangesstore";
 import { agentCouncilNow } from "@/app/view/agents/railcouncilstore";
 import {
     dockedTerminalAtom,
+    railCwdsAtom,
     railVisibleAtom,
     terminalDockFoldedAtom,
     terminalFullscreenAtom,
@@ -1735,6 +1738,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
         if (s?.mode !== "brainstorm") {
             return null;
         }
+        // s.sent: a line Arc sent that the agent has not taken yet, which the talk phase reads as the agent writing
         const step = paneBack({ ...s, exited: exited() }, shownBrainstormFile(s));
         const marked = focusedCanvas(model);
         return step === "board" && marked?.marking === true && marked.marks.length > 0 ? null : step;
@@ -1842,6 +1846,22 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
     const chatAgent = (): AgentVM | undefined => {
         const agent = claudeAgent();
         return agent != null && agent.sleeping == null ? agent : undefined;
+    };
+    // the focused agent as the brainstorm's one door reads it (brainstormroute.ts), whatever its kind. A focus the roster
+    // does not list yet still has its id: the door then reads it as running
+    const doorAgent = (): Pick<AgentVM, "id" | "blockId" | "sleeping"> =>
+        globalStore.get(model.agentsAtom).find((a) => a.id === focusId()) ?? { id: focusId() };
+    // whether the focused agent's brainstorm is in its talk phase: its question is the right rail's Brainstorm tab's, and the
+    // center on the brainstorm is the design opened over Chat or the terminal
+    const brainstormTalking = (): boolean => brainstormTalks(doorAgent());
+    // back from the brainstorm in the center: during the talk phase that is the design opened over Chat, which leaveDesign
+    // closes (and forgets what the tab asked of it); otherwise the center goes back to the terminal
+    const leaveBrainstorm = () => {
+        if (brainstormTalking()) {
+            leaveDesign(focusId());
+        } else {
+            setAgentView(focusId(), "terminal", Date.now());
+        }
     };
     // what stands in the terminal's place (agentview.ts), as the header reads it
     const slotView = (): AgentView =>
@@ -1976,7 +1996,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             id: "agent:brainstorm-back",
             keys: "Escape",
             group: "Agent",
-            label: "Back in the brainstorm: close an open board, or from the design to the question",
+            label: "Back in the brainstorm: close an open board, or leave the design for Chat or the terminal",
             when: (ctx) => agentNavStrict(ctx) && globalStore.get(focusSubagentAtom) == null && paneStep() != null,
             run: () => {
                 const step = paneStep();
@@ -1985,6 +2005,8 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 }
                 if (step === "board") {
                     openBrainstormBoard(focusId(), null);
+                } else if (step === "leave") {
+                    leaveDesign(focusId());
                 } else {
                     openBrainstormDesign(focusId(), false);
                 }
@@ -2439,27 +2461,31 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             run: () => globalStore.set(terminalDockFoldedAtom, !globalStore.get(terminalDockFoldedAtom)),
         },
         {
-            // The focused agent's conversation in the rail's Transcript tab. Deliberately NOT gated on !editable, like
-            // fullscreen's chords: it is reached from inside the terminal. The agent is in the model's atoms, which a
-            // when() cannot read (whenstate.ts), so run() looks it up and lets the key pass when it has no transcript
-            // (a plain terminal, or an agent that is not writing one yet), or when it sleeps: its conversation is
-            // already in the terminal's place, and the rail has no Transcript tab then.
-            id: "agent:transcript",
+            // Code's Search on the focused agent's folder, the way Code's own Ctrl+Shift+F searches there. Deliberately
+            // NOT gated on !editable, like fullscreen's chords: it is reached from inside the terminal and Chat's box.
+            // The folder is the one the panel's Files tab lists (railCwdsAtom), else the agent's own cwd; with neither
+            // (no agent focused) Code's current project. The agent is in the model's atoms, which a when() cannot read
+            // (whenstate.ts), so run() looks it up.
+            id: "agent:code-search",
             keys: "Mod:Shift:f",
             group: "Agent",
-            label: "Open the transcript",
-            when: fullscreenChordActive,
+            label: "Search the agent's files in Code",
+            when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen,
             run: () => {
-                // in the panel's Files tab the key is the tab's own: Code's Search on its folder (railtreepane.tsx)
+                // in the panel's Files tab the key is the tab's own: the same Search, with its filter's text (railtreepane.tsx)
                 if (globalThis.document?.activeElement?.closest?.("[data-rail-tree]") != null) {
                     return false;
                 }
-                const agent = globalStore.get(model.agentsAtom).find((a) => a.id === focusId());
-                // showing Chat, the conversation is on screen already and the rail has no Transcript tab
-                if (!agent?.transcriptPath || agent.sleeping || getChatMode(agent) === "chat" || boardOwnsPanel()) {
+                const id = focusId();
+                const agent = globalStore.get(model.agentsAtom).find((a) => a.id === id);
+                const cwd =
+                    (id != null ? globalStore.get(railCwdsAtom)[id] : undefined) ??
+                    agent?.cwd ??
+                    globalStore.get(codeProjectAtom)?.path;
+                if (!cwd) {
                     return false;
                 }
-                openRailTranscript(agent.id);
+                searchFolderInCode(model, cwd, null);
             },
         },
         {
@@ -2666,34 +2692,43 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             id: "agent:brainstorm-open",
             keys: "b",
             group: "Agent",
+            // through the one door (brainstormroute.ts): during the talk phase it opens the rail on its Brainstorm tab and
+            // focuses it, with Chat or the terminal staying in the center; otherwise it is the center's brainstorm
             label: "Show the agent's brainstorm",
             when: (ctx) => agentNav(ctx) && brainstorm()?.mode === "terminal",
-            run: () => setAgentView(focusId(), "brainstorm", Date.now()),
+            run: () => showBrainstorm(doorAgent()),
         },
         {
             id: "agent:brainstorm-close",
             keys: "b",
             group: "Agent",
             label: "Back to the terminal from the brainstorm",
-            // while the question offers a B, b picks it
+            // while the question offers a B, b picks it; in the talk phase the center holds only the design, so this leaves it
             when: (ctx) => inBrainstorm(ctx) && pickable() < 2,
-            run: () => setAgentView(focusId(), "terminal", Date.now()),
+            run: leaveBrainstorm,
         },
         {
             // b only fires off the terminal, and Ctrl+G b is Code, so this is the one door that works while typing. A
             // terminal sends it as plain ^B, so no TUI can bind it apart from Ctrl+B. Not gated on editable, like F11.
+            // With the center on the brainstorm it goes back to the terminal; otherwise the one door shows it
             id: "agent:view-chord",
             keys: "Ctrl:Shift:b",
             group: "Agent",
             label: "Switch between the terminal and the agent's brainstorm (works inside the terminal)",
             when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen && centerAtRest() && brainstorm() != null,
-            run: () =>
-                setAgentView(focusId(), brainstorm()?.mode === "brainstorm" ? "terminal" : "brainstorm", Date.now()),
+            run: () => {
+                if (brainstorm()?.mode === "brainstorm") {
+                    leaveBrainstorm();
+                    return;
+                }
+                showBrainstorm(doorAgent());
+            },
         },
         {
             // Documentation for the footer's "⏎ send" chip, as the Cockpit's doc bindings are: the pane's own fields
             // (the answer box, an edit box) send on Enter themselves (onEnter in brainstormui.tsx), so run() never
-            // consumes the key. Live only while one of the pane's fields has focus, which is the one time Enter sends.
+            // consumes the key. Live only while one of the pane's fields has focus, which is the one time Enter sends:
+            // in the center's pane, or in the rail's Brainstorm tab during the talk phase (the center is on Chat then)
             id: "agent:brainstorm-send",
             keys: "Enter",
             group: "Agent",
@@ -2704,9 +2739,10 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 ctx.editable &&
                 !ctx.modalOpen &&
                 centerAtRest() &&
-                brainstorm()?.mode === "brainstorm" &&
                 typeof document !== "undefined" &&
-                document.activeElement?.closest?.("[data-brainstorm-pane]") != null,
+                ((brainstorm()?.mode === "brainstorm" &&
+                    document.activeElement?.closest?.("[data-brainstorm-pane]") != null) ||
+                    (brainstorm() != null && document.activeElement?.closest?.("[data-brainstorm-talk]") != null)),
             run: () => false, // never consume: the field sends itself
         },
         // a letter focuses its answer row, so Enter, the row's own key, sends it. Over a board open in its dialog it closes
@@ -2786,11 +2822,12 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 const claude = claudeAgent();
                 const view = slotView();
                 const asleep = claude != null && claude.sleeping != null;
+                // the talk phase's brainstorm is the rail's tab, which the key does not walk (the header still lists it)
                 const options = cellViewOptions(
                     claude != null,
                     canvas() != null,
                     docReview() != null,
-                    brainstorm() != null,
+                    brainstorm() != null && !brainstormTalking(),
                     asleep
                 );
                 const mode = asleep ? "chat" : agent != null ? getChatMode(agent) : null;

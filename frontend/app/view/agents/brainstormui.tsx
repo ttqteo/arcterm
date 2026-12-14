@@ -260,10 +260,15 @@ export function StaleBanner({ s }: { s: BrainstormState }) {
     );
 }
 
-// one segment per question answered, the one asked now, and one per question still to come
-export function Track({ segments }: { segments: TrackSegment[] }) {
+// one segment per question answered, the one asked now, and one per question still to come. `narrow`: the right rail's
+// Brainstorm tab draws it (the same view, less room: 16px sides)
+export function Track({ segments, narrow = false }: { segments: TrackSegment[]; narrow?: boolean }) {
     return (
-        <div data-brainstorm-track aria-hidden="true" className="flex flex-none gap-[4px] px-[36px] pt-[14px]">
+        <div
+            data-brainstorm-track
+            aria-hidden="true"
+            className={cn("flex flex-none gap-[4px]", narrow ? "px-[16px] pt-[12px]" : "px-[36px] pt-[14px]")}
+        >
             {segments.map((t, i) => (
                 <span key={i} data-state={t} className={cn("h-[4px] flex-1 rounded-[2px]", TRACK_STATE[t])} />
             ))}
@@ -272,8 +277,16 @@ export function Track({ segments }: { segments: TrackSegment[] }) {
 }
 
 // a third of the way down while it fits, where the eye lands rather than mid-pane; scrolled from its top once it does
-// not, when the spacers have nothing left to take
-export function MainBody({ children }: { children: ReactNode }) {
+// not, when the spacers have nothing left to take. `narrow` (the rail's tab) starts at the top with 16px sides: there is
+// no third of the way in a column that scrolls on its own
+export function MainBody({ children, narrow = false }: { children: ReactNode; narrow?: boolean }) {
+    if (narrow) {
+        return (
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[16px] py-[14px] [scrollbar-gutter:stable]">
+                <div className="@container flex flex-none flex-col gap-[16px]">{children}</div>
+            </div>
+        );
+    }
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[7%] py-[24px]">
             <div aria-hidden="true" className="flex-[1]" />
@@ -283,7 +296,30 @@ export function MainBody({ children }: { children: ReactNode }) {
     );
 }
 
-export function DesignButton({ f, onClick }: { f: BrainstormFile; onClick: () => void }) {
+// the chip that opens the design over the question; `narrow` (the rail's tab) is a small link to it, since the center is
+// where the design opens
+export function DesignButton({
+    f,
+    onClick,
+    narrow = false,
+}: {
+    f: BrainstormFile;
+    onClick: () => void;
+    narrow?: boolean;
+}) {
+    if (narrow) {
+        return (
+            <button
+                type="button"
+                data-brainstorm-design-btn
+                onClick={onClick}
+                title={designLabel(f)}
+                className={cn(LINK, "border-0 bg-transparent p-0 text-[12px]")}
+            >
+                Open the design
+            </button>
+        );
+    }
     return (
         <button type="button" data-brainstorm-design-btn onClick={onClick} className={CHIP}>
             {designLabel(f)}
@@ -814,6 +850,7 @@ export function QuestionMain({
     openDesign,
     skip = true,
     findings,
+    narrow = false,
 }: {
     agent: AgentVM;
     s: BrainstormState;
@@ -824,6 +861,8 @@ export function QuestionMain({
     skip?: boolean;
     // notes the agent wrote since the user last saw the design, and the way to them: they sit behind the question
     findings?: { count: number; open: () => void };
+    // the right rail's Brainstorm tab draws it: the same view in a column of 16px sides, compact answers
+    narrow?: boolean;
 }) {
     const q = f.question!;
     const fresh = f.history.length === 0;
@@ -831,16 +870,23 @@ export function QuestionMain({
     const chips = q.part !== "";
     const ans = useAnswer(agent);
     // the question's boards sit in the rail, each tied to its option, so the options carry less here: their pros and
-    // cons start folded
+    // cons start folded. The rail's tab keeps its boards under a fold, so its answers keep their pros and cons open
     const hasBoards = questionBoards(f, s.base) != null;
     const answers = (
-        <QuestionAnswers key={q.n} q={q} ans={ans} compact={false} agentId={agent.id} foldReasons={hasBoards} />
+        <QuestionAnswers
+            key={q.n}
+            q={q}
+            ans={ans}
+            compact={narrow}
+            agentId={agent.id}
+            foldReasons={hasBoards && !narrow}
+        />
     );
     return (
         <div data-brainstorm-question className="flex min-h-0 flex-1 flex-col">
-            <Track segments={questionTrack(f)} />
-            <MainBody>
-                <QuestionHead f={f} goTo={goTo}>
+            <Track segments={questionTrack(f)} narrow={narrow} />
+            <MainBody narrow={narrow}>
+                <QuestionHead f={f} goTo={goTo} narrow={narrow}>
                     {findings != null ? (
                         <button
                             type="button"
@@ -878,7 +924,7 @@ export function QuestionMain({
                             </button>
                         ) : null}
                         <div className="flex-1" />
-                        <DesignButton f={f} onClick={openDesign} />
+                        <DesignButton f={f} onClick={openDesign} narrow={narrow} />
                     </div>
                     {ans.act.error != null ? <span className={ERROR_LINE}>{ans.act.error}</span> : null}
                     {fresh && chips && skip ? (
@@ -893,12 +939,23 @@ export function QuestionMain({
     );
 }
 
-// the asked question's part link and number, its text and its why; children go under them
-function QuestionHead({ f, goTo, children }: { f: BrainstormFile; goTo: (id: string) => void; children?: ReactNode }) {
+// the asked question's part link and number, its text and its why; children go under them. `narrow` (the rail's tab): a 16px
+// semibold question over a 13px why, as the tab's canvas has them
+function QuestionHead({
+    f,
+    goTo,
+    children,
+    narrow = false,
+}: {
+    f: BrainstormFile;
+    goTo: (id: string) => void;
+    children?: ReactNode;
+    narrow?: boolean;
+}) {
     const q = f.question!;
     return (
-        <div className="flex flex-col gap-[14px]">
-            <span className="flex items-center gap-[10px] text-[13px] text-warning">
+        <div className={cn("flex flex-col", narrow ? "gap-[8px]" : "gap-[14px]")}>
+            <span className={cn("flex items-center gap-[10px] text-warning", narrow ? "text-[12px]" : "text-[13px]")}>
                 {q.part ? (
                     <>
                         <span className="font-semibold">{q.n} →</span>
@@ -914,9 +971,24 @@ function QuestionHead({ f, goTo, children }: { f: BrainstormFile; goTo: (id: str
                     <span className="font-semibold">Question {q.n}</span>
                 )}
             </span>
-            <h1 className="m-0 whitespace-pre-line text-[30px] font-bold leading-[1.3] text-primary">{q.text}</h1>
+            <h1
+                className={cn(
+                    "m-0 whitespace-pre-line text-primary",
+                    narrow
+                        ? "break-words text-[16px] font-semibold leading-[1.35]"
+                        : "text-[30px] font-bold leading-[1.3]"
+                )}
+            >
+                {q.text}
+            </h1>
             {q.why ? (
-                <p data-brainstorm-why className="m-0 text-[16px] leading-[1.6] text-ink-mid">
+                <p
+                    data-brainstorm-why
+                    className={cn(
+                        "m-0 text-ink-mid",
+                        narrow ? "break-words text-[13px] leading-[1.5]" : "text-[16px] leading-[1.6]"
+                    )}
+                >
                     {q.why}
                 </p>
             ) : null}
@@ -1037,6 +1109,7 @@ export function JudgingMain({
     goTo,
     openDesign,
     skip = true,
+    narrow = false,
 }: {
     agent: AgentVM;
     f: BrainstormFile;
@@ -1044,6 +1117,8 @@ export function JudgingMain({
     openDesign: () => void;
     // false in the builder check, where every part is already written
     skip?: boolean;
+    // the right rail's Brainstorm tab draws it: the same view in a column of 16px sides
+    narrow?: boolean;
 }) {
     const q = f.question!;
     const approaches = q.approaches!;
@@ -1065,9 +1140,9 @@ export function JudgingMain({
         });
     return (
         <div data-brainstorm-question data-brainstorm-judging className="flex min-h-0 flex-1 flex-col">
-            <Track segments={questionTrack(f)} />
-            <MainBody>
-                <QuestionHead f={f} goTo={goTo} />
+            <Track segments={questionTrack(f)} narrow={narrow} />
+            <MainBody narrow={narrow}>
+                <QuestionHead f={f} goTo={goTo} narrow={narrow} />
                 <div
                     data-brainstorm-judge-status
                     aria-live="polite"
@@ -1128,7 +1203,7 @@ export function JudgingMain({
                             </button>
                         ) : null}
                         <div className="flex-1" />
-                        <DesignButton f={f} onClick={openDesign} />
+                        <DesignButton f={f} onClick={openDesign} narrow={narrow} />
                     </div>
                     {ans.act.error != null ? <span className={ERROR_LINE}>{ans.act.error}</span> : null}
                 </div>
@@ -1137,21 +1212,49 @@ export function JudgingMain({
     );
 }
 
-export function WorkingMain({ f, openDesign }: { f: BrainstormFile; openDesign: () => void }) {
+export function WorkingMain({
+    f,
+    openDesign,
+    narrow = false,
+}: {
+    f: BrainstormFile;
+    openDesign: () => void;
+    // the right rail's Brainstorm tab draws it: the same view in a column of 16px sides
+    narrow?: boolean;
+}) {
     return (
         <div data-brainstorm-working aria-live="polite" className="flex min-h-0 flex-1 flex-col">
-            <Track segments={questionTrack(f)} />
-            <MainBody>
-                <div className="flex flex-col gap-[14px]">
-                    <span className="flex items-center gap-[8px] text-[13px] font-semibold text-success">
+            <Track segments={questionTrack(f)} narrow={narrow} />
+            <MainBody narrow={narrow}>
+                <div className={cn("flex flex-col", narrow ? "gap-[8px]" : "gap-[14px]")}>
+                    <span
+                        className={cn(
+                            "flex items-center gap-[8px] font-semibold text-success",
+                            narrow ? "text-[12px]" : "text-[13px]"
+                        )}
+                    >
                         <span className={cn(SMALL_DOT, "pulse-dot bg-success")} />
                         Working
                     </span>
-                    <p className="m-0 text-[22px] font-semibold leading-[1.4] text-primary">{f.working}</p>
-                    <p className="m-0 text-[15px] leading-[1.6] text-ink-mid">The next question comes after.</p>
+                    <p
+                        className={cn(
+                            "m-0 font-semibold text-primary",
+                            narrow ? "text-[16px] leading-[1.35]" : "text-[22px] leading-[1.4]"
+                        )}
+                    >
+                        {f.working}
+                    </p>
+                    <p
+                        className={cn(
+                            "m-0 text-ink-mid",
+                            narrow ? "text-[13px] leading-[1.5]" : "text-[15px] leading-[1.6]"
+                        )}
+                    >
+                        The next question comes after.
+                    </p>
                 </div>
                 <div className="flex">
-                    <DesignButton f={f} onClick={openDesign} />
+                    <DesignButton f={f} onClick={openDesign} narrow={narrow} />
                 </div>
             </MainBody>
         </div>

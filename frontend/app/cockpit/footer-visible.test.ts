@@ -247,6 +247,17 @@ describe("agent brainstorm mode chips", () => {
         expect(typing).not.toContain("b terminal"); // b types a letter there
     });
 
+    it("typing in the rail tab's talk view shows Enter send too, with Chat or the terminal in the center", () => {
+        // the design phase's question, and its answer box, are the right rail's Brainstorm tab's: the center is not on the brainstorm
+        vi.stubGlobal("document", {
+            activeElement: { closest: (sel: string) => (sel === "[data-brainstorm-talk]" ? {} : null) },
+        });
+        expect(chips({ ...rest, editable: true })).toContain("Enter send");
+        // off the talk view the chip stays the pane's alone
+        vi.stubGlobal("document", { activeElement: { closest: () => null } });
+        expect(chips({ ...rest, editable: true })).not.toContain("Enter send");
+    });
+
     it("Enter send is the pane's alone: not in the terminal, not on another field of the surface", () => {
         expect(chips({ ...rest, editable: true })).not.toContain("Enter send"); // terminal mode
         setAgentView("a1", "brainstorm", 1);

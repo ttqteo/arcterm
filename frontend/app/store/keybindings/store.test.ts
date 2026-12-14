@@ -391,15 +391,16 @@ describe("keybinding conflict invariant", () => {
         }
     });
 
-    // a question's options take a-d while the pane draws them, b among them, so b back to the terminal stands down
-    it("the option letters pick while the question shows them, and b picks B instead of leaving", () => {
+    // a question's options take a-d while the center draws them (the builder check's main area; the design phase's question
+    // is the rail tab's), b among them, so b back to the terminal stands down
+    it("the option letters pick while the check's question shows them, and b picks B instead of leaving", () => {
         const model = withCanvas();
         attachBrainstorm("a1", { topic: "bs", cwd: "/p" }, 0);
         globalStore.set(listNavAtom, null);
         const all = [...buildGlobalBindings(model), ...buildListNavBindings(model), ...buildAgentBindings(model)];
         const live = (id: string) => all.find((x) => x.id === id)!.when!(agentCtx);
         const agentCtx: KeyContext = { surface: "agent", editable: false, modalOpen: false, leader: null };
-        const ask = (labels: string[]) =>
+        const ask = (labels: string[], withCheck = true) =>
             updateBrainstorm("a1", (s) => ({
                 ...s,
                 file: {
@@ -411,7 +412,7 @@ describe("keybinding conflict invariant", () => {
                     parts: [],
                     history: [],
                     done: false,
-                    check: null,
+                    check: withCheck ? { yours: [], calls: [], answered: [] } : null,
                     run: null,
                 } as any,
             }));
@@ -449,6 +450,52 @@ describe("keybinding conflict invariant", () => {
             openBrainstormDesign("a1", false);
             expect(live("agent:brainstorm-option-a")).toBe(false);
             expect(live("agent:brainstorm-open")).toBe(true);
+        } finally {
+            detachBrainstorm("a1");
+            detachCanvas("a1");
+        }
+    });
+
+    // the design phase's question is the rail tab's: with the design opened over Chat the center holds none, so the letters
+    // stand down and b leaves the design; the tab's own keys (railbrainstormpane.tsx) pick
+    it("the option letters do nothing in the design phase, and b leaves the design instead of picking", () => {
+        const model = withCanvas();
+        attachBrainstorm("a1", { topic: "bs", cwd: "/p" }, 0);
+        globalStore.set(listNavAtom, null);
+        const all = [...buildGlobalBindings(model), ...buildListNavBindings(model), ...buildAgentBindings(model)];
+        const live = (id: string) => all.find((x) => x.id === id)!.when!(agentCtx);
+        const agentCtx: KeyContext = { surface: "agent", editable: false, modalOpen: false, leader: null };
+        try {
+            updateBrainstorm("a1", (s) => ({
+                ...s,
+                file: {
+                    v: 1,
+                    title: "T",
+                    spec: "",
+                    question: {
+                        n: 1,
+                        text: "Q",
+                        part: "p",
+                        options: ["A", "B", "C"].map((label) => ({ label, detail: "" })),
+                    },
+                    working: null,
+                    parts: [],
+                    history: [],
+                    done: false,
+                    check: null,
+                    run: null,
+                } as any,
+            }));
+            setAgentView("a1", "brainstorm", 1);
+            expect(["a", "b", "c", "d"].map((k) => live(`agent:brainstorm-option-${k}`))).toEqual([
+                false,
+                false,
+                false,
+                false,
+            ]);
+            expect(live("agent:brainstorm-close")).toBe(true);
+            expect(live("agent:brainstorm-open")).toBe(false);
+            expect(() => assertNoConflicts(all)).not.toThrow();
         } finally {
             detachBrainstorm("a1");
             detachCanvas("a1");
