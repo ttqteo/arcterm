@@ -102,9 +102,12 @@ func landBlockerLines(ctx context.Context, run *waveobj.Run) string {
 	if len(changed) > 0 {
 		lines = append(lines, fmt.Sprintf("The land will hold: this tree has uncommitted changes to %s, and the land removes the tree. They are this run's: commit them, or drop them, before you complete.", strings.Join(changed, ", ")))
 	}
-	files, err := LandConflicts(ctx, run)
+	files, hold, err := landConflicts(ctx, run)
 	if err != nil {
 		log.Printf("run %s: %v", run.ID, err)
+	}
+	if hold != "" {
+		lines = append(lines, fmt.Sprintf("The land will hold: %s. That is the human's to clear, not yours: leave the branch's history as it is and say it in your report.", hold))
 	}
 	if len(files) > 0 {
 		lines = append(lines, fmt.Sprintf("The land into %s will conflict in %s: merge %s into this tree, resolve, commit, then complete.", run.BaseBranch, strings.Join(files, ", "), run.BaseBranch))
