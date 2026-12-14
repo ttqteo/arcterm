@@ -108,6 +108,9 @@ old words (grep `English only · all agents` in `scripts/cdp/`).
   fills its context.", and Compact. No read is started. *Agent's call (builder question 6): Compact shows for every
   awake agent, as Chat's `/compact` card already sends it with no runtime check (`chatlocalcards.tsx:541`); no
   capability flag.*
+  *Revised during the build (decision 5): Chat is drawn only for Claude agents (`chatCapable`, `chatmode.ts`), so no
+  pi agent ever opens this popover, and the pi words were dropped. The reachable view of this kind is a Claude agent
+  that reports no window: head, plain bar, Compact.*
 - **Asleep**: the figures dimmed; head says "20% at last turn"; no Compact, no cache line. Otherwise it behaves as
   awake: opening it reads the folder when `idle`, and Refresh works. *Agent's call (builder question 4): the read
   measures the folder in a headless session, not the sleeping agent, so sleep is no reason to skip it, and an asleep
@@ -160,9 +163,11 @@ Nobody was at the cockpit for this run, so the lead made these calls. Each one s
    has no resolved folder for an agent the rail has not shown.
 5. **When the breakdown can be read.** It is read only for a Claude agent (`(agent.agent || "claude") === "claude"`)
    with a known folder and a known `usage.contextmax`. Any other case is the "unreadable" view: the head, a plain bar
-   filled to the percent, and Compact while awake. A non-Claude runtime also gets the words "`<runtime>` does not
-   report what fills its context." (spec §4, pi). A Claude agent with no folder or no window gets no words. No read
-   starts in the unreadable view. Why: Messages needs the window, and the read needs a folder.
+   filled to the percent, and Compact while awake. It shows no words of its own. No read starts in the unreadable
+   view. Why: Messages needs the window, and the read needs a folder. *Revised during the build:* the first version also
+   gave a non-Claude runtime the words "`<runtime>` does not report what fills its context." (§4, pi). They were
+   dropped because Chat renders only for `chatCapable` (Claude) agents, so no page could ever show them. The runtime
+   check on the read stays.
 6. **The cache line belongs to one agent.** `agentCacheStatusAtom` holds the status of the agent the rail loaded
    last. A new `agentCacheStatusIdAtom` in `cachestatusstore.ts` records which agent that is, and the popover shows
    the cache line only when it is the Chat's own agent. It is set at both places the store writes the status
