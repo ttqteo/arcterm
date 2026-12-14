@@ -4693,6 +4693,7 @@ declare global {
         forwardedts?: number;
         mergeheldby?: string;
         verifyfailline?: string;
+        failuredetail?: string;
         heldreason?: string;
     };
 
@@ -6357,6 +6358,7 @@ declare global {
         pause?: RunPause;
         pausedunder?: string;
         lastresumedts?: number;
+        noautopauseuntil?: number;
     };
 
     // wshrpc.RunCloseResult

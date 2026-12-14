@@ -19,7 +19,12 @@ import (
 // agent to ask again, because an ask waits in memory only: a restart drops it, and an answer the person gave while the
 // run was paused rides after this text when there is one.
 // It names no cause: Arc pauses a run to free memory and at the usage limit, and the resume reads the same for both.
+// It says the pause ended the agent's own processes: they are most of the RAM a pause frees, so it cannot keep them,
+// and a resumed session still lists its background shells as running (run f17a319d's t-4 waited on dev:browser and
+// verify.mjs shells that eight pauses had killed).
 const pausedNudgeText = "Arc paused this run and has now resumed it; carry on from where you stopped. " +
+	"The pause ended every process you had started, background shells and dev servers included: start again any you " +
+	"still need, and do not wait on one from before the pause. " +
 	"If you were waiting on an answer that is not below, ask again."
 
 // heldAnswerPrefix and heldAnswerSleepPrefix start the line that carries one answer the person gave while the run was

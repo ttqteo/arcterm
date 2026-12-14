@@ -397,6 +397,35 @@ func TestDagStatusLinesCarriesTheReportAndVerifyFailure(t *testing.T) {
 	}
 }
 
+// Run 40bd8364's t-1: its worker died mid-command, and status said only "failed"; the lead retried it blind and its
+// report could give no reason. The task-failed row's detail is printed under the task, as a failed Verify's is.
+func TestDagTaskStatusLinesSayWhyAWorkerExitFailedTheTask(t *testing.T) {
+	const why = "exited with code 1 without reporting complete; its terminal ended: ⎿ $ docker run --rm python:3.11 sh -c 'sh tools.sh kind'"
+	g := &waveobj.TaskGroup{
+		ID: "dag-1", Status: "blocked", Parallelism: 1,
+		Tasks: []waveobj.TaskNode{
+			{ID: "t-1", Label: "Test harness", State: "failed", LastFailureKind: "worker-exit-unreported"},
+			{ID: "t-2", Label: "Charts", State: "pending"},
+		},
+	}
+	rtn := &wshrpc.CommandDagStatusRtnData{Group: g, Digest: wshrpc.DagStatusDigest{Tasks: []wshrpc.DagTaskDigest{
+		{TaskId: "t-1", FailureDetail: why}, {TaskId: "t-2", FailureDetail: "stale"},
+	}}}
+	lines, err := dagTaskStatusLines(rtn, 0, "t-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(lines, "\n")
+	if want := "t-1 failed (worker-exit-unreported): " + why; !strings.Contains(joined, want) {
+		t.Fatalf("status must show %q, got:\n%s", want, joined)
+	}
+	// a task that is not failed shows no failure line, whatever its digest carries
+	all := strings.Join(dagStatusLines(rtn, 0), "\n")
+	if strings.Contains(all, "t-2 failed") {
+		t.Fatalf("a pending task shows no failure line, got:\n%s", all)
+	}
+}
+
 // the lead's report names what the run cost in tokens: per role, then per task, and how many transcripts it
 // could not read
 func TestDagStatusLinesCarriesUsage(t *testing.T) {

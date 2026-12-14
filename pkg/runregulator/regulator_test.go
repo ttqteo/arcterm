@@ -81,6 +81,32 @@ func TestPauseSkipsFinalizingMidMergeSmallAndPausedRuns(t *testing.T) {
 	wantAction(t, got, ActionNone, "")
 }
 
+// Replays run 71b4b2a5 (2026-11-23): paused at 15:08:08, resumed by the person at 15:09:25, paused again at 15:10:34
+// while memory stayed tight, and so on six times; every pause killed its workers' background shells (run f17a319d,
+// 2026-11-22, the same eight times). The person's resume holds the regulator off that run for the no-flap hold, while
+// another run can still be paused.
+func TestARunThePersonResumedIsNotPausedAgainUntilItsHoldEnds(t *testing.T) {
+	var st State
+	r := running("r", 0, 1, 2*gb)
+	Decide(&st, in(jobqueue.PressureCritical, gb, at(0), r))
+	wantAction(t, Decide(&st, in(jobqueue.PressureCritical, gb, at(60*time.Second), r)), ActionPause, "r")
+
+	// 77 s later the person resumes it: the run reads running again, held off for 30 minutes
+	resumedAt := at(137 * time.Second)
+	r.NoAutoPauseUntil = resumedAt.Add(30 * time.Minute).UnixMilli()
+	wantAction(t, Decide(&st, in(jobqueue.PressureCritical, gb, at(206*time.Second), r)), ActionNone, "")
+	wantAction(t, Decide(&st, in(jobqueue.PressureCritical, gb, resumedAt.Add(29*time.Minute), r)), ActionNone, "")
+
+	// another run is still the regulator's to pause meanwhile
+	other := running("other", 3, 1, 2*gb)
+	wantAction(t, Decide(&st, in(jobqueue.PressureCritical, gb, resumedAt.Add(29*time.Minute), r, other)), ActionPause, "other")
+
+	// once the hold has passed, the run is a candidate again
+	var after State
+	Decide(&after, in(jobqueue.PressureCritical, gb, resumedAt.Add(30*time.Minute), r))
+	wantAction(t, Decide(&after, in(jobqueue.PressureCritical, gb, resumedAt.Add(31*time.Minute), r)), ActionPause, "r")
+}
+
 func TestPausePicksFewestTasksDoneThenNewest(t *testing.T) {
 	var st State
 	a := running("a", 3, 100, 2*gb)
