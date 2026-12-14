@@ -909,6 +909,24 @@ describe("mergeBlocks", () => {
     });
 });
 
+// The contract the comments state (run 935e30b1, chunk 29): the pure functions move the places of any key, an
+// initiative's hand places too; only the store (agentgroupstore.ts renameBlockLabels, mergeBlockLabels) limits rename
+// and merge to label blocks, and its test holds that rule.
+describe("renameBlock and mergeBlocks on an initiative's block", () => {
+    const places: BlockPlaces = { dragged: hand("effort:e1", 1), other: model("label:A", 2) };
+
+    it("move the hand places an initiative's block holds, like a label's", () => {
+        expect(renameBlock(places, "effort:e1", "label:B", 100)).toEqual({
+            dragged: hand("label:B", 100),
+            other: model("label:A", 2),
+        });
+        expect(mergeBlocks(places, "effort:e1", "label:A", 100)).toEqual({
+            dragged: hand("label:A", 100),
+            other: model("label:A", 2),
+        });
+    });
+});
+
 describe("renameInOrder", () => {
     it("puts the new key where the old one stood", () => {
         expect(renameInOrder(["a", "label:Old", "c"], "label:Old", "label:New")).toEqual(["a", "label:New", "c"]);
@@ -996,7 +1014,7 @@ describe("knownLabels", () => {
 });
 
 describe("the Boards block's key", () => {
-    it("is one key for By work and Flat and one per folder for By project, none a work block can take", () => {
+    it("is one key for By work and No grouping and one per folder for By project, none a work block can take", () => {
         expect(boardsBlockKey()).toBe(BOARDS_BLOCK);
         expect(boardsBlockKey("arcterm")).toBe(`${BOARDS_BLOCK}:arcterm`);
         expect(isBoardsBlock(BOARDS_BLOCK)).toBe(true);
