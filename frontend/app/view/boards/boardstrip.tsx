@@ -14,10 +14,11 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { cardVariants, indicatorSlide, microFade, popoverReveal } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Camera, Download, Frame, PenLine, Trash2 } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Download, Frame, PenLine, Trash2 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { boardCommands, type ExportKind } from "./boardcommands";
+import { stepDrawing } from "./boarddrawings";
 import { boardKey } from "./boardentries";
 import { useMenu } from "./boardheader";
 import { boardDrawingsAtom, boardEditingAtom, boardPickAtom } from "./boardstore";
@@ -264,25 +265,54 @@ export function BoardTools({ boardId }: { boardId: string }) {
     );
 }
 
-// The strip directly above the canvas: the board's drawings row, the whole width to itself (the tools are in the header,
-// the parts stepper floats on the canvas, boardpager.tsx). It is drawn while the board has no drawing too, so the canvas
-// under it does not move when the first one comes.
+// The strip directly above the canvas: the board's drawings row between its ‹ › steppers, the whole width to itself (the
+// tools are in the header, the parts stepper floats on the canvas, boardpager.tsx). It is drawn while the board has no
+// drawing too, so the canvas under it does not move when the first one comes.
 export function BoardStrip({ project, boardId }: { project: string; boardId: string }) {
     return (
         <div
             data-board-strip
             className="flex h-[34px] flex-none items-center border-b border-edge-mid bg-background px-[6px]"
         >
-            <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-0.5">
                 <DrawingsRow project={project} boardId={boardId} />
             </div>
         </div>
     );
 }
 
+// ‹ or › beside the drawings row: the drawing before or after the one in view (stepDrawing, as ← → on the canvas), off at
+// either end. A mouse press leaves focus on the canvas, as a chip's does.
+function StepButton({ step, to, onPick }: { step: 1 | -1; to: string | null; onPick: (id: string) => void }) {
+    const label = step === 1 ? "Next drawing" : "Previous drawing";
+    return (
+        <motion.button
+            type="button"
+            data-board-drawing-step={step === 1 ? "next" : "prev"}
+            variants={microFade}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            aria-label={label}
+            title={label}
+            disabled={to == null}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => to != null && onPick(to)}
+            className="flex h-[22px] w-[22px] flex-none cursor-pointer items-center justify-center rounded-[6px] text-secondary hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary"
+        >
+            {step === 1 ? (
+                <ChevronRight size={14} strokeWidth={2} aria-hidden />
+            ) : (
+                <ChevronLeft size={14} strokeWidth={2} aria-hidden />
+            )}
+        </motion.button>
+    );
+}
+
 // the board's drawings by number and title: the one in view is current, a new chip enters and the current marker slides
 // between chips, and a drawing the drawer added or changed that you have not seen yet has a dot after its title (the
-// board's unread store, boardunreadstore.ts); hidden while the board has none
+// board's unread store, boardunreadstore.ts); ‹ › on either side step through them while there are two or more; hidden
+// while the board has none
 function DrawingsRow({ project, boardId }: { project: string; boardId: string }) {
     const state = useAtomValue(boardDrawingsAtom(boardId));
     const unread = useAtomValue(boardUnreadAtom)[boardKey({ project, boardId })] ?? [];
@@ -310,14 +340,22 @@ function DrawingsRow({ project, boardId }: { project: string; boardId: string })
     if (state == null || count === 0) {
         return null;
     }
+    const pickId = (id: string) => pick({ drawingId: id, ts: Date.now() });
+    const steppers = count > 1;
     return (
         <MotionConfig reducedMotion="user">
+            {/* the steppers fade in as a second drawing lands */}
+            <AnimatePresence initial={false}>
+                {steppers ? (
+                    <StepButton key="prev" step={-1} to={stepDrawing(state.drawings, inView, -1)} onPick={pickId} />
+                ) : null}
+            </AnimatePresence>
             <nav
                 ref={navRef}
                 aria-label="Drawings on this board"
                 data-board-drawings
                 // the drawings framed as one group, so the row reads as the board's pages and not as more buttons
-                className="relative flex items-center gap-0.5 overflow-x-auto rounded-[7px] bg-surface-raised p-[2px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="relative flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-[7px] bg-surface-raised p-[2px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
                 <AnimatePresence initial={false}>
                     {state.drawings.map((d) => {
@@ -337,7 +375,7 @@ function DrawingsRow({ project, boardId }: { project: string; boardId: string })
                                 // chip that took it lit its focus ring at the next key, Shift for a sideways scroll too
                                 onMouseDown={(e) => e.preventDefault()}
                                 // a new ts each press, so picking the drawing already picked fits it again
-                                onClick={() => pick({ drawingId: d.id, ts: Date.now() })}
+                                onClick={() => pickId(d.id)}
                                 className={cn(
                                     // the ring sits inside: the row scrolls sideways, which clips anything outside it
                                     "relative flex h-[22px] flex-none cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
@@ -373,6 +411,11 @@ function DrawingsRow({ project, boardId }: { project: string; boardId: string })
                     })}
                 </AnimatePresence>
             </nav>
+            <AnimatePresence initial={false}>
+                {steppers ? (
+                    <StepButton key="next" step={1} to={stepDrawing(state.drawings, inView, 1)} onPick={pickId} />
+                ) : null}
+            </AnimatePresence>
         </MotionConfig>
     );
 }

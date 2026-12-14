@@ -408,23 +408,23 @@ function namesList(names: string[]): string {
     return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** The Close button under the ticked rows, or on the Agent tree's picked rows: how many agents and whole runs it
- *  closes, and how many of the sessions in them are working. */
+/** The Archive button under the ticked rows, or on the Agent tree's picked rows: how many agents and whole runs it
+ *  archives, and how many of the sessions in them are working. */
 export function closePickedLabel(rows: ClosePick[], runs: readonly CloseRunPick[] = []): string {
     const busy = working(everySession(rows, runs)).length;
-    return `Close ${closeCount(rows.length, runs.length)}${busy > 0 ? ` · ${busy} working` : ""}`;
+    return `Archive ${closeCount(rows.length, runs.length)}${busy > 0 ? ` · ${busy} working` : ""}`;
 }
 
-/** The toast once they closed: the one agent by name, else how many agents and runs. */
+/** The toast once they were archived: the one agent by name, else how many agents and runs. */
 export function closedPickedToast(rows: ClosePick[], runs: readonly CloseRunPick[] = []): string {
     return runs.length === 0 && rows.length === 1
-        ? `Closed ${rows[0].name}`
-        : `Closed ${closeCount(rows.length, runs.length)}`;
+        ? `Archived ${rows[0].name}`
+        : `Archived ${closeCount(rows.length, runs.length)}`;
 }
 
-/** What Close asks first when a session in it is working, or a run in it is not finished (an orchestrator lead between
- * wakes, a run waiting on a land or on you reads idle), naming each; null when neither, which closes at once: the
- * conversations stay under Conversations to resume. */
+/** What Archive asks first when a session in it is working, or a run in it is not finished (an orchestrator lead
+ * between wakes, a run waiting on a land or on you reads idle), naming each; null when neither, which archives at once:
+ * the conversations stay in History to resume. */
 export function closePickedConfirm(rows: ClosePick[], runs: readonly CloseRunPick[] = []): string | null {
     const names = working(everySession(rows, runs)).map((r) => r.name);
     const going = runs.filter((r) => !r.finished).map((r) => `"${r.title}"`);
@@ -432,11 +432,11 @@ export function closePickedConfirm(rows: ClosePick[], runs: readonly CloseRunPic
         const runsPart = `${namesList(going)} ${going.length === 1 ? "is" : "are"} still going`;
         if (names.length === 0) {
             return going.length === 1
-                ? `${runsPart}. Closing stops it and can't be undone; its conversations stay under Conversations.`
-                : `${runsPart}. Closing stops them and can't be undone; their conversations stay under Conversations.`;
+                ? `${runsPart}. Archiving stops it; its conversations stay in History.`
+                : `${runsPart}. Archiving stops them; their conversations stay in History.`;
         }
         const who = `${namesList(names)} ${names.length === 1 ? "is" : "are"} working`;
-        return `${who}, and ${runsPart}. Closing stops them and can't be undone; their conversations stay under Conversations.`;
+        return `${who}, and ${runsPart}. Archiving stops them; their conversations stay in History.`;
     }
     if (names.length === 0) {
         return null;
@@ -444,8 +444,8 @@ export function closePickedConfirm(rows: ClosePick[], runs: readonly CloseRunPic
     const one = names.length === 1;
     const who = namesList(names);
     return one
-        ? `${who} is working. Closing stops it mid-turn and can't be undone; its conversation stays under Conversations.`
-        : `${who} are working. Closing stops them mid-turn and can't be undone; their conversations stay under Conversations.`;
+        ? `${who} is working. Archiving stops it mid-turn; its conversation stays in History.`
+        : `${who} are working. Archiving stops them mid-turn; their conversations stay in History.`;
 }
 
 export interface RamBar {

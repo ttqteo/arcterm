@@ -953,6 +953,11 @@ function CodePanes({ model }: { model: AgentsViewModel }) {
                 onPointerUp={finishDrag}
                 onPointerCancel={cancelDrag}
                 onLostPointerCapture={cancelDrag}
+                onDoubleClick={() => {
+                    setDragWidth(null);
+                    persist({ ...prefs, width: CODE_SIDEBAR_DEFAULT_WIDTH });
+                }}
+                title="Drag to resize · double-click for the default width"
                 className={cn(
                     "group relative z-10 flex w-2 flex-none cursor-col-resize items-center justify-center bg-transparent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
                     compact && "hidden"
