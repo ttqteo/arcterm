@@ -26,6 +26,9 @@ type OutcomeData struct {
 	// anything. Consumers need it distinguishable from an ordinary failure because it is the only
 	// outcome that says the launch itself never got off the ground.
 	NoTranscript bool `json:"noTranscript,omitempty"`
+	// Output is the end of what the worker's terminal printed, for the engine's record of an exit that reported
+	// nothing; never posted.
+	Output string `json:"-"`
 }
 
 var ChildOutcomeHook func(context.Context, string, OutcomeData) error

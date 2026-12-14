@@ -154,7 +154,8 @@ func taskStatusCmd(taskID string) string {
 func wakeFact(s string) string {
 	for _, line := range strings.Split(s, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
-			return truncateText(line, MaxFailureDetailLen)
+			// a byte cut can split a rune, and a worker's terminal tail is full of them (⎿, …, spinners)
+			return strings.ToValidUTF8(truncateText(line, MaxFailureDetailLen), "")
 		}
 	}
 	return ""

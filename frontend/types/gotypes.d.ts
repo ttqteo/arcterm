@@ -246,6 +246,13 @@ declare global {
         account?: string;
     };
 
+    // wshrpc.AgentsMessagesQuery
+    type AgentsMessagesQuery = {
+        count: number;
+        before?: number;
+        answered?: boolean;
+    };
+
     // wshrpc.AmbientDecision
     type AmbientDecision = {
         dossierid: string;
@@ -991,6 +998,7 @@ declare global {
         answerts: number;
         transcriptpath?: string;
         harness?: string;
+        messages?: CommandGetSessionPeekRtnData;
     };
 
     // wshrpc.CommandAgentsSendData
@@ -3139,6 +3147,7 @@ declare global {
     type CommandPeerAgentsReadData = {
         machine: string;
         tab: string;
+        messages?: AgentsMessagesQuery;
     };
 
     // wshrpc.CommandPeerAgentsSendData
@@ -4693,6 +4702,7 @@ declare global {
         forwardedts?: number;
         mergeheldby?: string;
         verifyfailline?: string;
+        failuredetail?: string;
         heldreason?: string;
     };
 
@@ -6357,6 +6367,7 @@ declare global {
         pause?: RunPause;
         pausedunder?: string;
         lastresumedts?: number;
+        noautopauseuntil?: number;
     };
 
     // wshrpc.RunCloseResult

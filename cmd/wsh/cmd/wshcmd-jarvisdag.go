@@ -310,6 +310,10 @@ func taskLines(rtn *wshrpc.CommandDagStatusRtnData, now int64, tasks []waveobj.T
 		if t.State == orchestrate.TaskState_VerifyFailed && t.VerifyError != "" {
 			lines = append(lines, fmt.Sprintf("%s verify failed: %s", t.ID, t.VerifyError))
 		}
+		// why the task failed, a worker's exit code and last terminal lines among it: the lead retries or forwards from this
+		if td := taskDigestByID[t.ID]; t.State == orchestrate.TaskState_Failed && td.FailureDetail != "" {
+			lines = append(lines, fmt.Sprintf("%s failed (%s): %s", t.ID, t.LastFailureKind, td.FailureDetail))
+		}
 		// a refused merge wakes the lead here, so git's own words have to be here too
 		if t.MergeError != "" {
 			lines = append(lines, fmt.Sprintf("%s merge refused (attempt %d): %s", t.ID, t.MergeFailures, t.MergeError))

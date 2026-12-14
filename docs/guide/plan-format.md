@@ -96,11 +96,11 @@ Các dòng `Effort`, `Verify`, `Setup`, `Check`, `Final`, `Prototype` và tiêu 
   |---|---|
   | `0` | Qua. |
   | `3` | **Không kiểm chứng được.** Dòng cuối cùng của output trở thành lý do *unverified*. Không có lý do thì run ghi "exited 3, could not verify, and gave no reason". |
-  | khác, hoặc quá 30 phút ("timed out") | Final stage **thất bại**, kèm phần đuôi output. |
+  | khác, hoặc quá 30 phút ("timed out") | Final stage **thất bại**, kèm phần đuôi output. Khi `shots.json` đánh dấu bước `fail`, lỗi của stage (và wake của lead) mở đầu bằng danh sách mọi bước hỏng cùng các check đã gãy, vì đuôi output có thể đã mất chúng. |
 
 - Lệnh có thể ghi `ARC_FINAL_OUT/shots.json`: một mảng `{ "name": string, "files": string[], "steps": [{ "step": string, "state": "pass"|"fail"|"skip", "detail"?: string }] }`, mỗi phần tử một scenario, đường dẫn file tương đối với `ARC_FINAL_OUT` và dùng `/`. Cockpit hiện chúng thành ảnh chụp của run. Không có manifest (hoặc manifest quá 1 MiB, không parse được, hoặc có `state` khác ba giá trị trên) thì mỗi file `*.png` dưới `ARC_FINAL_OUT` thành một mục riêng, xếp theo path, không có step. Đường dẫn tuyệt đối, có ổ đĩa hoặc có `..` bị bỏ.
 - **Final là kiểm tra duy nhất với app đang chạy**, và không ai trong một run thực hiện bước kiểm tra thủ công. Vì vậy mỗi task thêm hoặc đổi một view, một trạng thái hiển thị (loading, empty, error, đã mất) hay một tương tác phải nêu trong tiêu chí chấp nhận **bước của scenario** cho thấy view hay thực hiện tương tác đó, thêm bước nếu chưa có, và dòng Final phải chạy scenario ấy. Một scenario chỉ mở surface hay panel chứa view thì không tính. Có `**Prototype:**` thì mỗi board trong thư mục của canvas cần một bước như vậy.
-- Worker của task nào đổi scenario mà Final chạy (hoặc view/tương tác của một bước) được dặn tự chạy đúng scenario đó trước khi báo xong.
+- Worker không tự dựng app hay chạy Final, kể cả thu hẹp về một scenario, trừ khi các bước của task bảo làm: Final là lần chạy app duy nhất của run. Task nào đổi scenario mà Final chạy (hoặc view/tương tác của một bước) thì worker viết bước đó theo code (hook, tên, chữ mà bước đọc), kiểm những gì chạy được không cần app, và ghi bước ấy vào Not verified: Final là lần chạy đầu của nó. Project có Final rẻ (một lệnh test, không dựng app) mà muốn worker tự chạy thì ghi lệnh thu hẹp đó vào bước của task.
 - Với repo này, Final là `node scripts/cdp/final-verify.mjs [scenario...]`: dựng một dev app riêng từ cây cuối, chạy các scenario `verify:ui` được nêu và viết `cdp-shots/`, `shots.json` và log vào `ARC_FINAL_OUT`. Mã thoát: `0` qua, `1` có scenario lỗi, `2` tên scenario không tồn tại, `3` không kiểm chứng được (không đặt `ARC_FINAL_OUT`, app không lên trong `ARC_FINAL_BOOT_MS` mặc định 10 phút, hoặc đợi khóa build quá `ARC_FINAL_LOCK_WAIT_MS`). Các final stage chạy **lần lượt** vì dùng chung thư mục `target` của cargo.
 
 ### Prototype
@@ -321,7 +321,7 @@ Ba đường, cùng một engine. Chi tiết theo dõi run ở [Orchestrator](or
 
    đường dẫn tuyệt đối; run được suy ra từ terminal, nơi khác thì thêm `--channel <id> --runid <id>`. Sau lần submit đầu tiên, engine review plan; nếu review không qua, lead sửa plan rồi chạy lại đúng lệnh này. Lệnh in `dag <id> submitted (N tasks, M lanes, longest chain K, parallelism P)`.
 
-   Sau một final stage thất bại, lead viết **fix plan** theo cùng định dạng và nộp bằng `wsh jarvis dag submit --round --plan <fix plan>`: các task của nó được nối vào dag. Fix plan chỉ mang task; các dòng Verify/Setup/Check/Final (nếu có) phải **trùng** với của run, khác thì bị từ chối. Fix round không qua plan review nhưng từng task vẫn được review.
+   Sau một final stage thất bại, lead viết **fix plan** theo cùng định dạng và nộp bằng `wsh jarvis dag submit --round --plan <fix plan>`: các task của nó được nối vào dag. Fix plan chỉ mang task; các dòng Verify/Setup/Check/Final (nếu có) phải **trùng** với của run, khác thì bị từ chối. Fix plan viết ngoài repository (ví dụ trong thư mục temp) được chép vào cây của run cạnh plan của run, thành `<plan>-fix-<vòng>.md`. Fix round không qua plan review nhưng từng task vẫn được review.
 
 `wsh jarvis dag submit --help` in đầy đủ định dạng này, kèm lời nhắc một run chỉ giữ một dag.
 

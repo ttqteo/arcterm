@@ -24,6 +24,22 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-15
+- [ ] (arcterm) **A run you resume by hand is not paused again for 30 minutes** (`runregulator` `decidePause`,
+  `runpause.Resume` sets `Run.NoAutoPauseUntil`; unit tests only, memory pressure never staged). With memory tight
+  enough that the regulator pauses a run (`runregulator: pausing run <id>` in waveapp.log), press Resume on it: it
+  keeps running, waveapp.log shows no second pause of that run for 30 minutes, and a resumed worker's first turn says
+  the pause stopped its background shells.
+- [ ] (arcterm) **dag status says why a worker's exit failed its task** (`HandleChildOutcome`'s task-failed row,
+  `failureDetailOf`; unit tests only). When a task fails `worker-exit-unreported`, `wsh jarvis dag status t-N` shows a
+  line `t-N failed (worker-exit-unreported): exited with code … ; its terminal ended: …`, the lead's wake carries the
+  same, and the task's worker time is not 0 s.
+- [ ] (arcterm) **A failed Final's error starts with its failing steps** (`failingFinalSteps` in
+  `pkg/orchestrate/finalshots.go`, f9fa60dce; Go tests only, never seen in the app). On the next run whose Final fails
+  on a scenario step: the run sheet's Final stage error and the lead's `the final stage failed` wake open with
+  `N steps failed in shots.json:` and one `- <scenario>: <step>` line per failing step, its broken checks under it,
+  before the output's tail. The pane should still read well with that block on top.
+
 ## 2026-12-14
 - [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`
   `canMoveInto`; scenario `sub-blocks` steps 10 and 11 drive the hit test with synthetic drag events and read the end
