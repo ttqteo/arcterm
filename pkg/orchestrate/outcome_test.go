@@ -573,3 +573,41 @@ func TestHandleChildOutcomeIgnoresAFailedExitAfterComplete(t *testing.T) {
 		})
 	}
 }
+
+// run fb1b4a93's chunk: a stalled task is retried and a new worker starts. The old attempt's worker then exits late,
+// failed or clean: the exit names a run the task no longer holds, so it fails, retries and wakes nothing, and the new
+// attempt runs on.
+func TestALateExitOfARetriedTasksOldWorkerLeavesTheNewAttemptAlone(t *testing.T) {
+	h := newChildOutcomeHarness(t, 1)
+	stubStopWorkers(t)
+	oldRun := h.loadDag(t).Tasks[0].RunID
+	if err := wstore.UpdateDag(h.ctx, h.dagID, func(g *waveobj.TaskGroup) error {
+		g.Tasks[0].State = TaskState_Stalled
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyActionBy(h.ctx, h.dagID, "t-0", "retry", ActionByLead, waveobj.RoutePin{}); err != nil {
+		t.Fatal(err)
+	}
+	retried := h.loadDag(t).Tasks[0]
+	if retried.State != TaskState_Running || retried.RunID == oldRun || len(h.workers) != 2 {
+		t.Fatalf("the retry starts a new worker: %+v, %d workers", retried, len(h.workers))
+	}
+	lead := newFakeLead(t)
+	for _, exit := range []jarvis.OutcomeData{{Status: "failed", Summary: "killed", ExitCode: 1}, {Status: "done"}} {
+		if err := HandleChildOutcome(h.ctx, h.workers[0], exit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := h.loadDag(t)
+	if task := g.Tasks[0]; task.State != TaskState_Running || task.RunID != retried.RunID || task.Attempts != retried.Attempts || g.Failures != 0 {
+		t.Fatalf("the old worker's exit counts against the new attempt: %+v, failures %d", task, g.Failures)
+	}
+	if len(h.workers) != 2 {
+		t.Fatalf("the old worker's exit started another worker: %d", len(h.workers))
+	}
+	if n := lead.countKind(waveobj.RunEventKindTaskFailed); n != 0 || len(lead.sends) != 0 {
+		t.Fatalf("the old worker's exit wrote %d task-failed rows and woke the lead with %q", n, lead.sends)
+	}
+}

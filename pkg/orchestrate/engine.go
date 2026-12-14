@@ -383,7 +383,7 @@ func autoRetryStalled(ctx context.Context, dagID string, s stalledTask) bool {
 	if err != nil {
 		log.Printf("schedule dag %s task %s: auto-retry of stalled task: %v", dagID, s.taskID, err)
 		if g != nil && s.hung != "" {
-			PostWake(ctx, g.ChannelId, g.RunID, s.hung)
+			PostTaskWake(ctx, g, s.taskID, s.runID, s.hung)
 		}
 		return false
 	}
@@ -648,10 +648,10 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 		// the failure scan needs a transcript; the lead judges, the engine does not act.
 		if t.State == TaskState_Running {
 			if reason, detail, flagged := checkProgress(ctx, t, runs[t.RunID], now); flagged {
-				taskID := t.ID
+				taskID, runID := t.ID, t.RunID
 				afterCommit = append(afterCommit, func() {
 					appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskSuspect, nil, detail)
-					PostWake(ctx, g.ChannelId, g.RunID, taskSuspectWake(taskID, reason))
+					PostTaskWake(ctx, g, taskID, runID, taskSuspectWake(taskID, reason))
 				})
 			}
 		}
@@ -773,7 +773,7 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 			})
 		}
 		if t.State == TaskState_Stalled && prevStates[t.ID] == TaskState_Running {
-			taskID := t.ID
+			taskID, runID := t.ID, t.RunID
 			// silence runs from the last write, or from spawn for a child that never wrote (the first-token stall)
 			since := t.LastActivity
 			if since == 0 {
@@ -795,7 +795,7 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 				publishDagEvent(DagEventTaskStalled, g, taskID)
 				appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskStalled, nil, map[string]any{"taskid": taskID})
 				if !retry && hung != "" {
-					PostWake(ctx, g.ChannelId, g.RunID, hung)
+					PostTaskWake(ctx, g, taskID, runID, hung)
 				}
 			})
 		}
@@ -834,7 +834,7 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 			}
 			afterCommit = append(afterCommit, func() {
 				appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskFailed, nil, map[string]any{"taskid": taskID, "runid": childRunID, "lastfailurekind": kind, "attempts": attempts})
-				PostWake(ctx, g.ChannelId, g.RunID, taskFailedWake(taskID, kind, why))
+				PostTaskWake(ctx, g, taskID, childRunID, taskFailedWake(taskID, kind, why))
 			})
 		}
 	}
@@ -917,9 +917,10 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 		return cleanupScheduleFailure(ctx, spawnCtx, g, recorded, spawned, err)
 	}
 	// registered once the claims are stored, still under the lock: an entry for a task the store never read as
-	// preparing would outlive a failed commit
-	for _, job := range claimed {
-		registerTreePrep(job.dagID, job.taskID)
+	// preparing would outlive a failed commit. Still under the action lock too, so a skip finds each prepare marked
+	// from here on (registerTreePrep)
+	for i := range claimed {
+		claimed[i].mark = registerTreePrep(claimed[i].dagID, claimed[i].taskID)
 	}
 	*jobs = append(*jobs, claimed...)
 	wcore.SendWaveObjUpdate(waveobj.MakeORef(waveobj.OType_Dag, g.OID))

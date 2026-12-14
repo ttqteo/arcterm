@@ -773,7 +773,7 @@ func TestRelaunchLeadCarriesTheHeldLines(t *testing.T) {
 	f := newRelaunchFixture(t)
 	wakes.lock.Lock()
 	rw := wakes.runLocked(f.channel, f.ownerID)
-	rw.lines = []string{failedLine}
+	rw.lines = []wakeLine{{text: failedLine}}
 	wakes.leadDiedLocked(f.ctx, f.ownerID, rw, leadNotRunningNote)
 	wakes.lock.Unlock()
 	PostWake(f.ctx, f.channel, f.ownerID, finishedLine)
@@ -1689,5 +1689,88 @@ func TestAPauseDuringALeadLaunchKeepsItsLinesWhenTheLaunchFails(t *testing.T) {
 		if !strings.Contains((*launched)[1], want) {
 			t.Fatalf("the new launch carries %q, got:\n%s", want, (*launched)[1])
 		}
+	}
+}
+
+// stubTaskRun has the waker read dag-1 with task t-1 on the worker run *cur.
+func stubTaskRun(t *testing.T, cur *string) {
+	t.Helper()
+	old := wakeDagFn
+	wakeDagFn = func(context.Context, string) (*waveobj.TaskGroup, error) {
+		return &waveobj.TaskGroup{OID: "dag-1", Tasks: []waveobj.TaskNode{{ID: "t-1", RunID: *cur}}}, nil
+	}
+	restoreAfterStages(t, func() { wakeDagFn = old })
+}
+
+var wakeDag = &waveobj.TaskGroup{OID: "dag-1", ChannelId: wakeChannel, RunID: wakeRun}
+
+// a wake about one attempt of a task, held while the lead works, is dropped once the task moves off that attempt: the
+// retry was the answer, and typed after it the line reads as if the new attempt failed
+func TestAHeldWakeAboutARetriedAttemptIsDropped(t *testing.T) {
+	f := newFakeLead(t)
+	ctx := context.Background()
+	cur := "run-old"
+	stubTaskRun(t, &cur)
+	f.state.State = baseds.AgentState_Working
+	PostTaskWake(ctx, wakeDag, "t-1", "run-old", taskWorkerGoneWake("t-1"))
+	PostWake(ctx, wakeChannel, wakeRun, "wake: merge conflict landing task t-2. git status")
+	cur = "run-new"
+	NoteLeadStatus(ctx, f.status(baseds.AgentState_Idle))
+	if len(f.sends) != 1 || f.sends[0] != "wake: merge conflict landing task t-2. git status" {
+		t.Fatalf("the line about the attempt the retry replaced is dropped and the rest goes, got %q", f.sends)
+	}
+	NoteLeadStatus(ctx, f.status(baseds.AgentState_Working))
+	PostTaskWake(ctx, wakeDag, "t-1", "run-new", taskWorkerGoneWake("t-1"))
+	NoteLeadStatus(ctx, f.status(baseds.AgentState_Idle))
+	if len(f.sends) != 2 || f.sends[1] != taskWorkerGoneWake("t-1") {
+		t.Fatalf("a line about the task's current attempt goes, got %q", f.sends)
+	}
+}
+
+// run fb1b4a93: the app restarted, the engine resumed the lead with its nudge, and a stall's "worker exited" wake was
+// typed 10 s later into the lead's input, which read idle from the resumed session's SessionStart. The lead's first
+// turn retried the task (20:31:54) and started a new worker (20:32:19); it then read the wake as if that worker had
+// died. Wakes now wait for a just-started lead's first turn, and the stall's line is gone by the time it ends.
+func TestAStallWakeForAResumedLeadIsNotReadAfterItsRetry(t *testing.T) {
+	f := newFakeLead(t)
+	ctx := context.Background()
+	cur := "run-old"
+	stubTaskRun(t, &cur)
+	wakes.leadRestarted(wakeChannel, wakeRun)
+	f.state.State, f.state.Hook = baseds.AgentState_Idle, sessionStartHook
+	f.now += 10_000
+	PostTaskWake(ctx, wakeDag, "t-1", "run-old", taskWorkerGoneWake("t-1"))
+	tickWakes(ctx)
+	if len(f.sends) != 0 {
+		t.Fatalf("a resumed lead idle from SessionStart has not begun its first message; nothing is typed, got %q", f.sends)
+	}
+	// the nudge's turn: the lead reads dag status and retries the stalled task, which starts a new worker
+	NoteLeadStatus(ctx, f.status(baseds.AgentState_Working))
+	f.now += 25_000
+	cur = "run-new"
+	f.state.Hook = "Stop"
+	NoteLeadStatus(ctx, f.status(baseds.AgentState_Idle))
+	if len(f.sends) != 0 {
+		t.Fatalf("the stall's wake is about the attempt the lead's retry replaced, got %q", f.sends)
+	}
+	if f.countKind(waveobj.RunEventKindLeadWoken) != 0 {
+		t.Fatalf("no wake was typed, got %+v", f.rows)
+	}
+}
+
+// a lead that never begins its first message (its prompt was lost) still gets its wakes once the wait is over
+func TestAJustStartedLeadsWakesWaitNoLongerThanTheFirstTurnWait(t *testing.T) {
+	f := newFakeLead(t)
+	ctx := context.Background()
+	wakes.leadRestarted(wakeChannel, wakeRun)
+	f.state.State, f.state.Hook = baseds.AgentState_Idle, sessionStartHook
+	PostWake(ctx, wakeChannel, wakeRun, failedLine)
+	if len(f.sends) != 0 {
+		t.Fatalf("held while the first message may still begin, got %q", f.sends)
+	}
+	f.now += LeadFirstTurnWait.Milliseconds()
+	tickWakes(ctx)
+	if len(f.sends) != 1 || f.sends[0] != failedLine {
+		t.Fatalf("typed once the wait is over, got %q", f.sends)
 	}
 }

@@ -399,7 +399,7 @@ func prepareActionLocked(ctx context.Context, dagID, taskID, action string, targ
 		}
 		// before the worker's run is cancelled: a refused retry leaves the task and its run as they were
 		if !retryable(task.State) {
-			return nil, retryRefusal(task)
+			return nil, retryRefusal(task, HeldBack(dagID)[taskID])
 		}
 	case "escalate":
 		owner, err := wstore.GetRun(ctx, g.ChannelId, g.RunID)
@@ -457,8 +457,15 @@ func cancelReviewRun(ctx context.Context, g *waveobj.TaskGroup, task *waveobj.Ta
 	return run, nil
 }
 
-// retryRefusal is the error of a retry from a state it would lose work from, saying what to do there instead.
-func retryRefusal(task *waveobj.TaskNode) error {
+// retryRefusal is the error of a retry from a state it would lose work from, saying what to do there instead. held is
+// why the last dispatch held the task back (HeldBack), "" when it did not.
+//
+// A task the worker cap or the memory gate holds stays refused, with the hold named, rather than forced past it (run
+// ebf318c1): it has not started, so a retry has nothing to start over, and either gate holds it only while other
+// workers run. The cap lets each run its share; the memory gate holds a task only beside a live worker of its own run
+// (workerGrant, since d561ef671, the fix for the run's 1h20m starve), and forcing it would put a worker on a machine
+// the gate judged short of memory. A skip drops a held task like any pending one (skippable, since 078afd010).
+func retryRefusal(task *waveobj.TaskNode, held string) error {
 	id := task.ID
 	var instead string
 	switch task.State {
@@ -478,6 +485,9 @@ func retryRefusal(task *waveobj.TaskNode) error {
 		instead = "it was skipped, and a skipped task stays skipped"
 	case TaskState_Pending, TaskState_Ready:
 		instead = "it has not started: the engine dispatches it when a slot is free"
+		if held != "" {
+			instead = fmt.Sprintf("it has not started: the engine holds it back because %s, and starts it once a worker of its run or another run ends; nothing starts it sooner. `wsh jarvis dag skip %s` drops it", held, task.ID)
+		}
 	default:
 		instead = "only a running, stalled, failed or review-failed task can start over"
 	}
