@@ -267,7 +267,7 @@ describe("canDrop", () => {
         expect(canDrop({ pinned: false, project: "y" }, g, "project")).toBe(true);
         expect(canDrop({ pinned: false, project: "x" }, g, "flat")).toBe(true);
     });
-    it("admits a gap across projects in By work as Flat does", () => {
+    it("admits a gap across projects in By work as No grouping does", () => {
         const g = gap({ project: "y", pinnedAbove: false, pinnedBelow: false });
         const drag = { pinned: false, project: "x" };
         expect(canDrop(drag, g, "work")).toBe(true);

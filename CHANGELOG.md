@@ -38,6 +38,12 @@ and a picture given to a line that is not big.
 - In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
   that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
 
+### Fixed
+
+- With Auto sort on in By work, an agent the model keeps leaving out of every block is now asked about at most six
+  times, then stays in Other until arcterm restarts. Before, it cost a model call every half hour for as long as the
+  agent was on screen. A missing Background AI key does not count toward the six.
+
 ## 1.18.24 — 2026-12-14
 
 ### Changed
