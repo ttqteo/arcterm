@@ -254,7 +254,7 @@ import {
     useCouncils,
 } from "./councilstore";
 import { detachedReadingAtom, dismissDetached, useDetachedPoll } from "./detachedstore";
-import { devRosterAtom } from "./devmock";
+import { devRosterAtom, devRosterReadyAtom } from "./devmock";
 import { DigitHint } from "./digithint";
 import { parseDocReview } from "./docreview";
 import { openReview } from "./docreviewstore";
@@ -5754,14 +5754,17 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         [mode, blockPlaces, effortTitles, blockOrder, minute, madeBlocks, blockParents]
     );
     // The links prune (agentgroupstore.ts syncBlockLinks): on every change of the places, the links, the roster or the
-    // initiatives, in any mode, once the roster has seeded (an empty roster would read as "no agent is anywhere"). The roster
-    // is every agent the sidebar's source holds, asleep ones too, never the drawn rows (a project filter cuts those); the
+    // initiatives, in any mode, once the roster is ready (devRosterReadyAtom: seeded, and in a dev build the fixture fetch
+    // settled). Seeded alone is not enough: until a dev fixture lands, devRosterAtom is still the live roster, which does
+    // not hold the fixture's agents, so the prune would read every link as dead and write it away on each boot. The roster is
+    // every agent the sidebar's source holds, asleep ones too, never the drawn rows (a project filter cuts those); the
     // initiatives are passed only when the Brief loaded them in full, so one it has not loaded is not read as gone. Both are
     // read as strings, so a redraw comes only when a block could change; the write happens only when the map changes.
     const rosterKey = useAtomValue(blockRosterKeyAtom);
     const effortsKey = useAtomValue(blockEffortsKeyAtom);
+    const rosterReady = useAtomValue(devRosterReadyAtom);
     useEffect(() => {
-        if (!seeded) {
+        if (!rosterReady) {
             return;
         }
         const live: LiveAgent[] = globalStore
@@ -5769,7 +5772,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             .map((a) => ({ sessionId: laterKey(a.transcriptPath), effortId: a.effortId }));
         const efforts = effortsKey == null ? undefined : new Set(effortsKey === "" ? [] : effortsKey.split("\n"));
         void syncBlockLinks(live, efforts);
-    }, [seeded, rosterKey, effortsKey, blockPlaces, blockParents]);
+    }, [rosterReady, rosterKey, effortsKey, blockPlaces, blockParents]);
     // the line under the Other block while the grouping turn has no key to run on, whether Auto sort is on, and the
     // divider being renamed
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
