@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.15 — 2026-12-14
+
 ### Changed
 
 - In By work, a folded block also keeps its working agents and those with a turn you have not read in view, besides
