@@ -42,9 +42,10 @@ type treePrep struct {
 }
 
 // treePrepJob is what the prepare of one claimed task needs, copied out of the dag the claiming pass held: the prepare
-// runs once the lock is released and reads none of it again.
+// runs once the lock is released and reads none of it again. mark is the one its registration made.
 type treePrepJob struct {
 	dagID, taskID, ownerID, projectPath, key, spawnBase, setup, setupLabel string
+	mark                                                                   *prepMark
 }
 
 func newTreePrepJob(g *waveobj.TaskGroup, owner *waveobj.Run, taskID, spawnBase string) treePrepJob {
@@ -59,22 +60,38 @@ func newTreePrepJob(g *waveobj.TaskGroup, owner *waveobj.Run, taskID, spawnBase 
 // no worker admission: a committed preparing task counts toward the live-worker cap through busyTaskIDs.
 //
 // inFlight is kept apart from the entries: the pass after a skip, or the cancel itself, drops an entry while its prepare
-// still runs, and the prepare is still using the lane's tree. It holds a channel per running prepare, closed when
-// prepareTaskTree returns.
+// still runs, and the prepare is still using the lane's tree. It holds one mark per prepare, from its registration until
+// prepareTaskTree returns, or until a skip withdraws it before it started.
 var treePreps = struct {
 	sync.Mutex
 	byKey    map[string]*treePrep
-	inFlight map[string]chan struct{}
-}{byKey: make(map[string]*treePrep), inFlight: make(map[string]chan struct{})}
+	inFlight map[string]*prepMark
+}{byKey: make(map[string]*treePrep), inFlight: make(map[string]*prepMark)}
+
+// prepMark is one prepare's place in inFlight: queued from its registration, started once prepareTaskTree takes it, or
+// withdrawn by a skip before that. done is closed once it is over: returned, withdrawn or handed back unrun. Its fields
+// are read and written under treePreps' lock.
+type prepMark struct {
+	done      chan struct{}
+	started   bool
+	withdrawn bool
+}
 
 func treePrepKey(dagID, taskID string) string {
 	return dagID + "/" + taskID
 }
 
-func registerTreePrep(dagID, taskID string) {
+// registerTreePrep records a claimed task's prepare and returns its mark, queued. The caller registers while the pass
+// that claimed the task still holds the dag's action lock (scheduleLocked), so no skip lands between the claim and the
+// mark: a skip finds the prepare queued and withdraws it (withdrawTreePrep), or started and waits for it.
+func registerTreePrep(dagID, taskID string) *prepMark {
+	key := treePrepKey(dagID, taskID)
+	mark := &prepMark{done: make(chan struct{})}
 	treePreps.Lock()
 	defer treePreps.Unlock()
-	treePreps.byKey[treePrepKey(dagID, taskID)] = &treePrep{}
+	treePreps.byKey[key] = &treePrep{}
+	treePreps.inFlight[key] = mark
+	return mark
 }
 
 // treePrepFor is a copy of the entry, so a reader never races the prepare writing it.
@@ -88,33 +105,78 @@ func treePrepFor(dagID, taskID string) (treePrep, bool) {
 	return *p, true
 }
 
-// beginTreePrep marks the task's prepare as running and returns the func that marks it over, for a defer. It is called
-// when the prepare starts, not when its entry is registered: a pass's jobs run after autoRetryStalled, which takes the
-// action lock a skip holds while it waits, so a mark made at the registration could be waited on behind that lock. A
-// skip that lands between the registration and the prepare's start is therefore not held for the prepare.
-func beginTreePrep(dagID, taskID string) func() {
-	key := treePrepKey(dagID, taskID)
-	done := make(chan struct{})
+// beginTreePrep starts job's prepare and returns the func that marks it over, for a defer; ok is false, and nothing is
+// started, for a prepare a skip withdrew, which must not touch the tree. A job no pass registered gets a mark here.
+func beginTreePrep(job treePrepJob) (end func(), ok bool) {
+	key := treePrepKey(job.dagID, job.taskID)
 	treePreps.Lock()
-	treePreps.inFlight[key] = done
-	treePreps.Unlock()
-	return func() {
-		treePreps.Lock()
-		// a later prepare of the task may have taken the mark over
-		if treePreps.inFlight[key] == done {
-			delete(treePreps.inFlight, key)
-		}
-		treePreps.Unlock()
-		close(done)
+	mark := job.mark
+	if mark == nil {
+		mark = &prepMark{done: make(chan struct{})}
+		treePreps.inFlight[key] = mark
 	}
+	if mark.withdrawn {
+		treePreps.Unlock()
+		return nil, false
+	}
+	mark.started = true
+	treePreps.Unlock()
+	return func() { endTreePrep(key, mark, false) }, true
 }
 
-// waitTreePrep waits, up to limit, for the task's prepare that is running to return, and returns at once when none is.
-// It is for a step that must not touch the lane's tree while a prepare checks it out or runs Setup in it. A prepare
-// takes neither the dag lock nor the action lock (taskActions), so a step that holds the action lock can wait for it.
+// endTreePrep marks a prepare over, as returned or, with unrun, as handed back before it started, and wakes what waits
+// for it. A mark already over (withdrawn) is left as it is.
+func endTreePrep(key string, mark *prepMark, unrun bool) {
+	treePreps.Lock()
+	if unrun && (mark.started || mark.withdrawn) {
+		treePreps.Unlock()
+		return
+	}
+	mark.withdrawn = mark.withdrawn || unrun
+	// a later prepare of the task may have taken the key over
+	if treePreps.inFlight[key] == mark {
+		delete(treePreps.inFlight, key)
+	}
+	treePreps.Unlock()
+	close(mark.done)
+}
+
+// withdrawTreePrep takes back the task's prepare when it is registered and has not started: it will not check the tree
+// out or run Setup, and its entry reads requeued, so the next locked pass sends the task back to pending untried if the
+// skip that withdrew it does not land. It reports whether it withdrew one; a started prepare is left to finish.
+//
+// A skip withdraws a queued prepare rather than wait for it: the tick that claimed the task runs its prepares after
+// autoRetryStalled, which waits for the action lock the skip holds, so the wait would last its whole bound. That is why
+// the mark used to be made only when the prepare started, which left a skip landing before the start unheld: it rewound
+// the lane, and the prepare then checked a stray tree out for the skipped task (run be6d4584 t-6).
+func withdrawTreePrep(dagID, taskID string) bool {
+	key := treePrepKey(dagID, taskID)
+	treePreps.Lock()
+	mark := treePreps.inFlight[key]
+	if mark == nil || mark.started {
+		treePreps.Unlock()
+		return false
+	}
+	mark.withdrawn = true
+	delete(treePreps.inFlight, key)
+	if p, ok := treePreps.byKey[key]; ok {
+		*p = treePrep{done: true, requeue: true}
+	}
+	treePreps.Unlock()
+	close(mark.done)
+	return true
+}
+
+// waitTreePrep waits, up to limit, for the task's prepare to return, and returns at once when none is registered. It is
+// for a step that must not touch the lane's tree while a prepare checks it out or runs Setup in it. A started prepare
+// takes neither the dag lock nor the action lock (taskActions), so a step that holds the action lock can wait for it;
+// a queued one waits for the tick that registered it, so such a step withdraws it first (withdrawTreePrep).
 func waitTreePrep(ctx context.Context, dagID, taskID string, limit time.Duration) error {
 	treePreps.Lock()
-	done := treePreps.inFlight[treePrepKey(dagID, taskID)]
+	var done chan struct{}
+	if mark := treePreps.inFlight[treePrepKey(dagID, taskID)]; mark != nil {
+		done = mark.done
+	}
 	treePreps.Unlock()
 	if done == nil {
 		return nil
@@ -186,9 +248,16 @@ func treePrepCount(dagID string) int {
 // so the jobs after it are handed back without running, as the loop's break did while Setup held the lock.
 func prepareTrees(ctx context.Context, jobs []treePrepJob) {
 	for i, job := range jobs {
-		prepareTaskTree(ctx, job)
+		// a withdrawn prepare's entry reads requeued too, but no Setup answered it
+		if !prepareTaskTree(ctx, job) {
+			continue
+		}
 		if p, ok := treePrepFor(job.dagID, job.taskID); ok && p.requeue {
 			for _, later := range jobs[i+1:] {
+				// the mark first: once the entry reads requeued a pass may claim the task again and mark it anew
+				if later.mark != nil {
+					endTreePrep(treePrepKey(later.dagID, later.taskID), later.mark, true)
+				}
 				finishTreePrep(later.dagID, later.taskID, treePrep{requeue: true})
 			}
 			return
@@ -196,12 +265,16 @@ func prepareTrees(ctx context.Context, jobs []treePrepJob) {
 	}
 }
 
-// prepareTaskTree checks out the task's lane tree and runs Setup in it, without the dag lock. It writes the filesystem
-// and the registry only: what belongs on the dag (a failure, leftover trees, a requeue) is written by the next locked
-// pass, from the entry.
-func prepareTaskTree(ctx context.Context, job treePrepJob) {
+// prepareTaskTree checks out the task's lane tree and runs Setup in it, without the dag lock, and reports whether it
+// ran: a prepare a skip withdrew before it started does nothing. It writes the filesystem and the registry only: what
+// belongs on the dag (a failure, leftover trees, a requeue) is written by the next locked pass, from the entry.
+func prepareTaskTree(ctx context.Context, job treePrepJob) bool {
+	end, ok := beginTreePrep(job)
+	if !ok {
+		return false
+	}
 	// ends with the tree's removal below, so a step waiting on it (a skip's rewind) never meets a half-made tree
-	defer beginTreePrep(job.dagID, job.taskID)()
+	defer end()
 	wtCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), worktreePrepTimeout)
 	defer cancel()
 	out, tree := prepareTree(ctx, wtCtx, job)
@@ -209,17 +282,18 @@ func prepareTaskTree(ctx context.Context, job treePrepJob) {
 	// outcome
 	finishTreePrep(job.dagID, job.taskID, out)
 	if tree == "" {
-		return
+		return true
 	}
 	// Cancel removes every tree it finds, and this one may not have existed yet when it ran
 	if g, err := wstore.GetDag(ctx, job.dagID); err == nil && g.Status == DagStatus_Cancelled {
 		if _, err := os.Stat(tree); err != nil {
-			return
+			return true
 		}
 		if err := removeWorktreeDir(context.WithoutCancel(ctx), job.projectPath, tree); err != nil {
 			log.Printf("schedule dag %s task %s: removing the tree prepared for a cancelled dag: %v", job.dagID, job.taskID, err)
 		}
 	}
+	return true
 }
 
 // prepareTree checks out job's lane tree on wtCtx and runs Setup in it on its own SetupTimeout, and returns the outcome

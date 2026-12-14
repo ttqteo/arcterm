@@ -77,7 +77,7 @@ func TestApplyAutonomousSwitchOnAnswersLeadQuestionInBackground(t *testing.T) {
 	if len(f.sends) != 0 {
 		t.Fatalf("the ON wake waits while the lead's own question is open, got %q", f.sends)
 	}
-	if rw := wakes.runs[wakeRun]; rw == nil || len(rw.lines) != 1 || rw.lines[0] != jarvis.AutonomousOnWake {
+	if rw := wakes.runs[wakeRun]; rw == nil || len(rw.lines) != 1 || rw.lines[0].text != jarvis.AutonomousOnWake {
 		t.Fatalf("the ON wake is held for the lead, got %+v", rw)
 	}
 }
@@ -101,7 +101,7 @@ func TestApplyAutonomousSwitchOnRefusedAnswerLeavesQuestionToHuman(t *testing.T)
 	if _, ok := agentask.GlobalRegistry.Get(leadAskOref()); !ok {
 		t.Fatal("the lead's question stays pending for the human")
 	}
-	if rw := wakes.runs[wakeRun]; rw == nil || len(rw.lines) != 1 || rw.lines[0] != jarvis.AutonomousOnWake {
+	if rw := wakes.runs[wakeRun]; rw == nil || len(rw.lines) != 1 || rw.lines[0].text != jarvis.AutonomousOnWake {
 		t.Fatalf("the ON wake is still posted, got %+v", rw)
 	}
 }
@@ -207,7 +207,7 @@ func TestApplyAutonomousSwitchOffWakesAndMovesNothing(t *testing.T) {
 	if err := ApplyAutonomousSwitch(context.Background(), wakeChannel, wakeRun, false); err != nil {
 		t.Fatalf("OFF: %v", err)
 	}
-	if rw := wakes.runs[wakeRun]; rw == nil || len(rw.lines) != 1 || rw.lines[0] != jarvis.AutonomousOffWake {
+	if rw := wakes.runs[wakeRun]; rw == nil || len(rw.lines) != 1 || rw.lines[0].text != jarvis.AutonomousOffWake {
 		t.Fatalf("OFF posts AutonomousOffWake, got %+v", rw)
 	}
 	got, _ := agentask.GlobalRegistry.Get(held)

@@ -219,7 +219,7 @@ func heldRerunWakes(lead *fakeLead) int {
 	}
 	for _, rw := range wakes.runs {
 		for _, line := range rw.lines {
-			if strings.HasPrefix(line, finalRerunWakeHead) {
+			if strings.HasPrefix(line.text, finalRerunWakeHead) {
 				n++
 			}
 		}

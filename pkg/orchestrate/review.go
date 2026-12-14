@@ -504,10 +504,10 @@ func routeDownstream(ctx context.Context, g *waveobj.TaskGroup, from, note strin
 func failReview(ctx context.Context, g *waveobj.TaskGroup, t *waveobj.TaskNode, reason string, afterCommit *[]func()) {
 	t.State = TaskState_ReviewFailed
 	t.ReviewNote = reason
-	taskID, round := t.ID, t.ReviewRound
+	taskID, runID, round := t.ID, t.RunID, t.ReviewRound
 	*afterCommit = append(*afterCommit, func() {
 		appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskReviewFailed, nil, map[string]any{"taskid": taskID, "note": reason, "round": round, "final": true})
-		PostWake(ctx, g.ChannelId, g.RunID, reviewFailedWake(taskID, reason))
+		PostTaskWake(ctx, g, taskID, runID, reviewFailedWake(taskID, reason))
 	})
 }
 
