@@ -7,7 +7,7 @@
 // boards); the body numbers the decisions in the design's order with each board under the decision it illustrates, then
 // lists the boards of parts not decided yet under `Open parts`. Each board is a card that draws its page small, always (the
 // pages load only while this tab is on screen, lazily, so the RAM is this one panel's); a card opens it large in the dialog over the
-// agent's cell (openChatBoard, ChatBoardDialog in brainstormbandview.tsx), and takes that board as seen; opening the tab
+// agent's cell (openTabBoard, ChatBoardDialog in brainstormbandview.tsx), and takes that board as seen; opening the tab
 // takes none as seen. What is drawn comes from railbrainstorm.ts (the rows and the state it is in) over brainstormband.ts.
 //
 // The root is data-owns-keys, so the dispatcher counts focus in it as editable and the single-key bindings stand down;
@@ -27,7 +27,7 @@ import type { AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState } from "./bgactivity";
 import { useBoardDrawn } from "./boarddrawn";
 import type { BandBoard } from "./brainstormband";
-import { openBrainstorm, openChatBoard } from "./brainstormbandview";
+import { openBrainstorm, openTabBoard } from "./brainstormbandview";
 import { brainstormAtom, brainstormBandAtom } from "./brainstormstore";
 import { boardUrl, DEFAULT_BOARD_H, DEFAULT_BOARD_W } from "./canvasmodel";
 import { machineServersReadingAtom } from "./machineserversstore";
@@ -55,7 +55,7 @@ export function RailBrainstormPane({ agent }: { model: AgentsViewModel; agent: A
         if (e.key === "b") {
             e.preventDefault();
             e.stopPropagation();
-            openBrainstorm(agent.id);
+            openBrainstorm(agent);
         }
     };
 
@@ -80,7 +80,7 @@ export function RailBrainstormPane({ agent }: { model: AgentsViewModel; agent: A
                         type="button"
                         data-rail-brainstorm-open
                         title={`Open in Brainstorm (${formatChordString("b")})`}
-                        onClick={() => openBrainstorm(agent.id)}
+                        onClick={() => openBrainstorm(agent)}
                         className="flex flex-none cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent p-0 text-[11.5px] text-muted outline-none hover:text-ink-hi focus-visible:ring-2 focus-visible:ring-accent"
                     >
                         Open
@@ -198,7 +198,7 @@ function BoardChip({ agent, board }: { agent: AgentVM; board: BandBoard }) {
     const width = rect?.width ?? 0;
     const scale = width > 0 ? width / w : 0;
     const { frameRef, drawn, onLoad } = useBoardDrawn(board.name, scale > 0 ? src : null);
-    const open = () => openChatBoard(agent.id, board.name);
+    const open = () => openTabBoard(agent, board.name);
     // a div with the button role, not a <button>: a button may not hold the iframe
     return (
         <div
