@@ -319,12 +319,18 @@ const setupMarkerName = "arc-setup-done"
 
 // setupMarkerPath is wt's Setup marker, "" when git cannot name wt's admin dir.
 func setupMarkerPath(ctx context.Context, wt string) string {
+	return treeAdminFile(ctx, wt, setupMarkerName)
+}
+
+// treeAdminFile is the file name in wt's git admin dir, which goes with the tree's registration; "" when git cannot
+// name that dir.
+func treeAdminFile(ctx context.Context, wt, name string) string {
 	dir, err := git(ctx, wt, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		log.Printf("finding the git dir of %s: %v", wt, err)
 		return ""
 	}
-	return filepath.Join(dir, setupMarkerName)
+	return filepath.Join(dir, name)
 }
 
 // treeSetUp reports whether Setup passed in wt. A tree it cannot tell about is not set up, so Setup runs again.
