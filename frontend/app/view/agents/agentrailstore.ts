@@ -21,6 +21,7 @@ import {
     openFile,
     openSummary,
     panelFor,
+    RAIL_BRAINSTORM_DEFAULT_PX,
     RAIL_HAS_NONE,
     RAIL_WIDE_DEFAULT_PX,
     railSummaryShown,
@@ -29,6 +30,7 @@ import {
     type FileRef,
     type PanelState,
     type RailHas,
+    type RailShown,
     type RailTab,
     type ResizableTab,
 } from "./agentrailtabs";
@@ -57,11 +59,26 @@ export const railMdModeAtom = atomWithStorage<"preview" | "source">("agent.rail.
 // back on, since showing the change is why that file was clicked; session-scoped like the panels
 export const railDiffOnAtom = atom(true);
 
-// File and Transcript are both wide and read and write the one remembered width
+// the Brainstorm tab's own remembered width, wider than File's by default (RAIL_BRAINSTORM_DEFAULT_PX): dragging it leaves
+// File's as it was
+export const railBrainstormWidthAtom = atomWithStorage<number>(
+    "agent.rail.brainstormWidth",
+    RAIL_BRAINSTORM_DEFAULT_PX,
+    undefined,
+    { getOnInit: true }
+) as PrimitiveAtom<number>;
+
+// File and Transcript are both wide and read and write the one remembered width; Brainstorm reads and writes its own
 export const railWidthAtoms: Record<ResizableTab, PrimitiveAtom<number>> = {
     file: railWideWidthAtom,
     transcript: railWideWidthAtom,
+    brainstorm: railBrainstormWidthAtom,
 };
+
+// what the details rail draws now: whose rail it is and which tab (AgentDetailsRail sets it, and clears it while it still
+// holds its own value). Chat reads it through railShows to know the rail holds the Brainstorm tab. Null while no details
+// rail is drawn.
+export const railShownAtom = atom<RailShown | null>(null) as PrimitiveAtom<RailShown | null>;
 
 // the width while a grip is dragged: committed to that tab's width atom on release (one grip shows at a time)
 export const railWideDragAtom = atom<number | null>(null) as PrimitiveAtom<number | null>;
@@ -127,10 +144,19 @@ export function openRailAsk(agentId: string): void {
     globalStore.set(railVisibleAtom, true);
 }
 
-// Opens the rail on the agent's Brainstorm tab. The caller has checked that a brainstorm is attached.
-export function openRailBrainstorm(agentId: string): void {
+// the agent whose Brainstorm tab should take focus when it next shows; the pane clears it, as the Initiative pane clears
+// railInitiativeFocusAtom
+export const railBrainstormFocusAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+// Opens the rail on the agent's Brainstorm tab. The caller has checked that a brainstorm is attached. `focus`: the tab takes
+// the keyboard focus when it shows (railBrainstormFocusAtom), so its letter keys work at once; the first open of a
+// brainstorm leaves the focus where it was.
+export function openRailBrainstorm(agentId: string, focus = false): void {
     update(agentId, (p) => selectTab(p, "brainstorm", { ...RAIL_HAS_NONE, brainstorm: true }));
     globalStore.set(railVisibleAtom, true);
+    if (focus) {
+        globalStore.set(railBrainstormFocusAtom, agentId);
+    }
 }
 
 // the Initiative tab section a caller asked to show, per agent; the pane clears it once it has unfolded it

@@ -13,7 +13,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { makeFeBlockRouteId } from "@/app/store/wshrouter";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn } from "@/util/util";
-import { atom, useAtomValue, type Atom } from "jotai";
+import { atom, useAtom, useAtomValue, type Atom } from "jotai";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { getProcExitAtom } from "./agentcontrollerstore";
@@ -21,6 +21,7 @@ import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { Check, KickoffBar } from "./brainstormcheck";
 import { useCheckTimes } from "./brainstormchecktimes";
+import { DecidedRail } from "./brainstormdecided";
 import { BrainstormHints } from "./brainstormhintscard";
 import {
     bodyBeyondGist,
@@ -28,7 +29,6 @@ import {
     checkClock,
     checkSpan,
     decisionParts,
-    designUnder,
     droppedQuestion,
     editLock,
     exitedSummary,
@@ -46,6 +46,7 @@ import {
     procExited,
     resumeLaunch,
     reviewHead,
+    talkInRail,
     unseenSince,
     type BrainstormAction,
     type BrainstormFile,
@@ -53,11 +54,11 @@ import {
     type BuilderCheckRecord,
     type BuilderCheckView,
     type EditLock,
-    type HistoryRow,
     type PartView,
     type Unseen,
 } from "./brainstormmodel";
 import { BrainstormRail, RailRow, type RailFocus } from "./brainstormrail";
+import { designFocusAtom, leaveDesign } from "./brainstormroute";
 import { RunStep } from "./brainstormrun";
 import { sendBrainstorm } from "./brainstormsend";
 import {
@@ -65,14 +66,12 @@ import {
     brainstormSeenAtom,
     dismissBrainstorm,
     markBrainstormSeen,
-    openBrainstormDesign,
     shownBrainstormFile,
     updateBrainstorm,
     type BrainstormState,
 } from "./brainstormstore";
 import {
     ChangeDiff,
-    CheckMark,
     CHIP,
     DesignHead,
     DOT,
@@ -82,20 +81,16 @@ import {
     DOT_YOURS,
     ERROR_LINE,
     FIELD,
-    JudgingMain,
     LineBar,
-    LINK,
     lockTitle,
     onEnter,
     PART_BTN,
-    QuestionMain,
     SaidLine,
     SECTION_HEAD,
     SMALL_DOT,
     StaleBanner,
     Toolbar,
     useAction,
-    WorkingMain,
 } from "./brainstormui";
 import { EdgeState, EXPLAINER } from "./canvaspane";
 import { runtimeStartupCommand, type Runtime } from "./launch";
@@ -132,11 +127,12 @@ export function BrainstormPane({ model, agent }: { model: AgentsViewModel; agent
         return null;
     }
     const f = shownBrainstormFile(s);
+    const exited = procExited(exit, agent.sleeping);
     const view = paneView({
         file: f,
         error: s.error,
         removed: s.removed,
-        exited: procExited(exit, agent.sleeping),
+        exited,
         showDesign: s.showDesign,
         board: s.board,
     });
@@ -172,35 +168,41 @@ export function BrainstormPane({ model, agent }: { model: AgentsViewModel; agent
                     </EdgeState>
                 </>
             ) : (
-                <Design agent={agent} s={s} f={f} nowAtom={model.nowAtom} />
+                <Design agent={agent} s={s} f={f} talk={talkInRail(f, s, exited)} nowAtom={model.nowAtom} />
             )}
         </motion.div>
     );
 }
 
+// The design phase's center: the design, the line box and the kickoff's approve bar, always. The question, the judge's wait
+// and the agent writing are the right rail's Brainstorm tab's while `talk` holds (talkInRail), so they are never drawn here;
+// the tab's links open this design over Chat or the terminal (designFocusAtom, brainstormroute.ts).
 function Design({
     agent,
     s,
     f,
+    talk,
     nowAtom,
 }: {
     agent: AgentVM;
     s: BrainstormState;
     f: BrainstormFile;
+    // the talk phase: the question lives in the rail, so this is the design opened over Chat or the terminal
+    talk: boolean;
     nowAtom: Atom<number>;
 }) {
     const partsRef = useRef<HTMLDivElement>(null);
-    // a part to scroll to once the design is drawn: a link in the rail or over the question opens it first
+    // a part to scroll to once the design is drawn: a link in the rail opens it first
     const [target, setTarget] = useState<string | null>(null);
-    // the design's rows the user opened or closed; kept here so they survive the question taking the main area
+    // the design's rows the user opened or closed
     const [opened, setOpened] = useState<Record<string, boolean>>({});
     // the part the rail is asked to show: every way a part opens sends it there, and a new nonce, even for the same
-    // part, moves the rail to that part's boards again
+    // part, moves the rail to that part's boards again. With a board, the rail opens it large in its dialog too
     const [focus, setFocus] = useState<RailFocus | null>(null);
-    const focusRail = (partId: string) => setFocus((cur) => ({ partId, nonce: (cur?.nonce ?? 0) + 1 }));
+    const focusRail = (partId: string, board?: string) =>
+        setFocus((cur) => ({ partId, nonce: (cur?.nonce ?? 0) + 1, ...(board != null ? { board } : {}) }));
     const check = builderCheckView(agent.builderCheck, s.sentCheckAt, s.file, s.modifiedMs, agent);
     const lock = editLock(f, check);
-    const view = mainView(f, s.designOpen, s.sent != null);
     const seen = useAtomValue(brainstormSeenAtom)[s.path] ?? null;
     const unseen = unseenSince(f, seen);
     // every question answered, newest first: the second tab's rows and its count
@@ -211,16 +213,35 @@ function Design({
         setOpened((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, true])) }));
         setTarget(ids[0]);
         focusRail(ids[0]);
-        openBrainstormDesign(agent.id, true);
     };
     const goTo = (id: string) => openParts([id]);
-    const openDesign = () => openBrainstormDesign(agent.id, true);
+    // what a link or a board chip in the Brainstorm tab asked of the design (openDesignAt). A value is handled once and
+    // cleared, so a design that mounts again later does not replay it; a new ask is a new object, so the same link works
+    // twice. The rows to open are `ids`; with a `board`, the rail switches to Boards and opens it large (BrainstormRail
+    // takes both from the focus, since it keeps its tab itself), in the dialog over this center
+    const [ask, setAsk] = useAtom(designFocusAtom(agent.id));
     useEffect(() => {
-        if (view === "design" && target != null) {
+        if (ask == null) {
+            return;
+        }
+        setAsk(null);
+        if (ask.ids.length > 0) {
+            setOpened((o) => ({ ...o, ...Object.fromEntries(ask.ids.map((id) => [id, true])) }));
+            setTarget(ask.ids[0]);
+        }
+        if (ask.board != null) {
+            const part = f.parts.find((p) => p.boards?.includes(ask.board!));
+            focusRail(part?.id ?? ask.ids[0] ?? "", ask.board);
+        } else if (ask.ids.length > 0) {
+            focusRail(ask.ids[0]);
+        }
+    }, [ask]);
+    useEffect(() => {
+        if (target != null) {
             scrollToPart(partsRef, target);
             setTarget(null);
         }
-    }, [view, target]);
+    }, [target]);
 
     return (
         <>
@@ -230,56 +251,30 @@ function Design({
                 agentId={agent.id}
                 question={
                     <>
-                        <motion.div
-                            key={view === "question" ? `question:${f.question!.n}` : view}
-                            variants={viewFade}
-                            initial="initial"
-                            animate="animate"
-                            className="flex min-h-0 flex-1 flex-col"
-                        >
-                            {view === "question" ? (
-                                <QuestionMain
-                                    agent={agent}
-                                    s={s}
-                                    f={f}
-                                    goTo={goTo}
-                                    openDesign={openDesign}
-                                    findings={
-                                        unseen.notes.length > 0
-                                            ? { count: unseen.notes.length, open: () => openParts(unseen.notes) }
-                                            : undefined
+                        <div className="flex min-h-0 flex-1 flex-col">
+                            <DesignMain
+                                agent={agent}
+                                s={s}
+                                f={f}
+                                talk={talk}
+                                check={check}
+                                lock={lock}
+                                nowAtom={nowAtom}
+                                partsRef={partsRef}
+                                unseen={unseen}
+                                opened={opened}
+                                setOpen={(id, open) => {
+                                    setOpened((o) => ({ ...o, [id]: open }));
+                                    if (open) {
+                                        focusRail(id);
                                     }
-                                />
-                            ) : view === "judging" ? (
-                                <JudgingMain agent={agent} f={f} goTo={goTo} openDesign={openDesign} />
-                            ) : view === "working" ? (
-                                <WorkingMain f={f} openDesign={openDesign} />
-                            ) : (
-                                <DesignMain
-                                    agent={agent}
-                                    s={s}
-                                    f={f}
-                                    check={check}
-                                    lock={lock}
-                                    nowAtom={nowAtom}
-                                    partsRef={partsRef}
-                                    unseen={unseen}
-                                    opened={opened}
-                                    setOpen={(id, open) => {
-                                        setOpened((o) => ({ ...o, [id]: open }));
-                                        if (open) {
-                                            focusRail(id);
-                                        }
-                                    }}
-                                />
-                            )}
-                        </motion.div>
-                        {view === "design" ? (
-                            <LineBar agent={agent} box={lineBox(f, check.kind === "pending")} lock={lock} />
-                        ) : null}
+                                }}
+                            />
+                        </div>
+                        <LineBar agent={agent} box={lineBox(f, check.kind === "pending")} lock={lock} />
                         {/* a kickoff has no builder check and so never reaches Check, where ApproveBar stands: its
                             approve bar stands under the design instead */}
-                        <PaneReveal open={view === "design" && kickoffReady(f)} variants={composerReveal}>
+                        <PaneReveal open={kickoffReady(f)} variants={composerReveal}>
                             {f.kickoff != null ? <KickoffBar agent={agent} s={s} f={f} kickoff={f.kickoff} /> : null}
                         </PaneReveal>
                     </>
@@ -289,7 +284,7 @@ function Design({
                         agent={agent}
                         s={s}
                         f={f}
-                        question={view === "question"}
+                        question={talk}
                         focus={focus}
                         second={{
                             label: `Decided so far · ${decided}`,
@@ -314,6 +309,7 @@ function DesignMain({
     agent,
     s,
     f,
+    talk,
     check,
     lock,
     nowAtom,
@@ -325,6 +321,7 @@ function DesignMain({
     agent: AgentVM;
     s: BrainstormState;
     f: BrainstormFile;
+    talk: boolean;
     check: BuilderCheckView;
     lock: EditLock;
     nowAtom: Atom<number>;
@@ -333,8 +330,8 @@ function DesignMain({
     opened: Record<string, boolean>;
     setOpen: (id: string, open: boolean) => void;
 }) {
-    // what the design drew last is what the user has seen once they leave it (the question back in the main area, a
-    // board, another agent): what came while it was open showed marked new
+    // what the design drew last is what the user has seen once they leave it (back to Chat or the terminal, a board,
+    // another agent): what came while it was open showed marked new
     const drawn = useRef(f);
     useEffect(() => {
         drawn.current = f;
@@ -368,25 +365,30 @@ function DesignMain({
             />
         </motion.div>
     );
-    // the design opened over the question or the working note: the way back to it
-    const back = designUnder(f, s.designOpen, s.sent != null);
-    const backToQuestion = back === "question" || back === "judging";
+    // the design opened over Chat or the terminal while the question is in the rail (the talk phase): the way back. It
+    // keys on the talk phase, not on designOpen (openDesignAt does not set it), so the link, the chip and Esc agree
+    const questionWaits = talk && mainView(f, false, s.sent != null) !== "working";
     return (
         <>
-            {back !== "design" ? (
+            {talk ? (
                 <div className="flex flex-none items-center border-b border-border px-[22px] py-[8px]">
                     <button
                         type="button"
                         data-brainstorm-back
-                        onClick={() => openBrainstormDesign(agent.id, false)}
+                        title={
+                            questionWaits && f.question != null
+                                ? `Question ${f.question.n} waits in the rail`
+                                : undefined
+                        }
+                        onClick={() => leaveDesign(agent.id)}
                         className={cn(
                             CHIP,
                             "flex items-center gap-[8px]",
-                            backToQuestion && "border-warning/45 bg-warning/12"
+                            questionWaits && "border-warning/45 bg-warning/12"
                         )}
                     >
-                        <span className={cn(SMALL_DOT, backToQuestion ? "bg-warning" : "bg-success")} />
-                        {backToQuestion ? `Back to question ${f.question!.n}` : "Back to what the agent is writing"}
+                        <span className={cn(SMALL_DOT, questionWaits ? "bg-warning" : "bg-success")} />
+                        Close the design
                     </button>
                 </div>
             ) : null}
@@ -832,231 +834,6 @@ function PartRow({
                 </div>
             </PaneReveal>
             {act.error != null ? <span className={cn(ERROR_LINE, "px-[14px] pb-[8px]")}>{act.error}</span> : null}
-        </div>
-    );
-}
-
-function EmptyMark() {
-    return (
-        <svg
-            width="13"
-            height="13"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-            className="mt-[3px] flex-none text-ink-faint"
-        >
-            <circle cx="8" cy="8" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
-    );
-}
-
-function IntoLinks({
-    into,
-    goTo,
-    className,
-}: {
-    into: HistoryRow["into"];
-    goTo: (id: string) => void;
-    className?: string;
-}) {
-    if (into.length === 0) {
-        return null;
-    }
-    return (
-        <div className={cn("text-[11.5px] text-muted", className)}>
-            Went into{" "}
-            {into.map((p, j) => (
-                <span key={p.id}>
-                    {j > 0 ? ", " : ""}
-                    <button type="button" onClick={() => goTo(p.id)} className={LINK}>
-                        {p.title}
-                    </button>
-                </span>
-            ))}
-        </div>
-    );
-}
-
-// the nearest ancestor that scrolls: the rail's own aside when this is the whole rail, the tab's container when a tab
-// strip sits above it
-function scrollParent(el: HTMLElement | null): HTMLElement | null {
-    for (let p = el?.parentElement ?? null; p != null; p = p.parentElement) {
-        const overflow = getComputedStyle(p).overflowY;
-        if (overflow === "auto" || overflow === "scroll") {
-            return p;
-        }
-    }
-    return null;
-}
-
-// every question answered with all it offered, newest at the top, then the recon it all stood on. The rail around it
-// sizes and scrolls it; as a tab (heading false) the tab says what it is, so the heading line is left out
-function DecidedRail({
-    rows,
-    decided,
-    working,
-    goTo,
-    heading,
-}: {
-    rows: HistoryRow[];
-    decided: number;
-    working: boolean;
-    goTo: (id: string) => void;
-    heading: boolean;
-}) {
-    const railRef = useRef<HTMLElement>(null);
-    const shown = useRef(0);
-    // a new entry lands at the top, so follow it
-    useEffect(() => {
-        if (shown.current > 0 && rows.length > shown.current) {
-            scrollParent(railRef.current)?.scrollTo({ top: 0, behavior: "smooth" });
-        }
-        shown.current = rows.length;
-    }, [rows.length]);
-    return (
-        <section
-            ref={railRef}
-            data-brainstorm-rail
-            aria-label="Decided so far"
-            className={cn("flex flex-col px-[24px]", heading ? "py-[22px]" : "pb-[22px] pt-[14px]")}
-        >
-            {heading ? (
-                <div className="flex flex-wrap items-baseline gap-x-[8px] pb-[8px]">
-                    <h2 className="m-0 flex-none text-[13px] font-semibold text-secondary">
-                        Decided so far · {decided}
-                    </h2>
-                    <span className="text-[12px] text-muted">newest first</span>
-                </div>
-            ) : null}
-            {rows.length === 0 ? (
-                <p className="m-0 border-t border-border pt-[12px] text-[12.5px] leading-[1.5] text-muted">
-                    Each answer lands here, with the options it was picked from.
-                </p>
-            ) : null}
-            <div data-brainstorm-history className="relative flex flex-col">
-                <AnimatePresence mode="popLayout" initial={false}>
-                    {rows.map((h, i) => (
-                        <motion.div
-                            key={h.key}
-                            layout="position"
-                            variants={cardVariants}
-                            initial="initial"
-                            animate="animate"
-                            exit="exit"
-                        >
-                            {h.kind === "recon" ? (
-                                <div
-                                    data-unseen={h.unseen ? "" : undefined}
-                                    className="flex flex-col gap-[5px] border-t border-border py-[12px]"
-                                >
-                                    <span className="text-[10.5px] text-muted">
-                                        {h.label}
-                                        {h.unseen ? <span className="text-accent-soft"> · new</span> : null}
-                                    </span>
-                                    <span className="text-[12.5px] leading-[1.5] text-ink-mid">{h.answer}</span>
-                                    <IntoLinks into={h.into} goTo={goTo} />
-                                </div>
-                            ) : (
-                                <RailQuestion h={h} justNow={i === 0 && working} goTo={goTo} />
-                            )}
-                        </motion.div>
-                    ))}
-                </AnimatePresence>
-            </div>
-        </section>
-    );
-}
-
-// the picked answer keeps what it is; the toggle opens why it was asked and what the others were, when there is any
-function RailQuestion({ h, justNow, goTo }: { h: HistoryRow; justNow: boolean; goTo: (id: string) => void }) {
-    const [open, setOpen] = useState(false);
-    return (
-        <div
-            data-brainstorm-rail-entry
-            data-dropped={h.dropped ? "" : undefined}
-            className="flex flex-col gap-[8px] border-t border-border py-[12px]"
-        >
-            <div className="flex items-baseline gap-[8px]">
-                <span className="flex-none text-[10.5px] text-muted">
-                    {h.label}
-                    {h.dropped ? " · dropped" : justNow ? " · just now" : ""}
-                </span>
-                <span className={cn("text-[12.5px] leading-[1.45]", h.dropped ? "text-muted" : "text-ink-mid")}>
-                    {h.q}
-                </span>
-            </div>
-            {h.dropped ? (
-                <div className="pl-[23px] text-[12px] leading-[1.5] text-muted">
-                    Dropped after your pushback, unanswered: nothing was decided from it.
-                </div>
-            ) : null}
-            {open && h.why != null ? (
-                <div data-brainstorm-rail-why className="pl-[23px] text-[12px] leading-[1.5] text-muted">
-                    Why: {h.why}
-                </div>
-            ) : null}
-            <ul aria-label={`${h.label} answers`} className="m-0 flex list-none flex-col gap-[6px] p-0 pl-[2px]">
-                {h.options.map((o, j) => (
-                    <li key={j} data-picked={o.picked ? "" : undefined} className="flex items-start gap-[8px]">
-                        {o.picked ? <CheckMark /> : <EmptyMark />}
-                        <span className="flex min-w-0 flex-col gap-[2px]">
-                            <span className="flex flex-wrap items-baseline gap-x-[8px]">
-                                <span
-                                    className={
-                                        o.picked
-                                            ? "text-[14px] font-semibold leading-[1.45] text-primary"
-                                            : "text-[13px] leading-[1.45] text-muted"
-                                    }
-                                >
-                                    {o.label}
-                                </span>
-                                {o.agentPick ? (
-                                    <span className="text-[11px] font-semibold text-accent-soft">
-                                        {h.judged ? "Judge’s pick" : "Agent’s pick"}
-                                    </span>
-                                ) : null}
-                            </span>
-                            {o.detail && (o.picked || open) ? (
-                                <span
-                                    className={
-                                        o.picked
-                                            ? "text-[12.5px] leading-[1.5] text-ink-mid"
-                                            : "text-[12px] leading-[1.5] text-muted"
-                                    }
-                                >
-                                    {o.detail}
-                                </span>
-                            ) : null}
-                        </span>
-                    </li>
-                ))}
-                {h.answer != null ? (
-                    <li data-picked="" className="flex items-start gap-[8px]">
-                        <CheckMark />
-                        <span className="flex flex-col gap-[1px]">
-                            {h.ownWords ? <span className="text-[11px] text-success">In your words</span> : null}
-                            <span className="text-[14px] font-semibold leading-[1.45] text-primary">{h.answer}</span>
-                        </span>
-                    </li>
-                ) : null}
-            </ul>
-            {h.reasons || h.into.length > 0 ? (
-                <div className="flex items-baseline gap-[14px] pl-[23px]">
-                    {h.reasons ? (
-                        <button
-                            type="button"
-                            data-brainstorm-reasoning
-                            aria-expanded={open}
-                            onClick={() => setOpen(!open)}
-                            className="flex-none cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-semibold text-accent-soft hover:underline"
-                        >
-                            {open ? "Hide the reasoning" : "Show the reasoning"}
-                        </button>
-                    ) : null}
-                    <IntoLinks into={h.into} goTo={goTo} />
-                </div>
-            ) : null}
         </div>
     );
 }

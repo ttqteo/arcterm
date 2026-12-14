@@ -1,7 +1,8 @@
 // The brainstorm's builder check while it asks (the Main board). kit holds scenarios.mjs's brainstorm helpers.
 //
 // The fixture is detector-engine-models' check with the Main board's copy and labels. The agent's terminal is a
-// shell, so each line the pane sends is typed there and read back from its scrollback, as brainstorm-mode does.
+// shell that bsHoldAgent gives a child process (wavesrv refuses a line for a shell that holds nothing), so each line
+// the pane sends is typed there and read back from its scrollback, as brainstorm-mode does.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -194,6 +195,7 @@ export default function (kit) {
         bsTyped,
         bsNothingTyped,
         bsAgentTook,
+        bsHoldAgent,
         bsPublishStatus,
         bsOpenDesign,
         bsCloseDesign,
@@ -305,16 +307,19 @@ export default function (kit) {
         await fstWriteRun(h, created.run.id, (run) => ({ ...run, stagerole: "builder-check", ...change }));
         return created.run.id;
     };
-    // the past checks the clock reads its usual and longest times from, and the check's own run, still reading
+    // the past checks the clock reads its usual and longest times from, and the check's own run, still reading. The server
+    // takes a stage session's end from its last phase's donets, not completedts (a builder check is never sealed:
+    // wstore.GetStageRunDurations), so each past run ends with a done phase
     const seedCheckRuns = async (h, ctx) => {
         const ch = await h.rpc("createchannel", { name: "verify-bs-check-wait", projectpath: ctx.cwd });
         ctx.channelId = ch.oid;
         const now = Date.now();
         for (const took of PAST_CHECKS) {
+            const created = now - 3_600_000;
             await seedCheckRun(h, ctx, {
                 status: "done",
-                createdts: now - 3_600_000,
-                completedts: now - 3_600_000 + took,
+                createdts: created,
+                phases: [{ kind: "execute", state: "done", donets: created + took }],
                 report: "The builder's questions.",
             });
         }
@@ -583,6 +588,10 @@ export default function (kit) {
                 const name = "brainstorm-builder-ask";
                 const missing = await bsShowFile(h, ctx);
                 if (missing != null) return [skipStep(name, `could not verify: ${missing}`)];
+                // The lines steps 2 and 6b send are typed only into a shell that holds a process: wavesrv refuses a block whose
+                // shell holds nothing (a killed agent's), and the plain shell this terminal starts with is that. bsHoldAgent
+                // starts a nested shell there, with the pane shown; step 2 reports it
+                const hold = await bsHoldAgent(h, ctx);
                 const steps = [];
                 const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
 
@@ -634,7 +643,8 @@ export default function (kit) {
                     return "clicked";
                 })()`);
                 const pickTyped = await bsTyped(h, ctx, mark, PICKED_LINE);
-                rec("2. clicking answer B sends brainstorm: builder answer: <its label>", PROMPT.test(prompt) && installed === true && picked === "clicked" && pickTyped.ok, {
+                rec("2. clicking answer B sends brainstorm: builder answer: <its label>", hold.ok === true && PROMPT.test(prompt) && installed === true && picked === "clicked" && pickTyped.ok, {
+                    hold,
                     lastRow: prompt,
                     installed,
                     picked,
@@ -908,6 +918,9 @@ export default function (kit) {
                 const name = "brainstorm-builder-check";
                 const missing = await bsShowFile(h, ctx);
                 if (missing != null) return [skipStep(name, `could not verify: ${missing}`)];
+                // step 6's line is typed only into a shell that holds a process (wavesrv refuses a block whose shell holds
+                // nothing): bsHoldAgent starts a nested shell in the terminal, with the pane shown. Step 6 reports it
+                const hold = await bsHoldAgent(h, ctx);
                 const steps = [];
                 const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
                 const noCheckBtn = (c) => c.checkBtn == null || c.checkBtn.disabled === true;
@@ -959,7 +972,8 @@ export default function (kit) {
                         times.longestms >= PAST_CHECKS.at(-1) &&
                         noCheckBtn(c2) &&
                         c2.failed === "",
-                    { seedError, times, ...bsBrief(s2), ...c2 }
+                    // the RPC's own answer is named apart: c2.times is the line the pane draws, and spread last it hid it
+                    { seedError, rpcTimes: times, ...bsBrief(s2), ...c2 }
                 );
                 await polishNap(CLOCK_TICK_MS);
                 const ticked = await readCheck(h);
@@ -1055,7 +1069,7 @@ export default function (kit) {
                 })()`);
                 const sent = await bsTyped(h, ctx, mark, CHECK_LINE);
                 await h.shot("cdp-shots/brainstorm-builder-check-6.png");
-                rec("6. Try again sends brainstorm: check", installed === true && retried === "clicked" && sent.ok, { installed, retried, ...sent.detail });
+                rec("6. Try again sends brainstorm: check", hold.ok === true && installed === true && retried === "clicked" && sent.ok, { hold, installed, retried, ...sent.detail });
                 return steps;
             },
             async teardown(h, ctx) {

@@ -14,8 +14,8 @@ import { ArrowUpRight, Check, ChevronRight } from "lucide-react";
 import { animate, AnimatePresence, motion, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentVM } from "./agentsviewmodel";
-import { setAgentView } from "./agentview";
 import { optionLetter, type AnswerOption } from "./brainstormmodel";
+import { showBrainstorm } from "./brainstormroute";
 import { sendBrainstorm } from "./brainstormsend";
 import { ERROR_LINE, onEnter, SaidLine, SentenceDiffLines, useAction } from "./brainstormui";
 import type { DecisionRowModel, Gist } from "./chatbrainstorm";
@@ -43,9 +43,10 @@ const DONE_ROW =
  *  work, `static` an agent that has exited. */
 export type CardState = "waiting" | "weighing" | "working" | "static";
 
-// the Brainstorm tab replaces what Chat shows, as the header's control does, so it stays one place with the other views
+// goes through the one door (showBrainstorm, brainstormroute.ts): the rail's Brainstorm tab while the agent asks, else the
+// brainstorm in the center in place of Chat, as the header's control does, so it stays one place with the other views
 export function openBrainstorm(agent: AgentVM): void {
-    setAgentView(agent.id, "brainstorm", Date.now());
+    showBrainstorm(agent);
 }
 
 export function OpenButton({ agent }: { agent: AgentVM }) {
@@ -106,8 +107,9 @@ export type CardKind =
     | "pair"
     | "judge";
 
-// true inside a CardSlot once it has drawn its first card (CardShell's enter is then the slot's height spring)
-const SlotSettled = createContext(false);
+// true inside a CardSlot once it has drawn its first card (CardShell's enter is then the slot's height spring); the rail
+// pointer line (chatbrainstormcard.tsx) enters by the same rule
+export const SlotSettled = createContext(false);
 
 /** The one place the brainstorm's card lives at the end of the conversation. It stays mounted from the first card to the
  *  last, so a question answered, the next question, Confirm the design and the builder check take turns in it rather

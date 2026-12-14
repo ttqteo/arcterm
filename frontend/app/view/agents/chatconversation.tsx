@@ -93,19 +93,21 @@ import {
     type ShellResult,
 } from "./agentsviewmodel";
 import { plainText } from "./ansitext";
-import { procExited } from "./brainstormmodel";
-import type { BrainstormState } from "./brainstormstore";
+import { procExited, talkInRail } from "./brainstormmodel";
+import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
 import { arrivalFrom, tailArrivals } from "./chatarrival";
 import { ChatAskCard } from "./chataskcard";
 import { boardsDrawn, nameKey, newestBoardCards, wordsOf } from "./chatboard";
 import { ChatBoardCard, ChatBoardChip } from "./chatboardcard";
-import { pairAnswers, type ChatCard, type PairedAnswer, type SentAnswer } from "./chatbrainstorm";
+import { pairAnswers, railPointerLine, type ChatCard, type PairedAnswer, type SentAnswer } from "./chatbrainstorm";
 import {
     ChatBrainstormAnswered,
     ChatBrainstormBuilderAnswered,
     ChatBrainstormCard,
+    ChatBrainstormRailLine,
     ChatBrainstormStepDone,
+    useRailShowsBrainstorm,
 } from "./chatbrainstormcard";
 import { CardSlot, FOCUS_RING } from "./chatbrainstormparts";
 import { ChatBrainstormRunDone, ChatBrainstormRunRow, useDoneRuns } from "./chatbrainstormrun";
@@ -1428,6 +1430,14 @@ export function ChatConversation({
     const convRuns = useConversationRuns(agent?.transcriptPath);
     const brainstormCard = brainstorm?.card;
     const brainstormRun = brainstormCard?.kind === "run" ? brainstormCard.runId : null;
+    // While the rail shows this agent's Brainstorm tab, a question that is the rail's (the talk phase, talkInRail) and the
+    // Confirm the design card give way to one line that points to it (railPointerLine); the check and run cards, and a
+    // card of an agent that exited, are drawn as ever
+    const railOnBrainstorm = useRailShowsBrainstorm(agent?.id ?? "");
+    const brainstormTalking =
+        brainstorm?.state != null && talkInRail(shownBrainstormFile(brainstorm.state), brainstorm.state, exited);
+    const railLine =
+        railOnBrainstorm && brainstormCard != null ? railPointerLine(brainstormCard, brainstormTalking) : null;
     const runAnchors = useMemo(
         () =>
             stored.flatMap((item) =>
@@ -3033,13 +3043,26 @@ export function ChatConversation({
                         />
                     ) : (
                         <motion.div key="brainstorm" data-chat-brainstorm-row {...endRow}>
-                            <CardSlot swap={cardKey(brainstorm.card)}>
-                                <ChatBrainstormCard
-                                    agent={brainstorm.agent}
-                                    card={brainstorm.card}
-                                    model={brainstorm.model}
-                                    state={brainstorm.state}
-                                />
+                            {/* while the rail shows the Brainstorm tab the slot holds the pointer line (railLine) under a key
+                                of its own, so the card and the line swap with the slot's spring */}
+                            <CardSlot
+                                swap={railLine != null ? `rail:${cardKey(brainstorm.card)}` : cardKey(brainstorm.card)}
+                            >
+                                {railLine != null && brainstorm.card.kind !== "check" ? (
+                                    <ChatBrainstormRailLine
+                                        agent={brainstorm.agent}
+                                        kind={brainstorm.card.kind}
+                                        state={brainstorm.card.state}
+                                        line={railLine}
+                                    />
+                                ) : (
+                                    <ChatBrainstormCard
+                                        agent={brainstorm.agent}
+                                        card={brainstorm.card}
+                                        model={brainstorm.model}
+                                        state={brainstorm.state}
+                                    />
+                                )}
                             </CardSlot>
                         </motion.div>
                     )

@@ -1313,33 +1313,27 @@ export function checkClock(
     };
 }
 
-// how many of the asked question's options a letter key picks: as many as the pane draws, up to the keys there are.
-// During the judge's wait the pane draws the approaches as the rows, so a key picks one of them. A board widened in the
-// rail leaves the question on screen, so it does not change the count
+// how many of the asked question's options a letter key picks in the center: as many as the pane draws, up to the keys
+// there are. Only the builder check's main area draws answers there (the talk question, the builder's own, the judge's
+// approaches as rows during its wait): in the design phase the question is the right rail's Brainstorm tab's, whose own
+// keys pick (talkOptions), so the center's letters do nothing. A board widened in the rail leaves the check's question on
+// screen, so it does not change the count
 export function pickableOptions(
     f: BrainstormFile | null,
     s: { designOpen: boolean; removed: boolean; sent?: SentLine | null }
 ): number {
-    if (f == null || s.removed) {
+    if (f == null || s.removed || f.check == null) {
         return 0;
     }
-    const linePending = s.sent != null;
-    let options: unknown[] | undefined;
-    if (f.check != null) {
-        const main = checkMain(f, s.designOpen, linePending);
-        options =
-            main === "question"
-                ? f.question!.options
-                : main === "builder"
-                  ? openBuilderQuestion(f)!.options
-                  : main === "judging"
-                    ? f.question!.approaches
-                    : [];
-    } else if (isAsking(f) && mainView(f, s.designOpen) === "question") {
-        options = f.question!.options;
-    } else if (mainView(f, s.designOpen, linePending) === "judging") {
-        options = f.question!.approaches;
-    }
+    const main = checkMain(f, s.designOpen, s.sent != null);
+    const options =
+        main === "question"
+            ? f.question!.options
+            : main === "builder"
+              ? openBuilderQuestion(f)!.options
+              : main === "judging"
+                ? f.question!.approaches
+                : [];
     return Math.min(options?.length ?? 0, OPTION_KEYS.length);
 }
 
@@ -2420,13 +2414,15 @@ export function paneView(s: {
     return s.file?.check != null ? "check" : "design";
 }
 
-// The one level the pane's back control steps up, or null where it draws none: an open board's dialog closes, and the
-// design opened over the question or the working note goes back to it. Esc takes the same
+// The one level the pane's back control steps up, or null where it draws none: an open board's dialog closes, the check's
+// review opened over its question goes back to it, and the design opened over Chat during the talk phase is left (the
+// question stays in the rail's Brainstorm tab, so there is no question here to go back to). Esc takes the same
 // step (agent:brainstorm-back), so the key and the controls cannot disagree on when there is one
-export type PaneBack = "board" | "design";
+export type PaneBack = "board" | "design" | "leave";
 
+// `sent` is a line Arc sent that the agent has not taken yet: it reads as the agent writing, which is still the talk phase
 export function paneBack(
-    s: Parameters<typeof paneView>[0] & { designOpen: boolean },
+    s: Parameters<typeof paneView>[0] & { designOpen: boolean; sent: SentLine | null },
     f: BrainstormFile | null
 ): PaneBack | null {
     const view = paneView(s);
@@ -2441,7 +2437,61 @@ export function paneBack(
         return checkUnder(f, s.designOpen) !== "review" ? "design" : null;
     }
     if (view === "design") {
+        // keyed on the talk phase, not on designOpen: the link in the tab that opens the design does not set it (P4)
+        if (talkInRail(f, s, s.exited)) {
+            return "leave";
+        }
+        // an exited agent talks no more (talkInRail is false), so the design opened over its exit card steps back as before
         return designUnder(f, s.designOpen) !== "design" ? "design" : null;
     }
     return null;
+}
+
+/** Pure: whether the brainstorm is in its talk phase, in which the question is drawn only in the rail's Brainstorm tab
+ *  (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P1). It is the design phase (`paneView` "design":
+ *  no check, no run, nothing removed or unreadable) with an agent still running, and the main view under the design is a
+ *  question, the judge's wait or the agent writing (`mainView` is not "design"). `f` is the file as the views draw it
+ *  (shownBrainstormFile), and `s.sent` a line Arc sent that the agent has not taken yet, which reads as the agent writing.
+ *  An exited agent talks no more, even with the design opened over its exit card (`showDesign`): nothing answers there.
+ *  The rail, the center, the keys, the doors and the first open all ask this one question. */
+export function talkInRail(
+    f: BrainstormFile | null,
+    s: { error: string | null; removed: boolean; showDesign: boolean; board: string | null; sent: SentLine | null },
+    exited: boolean
+): boolean {
+    if (f == null || exited) {
+        return false;
+    }
+    const view = paneView({
+        file: f,
+        error: s.error,
+        removed: s.removed,
+        exited,
+        showDesign: s.showDesign,
+        board: s.board,
+    });
+    return view === "design" && mainView(f, false, s.sent != null) !== "design";
+}
+
+/** Pure: how many answers the rail's question offers to the letter keys: the question's options, or the judge's approaches
+ *  during its wait, up to the keys there are. None with a check in the file (the center owns that phase), while a line
+ *  Arc sent is pending, and for a removed file. Unlike pickableOptions it asks nothing of the center's design. */
+export function talkOptions(f: BrainstormFile | null, s: { removed: boolean; sent?: SentLine | null }): number {
+    if (f == null || s.removed || f.check != null || s.sent != null) {
+        return 0;
+    }
+    let options: unknown[] | undefined;
+    if (isAsking(f)) {
+        options = f.question!.options;
+    } else if (judgeWait(f, false)) {
+        options = f.question!.approaches;
+    }
+    return Math.min(options?.length ?? 0, OPTION_KEYS.length);
+}
+
+/** Pure: whether the rail should open now on its own: the talk phase shows a question, and the brainstorm's file has not
+ *  opened the rail before (`opened`, kept per path in memory, brainstormroute.ts). Once per brainstorm: after that the tab
+ *  the person picks and the rail they close stay as they left them. */
+export function firstRailOpen(talk: boolean, f: BrainstormFile | null, opened: boolean): boolean {
+    return talk && f?.question != null && !opened;
 }
