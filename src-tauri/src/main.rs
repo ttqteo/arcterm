@@ -6,6 +6,7 @@ mod canvas;
 mod clipboard;
 mod debugport;
 mod estart;
+mod filewindow;
 mod foreground;
 mod framestorage;
 mod init;
@@ -715,11 +716,16 @@ fn main() {
             sidecar::open_sidecar,
             sidecar::sidecar_form,
             sidecar::sidecar_pids,
-            sidecar::sidecar_corner
+            sidecar::sidecar_corner,
+            filewindow::open_file_window,
+            filewindow::file_window_pin,
+            filewindow::file_window_pids
         ])
         .on_window_event(|window, event| {
             // the main window destroyed closes Sidecar; Sidecar destroyed tells the main window
             sidecar::on_window_event(window, event);
+            // the main window destroyed closes every file window; each one destroyed becomes the record of where to open
+            filewindow::on_window_event(window, event);
             // the close button only hides the window while the menu bar / tray icon shows, so the agents and the
             // icon's memory reading keep running; Quit (⌘Q, the popover's, the Dock's) still quits
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
