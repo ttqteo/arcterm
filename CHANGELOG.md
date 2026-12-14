@@ -39,6 +39,7 @@ and a picture given to a line that is not big.
 - Right-click an agent in the sidebar to Mark as unread, or Mark as read when it has unread turns.
 - Double-click any resize edge to put the panel back to its default size: the right panel, the Diff panel and its
   log split, the brainstorm rail, the Code sidebar and the Code side column.
+- The model menu's More models lists Mythos 5.2 and Mythos 5.1, for accounts that have Mythos.
 
 ### Changed
 
