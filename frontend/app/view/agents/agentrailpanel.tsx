@@ -57,7 +57,8 @@ import {
     type RailTab,
     type ResizableTab,
 } from "./agentrailtabs";
-import { navRailCollapsed } from "./navrailwidth";
+import { navRailLabelsAtom } from "./navrailstore";
+import { navRailNarrow } from "./navrailwidth";
 import { railCouncilTab } from "./railcouncil";
 import { sideFade, sideFadeMask, sideWheel, type SideFade } from "./railsidescroll";
 import { verifyStripIcon, verifyStripTone } from "./railverify";
@@ -707,7 +708,8 @@ export function useWideWidth(tab: ResizableTab): { width: number; max: number } 
     const drag = useAtomValue(railWideDragAtom);
     const win = useWindowWidth();
     const treeWidth = useAtomValue(treeFoldedAtom) ? TREE_STRIP_PX : AGENT_TREE_PX;
-    const max = wideWidthMax(win, navRailCollapsed(win) ? 56 : 78, treeWidth);
+    const showLabels = useAtomValue(navRailLabelsAtom);
+    const max = wideWidthMax(win, navRailNarrow(showLabels, win) ? 56 : 78, treeWidth);
     return { width: clampWideWidth(drag ?? stored, max, tab), max };
 }
 
