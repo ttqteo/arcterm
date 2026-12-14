@@ -1,20 +1,17 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent panel's tab strip (icons, plus an editor-style tab per open file), the counts beside it, and the
-// grip that sizes the wide tabs. The panel itself is AgentDetailsRail, through CollapsibleRail's tabs/body/width props.
+// The Agent panel's tab strip (one icon per tab, Files with the number of files open beside it), the counts beside it, and
+// the grip that sizes the wide tabs. The open files' own row is the Files view's (railfilesview.tsx). The panel itself is
+// AgentDetailsRail, through CollapsibleRail's tabs/body/width props.
 
-import { FileIcon } from "@/app/element/fileicon";
 import { MOTION } from "@/app/element/motiontokens";
-import { ContextMenuModel } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
-import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import {
     Diamond,
     FileDiff,
-    FileText,
     FolderTree,
     FoldVertical,
     GitBranch,
@@ -37,21 +34,15 @@ import { motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { treeFoldedAtom } from "../boards/boardsplitstore";
 import { railStatAction, type AgentRailStat, type AgentRailStatId } from "./agentrailsections";
-import { closeRailFile, closeRailSummary, railWideDragAtom, railWidthAtoms, selectRailKey } from "./agentrailstore";
+import { closeRailSummary, railWideDragAtom, railWidthAtoms, selectRailTab } from "./agentrailstore";
 import {
-    activeFile,
     clampWideWidth,
-    fileKey,
-    fileRel,
-    fileTabLabel,
     nextTab,
     RAIL_WIDTHS,
-    shownKey,
     shownTab,
-    stripKeys,
     TREE_STRIP_PX,
+    visibleTabs,
     wideWidthMax,
-    type FileRef,
     type PanelState,
     type RailHas,
     type RailTab,
@@ -71,7 +62,7 @@ const TAB =
 // hiding some, and the mouse wheel moving it. Bound to whatever element ref holds after each render, since a row can
 // mount later (the counts draw nothing until there is one); measured after each render too, as a tab or a count coming
 // or going changes what the row holds, not its own box.
-function useSideScroll(ref: RefObject<HTMLElement | null>): string | undefined {
+export function useSideScroll(ref: RefObject<HTMLElement | null>): string | undefined {
     const [fade, setFade] = useState<SideFade>({ left: false, right: false });
     const bound = useRef<{ el: HTMLElement; measure: () => void; off: () => void } | null>(null);
     useEffect(() => {
@@ -151,11 +142,12 @@ export function RailTabStrip({
     // the Study tab's dot: today's practice is not done, or the nudge asks for English only back (accent, a reminder)
     studyDot: string | null;
 }) {
-    const keys = stripKeys(panel, has);
-    const shown = shownTab(panel, has);
-    const current = shownKey(panel, has);
+    // the tabs in order, for the arrow keys and for which icons draw: Files is one of them while the owner has a worktree or
+    // a file open
+    const tabs = visibleTabs(panel, has);
+    const current = shownTab(panel, has);
     const ref = useRef<HTMLDivElement>(null);
-    // The file on show stays in sight when more tabs are open than the strip has room for. Only the strip scrolls:
+    // The tab on show stays in sight when more tabs are open than the strip has room for. Only the strip scrolls:
     // scrollIntoView would also scroll the panel's clipping boxes while it slides open.
     useEffect(() => {
         const strip = ref.current;
@@ -170,7 +162,7 @@ export function RailTabStrip({
         } else if (tab.right > box.right) {
             strip.scrollLeft += tab.right - box.right;
         }
-    }, [current, panel.files.length]);
+    }, [current]);
     // more tabs than the panel has room for (an agent with a pair, a brainstorm, an initiative and Study can show 11,
     // ~370px, on a 300px rail) scroll sideways under a fade, never under the collapse control beside the strip
     const fade = useSideScroll(ref);
@@ -180,23 +172,22 @@ export function RailTabStrip({
         }
         e.preventDefault();
         e.stopPropagation();
-        const next = nextTab(keys, current, e.key);
-        selectRailKey(owner, next, has);
+        const next = nextTab(tabs, current, e.key);
+        selectRailTab(owner, next, has);
         requestAnimationFrame(() =>
             ref.current?.querySelector<HTMLElement>(`[data-rail-key="${next}"]`)?.focus({ preventScroll: true })
         );
     };
-    const tabProps = (tab: RailTab, key: string = tab): TabProps => ({
+    // data-rail-key is the tab itself: the open files are not tabs of the strip (they are the Files view's row)
+    const tabProps = (tab: RailTab): TabProps => ({
         role: "tab",
-        "aria-selected": current === key,
-        tabIndex: current === key ? 0 : -1,
+        "aria-selected": current === tab,
+        tabIndex: current === tab ? 0 : -1,
         "data-rail-tab": tab,
-        "data-rail-key": key,
-        onClick: () => selectRailKey(owner, key, has),
+        "data-rail-key": tab,
+        onClick: () => selectRailTab(owner, tab, has),
     });
-    const active = activeFile(panel);
-    // on File every open file is a tab; elsewhere they fold into the one on show, with how many are open
-    const fileTabs = active == null ? [] : shown === "file" ? panel.files : [active];
+    const filesOpen = panel.files.length;
     return (
         <div
             ref={ref}
@@ -205,9 +196,8 @@ export function RailTabStrip({
             data-owns-keys
             onKeyDown={onKeyDown}
             style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
-            // the strip gives way when the panel runs out of room, then scrolls: on File the file tabs are as wide as
-            // their names (RailStats holds its width there), so it cuts the names rather than the counts
-            // 44px, the tabs' own row: the counts may wrap onto a row under it (CollapsibleRail's tabsWrap)
+            // the strip gives way when the panel runs out of room, then scrolls (RailStats' counts may wrap onto a row
+            // under it, CollapsibleRail's tabsWrap); 44px is the tabs' own row
             className="flex h-11 min-w-0 items-center gap-[2px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
             {has.agent ? (
@@ -221,15 +211,21 @@ export function RailTabStrip({
                     <LayoutList size={16} strokeWidth={1.8} aria-hidden />
                 </button>
             ) : null}
-            {has.tree ? (
+            {tabs.includes("tree") ? (
                 <button
                     type="button"
                     {...tabProps("tree")}
                     aria-label="Files"
-                    title="Files"
+                    title={filesOpen > 0 ? `Files: ${filesOpen} open` : "Files"}
                     className={cn(TAB, current === "tree" ? TAB_ON : TAB_OFF)}
                 >
                     <FolderTree size={16} strokeWidth={1.8} aria-hidden />
+                    {/* how many files are open, beside the icon: the files themselves are tabs of the Files view's row */}
+                    {filesOpen > 0 ? (
+                        <span data-rail-files-count className="text-[11px] font-medium tabular-nums">
+                            {filesOpen}
+                        </span>
+                    ) : null}
                 </button>
             ) : null}
             {has.agent ? (
@@ -311,19 +307,6 @@ export function RailTabStrip({
                     tabProps={tabProps("study")}
                 />
             ) : null}
-            {fileTabs.map((f) =>
-                f.current == null ? null : (
-                    <RailFileTab
-                        key={f.id}
-                        owner={owner}
-                        id={f.id}
-                        file={f.current}
-                        on={current === fileKey(f.id)}
-                        folded={shown === "file" ? null : panel.files.length}
-                        tabProps={tabProps("file", fileKey(f.id))}
-                    />
-                )
-            )}
         </div>
     );
 }
@@ -449,87 +432,6 @@ function RailSummaryTab({ agentId, on, tabProps }: { agentId: string; on: boolea
     );
 }
 
-// One open file's tab, or with `folded` (how many are open) the one that stands for them all off File: its icon, the
-// count when there are more, and a close button only when it is the one file.
-function RailFileTab({
-    owner,
-    id,
-    file,
-    on,
-    folded,
-    tabProps,
-}: {
-    owner: string;
-    id: number;
-    file: FileRef;
-    on: boolean;
-    folded: number | null;
-    tabProps: TabProps;
-}) {
-    const label = fileTabLabel(file);
-    const closable = folded == null || folded === 1;
-    return (
-        // a middle click closes it, as an editor's tab; the mousedown keeps Windows' autoscroll from starting
-        <div
-            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
-            onAuxClick={(e) => {
-                if (e.button === 1 && closable) {
-                    e.preventDefault();
-                    closeRailFile(owner, id);
-                }
-            }}
-            // the folded tab that stands for several files has no one path to copy
-            onContextMenu={
-                folded == null || folded === 1
-                    ? (e) => ContextMenuModel.getInstance().showContextMenu(pathMenuItems(file.abs, fileRel(file)), e)
-                    : undefined
-            }
-            className={cn(
-                "ml-0.5 flex h-[28px] min-w-0 items-center rounded-full",
-                folded == null && "max-w-[200px]",
-                on ? TAB_ON : TAB_OFF
-            )}
-        >
-            <button
-                type="button"
-                {...tabProps}
-                aria-label={`File ${label}`}
-                title={folded != null && folded > 1 ? `${folded} files open` : file.abs}
-                // folded, it sits on Overview's 300px beside the counts, so it is drawn tighter
-                className={cn(
-                    "flex min-w-0 cursor-pointer items-center border-0 bg-transparent py-0 text-inherit outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
-                    folded == null ? "gap-[7px] pl-2.5" : "gap-[4px] pl-2",
-                    closable ? "pr-1" : "pr-2"
-                )}
-            >
-                {/* one file shows its type's icon, as the file tree draws it; the folded tab of several keeps a plain page */}
-                {folded != null && folded > 1 ? (
-                    <FileText size={15} strokeWidth={1.8} aria-hidden className="shrink-0" />
-                ) : (
-                    <FileIcon path={file.abs} size={15} />
-                )}
-                {/* on Overview's 300px the tab is its icon (and count), so the counts beside it keep their room */}
-                {folded == null ? (
-                    <span className="min-w-0 truncate text-[11.5px]">{label}</span>
-                ) : folded > 1 ? (
-                    <span className="text-[11px] font-medium tabular-nums">{folded}</span>
-                ) : null}
-            </button>
-            {closable ? (
-                <button
-                    type="button"
-                    aria-label={`Close ${label}`}
-                    data-rail-file-close={label}
-                    onClick={() => closeRailFile(owner, id)}
-                    className="mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-pill hover:text-primary"
-                >
-                    <X size={12} strokeWidth={2} aria-hidden />
-                </button>
-            ) : null}
-        </div>
-    );
-}
-
 const STAT_ICON: Record<AgentRailStatId, LucideIcon> = {
     subagents: GitBranch,
     files: FileDiff,
@@ -570,19 +472,16 @@ function statTitle(s: AgentRailStat, canAttach: boolean, verifyTitle?: string): 
 // as the panel's views and the counts as what it holds; one icon each in a fixed order, only those a click acts on: a count
 // opens its section, or closes it when it is open on screen (railStatClick); an empty Uploads attaches (inert, with aria-disabled, where there is no terminal to attach to; not
 // disabled: a disabled button shows no tooltip). An empty list has no icon.
-// `hold`: on File, where the file tab's name gives way first (RailTabStrip), the counts keep their width.
 export function RailStats({
     stats,
     verifyTitle,
     canAttach,
-    hold,
     onOpen,
     onAttach,
 }: {
     stats: AgentRailStat[];
     verifyTitle?: string; // the Verify count's title: "Verify: 1 failed · 1 no result"
     canAttach: boolean;
-    hold?: boolean;
     onOpen: (id: AgentRailStatId) => void;
     onAttach: () => void;
 }) {
@@ -628,8 +527,7 @@ export function RailStats({
             style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
             className={cn(
                 "ml-[8px] flex min-w-0 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-                wrapped && "mb-[6px]",
-                hold && "shrink-0"
+                wrapped && "mb-[6px]"
             )}
         >
             <span
