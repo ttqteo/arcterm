@@ -24,6 +24,13 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-15
+- [ ] (arcterm) **A failed Final's error starts with its failing steps** (`failingFinalSteps` in
+  `pkg/orchestrate/finalshots.go`, f9fa60dce; Go tests only, never seen in the app). On the next run whose Final fails
+  on a scenario step: the run sheet's Final stage error and the lead's `the final stage failed` wake open with
+  `N steps failed in shots.json:` and one `- <scenario>: <step>` line per failing step, its broken checks under it,
+  before the output's tail. The pane should still read well with that block on top.
+
 ## 2026-12-14
 - [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`
   `canMoveInto`; scenario `sub-blocks` steps 10 and 11 drive the hit test with synthetic drag events and read the end
