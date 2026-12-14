@@ -128,7 +128,8 @@ question's `why` too, since the link says only how many notes there are.
 holds the question; the design's own **Boards and Decided column** (below) holds the mockups beside the design.
 
 The tab is wide: its own stored width (`agent.rail.brainstormWidth`, 600px by default, 360px at least, the shared
-`RailResizeGrip` on its left edge) apart from File's (`agent.rail.wideWidth`). Its body is one of three, from
+`RailResizeGrip` on its left edge) apart from the width Council, Ask, Summary and Changes share
+(`agent.rail.wideWidth`). Its body is one of three, from
 `railBrainstormBody` (`railbrainstorm.ts`):
 
 - **talk**, while `talkInRail` holds (`brainstormmodel.ts`): the design phase with the agent still running and a
