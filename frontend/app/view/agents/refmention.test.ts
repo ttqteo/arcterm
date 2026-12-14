@@ -643,6 +643,27 @@ describe("peerRefs and the other machines", () => {
         expect(refMatches("desktop-nnrea7h:", peerRefs(many))).toHaveLength(PEER_MAX_ROWS);
     });
 
+    it("takes any start of a machine's name that only one machine has before the colon", () => {
+        expect(refMatches("d:", items).map((r) => r.id)).toEqual(["c45fdaf9-bbbb", "99a73278-aaaa", "a63088db-cccc"]);
+        expect(refMatches("desk:c4", items).map((r) => r.id)).toEqual(["c45fdaf9-bbbb"]);
+        expect(peerNote("lap:", items)).toBe("laptop-old cannot be reached");
+        const twin: PeerAgents[] = [
+            { machine: "desktop-a", agents: [peerAgent("11111111-x", "one", "idle")] },
+            { machine: "desktop-b", agents: [peerAgent("22222222-x", "two", "idle")] },
+        ];
+        // a start two machines share names neither; the full name still does
+        expect(refMatches("desktop:", peerRefs(twin))).toEqual([]);
+        expect(refMatches("desktop-b:", peerRefs(twin)).map((r) => r.id)).toEqual(["22222222-x"]);
+    });
+
+    it("lists the one other machine's agents straight away for a machine word, its row when it lists none", () => {
+        const one: RefItem[] = [...agentRefs([agent("5065bd8c-1", "Docs")], ""), ...peerRefs([peers[0]])];
+        expect(refMatches("m", one).map((r) => r.id)).toEqual(["c45fdaf9-bbbb", "99a73278-aaaa", "a63088db-cccc"]);
+        expect(refMatches("máy", one).map((r) => r.id)).toEqual(["c45fdaf9-bbbb", "99a73278-aaaa", "a63088db-cccc"]);
+        const down = peerRefs([peers[1]]);
+        expect(refMatches("m", down).map((r) => [r.kind, r.id])).toEqual([["machine", "laptop-old"]]);
+    });
+
     it("steps into a machine on its pick, and writes <machine>:<tab> for an agent there", () => {
         const machine = peerRefs(peers)[0];
         expect(insertRef("đọc @desk", 4, 9, machine)).toEqual({ text: "đọc @desktop-nnrea7h:", caret: 21 });

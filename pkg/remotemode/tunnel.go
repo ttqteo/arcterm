@@ -63,6 +63,8 @@ type tunnelKind struct {
 	isErr  func(line string) bool
 	// notice turns a line into a message reported while starting, "" for none
 	notice func(line string) string
+	// httpsPort is a serve's HTTPS port, whose leftover serves from a dead Arc are ended before it starts; 0 for none
+	httpsPort int
 }
 
 func cloudflaredKind(token string) tunnelKind {
@@ -80,8 +82,9 @@ func cloudflaredKind(token string) tunnelKind {
 // child: tailscaled drops it when the CLI's session ends, which a kill ends too.
 func serveKind(httpsPort, port int) tunnelKind {
 	return tunnelKind{
-		name: "tailscale serve",
-		args: []string{"serve", fmt.Sprintf("--https=%d", httpsPort), fmt.Sprintf("http://127.0.0.1:%d", port)},
+		name:      "tailscale serve",
+		httpsPort: httpsPort,
+		args:      []string{"serve", fmt.Sprintf("--https=%d", httpsPort), fmt.Sprintf("http://127.0.0.1:%d", port)},
 		isUp: func(line string) bool {
 			return strings.Contains(line, serveAvailableMarker) || strings.Contains(line, serveCtrlCMarker)
 		},
@@ -138,6 +141,9 @@ func startTunnel(path string, kind tunnelKind, onState func(state, lastErr strin
 		onState: onState,
 		stopCh:  make(chan struct{}),
 		done:    make(chan struct{}),
+	}
+	if kind.httpsPort != 0 {
+		reapOrphanServes(kind.httpsPort)
 	}
 	out, err := t.launch()
 	if err != nil {

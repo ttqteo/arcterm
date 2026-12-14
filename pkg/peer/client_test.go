@@ -202,3 +202,39 @@ func TestClientOff(t *testing.T) {
 		t.Errorf("ListAll while off: %+v", got)
 	}
 }
+
+// A call to one named machine reads `tailscale status` once and then trusts that list; a call that gets no answer
+// drops it, so the next call reads tailscale again.
+func TestNamedCallsKeepThePeerList(t *testing.T) {
+	env := newTestEnv(t)
+	env.urls["desktop-winbox1"] = peerServer(t, "desktop-winbox1").URL
+	serverTestHooks(t)
+	if _, err := On(); err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	readStatusJSON = func(string) ([]byte, error) {
+		reads++
+		return []byte(testStatusJSON), nil
+	}
+	ctx := context.Background()
+	for range 3 {
+		if one, err := List(ctx, "desktop-winbox1"); err != nil || one.Err != "" {
+			t.Fatalf("list: %+v, %v", one, err)
+		}
+	}
+	if reads != 1 {
+		t.Errorf("three lists read tailscale status %d times, want 1", reads)
+	}
+	env.urls["desktop-winbox1"] = closedServerURL(t)
+	if one, _ := List(ctx, "desktop-winbox1"); one.Err == "" {
+		t.Errorf("a machine that went down must say so: %+v", one)
+	}
+	env.urls["desktop-winbox1"] = peerServer(t, "desktop-winbox1").URL
+	if one, err := List(ctx, "desktop-winbox1"); err != nil || one.Err != "" {
+		t.Errorf("list once it is back: %+v, %v", one, err)
+	}
+	if reads != 2 {
+		t.Errorf("a call after one with no answer must read tailscale again: %d reads, want 2", reads)
+	}
+}

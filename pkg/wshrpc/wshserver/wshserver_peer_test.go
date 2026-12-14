@@ -132,6 +132,37 @@ func TestPeerSendLockAcrossMachines(t *testing.T) {
 	}
 }
 
+// the person's own prompt, sent from their other machine's cockpit (no sender tab), is typed as is: no envelope and
+// no send-back lock
+func TestPeerReceiveFromThePerson(t *testing.T) {
+	sent := scriptAgents(t, threeAgents())
+	if _, err := PeerReceive(context.Background(), peer.SendRequest{
+		Tab: agentsTabB, Text: "  run the tests again  ", From: peer.Sender{Machine: "mac"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*sent) != 1 || (*sent)[0].text != "run the tests again" {
+		t.Fatalf("delivered %+v, want the text as typed", *sent)
+	}
+	if agentmsg.SendBackLocked(agentsBlockB, "mac:") {
+		t.Error("the person's prompt locked a send back")
+	}
+}
+
+// a send from the cockpit (no sender block) goes out with no sender tab, and no send-back lock stops it
+func TestPeerSendFromThePerson(t *testing.T) {
+	scriptAgents(t, threeAgents())
+	sentOut := scriptPeer(t, "mac")
+	if _, err := (&WshServer{}).PeerAgentsSendCommand(context.Background(), wshrpc.CommandPeerAgentsSendData{
+		Machine: "mac", Tab: "abc1", Text: "go on",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*sentOut) != 1 || (*sentOut)[0].From != (peer.Sender{Machine: "win"}) || (*sentOut)[0].Tab != peerRemoteTab {
+		t.Errorf("request = %+v", *sentOut)
+	}
+}
+
 func TestPeerSendResolveErrorsNameTheMachine(t *testing.T) {
 	scriptAgents(t, threeAgents())
 	scriptPeer(t, "mac")
