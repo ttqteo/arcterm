@@ -25,6 +25,9 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Chat's stop button as a plain square** (`chatcomposer.tsx` `[data-chat-stop]`, b73af3249). While an
+  agent works, the stop button is a 12px filled square with no white button around it; hover shows a light background
+  in the 28px area, and Tab shows the focus ring. Check it in a light theme too.
 - [ ] (arcterm) **The context popover's motions** (`chatfooter.tsx` ChipMenu/ContextChip, `chatcontextpopover.tsx`,
   `ctxbreakdownview.tsx`; written by an Arc run agent, so no CDP and no motion was watched). In Chat, click the ring at the
   footer's right: the panel fades and scales in from its bottom right corner (about 140 ms), the ring keeps its fill while
