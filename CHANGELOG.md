@@ -37,6 +37,8 @@ and a picture given to a line that is not big.
 
 - Chat shows one button at a time while the agent works: Stop with an empty box, Send once you type. Esc still stops
   the agent.
+- By work forgets a block once its last open or asleep agent closes: an old session you resume later no longer brings
+  its block name back.
 
 ## 1.18.16 — 2026-12-14
 

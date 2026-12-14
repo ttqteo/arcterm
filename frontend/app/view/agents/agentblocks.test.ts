@@ -7,6 +7,7 @@ import {
     BOARDS_BLOCK,
     boardsBlockKey,
     cutBlocks,
+    dropEmptyBlocks,
     isBoardsBlock,
     keepMade,
     knownLabels,
@@ -377,6 +378,25 @@ describe("cutBlocks: a block made by hand", () => {
         expect(cutBlocks(items, { places, effortTitles: NO_TITLES, order: [], now: 0, made: new Set() })).toEqual(
             cut(items, places)
         );
+    });
+});
+
+describe("dropEmptyBlocks", () => {
+    it("keeps a closed session's place while a live session shares its block", () => {
+        const places = { open: hand("label:A"), closed: model("label:A") };
+        expect(dropEmptyBlocks(places, new Set(["open"]))).toBe(places);
+    });
+
+    it("drops every place of a block no live session is in", () => {
+        const places = { open: hand("label:A"), gone1: model("label:B"), gone2: hand("label:B") };
+        expect(dropEmptyBlocks(places, new Set(["open"]))).toEqual({ open: hand("label:A") });
+    });
+
+    it("drops them all when nothing is live, and the made list follows", () => {
+        const places = { gone: hand("label:Mine") };
+        const next = dropEmptyBlocks(places, new Set());
+        expect(next).toEqual({});
+        expect(keepMade(["label:Mine"], next)).toEqual([]);
     });
 });
 

@@ -688,6 +688,25 @@ describe("the made list follows the places", () => {
         expect(made()).toEqual([]);
     });
 
+    it("a close drops the block no live agent is in, with its made mark", async () => {
+        const { dropEmptyBlocksAfterClose, made } = await fresh(
+            { open: hand("label:Keep", 1), closed: hand("label:Mine", 2), other: model("label:Keep", 3) },
+            ["label:Mine", "label:Keep"]
+        );
+        await dropEmptyBlocksAfterClose(new Set(["open"]));
+        expect(lastWrittenPlaces()).toEqual({ open: hand("label:Keep", 1), other: model("label:Keep", 3) });
+        expect(made()).toEqual(["label:Keep"]);
+    });
+
+    it("a close writes nothing when every block still holds a live agent", async () => {
+        const { dropEmptyBlocksAfterClose } = await fresh({
+            open: hand("label:Keep", 1),
+            closed: model("label:Keep", 2),
+        });
+        await dropEmptyBlocksAfterClose(new Set(["open"]));
+        expect(rpc.setMeta).not.toHaveBeenCalled();
+    });
+
     it("writes nothing to the list's key but a clear when nothing is made", async () => {
         const { moveToBlock } = await fresh({ s1: model("label:A", 1) });
         await moveToBlock("s1", "label:B");

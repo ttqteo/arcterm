@@ -25,6 +25,11 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Closing the last agent of a block drops the block** (`closetab.ts` `dropEmptyBlocks`,
+  `agentgroupstore.ts` `dropEmptyBlocksAfterClose`; unit tests only). By work: make a block with New block… on one
+  agent, then Close agent on it. The block's divider and its name in Move to block go. Close one agent of a block that
+  still holds another: the block stays. The first close also clears the old names: `wsh getmeta -b workspace
+  "session:*"` lists only blocks an open or asleep agent is in.
 - [ ] (arcterm) **Chat's Send is a filled accent square** (`chatcomposer.tsx` `data-chat-send`, `data-chat-stop`; no dev
   app was up, so not seen). Empty box: the square is dimmed. Type: it turns full accent with the white return arrow.
   While the agent works: one button only. Empty box: Stop, a white square. Type: Stop folds out and Send folds in
