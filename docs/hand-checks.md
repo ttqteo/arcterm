@@ -25,6 +25,9 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **A chain of waiting agents nests level by level** (`agenttreemodel.ts` buildAgentTree, dca9b386a;
+  unit tests only). In one folder, let agent B wait on A and agent C wait on B: the sidebar shows A, then B one step in,
+  then C two steps in, each with its tree guide lines; neither B nor C shows "waits on …".
 - [ ] (arcterm) **A Chat file link opens from a folder the agent cd'd into** (`pathlinks.ts` transcriptCwds, 49e1400bd;
   unit tests and a replay on the real transcript, not clicked in the app). In the evopov-arm-e agent's Chat, click
   `eshuf_test.json`: it opens `mit-thesis/harnesspov/results/evopov/eshuf_test.json` beside the agent, no toast.
