@@ -99,7 +99,8 @@ export function answerKey(a: Pick<AgentInfo, "tabid" | "state" | "sleptat">): st
 
 // how many messages the page reads at once: the last ones when it opens, then a page before them each time the person
 // scrolls up to the oldest
-export const PEER_PAGE = 5;
+// (20 is also the most a read returns: peekMaxCount in pkg/agentsessions)
+export const PEER_PAGE = 20;
 
 // how close to the top the person scrolls before the page reads the messages before the oldest one shown
 export const PEER_OLDER_EDGE_PX = 160;
