@@ -47,6 +47,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In the sidebar, a chain of agents that wait on each other now nests level by level: an agent waiting on an agent
+  that itself waits sits one step further in, instead of staying at the top with "waits on …".
 - Close agent is now called Archive: it stops the agent and keeps its conversation in History, where `Ctrl+Shift+T`
   brings it back. Under it, a red Delete stops a Claude agent and moves its conversation to the trash in one step
   (not for an agent in a run). Picked rows, finished runs, a landed run's ✓ and the Chat chip say Archive too.

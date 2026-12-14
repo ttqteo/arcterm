@@ -113,26 +113,61 @@ describe("buildAgentTree with agents that wait on others", () => {
         expect(parents(rows)).toEqual(["w (waits on l)", "l"]);
     });
 
-    it("nests one level: the head of a chain nests, the rest name whom they wait on, and a cycle nests no one", () => {
-        const agents = ["a", "b", "c"].map((id) => vm(id, "idle", WAVE));
+    it("nests a chain one level further per link, and a cycle nests no one", () => {
+        const agents = ["a", "b", "c", "d"].map((id) => vm(id, "idle", WAVE));
+        const order = ["a", "b", "c", "d"];
         const chain = new Map([
             ["a", "b"],
             ["b", "c"],
+            ["c", "d"],
         ]);
-        expect(parents(buildAgentTree(agents, ["a", "b", "c"], undefined, undefined, undefined, chain))).toEqual([
-            "a (waits on b)",
-            "c",
-            "  b",
-        ]);
+        const rows = buildAgentTree(agents, order, undefined, undefined, undefined, chain);
+        expect(
+            rows.flatMap((r) => (r.kind === "parent" ? [`${r.agent.id}@${rowDepth(r)}${r.waitsFor ?? ""}`] : []))
+        ).toEqual(["d@0", "c@1", "b@2", "a@3"]);
+        expect(rows[0]).toMatchObject({ kind: "group", count: 4 });
+        expect(rows.find((r) => r.kind === "parent" && r.agent.id === "c")).not.toHaveProperty("depth");
         const cycle = new Map([
             ["a", "b"],
             ["b", "a"],
         ]);
-        expect(parents(buildAgentTree(agents, ["a", "b", "c"], undefined, undefined, undefined, cycle))).toEqual([
+        expect(parents(buildAgentTree(agents, order, undefined, undefined, undefined, cycle))).toEqual([
             "a (waits on b)",
             "b (waits on a)",
             "c",
+            "d",
         ]);
+    });
+
+    it("leaves an agent whose chain runs into a cycle a top-level row that names whom it waits on", () => {
+        const agents = ["a", "b", "c"].map((id) => vm(id, "idle", WAVE));
+        const waits = new Map([
+            ["a", "b"],
+            ["b", "c"],
+            ["c", "b"],
+        ]);
+        expect(parents(buildAgentTree(agents, ["a", "b", "c"], undefined, undefined, undefined, waits))).toEqual([
+            "a (waits on b)",
+            "b (waits on c)",
+            "c (waits on b)",
+        ]);
+    });
+
+    it("puts each waiter's own waiters under it, before the next waiter of the same agent", () => {
+        const agents = ["p", "w1", "w2", "x"].map((id) => vm(id, "idle", WAVE));
+        const waits = new Map([
+            ["w1", "p"],
+            ["w2", "p"],
+            ["x", "w1"],
+        ]);
+        const rows = buildAgentTree(agents, ["x", "w2", "w1", "p"], undefined, undefined, undefined, waits);
+        expect(rows.flatMap((r) => (r.kind === "parent" ? [`${r.agent.id}@${rowDepth(r)}`] : []))).toEqual([
+            "p@0",
+            "w2@1",
+            "w1@1",
+            "x@2",
+        ]);
+        expect(selectableRowIds(rows)).toEqual(["p", "w2", "w1", "x"]);
     });
 
     it("a wait on an agent gone from the roster changes nothing", () => {
@@ -261,6 +296,16 @@ describe("buildAgentTree with runs started from an agent", () => {
         ];
         const rows = build(agents, withOrigins({ r: "p", rw: "w" }), new Map([["w", "p"]]));
         expect(shape(rows)).toEqual(["waveterm:4", "p@0", "r@1", "w@1", "rw@2"]);
+    });
+
+    it("nests the run of a waiter down a chain one level under that waiter", () => {
+        const agents = [vm("p", "idle", WAVE), vm("w", "idle", WAVE), vm("x", "idle", WAVE), started("rx", "working")];
+        const waits = new Map([
+            ["w", "p"],
+            ["x", "w"],
+        ]);
+        const rows = build(agents, withOrigins({ rx: "x" }), waits);
+        expect(shape(rows)).toEqual(["waveterm:4", "p@0", "w@1", "x@2", "rx@3"]);
     });
 
     it("a nested run that waits on another agent stays under its origin and names whom it waits on", () => {
