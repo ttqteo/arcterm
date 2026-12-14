@@ -123,6 +123,7 @@ import chatRedesignScenarios from "./scenarios-chat-redesign.mjs";
 import chatCodeBoxScenarios from "./scenarios-chat-code-box.mjs";
 import chatQuoteCommandScenarios from "./scenarios-chat-quote-command.mjs";
 import chatQuoteSourceScenarios from "./scenarios-chat-quote-source.mjs";
+import zedFileLinkScenarios from "./scenarios-zed-file-link.mjs";
 import chatMemlintScenarios from "./scenarios-chat-memlint.mjs";
 import saveLaterScenarios from "./scenarios-save-later.mjs";
 import laterCardScenarios from "./scenarios-later-card.mjs";
@@ -81053,6 +81054,7 @@ export const SCENARIOS = [
     ...chatCodeBoxScenarios(CR_KIT),
     ...chatQuoteCommandScenarios(CR_KIT),
     ...chatQuoteSourceScenarios(CR_KIT),
+    ...zedFileLinkScenarios(CR_KIT),
     ...chatMemlintScenarios(CR_KIT),
     ...railBrainstormInitiativeScenarios(CR_KIT),
     ...chatBrainstormReviewScenarios(CBR_KIT),

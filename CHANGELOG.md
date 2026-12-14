@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- With Zed installed, a file link's right-click menu has Open in Zed (the file at its line, in a window on the agent's
+  folder), Open folder in Zed and Show change in Zed. Zed stays open when arcterm quits.
+
 ### Changed
 
 - A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place;
