@@ -109,6 +109,7 @@ import brainstormBuilderScenarios from "./scenarios-brainstorm-builder.mjs";
 import brainstormFindingsScenarios from "./scenarios-brainstorm-findings.mjs";
 import brainstormJudgeScenarios from "./scenarios-brainstorm-judge.mjs";
 import brainstormReviewScenarios from "./scenarios-brainstorm-review.mjs";
+import brainstormRailScenarios from "./scenarios-brainstorm-rail.mjs";
 import brainstormRunScenarios from "./scenarios-brainstorm-run.mjs";
 import runStartChoiceScenarios from "./scenarios-run-start-choice.mjs";
 import runQueueRecheckScenarios from "./scenarios-run-queue-recheck.mjs";
@@ -34380,17 +34381,24 @@ function bsWrite(ctx, file) {
     writeFileSync(ctx.file, typeof file === "string" ? file : JSON.stringify(file, null, 2));
 }
 
-// everything a step judges on the Agent surface, in one read. innerText, so text in sibling elements reads apart
+// everything a step judges on the Agent surface, in one read. innerText, so text in sibling elements reads apart.
+// While the talk phase is on (the rail's Brainstorm tab draws the question, docs/superpowers/specs/2026-12-14-brainstorm-in-
+// right-rail-design.md P1) the question's own fields are read from [data-brainstorm-talk], since the center's pane then
+// holds only the design; with no talk view they are the pane's, as they always were. `talk` says which. The pane's own
+// fields (view, toolbar, parts, back, ...) stay the pane's either way
 const bsRead = (h, ctx) =>
     h.ev(`(() => {
         const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
         const pane = ${BS_PANE};
+        const talk = document.querySelector("[data-brainstorm-talk]");
+        const q = talk ?? pane;
         const sw = ${BS_SWITCH};
         const term = document.querySelector('[data-agent-terminal="${ctx.tabId}"]');
         const btn = (el) => (el ? { disabled: el.disabled, title: el.title } : null);
-        const btns = (label) =>
-            [...(pane?.querySelectorAll("button") ?? [])].filter((b) => flat(b) === label).map(btn);
+        const btns = (label, root = pane) =>
+            [...(root?.querySelectorAll("button") ?? [])].filter((b) => flat(b) === label).map(btn);
         return {
+            talk: !!talk,
             view: pane?.getAttribute("data-brainstorm-view") ?? null,
             text: flat(pane),
             toolbar: flat(pane?.firstElementChild),
@@ -34399,17 +34407,21 @@ const bsRead = (h, ctx) =>
             segments: [...(pane?.querySelectorAll("[data-brainstorm-progress] [data-state]") ?? [])].map((x) =>
                 x.getAttribute("data-state")
             ),
-            title: flat(pane?.querySelector("h1")),
+            title: flat(q?.querySelector("h1")),
             reviewShown: !!pane?.querySelector("[data-brainstorm-review]"),
             review: flat(pane?.querySelector("[data-brainstorm-review-line]")),
             skipNote: flat(pane?.querySelector("[data-brainstorm-skip-note]")),
             workingNote: flat(pane?.querySelector("[data-brainstorm-working-note]")),
             tiles: [...(pane?.querySelectorAll("[data-brainstorm-tile]") ?? [])].map(flat),
             approveReason: flat(pane?.querySelector("[data-brainstorm-approve-reason]")),
-            question: flat(pane?.querySelector("[data-brainstorm-question]")),
-            answerBox: !!pane?.querySelector("[data-brainstorm-answer]"),
-            lineBox: pane?.querySelector("[data-brainstorm-line-box]")?.getAttribute("data-brainstorm-line-box") ?? null,
-            working: flat(pane?.querySelector("[data-brainstorm-working]")),
+            question: flat(q?.querySelector("[data-brainstorm-question]")),
+            answerBox: !!q?.querySelector("[data-brainstorm-answer]"),
+            lineBox: q?.querySelector("[data-brainstorm-line-box]")?.getAttribute("data-brainstorm-line-box") ?? null,
+            working: flat(q?.querySelector("[data-brainstorm-working]")),
+            // the judge's wait (-judging, -judge-status) and the link to the findings the agent added since (-new-findings)
+            judging: !!q?.querySelector("[data-brainstorm-judging]"),
+            judgeStatus: flat(q?.querySelector("[data-brainstorm-judge-status]")),
+            newFindings: flat(q?.querySelector("[data-brainstorm-new-findings]")),
             stale: flat(pane?.querySelector("[data-brainstorm-stale]")),
             check: btn(pane?.querySelector("[data-brainstorm-check-btn]")),
             approve: btn(pane?.querySelector("[data-brainstorm-approve]")),
@@ -34444,25 +34456,25 @@ const bsRead = (h, ctx) =>
             ),
             // the old thumbnails: a question's boards and a part row's are the rail's now, so none may be drawn in the pane
             thumbs: pane?.querySelectorAll("[data-brainstorm-thumb], [data-brainstorm-open-board], [data-brainstorm-question-boards]").length ?? 0,
-            why: flat(pane?.querySelector("[data-brainstorm-why]")),
-            options: [...(pane?.querySelectorAll("[data-brainstorm-option]") ?? [])].map((o) => ({
+            why: flat(q?.querySelector("[data-brainstorm-why]")),
+            options: [...(q?.querySelectorAll("[data-brainstorm-option]") ?? [])].map((o) => ({
                 text: flat(o),
                 pick: o.hasAttribute("data-pick"),
                 // lit while the board it is tied to is under the pointer (or the pointer is on it)
                 linked: o.closest("[data-brainstorm-option-row]")?.hasAttribute("data-linked") === true,
             })),
             // each answer's pros and cons, and the toggle that opens them
-            prosCons: pane?.querySelectorAll("[data-brainstorm-question] [data-brainstorm-proscons]").length ?? 0,
-            prosToggle: flat(pane?.querySelector("[data-brainstorm-proscons-toggle]")),
+            prosCons: q?.querySelectorAll("[data-brainstorm-question] [data-brainstorm-proscons]").length ?? 0,
+            prosToggle: flat(q?.querySelector("[data-brainstorm-proscons-toggle]")),
             track: [...(pane?.querySelectorAll("[data-brainstorm-track] [data-state]") ?? [])].map((x) =>
                 x.getAttribute("data-state")
             ),
-            designBtn: flat(pane?.querySelector("[data-brainstorm-design-btn]")),
+            designBtn: flat(q?.querySelector("[data-brainstorm-design-btn]")),
             back: flat(pane?.querySelector("[data-brainstorm-back]")),
-            placeholder: pane?.querySelector("[data-brainstorm-answer]")?.getAttribute("placeholder") ?? null,
-            okBtn: btn(pane?.querySelector("[data-brainstorm-ok]")),
+            placeholder: q?.querySelector("[data-brainstorm-answer]")?.getAttribute("placeholder") ?? null,
+            okBtn: btn(q?.querySelector("[data-brainstorm-ok]")),
             confirm: btns("That’s right"),
-            guessFor: btns("Guess for me").length,
+            guessFor: btns("Guess for me", q).length,
             // a crowded header drops the words of its view switch and keeps the icons (headermodel.nextHeaderLabels, which
             // brings them back only once the header is wider than it was), so a segment with no text is named by its title
             switch: sw
@@ -34795,6 +34807,54 @@ async function bsCloseDesign(h) {
     return polishWaitFor(h, `!${BS_PANE}?.querySelector("[data-brainstorm-back]")`, 3000);
 }
 
+// --- the talk phase: the question is the rail's Brainstorm tab's (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P1) ---
+// The rail is aside[aria-label="Agent details"]. Its tab strip is drawn only while it is open: collapsed, it is one button
+// labelled like the aside that opens it, and the strip's own collapse button is "Collapse panel" (collapsiblerail.tsx)
+const BS_DETAILS = `document.querySelector('aside[aria-label="Agent details"]')`;
+const BS_DETAILS_TABS = `${BS_DETAILS}?.querySelector('[role="tablist"][aria-label="Agent panel"]')`;
+const BS_TALK = `document.querySelector("[data-brainstorm-talk]")`;
+const BS_DESIGN = `document.querySelector('[data-brainstorm-pane][data-brainstorm-view="design"]')`;
+
+// the key of the details rail's tab on show ("brainstorm", "file:<path>", ...), null while the rail is hidden. It is
+// bsRailTab(h), below: that name was taken by the board rail's tab select, which keeps its `which` form
+const BS_RAIL_SHOWN_KEY = `${BS_DETAILS_TABS}?.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("data-rail-key") ?? null`;
+
+// Shows the rail on the agent's Brainstorm tab: opens the rail first when it is hidden (its own toggle), then clicks the
+// tab. True once the talk view or the tab's timeline is drawn. The rail is the focused agent's, so the arranged agent's
+// ctx is not read; it is taken as the other helpers take it, for the call sites
+async function bsShowTalk(h, _ctx) {
+    if ((await bsRailTab(h)) == null) {
+        await h.ev(`${BS_DETAILS}?.querySelector('button[aria-label="Agent details"]')?.click()`);
+        if (!(await polishWaitFor(h, `!!${BS_DETAILS_TABS}`, 2000))) {
+            // no toggle was found to click: set the atom it sets
+            await lookEval(h, `
+                const { globalStore } = await mod("app/store/jotaiStore.ts");
+                const { railVisibleAtom } = await mod("app/view/agents/railstore.ts");
+                globalStore.set(railVisibleAtom, true);
+                return true;
+            `);
+            await polishWaitFor(h, `!!${BS_DETAILS_TABS}`, 2000);
+        }
+    }
+    if ((await bsRailTab(h)) !== "brainstorm") {
+        await h.ev(`${BS_DETAILS_TABS}?.querySelector('[role="tab"][data-rail-key="brainstorm"]')?.click()`);
+    }
+    return polishWaitFor(h, `!!${BS_TALK} || !!${BS_DETAILS}?.querySelector("[data-rail-brainstorm]")`, 3000);
+}
+
+// the talk view's link to the design, clicked; true once the center draws the design
+async function bsOpenDesignFromTab(h) {
+    await h.ev(`${BS_TALK}?.querySelector("[data-brainstorm-design-btn]")?.click()`);
+    return polishWaitFor(h, `!!${BS_DESIGN}`, 3000);
+}
+
+// hides the rail with its own collapse button; true once its tab strip is gone
+async function bsCloseRail(h) {
+    if ((await bsRailTab(h)) == null) return true;
+    await h.ev(`${BS_DETAILS}?.querySelector('button[aria-label="Collapse panel"]')?.click()`);
+    return polishWaitFor(h, `!${BS_DETAILS_TABS}`, 3000);
+}
+
 // The first-open hint card (brainstormhints.ts) sits at the top of the first pane a machine opens, which moves everything
 // under it. Every brainstorm scenario's arrange calls this so the card never shifts its layout asserts; only
 // brainstorm-hints clears the key. The card reads the key once per mount, so this runs before the pane opens.
@@ -34957,9 +35017,14 @@ async function bsRailUntil(h, want, ms = 4000) {
     return { ...r, ok: false };
 }
 
-// Selects a rail tab by clicking it, once it is there. A rail with no Boards tab has no strip and shows Decided so far
-// itself, which is what "second" means then; `strip` says the strip is expected, so its absence is not that
+// Two readings, by whether `which` is given:
+//  - bsRailTab(h): the key of the details rail's tab on show ("brainstorm", "file:<path>", ...), null while that rail is
+//    hidden (the talk phase's, BS_RAIL_SHOWN_KEY)
+//  - bsRailTab(h, which, strip): selects a tab of the brainstorm's own board rail by clicking it, once it is there. A rail
+//    with no Boards tab has no strip and shows Decided so far itself, which is what "second" means then; `strip` says the
+//    strip is expected, so its absence is not that. True once it is selected
 async function bsRailTab(h, which, strip = false) {
+    if (which === undefined) return h.ev(BS_RAIL_SHOWN_KEY);
     return polishWaitFor(
         h,
         `(() => {
@@ -69131,6 +69196,12 @@ const BS_KIT = {
     bsHoldAgent,
     bsOpenDesign,
     bsCloseDesign,
+    // the talk phase's: the rail's Brainstorm tab shown, the design opened from its link, the rail hidden, and the rail tab on
+    // show (bsRailTab(h) with no `which`; with one it selects a tab of the brainstorm's own board rail)
+    bsShowTalk,
+    bsOpenDesignFromTab,
+    bsCloseRail,
+    bsRailTab,
     bsTermText,
     bsReveal,
     bsTabMeta,
@@ -80638,6 +80709,7 @@ export const SCENARIOS = [
     ...brainstormFindingsScenarios(BS_KIT),
     ...brainstormJudgeScenarios(BS_KIT),
     ...brainstormReviewScenarios(BS_KIT),
+    ...brainstormRailScenarios(BS_KIT),
     ...brainstormRunScenarios(BS_KIT),
     ...runStartChoiceScenarios(RUN_START_KIT),
     ...runQueueRecheckScenarios(RUN_START_KIT),
