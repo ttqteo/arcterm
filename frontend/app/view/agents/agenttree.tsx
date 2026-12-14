@@ -1716,35 +1716,64 @@ interface RowPicks {
     menu: () => ContextMenuItem[];
 }
 
-// A pickable row's leading mark with its checkbox over it: shown while the pointer is on the row, and on every row in
-// select mode, where it hides the mark (the row's second line still says its state). Placed over the mark, so the name
-// never moves as it comes and goes.
+// A pickable row's leading mark with its checkbox over it. Hidden at rest; faint while the pointer is anywhere on the row,
+// so the row says it can be picked without reading as a checklist; full, on a tinted square, while the pointer is on the
+// row's left end, which is the checkbox's own hit area (a press there picks, one on the rest of the row opens). In select
+// mode it shows on every row at full strength, so the next pick needs no hunting, and hides the mark (the row's second
+// line still says its state). Tab reaches it at rest too (it is hidden by opacity, not display), and it shows while it
+// holds the keyboard focus, Space or Enter picking. Placed over the mark, so the name never moves as it comes and goes.
 function PickSlot({ picks, name, children }: { picks: RowPicks | undefined; name: string; children: React.ReactNode }) {
     if (picks == null) {
         return <>{children}</>;
     }
+    const strong = picks.mode || picks.picked;
     return (
         <span className="relative flex flex-none items-center justify-center">
-            <span className={cn("flex", picks.mode ? "invisible" : "group-hover/agentrow:invisible")}>{children}</span>
             <button
                 type="button"
                 role="checkbox"
                 aria-checked={picks.picked}
                 aria-label={`Select ${name}`}
+                title={picks.mode ? undefined : "Select (Shift+click for a range)"}
                 data-agent-pick-box
+                // a click takes no focus (select mode hands it to the tree): a box kept focused would still show after
+                // Escape leaves the mode, a keypress making that focus read as the keyboard's
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => {
                     e.stopPropagation();
                     picks.tick(e);
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
                 className={cn(
-                    "absolute left-1/2 top-1/2 size-[14px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-[4px] border-[1.5px] p-0",
-                    picks.mode ? "flex" : "hidden group-hover/agentrow:flex",
-                    picks.picked ? "border-primary bg-primary text-background" : "border-muted bg-transparent"
+                    // the hit area: the row's left end around the mark, wider and taller than the box it holds
+                    "group/pick peer/pick absolute left-1/2 top-1/2 flex h-[26px] w-[24px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-[5px] p-0 outline-none transition-[opacity,background-color] duration-100 hover:bg-accent/10 focus-visible:ring-1 focus-visible:ring-accent motion-reduce:transition-none",
+                    picks.mode
+                        ? "opacity-100"
+                        : "pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100"
                 )}
             >
-                {picks.picked ? <Check size={10} strokeWidth={3.2} aria-hidden /> : null}
+                <span
+                    aria-hidden
+                    className={cn(
+                        "flex size-[14px] items-center justify-center rounded-[4px] border-[1.5px] transition-opacity duration-100 motion-reduce:transition-none",
+                        picks.picked ? "border-primary bg-primary text-background" : "border-muted bg-transparent",
+                        strong
+                            ? "opacity-100"
+                            : "opacity-40 group-hover/pick:opacity-100 group-focus-visible/pick:opacity-100"
+                    )}
+                >
+                    {picks.picked ? <Check size={10} strokeWidth={3.2} /> : null}
+                </span>
             </button>
+            {/* after the box, so a focused box can hide it (peer) */}
+            <span
+                className={cn(
+                    "flex",
+                    picks.mode ? "invisible" : "group-hover/agentrow:invisible peer-focus-visible/pick:invisible"
+                )}
+            >
+                {children}
+            </span>
         </span>
     );
 }
