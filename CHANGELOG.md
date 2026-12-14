@@ -60,6 +60,11 @@ and a picture given to a line that is not big.
   back pinned at the top of its folder. Sleeping still keeps the pin.
 
 ## 1.18.12 — 2026-12-13
+- Clicks no longer freeze the window for a moment while a long Chat is open: each press and each release made the whole
+  window redraw its styles, up to a third of a second apiece.
+
+## 1.18.12 — 2026-12-13
+
 ### Added
 
 - When an agent waiting on your answer is scrolled out of view in the Agent sidebar, a "↓ 1 asking" pill appears at
