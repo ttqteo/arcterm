@@ -25,6 +25,9 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **A Chat file link opens from a folder the agent cd'd into** (`pathlinks.ts` transcriptCwds, 49e1400bd;
+  unit tests and a replay on the real transcript, not clicked in the app). In the evopov-arm-e agent's Chat, click
+  `eshuf_test.json`: it opens `mit-thesis/harnesspov/results/evopov/eshuf_test.json` beside the agent, no toast.
 - [ ] (arcterm) **Old agents keep their sidebar place when a new agent starts** (`treeorder.ts` capOrder, 864c1f241;
   unit tests only). With an old agent you have not written to near the bottom of its block, start a new agent: the old
   one stays where it was, and waveapp.log has no `[tree-move]` line for it at that moment.
