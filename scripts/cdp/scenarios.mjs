@@ -45223,7 +45223,7 @@ const consumersClosePicked = {
         rec("2. hovering a row shows its tick and only its", hover.idle && !hover.work, JSON.stringify({ at, ...hover }));
 
         await h.ev(`${cpProjectTick("notes")}?.click()`);
-        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 1 agent")`, 2000);
+        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 1 agent")`, 2000);
         const notes = await h.ev(`({
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z3: ${cpTick("fx-cp-z3")}?.getAttribute("aria-checked"),
@@ -45240,7 +45240,7 @@ const consumersClosePicked = {
         );
 
         await h.ev(`${CP_SLEEP_TICK}?.click()`);
-        const allSleeping = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 3 agents")`, 2000);
+        const allSleeping = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 3 agents")`, 2000);
         const picked = await h.ev(`({
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z2: ${cpTick("fx-cp-z2")}?.getAttribute("aria-checked"),
@@ -45251,14 +45251,14 @@ const consumersClosePicked = {
         })`);
         await h.shot("cdp-shots/consumers-close-picked-sleeping.png");
         rec(
-            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Close 3 agents",
+            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Archive 3 agents",
             allSleeping && picked.z1 === "true" && picked.z2 === "true" && picked.z3 === "true" && picked.head === "true" &&
                 picked.shown === 5 && /3 selected/.test(picked.bar ?? ""),
             JSON.stringify(picked)
         );
 
         await h.ev(`${cpTick("fx-cp-work")}?.click()`);
-        const withWork = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 4 agents · 1 working")`, 2000);
+        const withWork = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 4 agents · 1 working")`, 2000);
         await h.ev(`document.querySelector("[data-consumers-close-picked]")?.click()`);
         const asked = await polishWaitFor(h, `!!${consumersDialogExpr("Lumen is working")}`, 2000);
         await h.shot("cdp-shots/consumers-close-picked-confirm.png");
@@ -45273,9 +45273,9 @@ const consumersClosePicked = {
         );
 
         await h.ev(`${cpTick("fx-cp-work")}?.click()`);
-        await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 3 agents")`, 2000);
+        await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 3 agents")`, 2000);
         await h.ev(`document.querySelector("[data-consumers-close-picked]")?.click()`);
-        const toast = await polishWaitFor(h, consumersToastExpr("Closed 3 agents"), 3000);
+        const toast = await polishWaitFor(h, consumersToastExpr("Archived 3 agents"), 3000);
         const calls = await closed();
         const after = await h.ev(`({ bar: !!${CP_BAR}, dialog: !!${consumersDialogExpr("Closing stops")} })`);
         rec(
@@ -62726,13 +62726,13 @@ const jobqueueRunTag = {
 // --- tree-multi-close: Close on the Agent tree's multi-selection. agent-tree-rail's fixture roster (a run's lead, two
 // askers, a scribe here made working) with the lead focused; Ctrl/Cmd+click picks rows, and the right-click menu of a
 // picked row offers one Close for them all, the picked lead's run whole (docs/superpowers/specs/
-// 2026-11-29-bulk-close-runs-design.md): "Close 1 run and 2 agents". The confirm is only read and cancelled: the
+// 2026-11-29-bulk-close-runs-design.md): "Archive 1 run and 2 agents". The confirm is only read and cancelled: the
 // fixture's tabs are not real, so nothing is closed. A pick turns select mode on: the select bar heads the tree, every
 // row shows its checkbox, Done or Escape leaves it, and a row's checkbox (shown on hover) picks that row alone.
 const TMC_TREE = `document.querySelector("[data-agent-tree]")`;
 const tmcRow = (id) => `${TMC_TREE}?.querySelector('[data-agent-row="${id}"]')`;
 // the picked lead's run (its lead alone open, working) and the wave asker and the scribe (made working)
-const TMC_CLOSE = "Close 1 run and 2 agents · 2 working";
+const TMC_CLOSE = "Archive 1 run and 2 agents · 2 working";
 
 const treeMultiClose = {
     name: "tree-multi-close",
@@ -62822,13 +62822,13 @@ const treeMultiClose = {
             const open2 = await polishWaitFor(h, menuOpen, 3000);
             const menu2 = await h.ev(`(() => {
                 const items = [...document.querySelectorAll("[data-context-menu] [data-menu-item]")];
-                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Close 1 run"));
+                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Archive 1 run"));
                 return { items: items.map((el) => el.getAttribute("data-menu-item")), close: close?.textContent.trim() ?? null };
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-menu.png");
             rec(
-                "2. the picked row's menu offers `Close 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
+                "2. the picked row's menu offers `Archive 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
                 c2 && open2 && menu2.items.includes(TMC_CLOSE) && !/in a run stay/.test(menu2.close ?? ""),
                 { c2, open2, menu2 }
             );
@@ -62840,18 +62840,18 @@ const treeMultiClose = {
                 el?.click();
                 return !!el;
             })()`);
-            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
+            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, 3000);
             const dialog3 = await h.ev(`(() => {
-                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close runs"));
+                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Archive runs"));
                 return d ? { text: d.textContent.replace(/\\s+/g, " ").trim(), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) } : null;
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-confirm.png");
             await escape();
-            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
+            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, 3000);
             const picked3 = await picked();
             rec(
-                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Close 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
+                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Archive 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
                 pressed3 &&
                     asked3 &&
                     /idle scribe and .+ are working, and ".+" is still going/.test(dialog3?.text ?? "") &&
@@ -62872,8 +62872,8 @@ const treeMultiClose = {
             const menu4 = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((el) => el.getAttribute("data-menu-item"))`);
             await escape();
             rec(
-                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Archive and no Close N agents",
-                done4 && barGone4 && c4 && open4 && menu4.includes("Archive") && !menu4.some((x) => /^Close \d+ agents/.test(x ?? "")),
+                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Archive and no Archive N agents",
+                done4 && barGone4 && c4 && open4 && menu4.includes("Archive") && !menu4.some((x) => /^Archive \d+ agents/.test(x ?? "")),
                 { done4, barGone4, c4, open4, menu4 }
             );
 

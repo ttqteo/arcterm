@@ -53,6 +53,8 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   Delete with "to trash". Delete asks, then the agent's tab goes, its row leaves the sidebar, and the session is gone
   from History and in `~/.arc/trash`. The same Delete is in its sidebar row menu and its board bubble menu. A run's lead
   or worker, a Pi agent and a terminal show no Delete. Archive's dialog is blue; Ctrl+Shift+T brings the agent back.
+  Once a run lands, its ✓ row in Chat reads `✓ Archive run · N open` and asks a blue Archive run; a lead-less run row's
+  menu has Archive run (plain, not red). A committed agent's Chat chip reads "archive agent" ("lưu trữ agent" in VI).
 - [ ] (arcterm) **Drag Boards and Other in By work** (`agentblocks.ts` insertInOrder, `agenttree.tsx` BlockDivider;
   `rail-blocks` passed but drags neither). Drag the Boards divider above a work block, then Other to the top: each lands
   where the accent line showed and stays after a reload. Drag another block below Other: it lands there. A block that asks

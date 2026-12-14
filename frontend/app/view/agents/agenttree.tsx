@@ -2599,9 +2599,8 @@ function RunRow({
             { type: "separator" },
             ...runMenu.danger,
             {
-                label: "Close run",
-                icon: <X size={15} />,
-                danger: true,
+                label: "Archive run",
+                icon: <Archive size={15} />,
                 click: () => confirmCloseRun(run.title, tabIds),
             },
         ];
@@ -5910,8 +5909,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             if (picked.length >= 2 && closable.agents.length + closable.runs.length > 0) {
                 items.push({
                     label: closePickedLabel(closable.agents, closable.runs),
-                    icon: <X size={15} />,
-                    danger: true,
+                    icon: <Archive size={15} />,
                     click: () => closePicked(closable),
                 });
             }

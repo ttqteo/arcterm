@@ -44,7 +44,7 @@ and a picture given to a line that is not big.
 
 - Close agent is now called Archive: it stops the agent and keeps its conversation in History, where `Ctrl+Shift+T`
   brings it back. Under it, a red Delete stops a Claude agent and moves its conversation to the trash in one step
-  (not for an agent in a run).
+  (not for an agent in a run). Picked rows, finished runs, a landed run's ✓ and the Chat chip say Archive too.
 - In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
 - The ports of an agent's running dev servers sit on their own line in the sidebar, so more of them show.
 - A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the

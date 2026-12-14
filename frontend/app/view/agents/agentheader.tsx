@@ -471,8 +471,7 @@ function RunLinkItem({
                 items.push({ type: "separator" });
                 items.push({
                     label,
-                    icon: <X size={15} />,
-                    danger: true,
+                    icon: <Archive size={15} />,
                     attrs: { "data-run-menu-close": "finished" },
                     click: () =>
                         confirmCloseAgents([], "agent header (finished runs)", undefined, { runs: closing, label }),
