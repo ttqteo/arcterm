@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wavetermdev/waveterm/pkg/gitexec"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/jobqueue"
 	"github.com/wavetermdev/waveterm/pkg/util/keyedmutex"
@@ -279,6 +277,16 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 	if reason := finalHold(g); reason != "" && !force {
 		return heldLand(reason)
 	}
+	// first: the checkout's checks below read the run's changes from where its branch meets the base branch, which a
+	// rewrite of the base branch moves back to before the run's base
+	linked, reason := linkRewrittenBase(ctx, run)
+	if reason != "" {
+		hold := heldLand(reason)
+		if linked != nil {
+			hold.Conflicts = linked.conflicts
+		}
+		return hold
+	}
 	if hold := landPrecheck(ctx, run); hold != nil {
 		return hold
 	}
@@ -336,7 +344,7 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 		putBackDrafts(drafts)
 		return heldLand("setting aside the checkout's edits to " + carriedPaths(carried) + ": " + err.Error())
 	}
-	title := landTitle(run, g, branchSubjects(ctx, project, pre, branch))
+	title := landTitle(run, g, branchSubjects(ctx, project, pre, branch, run.BaseCommit))
 	if _, err := git(ctx, project, "merge", "--no-ff", "-m", title, "-m", "Arc-Run: "+run.ID, branch); err != nil {
 		reason := mergeRefusal(ctx, project, run.BaseBranch, err)
 		restoreEdits(carried, top, aside)
@@ -356,6 +364,9 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 	land.Notes = append(land.Notes, putBackEdits(ctx, top, pre, aside, carried)...)
 	if checkNote != "" {
 		land.Notes = append(land.Notes, checkNote)
+	}
+	if linked != nil {
+		land.Notes = append(land.Notes, rewriteNote(run, linked))
 	}
 	if note := movedBaseNote(ctx, run, pre, checkedBase, ownTip); note != "" {
 		land.Notes = append(land.Notes, note)
@@ -629,6 +640,17 @@ func syncBase(ctx context.Context, run *waveobj.Run) (conflicts []string, reason
 	}
 	if open := midMergeHold(ctx, run); open != "" {
 		return nil, open
+	}
+	// a base rewritten under the run: carried onto the base's copy of its base, the merge below reaches back to that
+	// copy, not to the last commit the two histories share (runs de501e59, fb1b4a93: an add/add conflict per base commit)
+	if linked, reason := linkRewrittenBase(ctx, run); reason != "" {
+		return nil, reason
+	} else if linked != nil {
+		if done, err := gitAsk(ctx, run.ProjectPath, "merge-base", "--is-ancestor", base, linked.commit); err != nil {
+			return nil, "reading " + run.BaseBranch + ": " + err.Error()
+		} else if done {
+			return nil, ""
+		}
 	}
 	branch := "wave/" + run.ID
 	// the merge is of the commit read above, so the ancestry test and the merge speak of the same base
@@ -947,31 +969,46 @@ func runHeld(ctx context.Context, top, base, branch, p, blob string) (bool, erro
 // two commits in memory, so neither the checkout nor the landing tree is touched. A run that lands in the
 // checkout, or started on a detached HEAD, has no land to predict.
 func LandConflicts(ctx context.Context, run *waveobj.Run) ([]string, error) {
+	files, _, err := landConflicts(ctx, run)
+	return files, err
+}
+
+// landConflicts is LandConflicts, and hold: why the land will hold instead of merging when the base branch was
+// rewritten under the run and the engine cannot carry the run onto the base's copy of its base, or carrying it
+// conflicts. That merge is the human's, so it names no files for the lead to fix. Carried, the prediction is the
+// land's: the run's own changes on the copy, then the base branch merged from the copy.
+func landConflicts(ctx context.Context, run *waveobj.Run) (files []string, hold string, err error) {
 	if run.LandPath == "" || run.BaseBranch == "" {
-		return nil, nil
+		return nil, "", nil
 	}
-	cmd := gitexec.Command(ctx, "-C", run.ProjectPath, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", run.BaseBranch, "wave/"+run.ID)
-	out, err := cmd.Output()
-	if err == nil {
-		return nil, nil
+	fail := func(err error) ([]string, string, error) {
+		return nil, "", fmt.Errorf("predicting the land of wave/%s into %s: %w", run.ID, run.BaseBranch, err)
 	}
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
-		return nil, fmt.Errorf("predicting the land of wave/%s into %s: %w", run.ID, run.BaseBranch, err)
+	tip, err := git(ctx, run.ProjectPath, "rev-parse", run.BaseBranch)
+	if err != nil {
+		return fail(err)
 	}
-	fields := strings.Split(string(out), "\x00")
-	// exit 1 is a conflict only with the merged tree's id first; a bad ref also exits 1, with nothing on stdout
-	if exit.ExitCode() != 1 || !objectID.MatchString(fields[0]) {
-		return nil, fmt.Errorf("predicting the land of wave/%s into %s: %w: %s", run.ID, run.BaseBranch, err, strings.TrimSpace(string(exit.Stderr)))
+	head, err := WorktreeHeadCommit(ctx, run.ProjectPath, run.ID)
+	if err != nil {
+		return fail(err)
 	}
-	var files []string
-	for _, p := range fields[1:] {
-		if p != "" {
-			files = append(files, p)
-		}
+	replay, why, err := findBaseReplay(ctx, run, head, tip)
+	switch {
+	case err != nil:
+		return fail(err)
+	case why != "":
+		return nil, rewriteUnprovenHold(run, why), nil
+	case replay != nil && len(replay.conflicts) > 0:
+		return nil, rewriteConflictHold(run, replay), nil
 	}
-	slices.Sort(files)
-	return slices.Compact(files), nil
+	base, ours := "", head
+	if replay != nil {
+		base, ours = replay.copy, replay.tree
+	}
+	if _, files, err = mergeTree(ctx, run.ProjectPath, base, ours, tip); err != nil {
+		return fail(err)
+	}
+	return files, "", nil
 }
 
 // mergeHeadExists reports whether tree is stopped inside a merge: MERGE_HEAD exists.
@@ -1091,9 +1128,14 @@ func landedTitle(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, co
 	return landTitle(run, g, nil)
 }
 
-// branchSubjects are the subjects of the commits branch adds over base, merges left out.
-func branchSubjects(ctx context.Context, project, base, branch string) []string {
-	out, err := git(ctx, project, "log", "--no-merges", "--format=%s", base+".."+branch)
+// branchSubjects are the subjects of the commits branch adds over base, merges left out, and none from start (the
+// run's base commit) back: after a rewrite of the base, those are the base's pre-rewrite commits, not the run's.
+func branchSubjects(ctx context.Context, project, base, branch, start string) []string {
+	args := []string{"log", "--no-merges", "--format=%s", base + ".." + branch}
+	if start != "" {
+		args = append(args, "^"+start)
+	}
+	out, err := git(ctx, project, args...)
 	if err != nil {
 		log.Printf("reading the subjects of %s: %v", branch, err)
 		return nil
