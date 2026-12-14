@@ -12,7 +12,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { landOn } from "@/app/view/jarvis/returnsurface";
 import { atom, type PrimitiveAtom } from "jotai";
-import { atomFamily } from "jotai/utils";
+import { atomFamily, atomWithStorage } from "jotai/utils";
 import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
 import { answerKey } from "./peerblock";
@@ -59,6 +59,21 @@ export const peerListAtom = atomFamily((_machine: string) => atom<PeerListState>
 
 /** The machines whose block is open. Not kept across launches: a block starts folded, so nothing is read unasked. */
 export const peerOpenAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
+
+/** The project each machine's block is narrowed to, by machine ("" or absent: every project). Kept across launches:
+ *  it is where the person works on that machine. */
+export const peerProjectAtom = atomWithStorage<Record<string, string>>("agent.peer.project", {});
+
+export function setPeerProject(machine: string, project: string): void {
+    const cur = globalStore.get(peerProjectAtom);
+    const next = { ...cur };
+    if (project === "") {
+        delete next[machine];
+    } else {
+        next[machine] = project;
+    }
+    globalStore.set(peerProjectAtom, next);
+}
 
 /** The machines whose block lists every asleep agent, past "Show N more". */
 export const peerShowAllAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;

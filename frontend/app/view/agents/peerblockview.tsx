@@ -8,6 +8,7 @@
 
 import { springFoldHeight } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
+import { ContextMenuModel } from "@/app/store/contextmenu";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { ChevronDown, RotateCw, WifiOff } from "lucide-react";
@@ -17,15 +18,26 @@ import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
 import { BlockDivider, CONVERSATION_META, RuntimeGlyph, SleepGlyph, Slot, type DividerBlock } from "./agenttree";
 import type { ShownState } from "./bgactivity";
-import { peerAgentMeta, peerAgentName, peerBlockList, peerCountsLine, peerStateWord, readAgoLine } from "./peerblock";
+import {
+    peerAgentMeta,
+    peerAgentName,
+    peerBlockList,
+    peerCountsLine,
+    peerInProject,
+    peerProjects,
+    peerStateWord,
+    readAgoLine,
+} from "./peerblock";
 import {
     loadPeerMachines,
     peerListAtom,
     peerMachinesAtom,
     peerOpenAtom,
+    peerProjectAtom,
     peerSelAtom,
     peerShowAllAtom,
     readPeerList,
+    setPeerProject,
     showPeerAgent,
     togglePeerBlock,
     togglePeerShowAll,
@@ -61,22 +73,29 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
     const now = useAtomValue(model.nowAtom);
     const bodyMotion = usePartMotion(springFoldHeight);
     const moreMotion = usePartMotion(springFoldHeight);
+    const project = useAtomValue(peerProjectAtom)[machine] ?? "";
     const read = list.readAt > 0;
+    const { shown, elsewhere } = peerInProject(list.agents, project);
     const block: DividerBlock = {
         key: `*peer:${machine}`,
         label: machine,
-        count: read && list.err === "" ? list.agents.length : -1,
+        count: read && list.err === "" ? shown.length : -1,
         source: "machine",
         folded: !open,
     };
     // folded, the divider keeps what the last read saw; nothing before the first
-    const note = !read ? undefined : list.err !== "" ? "offline" : peerCountsLine(list.agents);
+    const note = !read
+        ? project || undefined
+        : list.err !== ""
+          ? "offline"
+          : [project, peerCountsLine(shown)].filter(Boolean).join(" · ");
     const trailing = !open ? null : list.reading ? (
         <span role="status" className="flex-none text-[11px] text-ink-faint">
             reading…
         </span>
     ) : read ? (
         <>
+            {list.err === "" ? <ProjectPicker machine={machine} project={project} agents={list.agents} /> : null}
             <span data-peer-read-at className="flex-none text-[11px] tabular-nums text-ink-faint">
                 {readAgoLine(list.readAt, now)}
             </span>
@@ -92,8 +111,8 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
             </button>
         </>
     ) : null;
-    const view = peerBlockList(list.agents, false);
-    const rest = peerBlockList(list.agents, true).asleep.slice(view.asleep.length);
+    const view = peerBlockList(shown, false);
+    const rest = peerBlockList(shown, true).asleep.slice(view.asleep.length);
     return (
         <div data-peer-block={machine}>
             <BlockDivider
@@ -116,6 +135,13 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                             <div className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
                                 No agents on {machine}
                             </div>
+                        ) : read && shown.length === 0 ? (
+                            <>
+                                <div className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
+                                    No agents in {project} on {machine}
+                                </div>
+                                <PeerElsewhere machine={machine} count={elsewhere} />
+                            </>
                         ) : (
                             <>
                                 {[...view.awake, ...view.asleep].map((a) => (
@@ -158,12 +184,82 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                                         {all ? "Show fewer" : `Show ${rest.length} more asleep`}
                                     </button>
                                 ) : null}
+                                {elsewhere > 0 ? <PeerElsewhere machine={machine} count={elsewhere} /> : null}
                             </>
                         )}
                     </motion.div>
                 ) : null}
             </AnimatePresence>
         </div>
+    );
+}
+
+// The divider's project picker: which of the machine's projects the block shows, apart from the app bar's filter, which
+// narrows this machine's agents only (kept per machine, peerProjectAtom). Its menu lists the projects the last read saw,
+// the ones with agents awake first; a project picked before and gone from the list stays in it, with no agents.
+function ProjectPicker({ machine, project, agents }: { machine: string; project: string; agents: AgentInfo[] }) {
+    const open = (e: React.MouseEvent) => {
+        const projects = peerProjects(agents);
+        if (project !== "" && !projects.some((p) => p.name === project)) {
+            projects.push({ name: project, count: 0, awake: 0 });
+        }
+        const items: ContextMenuItem[] = [
+            {
+                label: "Every project",
+                type: "checkbox",
+                checked: project === "",
+                sublabel: String(agents.length),
+                click: () => setPeerProject(machine, ""),
+                attrs: { "data-peer-project-item": "" },
+            },
+            { type: "separator" },
+            ...projects.map(
+                (p): ContextMenuItem => ({
+                    label: p.name,
+                    type: "checkbox",
+                    checked: p.name === project,
+                    sublabel: p.awake > 0 ? `${p.awake} awake · ${p.count}` : String(p.count),
+                    click: () => setPeerProject(machine, p.name),
+                    attrs: { "data-peer-project-item": p.name },
+                })
+            ),
+        ];
+        ContextMenuModel.getInstance().showContextMenu(items, e);
+    };
+    return (
+        <button
+            type="button"
+            data-peer-project={machine}
+            aria-haspopup="menu"
+            title={
+                project ? `Showing ${project} on ${machine}: pick another project` : `Show one project of ${machine}`
+            }
+            onClick={open}
+            className={cn(
+                "-my-[2px] flex h-[20px] min-w-0 max-w-[120px] flex-shrink cursor-pointer items-center gap-[3px] rounded-[4px] px-[5px] text-[11px] outline-none hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-accent",
+                project ? "text-secondary" : "text-muted hover:text-secondary"
+            )}
+        >
+            <span className="min-w-0 truncate">{project || "All projects"}</span>
+            <ChevronDown size={10} strokeWidth={2} aria-hidden className="flex-none" />
+        </button>
+    );
+}
+
+// Under a block narrowed to one project: how many of the machine's agents it leaves out. A click shows them all again.
+function PeerElsewhere({ machine, count }: { machine: string; count: number }) {
+    return (
+        <button
+            type="button"
+            data-peer-elsewhere={machine}
+            title={`Show every project on ${machine}`}
+            onClick={() => setPeerProject(machine, "")}
+            className="flex w-full cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[5px] text-left text-[11.5px] tabular-nums text-ink-mid outline-none transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent motion-reduce:transition-none"
+        >
+            <span className="min-w-0 truncate">
+                {count} in other {count === 1 ? "project" : "projects"}
+            </span>
+        </button>
     );
 }
 
