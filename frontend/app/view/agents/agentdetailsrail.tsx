@@ -21,7 +21,6 @@ import {
     ChevronRight,
     Diamond,
     FileDiff,
-    FileText,
     Folder,
     FolderTree,
     FoldVertical,
@@ -91,7 +90,6 @@ import {
 import {
     activeFile,
     contextPanel,
-    fileTabLabel,
     hasStudyTab,
     panelFor,
     RAIL_OVERVIEW_PX,
@@ -981,10 +979,12 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         // keyed on autoTab, not `has` (a new object each render): it changes exactly when `has` asks for another tab
     }, [agent.id, autoTab]);
     const shown = shownTab(panel, has);
-    // File, Council, Ask, Summary and Changes share one dragged width, Transcript keeps its own, and so does Brainstorm
-    // (the question being answered, wider by default); each shows the resize grip (wideTabOf). Overview, Files, Decided,
-    // Initiative and Study share one fixed width, so moving between them never resizes the panel
-    const wideTab: ResizableTab = wideTabOf(shown) ?? "file";
+    // Files keeps a dragged width of its own (780px by default, with the file beside the tree, or alone, or the empty
+    // state: opening the first file never changes it); Council, Ask, Summary and Changes share one, Transcript keeps its
+    // own, and so does Brainstorm (the question being answered, wider by default); each shows the resize grip
+    // (wideTabOf). Overview, Decided, Initiative and Study share one fixed width, so moving between them never resizes
+    // the panel
+    const wideTab: ResizableTab = wideTabOf(shown) ?? "wide";
     const fixedWidth = wideTabOf(shown) == null;
     const wide = useWideWidth(wideTab);
     // tell Chat what this rail draws and whose it is (railShows reads it, with the rail's visibility): it clears the atom
@@ -1835,8 +1835,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             sections={isFinalStageId(agent.id) ? finalSection : sections}
             width={fixedWidth ? RAIL_OVERVIEW_PX : wide.width}
             // the counts drop to a row under the tabs when both cannot sit whole on one (up to seven tabs and the Verify
-            // count at 300px); on File the strip scrolls instead and the counts hold their width
-            tabsWrap={shown !== "file"}
+            // count at 300px)
+            tabsWrap
             tabs={
                 <>
                     <RailTabStrip
@@ -1856,7 +1856,6 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                             verify.shown ? `Verify: ${verify.head.parts.map((p) => p.text).join(" · ")}` : undefined
                         }
                         canAttach={agent.blockId != null}
-                        hold={shown === "file"}
                         onOpen={openSection}
                         onAttach={() => {
                             if (agent.blockId) {
@@ -1867,7 +1866,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                 </>
             }
             body={
-                shown === "file" && openTab != null && fileRef != null ? (
+                shown === "tree" && openTab != null && fileRef != null ? (
+                    // the active file, until RailFilesView draws it beside the tree
                     <FileTab model={model} owner={agent.id} agent={agent} file={openTab} cwd={railState?.cwd ?? null} />
                 ) : shown === "tree" && treeCwd != null ? (
                     // keyed by agent and cwd: the pane's reload bookkeeping (railtreepane.tsx) belongs to one of each
@@ -1945,7 +1945,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         showRail();
                     },
                 },
-                ...(hasTree
+                // Files: the worktree, and the open files beside it (there is no icon of their own)
+                ...(hasTree || fileRef != null
                     ? [
                           {
                               key: "tree",
@@ -2072,19 +2073,6 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                               dot: studyDotClass ?? undefined,
                               onClick: () => {
                                   selectRailTab(agent.id, "study", has);
-                                  showRail();
-                              },
-                          },
-                      ]
-                    : []),
-                ...(fileRef != null
-                    ? [
-                          {
-                              key: "file",
-                              icon: <FileText size={17} strokeWidth={1.8} aria-hidden />,
-                              ariaLabel: `File ${fileTabLabel(fileRef)}`,
-                              onClick: () => {
-                                  selectRailTab(agent.id, "file", has);
                                   showRail();
                               },
                           },

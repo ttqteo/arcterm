@@ -1,16 +1,17 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent surface's right panel: which tab an agent's panel shows, the files open in it (each its own tab with
-// Back/Forward), and the panel's widths (docs/superpowers/specs/2026-10-06-agent-rail-tabs-design.md). Pure: no React, no Wave
-// runtime.
+// The Agent surface's right panel: which tab an agent's panel shows, the files open in it (each a tab of the Files view's
+// own row, with Back/Forward), and the panel's widths (docs/superpowers/specs/2026-10-06-agent-rail-tabs-design.md and
+// docs/superpowers/specs/2026-12-14-rail-files-split-design.md). Pure: no React, no Wave runtime.
 
 import { isUnderRoot, toRel } from "@/app/cockpit/openfileroute";
 import { normalizeRepoPath } from "@/util/paths";
 import { AGENT_TREE_PX } from "./rowfields";
 
-// "tree" is the Files tab, the agent's worktree (docs/superpowers/specs/2026-10-08-rail-worktree-files-design.md); it is
-// "tree" because "files" already names the Files changed count. "changes" is the Changes tab: the Files changed list on
+// "tree" is the Files tab, the agent's worktree with the files open beside it (docs/superpowers/specs/2026-10-08-rail-worktree-files-design.md,
+// 2026-12-14-rail-files-split-design.md); it is "tree" because "files" already names the Files changed count. It is in
+// the strip while the owner has a worktree to list or a file open. "changes" is the Changes tab: the Files changed list on
 // a tab of its own, every file of it rather than Overview's first few. "transcript" is the agent's conversation, drawn
 // beside its terminal (docs/superpowers/specs/2026-10-29-rail-transcript-tab-design.md). "council" is the chat of the
 // council the agent started (railcouncil.ts), there only while it has one (canvas rail-council-chat, board B).
@@ -26,7 +27,7 @@ import { AGENT_TREE_PX } from "./rowfields";
 // there only while the agent's block has a thread or a passage waiting to be asked about
 // (docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md). Like Council it keeps the rail's own 300px.
 // "study" is English study mode's Today and Notebook (docs/superpowers/specs/2026-12-09-english-study-mode-design.md):
-// there for every Claude agent, last of the icon tabs (the open files' tabs follow it), fixed at the rail's 300px.
+// there for every Claude agent, last of the icon tabs, fixed at the rail's 300px.
 export type RailTab =
     | "overview"
     | "tree"
@@ -37,7 +38,6 @@ export type RailTab =
     | "council"
     | "brainstorm"
     | "initiative"
-    | "file"
     | "summary"
     | "study";
 
@@ -97,7 +97,7 @@ export interface FileRef {
 
 export type FileView = "preview" | "source" | "diff";
 
-// The views the File tab offers: a markdown file renders (Preview) or not (Source), and a file opened from Files changed
+// The views an open file offers: a markdown file renders (Preview) or not (Source), and a file opened from Files changed
 // adds Diff. Anything else has nothing to choose between, so it gets no control.
 export function fileViews(markdown: boolean, diffable: boolean): FileView[] {
     if (!diffable) {
@@ -125,16 +125,20 @@ export interface FileHistory {
     forward: FileRef[];
 }
 
-// an open file's tab: its history, and an id the strip and its close button know it by while tabs come and go
+// an open file's tab: its history, and an id the Files view's row and its close button know it by while tabs come and go.
+// `preview`: a tab a click in the tree opened (its name in italics); the next click in the tree replaces its file, and it
+// becomes a real tab (the key is dropped) when the person keeps it, opens the same file from Chat or Changes, or follows a
+// link from it. At most one tab is a preview tab.
 export interface FileTab extends FileHistory {
     id: number;
+    preview?: boolean;
 }
 
 export interface PanelState {
     tab: RailTab;
-    prevTab: RailTab; // where closing the last file returns to
-    // the open files in the order they opened, `active` the one File shows. Opening one more than FILE_TABS_MAX closes
-    // the oldest
+    prevTab: RailTab; // the tab before this one: Summary and Initiative close back to it
+    // the open files in the order they opened, `active` the one Files shows. Opening one more than FILE_TABS_MAX closes
+    // the oldest (a preview tab counts as one)
     files: FileTab[];
     active: number;
     summary?: boolean; // the Summary tab is open
@@ -148,7 +152,12 @@ export const FILE_TABS_MAX = 5;
 export const RAIL_OVERVIEW_PX = 300;
 export const RAIL_WIDE_DEFAULT_PX = 520;
 export const RAIL_WIDE_MIN_PX = 360;
-// the Brainstorm tab opens wider than File: a question with its options and reasons reads at about this width
+// the Files view's own width: a file beside the tree reads at about this width (default 780px, draggable), and the tree
+// takes a fixed strip of it, RAIL_FILES_TREE_PX, on the right
+export const RAIL_FILES_DEFAULT_PX = 780;
+export const RAIL_FILES_TREE_PX = 250;
+// the Brainstorm tab opens wider than the shared wide tabs: a question with its options and reasons reads at about this
+// width
 export const RAIL_BRAINSTORM_DEFAULT_PX = 600;
 // Chat's min-width beside a wide panel: narrower than DESIGN.md's stage-min (640), so a file can be read wide (the
 // person's ask, 2026-11-22); at 420px Chat still reads
@@ -157,25 +166,14 @@ export const CHAT_MIN_PX = 420;
 export const TREE_STRIP_PX = 20;
 
 export function panelFor(panels: Record<string, PanelState>, agentId: string, defaultTab: RailTab): PanelState {
-    // File, Files, Transcript, Ask, Council, Brainstorm, Initiative and Decided are never the stored default: an unseen
-    // agent has no file open, Files needs a cwd it may not have, Transcript a transcript, Ask a side chat, Council a
-    // council, Brainstorm a brainstorm, Initiative an initiative and Decided a pair. An unseen agent that has a
-    // brainstorm, a pair or an initiative opens on it through contextPanel. Nor is Study: an agent opens on Overview
+    // Only Overview and Changes are ever the stored default: Files needs a cwd it may not have, and an unseen agent has
+    // no file open; Transcript needs a transcript, Ask a side chat, Council a council, Brainstorm a brainstorm,
+    // Initiative an initiative and Decided a pair. An unseen agent that has a brainstorm, a pair or an initiative opens
+    // on it through contextPanel. Nor is Study: an agent opens on Overview. A value an earlier build stored (the File tab
+    // that no longer exists, or Files) opens Overview too, hence the check by what is kept, not by what is dropped
     return (
         panels[agentId] ?? {
-            tab:
-                defaultTab === "file" ||
-                defaultTab === "tree" ||
-                defaultTab === "transcript" ||
-                defaultTab === "ask" ||
-                defaultTab === "council" ||
-                defaultTab === "brainstorm" ||
-                defaultTab === "initiative" ||
-                defaultTab === "decided" ||
-                defaultTab === "summary" ||
-                defaultTab === "study"
-                    ? "overview"
-                    : defaultTab,
+            tab: defaultTab === "overview" || defaultTab === "changes" ? defaultTab : "overview",
             prevTab: "overview",
             files: [],
             active: 0,
@@ -212,20 +210,21 @@ export function contextPanel(stored: PanelState | undefined, defaultTab: RailTab
     return { ...base, tab: want, prevTab: base.tab, auto: true };
 }
 
-// the file tab File shows, or null while no file is open
+// the file tab Files shows, or null while no file is open
 export function activeFile(p: PanelState): FileTab | null {
     return p.files[p.active] ?? null;
 }
 
 // has.agent: the owner is an agent, whose Overview and Changes lead the strip (a board's panel starts at Files).
-// has.tree: the agent has a cwd to list and is not showing a subagent's interior. has.transcript: the agent itself has a
+// has.tree: the agent has a cwd to list and is not showing a subagent's interior; Files is in the strip while it is true
+// or a file is open (a subagent's interior with a file open still reaches it). has.transcript: the agent itself has a
 // transcript file (its own, so it stays true while a subagent's interior is open). has.ask: the agent's block has a side
 // chat, or a passage waiting to be asked about. has.council: the agent started a council. has.brainstorm: a brainstorm is
 // attached. has.initiative: the agent is linked to an initiative. has.decided: the agent is in a pair. has.study: a
-// Claude agent, whose Study tab comes last of the icon tabs, before the open files'
+// Claude agent, whose Study tab comes last
 export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
     const tabs: RailTab[] = has.agent ? ["overview"] : [];
-    if (has.tree) {
+    if (has.tree || p.files.length > 0) {
         tabs.push("tree");
     }
     if (has.agent) {
@@ -255,20 +254,17 @@ export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
     if (has.study) {
         tabs.push("study");
     }
-    if (p.files.length > 0) {
-        tabs.push("file");
-    }
     return tabs;
 }
 
 // the tab a panel draws: Files with no worktree to list (the cwd is not resolved yet, or a subagent's interior is open)
-// falls back to Overview, while the stored tab stays Files for when the worktree is back; Transcript does the same
-// with no transcript, Ask with no side chat, Council with no council, Brainstorm with no brainstorm, Initiative with no
-// linked initiative, Decided with no pair and Study on an agent English study mode does not cover. A panel that is no
-// agent's (a board's) has no Overview or Changes: its home is Files.
+// and no file open falls back to Overview, while the stored tab stays Files for when the worktree is back; Transcript does
+// the same with no transcript, Ask with no side chat, Council with no council, Brainstorm with no brainstorm, Initiative
+// with no linked initiative, Decided with no pair and Study on an agent English study mode does not cover. A panel that
+// is no agent's (a board's) has no Overview or Changes: its home is Files.
 export function shownTab(p: PanelState, has: RailHas): RailTab {
     return ((p.tab === "overview" || p.tab === "changes") && !has.agent) ||
-        (p.tab === "tree" && !has.tree) ||
+        (p.tab === "tree" && !has.tree && p.files.length === 0) ||
         (p.tab === "transcript" && !has.transcript) ||
         (p.tab === "ask" && !has.ask) ||
         (p.tab === "council" && !has.council) ||
@@ -339,8 +335,9 @@ function samePath(x: string, y: string): boolean {
     return normalizeRepoPath(x) === normalizeRepoPath(y);
 }
 
+// Every file lives on Files: showing one puts the panel on it (and remembers the tab it came from), whichever tab it was on.
 function showFile(p: PanelState, files: FileTab[], active: number): PanelState {
-    return { ...p, tab: "file", prevTab: p.tab === "file" ? p.prevTab : p.tab, files, active };
+    return { ...p, tab: "tree", prevTab: p.tab === "tree" ? p.prevTab : p.tab, files, active };
 }
 
 function withActive(p: PanelState, tab: FileTab): FileTab[] {
@@ -351,32 +348,74 @@ function tabShowing(p: PanelState, abs: string): number {
     return p.files.findIndex((f) => f.current != null && samePath(f.current.abs, abs));
 }
 
-// Opens a file in a tab of its own, or brings back the tab already showing it (at the new line). One past
-// FILE_TABS_MAX closes the oldest tab.
+// a tab with its preview mark dropped: the key goes, it is not set false, so a real tab has the shape it always had
+function real(f: FileTab): FileTab {
+    const { preview: _preview, ...rest } = f;
+    return rest;
+}
+
+function newFileId(p: PanelState): number {
+    return p.files.reduce((m, f) => Math.max(m, f.id), 0) + 1;
+}
+
+// Opens a file in a real tab of its own, or brings back the tab already showing it (at the new line; a preview tab showing
+// it turns real). One past FILE_TABS_MAX closes the oldest tab, a preview tab counting as one. A preview tab showing
+// another file stays beside it.
 export function openFile(p: PanelState, ref: FileRef): PanelState {
     const i = tabShowing(p, ref.abs);
     if (i >= 0) {
         return showFile(
             p,
-            p.files.map((f, j) => (j === i ? { ...f, current: ref } : f)),
+            p.files.map((f, j) => (j === i ? real({ ...f, current: ref }) : f)),
             i
         );
     }
-    const id = p.files.reduce((m, f) => Math.max(m, f.id), 0) + 1;
-    const files = [...p.files, { id, back: [], current: ref, forward: [] }].slice(-FILE_TABS_MAX);
+    const files = [...p.files, { id: newFileId(p), back: [], current: ref, forward: [] }].slice(-FILE_TABS_MAX);
     return showFile(p, files, files.length - 1);
 }
 
-// Follows a link from the file on show: the same tab moves to it, with Back to return. A file another tab already shows
-// brings that tab forward instead, so no file has two tabs; with no file open it opens one.
+// A click on a file in the tree: it opens in the preview tab, which the next such click replaces. A tab already showing the
+// file is brought forward as it is (a real tab stays real, a preview tab stays a preview). Else the preview tab, if there
+// is one, takes the file in its place in the row with no Back or Forward (another file, not a followed link); else a
+// new preview tab opens at the end of the row. One past FILE_TABS_MAX closes the oldest tab.
+export function previewFile(p: PanelState, ref: FileRef): PanelState {
+    const shown = tabShowing(p, ref.abs);
+    if (shown >= 0) {
+        return showFile(p, p.files, shown);
+    }
+    const at = p.files.findIndex((f) => f.preview === true);
+    if (at >= 0) {
+        const files = p.files.map((f, j) =>
+            j === at ? { id: f.id, back: [], current: ref, forward: [], preview: true } : f
+        );
+        return showFile(p, files, at);
+    }
+    const files = [...p.files, { id: newFileId(p), back: [], current: ref, forward: [], preview: true }].slice(
+        -FILE_TABS_MAX
+    );
+    return showFile(p, files, files.length - 1);
+}
+
+// Keeps a preview tab as a real one (a double click on its tab or on its file in the tree); a real tab is as it was
+export function keepFile(p: PanelState, id: number): PanelState {
+    const i = p.files.findIndex((f) => f.id === id);
+    if (i < 0 || p.files[i].preview !== true) {
+        return p;
+    }
+    return { ...p, files: p.files.map((f, j) => (j === i ? real(f) : f)) };
+}
+
+// Follows a link from the file on show: the same tab moves to it, with Back to return, and turns real (it now holds
+// history a tree click would throw away). A file another tab already shows brings that tab forward instead, so no file has
+// two tabs; with no file open it opens one.
 export function followFile(p: PanelState, ref: FileRef): PanelState {
     const f = activeFile(p);
     const shown = tabShowing(p, ref.abs);
     if (f?.current == null || (shown >= 0 && shown !== p.active)) {
         return openFile(p, ref);
     }
-    const next = samePath(f.current.abs, ref.abs)
-        ? { ...f, current: ref }
+    const next: FileTab = samePath(f.current.abs, ref.abs)
+        ? real({ ...f, current: ref })
         : { id: f.id, back: [...f.back, f.current], current: ref, forward: [] };
     return showFile(p, withActive(p, next), p.active);
 }
@@ -410,16 +449,18 @@ export function goForward(p: PanelState): PanelState {
     };
 }
 
+// Shows a file's tab and puts the panel on Files (a file in the row is picked there, or from a path menu elsewhere)
 export function selectFile(p: PanelState, id: number): PanelState {
     const i = p.files.findIndex((f) => f.id === id);
-    if (i < 0 || (p.tab === "file" && p.active === i)) {
+    if (i < 0 || (p.tab === "tree" && p.active === i)) {
         return p;
     }
     return showFile(p, p.files, i);
 }
 
-// Closes a file's tab, the one on show by default. Its right neighbour takes its place, else its left; the last file
-// closed returns to the tab File was opened from.
+// Closes a file's tab, the one on show by default. Its right neighbour takes its place, else its left. It never changes
+// the stored tab: the last file closed leaves the panel on Files, with its empty state (an owner with no worktree to list
+// then shows Overview, shownTab).
 export function closeFile(p: PanelState, id: number | undefined = activeFile(p)?.id): PanelState {
     const i = p.files.findIndex((f) => f.id === id);
     if (i < 0) {
@@ -427,35 +468,10 @@ export function closeFile(p: PanelState, id: number | undefined = activeFile(p)?
     }
     const files = p.files.filter((_, j) => j !== i);
     if (files.length === 0) {
-        return { ...p, tab: p.tab === "file" ? p.prevTab : p.tab, prevTab: "overview", files, active: 0 };
+        return { ...p, files, active: 0 };
     }
     const active = i < p.active ? p.active - 1 : i === p.active ? Math.min(i, files.length - 1) : p.active;
     return { ...p, files, active };
-}
-
-// The strip's tabs in order, as keys, for the arrow keys: on File each open file is a tab of its own; elsewhere the
-// files fold into one tab, the file on show, so Overview's 300px keeps room for the counts.
-export function stripKeys(p: PanelState, has: RailHas): string[] {
-    const keys: string[] = visibleTabs(p, has).filter((t) => t !== "file");
-    const f = activeFile(p);
-    if (f == null) {
-        return keys;
-    }
-    return shownTab(p, has) === "file" ? [...keys, ...p.files.map((x) => fileKey(x.id))] : [...keys, fileKey(f.id)];
-}
-
-export function fileKey(id: number): string {
-    return `file:${id}`;
-}
-
-export function shownKey(p: PanelState, has: RailHas): string {
-    const tab = shownTab(p, has);
-    const f = activeFile(p);
-    return tab === "file" && f != null ? fileKey(f.id) : tab;
-}
-
-export function selectKey(p: PanelState, key: string, has: RailHas): PanelState {
-    return key.startsWith("file:") ? selectFile(p, Number(key.slice(5))) : selectTab(p, key as RailTab, has);
 }
 
 // the widest a wide tab may be: what leaves Chat its min-width beside the nav rail and the tree (AGENT_TREE_PX in
@@ -464,39 +480,54 @@ export function wideWidthMax(windowWidth: number, navWidth: number, treeWidth = 
     return Math.max(RAIL_WIDE_MIN_PX, windowWidth - navWidth - treeWidth - CHAT_MIN_PX);
 }
 
-// the panel tabs that take a dragged width: File (a page of text), Transcript (the conversation) and Brainstorm (the
-// question being answered), each its own remembered width, though File's is shared with Council, Ask, Summary and
-// Changes (wideTabOf). Overview and Files are fixed at Overview's
-export type ResizableTab = "file" | "transcript" | "brainstorm";
+// the panel tabs that take a dragged width: Files (a file beside the tree), Transcript (the conversation) and Brainstorm
+// (the question being answered), each its own remembered width in the store, though Transcript shares "wide" with
+// Council, Ask, Summary and Changes (wideTabOf). "wide" is the width File had before it joined Files: its storage key
+// (agent.rail.wideWidth) stays, so a width the person dragged survives. Overview and the rest are fixed at Overview's
+export type ResizableTab = "wide" | "files" | "transcript" | "brainstorm";
 
 export const RAIL_WIDTHS: Record<ResizableTab, { min: number; def: number }> = {
-    file: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
+    wide: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
+    files: { min: RAIL_WIDE_MIN_PX, def: RAIL_FILES_DEFAULT_PX },
     transcript: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
     brainstorm: { min: RAIL_WIDE_MIN_PX, def: RAIL_BRAINSTORM_DEFAULT_PX },
 };
 
 // the dragged width a shown tab takes, or null for one fixed at Overview's width (Initiative, Decided and Study
-// included). Brainstorm keeps a width of its own, so dragging it leaves File's as it was.
-// Council and Ask (chats), Summary (a long page) and Changes (every file's diff) read long, so they widen with File's
-// grip and width
+// included). Files and Brainstorm keep a width of their own, so dragging either leaves the shared one as it was.
+// Council and Ask (chats), Summary (a long page) and Changes (every file's diff) read long, so they widen with the shared
+// "wide" grip and width
 export function wideTabOf(tab: RailTab): ResizableTab | null {
     switch (tab) {
+        case "tree":
+            return "files";
         case "transcript":
             return "transcript";
         case "brainstorm":
             return "brainstorm";
-        case "file":
         case "council":
         case "ask":
         case "summary":
         case "changes":
-            return "file";
+            return "wide";
         default:
             return null;
     }
 }
 
-export function clampWideWidth(value: number, max: number, tab: ResizableTab = "file"): number {
+// Whether the tree strip (RAIL_FILES_TREE_PX) fits beside an open file at this panel width: the file keeps its
+// RAIL_WIDE_MIN_PX. Narrower, the tree hides for that view and the shared switch stays as it was.
+export function filesTreeFits(width: number): boolean {
+    return width - RAIL_FILES_TREE_PX >= RAIL_WIDE_MIN_PX;
+}
+
+// Whether Files draws its tree now: the owner has one (`tree`), and either no file is open (the tree is all there is to
+// see, at the width the panel already has), or the shared Hide file tree switch is on (`on`) and the strip fits.
+export function filesTreeShown(s: { tree: boolean; fileOpen: boolean; on: boolean; width: number }): boolean {
+    return s.tree && (!s.fileOpen || (s.on && filesTreeFits(s.width)));
+}
+
+export function clampWideWidth(value: number, max: number, tab: ResizableTab = "wide"): number {
     const { min, def } = RAIL_WIDTHS[tab];
     const hi = Math.max(min, max);
     if (!Number.isFinite(value)) {

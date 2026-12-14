@@ -12,33 +12,35 @@ import {
     contextPanel,
     currentFileView,
     FILE_TABS_MAX,
-    fileKey,
     fileLabel,
     filePinTarget,
     fileRel,
+    filesTreeFits,
+    filesTreeShown,
     fileTabLabel,
     fileViews,
     followFile,
     goBack,
     goForward,
     hasStudyTab,
+    keepFile,
     nextTab,
     openFile,
     openSummary,
     panelFor,
+    previewFile,
     quotePath,
     RAIL_BRAINSTORM_DEFAULT_PX,
+    RAIL_FILES_DEFAULT_PX,
+    RAIL_FILES_TREE_PX,
     RAIL_WIDE_DEFAULT_PX,
     RAIL_WIDE_MIN_PX,
     RAIL_WIDTHS,
     railShows,
     railSummaryShown,
     selectFile,
-    selectKey,
     selectTab,
-    shownKey,
     shownTab,
-    stripKeys,
     TREE_STRIP_PX,
     visibleTabs,
     wideTabOf,
@@ -67,11 +69,15 @@ const b = { abs: "D:/repo/src/b.ts", root: "D:/repo" };
 const c = { abs: "D:/repo/src/c.ts", root: "D:/repo" };
 
 describe("panelFor", () => {
-    it("starts an unseen agent on the default tab, never on File, Files or Transcript", () => {
+    it("starts an unseen agent on the default tab, never on Files or Transcript", () => {
         expect(panelFor({}, "x", "overview").tab).toBe("overview");
-        expect(panelFor({}, "x", "file").tab).toBe("overview");
         expect(panelFor({}, "x", "tree").tab).toBe("overview");
         expect(panelFor({}, "x", "transcript").tab).toBe("overview");
+    });
+
+    it("opens Overview for the File tab an earlier build may have stored, and keeps Changes", () => {
+        expect(panelFor({}, "x", "file" as RailTab).tab).toBe("overview");
+        expect(panelFor({}, "x", "changes").tab).toBe("changes");
     });
 
     it("keeps the panel an agent already has", () => {
@@ -81,22 +87,23 @@ describe("panelFor", () => {
 });
 
 describe("the tabs", () => {
-    it("lists Overview, then Files while there is a worktree, then Changes, then File while a file is open", () => {
+    it("lists Overview, then Files while there is a worktree or an open file, then Changes", () => {
         const p = panelFor({}, "x", "overview");
         expect(visibleTabs(p, h(false, false))).toEqual(["overview", "changes"]);
         expect(visibleTabs(p, h(true, false))).toEqual(["overview", "tree", "changes"]);
         const withFile = openFile(p, a);
-        expect(visibleTabs(withFile, h(false, false))).toEqual(["overview", "changes", "file"]);
-        expect(visibleTabs(withFile, h(true, false))).toEqual(["overview", "tree", "changes", "file"]);
+        // a file open is Files' own: no tab of its own, and a subagent's interior (no tree) still reaches it
+        expect(visibleTabs(withFile, h(false, false))).toEqual(["overview", "tree", "changes"]);
+        expect(visibleTabs(withFile, h(true, false))).toEqual(["overview", "tree", "changes"]);
     });
 
-    it("puts Transcript after Changes and before File while the agent has a transcript", () => {
+    it("keeps Files before Transcript, with or without an open file", () => {
         const p = panelFor({}, "x", "overview");
         expect(visibleTabs(p, h(true, true))).toEqual(["overview", "tree", "changes", "transcript"]);
         expect(visibleTabs(p, h(false, true))).toEqual(["overview", "changes", "transcript"]);
         const withFile = openFile(p, a);
-        expect(visibleTabs(withFile, h(true, true))).toEqual(["overview", "tree", "changes", "transcript", "file"]);
-        expect(visibleTabs(withFile, h(false, true))).toEqual(["overview", "changes", "transcript", "file"]);
+        expect(visibleTabs(withFile, h(true, true))).toEqual(["overview", "tree", "changes", "transcript"]);
+        expect(visibleTabs(withFile, h(false, true))).toEqual(["overview", "tree", "changes", "transcript"]);
     });
 
     it("selects Files and remembers the tab it came from", () => {
@@ -121,12 +128,19 @@ describe("the tabs", () => {
         expect(selectTab(p, "transcript", h(false, false))).toBe(p);
     });
 
-    it("draws Overview for a Files tab that has no worktree to list, and keeps the stored tab", () => {
+    it("draws Overview for a Files tab that has no worktree to list and no file open, and keeps the stored tab", () => {
         const p = selectTab(panelFor({}, "x", "overview"), "tree", h(true, false));
         expect(shownTab(p, h(true, false))).toBe("tree");
         expect(shownTab(p, h(false, false))).toBe("overview");
         expect(p.tab).toBe("tree");
-        expect(shownTab(openFile(p, a), h(false, false))).toBe("file");
+    });
+
+    it("draws Files for a file open with no worktree to list, and Overview again once it closes", () => {
+        const p = selectTab(panelFor({}, "x", "overview"), "tree", h(true, false));
+        const opened = openFile(p, a);
+        expect(shownTab(opened, h(false, false))).toBe("tree");
+        expect(shownTab(closeFile(opened), h(false, false))).toBe("overview");
+        expect(shownTab(closeFile(opened), h(true, false))).toBe("tree");
     });
 
     it("draws Overview for a Transcript tab that has no transcript, and keeps the stored tab", () => {
@@ -148,18 +162,19 @@ describe("the tabs", () => {
     });
 });
 
-describe("the File tab", () => {
-    it("opens a file on the File tab and remembers the tab it came from", () => {
+describe("the open files", () => {
+    it("opens a file on Files and remembers the tab it came from", () => {
         const p = openFile(panelFor({}, "x", "overview"), a);
-        expect(p).toMatchObject({ tab: "file", prevTab: "overview" });
+        expect(p).toMatchObject({ tab: "tree", prevTab: "overview" });
         expect(activeFile(p)?.current).toEqual(a);
-        expect(visibleTabs(p, h(false, false))).toEqual(["overview", "changes", "file"]);
+        expect(activeFile(p)?.preview).toBeUndefined();
+        expect(visibleTabs(p, h(false, false))).toEqual(["overview", "tree", "changes"]);
     });
 
-    it("opens a file from Files and closes back to Files", () => {
+    it("opens a file from Files and stays on Files when it closes", () => {
         const onTree = selectTab(panelFor({}, "x", "overview"), "tree", h(true, false));
         const opened = openFile(onTree, a);
-        expect(opened).toMatchObject({ tab: "file", prevTab: "tree" });
+        expect(opened).toMatchObject({ tab: "tree", prevTab: "overview" });
         expect(closeFile(opened).tab).toBe("tree");
     });
 
@@ -216,7 +231,8 @@ describe("the File tab", () => {
     it("follows a link into a new tab when no file is open", () => {
         const p = followFile(panelFor({}, "x", "overview"), a);
         expect(p.files.map((f) => f.current)).toEqual([a]);
-        expect(p.tab).toBe("file");
+        expect(p.tab).toBe("tree");
+        expect(p.files[0].preview).toBeUndefined();
     });
 
     it("moves to a new line in the same file without a Back entry", () => {
@@ -225,30 +241,30 @@ describe("the File tab", () => {
         expect(activeFile(p)?.current?.line).toBe(9);
     });
 
-    it("opens a file from Transcript and closes back to Transcript", () => {
+    it("opens a file from Transcript on Files, and closing it leaves the panel on Files", () => {
         const onTranscript = selectTab(panelFor({}, "x", "overview"), "transcript", h(true, true));
         const opened = openFile(onTranscript, a);
-        expect(opened).toMatchObject({ tab: "file", prevTab: "transcript" });
-        expect(closeFile(opened).tab).toBe("transcript");
+        expect(opened).toMatchObject({ tab: "tree", prevTab: "transcript" });
+        expect(closeFile(opened).tab).toBe("tree");
     });
 
-    it("selects another file's tab and keeps where File was opened from", () => {
+    it("selects another file's tab and puts the panel on Files", () => {
         const onTree = selectTab(panelFor({}, "x", "overview"), "tree", h(true, false));
         const p = openFile(openFile(onTree, a), b);
         const back = selectFile(p, p.files[0].id);
-        expect(back).toMatchObject({ tab: "file", prevTab: "tree", active: 0 });
+        expect(back).toMatchObject({ tab: "tree", prevTab: "overview", active: 0 });
         expect(selectFile(back, back.files[0].id)).toBe(back);
         expect(selectFile(back, 999)).toBe(back);
         const fromOverview = selectFile(selectTab(p, "overview", h(true, false)), p.files[0].id);
-        expect(fromOverview).toMatchObject({ tab: "file", prevTab: "overview", active: 0 });
+        expect(fromOverview).toMatchObject({ tab: "tree", prevTab: "overview", active: 0 });
     });
 
-    it("closing the tab on show hands File to its right neighbour, else its left", () => {
+    it("closing the tab on show hands Files to its right neighbour, else its left", () => {
         const p = openFile(openFile(openFile(panelFor({}, "x", "overview"), a), b), c);
         const middle = selectFile(p, p.files[1].id);
         expect(activeFile(closeFile(middle))?.current).toEqual(c);
         expect(activeFile(closeFile(p))?.current).toEqual(b);
-        expect(closeFile(p).tab).toBe("file");
+        expect(closeFile(p).tab).toBe("tree");
     });
 
     it("closing another tab keeps the file on show", () => {
@@ -259,19 +275,32 @@ describe("the File tab", () => {
         expect(closeFile(p, 999)).toBe(p);
     });
 
-    it("closes the last file back to the tab it came from", () => {
+    it("closing the last file keeps the stored tab on Files, whatever tab it was opened from", () => {
         const p = closeFile(openFile(panelFor({}, "x", "overview"), a));
-        expect(p.tab).toBe("overview");
+        expect(p.tab).toBe("tree");
         expect(p.files).toEqual([]);
         expect(activeFile(p)).toBeNull();
+        // an owner with a tree is still on Files, with its empty state; one with none falls back to Overview
+        expect(shownTab(p, h(true, false))).toBe("tree");
+        expect(shownTab(p, h(false, false))).toBe("overview");
         expect(visibleTabs(p, h(false, false))).toEqual(["overview", "changes"]);
+        const fromTranscript = closeFile(
+            openFile(selectTab(panelFor({}, "x", "overview"), "transcript", h(true, true)), a)
+        );
+        expect(fromTranscript.tab).toBe("tree");
     });
 
-    it("does not select File while no file is open", () => {
+    it("closing a file never changes the stored tab", () => {
+        const two = openFile(openFile(panelFor({}, "x", "overview"), a), b);
+        const away = selectTab(two, "changes", h(true, false));
+        expect(closeFile(away, away.files[0].id).tab).toBe("changes");
+        expect(closeFile(closeFile(away, away.files[0].id), away.files[1].id).tab).toBe("changes");
+    });
+
+    it("has no Files tab to select while no file is open and no worktree", () => {
         const p = panelFor({}, "x", "overview");
-        expect(selectTab(p, "file", h(false, false))).toBe(p);
-        expect(selectTab(p, "file", h(true, false))).toBe(p);
-        expect(selectTab(p, "file", h(true, true))).toBe(p);
+        expect(selectTab(p, "tree", h(false, false))).toBe(p);
+        expect(selectTab(p, "tree", h(false, true))).toBe(p);
     });
 
     it("names the tab by the title it was opened with, else by the file name", () => {
@@ -330,6 +359,143 @@ describe("quotePath", () => {
     });
 });
 
+describe("the preview tab", () => {
+    const base = panelFor({}, "x", "overview");
+    const preview = (p: ReturnType<typeof panelFor>) => p.files.filter((f) => f.preview === true);
+
+    it("opens a file from the tree as a preview tab, on Files, at the end of the row", () => {
+        const p = previewFile(openFile(base, a), b);
+        expect(p.files.map((f) => f.current)).toEqual([a, b]);
+        expect(p.files.map((f) => f.preview === true)).toEqual([false, true]);
+        expect(p).toMatchObject({ tab: "tree", active: 1 });
+        expect(activeFile(p)?.back).toEqual([]);
+    });
+
+    it("replaces the preview tab's file in place, clearing its Back and Forward", () => {
+        const first = previewFile(openFile(base, a), b);
+        const id = first.files[1].id;
+        // give the preview tab a Back and Forward entry, as a followed link would not (it makes the tab real)
+        const withHistory = {
+            ...first,
+            files: first.files.map((f) => (f.id === id ? { ...f, back: [a], forward: [c] } : f)),
+        };
+        const next = previewFile(withHistory, c);
+        expect(next.files).toHaveLength(2);
+        expect(next.files[1]).toEqual({ id, back: [], current: c, forward: [], preview: true });
+        expect(next.active).toBe(1);
+        // the preview tab keeps its place when another tab opened after it
+        const moved = previewFile(openFile(first, { abs: "D:/repo/src/d.ts", root: "D:/repo" }), c);
+        expect(moved.files.map((f) => f.current?.abs)).toEqual([a.abs, c.abs, "D:/repo/src/d.ts"]);
+        expect(moved.files[1]).toMatchObject({ id, preview: true });
+        expect(moved.active).toBe(1);
+    });
+
+    it("brings forward a tab already showing the file, as it is", () => {
+        const withReal = previewFile(openFile(openFile(base, a), b), c);
+        const real = previewFile(withReal, { ...a, line: 99 });
+        expect(real.files).toEqual(withReal.files);
+        expect(real.active).toBe(0);
+        // a real tab stays real; a preview tab stays a preview
+        expect(real.files[0].preview).toBeUndefined();
+        const again = previewFile(real, { abs: "d:\\repo\\src\\c.ts", root: "D:/repo" });
+        expect(again.files).toEqual(withReal.files);
+        expect(again.active).toBe(2);
+        expect(again.files[2].preview).toBe(true);
+    });
+
+    it("keeps a preview tab as a real one, and does nothing to a real tab", () => {
+        const p = previewFile(base, a);
+        const id = p.files[0].id;
+        const kept = keepFile(p, id);
+        expect(kept.files[0].preview).toBeUndefined();
+        expect(kept.files[0]).toEqual({ id, back: [], current: a, forward: [] });
+        expect(keepFile(kept, id)).toBe(kept);
+        expect(keepFile(p, 999)).toBe(p);
+        // the next tree click opens a new preview tab beside the kept one
+        const next = previewFile(kept, b);
+        expect(next.files).toHaveLength(2);
+        expect(preview(next).map((f) => f.current)).toEqual([b]);
+    });
+
+    it("turns real when the same file is opened from Chat or Changes, line and all", () => {
+        const p = openFile(previewFile(base, a), { ...a, line: 12 });
+        expect(p.files).toHaveLength(1);
+        expect(p.files[0].preview).toBeUndefined();
+        expect(p.files[0].current?.line).toBe(12);
+    });
+
+    it("leaves a preview tab beside a real open of another file", () => {
+        const p = openFile(previewFile(base, a), b);
+        expect(p.files.map((f) => f.current)).toEqual([a, b]);
+        expect(p.files.map((f) => f.preview === true)).toEqual([true, false]);
+        expect(p.active).toBe(1);
+        // the next tree click replaces that preview tab, not the real one
+        const next = previewFile(p, c);
+        expect(next.files.map((f) => f.current)).toEqual([c, b]);
+        expect(next.files[0].preview).toBe(true);
+    });
+
+    it("counts toward the file limit: the oldest tab closes past it", () => {
+        let p = base;
+        for (let i = 0; i < FILE_TABS_MAX - 1; i++) {
+            p = openFile(p, { abs: `D:/repo/${i}.ts`, root: "D:/repo" });
+        }
+        p = previewFile(p, { abs: "D:/repo/p.ts", root: "D:/repo" });
+        expect(p.files).toHaveLength(FILE_TABS_MAX);
+        expect(preview(p)).toHaveLength(1);
+        // one more real open closes the oldest tab; the preview tab is one of the five
+        p = openFile(p, { abs: "D:/repo/z.ts", root: "D:/repo" });
+        expect(p.files).toHaveLength(FILE_TABS_MAX);
+        expect(p.files[0].current?.abs).toBe("D:/repo/1.ts");
+        expect(preview(p)).toHaveLength(1);
+        expect(activeFile(p)?.current?.abs).toBe("D:/repo/z.ts");
+    });
+
+    it("opens a new preview tab past the limit by closing the oldest tab", () => {
+        let full = base;
+        for (let i = 0; i < FILE_TABS_MAX; i++) {
+            full = openFile(full, { abs: `D:/repo/r${i}.ts`, root: "D:/repo" });
+        }
+        expect(preview(full)).toHaveLength(0);
+        const added = previewFile(full, { abs: "D:/repo/w.ts", root: "D:/repo" });
+        expect(added.files).toHaveLength(FILE_TABS_MAX);
+        expect(added.files[FILE_TABS_MAX - 1]).toMatchObject({ preview: true });
+        expect(added.files[0].current?.abs).toBe(full.files[1].current?.abs);
+        expect(added.active).toBe(FILE_TABS_MAX - 1);
+    });
+
+    it("turns real when a link is followed from it, with Back", () => {
+        const p = followFile(previewFile(base, a), b);
+        expect(p.files).toHaveLength(1);
+        expect(p.files[0].preview).toBeUndefined();
+        expect(p.files[0].current).toEqual(b);
+        expect(p.files[0].back).toEqual([a]);
+        expect(p.tab).toBe("tree");
+        // a followed link to a line of the same file also keeps the tab
+        const sameFile = followFile(previewFile(base, a), { ...a, line: 7 });
+        expect(sameFile.files[0].preview).toBeUndefined();
+        expect(sameFile.files[0].back).toEqual([]);
+    });
+
+    it("follows a link to a file another tab shows by bringing that tab forward, the preview tab left as it was", () => {
+        const p = followFile(previewFile(openFile(base, b), a), b);
+        expect(p.files).toHaveLength(2);
+        expect(p.active).toBe(0);
+        expect(p.files.map((f) => f.preview === true)).toEqual([false, true]);
+        // a preview tab another tab's link points at turns real, as an open from Chat does
+        const toPreview = followFile(openFile(previewFile(base, a), b), a);
+        expect(toPreview.active).toBe(0);
+        expect(toPreview.files[0].preview).toBeUndefined();
+    });
+
+    it("selects a preview tab like any other", () => {
+        const two = previewFile(openFile(base, a), b);
+        const p = selectFile(selectFile(two, two.files[0].id), two.files[1].id);
+        expect(p).toMatchObject({ tab: "tree", active: 1 });
+        expect(preview(p)).toHaveLength(1);
+    });
+});
+
 describe("widths", () => {
     it("leaves Chat its 420px min-width beside the nav, the tree and the panel", () => {
         expect(CHAT_MIN_PX).toBe(420);
@@ -347,13 +513,26 @@ describe("widths", () => {
         expect(clampWideWidth(Number.NaN, 900)).toBe(RAIL_WIDE_DEFAULT_PX);
     });
 
-    it("gives Transcript File's minimum and default", () => {
+    it("gives Transcript the shared wide minimum and default", () => {
         expect(clampWideWidth(200, 900, "transcript")).toBe(RAIL_WIDE_MIN_PX);
         expect(clampWideWidth(2000, 900, "transcript")).toBe(900);
         expect(clampWideWidth(Number.NaN, 900, "transcript")).toBe(RAIL_WIDE_DEFAULT_PX);
         expect(clampWideWidth(Number.NaN, 300, "transcript")).toBe(RAIL_WIDE_MIN_PX);
-        expect(clampWideWidth(700, 900, "transcript")).toBe(clampWideWidth(700, 900, "file"));
-        expect(RAIL_WIDTHS.transcript).toEqual(RAIL_WIDTHS.file);
+        expect(clampWideWidth(700, 900, "transcript")).toBe(clampWideWidth(700, 900, "wide"));
+        expect(RAIL_WIDTHS.transcript).toEqual(RAIL_WIDTHS.wide);
+    });
+
+    it("gives Files a width of its own: 780px by default, 360px at least, the tree strip 250px", () => {
+        expect(RAIL_FILES_DEFAULT_PX).toBe(780);
+        expect(RAIL_FILES_TREE_PX).toBe(250);
+        expect(RAIL_WIDTHS.files).toEqual({ min: RAIL_WIDE_MIN_PX, def: RAIL_FILES_DEFAULT_PX });
+        expect(clampWideWidth(Number.NaN, 1200, "files")).toBe(780);
+        expect(clampWideWidth(200, 1200, "files")).toBe(RAIL_WIDE_MIN_PX);
+        expect(clampWideWidth(2000, 1200, "files")).toBe(1200);
+        // the default gives way to a narrow window, so Chat keeps its min-width
+        expect(clampWideWidth(Number.NaN, 600, "files")).toBe(600);
+        expect(clampWideWidth(Number.NaN, 300, "files")).toBe(RAIL_WIDE_MIN_PX);
+        expect(RAIL_WIDTHS.files.def).not.toBe(RAIL_WIDTHS.wide.def);
     });
 
     it("gives Brainstorm its own default of 600px and File's minimum", () => {
@@ -367,22 +546,49 @@ describe("widths", () => {
         expect(clampWideWidth(Number.NaN, 300, "brainstorm")).toBe(RAIL_WIDE_MIN_PX);
     });
 
-    it("widens File, Transcript, Council, Summary and Changes with a dragged width, and keeps the rest at Overview's", () => {
-        expect(wideTabOf("file")).toBe("file");
+    it("widens Files, Transcript, Council, Ask, Summary and Changes with a dragged width, and keeps the rest at Overview's", () => {
+        expect(wideTabOf("tree")).toBe("files");
         expect(wideTabOf("transcript")).toBe("transcript");
-        expect(wideTabOf("council")).toBe("file");
-        expect(wideTabOf("summary")).toBe("file");
+        expect(wideTabOf("brainstorm")).toBe("brainstorm");
+        expect(wideTabOf("council")).toBe("wide");
+        expect(wideTabOf("ask")).toBe("wide");
+        expect(wideTabOf("summary")).toBe("wide");
+        expect(wideTabOf("changes")).toBe("wide");
         expect(wideTabOf("overview")).toBeNull();
-        expect(wideTabOf("tree")).toBeNull();
-        expect(wideTabOf("changes")).toBe("file");
+    });
+});
+
+describe("filesTreeFits and filesTreeShown", () => {
+    it("fits the tree while the file keeps its 360px: 610px and up", () => {
+        expect(filesTreeFits(610)).toBe(true);
+        expect(filesTreeFits(609)).toBe(false);
+        expect(filesTreeFits(RAIL_FILES_DEFAULT_PX)).toBe(true);
+        expect(filesTreeFits(RAIL_WIDE_MIN_PX + RAIL_FILES_TREE_PX)).toBe(true);
+    });
+
+    it("shows the tree beside an open file while the switch is on and the panel has room", () => {
+        const base = { tree: true, fileOpen: true, on: true, width: 610 };
+        expect(filesTreeShown(base)).toBe(true);
+        expect(filesTreeShown({ ...base, width: 609 })).toBe(false);
+        expect(filesTreeShown({ ...base, on: false })).toBe(false);
+    });
+
+    it("shows the tree with no file open, whatever the switch and the width say", () => {
+        expect(filesTreeShown({ tree: true, fileOpen: false, on: false, width: 300 })).toBe(true);
+        expect(filesTreeShown({ tree: true, fileOpen: false, on: true, width: 609 })).toBe(true);
+    });
+
+    it("never shows a tree there is none of", () => {
+        expect(filesTreeShown({ tree: false, fileOpen: false, on: true, width: 780 })).toBe(false);
+        expect(filesTreeShown({ tree: false, fileOpen: true, on: true, width: 780 })).toBe(false);
     });
 });
 
 describe("the Summary tab", () => {
-    it("opens on show after Council and before File, and remembers the tab it came from", () => {
+    it("opens on show after Council, and remembers the tab it came from", () => {
         const p = openSummary(openFile(panelFor({}, "x", "overview"), a));
         expect(p.tab).toBe("summary");
-        expect(p.prevTab).toBe("file");
+        expect(p.prevTab).toBe("tree");
         expect(visibleTabs(p, h(true, true, true))).toEqual([
             "overview",
             "tree",
@@ -390,7 +596,6 @@ describe("the Summary tab", () => {
             "transcript",
             "council",
             "summary",
-            "file",
         ]);
         expect(shownTab(p, h(true, true, true))).toBe("summary");
     });
@@ -418,12 +623,13 @@ describe("the Summary tab", () => {
         expect(closeSummary(closed)).toBe(closed);
     });
 
-    it("stays open while a file opens and its last file closes back to it", () => {
+    it("stays open while a file opens, and the file's last close leaves the panel on Files", () => {
         const p = openFile(openSummary(panelFor({}, "x", "overview")), a);
         expect(p.summary).toBe(true);
         const closed = closeFile(p);
         expect(closed.summary).toBe(true);
-        expect(closed.tab).toBe("summary");
+        expect(closed.tab).toBe("tree");
+        expect(visibleTabs(closed, h(true, false))).toContain("summary");
     });
 
     it("draws Overview for a stored Summary tab that is closed", () => {
@@ -434,23 +640,24 @@ describe("the Summary tab", () => {
 
 describe("nextTab", () => {
     it("moves with the arrows, wrapping, and jumps with Home and End", () => {
-        const tabs = ["overview", "file"] as const;
-        expect(nextTab([...tabs], "overview", "ArrowRight")).toBe("file");
-        expect(nextTab([...tabs], "file", "ArrowRight")).toBe("overview");
-        expect(nextTab([...tabs], "overview", "ArrowLeft")).toBe("file");
-        expect(nextTab([...tabs], "file", "Home")).toBe("overview");
-        expect(nextTab([...tabs], "overview", "End")).toBe("file");
+        const tabs = ["overview", "tree"] as const;
+        expect(nextTab([...tabs], "overview", "ArrowRight")).toBe("tree");
+        expect(nextTab([...tabs], "tree", "ArrowRight")).toBe("overview");
+        expect(nextTab([...tabs], "overview", "ArrowLeft")).toBe("tree");
+        expect(nextTab([...tabs], "tree", "Home")).toBe("overview");
+        expect(nextTab([...tabs], "overview", "End")).toBe("tree");
     });
 
-    it("walks Overview, Files and File, wrapping at both ends", () => {
-        const tabs: RailTab[] = ["overview", "tree", "file"];
+    it("walks the panel's visible tabs, wrapping at both ends", () => {
+        const tabs = visibleTabs(openFile(panelFor({}, "x", "overview"), a), h(true, true));
+        expect(tabs).toEqual(["overview", "tree", "changes", "transcript"]);
         expect(nextTab(tabs, "overview", "ArrowRight")).toBe("tree");
-        expect(nextTab(tabs, "tree", "ArrowRight")).toBe("file");
-        expect(nextTab(tabs, "file", "ArrowRight")).toBe("overview");
-        expect(nextTab(tabs, "overview", "ArrowLeft")).toBe("file");
-        expect(nextTab(tabs, "file", "ArrowLeft")).toBe("tree");
+        expect(nextTab(tabs, "tree", "ArrowRight")).toBe("changes");
+        expect(nextTab(tabs, "transcript", "ArrowRight")).toBe("overview");
+        expect(nextTab(tabs, "overview", "ArrowLeft")).toBe("transcript");
+        expect(nextTab(tabs, "changes", "ArrowLeft")).toBe("tree");
         expect(nextTab(tabs, "tree", "Home")).toBe("overview");
-        expect(nextTab(tabs, "tree", "End")).toBe("file");
+        expect(nextTab(tabs, "tree", "End")).toBe("transcript");
     });
 });
 
@@ -474,55 +681,37 @@ describe("the File tab's views", () => {
     });
 });
 
-describe("the strip's keys", () => {
-    it("lists every file on File, and folds them into the one on show elsewhere", () => {
+describe("the strip's tabs with files open", () => {
+    it("lists no tab per file: the open files fold into Files, whichever tab is on show", () => {
         const p = openFile(openFile(panelFor({}, "x", "overview"), a), b);
-        const [ka, kb] = p.files.map((f) => fileKey(f.id));
-        expect(stripKeys(p, h(true, false))).toEqual(["overview", "tree", "changes", ka, kb]);
-        expect(shownKey(p, h(true, false))).toBe(kb);
-        const onTree = selectTab(p, "tree", h(true, false));
-        expect(stripKeys(onTree, h(true, false))).toEqual(["overview", "tree", "changes", kb]);
-        expect(shownKey(onTree, h(true, false))).toBe("tree");
-        expect(stripKeys(panelFor({}, "x", "overview"), h(false, false))).toEqual(["overview", "changes"]);
+        expect(visibleTabs(p, h(true, false))).toEqual(["overview", "tree", "changes"]);
+        expect(shownTab(p, h(true, false))).toBe("tree");
+        const onChanges = selectTab(p, "changes", h(true, false));
+        expect(visibleTabs(onChanges, h(true, false))).toEqual(["overview", "tree", "changes"]);
+        expect(shownTab(onChanges, h(true, false))).toBe("changes");
+        expect(visibleTabs(panelFor({}, "x", "overview"), h(false, false))).toEqual(["overview", "changes"]);
     });
 
-    it("puts Transcript between Changes and the file tabs, with no tree too", () => {
+    it("keeps Transcript after Files, and shows it for the agent that has one only", () => {
         const p = openFile(openFile(panelFor({}, "x", "overview"), a), b);
-        const [ka, kb] = p.files.map((f) => fileKey(f.id));
-        expect(stripKeys(p, h(true, true))).toEqual(["overview", "tree", "changes", "transcript", ka, kb]);
-        expect(stripKeys(p, h(false, true))).toEqual(["overview", "changes", "transcript", ka, kb]);
         const onTranscript = selectTab(p, "transcript", h(true, true));
-        expect(stripKeys(onTranscript, h(true, true))).toEqual(["overview", "tree", "changes", "transcript", kb]);
-        expect(shownKey(onTranscript, h(true, true))).toBe("transcript");
-        expect(shownKey(onTranscript, h(true, false))).toBe("overview");
-        expect(stripKeys(panelFor({}, "x", "overview"), h(true, true))).toEqual([
-            "overview",
-            "tree",
-            "changes",
-            "transcript",
-        ]);
+        expect(shownTab(onTranscript, h(true, true))).toBe("transcript");
+        expect(shownTab(onTranscript, h(true, false))).toBe("overview");
+        const fresh = panelFor({}, "x", "overview");
+        expect(selectTab(fresh, "transcript", h(true, true)).tab).toBe("transcript");
+        expect(selectTab(fresh, "transcript", h(true, false))).toBe(fresh);
     });
 
-    it("selects a tab or a file by its key", () => {
-        const p = openFile(openFile(panelFor({}, "x", "overview"), a), b);
-        expect(activeFile(selectKey(p, fileKey(p.files[0].id), h(true, false)))?.current).toEqual(a);
-        expect(selectKey(p, "overview", h(true, false)).tab).toBe("overview");
-        expect(nextTab(stripKeys(p, h(true, false)), shownKey(p, h(true, false)), "ArrowLeft")).toBe(
-            fileKey(p.files[0].id)
-        );
+    it("selects Files again from any tab while files are open, with no worktree too", () => {
+        const p = selectTab(openFile(panelFor({}, "x", "overview"), a), "overview", h(false, false));
+        expect(selectTab(p, "tree", h(false, false))).toMatchObject({ tab: "tree", prevTab: "overview" });
     });
 
-    it("selects Transcript by its key only while there is a transcript", () => {
-        const p = panelFor({}, "x", "overview");
-        expect(selectKey(p, "transcript", h(true, true)).tab).toBe("transcript");
-        expect(selectKey(p, "transcript", h(true, false))).toBe(p);
-    });
-
-    it("walks the arrows through Transcript on the way to File", () => {
+    it("walks the arrows through Transcript and on round to Overview", () => {
         const p = openFile(selectTab(panelFor({}, "x", "overview"), "changes", h(true, true)), a);
-        const keys = stripKeys(p, h(true, true));
-        expect(nextTab(keys, "changes", "ArrowRight")).toBe("transcript");
-        expect(nextTab(keys, "transcript", "ArrowRight")).toBe(fileKey(p.files[0].id));
+        const tabs = visibleTabs(p, h(true, true));
+        expect(nextTab(tabs, "changes", "ArrowRight")).toBe("transcript");
+        expect(nextTab(tabs, "transcript", "ArrowRight")).toBe("overview");
     });
 });
 
@@ -545,14 +734,12 @@ describe("the Council tab", () => {
         expect(on).toMatchObject({ tab: "council", prevTab: "overview" });
         expect(shownTab(on, h(false, false, true))).toBe("council");
         expect(shownTab(on, h(false, false, false))).toBe("overview");
-        expect(shownKey(on, h(false, false, true))).toBe("council");
     });
 
-    it("sits in the strip's keys before an open file", () => {
+    it("sits after Files when a file is open, and is selected from there", () => {
         const p = openFile(panelFor({}, "x", "overview"), { abs: "D:/a.ts", root: "D:/" });
-        const keys = stripKeys(p, h(false, true, true));
-        expect(keys).toEqual(["overview", "changes", "transcript", "council", ...p.files.map((f) => fileKey(f.id))]);
-        expect(selectKey(p, "council", h(false, true, true)).tab).toBe("council");
+        expect(visibleTabs(p, h(false, true, true))).toEqual(["overview", "tree", "changes", "transcript", "council"]);
+        expect(selectTab(p, "council", h(false, true, true)).tab).toBe("council");
     });
 });
 
@@ -571,17 +758,10 @@ describe("the Ask tab", () => {
         expect(visibleTabs(p, has({ tree: true, transcript: true, council: true }))).not.toContain("ask");
     });
 
-    it("sits between Transcript and Council in the strip's keys, ahead of an open file", () => {
+    it("sits between Transcript and Council, after Files when a file is open", () => {
         const f = openFile(p, a);
         const all = has({ transcript: true, ask: true, council: true });
-        expect(stripKeys(f, all)).toEqual([
-            "overview",
-            "changes",
-            "transcript",
-            "ask",
-            "council",
-            ...f.files.map((x) => fileKey(x.id)),
-        ]);
+        expect(visibleTabs(f, all)).toEqual(["overview", "tree", "changes", "transcript", "ask", "council"]);
     });
 
     it("is never a stored default", () => {
@@ -595,8 +775,6 @@ describe("the Ask tab", () => {
         expect(shownTab(on, has({ ask: true }))).toBe("ask");
         expect(shownTab(on, has())).toBe("overview");
         expect(on.tab).toBe("ask");
-        expect(shownKey(on, has({ ask: true }))).toBe("ask");
-        expect(shownKey(on, has())).toBe("overview");
     });
 
     // what openRailAsk calls: the caller knows the agent has a side chat, so nothing else is claimed
@@ -605,13 +783,12 @@ describe("the Ask tab", () => {
         const fromChanges = selectTab(selectTab(p, "changes", has()), "ask", ask);
         expect(fromChanges).toMatchObject({ tab: "ask", prevTab: "changes" });
         const fromFile = selectTab(openFile(p, a), "ask", ask);
-        expect(fromFile).toMatchObject({ tab: "ask", prevTab: "file" });
+        expect(fromFile).toMatchObject({ tab: "ask", prevTab: "tree" });
         expect(selectTab(fromChanges, "ask", ask)).toBe(fromChanges);
-        expect(selectKey(p, "ask", ask).tab).toBe("ask");
     });
 
-    it("widens with File's grip and width, as Council does: an answer reads long", () => {
-        expect(wideTabOf("ask")).toBe("file");
+    it("widens with the shared wide grip and width, as Council does: an answer reads long", () => {
+        expect(wideTabOf("ask")).toBe("wide");
     });
 });
 
@@ -639,21 +816,21 @@ describe("brainstorm and initiative tabs", () => {
         expect(panelFor({}, "a", "brainstorm").tab).toBe("overview");
         expect(panelFor({}, "a", "initiative").tab).toBe("overview");
     });
-    it("sit in the strip's keys between Council and an open file", () => {
+    it("sit after Council, with Files ahead of them when a file is open", () => {
         const f = openFile(p, a);
         const all = has({ transcript: true, council: true, brainstorm: true, initiative: true });
-        expect(stripKeys(f, all)).toEqual([
+        expect(visibleTabs(f, all)).toEqual([
             "overview",
+            "tree",
             "changes",
             "transcript",
             "council",
             "brainstorm",
             "initiative",
-            ...f.files.map((x) => fileKey(x.id)),
         ]);
-        expect(selectKey(p, "brainstorm", all).tab).toBe("brainstorm");
-        expect(selectKey(p, "initiative", has({ brainstorm: true }))).toBe(p);
-        expect(shownKey(selectTab(p, "initiative", all), all)).toBe("initiative");
+        expect(selectTab(p, "brainstorm", all).tab).toBe("brainstorm");
+        expect(selectTab(p, "initiative", has({ brainstorm: true }))).toBe(p);
+        expect(shownTab(selectTab(p, "initiative", all), all)).toBe("initiative");
     });
     it("Brainstorm takes its own dragged width, Initiative stays at Overview's fixed one", () => {
         expect(wideTabOf("brainstorm")).toBe("brainstorm");
@@ -737,7 +914,6 @@ describe("the Decided tab", () => {
             "brainstorm",
             "initiative",
             "summary",
-            "file",
         ]);
     });
     it("is selected only while the agent is in a pair, remembering the tab it came from", () => {
@@ -750,8 +926,6 @@ describe("the Decided tab", () => {
         expect(shownTab(q, has({ decided: true }))).toBe("decided");
         expect(shownTab(q, has())).toBe("overview");
         expect(q.tab).toBe("decided");
-        expect(shownKey(q, has({ decided: true }))).toBe("decided");
-        expect(shownKey(q, has())).toBe("overview");
     });
     it("is never a panel's default", () => {
         expect(panelFor({}, "a", "decided").tab).toBe("overview");
@@ -759,19 +933,13 @@ describe("the Decided tab", () => {
     it("stays at Overview's fixed width", () => {
         expect(wideTabOf("decided")).toBeNull();
     });
-    it("sits in the strip's keys after Changes and before an open file", () => {
+    it("sits after Changes and before Transcript, Files ahead of them when a file is open", () => {
         const f = openFile(p, a);
         const all = has({ transcript: true, decided: true });
-        expect(stripKeys(f, all)).toEqual([
-            "overview",
-            "changes",
-            "decided",
-            "transcript",
-            ...f.files.map((x) => fileKey(x.id)),
-        ]);
-        expect(selectKey(p, "decided", all).tab).toBe("decided");
-        expect(selectKey(p, "decided", has({ transcript: true }))).toBe(p);
-        expect(nextTab(stripKeys(p, all), "changes", "ArrowRight")).toBe("decided");
+        expect(visibleTabs(f, all)).toEqual(["overview", "tree", "changes", "decided", "transcript"]);
+        expect(selectTab(p, "decided", all).tab).toBe("decided");
+        expect(selectTab(p, "decided", has({ transcript: true }))).toBe(p);
+        expect(nextTab(visibleTabs(p, all), "changes", "ArrowRight")).toBe("decided");
     });
 });
 
@@ -804,15 +972,9 @@ describe("the Study tab", () => {
             "study",
         ]);
     });
-    it("comes before an open file's tabs, which follow every icon tab", () => {
+    it("stays last when a file is open, Files taking its place after Overview", () => {
         const f = openFile(p, a);
-        expect(visibleTabs(f, has({ study: true }))).toEqual(["overview", "changes", "study", "file"]);
-        expect(stripKeys(f, has({ study: true }))).toEqual([
-            "overview",
-            "changes",
-            "study",
-            ...f.files.map((x) => fileKey(x.id)),
-        ]);
+        expect(visibleTabs(f, has({ study: true }))).toEqual(["overview", "tree", "changes", "study"]);
     });
     it("is selected from any tab, remembering the one before it, and falls back to Overview without it", () => {
         const on = selectTab(selectTab(p, "changes", has({ study: true })), "study", has({ study: true }));
@@ -820,11 +982,9 @@ describe("the Study tab", () => {
         expect(shownTab(on, has({ study: true }))).toBe("study");
         expect(shownTab(on, has())).toBe("overview");
         expect(on.tab).toBe("study");
-        expect(shownKey(on, has({ study: true }))).toBe("study");
         expect(selectTab(p, "study", has())).toBe(p);
-        expect(selectKey(p, "study", has({ study: true })).tab).toBe("study");
-        expect(nextTab(stripKeys(p, has({ study: true })), "changes", "ArrowRight")).toBe("study");
-        expect(nextTab(stripKeys(p, has({ study: true })), "study", "ArrowRight")).toBe("overview");
+        expect(nextTab(visibleTabs(p, has({ study: true })), "changes", "ArrowRight")).toBe("study");
+        expect(nextTab(visibleTabs(p, has({ study: true })), "study", "ArrowRight")).toBe("overview");
     });
     it("is never an unseen agent's first tab", () => {
         expect(panelFor({}, "a", "study").tab).toBe("overview");
