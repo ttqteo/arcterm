@@ -40,7 +40,7 @@ and a picture given to a line that is not big.
   group opens to its files, skills or servers. Under them it shows how long the cache stays warm, the free space and
   what autocompact keeps, with Compact and Refresh. The first open reads the breakdown from Claude Code's `/context`
   (about 30 s, beside the agent). The footer's left now also shows the git branch and the session's total tokens.
-  <!-- big --> <!-- shot: none -->
+  <!-- big --> <!-- shot: 1.19.0-chat-context-popover.webp -->
 
 ### Changed
 
