@@ -5,6 +5,7 @@ package orchestrate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -185,30 +186,202 @@ func TestLaneSpawnsFromTheLandingBranch(t *testing.T) {
 	}
 }
 
-// a landing tree deleted with a directory left behind makes git walk up to the checkout; the merge must
-// refuse rather than land on the human's branch
-func TestMergeRefusesALandingTreeThatIsGone(t *testing.T) {
+// loseLandingTree does to tree what happened to run 8db60250's landing tree, twice mid-run: emptied and unregistered,
+// with its directory left behind empty (on Windows the lead's shell holds it as its cwd). git run inside it then walks
+// up to the project checkout.
+func loseLandingTree(t *testing.T, project, tree string) {
+	t.Helper()
+	gitCmd(t, project, "worktree", "remove", "--force", tree)
+	if err := os.MkdirAll(tree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func commands(calls []planCall) []string {
+	var out []string
+	for _, c := range calls {
+		out = append(out, c.command)
+	}
+	return out
+}
+
+// run 8db60250: every merge failed on the gone tree until a human re-added it by hand, and that re-add skipped
+// Setup, so the next Verify failed on a missing node_modules. The merge checks the tree out again from the branch,
+// lands there and not on the human's checkout, and Setup runs in the restored tree before its Verify.
+func TestMergeRestoresALandingTreeThatWasEmptiedAndUnregistered(t *testing.T) {
+	f := newMergeFixture(t, []waveobj.TaskNode{{ID: "t-0", Label: "first"}, stillOpen})
+	f.setPlanCommands(t, verifyCmd, setupCmd)
+	head := gitCmd(t, f.project, "rev-parse", "HEAD")
+	tree := f.land(t)
+	f.finish(t, "t-0")
+	f.laneCommit(t, "t-0", "feature.txt")
+	loseLandingTree(t, f.project, tree)
+	calls := stubPlanCommand(t, func(context.Context, string, string) error { return nil })
+	await := awaitVerify(t)
+
+	if err := MergeTask(f.ctx, f.channel, f.ownerID, "t-0"); err != nil {
+		t.Fatalf("MergeTask: %v", err)
+	}
+	await()
+	if got := gitCmd(t, f.project, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("the project checkout moved from %s to %s", head, got)
+	}
+	if got := gitCmd(t, tree, "rev-parse", "--abbrev-ref", "HEAD"); got != "wave/"+f.ownerID {
+		t.Fatalf("the landing tree is on %q, want wave/%s again", got, f.ownerID)
+	}
+	if got := committedFiles(t, tree, "wave/"+f.ownerID); !reflect.DeepEqual(got, []string{"feature.txt"}) {
+		t.Fatalf("wave/%s tip commits %v, want the lane's feature.txt", f.ownerID, got)
+	}
+	if task := f.dag(t).Tasks[0]; !task.Merged || task.MergeError != "" || task.State != TaskState_Done {
+		t.Fatalf("task = merged %v, merge error %q, state %s; want merged and verified", task.Merged, task.MergeError, task.State)
+	}
+	if got, want := commands(calls.in(tree)), []string{setupCmd, verifyCmd}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("commands in the restored tree = %q, want Setup before Verify %q", got, want)
+	}
+}
+
+// a directory that still holds files git no longer knows as the branch's tree may hold work: the merge refuses, as
+// before, and touches nothing, rather than land on the human's branch
+func TestMergeRefusesALandingTreeDirectoryThatStillHoldsFiles(t *testing.T) {
 	f := newMergeFixture(t, []waveobj.TaskNode{{ID: "t-0", Label: "first"}})
 	head := gitCmd(t, f.project, "rev-parse", "HEAD")
 	tree := f.land(t)
 	f.finish(t, "t-0")
 	f.laneCommit(t, "t-0", "feature.txt")
-	if err := os.RemoveAll(tree); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(tree, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	loseLandingTree(t, f.project, tree)
+	writeFile(t, filepath.Join(tree, "notes.txt"), "someone's notes\n")
 
 	err := MergeTask(f.ctx, f.channel, f.ownerID, "t-0")
-	if err == nil || !strings.Contains(err.Error(), "landing tree") {
-		t.Fatalf("MergeTask error = %v, want a refusal naming the landing tree", err)
+	if err == nil || !strings.Contains(err.Error(), "landing tree") || !strings.Contains(err.Error(), "still holds files") {
+		t.Fatalf("MergeTask error = %v, want a refusal naming the landing tree and its files", err)
 	}
 	if got := gitCmd(t, f.project, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("the project checkout moved from %s to %s", head, got)
 	}
+	if got := readFile(t, filepath.Join(tree, "notes.txt")); got != "someone's notes\n" {
+		t.Fatalf("the file in the directory = %q, want it untouched", got)
+	}
 	if task := f.dag(t).Tasks[0]; task.Merged || task.MergeError == "" {
 		t.Fatalf("task = merged %v, merge error %q; want an unmerged task that records why", task.Merged, task.MergeError)
+	}
+}
+
+// mergeOneLane lands t-0's lane, which commits file, into a landing tree whose Setup passed at submit, and returns the
+// commands run in the tree after that Setup.
+func mergeOneLane(t *testing.T, file string) []string {
+	t.Helper()
+	f := newMergeFixture(t, []waveobj.TaskNode{{ID: "t-0", Label: "first"}, stillOpen})
+	f.setPlanCommands(t, verifyCmd, setupCmd)
+	tree := f.land(t)
+	calls := stubPlanCommand(t, func(context.Context, string, string) error { return nil })
+	// the submit's Setup in the landing tree
+	if _, _, err := PrepareLandingTree(f.ctx, tree, setupCmd); err != nil {
+		t.Fatal(err)
+	}
+	await := awaitVerify(t)
+	f.finish(t, "t-0")
+	f.laneCommit(t, "t-0", file)
+
+	if err := MergeTask(f.ctx, f.channel, f.ownerID, "t-0"); err != nil {
+		t.Fatal(err)
+	}
+	await()
+	if task := f.dag(t).Tasks[0]; task.State != TaskState_Done {
+		t.Fatalf("task t-0 is %s, want done", task.State)
+	}
+	return commands(calls.in(tree))[1:]
+}
+
+// run 205ba859: t-1 added vitest, and the next Verify failed with 'vitest is not recognized' until the lead ran
+// `npm ci` in the landing tree by hand. A merge that changes a dependency manifest gets Setup run again before its
+// Verify.
+func TestVerifyInstallsAgainAfterAMergeChangesTheDependencyManifests(t *testing.T) {
+	if got, want := mergeOneLane(t, "package.json"), []string{setupCmd, verifyCmd}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("commands after the submit's Setup = %q, want Setup again before Verify %q", got, want)
+	}
+}
+
+func TestVerifyRunsAloneAfterAMergeThatChangesNoManifest(t *testing.T) {
+	if got, want := mergeOneLane(t, "feature.txt"), []string{verifyCmd}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("commands after the submit's Setup = %q, want Verify alone %q", got, want)
+	}
+}
+
+// the install Setup runs again first failing is the merge's Verify failing: Verify does not run, and the lead is
+// told it was Setup
+func TestAFailedInstallFailsTheMergesVerifyWithoutRunningIt(t *testing.T) {
+	f := newMergeFixture(t, []waveobj.TaskNode{{ID: "t-0", Label: "adds vitest"}, stillOpen})
+	f.setPlanCommands(t, verifyCmd, setupCmd)
+	tree := f.land(t)
+	installs := 0
+	calls := stubPlanCommand(t, func(_ context.Context, _, command string) error {
+		if command == setupCmd {
+			if installs++; installs > 1 {
+				return errors.New("npm ERR! ERESOLVE")
+			}
+		}
+		return nil
+	})
+	if _, _, err := PrepareLandingTree(f.ctx, tree, setupCmd); err != nil {
+		t.Fatal(err)
+	}
+	await := awaitVerify(t)
+	f.finish(t, "t-0")
+	f.laneCommit(t, "t-0", "package.json")
+
+	if err := MergeTask(f.ctx, f.channel, f.ownerID, "t-0"); err != nil {
+		t.Fatal(err)
+	}
+	await()
+	if got, want := commands(calls.in(tree)), []string{setupCmd, setupCmd}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("commands in the landing tree = %q, want %q and no Verify", got, want)
+	}
+	task := f.dag(t).Tasks[0]
+	if task.State != TaskState_VerifyFailed || !strings.Contains(task.VerifyError, "Setup failed in the landing tree") || !strings.Contains(task.VerifyError, "ERESOLVE") {
+		t.Fatalf("task = %s, verify error %q; want verify-failed naming the landing tree's Setup", task.State, task.VerifyError)
+	}
+}
+
+// the last merge leaves its Verify to the final stage, which runs in the landing tree: a lane it landed that changed
+// a manifest is installed there first
+func TestFinalStageInstallsAgainWhenTheManifestsChanged(t *testing.T) {
+	newFakeLead(t)
+	f := finalFixture(t, passVerify, "", "")
+	f.setPlanCommands(t, passVerify, setupCmd)
+	tree := f.land(t)
+	calls := stubPlanCommand(t, func(context.Context, string, string) error { return nil })
+	if _, _, err := PrepareLandingTree(f.ctx, tree, setupCmd); err != nil {
+		t.Fatal(err)
+	}
+	commitOnBranch(t, tree, "package.json", "{\"devDependencies\":{\"vitest\":\"3.2.4\"}}\n")
+
+	g := runFinal(t, f)
+	if got, want := commands(calls.in(tree)), []string{setupCmd, setupCmd, passVerify}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("commands in the landing tree = %q, want the submit's Setup, Setup again, then Verify %q", got, want)
+	}
+	if g.Final == nil || len(g.Final.Unverified) != 0 {
+		t.Fatalf("final = %+v, want the stage to run in the landing tree", g.Final)
+	}
+}
+
+// a landing tree gone when the final stage starts is checked out again there too, and gets its Setup before Verify
+func TestFinalStageRestoresAGoneLandingTree(t *testing.T) {
+	newFakeLead(t)
+	f := finalFixture(t, passVerify, "", "")
+	f.setPlanCommands(t, passVerify, setupCmd)
+	tree := f.land(t)
+	loseLandingTree(t, f.project, tree)
+	calls := stubPlanCommand(t, func(context.Context, string, string) error { return nil })
+
+	g := runFinal(t, f)
+	if got := gitCmd(t, tree, "rev-parse", "--abbrev-ref", "HEAD"); got != "wave/"+f.ownerID {
+		t.Fatalf("the landing tree is on %q, want wave/%s again", got, f.ownerID)
+	}
+	if got, want := commands(calls.in(tree)), []string{setupCmd, passVerify}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("commands in the restored tree = %q, want %q", got, want)
+	}
+	if g.Final == nil || len(g.Final.Unverified) != 0 {
+		t.Fatalf("final = %+v, want the stage to run in the restored tree", g.Final)
 	}
 }
 

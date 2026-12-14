@@ -84,26 +84,9 @@ func (w runWorktrees) measureShared(ctx context.Context, env *Env, root string) 
 		}
 		it := StorageItem{ID: wt, Kind: KindWorktree, Label: e.Name(), Detail: detail, Path: wt, Bytes: dirSize(wt)}
 		w.judge(ctx, env, wt, &it)
-		w.guardForeign(ctx, env, wt, &it)
 		items = append(items, it)
 	}
 	return items, nil
-}
-
-// guardForeign keeps a shared-root tree whose run this app's store does not have. The dev app and the packaged one
-// share the root, each with its own store, so such a tree is as likely the other app's live run as a deleted one:
-// only its own button removes it, never the auto-clean.
-func (runWorktrees) guardForeign(ctx context.Context, env *Env, wt string, it *StorageItem) {
-	if !it.Cleanable {
-		return
-	}
-	if runID, ok := env.RunOfWorktree(wt); ok {
-		if st, err := env.RunState(ctx, runID); err == nil && st.Found {
-			return
-		}
-	}
-	it.Cleanable, it.Guarded = false, true
-	it.Reason = "its run is not in this app's store (another arcterm's, or deleted)"
 }
 
 // treeProject is the main checkout a linked tree belongs to, read from the tree's git common dir, or "" when git
@@ -124,8 +107,17 @@ func treeProject(ctx context.Context, wt string) string {
 	return project
 }
 
+// foreignRunReason guards a tree whose run this app's store does not have.
+const foreignRunReason = "its run is not in this app's store (another arcterm's, or deleted)"
+
 // judge decides whether a tree may go: one the engine did not make, or whose run still goes, stays; one with
-// uncommitted changes is guarded.
+// uncommitted changes, or whose run this app's store does not have, is guarded.
+//
+// A run the store lacks is as likely another arcterm's live run as a deleted one: the dev app, a Final's or a
+// scenario's app each keep their own store, and they reach the same trees, under a project both list and under the
+// shared root. Run 8db60250's landing tree, under the project's .waveterm/worktrees and clean between merges, was
+// removed twice mid-run that way, which left every merge failing. Only the tree's own button removes such a tree,
+// never the auto-clean or Clean all.
 func (runWorktrees) judge(ctx context.Context, env *Env, wt string, it *StorageItem) {
 	// an autonomous initiative's tree (orchestrate.InitiativeKey, init-<oid8>) names no run, and holds the chunks that
 	// landed on its branch until the initiative's Merge lands them
@@ -165,6 +157,9 @@ func (runWorktrees) judge(ctx context.Context, env *Env, wt string, it *StorageI
 	case dirty:
 		it.Guarded = true
 		it.Reason = "has uncommitted changes"
+	case !st.Found:
+		it.Guarded = true
+		it.Reason = foreignRunReason
 	default:
 		it.Cleanable = true
 	}
@@ -241,9 +236,6 @@ func (w runWorktrees) clean(ctx context.Context, env *Env, ids []string, opts Cl
 		}
 		var it StorageItem
 		w.judge(ctx, env, id, &it)
-		if shared {
-			w.guardForeign(ctx, env, id, &it)
-		}
 		allowed := it.Cleanable || (it.Guarded && opts.AllowGuarded && !opts.Auto)
 		if !allowed {
 			skip(&res, id, it.Reason)
