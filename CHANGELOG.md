@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- An agent's page on your other machine opens with its last 20 messages, not 5, and scrolling up reads 20 more at a time.
+
 ## 1.18.26 — 2026-12-15
 
 ### Changed
