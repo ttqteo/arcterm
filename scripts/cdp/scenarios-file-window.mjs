@@ -1,6 +1,5 @@
-// file-window: a file in a window of its own (docs/superpowers/specs/2026-12-14-file-window-design.md, plan
-// docs/superpowers/plans/2026-12-14-file-window.md, Task 9). A host: true scenario, like Sidecar's: Code's ⋯ → Open in new
-// window builds a real Tauri window whose page (frontend/tauri/filewindow.html) this attaches to by url (attach.mjs
+// file-window: a file in a window of its own (docs/superpowers/specs/2026-12-14-file-window-design.md). A host: true
+// scenario, like Sidecar's: Code's ⋯ → Open in new window builds a real Tauri window whose page (frontend/tauri/filewindow.html) this attaches to by url (attach.mjs
 // attachByUrl) next to the main page. Every window is told apart by its url, which names the temp repo and the file.
 //
 // The fixture is a temp git repo, registered as a Code project. Its first commit holds guide.md (frontmatter, a heading,

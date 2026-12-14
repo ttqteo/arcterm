@@ -5729,6 +5729,7 @@ declare global {
         "session:pins"?: {[key: string]: number};
         "session:groups"?: {[key: string]: any};
         "session:handblocks"?: string[];
+        "session:blockparents"?: {[key: string]: string};
         "session:helper"?: boolean;
         "session:conductor"?: boolean;
         "code:pins"?: {[key: string]: string[]};
