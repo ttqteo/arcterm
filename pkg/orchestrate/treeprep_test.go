@@ -406,6 +406,131 @@ func TestASkipOfARetriedTaskWaitsForItsPrepare(t *testing.T) {
 	}
 }
 
+// run be6d4584 t-6: a tick runs the prepares it claimed only after autoRetryStalled, so a skip can land between a
+// prepare's registration and its start. Unheld, the skip rewound the lane, and the prepare then checked a stray tree out
+// for the skipped task and ran Setup in it; a mark made at the registration that the skip waited on would have held it
+// for the prepare's whole bound behind the tick's autoRetryStalled. The skip withdraws the queued prepare instead.
+func TestASkipBeforeItsPrepareStartsWithdrawsIt(t *testing.T) {
+	f := newMergeFixture(t, []waveobj.TaskNode{{ID: "t-0", Label: "first"}})
+	f.setPlanCommands(t, "", setupCmd)
+	var spawned []string
+	stubSpawn(t, &spawned)
+	stubStopWorkers(t)
+	var armed atomic.Bool
+	var setups atomic.Int32
+	stubPlanCommand(t, setupOnly(func(context.Context, string) error {
+		if armed.Load() {
+			setups.Add(1)
+		}
+		return nil
+	}))
+	if err := Schedule(f.ctx, f.dagID); err != nil {
+		t.Fatal(err)
+	}
+	key := TaskWorktreeKey(f.ownerID, "t-0")
+	wt := worktreeDir(f.project, key)
+	start := f.taskRun(t, "t-0").BaseCommit
+	commitInTree(t, wt, "partial.txt")
+	writeFile(t, filepath.Join(wt, "wip.txt"), "wip\n")
+	f.setTaskState(t, "t-0", TaskState_Failed)
+	// the lead's retry is recorded without its tick: the pass after it is run here as runTick runs it, and its prepare
+	// is held back as autoRetryStalled holds it
+	if _, err := applyAction(f.ctx, f.dagID, "t-0", "retry", ActionByLead, waveobj.RoutePin{}); err != nil {
+		t.Fatal(err)
+	}
+	var jobs []treePrepJob
+	var stalled []stalledTask
+	var recovered []askRecovery
+	if err := withDagMutation(f.dagID, func() error {
+		return scheduleLocked(f.ctx, f.dagID, map[string]bool{}, &jobs, &stalled, &recovered)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if task := taskStateOf(t, f, "t-0"); len(jobs) != 1 || task.State != TaskState_Preparing {
+		t.Fatalf("the pass claims the retried task: %d prepares, task %s", len(jobs), task.State)
+	}
+
+	skipped := make(chan error, 1)
+	go func() { skipped <- ApplyAction(f.ctx, f.dagID, "t-0", "skip", waveobj.RoutePin{}) }()
+	select {
+	case err := <-skipped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the skip waited for a prepare that had not started")
+	}
+	armed.Store(true)
+	prepareTrees(f.ctx, jobs)
+	armed.Store(false)
+
+	if n := setups.Load(); n != 0 {
+		t.Fatalf("the withdrawn prepare ran Setup %d times for a skipped task", n)
+	}
+	if _, err := os.Stat(wt); err == nil {
+		t.Fatalf("the withdrawn prepare checked a stray tree out at %s", wt)
+	}
+	if got := gitCmd(t, f.project, "rev-parse", "wave/"+key); got != start {
+		t.Fatalf("the lane is back at the task's first start %s, got %s", start, got)
+	}
+	patch := readFile(t, filepath.Join(f.project, ".waveterm", "recovery", key+"-skipped.patch"))
+	if !strings.Contains(patch, "partial.txt") || !strings.Contains(patch, "wip.txt") {
+		t.Fatalf("the skipped attempt's commit and uncommitted edit are saved to a recovery patch, got %q", patch)
+	}
+	if err := Schedule(f.ctx, f.dagID); err != nil {
+		t.Fatal(err)
+	}
+	if task := taskStateOf(t, f, "t-0"); task.State != TaskState_Skipped {
+		t.Fatalf("want skipped, got %s", task.State)
+	}
+	if n := treePrepCount(f.dagID); n != 0 {
+		t.Fatalf("the registry holds %d prepares of a skipped task", n)
+	}
+	if len(spawned) != 1 {
+		t.Fatalf("a worker spawned for a skipped task: %d spawns, want the first attempt's only", len(spawned))
+	}
+}
+
+// a skip whose action does not land (here: the task moved while its worker was being stopped) has withdrawn a prepare
+// that will never run: the task goes back to pending untried and a later tick prepares it, instead of sitting preparing
+func TestAWithdrawnPrepareWhoseSkipFailsGoesBackToPending(t *testing.T) {
+	f := newMergeFixture(t, []waveobj.TaskNode{{ID: "t-0", Label: "first"}})
+	f.setPlanCommands(t, "", setupCmd)
+	var spawned []string
+	stubSpawn(t, &spawned)
+	stubPlanCommand(t, setupOnly(func(context.Context, string) error { return nil }))
+	var jobs []treePrepJob
+	var stalled []stalledTask
+	var recovered []askRecovery
+	if err := withDagMutation(f.dagID, func() error {
+		return scheduleLocked(f.ctx, f.dagID, map[string]bool{}, &jobs, &stalled, &recovered)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 || !withdrawTreePrep(f.dagID, "t-0") {
+		t.Fatalf("want one queued prepare to withdraw, got %d", len(jobs))
+	}
+	if withdrawTreePrep(f.dagID, "t-0") {
+		t.Fatal("a prepare is withdrawn once")
+	}
+	if err := waitTreePrep(f.ctx, f.dagID, "t-0", time.Second); err != nil {
+		t.Fatalf("nothing waits on a withdrawn prepare: %v", err)
+	}
+	prepareTrees(f.ctx, jobs)
+	if err := Schedule(f.ctx, f.dagID); err != nil {
+		t.Fatal(err)
+	}
+	if task := taskStateOf(t, f, "t-0"); task.State != TaskState_Pending {
+		t.Fatalf("the task whose prepare was withdrawn goes back to pending, got %s", task.State)
+	}
+	if err := Schedule(f.ctx, f.dagID); err != nil {
+		t.Fatal(err)
+	}
+	if task := taskStateOf(t, f, "t-0"); task.State != TaskState_Running || len(spawned) != 1 {
+		t.Fatalf("a later tick prepares and spawns it: %s, %d spawns", task.State, len(spawned))
+	}
+}
+
 // the cancel's pass is the one that drops a cancelled dag's prepares, and none may come: a dag that is cancelled has no
 // tick to run it
 func TestCancelDropsTheDagsPrepares(t *testing.T) {

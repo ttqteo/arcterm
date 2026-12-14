@@ -127,7 +127,7 @@ func HandleChildOutcome(ctx context.Context, workerORef string, data jarvis.Outc
 			appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskFailed, nil, map[string]any{
 				"taskid": task.ID, "runid": run.ID, "lastfailurekind": kind, "attempts": attempt, "detail": detail,
 			})
-			PostWake(ctx, g.ChannelId, g.RunID, taskFailedWake(task.ID, kind, detail))
+			PostTaskWake(ctx, g, task.ID, run.ID, taskFailedWake(task.ID, kind, detail))
 		}
 		poke = true
 		return nil
