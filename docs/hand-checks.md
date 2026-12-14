@@ -25,6 +25,14 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Mark as unread / Mark as read in an agent's row menu** (`agenttree.tsx` unreadMenuItems,
+  `unreadagentsstore.ts` markLastTurnUnread; unit test only). Right-click an idle agent with no count: Mark as unread
+  puts a 1 on its row. On an agent you are not viewing it stays; open it in Chat and Chat goes to that last turn. On the
+  agent in view showing its terminal, the 1 stays until you switch away. On a row with a count, Mark as read clears it.
+  An asking agent and a run's worker offer neither.
+- [ ] (arcterm) **An agent's dev-server ports on a line of their own** (`agenttree.tsx`, `data-agent-server-line`;
+  typecheck only). An agent that left dev servers running shows the server glyph and its ports on a third line under
+  the model line, with more ports before `+N` than before; the model, branch and columns line no longer holds them.
 - [ ] (arcterm) **The Code view's sticky line is opaque** (`monacotheme.ts`, `editorStickyScroll.background`; unit
   test only). With `editor:stickyscrollenabled` on, open a long file and scroll inside a function: the pinned `def` /
   `function` line at the top has a solid ground, and the line under it no longer shows through its text. Switch theme:
