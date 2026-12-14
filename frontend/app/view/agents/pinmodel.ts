@@ -4,7 +4,8 @@
 // Pinned agents: an agent the person pinned from its row's menu sits at the top of its folder in the Agent tree, under
 // the folder's pinned councils, and is never gathered into the folder's asleep group: it still sleeps, its row stays.
 // The pins live on the workspace (`session:pins`, session id -> when it was pinned), keyed by the session's id as the
-// marks for later are (latermodel.ts), so closing an agent and resuming its session keeps the pin. Pure, no React or
+// marks for later are (latermodel.ts). Closing an agent unpins it (the server drops the pin as the block goes, with any
+// pin no stored block runs: pkg/wcore/sessionpins.go), so a resumed session comes back unpinned. Pure, no React or
 // jotai: pinstore.ts reads and writes the meta.
 
 import type { AgentTreeRow } from "./agenttreemodel";
@@ -23,8 +24,8 @@ export const PIN_CAP = 5;
 type PinRoster = readonly { id: string; transcriptPath?: string }[];
 type NamedPinRoster = readonly { id: string; name: string; transcriptPath?: string }[];
 
-/** Pure: how many of `agents` are pinned. Counts the live pinned agents, not the stored pins: `session:pins` keeps the
- *  pin of a closed agent so a resume brings it back, and that dormant pin has no row and costs no slot. */
+/** Pure: how many of `agents` are pinned. Counts the live pinned agents, not the stored pins: a stored pin with no row
+ *  (an agent not yet on the roster, or one closed before closing unpinned) costs no slot. */
 export function pinCount(marks: PinMarks, agents: PinRoster): number {
     return pinnedAgentIds(marks, agents).size;
 }

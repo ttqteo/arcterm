@@ -22,12 +22,13 @@ import {
 } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { Tooltip } from "@/app/element/tooltip";
-import { ContextMenuModel } from "@/app/store/contextmenu";
+import { contextMenuAtom, ContextMenuModel } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
 import * as WOS from "@/app/store/wos";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { briefingStateAtom, loadBriefingIfNone } from "@/app/view/jarvis/briefingstore";
 import { openTarget, peekTarget } from "@/app/view/jarvis/openref";
+import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
@@ -126,6 +127,7 @@ import { activeGapAtom, beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAto
 import { placementStyle } from "./agentgrid";
 import {
     blockPlacesAtom,
+    autoSortAtom,
     groupingUnavailableAtom,
     madeBlocksAtom,
     mergeBlockLabels,
@@ -172,12 +174,14 @@ import {
     buildAgentTree,
     closablePicked,
     discussTogetherSeats,
+    exitSelect,
     extendRow,
     NO_ROW_SELECTION,
     pairPickable,
     pickedRowIds,
     rowDepth,
     selectableRowIds,
+    selectBarLabel,
     selectOnly,
     stageOutcomeText,
     stageRowAge,
@@ -266,6 +270,7 @@ import {
     blockRenameId,
     boardsKept,
     effortTitleMap,
+    foldedUnread,
     foldMarks,
     groupingSessions,
     handBlockAgents,
@@ -388,6 +393,7 @@ import { chatReady, chatReadyFor } from "./transcriptviewcache";
 import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetached";
 import { useTreeMoveLog } from "./treemoveslog";
 import {
+    agentItemKeys,
     applyDrop,
     dropTarget,
     nearestGap,
@@ -398,7 +404,7 @@ import {
     type TreeMode,
 } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
-import { blockOrderAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
+import { blockOrderAtom, setAgentItems, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadLabel } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking } from "./wakingstore";
@@ -1700,14 +1706,77 @@ function BackgroundTaskRows({
     );
 }
 
-// What the tree hands an agent row so it can take part in the multi-selection: whether it is picked, whether any row is
-// (then only the picked rows read as selected, the focused one included), the click that picks (Ctrl/Cmd toggles, Shift
-// ranges) and the menu items the pick adds for this row.
+// What the tree hands an agent row so it can take part in the multi-selection: whether it is picked, whether select mode
+// is on (then only the picked rows read as selected, the focused one included, and a plain click picks), the click that
+// picks (Ctrl/Cmd toggles, Shift ranges), its checkbox's press (that row alone) and the menu items the pick adds for it.
 interface RowPicks {
     picked: boolean;
-    any: boolean;
+    mode: boolean;
     pick: (e: React.MouseEvent) => void;
+    tick: (e: React.MouseEvent) => void;
     menu: () => ContextMenuItem[];
+}
+
+// A pickable row's leading mark with its checkbox over it. Hidden at rest; faint while the pointer is anywhere on the row,
+// so the row says it can be picked without reading as a checklist; full, on a tinted square, while the pointer is on the
+// row's left end, which is the checkbox's own hit area (a press there picks, one on the rest of the row opens). In select
+// mode it shows on every row at full strength, so the next pick needs no hunting, and hides the mark (the row's second
+// line still says its state). Tab reaches it at rest too (it is hidden by opacity, not display), and it shows while it
+// holds the keyboard focus, Space or Enter picking. Placed over the mark, so the name never moves as it comes and goes.
+function PickSlot({ picks, name, children }: { picks: RowPicks | undefined; name: string; children: React.ReactNode }) {
+    if (picks == null) {
+        return <>{children}</>;
+    }
+    const strong = picks.mode || picks.picked;
+    return (
+        <span className="relative flex flex-none items-center justify-center">
+            <button
+                type="button"
+                role="checkbox"
+                aria-checked={picks.picked}
+                aria-label={`Select ${name}`}
+                title={picks.mode ? undefined : "Select (Shift+click for a range)"}
+                data-agent-pick-box
+                // a click takes no focus (select mode hands it to the tree): a box kept focused would still show after
+                // Escape leaves the mode, a keypress making that focus read as the keyboard's
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    picks.tick(e);
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                className={cn(
+                    // the hit area: the row's left end around the mark, wider and taller than the box it holds
+                    "group/pick peer/pick absolute left-1/2 top-1/2 flex h-[26px] w-[24px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-[5px] p-0 outline-none transition-[opacity,background-color] duration-100 hover:bg-accent/10 focus-visible:ring-1 focus-visible:ring-accent motion-reduce:transition-none",
+                    picks.mode
+                        ? "opacity-100"
+                        : "pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100"
+                )}
+            >
+                <span
+                    aria-hidden
+                    className={cn(
+                        "flex size-[14px] items-center justify-center rounded-[4px] border-[1.5px] transition-opacity duration-100 motion-reduce:transition-none",
+                        picks.picked ? "border-primary bg-primary text-background" : "border-muted bg-transparent",
+                        strong
+                            ? "opacity-100"
+                            : "opacity-40 group-hover/pick:opacity-100 group-focus-visible/pick:opacity-100"
+                    )}
+                >
+                    {picks.picked ? <Check size={10} strokeWidth={3.2} /> : null}
+                </span>
+            </button>
+            {/* after the box, so a focused box can hide it (peer) */}
+            <span
+                className={cn(
+                    "flex",
+                    picks.mode ? "invisible" : "group-hover/agentrow:invisible peer-focus-visible/pick:invisible"
+                )}
+            >
+                {children}
+            </span>
+        </span>
+    );
 }
 
 // Where an agent's row lives, at the head of its second line (flatlist.ts's `where` in the Flat list, bubbleWhere in the
@@ -1819,8 +1888,8 @@ function ParentRow({
     const subs = visibleSubagents(useAtomValue(subagentsAtomFor(agent.id)) ?? [], dismissed);
     const expandOverride = useAtomValue(getSubagentExpandAtom(oref));
     const expanded = subagentExpanded(subs, expandOverride);
-    // with rows picked (Ctrl/Cmd+click, Shift+click) the picked rows are the selection; else the focused agent's is
-    const selected = picks?.any ? picks.picked : focusId === agent.id;
+    // in select mode (a checkbox, Ctrl/Cmd+click, Shift+click) the picked rows are the selection; else the focused agent's is
+    const selected = picks?.mode ? picks.picked : focusId === agent.id;
     // how many turns it finished that you have not looked at (unreadagents.ts): a count at the end of its name line, and
     // the name reads bold
     const unreadCount = useAtomValue(unreadAgentsAtom).get(agent.id) ?? 0;
@@ -1928,13 +1997,13 @@ function ParentRow({
 
     const select = () => selectAgentRow(model, agent.id, true);
     const prefetch = usePrefetchOnPause(agent);
-    // Ctrl/Cmd+click toggles the row in the multi-selection and Shift+click ranges to it; neither moves focus. Any other
-    // click is a plain selection, which empties it.
+    // Ctrl/Cmd+click toggles the row in the multi-selection and Shift+click ranges to it, and in select mode a plain click
+    // toggles it too; none of them moves focus. Any other click is a plain selection, which empties it.
     const onClick = (e: React.MouseEvent) => {
         if (justClearedLater()) {
             return;
         }
-        if (picks != null && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+        if (picks != null && (picks.mode || e.ctrlKey || e.metaKey || e.shiftKey)) {
             picks.pick(e);
         } else {
             select();
@@ -2187,18 +2256,20 @@ function ParentRow({
                 ) : (
                     <div className="flex min-w-0 items-center gap-[6px]">
                         <DigitHint digit={digit}>
-                            {mark ? (
-                                <Workflow
-                                    size={12}
-                                    strokeWidth={1.8}
-                                    aria-hidden
-                                    className={cn("flex-none", LEAD_MARK_CLASS[mark.tone], mark.pulse && PULSE)}
-                                />
-                            ) : agent.sleeping ? (
-                                <SleepGlyph id={agent.id} runtime={agent.agent} />
-                            ) : (
-                                <RuntimeGlyph runtime={agent.agent} state={shown} error={startError} />
-                            )}
+                            <PickSlot picks={picks} name={agent.name}>
+                                {mark ? (
+                                    <Workflow
+                                        size={12}
+                                        strokeWidth={1.8}
+                                        aria-hidden
+                                        className={cn("flex-none", LEAD_MARK_CLASS[mark.tone], mark.pulse && PULSE)}
+                                    />
+                                ) : agent.sleeping ? (
+                                    <SleepGlyph id={agent.id} runtime={agent.agent} />
+                                ) : (
+                                    <RuntimeGlyph runtime={agent.agent} state={shown} error={startError} />
+                                )}
+                            </PickSlot>
                         </DigitHint>
                         {/* the name's own box holds a sleeping agent's ×, so the × covers the name's end and never the
                             marks after it (pane tag, pin, unread count) */}
@@ -3074,7 +3145,7 @@ function idMenuItem(agent: AgentVM): ContextMenuItem {
 
 // A plain agent's Pin item (pinmodel.ts): Pin to top, or Unpin once pinned. A pinned agent stands at the top of the list
 // (of its folder in By project). Disabled for a session with no transcript yet, which has no id, and at the cap: PIN_CAP live pins, the count read over the agents that have a row, not over the stored
-// pins (a closed agent's pin costs no slot). The disabled item says why (its hint is the count, its tooltip the refusal),
+// pins (a pin with no row costs no slot). The disabled item says why (its hint is the count, its tooltip the refusal),
 // and a press that lands after the cap was reached meanwhile raises the same line as a toast. Unpin is never gated.
 function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined, pinned: boolean): ContextMenuItem {
     if (pinned) {
@@ -5147,18 +5218,21 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 // (By work's and Flat's Boards block, a folder's in By project) is drawn by the same component, with no drag and no menu,
 // and goes by `data-boards-divider` instead of `data-block-divider`, which names a work block; folded, it keeps the board
 // on the stage and the unread ones drawn.
+// A folded block whose shut agents finished turns you have not read carries their count (`unread`), as an agent's row does.
 function BlockDivider({
     block,
     renaming,
     onToggle,
     onMenu,
     drag,
+    unread = 0,
 }: {
     block: DividerBlock;
     renaming: boolean;
     onToggle: () => void;
     onMenu?: (e: React.MouseEvent) => void;
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
+    unread?: number;
 }) {
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
@@ -5226,6 +5300,21 @@ function BlockDivider({
                     </motion.span>
                 ) : null}
             </AnimatePresence>
+            <AnimatePresence initial={false}>
+                {!open && unread > 0 ? (
+                    <motion.span
+                        key="unread"
+                        data-block-unread={unread}
+                        aria-label={`${unread} finished ${unread === 1 ? "turn" : "turns"} not read yet`}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        exit={{ opacity: 0, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        className="flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background"
+                    >
+                        {unreadLabel(unread)}
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
             <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
         </div>
     );
@@ -5254,6 +5343,89 @@ function GroupingOffRow({ model }: { model: AgentsViewModel }) {
 
 // The head of the pinned block (By work and Flat): the pin, its name and how many of the cap of PIN_CAP are used. It stays at
 // the block's top while the rows below it scroll inside the block's third of the rail; over the cap it reads `8 / 5`.
+// Select mode's bar at the tree's top: how many rows are picked, what they can do together (each button says in its
+// tooltip what it waits for while it cannot act yet), and Done, which Escape presses too.
+function SelectBar({
+    count,
+    canDiscuss,
+    canPair,
+    canClose,
+    onDiscuss,
+    onPair,
+    onClose,
+    onDone,
+}: {
+    count: number;
+    canDiscuss: boolean;
+    canPair: boolean;
+    canClose: boolean;
+    onDiscuss: () => void;
+    onPair: () => void;
+    onClose: () => void;
+    onDone: () => void;
+}) {
+    const icon =
+        "flex size-[26px] cursor-pointer items-center justify-center rounded-[6px] hover:bg-surface-hover disabled:cursor-default disabled:text-ink-faint disabled:hover:bg-transparent";
+    return (
+        <div
+            role="toolbar"
+            aria-label="Selected agents"
+            data-agent-select-bar
+            className="flex h-[38px] items-center gap-[2px] border-b border-border bg-surface-raised pl-[18px] pr-[8px]"
+        >
+            <span
+                data-agent-select-count
+                className="min-w-0 flex-1 truncate text-[12px] font-medium tabular-nums text-primary"
+            >
+                {selectBarLabel(count)}
+            </span>
+            <button
+                type="button"
+                data-agent-select-action="discuss"
+                aria-label="Discuss together"
+                title={canDiscuss ? "Discuss together" : "Discuss together: pick two or more Claude or pi agents"}
+                disabled={!canDiscuss}
+                onClick={onDiscuss}
+                className={cn(icon, "text-secondary")}
+            >
+                <MessagesSquare size={14} strokeWidth={1.8} aria-hidden />
+            </button>
+            <button
+                type="button"
+                data-agent-select-action="pair"
+                aria-label="Pair: worker + judge"
+                title={canPair ? "Pair: worker + judge" : "Pair: pick exactly two Claude or pi agents in no pair"}
+                disabled={!canPair}
+                onClick={onPair}
+                className={cn(icon, "text-secondary")}
+            >
+                <Scale size={14} strokeWidth={1.8} aria-hidden />
+            </button>
+            <button
+                type="button"
+                data-agent-select-action="close"
+                aria-label="Close the selected agents"
+                title={canClose ? "Close the selected agents (asks first)" : "Close: pick an agent"}
+                disabled={!canClose}
+                onClick={onClose}
+                className={cn(icon, "text-error")}
+            >
+                <X size={14} strokeWidth={1.8} aria-hidden />
+            </button>
+            <span aria-hidden className="mx-[4px] h-[14px] w-px bg-edge-strong" />
+            <button
+                type="button"
+                data-agent-select-done
+                title={`Done (${formatChordString("Escape")})`}
+                onClick={onDone}
+                className="h-[24px] cursor-pointer rounded-[6px] px-[8px] text-[12px] text-secondary hover:bg-surface-hover hover:text-primary"
+            >
+                Done
+            </button>
+        </div>
+    );
+}
+
 function PinnedHeader({ count }: { count: number }) {
     return (
         <div
@@ -5444,8 +5616,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 : undefined,
         [mode, blockPlaces, effortTitles, blockOrder, minute, madeBlocks]
     );
-    // the line under the Other block while the grouping turn has no key to run on, and the divider being renamed
+    // the line under the Other block while the grouping turn has no key to run on, whether Auto sort is on, and the
+    // divider being renamed
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
+    const autoSort = useAtomValue(autoSortAtom);
+    const unreadAgents = useAtomValue(unreadAgentsAtom);
     const renamingRow = useAtomValue(renamingRowAtom);
     // the agent whose menu opened the name box of a new block, drawn above its row while `renamingRow` is that box's id
     const newBlockAt = useAtomValue(newBlockAtAtom);
@@ -5487,21 +5662,24 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // drawing you have not seen
     const stageBoard = useAtomValue(stageShownAtom(model));
     const keptBoards = useMemo(() => boardsKept(stageBoard, unreadBoards), [stageBoard, unreadBoards]);
-    const unreadAgents = useAtomValue(unreadAgentsAtom);
     const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
     const { rows, shut } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards);
+    // a folded block still says how many finished turns wait to be read under it
+    const unreadByBlock = foldedUnread(rows, shut, unreadAgents);
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
     // the agents of a block made by hand: its divider's hand says they were put there, so their rows carry no mark of it
     const inHandBlock = useMemo(() => (mode === "work" ? handBlockAgents(rows) : new Set<string>()), [mode, rows]);
     const pinnedBlockMotion = usePartMotion(springFoldHeight);
-    // By work names the block of the agents that have none, with one small-model call for the batch (agentgroupstore.ts):
-    // every render hands over the drawn items whose session has no place and no initiative, and the store gathers them for
-    // a few seconds, asks once, and asks about a session again only after its retry wait, so a rail that redraws all day
-    // cannot hammer it. `known` is the labels of the blocks drawn (the divider rows' `block`), never the stored places.
+    const selectBarMotion = usePartMotion(springFoldHeight);
+    // With Auto sort on (the By work menu), By work names the block of the agents that have none, with one small-model
+    // call for the batch (agentgroupstore.ts): every render hands over the drawn items whose session has no place and no
+    // initiative, and the store gathers them for a few seconds, asks once, and asks about a session again only after its
+    // retry wait, so a rail that redraws all day cannot hammer it. Off, they stay in Other. `known` is the labels of the
+    // blocks drawn (the divider rows' `block`), never the stored places.
     useEffect(() => {
-        if (mode !== "work") {
+        if (mode !== "work" || !autoSort) {
             return;
         }
         // the live roster, not the laid-out one above: an agent's activity line is a field the layout leaves out (ROW_ONLY)
@@ -5527,6 +5705,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // where each agent's row is, for a hovered run to light its origin's row, or the fold that hides it
     const originTargets = originLitTargets(rows, tree, roots);
     useLayoutEffect(() => setOriginTargets(originTargets));
+    // which item each drawn agent moves with, so a message you send it brings that item to the top (bumpAgentInTree)
+    useLayoutEffect(() => setAgentItems(agentItemKeys(orderedRows)));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
     useTreeMoveLog(orderedRows, agents, order, waits, pinnedAgents);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
@@ -5537,17 +5717,24 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     );
     // numbered as Alt+1..9 reach them: focusAgentAt walks activeNavOrder, which builds this list from the same inputs
     const digits = agentDigits(treeNavIds(rows.filter((_, j) => !shut[j])));
-    // The multi-selection: Ctrl/Cmd+click and Shift+click pick agent rows (agenttreemodel.ts) beside the focused agent.
-    // A row that leaves the tree (closed, folded, filtered out) leaves the selection; the right-click menu of a picked
-    // row offers Discuss together from two claude or pi agents, and Pair: worker + judge from exactly two that are in no
-    // pair. The seats go in the order they were picked; the first picked works.
+    // The multi-selection: a row's checkbox, Ctrl/Cmd+click and Shift+click pick agent rows (agenttreemodel.ts) beside the
+    // focused agent, in select mode, which the select bar heads. A row that leaves the tree (closed, folded, filtered out)
+    // leaves the selection; the bar, and the right-click menu of a picked row, offer Discuss together from two claude or pi
+    // agents, and Pair: worker + judge from exactly two that are in no pair. The seats go in the order they were picked;
+    // the first picked works.
     const sel = useAtomValue(rowSelectionAtom);
     const pairs = usePairs();
     // the pairing sheet while it is open, and what held the focus before the menu took it: Cancel and Escape give it back.
-    // Not the tree root: its rows take no focus of their own, so what the menu displaced is the only place to return to
+    // Not the tree root outside select mode: its rows take no focus of their own, so what the menu displaced is the only
+    // place to return to
     const [pairing, setPairing] = useState<PairSheetPick | null>(null);
     const treeRef = useRef<HTMLDivElement>(null);
     const focusBeforeMenu = useRef<HTMLElement | null>(null);
+    // what held the focus outside the tree when a press in it began (the terminal, mostly), read before the press moves it:
+    // select mode takes the focus to the tree, which owns its keys then, so Escape leaves select mode and never reaches the
+    // terminal (where it would stop the agent's turn); leaving gives the focus back to this
+    const focusOutside = useRef<HTMLElement | null>(null);
+    const focusBeforeSelect = useRef<HTMLElement | null>(null);
     const selectable = selectableRowIds(rows);
     const selectableKey = selectable.join(",");
     useEffect(() => {
@@ -5557,10 +5744,44 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             globalStore.set(rowSelectionAtom, { ...cur, ids: live });
         }
     }, [selectableKey]);
+    // folding the tree leaves select mode: open again, it would show the bar with the focus elsewhere, out of Escape's reach
+    useEffect(
+        () => () => {
+            const cur = globalStore.get(rowSelectionAtom);
+            if (cur.mode) {
+                globalStore.set(rowSelectionAtom, exitSelect(cur));
+            }
+        },
+        []
+    );
     // the focused agent, as far as its row reads as selected (useSelectedRowId): not while the centre shows a session,
     // a council or History instead of its terminal
     const shownFocus = () =>
         globalStore.get(centerModeAtom) === "terminal" ? globalStore.get(model.focusIdAtom) : undefined;
+    // a pick: the first one turns select mode on and takes the focus to the tree (focusOutside, above), unless something
+    // in it holds the focus already (a folder row): Escape bubbles up to the tree from there
+    const setPicks = (next: RowSelection) => {
+        const was = globalStore.get(rowSelectionAtom).mode === true;
+        globalStore.set(rowSelectionAtom, next);
+        const el = treeRef.current;
+        if (!was && next.mode && el != null) {
+            focusBeforeSelect.current = focusOutside.current;
+            if (!el.contains(document.activeElement)) {
+                // the attribute the render gives it in select mode, set now so it takes the focus before that render
+                el.tabIndex = -1;
+                el.focus({ preventScroll: true });
+            }
+        }
+    };
+    // Done, Escape, and an action of the bar that leaves the tree (Discuss together)
+    const leaveSelect = () => {
+        globalStore.set(rowSelectionAtom, exitSelect(globalStore.get(rowSelectionAtom)));
+        const back = focusBeforeSelect.current;
+        focusBeforeSelect.current = null;
+        if (back?.isConnected && treeRef.current?.contains(document.activeElement)) {
+            back.focus({ preventScroll: true });
+        }
+    };
     const closePairSheet = () => {
         setPairing(null);
         const back = focusBeforeMenu.current;
@@ -5574,37 +5795,56 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const openPaired = (view: PairView) => {
         setPairing(null);
         focusBeforeMenu.current = null;
+        focusBeforeSelect.current = null;
         selectAgentRow(model, view.worker.tab);
         openPairOf(model, view.worker.tab, view.id);
     };
+    // what the picked rows can do together: the select bar's buttons and a picked row's menu items
+    const pickActions = (picked: readonly string[]) => {
+        const cur = globalStore.get(rowSelectionAtom);
+        return {
+            seats: discussTogetherSeats(picked, agents, roots),
+            pair: pairPickable(picked, agents, pairs),
+            // the picked agents close together, a run agent with every session of its run
+            closable: closablePicked(cur, agents, selectable, lineage, (runId) => {
+                const run = WOS.getObjectValue<Run>(WOS.makeORef("run", runId));
+                return {
+                    title: lineage.runs[runId]?.title || runTitle(run, undefined),
+                    finished:
+                        run != null && finishedRun({ status: run.status, land: run.land, landPath: run.landpath }),
+                };
+            }),
+        };
+    };
+    const closePicked = (closable: ReturnType<typeof pickActions>["closable"]) =>
+        confirmCloseAgents(
+            closable.agents,
+            "agent tree (picked)",
+            () => globalStore.set(rowSelectionAtom, NO_ROW_SELECTION),
+            { runs: closable.runs }
+        );
     const picksFor = (id: string): RowPicks => ({
         picked: sel.ids.includes(id),
-        any: sel.ids.length > 0,
+        mode: sel.mode === true,
         pick: (e) => {
             const cur = globalStore.get(rowSelectionAtom);
-            globalStore.set(
-                rowSelectionAtom,
-                e.shiftKey ? extendRow(cur, id, shownFocus(), selectable) : toggleRow(cur, id, shownFocus(), selectable)
+            // in select mode a click picks that row alone: the focused row is no pick of its own there
+            const seed = cur.mode ? undefined : shownFocus();
+            setPicks(e.shiftKey ? extendRow(cur, id, seed, selectable) : toggleRow(cur, id, seed, selectable));
+        },
+        tick: (e) => {
+            const cur = globalStore.get(rowSelectionAtom);
+            setPicks(
+                e.shiftKey ? extendRow(cur, id, undefined, selectable) : toggleRow(cur, id, undefined, selectable)
             );
         },
         menu: () => {
             const cur = globalStore.get(rowSelectionAtom);
             const picked = pickedRowIds(cur, shownFocus(), selectable);
-            const onPicked = picked.includes(id);
-            const seats = onPicked ? discussTogetherSeats(picked, agents, roots) : [];
-            const pair = onPicked ? pairPickable(picked, agents, pairs) : null;
-            // the picked agents close together, a run agent with every session of its run
-            const closable = onPicked
-                ? closablePicked(cur, agents, selectable, lineage, (runId) => {
-                      const run = WOS.getObjectValue<Run>(WOS.makeORef("run", runId));
-                      return {
-                          title: lineage.runs[runId]?.title || runTitle(run, undefined),
-                          finished:
-                              run != null &&
-                              finishedRun({ status: run.status, land: run.land, landPath: run.landpath }),
-                      };
-                  })
-                : { agents: [], runs: [] };
+            if (!picked.includes(id)) {
+                return [];
+            }
+            const { seats, pair, closable } = pickActions(picked);
             const items: ContextMenuItem[] = [];
             if (pair != null) {
                 // the menu takes the focus as it opens: read what held it now, for the sheet's Cancel to give back
@@ -5626,23 +5866,21 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     click: () => showCouncilSetupWithAgents(seats, model),
                 });
             }
-            if (closable.agents.length + closable.runs.length > 0) {
+            // from two on: one row's own menu has Close agent
+            if (picked.length >= 2 && closable.agents.length + closable.runs.length > 0) {
                 items.push({
                     label: closePickedLabel(closable.agents, closable.runs),
                     icon: <X size={15} />,
                     danger: true,
-                    click: () =>
-                        confirmCloseAgents(
-                            closable.agents,
-                            "agent tree (picked)",
-                            () => globalStore.set(rowSelectionAtom, NO_ROW_SELECTION),
-                            { runs: closable.runs }
-                        ),
+                    click: () => closePicked(closable),
                 });
             }
             return items.length === 0 ? [] : [...items, { type: "separator" }];
         },
     });
+    // the select bar's actions, from the rows picked now
+    const livePicked = sel.ids.filter((x) => selectable.includes(x));
+    const barActions = sel.mode ? pickActions(livePicked) : null;
     // the agents seated in a council that runs or waits on you: their rows read `in council`
     const seated = useMemo(() => agentsInCouncil(councilList), [councilList]);
     // what the filter hides: the row under the tree says how many agents are in other projects and how many are asking
@@ -5848,6 +6086,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     <>
                         <BlockDivider
                             block={block}
+                            unread={unreadByBlock.get(block.key) ?? 0}
                             onToggle={() =>
                                 globalStore.set(collapsedBlocksAtom, toggleFold(collapsedBlocks, block.key))
                             }
@@ -6114,15 +6353,59 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         <div
             ref={treeRef}
             data-agent-tree
+            data-agent-selecting={sel.mode ? "" : undefined}
+            // focusable from code, in select mode only: the mode takes the focus here, where the tree owns its keys (Escape
+            // leaves it). Not outside it, where a press on a row would move the focus to the tree instead of letting it go
+            tabIndex={sel.mode ? -1 : undefined}
+            data-owns-keys={sel.mode ? "" : undefined}
+            onMouseDownCapture={() => {
+                const el = document.activeElement;
+                focusOutside.current = el instanceof HTMLElement && !treeRef.current?.contains(el) ? el : null;
+            }}
+            onKeyDown={(e) => {
+                // an open context menu (a picked row's) takes its Escape to close, and the picks stay
+                if (sel.mode && e.key === "Escape" && !e.defaultPrevented && globalStore.get(contextMenuAtom) == null) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    leaveSelect();
+                }
+            }}
             // a run's row that goes from under the pointer fires no leave of its own: leaving the tree clears its light
             onPointerLeave={() => globalStore.set(hoveredOriginAtom, null)}
             className={cn(
-                "relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface",
+                "relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface outline-none",
                 wide ? "w-[280px]" : "w-[248px]"
             )}
         >
             <PanelWeb />
             <TreeSpider sensing={asking > 0} />
+            {/* select mode's bar heads the tree, above the pinned block, and opens and folds on the spring */}
+            <AnimatePresence initial={false}>
+                {barActions != null ? (
+                    <motion.div key="select-bar" {...selectBarMotion} className="flex-none">
+                        <SelectBar
+                            count={livePicked.length}
+                            canDiscuss={barActions.seats.length > 0}
+                            canPair={barActions.pair != null}
+                            canClose={barActions.closable.agents.length + barActions.closable.runs.length > 0}
+                            onDiscuss={() => {
+                                const seats = barActions.seats;
+                                leaveSelect();
+                                showCouncilSetupWithAgents(seats, model);
+                            }}
+                            onPair={() => {
+                                const pair = barActions.pair;
+                                if (pair != null) {
+                                    focusBeforeMenu.current = treeRef.current;
+                                    setPairing({ worker: pair.worker, judge: pair.judge });
+                                }
+                            }}
+                            onClose={() => closePicked(barActions.closable)}
+                            onDone={leaveSelect}
+                        />
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
             {/* no New agent button here: the app bar's is always on screen above it. History, the Canvas gallery and the
                 councils' list are the Library surface's tabs, not rows of this tree */}
             {/* By work and Flat: the pinned agents stand still at the rail's top, in a block with its own background and a

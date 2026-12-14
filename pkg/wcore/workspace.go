@@ -303,6 +303,8 @@ func DeleteTab(ctx context.Context, workspaceId string, tabId string, recursive 
 		if AgentTabCloseHook != nil {
 			AgentTabCloseHook(ctx, tabId)
 		}
+		// ws is written back whole below: its copy must lose the closed agents' pins too (sessionpins.go)
+		unpinClosingTab(ctx, ws, tab)
 		for _, blockId := range tab.BlockIds {
 			err := DeleteBlock(ctx, blockId, false)
 			if err != nil {

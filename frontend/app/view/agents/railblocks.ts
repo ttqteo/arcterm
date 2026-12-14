@@ -231,6 +231,35 @@ export function foldMarks<R extends FoldRow>(
     return { rows: out, shut };
 }
 
+/** Pure: for each folded block, the finished turns not read yet (`unread`, by agent id: unreadagentsstore's map) of the
+ *  agents in its shut rows, so a folded divider still says a turn waits to be read. An agent drawn on two rows counts
+ *  once; a block with none is left out. */
+export function foldedUnread(
+    rows: readonly { kind: string; block?: { key: string }; agent?: { id: string } }[],
+    shut: readonly boolean[],
+    unread: ReadonlyMap<string, number>
+): Map<string, number> {
+    const out = new Map<string, number>();
+    const seen = new Set<string>();
+    let block: string | undefined;
+    rows.forEach((r, i) => {
+        if (ENDS_BLOCK.has(r.kind)) {
+            block = r.block?.key;
+            return;
+        }
+        const id = r.agent?.id;
+        if (block == null || !shut[i] || id == null || seen.has(id)) {
+            return;
+        }
+        seen.add(id);
+        const n = unread.get(id) ?? 0;
+        if (n > 0) {
+            out.set(block, (out.get(block) ?? 0) + n);
+        }
+    });
+    return out;
+}
+
 /** Pure: foldMarks's rows without the shut ones: what the keys (j/k, the digits) step through. */
 export function foldBlocks<R extends FoldRow>(
     rows: readonly R[],

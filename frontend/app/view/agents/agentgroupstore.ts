@@ -8,6 +8,9 @@
 // agent; it is written in the same call as the places and filtered by them (`keepMade`), so a key never outlives its
 // last place.
 //
+// The turn runs only while Auto sort is on (`autoSortAtom`, the By work menu, railmodebutton.tsx): off, an agent with no
+// block stays in Other and nothing moves under the pointer. It is off until the person turns it on.
+//
 // The turn is debounced and one at a time. The rail hands `runGroupingTurn` the drawn items with no place on every
 // render; they gather for GROUPING_WINDOW_MS, counted from the first one, so agents that open together land in one call,
 // and a lone agent waits no longer than that. A session the turn asked about is not asked again for GROUPING_RETRY_MS if
@@ -20,8 +23,8 @@ import { globalStore } from "@/app/store/jotaiStore";
 import * as WOS from "@/app/store/wos";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { atom, type Atom } from "jotai";
-import { selectAtom } from "jotai/utils";
+import { atom, type Atom, type PrimitiveAtom } from "jotai";
+import { atomWithStorage, selectAtom } from "jotai/utils";
 import {
     keepMade,
     LABEL_PREFIX,
@@ -38,6 +41,12 @@ import {
     type BlockPlaces,
 } from "./agentblocks";
 import { blockOrderAtom } from "./treeviewstore";
+
+/** Auto sort: whether By work files the agents with no block on its own (the grouping turn). Kept on this machine, off
+ *  until the person turns it on in the By work menu. */
+export const autoSortAtom = atomWithStorage<boolean>("agent.tree.autosort", false, undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<boolean>;
 
 /** The agents gather this long, from the first one, before the turn asks. */
 export const GROUPING_WINDOW_MS = 3000;

@@ -6,8 +6,9 @@
 // lead, a board with a bubble, a service, and, from step 10 on, two sleepers (one of them in the initiative). A project of
 // its own: arc-verify-blocks.
 //
-// The grouping turn runs for real up to the wire: the rail raises it, agentgroupstore.ts debounces it 3 s, and its reply is
-// written to `session:groups` on the workspace. The page's RpcApi.AgentGroupCommand is replaced here by a scripted answer
+// The grouping turn runs for real up to the wire: it runs only once Auto sort is on (the By work menu, step 2a), the rail
+// raises it, agentgroupstore.ts debounces it 3 s, and its reply is written to `session:groups` on the workspace. The page's
+// RpcApi.AgentGroupCommand is replaced here by a scripted answer
 // (installGrouping), the way boards-fixtures.mjs replaces the board commands, so the step runs the same on a vault with a
 // Background AI key and on one without, spends no tokens, and never sends a title off the machine. The server's own paths
 // (a key missing, a reply that does not parse) are Go tests (pkg/agentgroup, wshserver_agentgroup_test.go). The stub
@@ -37,6 +38,8 @@ const PROJECT = "arc-verify-blocks";
 const WAIT_MS = 15_000;
 // a turn's window (agentgroupstore GROUPING_WINDOW_MS, 3 s) and the call after it
 const TURN_MS = 20_000;
+// how long the rail is watched, with Auto sort off, for a call that must not come (the turn's window is 3 s)
+const NO_TURN_MS = 5_000;
 // the spring a block's divider, a row and the Grouping-is-off line move on is over well before this
 const SETTLE_MS = 700;
 const q = JSON.stringify;
@@ -50,7 +53,7 @@ const RUN = { lead: "rb-lead-run", worker: "rb-worker-run", dag: "rb-dag", proje
 const SERVICE_ID = "fx-rb-service";
 // the keys the scenario changes, put back in teardown: the mode, the block order, the hand order of the items, the boards
 // folded, and the unread counts
-const LS_KEYS = ["agent.tree.mode", "agent.tree.blockorder", "agent.tree.order", "agent.unread", "agent.tree.collapsedblocks"];
+const LS_KEYS = ["agent.tree.mode", "agent.tree.blockorder", "agent.tree.order", "agent.unread", "agent.tree.collapsedblocks", "agent.tree.autosort"];
 // the order the blocks start in, so the asking agent's lift (step 5) and the drag (step 7) have a known order to move from
 const START_ORDER = [EFFORT_KEY, "label:Thesis", "label:Docs"];
 // the block Thesis becomes in step 8 (the Docs block is merged into it), and the one New block… makes in steps 13-16
@@ -398,7 +401,7 @@ export default function (kit) {
                 try {
                     for (const k of LS_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${q(k)})`);
                     // a profile that never picked a mode: the key is absent, so the page opens on By work (step 1)
-                    await h.ev(`localStorage.removeItem("agent.tree.mode"); localStorage.removeItem("agent.tree.order"); localStorage.removeItem("agent.unread");`);
+                    await h.ev(`localStorage.removeItem("agent.tree.mode"); localStorage.removeItem("agent.tree.order"); localStorage.removeItem("agent.unread"); localStorage.removeItem("agent.tree.autosort");`);
                     await h.ev(`localStorage.setItem("agent.tree.blockorder", ${q(JSON.stringify(START_ORDER))})`);
                     ctx.installed.keys = true;
                     if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
@@ -452,6 +455,19 @@ export default function (kit) {
                 const read = () => h.ev(RAIL);
                 const blocksNow = async () => blocksOf(await read());
                 const until = (expr, ms = WAIT_MS) => polishWaitFor(h, expr, ms);
+                // turns Auto sort on from the By work menu with the pointer: the item ticks and the menu stays open, and
+                // Escape shuts it. Returns what it saw.
+                const turnAutoSortOn = async () => {
+                    const opened = (await click(h, "[data-rail-mode-button]")) && (await until(`document.querySelector('[data-rail-auto-sort="off"]') != null`, 5000));
+                    const pressed = opened && (await click(h, '[data-rail-auto-sort="off"]'));
+                    const on = pressed && (await until(`document.querySelector('[data-rail-auto-sort]')?.getAttribute("aria-checked") === "true"`, 5000));
+                    const stayed = on && (await h.ev(`document.querySelector("[data-rail-mode-menu]") != null`));
+                    await shot(h, "2a-auto-sort-on");
+                    await key(h, "Escape", "Escape", 27);
+                    const shut = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                    const stored = await h.ev(`localStorage.getItem("agent.tree.autosort")`);
+                    return { opened, pressed, on, stayed, shut, stored };
+                };
                 // poll the rail's blocks until `pred(blocks)` holds: what a row's place says is read from the blocks, not from where
                 // it stands in the document (Other, below every labelled block, would read as "after" any of their dividers)
                 const waitBlocks = async (pred, ms = WAIT_MS) => {
@@ -500,9 +516,20 @@ export default function (kit) {
                         { stored1, up1, atom1, opened1, options1, stored1b }
                     );
 
-                    // 2. the cut: the grouping turn lands, and the rail reads initiative, Thesis, Docs, then Other, each under a divider
-                    //    with its mark, label, count and rule
-                    const cut2 = await until(hasDividers([EFFORT_KEY, "label:Thesis", "label:Docs", "*other"]), TURN_MS);
+                    // 2. with Auto sort off (a profile that never turned it on) nothing is filed: Other holds every agent with no
+                    //    block and its divider has no Sort button. Auto sort, ticked in the By work menu, makes one call, and the
+                    //    rail reads initiative, Thesis, Docs, then Other, each under a divider with its mark, label, count and rule
+                    await polishNap(NO_TURN_MS);
+                    const unasked2 = (await groupingCalls(h)).length === 0;
+                    const noSort2 = await h.ev(`document.querySelector("[data-block-sort]") == null`);
+                    await shot(h, "2a-auto-sort-off");
+                    const auto2 = await turnAutoSortOn();
+                    const cut2 = auto2.on && (await until(hasDividers([EFFORT_KEY, "label:Thesis", "label:Docs", "*other"]), TURN_MS));
+                    rec(
+                        "2a. With Auto sort off no grouping call runs and Other's divider has no Sort button; ticking Auto sort in the By work menu keeps the menu open, saves it, and makes one call",
+                        unasked2 && noSort2 && auto2.stayed && auto2.shut && auto2.stored === "true" && cut2 && (await groupingCalls(h)).length === 1,
+                        { unasked2, noSort2, auto2, cut2 }
+                    );
                     await polishNap(SETTLE_MS);
                     const rail2 = await read();
                     const blocks2 = blocksOf(rail2);
@@ -620,7 +647,7 @@ export default function (kit) {
                     const thesis6 = blocks6.find((b) => b.key === "label:Thesis");
                     const place6 = (await placesNow(h))[session("th3")];
                     await shot(h, "6-moved-by-hand");
-                    // a new agent opens: the next turn asks about it, and not about th3 (it has a place)
+                    // a new agent opens: the next turn (Auto sort is on) asks about it, and not about th3 (it has a place)
                     await setRoster(h, roster(ctx, { late: true }));
                     const turned6 = await polishWaitFor(
                         h,
@@ -1199,11 +1226,17 @@ export default function (kit) {
                     );
 
                     // 21. a press on a block's divider folds it to the divider (its rows close on the spring), which keeps its
-                    // count; an agent asking you or working stays drawn under it (railblocks.ts foldMarks), so the divider
-                    // carries no asking badge. A second press opens it with every row back. dc2 asks, and the roster's working
-                    // agents work: those alone stay drawn under the fold, the idle ones close (unread counts are emptied at the
-                    // start and no turn ends here).
+                    // count; an agent asking you, working or with a turn you have not read stays drawn under it (railblocks.ts
+                    // foldMarks), so the divider carries no asking badge and no unread pill. A second press opens it with every
+                    // row back. dc2 asks and has 2 unread turns, and the roster's working agents work: those alone stay drawn
+                    // under the fold, the idle ones close.
                     await setRoster(h, roster(ctx, { late: true, late2: true, dc2: "asking" }));
+                    await agentPage(
+                        h,
+                        `const U = await mod("app/view/agents/unreadagentsstore.ts");
+                        globalStore.set(U.unreadAgentsAtom, new Map([[${q(id("dc2"))}, 2]]));
+                        return true;`
+                    );
                     await until(`!!document.querySelector('[data-agent-row="${id("dc2")}"]')`, 8000);
                     await polishNap(SETTLE_MS);
                     const home21 = (await blocksNow()).find((b) => b.agents.includes(id("dc2")));
@@ -1220,15 +1253,23 @@ export default function (kit) {
                         count: (d.querySelector("[data-block-count-text]")?.textContent ?? "").trim(),
                         text: (d.textContent ?? "").replace(/\\s+/g, " ").trim(),
                         expanded: d.querySelector("[data-block-toggle]")?.getAttribute("aria-expanded"),
+                        unread: d.querySelector("[data-block-unread]")?.getAttribute("data-block-unread") ?? null,
                         rows: ${q(home21?.agents ?? [])}.filter(${SHOWN21}).sort(),
                         asks: (${SHOWN21})(${q(id("dc2"))}),
                     }; })()`);
                     await shot(h, "21-block-folded");
                     const opened21 = folded21 && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === false`, 8000));
                     const back21 = opened21 && (await waitBlocks((b) => b.find((x) => x.key === home21.key)?.agents.length === home21.agents.length, 8000));
+                    const unreadOpen21 = await h.ev(`${div21}?.querySelector("[data-block-unread]") != null`);
+                    await agentPage(
+                        h,
+                        `const U = await mod("app/view/agents/unreadagentsstore.ts");
+                        globalStore.set(U.unreadAgentsAtom, new Map());
+                        return true;`
+                    );
                     await setRoster(h, roster(ctx, { late: true, late2: true }));
                     rec(
-                        "21. A press on a block's divider folds it: its idle rows go but the agents asking or working inside, which stay drawn under it, and the divider keeps its count with no asking badge; a second press opens it with every row back",
+                        "21. A press on a block's divider folds it: its idle rows go but the agents asking, working or unread inside, which stay drawn under it, and the divider keeps its count with no asking badge and no unread pill; a second press opens it with every row back",
                         home21 != null &&
                             folded21 === true &&
                             shut21 != null &&
@@ -1237,10 +1278,12 @@ export default function (kit) {
                             shut21.asks === true &&
                             shut21.count === String(home21.agents.length) &&
                             !/asking/.test(shut21.text) &&
+                            shut21.unread === null &&
                             shut21.expanded === "false" &&
                             opened21 === true &&
-                            back21 === true,
-                        { home21: home21?.key, kept21, folded21, shut21, opened21, back21 }
+                            back21 === true &&
+                            unreadOpen21 === false,
+                        { home21: home21?.key, kept21, folded21, shut21, opened21, back21, unreadOpen21 }
                     );
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
