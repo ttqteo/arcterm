@@ -63,10 +63,6 @@ export const railWidthAtoms: Record<ResizableTab, PrimitiveAtom<number>> = {
     transcript: railWideWidthAtom,
 };
 
-// bumped each time the Transcript tab is asked for by key (openRailTranscript): the tab's body moves focus to its
-// scroller on every bump, so the arrows and PageUp / PageDown scroll it at once
-export const railTranscriptFocusAtom = atom(0) as PrimitiveAtom<number>;
-
 // the width while a grip is dragged: committed to that tab's width atom on release (one grip shows at a time)
 export const railWideDragAtom = atom<number | null>(null) as PrimitiveAtom<number | null>;
 
@@ -114,14 +110,6 @@ export function selectRailKey(owner: string, key: string, has: RailHas): void {
 export function openRailDecided(agentId: string): void {
     update(agentId, (p) => selectTab(p, "decided", { ...RAIL_HAS_NONE, decided: true }));
     globalStore.set(railVisibleAtom, true);
-}
-
-// Opens the rail on the agent's Transcript tab and asks its body for focus. The caller has checked that the agent has a
-// transcript; Transcript's place in the strip does not depend on a worktree, so `tree` is false here.
-export function openRailTranscript(agentId: string): void {
-    update(agentId, (p) => selectTab(p, "transcript", { ...RAIL_HAS_NONE, transcript: true }));
-    globalStore.set(railVisibleAtom, true);
-    globalStore.set(railTranscriptFocusAtom, (n) => n + 1);
 }
 
 // Opens the rail on the agent's Council tab (the `c` key, agent:council-chat). The caller has checked that the agent
