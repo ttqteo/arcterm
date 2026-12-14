@@ -16,7 +16,7 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { attentionAtom } from "./attentionstore";
 import { backgroundActivity } from "./bgactivity";
-import { rosterSeededAtom } from "./liveagents";
+import { devRosterReadyAtom } from "./devmock";
 import { snapshotOf, type NotifySnapshot } from "./notifyevents";
 import { keepSameData, sharedAtom } from "./rostershare";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
@@ -65,8 +65,10 @@ export function waitOwner(
 }
 
 export interface RunWaitAtoms {
-    // item key -> owner, for every run wait in attentionAtom once the roster is seeded (other items are absent). Before
-    // the seed a wait that names an origin is absent too: held with no owner.
+    // item key -> owner, for every run wait in attentionAtom once the roster is ready (other items are absent). Before
+    // that a wait that names an origin is absent too: held with no owner. Ready is devmock.ts devRosterReadyAtom: the
+    // roster seeded and, in a dev build, the fixture fetch settled, since until then the live roster stands in for the
+    // fixture's and a fixture agent's wait would read its origin as gone.
     owners: Atom<ReadonlyMap<string, WaitOwner>>;
     // attentionAtom minus the run waits not (yet) yours; keeps its value while its content is unchanged
     outward: Atom<AttentionItem[]>;
@@ -91,14 +93,14 @@ function build(model: Pick<AgentsViewModel, "agentsAtom" | "structuralNowAtom">)
             return owners;
         }
         const now = get(model.structuralNowAtom);
-        const seeded = get(rosterSeededAtom);
+        const ready = get(devRosterReadyAtom);
         const roster = new Map(get(model.agentsAtom).map((a) => [a.id, a]));
         const tasks = get(backgroundTasksByIdAtom);
         for (const item of waits) {
             if (!firstSeen.has(item.key)) {
                 firstSeen.set(item.key, now);
             }
-            if (!seeded && item.origintabid) {
+            if (!ready && item.origintabid) {
                 // every origin would read as gone, and the wait would turn yours for good
                 continue;
             }
@@ -137,14 +139,15 @@ export function runWaitAtomsFor(model: Pick<AgentsViewModel, "agentsAtom" | "str
 }
 
 /** Pure: the snapshot NotifySync diffs. The list it holds is the outward one, which is not complete until both the
- *  first poll and the roster's seed have landed: a wait that names an origin is held without an owner until the seed,
- *  and one the person owns then appears in the list for the first time. Counting that as news would notify at every
- *  launch for each wait that was already there, so the list is a baseline until both have. */
+ *  first poll has landed and the roster is ready (devRosterReadyAtom, the gate runWaitAtomsFor holds waits on): a wait
+ *  that names an origin is held without an owner until then, and one the person owns then appears in the list for the
+ *  first time. Counting that as news would notify at every launch for each wait that was already there, so the list is
+ *  a baseline until both have. */
 export function outwardSnapshot(
     agents: readonly AgentVM[],
     outward: readonly AttentionItem[],
     attentionLoaded: boolean,
-    rosterSeeded: boolean
+    rosterReady: boolean
 ): NotifySnapshot {
-    return snapshotOf(agents, outward, attentionLoaded && rosterSeeded);
+    return snapshotOf(agents, outward, attentionLoaded && rosterReady);
 }

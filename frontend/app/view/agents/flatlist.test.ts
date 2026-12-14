@@ -331,14 +331,14 @@ describe("sidebarRows", () => {
         expect(s.slice(s.indexOf("div:Boards"), s.indexOf("div:Boards") + 2)).toEqual(["div:Boards", "board:vnr"]);
     });
 
-    it("in flat mode is flatTree over projectTree(allOpen)", () => {
+    it("in No grouping is flatTree over projectTree(allOpen)", () => {
         const i = canvasInput();
         const rows = sidebarRows(i, { mode: "flat", order: [] });
         expect(rows.some((r) => r.kind === "group")).toBe(false);
         expect(HOME_PROJECT).toBeTruthy();
     });
 
-    it("in flat mode a project filter drops the where project", () => {
+    it("in No grouping a project filter drops the where project", () => {
         const i = input([agent("x", "thesis")], { filter: "thesis" });
         const rows = sidebarRows(i, { mode: "flat", order: [] });
         expect(rows[0]).not.toHaveProperty("where");
@@ -607,7 +607,7 @@ describe("By work blocks", () => {
         expect(shape(rows).slice(-3)).toEqual(["a:x", "divider", "t:t1"]);
     });
 
-    it("keeps Flat free of blocks, and By project as it was", () => {
+    it("keeps No grouping free of blocks, and By project as it was", () => {
         const agents = [inEffort("a1"), inEffort("a2"), ag("m1")];
         const i = input(agents);
         const flatRows = flatTree(projectTree({ ...i, allOpen: true }), view());
@@ -617,7 +617,7 @@ describe("By work blocks", () => {
             order: [] as string[],
             ...(withBlocks ? { blocks: blocksView() } : {}),
         });
-        // Flat takes no blocks even when handed a block view; By work without one is Flat; By project is projectTree
+        // No grouping takes no blocks even when handed a block view; By work without one is No grouping's list; By project is projectTree
         expect(sidebarRows(i, viewOf("flat", true))).toEqual(flatRows);
         expect(sidebarRows(i, viewOf("work", false))).toEqual(flatRows);
         expect(sidebarRows(i, viewOf("project", true))).toEqual(projectTree(i));
@@ -791,6 +791,25 @@ describe("By work blocks", () => {
                 ["effort:e1", 2],
                 ["*other", 2],
             ]);
+        });
+
+        // Run 9bc343a6 feared the rule was flatTree's alone: it dropped every agent an asleep row named, which By
+        // project's rows would have used to drop a sleeping folder's agents. The asleep rows went on 2026-12-08
+        // (3502c68fa), and with them that rule (run 935e30b1, chunk 31): nothing in blockItems is one layout's.
+        it("reads By project's rows as it reads By work's: a folder whose agents all sleep hands them over too", () => {
+            const sleeper = (id: string) =>
+                agent(id, "thesis", {
+                    transcriptPath: `/s/${id}.jsonl`,
+                    state: "idle",
+                    sleeping: { since: NOW - 60 * MIN, freedBytes: 0 },
+                });
+            const rows = sidebarRows(input([ag("a1"), sleeper("s1"), sleeper("s2")]), { mode: "project", order: [] });
+            expect(rows.some((r) => r.kind === "group")).toBe(true);
+            expect(
+                blockItems(rows, new Set())
+                    .map((b) => b.key)
+                    .sort()
+            ).toEqual(["agent:a1", "agent:s1", "agent:s2"]);
         });
     });
 });
