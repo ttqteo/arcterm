@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The New agent dialog's Model menu, on the title row of a claude launch: the chat footer's model menu (chatfooter.tsx
-// ModelChip) for a launch. Default (no flag, Claude Code decides), the four current models (1–4 pick one while it is
+// ModelChip) for a launch. Default (no flag: the model ~/.claude/settings.json names, which the button and the row show,
+// else Claude Code decides), the four current models (1–4 pick one while it is
 // open, Alt+M steps through them shut), then Effort and More models as submenus opening to its left. A pick is for this
 // launch only (launchermodel.ts) and never changes the default in ~/.claude/settings.json.
 //
@@ -18,13 +19,26 @@
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
+import { useAtomValue } from "jotai";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { EffortRows, MENU_CAPTION, menuRow } from "./chatfooter";
 import { MODEL_CHOICES, MORE_MODEL_CHOICES } from "./chatfootermodel";
-import { launchEffortLabel, launchModelLabel, type LaunchEffort, type LaunchModel } from "./launchermodel";
-import { launcherEffortAtom, launcherModelAtom, launcherModelMenuAtom } from "./launcherstore";
+import {
+    defaultModelNote,
+    launchEffortLabel,
+    launchModelLabel,
+    type LaunchEffort,
+    type LaunchModel,
+} from "./launchermodel";
+import {
+    claudeSettingsModelAtom,
+    launcherEffortAtom,
+    launcherModelAtom,
+    launcherModelMenuAtom,
+    loadClaudeSettingsModel,
+} from "./launcherstore";
 
 type Sub = "effort" | "more";
 
@@ -69,8 +83,17 @@ function ModelRow({
             onClick={() => onPick(id)}
             className={menuRow(on)}
         >
-            <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-            {note ? <span className="flex-none text-[11.5px] text-muted">{note}</span> : null}
+            {note ? (
+                <>
+                    {/* the label keeps its width and a long note (a raw model id) truncates */}
+                    <span className="flex-1 whitespace-nowrap text-left">{label}</span>
+                    <span title={note} className="min-w-0 truncate text-[11.5px] text-muted">
+                        {note}
+                    </span>
+                </>
+            ) : (
+                <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+            )}
             <span className="flex w-[14px] flex-none justify-center text-[12px] tabular-nums text-ink-faint">
                 {on ? <Check size={13} aria-hidden className="text-primary" /> : digit}
             </span>
@@ -162,6 +185,16 @@ export function LaunchModelPicker({
         const top = r.bottom + GAP;
         setAt({ top, right, room: Math.max(0, window.innerHeight - top - WINDOW_PAD) });
     }, [open, above]);
+    // Default's model is re-read at mount (each dialog open) and each menu open, so a settings.json edit shows
+    const settingsModel = useAtomValue(claudeSettingsModelAtom);
+    useEffect(() => {
+        void loadClaudeSettingsModel();
+    }, []);
+    useEffect(() => {
+        if (open) {
+            void loadClaudeSettingsModel();
+        }
+    }, [open]);
     const fit: CSSProperties | undefined = at == null ? undefined : { maxHeight: at.room };
     const more = MORE_MODEL_CHOICES.find((c) => c.id === current);
     const effortLabel = launchEffortLabel(effort);
@@ -202,7 +235,13 @@ export function LaunchModelPicker({
                     open ? "bg-accentbg text-accent-soft" : "text-muted hover:bg-surface-hover hover:text-primary"
                 )}
             >
-                <span>Model: {launchModelLabel(current)}</span>
+                {/* a long raw id from settings.json truncates rather than pushing the title row's other parts out */}
+                <span
+                    className="max-w-[240px] truncate"
+                    title={current === "default" ? defaultModelNote(settingsModel) : undefined}
+                >
+                    Model: {launchModelLabel(current, settingsModel)}
+                </span>
                 {effortLabel !== "" ? <span className="text-ink-faint">{effortLabel}</span> : null}
                 {chord ? <span className="font-mono text-[10px] text-ink-faint">{chord}</span> : null}
                 <ChevronDown size={12} strokeWidth={2} className="shrink-0" />
@@ -221,7 +260,7 @@ export function LaunchModelPicker({
                             <ModelRow
                                 id="default"
                                 label="Default"
-                                note="Claude Code decides"
+                                note={defaultModelNote(settingsModel)}
                                 on={current === "default"}
                                 onHover={() => setSub(null)}
                                 onPick={pickModel}

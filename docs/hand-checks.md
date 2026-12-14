@@ -25,6 +25,17 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **New agent's Model button names the model Default runs on** (`launchermodelpicker.tsx`,
+  `launchermodel.ts` launchModelLabel/defaultModelNote, `GetClaudeSettingsModelCommand`; written by an Arc run agent,
+  so no CDP and no motion was watched: the label swap is a text change with no motion of its own). With
+  `"model": "claude-opus-5-5"` in `~/.claude/settings.json`, open New agent on Claude Code: the title row reads
+  `Model: Default · Opus 5.5`, and the first open after an app start may swap from `Model: Default` to it without the row
+  jumping in a way that moves the Close button under the pointer. Open the menu: the Default row reads `Default` with
+  `Opus 5.5 · settings.json` at its right, the check still on Default. Alt+M steps Fable 5.2 → Opus 5.5 → Sonnet 5.5 →
+  Haiku 5.5 → `Default · Opus 5.5`. Launch on Default: the agent's command has no `--model`. Remove the `model` key (or
+  set it to `sonnet`, then to a made-up long id) and reopen the menu without restarting: it reads a bare `Default` and
+  `Claude Code decides` (`Default · Sonnet 5.5`; the long id truncates with its full text on hover). A board's draft
+  chat window's Model button shows the same words.
 - [ ] (arcterm) **Listen reads a study reply aloud, in the real app** (`studylisten.ts`, `studylistenstore.ts`,
   `chatstudyview.tsx` ListenRow; spec `2026-12-13-study-listen-slow-read-design.md`; the player has only run against a
   fake `speechSynthesis`, so a real voice was never heard). On a Mac build (WKWebView) and on Windows (WebView2), with

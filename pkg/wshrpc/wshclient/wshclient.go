@@ -1214,6 +1214,12 @@ func GetClaudeSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandGetClaudeSess
 	return resp, err
 }
 
+// command "getclaudesettingsmodel", wshserver.GetClaudeSettingsModelCommand
+func GetClaudeSettingsModelCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (string, error) {
+	resp, err := sendRpcRequestCallHelper[string](w, "getclaudesettingsmodel", nil, opts)
+	return resp, err
+}
+
 // command "getconsumers", wshserver.GetConsumersCommand
 func GetConsumersCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandGetConsumersRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGetConsumersRtnData](w, "getconsumers", nil, opts)

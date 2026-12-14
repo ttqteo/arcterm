@@ -73,6 +73,19 @@ export const launcherAccountAtom = atom<string | null>(null) as PrimitiveAtom<st
 export const launcherModelMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherModelAtom = atom<LaunchModel>("default") as PrimitiveAtom<LaunchModel>;
 export const launcherEffortAtom = atom<LaunchEffort>("default") as PrimitiveAtom<LaunchEffort>;
+// The model ~/.claude/settings.json names, which Default runs on ("" when it names none or the read failed). Re-read each
+// time a model picker mounts or opens, so an edit to settings.json shows at the next look.
+export const claudeSettingsModelAtom = atom("") as PrimitiveAtom<string>;
+
+export async function loadClaudeSettingsModel(): Promise<void> {
+    try {
+        globalStore.set(claudeSettingsModelAtom, (await RpcApi.GetClaudeSettingsModelCommand(TabRpcClient)) ?? "");
+    } catch (e) {
+        // the label falls back to a bare Default, which is still true: no --model is added either way
+        console.error("reading the settings.json model failed", e);
+        globalStore.set(claudeSettingsModelAtom, "");
+    }
+}
 // the recent sessions the agent half offers to resume; null until this open's load lands
 export const launcherSessionsAtom = atom<SessionInfo[] | null>(null) as PrimitiveAtom<SessionInfo[] | null>;
 // The Resume list's paging: the scope (launcherresume.ts resumeScopeKey) the list was last loaded for, the cursor of
