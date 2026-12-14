@@ -167,6 +167,74 @@ func TestFinalStageRecordsShots(t *testing.T) {
 	}
 }
 
+func TestFailingFinalStepsNamesEachWithWhatBroke(t *testing.T) {
+	want := "2 steps failed in shots.json:\n" +
+		"- board: filter by failed\n    ✗ count: want 3, got null\n" +
+		"- threw: scenario\n    TypeError: x is undefined"
+	if got := failingFinalSteps(sampleShots); got != want {
+		t.Fatalf("want\n%s\ngot\n%s", want, got)
+	}
+	passing := []waveobj.FinalShot{{Name: "board", Steps: []waveobj.FinalShotStep{{Step: "open", State: "pass"}, {Step: "close", State: "skip"}}}}
+	if got := failingFinalSteps(passing); got != "" {
+		t.Fatalf("a manifest with no failed step names nothing, got %q", got)
+	}
+
+	var many []waveobj.FinalShotStep
+	for range 100 {
+		many = append(many, waveobj.FinalShotStep{Step: strings.Repeat("a long step ", 40), State: "fail", Detail: "x" + strings.Repeat("é", 300)})
+	}
+	got := failingFinalSteps([]waveobj.FinalShot{{Name: "long", Steps: many}})
+	head, rest, _ := strings.Cut(got, "\n… and ")
+	if len(head) > MaxFailureBlocksLen || !strings.HasSuffix(rest, " more in shots.json") || !strings.HasPrefix(got, "100 steps failed in shots.json:\n- long: a long step") {
+		t.Fatalf("100 long steps stay within %d bytes and say how many more, got %d bytes ending %q", MaxFailureBlocksLen, len(head), rest)
+	}
+	if !strings.Contains(got, "…\n") || strings.ContainsRune(got, '\uFFFD') {
+		t.Fatalf("each line is clipped on a character boundary, got %q", got[:300])
+	}
+}
+
+// run 69a69bfc's Final failed 5 steps early in a long scenario, and the stage kept only the passing ones at its end:
+// naming the failing steps took a rerun
+func TestAFailedFinalNamesItsFailingStepsPastTheTail(t *testing.T) {
+	data, err := json.Marshal(sampleShots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := `printf '%s' '` + string(data) + `' > "$ARC_FINAL_OUT/shots.json"`
+	// the FAIL line built from a variable, since the detail's first line quotes the command
+	noise := `F=FAIL; echo "  $F  filter by failed"; for i in $(seq 1 400); do echo "  PASS  $i. a later step"; done; echo "398/400 steps passed"`
+	f := finalFixture(t, passVerify, "", write+"; "+noise+"; exit 1")
+
+	g := runFinal(t, f)
+
+	steps := "2 steps failed in shots.json:\n- board: filter by failed\n    ✗ count: want 3, got null\n- threw: scenario\n    TypeError: x is undefined\n…\n"
+	if g.Final.State != FinalState_Failed || !strings.Contains(g.Final.Detail, steps) || !strings.HasSuffix(g.Final.Detail, "398/400 steps passed") {
+		t.Fatalf("the failed stage's detail leads with the failing steps, then the output's tail, got %s:\n%s", g.Final.State, g.Final.Detail)
+	}
+	if strings.Contains(g.Final.Detail, "  FAIL  filter by failed") {
+		t.Fatal("the test needs the FAIL line pushed out of the tail")
+	}
+	kept, err := os.ReadFile(filepath.Join(finalStepsDir(g.Final.OutDir), FinalStep_Final+".txt"))
+	if err != nil || !strings.HasPrefix(string(kept), steps) {
+		t.Fatalf("the kept output leads with them too, got %q (%v)", kept, err)
+	}
+}
+
+func TestAPassingFinalKeepsItsOutputAsItIs(t *testing.T) {
+	data, err := json.Marshal(sampleShots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := finalFixture(t, passVerify, "", `printf '%s' '`+string(data)+`' > "$ARC_FINAL_OUT/shots.json"; echo all good`)
+
+	g := runFinal(t, f)
+
+	kept, err := os.ReadFile(filepath.Join(finalStepsDir(g.Final.OutDir), FinalStep_Final+".txt"))
+	if err != nil || string(kept) != "all good" {
+		t.Fatalf("a Final that exits 0 keeps its output alone, whatever its manifest says, got %q (%v)", kept, err)
+	}
+}
+
 func TestAppendRoundKeepsThePastFinal(t *testing.T) {
 	f, _ := failedFinalFixture(t, 1)
 	if err := wstore.UpdateDag(f.ctx, f.dagID, func(cur *waveobj.TaskGroup) error {

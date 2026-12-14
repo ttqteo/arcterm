@@ -38,6 +38,16 @@ and a picture given to a line that is not big.
 - In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
   that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
 
+### Fixed
+
+- When an orchestrator run's Final fails, its error and the lead's wake now start with every failing step from the
+  Final's `shots.json` and the checks that broke. Before, a long Final kept only the end of its output, so the lead had
+  to run it again to find which steps failed. `wsh jarvis dag submit --round` also accepts a fix plan written outside
+  the repository now: it is copied next to the run's plan.
+- A run's workers are no longer told to run the Final scenario they change. That contradicted AGENTS.md and the
+  ux-check skill, which say an agent a run started runs no app of its own, so workers kept asking which rule to follow.
+  The Final is the only live pass, and a worker lists the steps it could not run under Not verified.
+
 ## 1.18.24 — 2026-12-14
 
 ### Changed
