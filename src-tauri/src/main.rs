@@ -703,6 +703,7 @@ fn main() {
             commands::open_path,
             canvas::capture_webview,
             clipboard::clipboard_text,
+            droppaths::drag_pasteboard_paths,
             pagekeys::app_frame_action,
             notify::notify_os,
             macwindow::set_folded_chrome,
