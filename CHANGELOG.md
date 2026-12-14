@@ -39,6 +39,23 @@ and a picture given to a line that is not big.
   block of its own inside another one (evo-read and evo-pov inside thesis, say). It is drawn a step in under its parent's
   divider and folds with it; drag its divider to a gap outside the parent to put it back. An initiative's block has Move
   into… in its menu too, and nothing else. <!-- big --> <!-- shot: none -->
+- **Open in new window**, the first row of the ⋯ menu of Code's path bar and of the agent panel's File tab, opens the
+  file in a light window of its own, at the same view and line, to read beside your work or on a second screen: Preview
+  (diagrams and links work, and a link stays in the window, with Back and Forward), Source with Wrap, or Diff, refreshed
+  when the file changes, with Ctrl+F to find in any of them. Pin it to keep it over other apps; open as many as you
+  like; Open in Code brings the main window back to the file to edit it. <!-- big --> <!-- shot: none -->
+- With Zed installed, a file link's right-click menu has Open in Zed (the file at its line, in a window on the agent's
+  folder), Open folder in Zed and Show change in Zed. Zed stays open when arcterm quits.
+
+### Changed
+
+- A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place;
+  the review and the builder check still open in the center.
+
+### Fixed
+
+- In a split, clicking the ◇ initiative chip or the Brainstorm icon on a cell you had not focused now opens its tab on
+  the right; before, the click only focused the cell.
 
 ## 1.18.19 — 2026-12-14
 
@@ -64,11 +81,6 @@ and a picture given to a line that is not big.
   brings it back. Under it, a red Delete stops a Claude agent and moves its conversation to the trash in one step
   (not for an agent in a run). Picked rows, finished runs, a landed run's ✓ and the Chat chip say Archive too.
 - In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
-- A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place; the review and the builder check still open in the center.
-
-### Fixed
-
-- In a split, clicking the ◇ initiative chip or the Brainstorm icon on a cell you had not focused now opens its tab on the right; before, the click only focused the cell.
 - The ports of an agent's running dev servers sit on their own line in the sidebar, so more of them show.
 - A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the
   view fits a whole drawing instead of the pan and zoom you left. The panel comes back as it was when the board closes.
@@ -89,6 +101,8 @@ and a picture given to a line that is not big.
 - In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.
 - Usage no longer sits on grey placeholders for 15–25 seconds the first time you open it after arcterm starts: arcterm
   reads the last four weeks of history in the background a couple of minutes after it starts.
+- A document's Outline lights its last heading when you scroll to the end, even when that last section is short, and
+  picking the first heading scrolls to the very top, so a frontmatter card above it shows.
 
 ## 1.18.18 — 2026-12-14
 
