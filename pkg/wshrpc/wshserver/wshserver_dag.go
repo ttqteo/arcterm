@@ -505,7 +505,11 @@ func submitFixRound(ctx context.Context, run *waveobj.Run, data wshrpc.CommandDa
 	planPath := data.PlanPath
 	// committed like the run's plan, so each fix task reads the version it was submitted with
 	if run.LandPath != "" {
-		rels, err := orchestrate.SnapshotDocs(ctx, run.LandPath, run.ID, data.Title, data.PlanPath)
+		inTree, err := orchestrate.FixPlanInTree(ctx, run.LandPath, g.PlanPath, g.Final.Round, data.PlanPath)
+		if err != nil {
+			return nil, fmt.Errorf("copying the fix plan %s into wave/%s: %w", data.PlanPath, run.ID, err)
+		}
+		rels, err := orchestrate.SnapshotDocs(ctx, run.LandPath, run.ID, data.Title, inTree)
 		if err != nil {
 			return nil, fmt.Errorf("committing the fix plan to wave/%s: %w", run.ID, err)
 		}
