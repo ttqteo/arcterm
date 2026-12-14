@@ -369,4 +369,36 @@ describe("transcriptCwds", () => {
     it("skips lines with no cwd, a relative one, and lines that are not JSON", () => {
         expect(transcriptCwds(["not json", JSON.stringify({ type: "user" }), line("rel/dir")], null)).toEqual([]);
     });
+
+    // a Bash call's line: Claude Code writes the agent's own folder as its cwd, wherever the command cd'd
+    const bash = (cwd: string, command: string) =>
+        JSON.stringify({
+            type: "assistant",
+            cwd,
+            message: { content: [{ type: "tool_use", name: "Bash", input: { command } }] },
+        });
+
+    it("adds the folders a command cd'd into, a Git Bash path read as Windows does", () => {
+        const lines = [
+            bash("D:\\wt\\arm-e", "cd /d/thesis/results/evopov; ls -la eshuf_test.json"),
+            line("D:\\wt\\arm-e"),
+        ];
+        expect(transcriptCwds(lines, "D:\\wt\\arm-e")).toEqual(["D:/thesis/results/evopov"]);
+    });
+
+    it("walks a command's cds in order, relative ones from the folder before, the last first", () => {
+        const lines = [bash("/w/thesis", 'cd notes && ls; cd "related work" && cat a.md')];
+        expect(transcriptCwds(lines, "/w/thesis")).toEqual(["/w/thesis/notes/related work", "/w/thesis/notes"]);
+    });
+
+    it("stops at a cd it cannot place: a variable, ~ or -", () => {
+        expect(transcriptCwds([bash("/w", "cd $DIR; cd sub")], "/w")).toEqual([]);
+        expect(transcriptCwds([bash("/w", "cd ~/x")], "/w")).toEqual([]);
+        expect(transcriptCwds([bash("/w", "cd -")], "/w")).toEqual([]);
+    });
+
+    it("reads a Git Bash cwd as Windows does on a Windows agent, and as it is elsewhere", () => {
+        expect(transcriptCwds([line("/d/wt/arm-e"), line("/d/thesis")], "D:\\wt\\arm-e")).toEqual(["D:/thesis"]);
+        expect(transcriptCwds([line("/d/thesis")], "/home/me")).toEqual(["/d/thesis"]);
+    });
 });

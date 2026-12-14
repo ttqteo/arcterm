@@ -217,8 +217,9 @@ export function touchedPathForBlock(blockId: string, cwd: string | null, path: s
     return owner == null ? Promise.resolve(null) : touchedMatch(owner, cwd, path);
 }
 
-// the shell folders a path is tried under, past the agent's own: the most recent few, so a click checks a handful
-const SHELL_CWDS_TRIED = 8;
+// the shell folders a path is tried under, past the agent's own: the most recent few (its cwds and the folders its
+// commands cd'd into), checked at once, so a click asks about a handful
+const SHELL_CWDS_TRIED = 12;
 
 // a path an agent named: under its working directory, else the one file it touched that the path is the tail of, else
 // under a folder its shell cd'd into (it named the path from there, after an ls it ran)
@@ -235,11 +236,14 @@ async function locateAgentPath(agent: AgentVM, cwd: string | null, path: string)
     if (knownPathTail(path) == null) {
         return null;
     }
-    for (const dir of (await transcriptSnapshot(agent, cwd)).cwds.slice(0, SHELL_CWDS_TRIED)) {
-        const there = resolvePath(dir, path, home);
-        if (there != null && (await fileExists(there))) {
-            return there;
-        }
+    const tried = (await transcriptSnapshot(agent, cwd)).cwds
+        .slice(0, SHELL_CWDS_TRIED)
+        .map((dir) => resolvePath(dir, path, home))
+        .filter((p): p is string => p != null);
+    const present = await Promise.all(tried.map(fileExists));
+    const there = tried.find((_, i) => present[i]);
+    if (there != null) {
+        return there;
     }
     return cwd == null ? null : listedMatch(cwd, path);
 }
