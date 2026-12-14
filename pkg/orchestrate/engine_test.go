@@ -238,13 +238,23 @@ func TestWorkerContractNamesCheckAndLeavesVerifyToTheEngine(t *testing.T) {
 	}
 }
 
-// Final is the first run of a scenario unless the worker that wrote it runs it, and a failure there costs a fix round.
-func TestWorkerContractHasTheWorkerRunItsOwnFinalScenario(t *testing.T) {
-	want := "run that one scenario yourself (the Final command narrowed to it) and get its steps passing before you complete"
+// The Final is the run's one live pass: an agent a run started runs no app of its own (AGENTS.md), and the brief used
+// to say the opposite, so every task that added a scenario asked which wins (runs b5d2e58f, 78b0b34c). A project whose
+// Final is cheap names the run in the task's steps.
+func TestWorkerContractLeavesTheFinalToTheEngine(t *testing.T) {
 	g := &waveobj.TaskGroup{FinalCmd: "node scripts/cdp/final-verify.mjs surface-smoke"}
 	c := workerContract(g, &waveobj.TaskNode{ID: "t-3"}, "claude", "")
-	if !strings.Contains(c, want) || !strings.Contains(c, "(`node scripts/cdp/final-verify.mjs surface-smoke`)") {
-		t.Fatalf("contract with a Final command missing %q:\n%s", want, c)
+	for _, want := range []string{
+		"(`node scripts/cdp/final-verify.mjs surface-smoke`)",
+		"Don't start the app or run the Final, whole or narrowed to one scenario, yourself unless your task's steps say to.",
+		"name the step under Not verified: the Final is its first run.",
+	} {
+		if !strings.Contains(c, want) {
+			t.Fatalf("contract with a Final command missing %q:\n%s", want, c)
+		}
+	}
+	if strings.Contains(c, "scenario yourself") {
+		t.Fatalf("the contract still has the worker run its scenario:\n%s", c)
 	}
 	if c := workerContract(&waveobj.TaskGroup{}, &waveobj.TaskNode{ID: "t-3"}, "claude", ""); strings.Contains(c, "Final command") {
 		t.Fatalf("no Final set, so no Final sentence: %q", c)
