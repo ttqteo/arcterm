@@ -29,6 +29,13 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   `rail-blocks` passed but drags neither). Drag the Boards divider above a work block, then Other to the top: each lands
   where the accent line showed and stays after a reload. Drag another block below Other: it lands there. A block that asks
   still rises above an Other dragged to the top. In By project a folder's Boards divider does not drag.
+- [ ] (arcterm) **A board opening: panel closing and the fit** (`agentsurface.tsx` rail effect, `boardcanvas.tsx`
+  `keepOpeningFit`). With the right panel open, open a board from its tree row: the panel folds closed as it does on `d`,
+  and the drawing stays centred and whole while the canvas widens, with no jump at the end. Its chats stay bubbles. Close
+  the board: the panel comes back open.
+- [ ] (arcterm) **The drawings row's ‹ ›** (`boardstrip.tsx` StepButton). On a board with one drawing there are no
+  arrows; when a second drawing lands they fade in beside the row. ‹ is dim on the first drawing, › on the last; a press
+  eases the view to the next drawing and the keyboard stays on the canvas (← → still step).
 - [ ] (arcterm) **Chat's stop button as a plain square** (`chatcomposer.tsx` `[data-chat-stop]`, b73af3249). While an
   agent works, the stop button is a 12px filled square with no white button around it; hover shows a light background
   in the 28px area, and Tab shows the focus ring. Check it in a light theme too.

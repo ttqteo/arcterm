@@ -33,9 +33,15 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A board's drawings row has ‹ › buttons that step to the drawing before or after.
+
 ### Changed
 
 - In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
+- A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the
+  view fits a whole drawing instead of the pan and zoom you left. The panel comes back as it was when the board closes.
 
 ## 1.18.18 — 2026-12-14
 
