@@ -39778,7 +39778,8 @@ const RAIL_TABS_KEYS = [
 ];
 const RAIL_TABS_ASIDE = `document.querySelector('aside[aria-label="Agent details"]')`;
 const RAIL_TABS_CARD = `document.querySelector('[data-cockpit-surface] [data-agent-id="${RAIL_TABS_AGENT}"]')`;
-const railTabLabels = `[...(${RAIL_TABS_ASIDE}?.querySelectorAll('[role="tab"]') ?? [])].map((t) => t.getAttribute("aria-label") + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`;
+// only the strip's own tabs: a tab's panel can hold tabs of its own (the Study panel's), which have no aria-label
+const railTabLabels = `[...(${RAIL_TABS_ASIDE}?.querySelector('[role="tablist"][aria-label="Agent panel"]')?.querySelectorAll('[role="tab"]') ?? [])].map((t) => t.getAttribute("aria-label") + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`;
 const railTabsWidth = `Math.round(${RAIL_TABS_ASIDE}?.getBoundingClientRect().width ?? 0)`;
 const railTabsFileText = `(${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file]")?.innerText ?? "")`;
 // the widest a wide tab may be in this window, as the open tab's grip states it (aria-valuemax, agentrailpanel.tsx
@@ -39965,8 +39966,8 @@ const agentRailTabs = {
         const w1 = await h.ev(railTabsWidth);
         await h.shot("cdp-shots/agent-rail-tabs-overview.png");
         rec(
-            "1. Overview, Files, Changes and Transcript are the tabs, Overview selected and 300px wide, and Files changed lists a.txt",
-            JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript"]) && Math.abs(w1 - 300) <= 2 && listed,
+            "1. Overview, Files, Changes, Transcript and Study English are the tabs, Overview selected and 300px wide, and Files changed lists a.txt",
+            JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript", "Study English"]) && Math.abs(w1 - 300) <= 2 && listed,
             JSON.stringify({ tabs1, w1, listed })
         );
 
@@ -40003,7 +40004,7 @@ const agentRailTabs = {
         await h.shot("cdp-shots/agent-rail-tabs-file.png");
         rec(
             "2. a.txt in the Cockpit card's tool row opens the Agent surface with a.txt on the File tab, at the wide width",
-            clicked2 && editor2 && surface2 === "Agent" && JSON.stringify(tabs2) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "File a.txt*"]) && Math.abs(w2 - wide) <= 2,
+            clicked2 && editor2 && surface2 === "Agent" && JSON.stringify(tabs2) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English", "File a.txt*"]) && Math.abs(w2 - wide) <= 2,
             JSON.stringify({ clicked2, editor2, surface2, tabs2, w2, wide })
         );
 
@@ -40044,8 +40045,12 @@ const agentRailTabs = {
             const counts = row.querySelector('[role="group"][aria-label="Agent counts"]');
             const tabs = [...list.querySelectorAll('[role="tab"]')];
             const box = r(row);
-            // every child of the row, left to right, each starting where the one before it ends or later
-            const kids = [...row.children].map((k) => ({ ...r(k), w: Math.round(k.getBoundingClientRect().width) }));
+            // every child of the row, in order, with where it sits vertically: the counts wrap onto a row under the tabs
+            // when both cannot sit on one (CollapsibleRail's tabsWrap), and only children on the same row can overlap
+            const kids = [...row.children].map((k) => {
+                const b = k.getBoundingClientRect();
+                return { ...r(k), w: Math.round(b.width), t: Math.round(b.top), b: Math.round(b.bottom) };
+            });
             return {
                 width: ${railTabsWidth},
                 row: box,
@@ -40058,15 +40063,17 @@ const agentRailTabs = {
                 kids,
                 // room left at the row's end: how many more counts would fit, next to the widths above
                 free: box.r - Math.max(...kids.map((k) => k.r)),
-                overlaps: kids.slice(1).filter((k, i) => k.l < kids[i].r - 0.5).length,
+                // a child starts below the one before it when the counts wrapped: another row, not an overlap
+                countsWrapped: counts?.getAttribute("data-rail-counts-wrapped") ?? null,
+                overlaps: kids.slice(1).filter((k, i) => k.t < kids[i].b - 0.5 && k.l < kids[i].r - 0.5).length,
             };
         })()`);
         await h.shot("cdp-shots/agent-rail-tabs-overview-folded.png");
         rec(
-            "4b. on Overview's 300px with four files open, the strip shows Overview, Files, Changes, Transcript and one folded file tab reading 4, and the row of tabs, counts and buttons fits: no tab cut, nothing overlapping, nothing scrolled out",
+            "4b. on Overview's 300px with four files open, the strip shows Overview, Files, Changes, Transcript, Study English and one folded file tab reading 4, and the tabs, counts and buttons fit, the counts on a row under the tabs when they cannot sit beside them: no tab cut, nothing overlapping on a row, nothing scrolled out",
             fit4b != null && Math.abs(fit4b.width - 300) <= 2 &&
-                JSON.stringify(fit4b.labels.slice(0, 4)) === JSON.stringify(["Overview", "Files", "Changes", "Transcript"]) &&
-                fit4b.labels.length === 5 && fit4b.folded === "4" &&
+                JSON.stringify(fit4b.labels.slice(0, 5)) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English"]) &&
+                fit4b.labels.length === 6 && fit4b.folded === "4" &&
                 fit4b.tabsCut.length === 0 && fit4b.listOverflow <= 0 && fit4b.rowOverflow <= 0 && fit4b.overlaps === 0 &&
                 (fit4b.counts == null || fit4b.counts.overflow <= 0),
             JSON.stringify(fit4b)
@@ -40091,6 +40098,8 @@ const agentRailTabs = {
         await railTabsKey(h, "ArrowRight", "ArrowRight", 39);
         const tabs5t = await h.ev(railTabLabels);
         await railTabsKey(h, "ArrowRight", "ArrowRight", 39);
+        const tabs5s = await h.ev(railTabLabels);
+        await railTabsKey(h, "ArrowRight", "ArrowRight", 39);
         const tabs5 = await h.ev(railTabLabels);
         const surface5a = await h.activeSurfaceLabel();
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-open-code]")?.focus()`);
@@ -40098,13 +40107,14 @@ const agentRailTabs = {
         const tabs5b = await h.ev(railTabLabels);
         const surface5b = await h.activeSurfaceLabel();
         rec(
-            "5. → in the tab strip selects Files, then Changes, then Transcript, then File, without leaving the agent, and Esc in the File tab closes the file back to Transcript (the tab → came from), not the surface",
-            JSON.stringify(tabs5a) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "File a.txt"]) &&
-                JSON.stringify(tabs5c) === JSON.stringify(["Overview", "Files", "Changes*", "Transcript", "File a.txt"]) &&
-                JSON.stringify(tabs5t) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*", "File a.txt"]) &&
-                JSON.stringify(tabs5) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "File a.txt*"]) && surface5a === "Agent" &&
-                JSON.stringify(tabs5b) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*"]) && surface5b === "Agent",
-            JSON.stringify({ tabs5a, tabs5c, tabs5t, tabs5, surface5a, tabs5b, surface5b })
+            "5. → in the tab strip selects Files, then Changes, then Transcript, then Study English, then File, without leaving the agent, and Esc in the File tab closes the file back to Study English (the tab → came from), not the surface",
+            JSON.stringify(tabs5a) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English", "File a.txt"]) &&
+                JSON.stringify(tabs5c) === JSON.stringify(["Overview", "Files", "Changes*", "Transcript", "Study English", "File a.txt"]) &&
+                JSON.stringify(tabs5t) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*", "Study English", "File a.txt"]) &&
+                JSON.stringify(tabs5s) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English*", "File a.txt"]) &&
+                JSON.stringify(tabs5) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English", "File a.txt*"]) && surface5a === "Agent" &&
+                JSON.stringify(tabs5b) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English*"]) && surface5b === "Agent",
+            JSON.stringify({ tabs5a, tabs5c, tabs5t, tabs5s, tabs5, surface5a, tabs5b, surface5b })
         );
 
         // 6. the grip: drag left widens, keys reach both ends
@@ -40152,12 +40162,12 @@ const agentRailTabs = {
         const tabs7 = await h.ev(railTabLabels);
         const w7f = await h.ev(railTabsWidth);
         rec(
-            "7. collapsed, the strip shows Overview, Files, Changes, Transcript and the open file; the Transcript icon opens the panel on Transcript and the file's icon on File, both at the same wide width",
+            "7. collapsed, the strip shows Overview, Files, Changes, Transcript, Study English and the open file; the Transcript icon opens the panel on Transcript and the file's icon on File, both at the same wide width",
             Math.abs(w7 - 44) <= 2 &&
-                ["Overview", "Files", "Changes", "Transcript", "File a.txt"].every((l) => strip7.includes(l)) &&
-                JSON.stringify(tabs7t) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*", "File a.txt"]) &&
+                ["Overview", "Files", "Changes", "Transcript", "Study English", "File a.txt"].every((l) => strip7.includes(l)) &&
+                JSON.stringify(tabs7t) === JSON.stringify(["Overview", "Files", "Changes", "Transcript*", "Study English", "File a.txt"]) &&
                 w7t > 302 && Math.abs(w7t - w7f) <= 2 &&
-                JSON.stringify(tabs7) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "File a.txt*"]),
+                JSON.stringify(tabs7) === JSON.stringify(["Overview", "Files", "Changes", "Transcript", "Study English", "File a.txt*"]),
             JSON.stringify({ w7, strip7, tabs7t, w7t, tabs7, w7f })
         );
 
@@ -40276,8 +40286,8 @@ const agentRailTabs = {
         const afterChord = await h.activeSurfaceLabel();
         await h.shot("cdp-shots/agent-rail-tabs-nav.png");
         rec(
-            "10. the nav lists the core surfaces (Library after Usage), a divider, then shorter tool items, and Ctrl+4 opens Usage",
-            JSON.stringify(nav.map((n) => n.label)) === JSON.stringify(["Cockpit", "Jarvis", "Agent", "Usage", "Library", "Code", "Diff", "Setup", "Settings"]) &&
+            "10. the nav lists the core surfaces (Study after Usage, Library after Study), a divider, then shorter tool items, and Ctrl+4 opens Usage",
+            JSON.stringify(nav.map((n) => n.label)) === JSON.stringify(["Cockpit", "Jarvis", "Agent", "Usage", "Study", "Library", "Code", "Diff", "Setup", "Settings"]) &&
                 divider &&
                 height("Code") < height("Usage") &&
                 afterChord === "Usage",
