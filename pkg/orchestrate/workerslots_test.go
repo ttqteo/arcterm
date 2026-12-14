@@ -6,6 +6,7 @@ package orchestrate
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
@@ -312,6 +313,44 @@ func TestWorkerPressureObeysJobsModeOff(t *testing.T) {
 
 // a ready task the cap or the memory gate holds back says why, for dag status and the cockpit (it read only
 // 'pending' or 'dispatch', with the reason in waveapp.log alone); the reason goes once the task starts
+// run ebf318c1: t-5 sat pending for 1h20m behind the memory gate, and retry and skip both refused it. A retry is still
+// refused, since the task has not started, but its refusal names the hold and the way out; a skip drops it
+func TestARetryOfAHeldTaskSaysWhyAndASkipDropsIt(t *testing.T) {
+	ctx, g, spawns := workerSlotsFixture(t, "held-retry-skip", 2, 2)
+	others := []*waveobj.TaskGroup{slotDag(t, "other-run", 1, 1)}
+	pressure := jobqueue.PressureWarn
+	standInMachine(t, &others, &pressure)
+	if err := ScheduleOnce(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if HeldBack(g.OID)["t-1"] == "" || *spawns != 1 {
+		t.Fatalf("the memory gate holds t-1 beside its run's live worker: held %v, %d spawns", HeldBack(g.OID), *spawns)
+	}
+
+	err := ApplyAction(ctx, g.OID, "t-1", "retry", waveobj.RoutePin{})
+	if err == nil || !strings.Contains(err.Error(), "the machine's memory is short") || !strings.Contains(err.Error(), "wsh jarvis dag skip t-1") {
+		t.Fatalf("the retry of a held task is refused naming the hold and the skip, got %v", err)
+	}
+	if task := taskStateOfDag(t, ctx, g.OID, "t-1"); task.State != TaskState_Pending {
+		t.Fatalf("a refused retry leaves the held task pending, got %s", task.State)
+	}
+	if err := ApplyAction(ctx, g.OID, "t-1", "skip", waveobj.RoutePin{}); err != nil {
+		t.Fatalf("a held task can be skipped: %v", err)
+	}
+	if task := taskStateOfDag(t, ctx, g.OID, "t-1"); task.State != TaskState_Skipped || *spawns != 1 {
+		t.Fatalf("the skip drops the held task: %s, %d spawns", task.State, *spawns)
+	}
+}
+
+func taskStateOfDag(t *testing.T, ctx context.Context, dagID, taskID string) waveobj.TaskNode {
+	t.Helper()
+	g, err := wstore.GetDag(ctx, dagID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *taskByID(g, taskID)
+}
+
 func TestScheduleSaysWhyAReadyTaskIsHeldBack(t *testing.T) {
 	t.Run("the worker cap", func(t *testing.T) {
 		ctx, g, _ := workerSlotsFixture(t, "held-reason-cap", 1, 2)

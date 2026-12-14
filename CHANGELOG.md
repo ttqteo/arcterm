@@ -61,6 +61,14 @@ and a picture given to a line that is not big.
 - A run's workers are no longer told to run the Final scenario they change. That contradicted AGENTS.md and the
   ux-check skill, which say an agent a run started runs no app of its own, so workers kept asking which rule to follow.
   The Final is the only live pass, and a worker lists the steps it could not run under Not verified.
+- After an app restart, a run's lead no longer reads a stalled task's "worker exited" wake after it has already retried
+  that task, where it read as if the new worker had died. A wake about a task's earlier attempt is dropped once the
+  task is retried, skipped or escalated, and a lead that was just resumed or relaunched gets its wakes after its first
+  turn.
+- Skipping a task the engine had just picked to start no longer leaves a work tree, with the plan's Setup run in it,
+  behind for the skipped task.
+- `wsh jarvis dag retry` of a task held back by the worker limit or by low memory now says why it waits and that
+  `wsh jarvis dag skip` drops it.
 ### Changed
 
 - A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
