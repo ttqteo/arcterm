@@ -33,8 +33,6 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
-## 1.18.20 — 2026-12-14
-
 ### Added
 
 - Your other machine on the tailnet gets a block at the end of the Agent list, with its agents awake first and the
@@ -45,6 +43,16 @@ and a picture given to a line that is not big.
 
 - In the chat box's `@` picker, `@m` lists your other machine's agents straight away, and `@d:` stands for the
   machine whose name starts with `d`; the list is read when the box opens, so it shows without a wait.
+
+### Fixed
+
+- On a Mac, a `tailscale serve` left behind by an arcterm that quit badly no longer blocks the peer port (or remote
+  mode) from opening again.
+
+## 1.18.20 — 2026-12-14
+
+### Changed
+
 - **Blocks inside blocks**, in the Agent list's By work: right-click a block's divider and pick Move into… to keep it as a
   block of its own inside another one (evo-read and evo-pov inside thesis, say). It is drawn a step in under its parent's
   divider and folds with it; drag its divider to a gap outside the parent to put it back. An initiative's block has Move
@@ -65,8 +73,6 @@ and a picture given to a line that is not big.
   the right; before, the click only focused the cell.
 - A document's Outline lights its last heading when you scroll to the end, even when that last section is short, and
   picking the first heading scrolls to the very top, so a frontmatter card above it shows.
-- On a Mac, a `tailscale serve` left behind by an arcterm that quit badly no longer blocks the peer port (or remote
-  mode) from opening again.
 
 ## 1.18.19 — 2026-12-14
 
