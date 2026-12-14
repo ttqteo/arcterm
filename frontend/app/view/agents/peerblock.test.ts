@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     answerKey,
     ASLEEP_FIRST,
+    machineShort,
     peerAgentMeta,
     peerAgentName,
     peerBlockList,
@@ -81,6 +82,9 @@ describe("the divider and the rows", () => {
         expect(peerAgentMeta(agent("a", "idle", { cwd: "C:\\work\\arcterm" }), now)).toBe("arcterm");
         expect(peerAgentMeta(agent("a", "sleeping", { sleptat: now - 2 * 3_600_000 }), now)).toBe("arcterm · 2h ago");
         expect(peerAgentMeta(agent("a", "idle", { project: "" }), now)).toBe("No folder");
+        // a block narrowed to one project leaves the project out of each row
+        expect(peerAgentMeta(agent("a", "sleeping", { sleptat: now - 2 * 3_600_000 }), now, false)).toBe("2h ago");
+        expect(peerAgentMeta(agent("a", "working", { runid: "8d52a038-1234" }), now, false)).toBe("run 8d52a038");
     });
 
     it("says a state as the local rows do", () => {
@@ -133,5 +137,14 @@ describe("the project picker", () => {
         expect(peerInProject(agents, "No folder").shown.map((a) => a.tabid)).toEqual(["h1", "h2"]);
         expect(peerInProject(agents, "").shown).toHaveLength(6);
         expect(peerInProject(agents, "gone").shown).toEqual([]);
+    });
+});
+
+describe("machineShort", () => {
+    it("drops a Windows default name's shared word and keeps any other name", () => {
+        expect(machineShort("desktop-nnrea7h")).toBe("nnrea7h");
+        expect(machineShort("LAPTOP-8K2Q")).toBe("8K2Q");
+        expect(machineShort("macbook-air")).toBe("macbook-air");
+        expect(machineShort("desktop-")).toBe("desktop-");
     });
 });

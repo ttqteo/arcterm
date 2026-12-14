@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Your other machine's divider reads as a short path, `nnrea7h / mit-thesis ▾`: a Windows machine's name drops its
+  `DESKTOP-` word, the project picker is the second step, and when the list was last read moves into the refresh
+  button's tooltip, so nothing is cut off. With a project picked, the rows no longer repeat it.
+
 ### Fixed
 
 - Your other machine's block names each agent by its task, as that machine's own Agent list does, instead of by its

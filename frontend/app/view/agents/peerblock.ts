@@ -55,6 +55,13 @@ export function peerCountsLine(agents: readonly AgentInfo[]): string {
         .join(" · ");
 }
 
+/** A machine's name on its divider: a Windows machine's default name (DESKTOP-XXXX, LAPTOP-XXXX) without the word
+ *  every such machine shares; the full name stays in its title. */
+export function machineShort(machine: string): string {
+    const rest = machine.replace(/^(desktop|laptop)-/i, "");
+    return rest === "" ? machine : rest;
+}
+
 /** A peer agent's name in its row: its task title, else its tab's name, else its id. */
 export function peerAgentName(a: AgentInfo): string {
     return (a.title ?? "").trim() || a.name.trim() || a.tabid.slice(0, 8);
@@ -63,8 +70,8 @@ export function peerAgentName(a: AgentInfo): string {
 /** A peer agent's meta line after its state word: its project, its run or worktree, and how long an asleep one has
  *  slept. A worktree is named by its folder, the last segment of the session's own directory when it is not the
  *  project's. */
-export function peerAgentMeta(a: AgentInfo, now: number): string {
-    const parts = [a.project || "No folder"];
+export function peerAgentMeta(a: AgentInfo, now: number, projectShown = true): string {
+    const parts = projectShown ? [a.project || "No folder"] : [];
     if (a.runid) {
         parts.push(`run ${a.runid.slice(0, 8)}`);
     } else if (a.cwd && a.projectpath && a.cwd !== a.projectpath) {
