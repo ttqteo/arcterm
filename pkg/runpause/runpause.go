@@ -45,7 +45,9 @@ const (
 )
 
 // noFlapHold is how long the regulator leaves alone a run it paused again after a resume: every resume costs a full
-// re-read of the agent's context, and a lapsed cache makes that a full cache write (spec decision 12).
+// re-read of the agent's context, and a lapsed cache makes that a full cache write (spec decision 12). It is also how
+// long it leaves running a run the person resumed by hand (Run.NoAutoPauseUntil): run 71b4b2a5 (2026-11-23) was paused
+// six times, each about a minute after the person's resume, and every pause killed its workers' background shells.
 const noFlapHold = 30 * time.Minute
 
 // What the package calls in the engine and in jarvis, as vars so the tests need no live tab, dag or process.
@@ -235,7 +237,13 @@ func Resume(ctx context.Context, channelId, runId, by string) error {
 			failRunningPhase(ctx, channelId, s.RunId)
 		}
 	}
-	changed, err := clearMarks(ctx, channelId, runId, func(r *waveobj.Run) { jarvis.ClearRunPause(r, nowMs()) })
+	changed, err := clearMarks(ctx, channelId, runId, func(r *waveobj.Run) {
+		now := nowMs()
+		jarvis.ClearRunPause(r, now)
+		if by == By_Manual {
+			r.NoAutoPauseUntil = now + noFlapHold.Milliseconds()
+		}
+	})
 	if err != nil {
 		return fmt.Errorf("resuming run %s: clearing its pause: %w", runId, err)
 	}

@@ -362,8 +362,11 @@ type Run struct {
 	PausedUnder string `json:"pausedunder,omitempty"`
 	// LastResumedTs is when the run was last resumed (Unix ms). It outlives Pause: the regulator reads it to hold a
 	// run it paused again soon after a resume.
-	LastResumedTs int64       `json:"lastresumedts,omitempty"`
-	Meta          MetaMapType `json:"meta"`
+	LastResumedTs int64 `json:"lastresumedts,omitempty"`
+	// NoAutoPauseUntil is when the RAM regulator may pause this run again (Unix ms), set when the person resumes it:
+	// their resume says the run goes on, and a pause a minute later would undo it and kill its shells again.
+	NoAutoPauseUntil int64       `json:"noautopauseuntil,omitempty"`
+	Meta             MetaMapType `json:"meta"`
 }
 
 func (*Run) GetOType() string {

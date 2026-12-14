@@ -126,7 +126,7 @@ func TestClientTargetError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Read(context.Background(), "desktop-winbox1", "x")
+	_, err := Read(context.Background(), "desktop-winbox1", "x", nil)
 	if err == nil || err.Error() != refusal {
 		t.Errorf("read error %v, want the target's own text", err)
 	}
@@ -152,7 +152,7 @@ func TestClientSendUnreachable(t *testing.T) {
 		t.Errorf("a send to a machine that is down must say so: %v", err)
 	}
 	// a peer tailscale says is offline is not dialled
-	if _, err := Read(context.Background(), "iphone", "x"); !errors.As(err, &un) || !strings.Contains(err.Error(), "offline in tailscale") {
+	if _, err := Read(context.Background(), "iphone", "x", nil); !errors.As(err, &un) || !strings.Contains(err.Error(), "offline in tailscale") {
 		t.Errorf("read to an offline peer: %v", err)
 	}
 }
@@ -170,7 +170,7 @@ func TestClientRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if rd, err := Read(ctx, "desktop-winbox1", "2e6f"); err != nil || rd.Answer != "42" {
+	if rd, err := Read(ctx, "desktop-winbox1", "2e6f", nil); err != nil || rd.Answer != "42" {
 		t.Errorf("read: %+v, %v", rd, err)
 	}
 	req := SendRequest{Tab: "2e6f", Text: "go", From: Sender{Machine: "mac", Tab: "abc", Name: "notes"}}
@@ -192,7 +192,7 @@ func TestClientOff(t *testing.T) {
 	if _, err := List(ctx, "desktop-winbox1"); !errors.Is(err, ErrOff) {
 		t.Errorf("List while off: %v", err)
 	}
-	if _, err := Read(ctx, "desktop-winbox1", "x"); !errors.Is(err, ErrOff) {
+	if _, err := Read(ctx, "desktop-winbox1", "x", nil); !errors.Is(err, ErrOff) {
 		t.Errorf("Read while off: %v", err)
 	}
 	if _, err := Send(ctx, "desktop-winbox1", SendRequest{Tab: "x"}); !errors.Is(err, ErrOff) {

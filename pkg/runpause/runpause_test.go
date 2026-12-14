@@ -540,6 +540,33 @@ func TestAnAutoPauseAfterAResumeHoldsTheRunBackFor30Minutes(t *testing.T) {
 	}
 }
 
+// The person's Resume holds the regulator's next pause off for the no-flap hold; a resume Arc made (the regulator's, the
+// boot's) holds nothing, since the regulator may need that run's RAM again.
+func TestOnlyThePersonsResumeHoldsTheRegulatorsNextPauseOff(t *testing.T) {
+	f := newFixture(t)
+	for _, by := range []string{By_Auto, By_Boot, By_Manual} {
+		r := f.run()
+		f.expectMarked(r)
+		if err := Pause(f.ctx, f.ch.OID, r.ID, By_Auto); err != nil {
+			t.Fatal(err)
+		}
+		before := time.Now().UnixMilli()
+		if err := Resume(f.ctx, f.ch.OID, r.ID, by); err != nil {
+			t.Fatal(err)
+		}
+		got := f.get(r.ID).NoAutoPauseUntil
+		if by != By_Manual {
+			if got != 0 {
+				t.Errorf("a resume by %s holds the regulator off until %d", by, got)
+			}
+			continue
+		}
+		if lo, hi := before+noFlapHold.Milliseconds(), time.Now().UnixMilli()+noFlapHold.Milliseconds(); got < lo || got > hi {
+			t.Errorf("the person's resume holds the regulator off until %d, want about 30 minutes from now (%d..%d)", got, lo, hi)
+		}
+	}
+}
+
 func TestPauseRollsBackWhenAPauseDagFails(t *testing.T) {
 	f := newFixture(t)
 	top, topDag, topTasks := f.orchestrator("", 1)

@@ -46,6 +46,44 @@ and a picture given to a line that is not big.
   so a package the task added (vitest, say) is installed instead of failing Verify as "not recognized".
 - Storage's auto-clean and Clean all no longer remove a run tree inside a project when this arcterm has no record of
   its run: it may be a live run of another arcterm (the dev app, or a test's). Only that tree's own button removes it.
+- A run you resume after Arc paused it to free memory now keeps running for 30 minutes before Arc may pause it again.
+  Before, Arc paused it again about a minute later while memory stayed tight, and each pause stopped its workers'
+  background commands. A resumed agent is now told that the pause stopped its background commands, so it starts again
+  the ones it still needs.
+- When a run's task fails because its worker exited without reporting, `wsh jarvis dag status` and the lead's wake now
+  say why: the exit code and the last lines its terminal printed. The worker's time no longer reads 0 s. The lead is
+  also no longer told a worker "may be stuck" while it waits on its own background command or writes files outside
+  the repo.
+- When an orchestrator run's Final fails, its error and the lead's wake now start with every failing step from the
+  Final's `shots.json` and the checks that broke. Before, a long Final kept only the end of its output, so the lead had
+  to run it again to find which steps failed. `wsh jarvis dag submit --round` also accepts a fix plan written outside
+  the repository now: it is copied next to the run's plan.
+- A run's workers are no longer told to run the Final scenario they change. That contradicted AGENTS.md and the
+  ux-check skill, which say an agent a run started runs no app of its own, so workers kept asking which rule to follow.
+  The Final is the only live pass, and a worker lists the steps it could not run under Not verified.
+### Changed
+
+- A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
+  so it no longer looks like a file of the project; a file inside the project still shows only its name.
+
+### Fixed
+
+- Folding a block in the Agent list now hides a paused run, in Other too, and Other's folded header says how many
+  ("2 paused"). A paused run's background commands no longer read running under it: the pause stopped them.
+
+## 1.18.25 — 2026-12-15
+
+### Changed
+
+- The page of an agent on your other machine now shows its last 5 messages, your prompts and its answers, instead of
+  only its last answer. Scroll up to the top, or press Earlier messages, and it reads the 5 before them. A Claude Code
+  agent only; the other machine needs this version too, and until it has it the page shows the last answer as before.
+- After you send a prompt from that page, it waits for the agent's answer and shows it when the turn ends, with its
+  state in the header following along, instead of asking you to press Read again. It stops waiting when you leave the
+  page, and after 10 minutes, saying so under your prompt.
+- On a Mac, a file or folder dropped from Finder on the New agent's Task box, the chat box or a terminal now goes in
+  by its own path, as on Windows, instead of being copied, so a file over 3.5 MB no longer fails. A file with no path
+  yet, such as a photo dragged from Photos, is still copied.
 
 ## 1.18.24 — 2026-12-14
 
