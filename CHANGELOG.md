@@ -52,6 +52,8 @@ and a picture given to a line that is not big.
 
 - In a split, clicking the ◇ initiative chip or the Brainstorm icon on a cell you had not focused now opens its tab on
   the right; before, the click only focused the cell.
+- A document's Outline lights its last heading when you scroll to the end, even when that last section is short, and
+  picking the first heading scrolls to the very top, so a frontmatter card above it shows.
 
 ## 1.18.19 — 2026-12-14
 
@@ -97,8 +99,6 @@ and a picture given to a line that is not big.
 - In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.
 - Usage no longer sits on grey placeholders for 15–25 seconds the first time you open it after arcterm starts: arcterm
   reads the last four weeks of history in the background a couple of minutes after it starts.
-- A document's Outline lights its last heading when you scroll to the end, even when that last section is short, and
-  picking the first heading scrolls to the very top, so a frontmatter card above it shows.
 
 ## 1.18.18 — 2026-12-14
 
