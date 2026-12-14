@@ -10,7 +10,7 @@
 //
 // DOM contract: the rail is aside[aria-label="Agent details"]; its tabs [data-rail-tab="tree"|"file"]; the tree
 // [data-rail-tree] with rows [data-rail-tree-row="<rel>"]; the Pinned section [data-rail-pinned] with rows
-// [data-rail-pinned-row="<rel>"]; the File tab's pin button [data-file-pin][aria-pressed].
+// [data-rail-pinned-row="<rel>"]; the File tab's Pin row [data-file-pin][aria-checked], in its header's ⋯ menu.
 //
 // Teardown puts back the workspace's `code:pins` and localStorage `code.pins` as they were, the page's roster, and removes
 // the temp directory.
@@ -20,6 +20,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { fileMenuJs } from "./file-menu.mjs";
 
 const NAME = "code-pins";
 const AGENT = "fx-code-pins";
@@ -135,10 +136,13 @@ export default function (kit) {
                     await h.ev(`${ASIDE}?.querySelector('[data-rail-tree-row="paper"]')?.click()`);
                     await polishWaitFor(h, `!!${ASIDE}?.querySelector('[data-rail-tree-row="paper/main.tex"]')`, WAIT_MS);
                     await h.ev(`${ASIDE}?.querySelector('[data-rail-tree-row="paper/main.tex"]')?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
-                    const pinBtn = `${ASIDE}?.querySelector("[data-file-pin]")`;
-                    const hasBtn = await polishWaitFor(h, `!!${pinBtn}`, WAIT_MS);
-                    await h.ev(`${pinBtn}?.click()`);
-                    const pressed = await polishWaitFor(h, `${pinBtn}?.getAttribute("aria-pressed") === "true"`, WAIT_MS);
+                    // Pin is a row of the header's ⋯ menu (fileheader.tsx)
+                    const pinChecked = `(async () => (await ${fileMenuJs(ASIDE, "[data-file-pin]", "checked")}) === "true")()`;
+                    const hasBtn =
+                        (await polishWaitFor(h, `!!${ASIDE}?.querySelector("[data-file-menu]")`, WAIT_MS)) &&
+                        (await h.ev(fileMenuJs(ASIDE, "[data-file-pin]", "has"))) === true;
+                    await h.ev(fileMenuJs(ASIDE, "[data-file-pin]", "click"));
+                    const pressed = await polishWaitFor(h, pinChecked, WAIT_MS);
                     const metaPinned = await metaIs(h, { [ctx.repo]: ["paper/main.tex"] });
                     const server = await h.rpc("getmeta", { oref: `workspace:${ctx.workspaceId}` });
                     await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
@@ -154,8 +158,8 @@ export default function (kit) {
 
                     // 2. unpin: the same button in the File tab
                     await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="file"]')?.click()`);
-                    await polishWaitFor(h, `${pinBtn}?.getAttribute("aria-pressed") === "true"`, WAIT_MS);
-                    await h.ev(`${pinBtn}?.click()`);
+                    await polishWaitFor(h, pinChecked, WAIT_MS);
+                    await h.ev(fileMenuJs(ASIDE, "[data-file-pin]", "click"));
                     const metaGone = await metaIs(h, null);
                     const serverGone = (await h.rpc("getmeta", { oref: `workspace:${ctx.workspaceId}` }))?.["code:pins"] ?? null;
                     await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);

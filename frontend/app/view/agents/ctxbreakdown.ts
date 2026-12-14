@@ -292,3 +292,10 @@ export function contextGroups(b: CtxBreakdownData, live: number): CtxGroup[] {
     };
     return GROUP_ORDER.map((id) => groups[id]).filter((g) => g.id === "messages" || g.tokens > 0 || g.rows.length > 0);
 }
+
+// ofWindow restates each group's share against the whole context window, not against the context in use as
+// contextGroups does: an every-turn group keeps its share whatever fills the rest. A window of 0 or less gives every
+// group 0. It returns copies and leaves its input alone.
+export function ofWindow(groups: CtxGroup[], windowTokens: number): CtxGroup[] {
+    return groups.map((g) => ({ ...g, pct: windowTokens > 0 ? (g.tokens / windowTokens) * 100 : 0 }));
+}

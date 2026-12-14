@@ -5,11 +5,14 @@
 // The diagram keeps its height from the first paint (mermaidcache.ts): a drawing made this session goes in at once, and
 // the first one of a session holds the room it took last time while mermaid works, so the lines around it never move
 // when it lands (a council's chat lost the reader's place to that). A drawn diagram opens full size, to zoom and pan,
-// and copies as a picture (mermaidviewer.tsx).
+// and copies as a picture (mermaidviewer.tsx). The viewer is a modal, and a modal reaches the whole cockpit, so it is
+// loaded on the first Expand and not with this file: a Markdown view stays light (frontend/tauri/importgraph.test.ts).
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { keepDrawing, keepSize, keptDrawing, keptSize, normalizeChart, reservedHeight } from "./mermaidcache";
-import { DiagramToolbar, MermaidViewer } from "./mermaidviewer";
+import { DiagramToolbar } from "./mermaidtoolbar";
+
+const MermaidViewer = lazy(() => import("./mermaidviewer").then((m) => ({ default: m.MermaidViewer })));
 
 let mermaidInitialized = false;
 let mermaidInstance: any = null;
@@ -120,7 +123,11 @@ export const Mermaid = ({ chart }: { chart: string }) => {
                 style={drawn ? { cursor: "zoom-in" } : undefined}
             />
             {drawn ? <DiagramToolbar onExpand={expand} getSvg={getSvg} /> : null}
-            {viewing != null ? <MermaidViewer html={viewing} open={open} onClose={close} /> : null}
+            {viewing != null ? (
+                <Suspense fallback={null}>
+                    <MermaidViewer html={viewing} open={open} onClose={close} />
+                </Suspense>
+            ) : null}
         </div>
     );
 };

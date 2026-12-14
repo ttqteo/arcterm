@@ -84,8 +84,11 @@ export const optionHoverAtom = atomFamily(
 );
 
 // The part the rail is asked to show. A new nonce, even for the same part, switches the rail to Boards and scrolls to the
-// part's group, so the same click twice still moves it.
-export type RailFocus = { partId: string; nonce: number };
+// part's group, so the same click twice still moves it. With `board` set (a board chip in the right rail's Brainstorm tab
+// while the design is open, designFocusAtom) the rail also opens that board large in its dialog, as a tile's click does;
+// `partId` is then the board's part. The rail keeps its tab in local state, so the tab and the board are set here, not by
+// the asker: a board opened from outside would be closed again at once for not being on the Boards tab.
+export type RailFocus = { partId: string; nonce: number; board?: string };
 
 export type BrainstormRailProps = {
     agent: AgentVM;
@@ -250,6 +253,17 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
             }
         }
     };
+    // back to the width the rail takes before any drag
+    const resetWidth = () => {
+        setStored(null);
+        if (!place.slotted) {
+            try {
+                localStorage.removeItem(WIDTH_KEY);
+            } catch (e) {
+                console.warn("brainstorm rail: clearing the stored width failed", e);
+            }
+        }
+    };
 
     // the tiles' columns follow the inner width of the groups' box, which the drag changes every frame
     const [measureRef, , innerRect] = useDimensionsWithCallbackRef<HTMLDivElement>();
@@ -296,7 +310,19 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
             return;
         }
         handled.current = focus.nonce;
-        if (groups.some((g) => g.partId === focus.partId)) {
+        if (focus.board != null && f.canvas != null) {
+            // the tab and the board in one batch, so the render that follows sees both: the effect above closes a board
+            // that is open while the Boards tab is not shown
+            setTab("boards");
+            setScrollTo(focus.partId);
+            attachCanvas(agent.id, {
+                topic: f.canvas,
+                dir: canvasDir(s.cwd, f.canvas),
+                projectDir: s.cwd,
+                board: focus.board,
+            });
+            openBrainstormBoard(agent.id, focus.board);
+        } else if (groups.some((g) => g.partId === focus.partId)) {
             if (s.board != null) {
                 openBrainstormBoard(agent.id, null);
             }
@@ -345,8 +371,9 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
                     role="separator"
                     aria-orientation="vertical"
                     aria-label="Resize the rail"
-                    title="Drag to resize"
+                    title="Drag to resize · double-click for the default width"
                     data-brainstorm-rail-handle
+                    onDoubleClick={resetWidth}
                     onPointerDown={startDrag}
                     onPointerMove={moveDrag}
                     onPointerUp={endDrag}

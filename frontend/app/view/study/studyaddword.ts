@@ -34,8 +34,9 @@ export function checkAddWord(text: string): AddWordCheck {
     return { word, error: "" };
 }
 
-/** The sources an add can come from: the Words tab's box, Chat's selection and Quick translate's lookup. */
-export type AddWordSource = "hand" | "chat" | "lookup";
+/** The sources an add can come from: the Words tab's box, Chat's selection, Quick translate's lookup and the Read tab's
+ *  selection. */
+export type AddWordSource = "hand" | "chat" | "lookup" | "read";
 
 export interface AddWordRequest {
     word: string;

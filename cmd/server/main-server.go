@@ -72,6 +72,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/wshutil"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 	"github.com/wavetermdev/waveterm/pkg/xmastree"
+	"github.com/wavetermdev/waveterm/pkg/zed"
 
 	"net/http"
 	_ "net/http/pprof"
@@ -276,8 +277,9 @@ func runTelebot() {
 }
 
 // sweeps stale channel-composer attachment temp dirs, canvas feedback pictures, final-stage screenshots, finished
-// runs' worktree leftovers and the output of terminals idle for a month. First iteration runs
-// immediately (startup sweep of files left by prior sessions), then periodically for very long-running sessions.
+// runs' worktree leftovers, the output of terminals idle for a month and the old sides Show change in Zed wrote. First
+// iteration runs immediately (startup sweep of files left by prior sessions), then periodically for very long-running
+// sessions.
 func tempAttachmentCleanupLoop() {
 	defer func() {
 		panichandler.PanicHandler("tempAttachmentCleanupLoop", recover())
@@ -292,6 +294,7 @@ func tempAttachmentCleanupLoop() {
 			orchestrate.SweepWorktreeRoot(context.Background())
 		}
 		blockcontroller.SweepIdleTerminalOutput()
+		zed.SweepOldSides(time.Now())
 		time.Sleep(TempAttachmentSweepInterval)
 	}
 }

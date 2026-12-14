@@ -21,6 +21,7 @@ func seedDay(t *testing.T, v Vault, day time.Time, c Day) {
 	for field, n := range map[string]int{
 		FieldMessages: c.Messages, FieldEnglish: c.English, FieldMistakes: c.Mistakes, FieldReplies: c.Replies,
 		FieldViOpened: c.ViOpened, FieldShortOpened: c.ShortOpened, FieldLookups: c.Lookups, FieldPractice: c.Practice,
+		FieldReads: c.Reads,
 	} {
 		if err := v.Count(day, field, n); err != nil {
 			t.Fatal(err)
@@ -469,6 +470,36 @@ func TestWeeklyOverviewNumbersAndCharts(t *testing.T) {
 	all := v.Overview(0)
 	if len(all.Weeks) != 2 || all.Weeks[0].Week != "2026-W50" || all.Weeks[1].Week != "2026-W51" {
 		t.Errorf("Overview(0).Weeks = %+v, want W50 (the first counted day) to W51", all.Weeks)
+	}
+}
+
+// the slow read's counter: a day counts once for the Overview's "<n> of 7", however many reads it holds, and it sums like the
+// others
+func TestOverviewReadDays(t *testing.T) {
+	v, _ := newTestVault(t) // Wednesday 2026-12-09, in the week that starts on Monday the 7th
+	mon7 := at(2026, time.December, 7, 9, 0)
+	sun6 := at(2026, time.December, 6, 9, 0)
+	seedDay(t, v, mon7, Day{Reads: 1})
+	seedDay(t, v, tue8, Day{Reads: 2})
+	seedDay(t, v, sun6, Day{Reads: 1}) // last week's
+	seedDay(t, v, at(2026, time.December, 9, 9, 0), Day{Practice: 1})
+
+	ov := v.Overview(4)
+	if ov.ReadDays != 2 {
+		t.Errorf("ReadDays = %d, want the 2 days this week with a slow read", ov.ReadDays)
+	}
+	if ov.PracticeDays != 1 {
+		t.Errorf("PracticeDays = %d, want the slow read to leave it alone", ov.PracticeDays)
+	}
+	if got := v.Sum(mon7, tue8).Reads; got != 3 {
+		t.Errorf("Sum(Mon, Tue).Reads = %d, want 1 + 2", got)
+	}
+	if got := v.Day(tue8).Reads; got != 2 {
+		t.Errorf("Day(Tue).Reads = %d, want 2", got)
+	}
+	// a day file with no reads key (every file before this counter) reads as 0
+	if got := v.Day(at(2026, time.December, 9, 9, 0)).Reads; got != 0 {
+		t.Errorf("Day(Wed).Reads = %d, want 0", got)
 	}
 }
 

@@ -18,6 +18,12 @@
 // project registered with the app (the `@` list needs a registered project), and a fixture transcript the steps append
 // to the way Claude Code does. kit holds scenarios.mjs's helpers.
 //
+// The brainstorm card (steps 10 to 14c) is drawn only while the right rail is closed or on another tab: the first question of
+// a brainstorm opens the rail on its Brainstorm tab, once, and while the rail shows that tab Chat draws one line that points to
+// it in place of the question card (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md decisions 5 and 7,
+// P7). Step 10 closes the rail once the question has opened it, and step 15, which detaches the brainstorm, puts it back as it
+// was for the steps that measure the box beside it. scenarios-chat-brainstorm-review.mjs step 1c reads the line itself.
+//
 // Frame timing (step 16): `requestAnimationFrame` intervals while 30 assistant blocks land ~150 ms apart and the
 // view follows the tail. It passes at p95 <= 20 ms and reports p95 and the worst frame in its detail.
 //   main baseline (before the redesign, measured 2026-11-11 on main at 741a8c38a in a dev app of its own, one run on a
@@ -187,9 +193,17 @@ const KEYS = {
 };
 
 export default function (kit) {
-    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints } = kit;
+    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, bsHoldAgent } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY];
+    // the rail's visibility is a key too: step 10 closes the rail, and the teardown puts it back
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY, "agent.rail.visible"];
+
+    // The rail beside Chat: the key of the tab on show ("brainstorm", "overview", ...), null while the rail is hidden (its tab
+    // strip is drawn only while it is open), and the rail's visibility, read and set through its own atom (railstore.ts)
+    const RAIL_TAB = `document.querySelector('aside[aria-label="Agent details"] [role="tablist"][aria-label="Agent panel"] [role="tab"][aria-selected="true"]')?.getAttribute("data-rail-key") ?? null`;
+    const railVisible = (h) => AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); return globalStore.get(R.railVisibleAtom);`);
+    const setRailVisible = (h, on) =>
+        AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, ${JSON.stringify(on)}); return true;`);
 
     const ts = (ctx, offsetMs = 0) => ({ cwd: ctx.dir, ts: new Date(Date.now() + offsetMs).toISOString() });
     const append = (ctx, ...lines) => appendFileSync(ctx.transcript, lines.join("\n") + "\n");
@@ -317,9 +331,22 @@ export default function (kit) {
                 await h.ev(`(() => { window.__chatSuggestFake = () => []; return true; })()`);
                 await h.goto("agent");
                 at = "making the tab";
-                ctx.tab = await makeTab(h, ctx, { label: NAME });
+                // a shell controller, as bsArrangeAgent / openCanvasTerminal give a terminal: a line the page sends the agent (the
+                // brainstorm card's pick, step 14c) is typed there
+                ctx.tab = await makeTab(h, ctx, { label: NAME, blockMeta: { view: "term", controller: "shell", "cmd:cwd": "~" } });
                 at = "setting the roster";
                 await AC.setRoster(h, roster(ctx));
+                // A shell at its prompt with nothing under it reads as an agent that exited, and AgentPrompt refuses every line sent
+                // to it (unreachablePrompt, "back at its shell prompt, its agent gone"): a nested shell stands in for the agent, so
+                // the lines the cards send are typed. It is typed with the agent's terminal on screen, where its scrollback reads,
+                // and the agent goes back to Chat after (scenarios-chat-brainstorm-review.mjs does the same). A hold that failed is
+                // kept for step 14c, whose typed reply and clicked option send lines, and does not stop the steps that send none
+                at = "holding the terminal";
+                await AC.focusAgent(h, ctx.tab.tabId);
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "terminal")`);
+                const termUp = await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${ctx.tab.tabId}"]')`, WAIT_MS);
+                ctx.hold = termUp ? await bsHoldAgent(h, { blockId: ctx.tab.blockId }) : { ok: false, why: "the agent's terminal never showed" };
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "chat")`);
             } catch (e) {
                 ctx.arrangeError = `${at}: ${String(e?.message ?? e)}`;
             }
@@ -747,7 +774,15 @@ export default function (kit) {
 
             // 10-14b. the brainstorm question card
             await run("10. brainstorm card open", async (name) => {
+                // the rail as it is now, for step 15 to put back
+                ctx.railWas = await railVisible(h);
+                await AC.focusAgent(h, A);
                 await writeBrainstorm(h, ctx, FILES_BRAINSTORM.open);
+                // The question's first open puts the rail on the Brainstorm tab a beat after the file is read, and Chat then draws
+                // its pointer line, not the card: wait for it, then close the rail so the card is what Chat draws. It stays closed,
+                // since the first open comes once per brainstorm (the steps after rewrite the same file)
+                const railOpened = await polishWaitFor(h, `(${RAIL_TAB}) === "brainstorm"`, SHORT_MS);
+                await setRailVisible(h, false);
                 const up = await polishWaitFor(h, `${layerOf(A)}?.querySelector('[data-chat-bscard][data-chat-bscard-state="waiting"]') != null`, WAIT_MS);
                 await polishNap(600);
                 await h.ev(`(() => { const s = ${scrollerOf(A)}; if (s) s.scrollTop = s.scrollHeight; return true; })()`);
@@ -765,9 +800,9 @@ export default function (kit) {
                 const placeholder = [...holders.near, ...holders.inBox, holders.attr].includes(QUESTION_PLACEHOLDER);
                 await shot(h, "10-brainstorm-card-open");
                 rec(
-                    `${name}: [data-chat-bscard] in state waiting with three [data-chat-bscard-option] rows, and the box's placeholder reads "${QUESTION_PLACEHOLDER}"`,
+                    `${name}: [data-chat-bscard] in state waiting with three [data-chat-bscard-option] rows (the rail closed, so Chat draws the card and not the pointer line), and the box's placeholder reads "${QUESTION_PLACEHOLDER}"`,
                     up && card.state === "waiting" && card.options === 3 && placeholder,
-                    { card, holders }
+                    { card, holders, railOpened, railWas: ctx.railWas }
                 );
             });
 
@@ -961,9 +996,9 @@ export default function (kit) {
                 const pickedRow = whenPicked.find((r) => r.text.includes(OPTION));
                 rec(
                     `${name}: a question typed in the box holds the card as working with [data-chat-bscard-sent] naming it, and its [data-chat-bscard-answered] row reads "You replied"; once the file is rewritten still asking question 1 the card waits again in the same [data-chat-brainstorm-row] element; a clicked option's row reads "You picked"`,
-                    waiting && sentOk && held && replied && back && sameSlot === true && typedRow?.label === "You replied" && clicked && picked &&
+                    ctx.hold?.ok === true && waiting && sentOk && held && replied && back && sameSlot === true && typedRow?.label === "You replied" && clicked && picked &&
                         pickedRow?.label === "You picked",
-                    { waiting, sentOk, held, replied, whileHeld, back, sameSlot, whenBack, oldRow, clicked, picked, whenPicked }
+                    { hold: ctx.hold, waiting, sentOk, held, replied, whileHeld, back, sameSlot, whenBack, oldRow, clicked, picked, whenPicked }
                 );
             });
 
@@ -976,6 +1011,8 @@ export default function (kit) {
                     S.detachBrainstorm(${JSON.stringify(A)});
                     return true;`
                 ).catch(() => {});
+                // the rail is back as it was before step 10 closed it, so the steps from here measure the box beside it as they did
+                if (ctx.railWas != null) await setRailVisible(h, ctx.railWas).catch(() => {});
                 await polishNap(500);
                 await h.ev(`(() => { const s = ${scrollerOf(A)}; if (s) s.scrollTop = s.scrollHeight; return true; })()`);
                 await polishNap(500);

@@ -29,6 +29,7 @@ import { isMacOS } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import {
+    Archive,
     ArrowUpFromLine,
     Check,
     ChevronDown,
@@ -57,6 +58,7 @@ import {
     ShieldAlert,
     Smartphone,
     SquareTerminal,
+    Trash2,
     Workflow,
     Wrench,
     X,
@@ -64,7 +66,13 @@ import {
 import { motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { boardCellRef } from "../boards/boardcell";
-import { closeAgentChord, confirmCloseAgents, confirmCloseSession, interruptAgent } from "./agentactions";
+import {
+    closeAgentChord,
+    confirmCloseAgents,
+    confirmCloseSession,
+    confirmDeleteAgent,
+    interruptAgent,
+} from "./agentactions";
 import { centerModeAtom, pairSelAtom, showTerminal } from "./agentcenter";
 import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
 import { pruneMissing } from "./agentgrid";
@@ -76,6 +84,7 @@ import { setAgentView, type AgentView } from "./agentview";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
 import { brainstormTabDot } from "./brainstormband";
 import { waitsOnUser } from "./brainstormmodel";
+import { brainstormTalks, showBrainstorm } from "./brainstormroute";
 import { closeBrainstorm } from "./brainstormsend";
 import { brainstormAtom, brainstormBandAtom, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
@@ -143,6 +152,7 @@ import { hiddenRunIdsAtom, hideStartedRuns, openRunOrigin, useRunOrigin, useRuns
 import { runQueueAtom } from "./runqueuestore";
 import { RuntimeMark } from "./runtimemark";
 import { runtimeMeta } from "./runtimemeta";
+import { ARCHIVE_LABEL, canDeleteAgent, DELETE_AGENT_LABEL } from "./sessiondelete";
 import { canShip, shipOffer } from "./shipmodel";
 import { loadShipGit, shipAgent, shipGitAtom } from "./shipstore";
 import { splitMenuState } from "./splitmenu";
@@ -462,8 +472,7 @@ function RunLinkItem({
                 items.push({ type: "separator" });
                 items.push({
                     label,
-                    icon: <X size={15} />,
-                    danger: true,
+                    icon: <Archive size={15} />,
                     attrs: { "data-run-menu-close": "finished" },
                     click: () =>
                         confirmCloseAgents([], "agent header (finished runs)", undefined, { runs: closing, label }),
@@ -524,7 +533,7 @@ function RunLinkItem({
 
 // `cell`: the header sits in its agent's cell of a split, as that cell's bar (agentsurface.tsx), not over the whole grid:
 // one line, the drag handle that rearranges the cell, Split, Float and Fullscreen folded into More, and its x takes the
-// cell out of the grid (the agent keeps running; Close agent is in More)
+// cell out of the grid (the agent keeps running; Archive is in More)
 export function AgentHeader({
     model,
     agent,
@@ -802,7 +811,8 @@ export function AgentHeader({
         // idleSince moves at every turn's end, so each one reads again; the agent object itself changes on every roster
         // tick and is left out
     }, [agent.id, gitTurn, agent.idleSince]);
-    const closeLabel = agent.kind === "terminal" ? "Close terminal" : "Close agent";
+    const isTerminal = agent.kind === "terminal";
+    const closeLabel = isTerminal ? "Close terminal" : ARCHIVE_LABEL;
     // garbled text in the pane: repaint it and have the TUI draw itself again, without restarting the session
     const redraw = () => {
         if (blockId != null) {
@@ -901,8 +911,9 @@ export function AgentHeader({
                 });
             }
         }
-        // a brainstorm on screen has no details rail (agentsurface.tsx), so nothing to show or hide
-        if (view !== "brainstorm") {
+        // a brainstorm on screen has no details rail (agentsurface.tsx), so nothing to show or hide; but the design opened
+        // over Chat during the talk phase keeps the rail, which holds the question
+        if (view !== "brainstorm" || brainstormTalks(agent)) {
             items.push({
                 label: railVisible ? "Hide details" : "Show details",
                 icon: <PanelRight size={15} />,
@@ -920,13 +931,24 @@ export function AgentHeader({
         }
         if (blockId != null) {
             items.push({ type: "separator" });
+            // Archive can be undone, so it is a plain row; only Delete, which cannot, is red
             items.push({
                 label: closeLabel,
-                icon: <X size={15} />,
-                danger: true,
+                icon: isTerminal ? <X size={15} /> : <Archive size={15} />,
+                danger: isTerminal,
                 accel: closeAgentChord(),
                 click: closeTerminal,
             });
+            if (canDeleteAgent(agent)) {
+                items.push({
+                    label: DELETE_AGENT_LABEL,
+                    sublabel: "to trash",
+                    icon: <Trash2 size={15} />,
+                    danger: true,
+                    attrs: { "data-more-delete-agent": "" },
+                    click: () => confirmDeleteAgent(agent, "header menu"),
+                });
+            }
         }
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
@@ -1224,7 +1246,11 @@ export function AgentHeader({
                                 if (pairHere) {
                                     showTerminal();
                                 }
-                                if (chatAsleep && v === "chat") {
+                                if (v === "brainstorm" && view !== "brainstorm") {
+                                    // through the one door: during the talk phase it is the rail's Brainstorm tab, and
+                                    // Chat or the terminal stays in the center
+                                    showBrainstorm(agent);
+                                } else if (chatAsleep && v === "chat") {
                                     // asleep, the slot shows Chat whatever the stored mode: keep the mode, so it wakes as it was
                                     setAgentView(agent.id, "terminal", Date.now());
                                 } else if (chatShown || v === "chat") {
@@ -1384,7 +1410,7 @@ export function AgentHeader({
                             >
                                 <KeyTip id="agent:done-close" />
                                 <Check size={14} strokeWidth={2.2} aria-hidden />
-                                {words ? "Close" : null}
+                                {words ? ARCHIVE_LABEL : null}
                                 {words && sessionTokens ? (
                                     <span className="font-normal tabular-nums text-muted">
                                         · {formatTokens(sessionTokens)} tok
@@ -1399,11 +1425,17 @@ export function AgentHeader({
                                 title={
                                     waking
                                         ? "Waking…"
-                                        : agent.kind === "terminal"
+                                        : isTerminal
                                           ? `Close terminal — ends its shell (${formatChordString(closeAgentChord())})`
-                                          : `Close agent — ends its session (${formatChordString(closeAgentChord())})`
+                                          : `Archive — stops the agent; reopen it from History (${formatChordString(closeAgentChord())})`
                                 }
-                                className={cn(ICON_BTN, "hover:bg-error/15 hover:text-error", ICON_BTN_OFF)}
+                                aria-label={closeLabel}
+                                className={cn(
+                                    ICON_BTN,
+                                    // a shell's close loses it, an agent's Archive keeps the conversation: grey, not red
+                                    isTerminal && "hover:bg-error/15 hover:text-error",
+                                    ICON_BTN_OFF
+                                )}
                             >
                                 <X size={15} strokeWidth={1.9} />
                             </button>
@@ -1415,7 +1447,7 @@ export function AgentHeader({
                         type="button"
                         data-agent-cell-remove={agent.id}
                         aria-label={`Remove ${agent.name} from the grid`}
-                        title="Remove from the grid (the agent keeps running; Close agent is in More)"
+                        title="Remove from the grid (the agent keeps running; Archive is in More)"
                         onClick={cell.onRemove}
                         className={ICON_BTN}
                     >

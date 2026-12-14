@@ -12,6 +12,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileMenuJs } from "./file-menu.mjs";
 
 const NAME = "verify-code-blame-draft";
 const SECOND = "edit line four";
@@ -122,7 +123,10 @@ export default function (kit) {
                 10000
             );
             // the toggle is module state another scenario may have left on
-            await h.ev(`(() => { if (!document.querySelector('[data-code-blame-column]')) document.querySelector('[data-code-blame-toggle]')?.click(); })()`);
+            // Blame is a row of the path bar's ⋯ menu (fileheader.tsx)
+            if (!(await h.ev(`!!document.querySelector('[data-code-blame-column]')`))) {
+                await h.ev(fileMenuJs("document", "[data-code-blame-toggle]", "click"));
+            }
             // the first blame after launch reads every landed run's commits to credit them
             const shown = await polishWaitFor(h, `${ROWS} >= 3`, 40000);
             await polishNap(300);
@@ -217,9 +221,11 @@ export default function (kit) {
                     console.error(`code-blame-draft teardown: ${what} failed: ${e?.message ?? e}`);
                 }
             };
-            await step("hide blame", () =>
-                h.ev(`(() => { if (document.querySelector('[data-code-blame-column]')) document.querySelector('[data-code-blame-toggle]')?.click(); })()`)
-            );
+            await step("hide blame", async () => {
+                if (await h.ev(`!!document.querySelector('[data-code-blame-column]')`)) {
+                    await h.ev(fileMenuJs("document", "[data-code-blame-toggle]", "click"));
+                }
+            });
             await step("leave Code", () => h.goto("cockpit"));
             if (ctx?.project) await step("delete the project", () => h.rpc("deleteproject", { name: ctx.name }));
             if (ctx?.cwd) await step(`remove ${ctx.cwd}`, () => rmSync(ctx.cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }));

@@ -9,6 +9,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtemp
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { SURFACE_LABEL } from "./attach.mjs";
 import { openLibraryTab } from "./scenarios-library.mjs";
 
 const AGENT = "fx-rail-transcript";
@@ -397,21 +398,19 @@ export default function (kit) {
                     JSON.stringify({ control, markers0: markers0.map((m) => m.text.slice(0, 40)), newestClear, newest: newest.map((m) => ({ off: m.off, band: m.band })), start4, start4b, older, olderOffsets: olderMarkers.map((m) => ({ off: m.off, band: m.band })), none, noneText, atStart, fileLines: ctx.lines, heapMbAfterLoadingBackToTheStart: heap4 })
                 );
 
-                // 5. Mod+Shift+F from the agent's terminal opens Transcript and takes focus; Esc gives it back
+                // 5. Mod+Shift+F from the agent's terminal no longer opens Transcript: it lands on Code's Search with the box focused
                 await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="overview"]')?.click()`);
                 await polishNap(400);
                 const focused5 = await h.ev(`(() => { const t = document.querySelector('[data-agent-terminal="${AGENT}"] .xterm-helper-textarea'); t?.focus(); return document.activeElement === t; })()`);
                 await key(h, "F", "KeyF", 70, MOD_BIT | 8);
-                await polishNap(500);
+                const inSearch = await polishWaitFor(h, `document.activeElement?.matches?.("[data-code-search-input]") === true`, 5000);
+                const surface5 = await h.activeSurfaceLabel();
                 const tabs5 = await h.ev(TAB_LABELS);
-                const inTab = await h.ev(`!!document.activeElement?.closest("[data-rail-transcript]")`);
-                await h.shot("cdp-shots/rail-transcript-tab-focus.png");
-                await key(h, "Escape", "Escape", 27);
-                const back = await h.ev(`document.activeElement?.classList.contains("xterm-helper-textarea") === true`);
+                await h.shot("cdp-shots/rail-transcript-key-code-search.png");
                 rec(
-                    "5. from the agent's terminal, Mod+Shift+F opens the rail on Transcript with focus inside the tab, and Esc puts focus back in the terminal",
-                    focused5 && tabs5.includes("Transcript*") && inTab && back,
-                    JSON.stringify({ focused5, tabs5, inTab, back })
+                    "5. from the agent's terminal, Mod+Shift+F lands on Code with its Search box focused, and the rail did not switch to Transcript",
+                    focused5 && inSearch && surface5 === SURFACE_LABEL.code && !tabs5.includes("Transcript*"),
+                    JSON.stringify({ focused5, inSearch, surface5, tabs5 })
                 );
 
                 // 6. the same file as a past session, in Conversation History's session view: scrolled to the top, items past the first 200

@@ -32,6 +32,7 @@ import {
     parseUnread,
     sameCounts,
     seenAtSight,
+    seenUnlessHeld,
     stillShown,
     viewingIds,
 } from "./unreadagents";
@@ -106,7 +107,11 @@ export function useUnreadTracking(model: AgentsViewModel): void {
             prev,
             prevStates.current,
             agents,
-            seenAtSight(viewingIds(focused, surface === "agent", center, focusId, grid), chatShown),
+            // one marked unread from its row menu while in view keeps its mark until it leaves the screen
+            seenUnlessHeld(
+                seenAtSight(viewingIds(focused, surface === "agent", center, focusId, grid), chatShown),
+                globalStore.get(unreadHoldAtom)
+            ),
             new Set([...nestedIds(lineage, agents), ...pairJudgeIds(pairs, sleepingRestingJudges(resting, agents))]),
             prevCompacting.current,
             wokeLast.current
@@ -197,6 +202,34 @@ export function markTurnsUnread(agentId: string, count: number): void {
     openedAt.delete(agentId);
     globalStore.set(unreadHoldAtom, new Set([...globalStore.get(unreadHoldAtom), agentId]));
     globalStore.set(unreadMarkedAtom, new Set([...globalStore.get(unreadMarkedAtom), agentId]));
+}
+
+/** A row menu's "Mark as unread": the agent's last finished turn counts unread again. On screen it holds as Chat's
+ *  "Mark unread from here" does (markTurnsUnread); off screen there is nothing to hold, and coming back reads it as any
+ *  unread turn. */
+export function markLastTurnUnread(model: AgentsViewModel, agentId: string): void {
+    const shown = viewingIds(
+        true,
+        globalStore.get(model.surfaceAtom) === "agent",
+        globalStore.get(centerModeAtom),
+        globalStore.get(model.focusIdAtom),
+        globalStore.get(agentGridAtom)
+    ).has(agentId);
+    if (shown) {
+        markTurnsUnread(agentId, 1);
+        return;
+    }
+    const next = new Map(globalStore.get(unreadAgentsAtom));
+    next.set(agentId, 1);
+    globalStore.set(unreadAgentsAtom, next);
+    openedAt.delete(agentId);
+    globalStore.set(unreadMarkedAtom, new Set([...globalStore.get(unreadMarkedAtom), agentId]));
+}
+
+/** A row menu's "Mark as read": the agent's count is gone, and so is any hold a mark left on it. */
+export function markAllRead(agentId: string): void {
+    releaseUnreadHold(agentId);
+    readTurns(agentId, 0);
 }
 
 /** The person scrolled the agent's Chat down after marking it unread: from here its Chat reads turns as they come into view. */

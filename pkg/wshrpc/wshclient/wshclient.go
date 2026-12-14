@@ -1214,6 +1214,12 @@ func GetClaudeSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandGetClaudeSess
 	return resp, err
 }
 
+// command "getclaudesettingsmodel", wshserver.GetClaudeSettingsModelCommand
+func GetClaudeSettingsModelCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (string, error) {
+	resp, err := sendRpcRequestCallHelper[string](w, "getclaudesettingsmodel", nil, opts)
+	return resp, err
+}
+
 // command "getconsumers", wshserver.GetConsumersCommand
 func GetConsumersCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandGetConsumersRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGetConsumersRtnData](w, "getconsumers", nil, opts)
@@ -2118,6 +2124,17 @@ func ResumeRunCommand(w *wshutil.WshRpc, data wshrpc.CommandPauseRunData, opts *
 	return err
 }
 
+// command "reviewsidebar", wshserver.ReviewSidebarCommand
+func ReviewSidebarCommand(w *wshutil.WshRpc, data wshrpc.CommandReviewSidebarData, opts *wshrpc.RpcOpts) chan wshrpc.RespOrErrorUnion[wshrpc.SidebarReviewResult] {
+	return sendRpcRequestResponseStreamHelper[wshrpc.SidebarReviewResult](w, "reviewsidebar", data, opts)
+}
+
+// command "reviewsidebarkeep", wshserver.ReviewSidebarKeepCommand
+func ReviewSidebarKeepCommand(w *wshutil.WshRpc, data wshrpc.CommandReviewSidebarKeepData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "reviewsidebarkeep", data, opts)
+	return err
+}
+
 // command "reviewtokenestimates", wshserver.ReviewTokenEstimatesCommand
 func ReviewTokenEstimatesCommand(w *wshutil.WshRpc, data wshrpc.CommandReviewTokenEstimatesData, opts *wshrpc.RpcOpts) (*wshrpc.CommandReviewTokenEstimatesRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandReviewTokenEstimatesRtnData](w, "reviewtokenestimates", data, opts)
@@ -2500,6 +2517,18 @@ func StudyPromptCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyPromptData, o
 	return resp, err
 }
 
+// command "studyread", wshserver.StudyReadCommand
+func StudyReadCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.StudyRead, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyRead](w, "studyread", nil, opts)
+	return resp, err
+}
+
+// command "studyreadcheck", wshserver.StudyReadCheckCommand
+func StudyReadCheckCommand(w *wshutil.WshRpc, data wshrpc.CommandStudyReadCheckData, opts *wshrpc.RpcOpts) (*wshrpc.StudyRead, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.StudyRead](w, "studyreadcheck", data, opts)
+	return resp, err
+}
+
 // command "studyreportretry", wshserver.StudyReportRetryCommand
 func StudyReportRetryCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "studyreportretry", nil, opts)
@@ -2743,5 +2772,17 @@ func WriteTempFileCommand(w *wshutil.WshRpc, data wshrpc.CommandWriteTempFileDat
 // command "xmastree", wshserver.XmasTreeCommand
 func XmasTreeCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.XmasTreeData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.XmasTreeData](w, "xmastree", nil, opts)
+	return resp, err
+}
+
+// command "zedfind", wshserver.ZedFindCommand
+func ZedFindCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandZedFindRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandZedFindRtnData](w, "zedfind", nil, opts)
+	return resp, err
+}
+
+// command "zedopen", wshserver.ZedOpenCommand
+func ZedOpenCommand(w *wshutil.WshRpc, data wshrpc.CommandZedOpenData, opts *wshrpc.RpcOpts) (*wshrpc.CommandZedOpenRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandZedOpenRtnData](w, "zedopen", data, opts)
 	return resp, err
 }

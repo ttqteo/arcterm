@@ -33,7 +33,8 @@ const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visibl
 const BAR_BUTTON = `flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-muted hover:bg-surface-hover hover:text-primary ${FOCUS_RING}`;
 
 // The chip and the marker are buttons inside the bar that is the drag handle: a press on one is a click, never the start
-// of a drag of the bar (a prevented mousedown starts none)
+// of a drag of the bar (a prevented mousedown starts none). The cell's focus-on-mousedown leaves them alone
+// (CELL_BAR_OWN_PRESS, agentsurface.tsx): it would swap this bar for the header, and the click would never run.
 const noDragStart = (e: React.MouseEvent) => e.preventDefault();
 
 // The ◇ chip of an agent linked to an initiative: its title and `done/total` (the header's chip, one source for the count:

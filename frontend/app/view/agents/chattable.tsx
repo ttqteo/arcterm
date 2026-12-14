@@ -5,6 +5,7 @@ import { CopyButton } from "@/app/element/copybutton";
 import { tableClipboard } from "@/app/element/markdown-table";
 import type { Element } from "hast";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { planColumns, type ColumnMeasure } from "./tablecolumns";
 
 // th/td padding, left plus right (tailwindsetup.css .agent-md th, td), and the wrap's border
@@ -13,6 +14,43 @@ const WRAP_BORDER = 2;
 
 let canvas: HTMLCanvasElement | null = null;
 
+// Each table measured itself in its own layout effect, between the effects of the rest of Chat that write to the page,
+// so each one forced the page's style and layout again; beside a long Chat its tables' measures were the largest part
+// of opening it (~0.4 s, 2026-12-13). The tables a commit mounts are measured in one pass after its effects: every read
+// first, then every table's widths in one render, still before the frame is drawn.
+const pendingMeasures = new Set<() => void>();
+let measuresQueued = false;
+// the fonts read during one pass, by what decides an element's font, so a pass reads each kind of cell text once
+let passFonts: Map<string, string> | null = null;
+
+function measureSoon(measure: () => void) {
+    pendingMeasures.add(measure);
+    if (measuresQueued) {
+        return;
+    }
+    measuresQueued = true;
+    queueMicrotask(() => {
+        measuresQueued = false;
+        const measures = [...pendingMeasures];
+        pendingMeasures.clear();
+        passFonts = new Map();
+        try {
+            flushSync(() => {
+                for (const m of measures) {
+                    m();
+                }
+            });
+        } finally {
+            passFonts = null;
+        }
+    });
+}
+
+// what an element's font follows here: its tag and classes, its own style, and whether it sits in a header cell
+function fontKey(el: globalThis.Element): string {
+    return `${el.tagName}|${el.getAttribute("class") ?? ""}|${el.getAttribute("style") ?? ""}|${el.closest("th") != null}`;
+}
+
 // each cell's text on one line, measured in the font it draws in: a code span in its own font plus its padding
 function measureTable(table: HTMLTableElement): ColumnMeasure[] {
     canvas ??= document.createElement("canvas");
@@ -20,14 +58,28 @@ function measureTable(table: HTMLTableElement): ColumnMeasure[] {
     if (ctx == null) {
         return [];
     }
-    const fonts = new Map<globalThis.Element, string>();
+    const fonts = passFonts ?? new Map<string, string>();
+    // the table's own font is part of each key: a table in a smaller card inherits a smaller one
+    const around = getComputedStyle(table).font;
     const fontOf = (el: globalThis.Element) => {
-        let f = fonts.get(el);
+        const key = `${around}|${fontKey(el)}`;
+        let f = fonts.get(key);
         if (f == null) {
             f = getComputedStyle(el).font;
-            fonts.set(el, f);
+            fonts.set(key, f);
         }
         return f;
+    };
+    // a code span's left plus right padding, kept beside the fonts under its own key
+    const padOf = (el: globalThis.Element) => {
+        const key = `pad|${around}|${fontKey(el)}`;
+        let p = fonts.get(key);
+        if (p == null) {
+            const s = getComputedStyle(el);
+            p = String(parseFloat(s.paddingLeft) + parseFloat(s.paddingRight));
+            fonts.set(key, p);
+        }
+        return Number(p);
     };
     const cols: ColumnMeasure[] = [];
     Array.from(table.rows).forEach((row, r) => {
@@ -41,8 +93,7 @@ function measureTable(table: HTMLTableElement): ColumnMeasure[] {
                 if (n.nodeType === Node.ELEMENT_NODE) {
                     const el = n as HTMLElement;
                     if (el.tagName === "CODE") {
-                        const s = getComputedStyle(el);
-                        width += parseFloat(s.paddingLeft) + parseFloat(s.paddingRight);
+                        width += padOf(el);
                     }
                     continue;
                 }
@@ -98,21 +149,28 @@ export function MdTable({ node, children }: { node?: Element; children?: ReactNo
         if (box == null || table == null) {
             return;
         }
-        let cols = measureTable(table);
+        let cols: ColumnMeasure[] | null = null;
         let alive = true;
         const plan = () => {
+            if (cols == null) {
+                return;
+            }
             const avail = box.clientWidth - WRAP_BORDER - cols.length * CELL_PAD;
             const next = planColumns(cols, avail);
             setWidths((prev) => (sameWidths(prev, next) ? prev : next));
         };
-        plan();
-        // a web font still loading measures in its fallback: measure again once it lands
-        document.fonts?.ready.then(() => {
+        const measure = () => {
             if (alive) {
                 cols = measureTable(table);
                 plan();
             }
-        });
+        };
+        measureSoon(measure);
+        // a web font still loading measures in its fallback: measure again once it lands. With every font loaded (once
+        // the app has drawn its first Chat) there is nothing to wait for, and measuring again only doubled the work
+        if (document.fonts != null && document.fonts.status !== "loaded") {
+            void document.fonts.ready.then(() => measureSoon(measure));
+        }
         const ro = new ResizeObserver(plan);
         ro.observe(box);
         return () => {

@@ -39,15 +39,145 @@ and a picture given to a line that is not big.
   ones that slept last after them. It reads that machine only when you open the block or press its refresh, and an
   agent's row opens a page with its last answer and a box to send it a prompt.
 
-### Fixed
-
-- On a Mac, a `tailscale serve` left behind by an arcterm that quit badly no longer blocks the peer port (or remote
-  mode) from opening again.
-
 ### Changed
 
 - In the chat box's `@` picker, `@m` lists your other machine's agents straight away, and `@d:` stands for the
   machine whose name starts with `d`; the list is read when the box opens, so it shows without a wait.
+- **Blocks inside blocks**, in the Agent list's By work: right-click a block's divider and pick Move into… to keep it as a
+  block of its own inside another one (evo-read and evo-pov inside thesis, say). It is drawn a step in under its parent's
+  divider and folds with it; drag its divider to a gap outside the parent to put it back. An initiative's block has Move
+  into… in its menu too, and nothing else. <!-- big --> <!-- shot: none -->
+- **Open in new window**, the first row of the ⋯ menu of Code's path bar and of the agent panel's File tab, opens the
+  file in a light window of its own, at the same view and line, to read beside your work or on a second screen: Preview
+  (diagrams and links work, and a link stays in the window, with Back and Forward), Source with Wrap, or Diff, refreshed
+  when the file changes, with Ctrl+F to find in any of them. Pin it to keep it over other apps; open as many as you
+  like; Open in Code brings the main window back to the file to edit it. <!-- big --> <!-- shot: none -->
+- With Zed installed, a file link's right-click menu has Open in Zed (the file at its line, in a window on the agent's
+  folder), Open folder in Zed and Show change in Zed. Zed stays open when arcterm quits.
+- A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place;
+  the review and the builder check still open in the center.
+
+### Fixed
+
+- In a split, clicking the ◇ initiative chip or the Brainstorm icon on a cell you had not focused now opens its tab on
+  the right; before, the click only focused the cell.
+- A document's Outline lights its last heading when you scroll to the end, even when that last section is short, and
+  picking the first heading scrolls to the very top, so a frontmatter card above it shows.
+- On a Mac, a `tailscale serve` left behind by an arcterm that quit badly no longer blocks the peer port (or remote
+  mode) from opening again.
+
+## 1.18.19 — 2026-12-14
+
+### Added
+
+- **Review**, a button in the app bar beside the project switcher on the Agent surface, goes through every agent in the
+  sidebar for you: a small model reads each one and writes what it did and what is left, and suggests Archive or Keep.
+  Flip any agent's Archive / Keep switch, then one press archives the ones set to Archive. The ones you keep rest in "Kept
+  earlier" until they have a new turn. <!-- try: review-sidebar --> <!-- big --> <!-- shot: 1.19.0-sidebar-review.webp -->
+- A board's drawings row has ‹ › buttons that step to the drawing before or after.
+- Right-click an agent in the sidebar to Mark as unread, or Mark as read when it has unread turns.
+- Double-click any resize edge to put the panel back to its default size: the right panel, the Diff panel and its
+  log split, the brainstorm rail, the Code sidebar and the Code side column.
+- The model menu's More models lists Mythos 5.2 and Mythos 5.1, for accounts that have Mythos.
+
+### Changed
+
+- A click on a For later row in Jarvis opens the session in a Quick look dialog, so you stay on Jarvis. Its Open
+  button still takes you to the full session.
+- In the sidebar, a chain of agents that wait on each other now nests level by level: an agent waiting on an agent
+  that itself waits sits one step further in, instead of staying at the top with "waits on …".
+- Close agent is now called Archive: it stops the agent and keeps its conversation in History, where `Ctrl+Shift+T`
+  brings it back. Under it, a red Delete stops a Claude agent and moves its conversation to the trash in one step
+  (not for an agent in a run). Picked rows, finished runs, a landed run's ✓ and the Chat chip say Archive too.
+- In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
+- The ports of an agent's running dev servers sit on their own line in the sidebar, so more of them show.
+- A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the
+  view fits a whole drawing instead of the pan and zoom you left. The panel comes back as it was when the board closes.
+- A file's header in Code and in the agent panel's File tab is quieter and the same in both: the path reads as folders
+  and a bold file name (a folder in Code shows it in Files), Preview, Source and Diff are icons, and Wrap, Blame, Pin,
+  Back to the top, Open in Diff and the copy items moved into a `⋯` menu that shows what is on and its key.
+- `Ctrl+Shift+F` on the Agent surface now opens Code's Search on the focused agent's folder, with the search box
+  focused, from the terminal or Chat alike. It no longer opens the Transcript tab: click the tab instead.
+
+### Fixed
+
+- At a narrow window (under 1200px) the app bar fits again, so the window's Close button stays on screen: the list mode
+  shows its icon only, and the RAM chip reads `10 GB · 58%` (its tooltip has the full words).
+- A file name in a Chat reply now opens when the agent reached the file with `cd` into another folder, such as the main
+  checkout from a worktree, instead of saying "File not found".
+- An old agent in the sidebar that you have not written to no longer jumps to the top of its block when a new agent
+  starts.
+- In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.
+- Usage no longer sits on grey placeholders for 15–25 seconds the first time you open it after arcterm starts: arcterm
+  reads the last four weeks of history in the background a couple of minutes after it starts.
+
+## 1.18.18 — 2026-12-14
+
+### Changed
+
+- The Agent sidebar is 280px wide again, down from 320px, so Chat has more room.
+- Chat's stop button is now a plain filled square, with no white button around it.
+
+## 1.18.17 — 2026-12-14
+
+### Added
+
+- **Context popover** in Chat: click the ring at the right of the footer to see what fills the context, as a stacked bar
+  and one row per group (Messages, System tools, Memory files, Skills, MCP …), each with its share of the window. A
+  group opens to its files, skills or servers. Under them it shows how long the cache stays warm, the free space and
+  what autocompact keeps, with Compact and Refresh. The first open reads the breakdown from Claude Code's `/context`
+  (about 30 s, beside the agent). The footer's left now also shows the git branch and the session's total tokens.
+  <!-- big --> <!-- shot: 1.19.0-chat-context-popover.webp -->
+
+### Changed
+
+- The English study pill in Chat's footer reads "English" instead of "English only · all agents"; hover it for the
+  details.
+### Changed
+
+- The nav rail can drop its labels to take less room: right-click the rail, or Settings → Appearance → Nav rail → Show
+  labels. Each icon still names itself on hover.
+- Chat shows one button at a time while the agent works: Stop with an empty box, Send once you type. Esc still stops
+  the agent.
+- By work forgets a block once its last open or asleep agent closes: an old session you resume later no longer brings
+  its block name back.
+- The Agent sidebar is one fixed 320px wide, so titles show more. It no longer shrinks when you turn RAM or Tokens off.
+
+## 1.18.16 — 2026-12-14
+
+### Changed
+
+- New agent's Model button names the model Default runs on, from the `model` in `~/.claude/settings.json`
+  ("Model: Default · Opus 5.5"), and the Default row in its menu says where it comes from. Default still adds no
+  `--model`, and an edit to settings.json shows the next time you open the menu.
+- Chat's Send button is a filled square in the accent colour, dimmed until there is something to send; Stop beside it
+  is a square too.
+
+## 1.18.15 — 2026-12-14
+
+### Added
+
+- **Listen** under a study reply: it reads the reply aloud part by part, the part being read tinted so your eye can follow
+  the voice, and skips code, tables and cards. Press Stop, or Listen on another reply, to end it. Without a voice on this
+  machine the button is greyed and says why. <!-- big --> <!-- shot: 1.19.0-study-listen.webp -->
+- **Slow read**: one long reply of your own agents a day, on the Study surface's new Read tab. You read it one part at a
+  time (Listen and `w` to add a word work there too), then say in a sentence or two what it was about, and a quick check
+  tells you whether you got the main point. Today's Slow read card, the Study tab's dot, the Overview's Slow reads tile
+  and a step of the Study tour all point to it. The text stays on this machine, never in your synced notes.
+  <!-- try: go:study --> <!-- big --> <!-- shot: 1.19.0-study-read.webp -->
+
+### Changed
+
+- In By work, a folded block also keeps its working agents and those with a turn you have not read in view, besides
+  the agent you have open and any asking you, so collapsing a group hides only the quiet ones. Unread turns now show on
+  those rows instead of a count on the folded divider.
+
+### Fixed
+
+- Opening a long Chat holds up the window for less time, up to half as long on a very long one: its tables and the
+  pinned prompt bar no longer make the whole conversation lay out again.
+- Study rail: Today and Notebook scroll their last row clear of Jarvis's hologram in the window's corner. On a
+  short window the hologram covered the English hours' Off switch, and pressing it opened Jarvis instead.
 
 ## 1.18.14 — 2026-12-13
 
@@ -74,8 +204,6 @@ and a picture given to a line that is not big.
 
 - Agents: closing a pinned agent unpins it, so resuming its session later brings it back unpinned; it used to come
   back pinned at the top of its folder. Sleeping still keeps the pin.
-
-## 1.18.12 — 2026-12-13
 - Clicks no longer freeze the window for a moment while a long Chat is open: each press and each release made the whole
   window redraw its styles, up to a third of a second apiece.
 

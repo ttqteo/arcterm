@@ -8,6 +8,8 @@
 
 import { nextTab } from "@/app/view/agents/agentrailtabs";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
+import { scrollRoomAboveHologram } from "@/app/view/jarvis/hologrammodel";
+import { hologramCornerPxAtom } from "@/app/view/jarvis/petstore";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
@@ -70,6 +72,9 @@ export function StudyRail({ model }: { model: AgentsViewModel }) {
     useEffect(() => startStudyFeed(), []);
     const [sub, setSub] = useAtom(studyRailSubAtom);
     const dot = studyTabDot(useAtomValue(studyStateAtom));
+    // Jarvis's corner hologram is a button over the window's bottom-right corner, which is the foot of this pane: the
+    // pane keeps room under its last row so the row scrolls up clear of it, while the hologram is drawn
+    const roomAboveHologram = scrollRoomAboveHologram(useAtomValue(hologramCornerPxAtom));
     const strip = useRef<HTMLDivElement>(null);
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") {
@@ -107,6 +112,7 @@ export function StudyRail({ model }: { model: AgentsViewModel }) {
                 role="tabpanel"
                 aria-labelledby={`study-sub-${sub}`}
                 className="min-h-0 flex-1 overflow-y-auto p-[14px] [scrollbar-gutter:stable]"
+                style={roomAboveHologram > 0 ? { paddingBottom: 14 + roomAboveHologram } : undefined}
             >
                 {sub === "today" ? <StudyTodayView model={model} /> : <StudyNotebookView model={model} />}
             </div>

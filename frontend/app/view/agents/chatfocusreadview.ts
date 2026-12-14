@@ -130,33 +130,42 @@ function proseBlocks(el: Element, out: FocusBlock[]): void {
     }
 }
 
+/** One chat item's blocks, in document order: a reply's prose blocks and its other parts (cards), or, for your message
+ *  and any other row, the row as one block. Nothing for an item that is not drawn, one still being written or one that
+ *  waits on you. Focus read walks the conversation with it (collectBlocks); study's Listen reads one reply with it. */
+export function replyBlocks(item: Element): FocusBlock[] {
+    const out: FocusBlock[] = [];
+    if (!shown(item) || item.matches(SKIP)) {
+        return out;
+    }
+    const reply = item.querySelector(":scope > [data-chat-agent]");
+    if (reply != null) {
+        for (const part of Array.from(reply.children)) {
+            if (!shown(part) || holdsAny(part, LIVE) || holdsAny(part, WAITS)) {
+                continue;
+            }
+            const prose = part.querySelector("[data-chat-prose]");
+            if (prose != null) {
+                proseBlocks(prose, out);
+            } else {
+                out.push({ el: part, kind: "card", extra: [] });
+            }
+        }
+        return out;
+    }
+    if (holdsAny(item, LIVE) || holdsAny(item, WAITS)) {
+        return out;
+    }
+    const you = item.querySelector("[data-chat-you][data-user-prompt]");
+    out.push({ el: item, kind: you != null ? "you" : "card", extra: [] });
+    return out;
+}
+
 /** The conversation's blocks, in document order. */
 export function collectBlocks(root: Element): FocusBlock[] {
     const out: FocusBlock[] = [];
     for (const row of Array.from(root.children)) {
-        if (!shown(row) || row.matches(SKIP)) {
-            continue;
-        }
-        const reply = row.querySelector(":scope > [data-chat-agent]");
-        if (reply != null) {
-            for (const part of Array.from(reply.children)) {
-                if (!shown(part) || holdsAny(part, LIVE) || holdsAny(part, WAITS)) {
-                    continue;
-                }
-                const prose = part.querySelector("[data-chat-prose]");
-                if (prose != null) {
-                    proseBlocks(prose, out);
-                } else {
-                    out.push({ el: part, kind: "card", extra: [] });
-                }
-            }
-            continue;
-        }
-        if (holdsAny(row, LIVE) || holdsAny(row, WAITS)) {
-            continue;
-        }
-        const you = row.querySelector("[data-chat-you][data-user-prompt]");
-        out.push({ el: row, kind: you != null ? "you" : "card", extra: [] });
+        out.push(...replyBlocks(row));
     }
     return out;
 }

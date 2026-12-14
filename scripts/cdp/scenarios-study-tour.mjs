@@ -2,10 +2,10 @@
 // first-time tour (frontend/app/view/study/studytourview.tsx, its steps in studytour.ts).
 //
 //   study-tour: 1 first open: with the first-open flag cleared, opening the Study surface shows the tour at once: the first card
-//   of eight ("1 / 8", Turn on English only), centered since its place is on the Agent surface, Back disabled, and the flag set
+//   of nine ("1 / 9", Turn on English only), centered since its place is on the Agent surface, Back disabled, and the flag set
 //   as it shows. 2 words: Next four times reaches the Words step, which lights the Words tab (the lit box holds the tab, the card
-//   sits below it and clear of it, "Space" written out in the body) and the Overview and Test steps after it each light their
-//   own tab; the arrow keys and Enter step too. 3 study agent: the last step lights New study agent, its button reads Done, and
+//   sits below it and clear of it, "Space" written out in the body) and the Read, Overview and Test steps after it each light
+//   their own tab; the arrow keys and Enter step too. 3 study agent: the last step lights New study agent, its button reads Done, and
 //   its body names /study and where the tour comes back. 4 close: Escape ends the tour, sets the flag and leaves the surface
 //   where it was; going home and back to Study shows no tour. 5 again: Tips' Take the tour again starts at step 1 again, and
 //   Close ends it. 6 done: the last step's Done ends the tour.
@@ -56,13 +56,14 @@ const WORD = {
     lapses: 0,
 };
 
-// the eight steps in order, with what each lights (null: the card shows in the middle)
+// the nine steps in order, with what each lights (null: the card shows in the middle)
 const STEPS = [
     { id: "study:toggle", lit: null },
     { id: "study:correction", lit: null },
     { id: "study:say", lit: null },
     { id: "study:today", lit: null },
     { id: "study:words", lit: '[data-study-tab-btn="words"]' },
+    { id: "study:read", lit: '[data-study-tab-btn="read"]' },
     { id: "study:overview", lit: '[data-study-tab-btn="overview"]' },
     { id: "study:test", lit: '[data-study-tab-btn="test"]' },
     { id: "study:agent", lit: "[data-study-new-agent]" },
@@ -213,7 +214,7 @@ export default function (kit) {
             return globalStore.get(T.studyTourAtom);`
         );
     const isTourUp = (h) => h.ev(`!!document.querySelector("[data-study-tour-view]")`);
-    // Next, with the mouse, until the card is on `step` (at most the eight there are)
+    // Next, with the mouse, until the card is on `step` (at most the nine there are)
     async function clickNextTo(h, stepId) {
         for (let i = 0; i < STEPS.length; i++) {
             const now = await h.ev(`document.querySelector("[data-study-tour-card]")?.getAttribute("data-study-tour-step") ?? null`);
@@ -288,11 +289,11 @@ export default function (kit) {
                 const first = STEPS[0];
                 await shot(h, "1-first");
                 rec(
-                    `${name}: with the flag cleared, opening Study shows the tour's first card at once: step "${first.id}", "1 / 8", Turn on English only, in the middle of the window (its place is on the Agent surface), no box lit, Back disabled, Close and Next there, and study.tour.offered set to true as it shows`,
+                    `${name}: with the flag cleared, opening Study shows the tour's first card at once: step "${first.id}", "1 / 9", Turn on English only, in the middle of the window (its place is on the Agent surface), no box lit, Back disabled, Close and Next there, and study.tour.offered set to true as it shows`,
                     shown &&
                         got?.kind === "center" &&
                         got.step === first.id &&
-                        got.count === "1 / 8" &&
+                        got.count === "1 / 9" &&
                         got.title === "Turn on English only" &&
                         got.spots === 0 &&
                         got.cardCentered === true &&
@@ -314,30 +315,32 @@ export default function (kit) {
                 for (let i = 1; i < 4; i++) {
                     await click(h, `document.querySelector("[data-study-tour-next]")`);
                     const got = await read(null);
-                    stepped.push({ id: STEPS[i].id, ok: got?.step === STEPS[i].id && got.kind === "center" && got.count === `${i + 1} / 8` });
+                    stepped.push({ id: STEPS[i].id, ok: got?.step === STEPS[i].id && got.kind === "center" && got.count === `${i + 1} / 9` });
                 }
                 const reached = await clickNextTo(h, "study:words");
                 await polishNap(400);
                 const words = await read(STEPS[4].lit);
                 await shot(h, "2-words");
-                // the keys: → goes on to Overview, ← back to Words, Enter on again
+                // the keys: → goes on to Read, ← back to Words, Enter on again
                 await pressRight(h);
                 const afterRight = await read(STEPS[5].lit);
                 await pressLeft(h);
                 const afterLeft = await read(STEPS[4].lit);
                 await pressEnter(h);
                 const afterEnter = await read(STEPS[5].lit);
-                // Overview, then Test, each lighting its tab
-                const overview = afterEnter;
+                // Read, then Overview, then Test, each lighting its tab
+                const readStep = afterEnter;
                 await click(h, `document.querySelector("[data-study-tour-next]")`);
-                const test = await read(STEPS[6].lit);
+                const overview = await read(STEPS[6].lit);
+                await click(h, `document.querySelector("[data-study-tour-next]")`);
+                const test = await read(STEPS[7].lit);
                 rec(
-                    `${name}: Next goes through the three more cards in the middle of the window (2/8 to 4/8); the fifth, Words ("5 / 8"), lights the Words tab: the lit box holds the tab, the card sits below it, clear of it and inside the window, and its body names Space with no {token} left; → goes on to Overview, ← back, Enter on again; Overview and Test each light their own tab; Back is enabled`,
+                    `${name}: Next goes through the three more cards in the middle of the window (2/9 to 4/9); the fifth, Words ("5 / 9"), lights the Words tab: the lit box holds the tab, the card sits below it, clear of it and inside the window, and its body names Space with no {token} left; → goes on to Read ("6 / 9", Read slowly), ← back, Enter on again; Read, Overview and Test each light their own tab; Back is enabled`,
                     stepped.every((s) => s.ok) &&
                         reached &&
                         words?.kind === "spot" &&
                         words.step === "study:words" &&
-                        words.count === "5 / 8" &&
+                        words.count === "5 / 9" &&
                         words.title === "Review your words" &&
                         words.spots === 1 &&
                         words.litInside === true &&
@@ -346,10 +349,17 @@ export default function (kit) {
                         words.backDisabled === false &&
                         /Space/.test(words.body) &&
                         !/[{}]/.test(words.body) &&
-                        afterRight?.step === "study:overview" &&
+                        afterRight?.step === "study:read" &&
                         afterLeft?.step === "study:words" &&
-                        afterEnter?.step === "study:overview" &&
-                        overview?.kind === "spot" &&
+                        afterEnter?.step === "study:read" &&
+                        readStep?.kind === "spot" &&
+                        readStep.count === "6 / 9" &&
+                        readStep.title === "Read slowly" &&
+                        readStep.litInside === true &&
+                        readStep.cardClear === true &&
+                        readStep.cardInWindow === true &&
+                        overview?.step === "study:overview" &&
+                        overview.kind === "spot" &&
                         overview.litInside === true &&
                         overview.cardClear === true &&
                         test?.step === "study:test" &&
@@ -359,7 +369,7 @@ export default function (kit) {
                         test.cardInWindow === true &&
                         // the surface stayed on its tab: the arrows stepped the tour, not the tab strip
                         test.tab === "overview",
-                    { stepped, words, afterRight: afterRight?.step, afterLeft: afterLeft?.step, afterEnter: afterEnter?.step, overview, test }
+                    { stepped, words, afterRight: afterRight?.step, afterLeft: afterLeft?.step, afterEnter: afterEnter?.step, readStep, overview, test }
                 );
             });
 
@@ -367,14 +377,14 @@ export default function (kit) {
             await run("3. study agent", async (name) => {
                 const reached = await clickNextTo(h, "study:agent");
                 await polishNap(400);
-                const got = await read(STEPS[7].lit);
+                const got = await read(STEPS[8].lit);
                 await shot(h, "3-agent");
                 rec(
-                    `${name}: the last card ("8 / 8", Practice with a tutor) lights New study agent: the lit box holds the button, the card is clear of it and inside the window; its body names /study and Tips, and its Next button reads Done`,
+                    `${name}: the last card ("9 / 9", Practice with a tutor) lights New study agent: the lit box holds the button, the card is clear of it and inside the window; its body names /study and Tips, and its Next button reads Done`,
                     reached &&
                         got?.kind === "spot" &&
                         got.step === "study:agent" &&
-                        got.count === "8 / 8" &&
+                        got.count === "9 / 9" &&
                         got.spots === 1 &&
                         got.litInside === true &&
                         got.cardClear === true &&
@@ -418,14 +428,14 @@ export default function (kit) {
                 const afterClose = await isTourUp(h);
                 const idx = await tourIndex(h);
                 rec(
-                    `${name}: the Tips tab has a "Take the tour again" link and no tour showing; clicking it shows step 1 again ("1 / 8", Turn on English only) over the Tips tab, and Close ends it`,
+                    `${name}: the Tips tab has a "Take the tour again" link and no tour showing; clicking it shows step 1 again ("1 / 9", Turn on English only) over the Tips tab, and Close ends it`,
                     tipsOpen &&
                         linkText === "Take the tour again" &&
                         quiet === false &&
                         clicked &&
                         shown &&
                         got?.step === "study:toggle" &&
-                        got.count === "1 / 8" &&
+                        got.count === "1 / 9" &&
                         got.kind === "center" &&
                         got.tab === "tips" &&
                         closeClicked &&
@@ -440,7 +450,7 @@ export default function (kit) {
                 await click(h, `document.querySelector("[data-study-tour-again]")`);
                 await polishWaitFor(h, `!!document.querySelector("[data-study-tour-card]")`, SHORT_MS);
                 const reached = await clickNextTo(h, "study:agent");
-                const last = await read(STEPS[7].lit);
+                const last = await read(STEPS[8].lit);
                 const doneClicked = await click(h, `document.querySelector("[data-study-tour-next]")`);
                 const afterDone = await isTourUp(h);
                 const idx = await tourIndex(h);

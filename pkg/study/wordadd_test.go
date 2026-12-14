@@ -251,6 +251,45 @@ func TestWordAddAHandOrChatWordIsTaggedYouAddedNotWaitingAndDueTomorrow(t *testi
 	}
 }
 
+// a word picked in the Read tab's text (source read) is stored as a hand or a chat word is: it is the person's own pick, so
+// it carries the tag "you added", is never held back behind the day's list and is due from the start of the next day
+func TestWordAddAReadWordIsTaggedYouAdded(t *testing.T) {
+	e := newWaSvc(t, false, waFill)
+	ctx := context.Background()
+	// today has a list that holds one word, so a New word that is not on it waits
+	if err := e.svc.vault.AddWords([]wshrpc.StudyWord{{Word: "alpha", Def: "d", Source: wshrpc.StudySource_Reply}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(e.svc.vault.dailyPath("2026-12-09"), dailyList{Date: "2026-12-09", Words: []string{"alpha"}}); err != nil {
+		t.Fatal(err)
+	}
+	tomorrow := time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC).UnixMilli()
+
+	sentence := "The cache is rebuilt only when a file changes."
+	got, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "rebuilt", Sentence: sentence, Source: wshrpc.StudySource_Read})
+	if err != nil || got.Existed {
+		t.Fatalf("WordAdd = %+v, %v, want a new word", got, err)
+	}
+	w := got.Word
+	if w.Source != wshrpc.StudySource_Read || w.Sentence != sentence || fmt.Sprint(w.Tags) != "["+TagYouAdded+"]" || w.Waiting || w.Due != tomorrow {
+		t.Errorf("the card = %+v, want source read, its sentence, the tag %q, not waiting, due %d", w, TagYouAdded, tomorrow)
+	}
+	if stored := waWord(t, e.svc, "rebuilt"); stored.Source != wshrpc.StudySource_Read || fmt.Sprint(stored.Tags) != "["+TagYouAdded+"]" {
+		t.Errorf("the notebook holds %+v, want source read and the tag %q", stored, TagYouAdded)
+	}
+	if e.events.words() < 1 {
+		t.Error("the add published no words event")
+	}
+	// the same word again is the word the notebook has
+	if again, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "Rebuilt", Source: wshrpc.StudySource_Read}); err != nil || !again.Existed {
+		t.Errorf("a second add = %+v, %v, want Existed", again, err)
+	}
+	// a source nobody knows is still refused
+	if _, err := e.svc.WordAdd(ctx, wshrpc.CommandStudyWordAddData{Word: "x", Source: "listen"}); err == nil {
+		t.Error("a word with source listen was added")
+	}
+}
+
 func TestWordAddSavesAtOnceAndFillsInTheBackground(t *testing.T) {
 	e := newWaSvc(t, true, waFill)
 	ctx := context.Background()

@@ -41,10 +41,14 @@ export const blockOrderAtom = atomWithStorage<string[]>("agent.tree.blockorder",
 // agent id -> the key of the item that moves with it (treeorder.ts agentItemKeys), as the list last drew it: the tree sets
 // it on each layout, so a send needs no rows of its own to move the right item
 let agentItems: ReadonlyMap<string, string> = new Map();
+// the item keys (treeItemKey) the list last drew, so a send that fills the order cuts dead keys first (capOrder)
+let liveItems: ReadonlySet<string> = new Set();
 
-/** The tree's layout tells which item each agent it draws belongs to (AgentTree, on each layout). */
-export function setAgentItems(items: ReadonlyMap<string, string>): void {
+/** The tree's layout tells which item each agent it draws belongs to, and which items it draws (AgentTree, on each
+ *  layout). */
+export function setAgentItems(items: ReadonlyMap<string, string>, itemKeys: readonly string[]): void {
     agentItems = items;
+    liveItems = new Set(itemKeys);
 }
 
 /** A message you sent to the agent (useAgentSend, Chat's answer to its question): its item goes to the front of the
@@ -53,7 +57,7 @@ export function setAgentItems(items: ReadonlyMap<string, string>): void {
 export function bumpAgentInTree(agentId: string): void {
     const key = agentItems.get(agentId) ?? `agent:${agentId}`;
     const stored = globalStore.get(treeOrderAtom);
-    const next = bumpKey(stored, key);
+    const next = bumpKey(stored, key, liveItems);
     if (next === stored) {
         return;
     }

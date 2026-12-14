@@ -46,6 +46,7 @@ Design spec: [`docs/superpowers/specs/2026-07-03-keyboard-operability-design.md`
 | `Mod`+`N` | New agent: opens the New dialog on an agent row |
 | `Mod`+`Shift`+`R` | New run: opens the New dialog on a run row |
 | _(no chord)_ | New council: opens the council Setup in the project of the agent in focus, else the first registered project. From Search → Start → "New council…" (or `wsh ui do new-council`), or New → **Council** with a project picked, which opens Setup in that project. No chord: a council costs several million tokens, so it is never a keystroke away |
+| _(no chord)_ | Review the sidebar: opens a page on the Agent surface that reads every agent in the sidebar (a small model writes a one-line summary of each, and suggests Close or Keep), with a Close / Keep switch per agent and one **Close N agents** button. From Search → "Review the sidebar" (or `wsh ui do review-sidebar`, or What's new's Try it), or the **Review** button in the app bar beside the project switcher, on the Agent surface. Opening an agent from a row shows its Chat and the button reads **Back to review**, which brings the page back with your picks; `Esc` or **Cancel** ends the review and writes nothing. No chord: each open can start small-model reads, so it is never a keystroke away |
 | _(no chord)_ | Open Sidecar: the second window, a wall of every agent for another screen. From Search → "Open Sidecar" (or What's new's Try it). It opens maximized on a screen other than the main window's, centred when there is only one; `F11` or its full-screen button toggles full screen; it closes with the main window, and a main window hidden to the tray icon leaves it open. No chord: it is opened once and left on its screen |
 | `Mod`+`Shift`+`T` | Reopen the agent closed last, as a browser reopens a closed tab: its conversation comes back asleep (codex, which cannot sleep, resumes awake), and starts on Wake or a message. Keeps the last 5 closed agents, until arcterm restarts; older ones open from Conversation History. From inside a terminal too |
 | `Mod`+`Shift`+`O` | Open a tool: the picker for lazygit, yazi, btop and your own tools (see below), opening in the focused agent's folder, else the project root. From inside a terminal too. Not bare `Mod`+`O`: on Windows that is `Ctrl`+`O`, which a TUI or the shell may take |
@@ -56,7 +57,7 @@ Design spec: [`docs/superpowers/specs/2026-07-03-keyboard-operability-design.md`
 | `Mod`+`J` | What's waiting: the avatar popup (Jarvis peek), on any surface, from inside a terminal too (on Windows it takes `Ctrl`+`J` there; Shift+Enter is the newline). Hold `Mod` on its own and the creature shows a `J` |
 | `Mod`+`,` | Settings, as in VS Code and every Mac app |
 | `Ctrl`+`Tab` / `Ctrl`+`Shift`+`Tab` | On the Agent surface (a float and fullscreen included): the tab switcher, as the system's app switcher works. Hold `Ctrl`, press `Tab` to move through your agents and terminals (recent first; `Shift`+`Tab` goes back), and let go of `Ctrl` to open the one picked; `Esc` stays where you are. A quick `Ctrl`+`Tab` flips to the tab you were on before without drawing it. `Option`+`Tab` / `Option`+`Shift`+`Tab` too on a Mac, letting go of `Option` |
-| `Mod`+`Shift`+`W` | Close the agent or terminal in focus, as a terminal app closes its tab: the pane you are typing in, else the selected agent. Works from inside the terminal and asks first. It has no plain `Mod`+`W` form: on Windows `Ctrl`+`W` deletes a word in the terminal, and a Mac uses the same shape |
+| `Mod`+`Shift`+`W` | Archive the agent in focus (its conversation stays in History; `Mod`+`Shift`+`T` reopens it), or close the terminal in focus, as a terminal app closes its tab: the pane you are typing in, else the selected agent. Works from inside the terminal and asks first. Delete has no key: it is in the agent's More menu and row menu. It has no plain `Mod`+`W` form: on Windows `Ctrl`+`W` deletes a word in the terminal, and a Mac uses the same shape |
 | `Cmd`+`K` (macOS) | Clear the focused terminal's screen |
 | `Mod`+`=` / `Mod`+`-` / `Mod`+`0` | Zoom the window in / out / back to the default 110% (`Cmd` on macOS) |
 | `Mod`+`M` | Fold the window into Sprout, from the cockpit or a float, even from inside a terminal; folded, the same key brings the window back. Settings → Jarvis & Office → Folding → Minimize: Dock sends it to the Dock or taskbar instead |
@@ -259,7 +260,7 @@ A link inside an item view does a full open, even with `Mod` held.
 | `Ctrl`+`Shift`+`R` (Windows) | Redraw the terminal, from inside it too |
 | `Ctrl`+`R`, `Ctrl`+`Shift`+`R` or `F5` in a pinned app's page (Windows) | Reload the page where it is, as a browser does. These keys never reload arcterm itself; **Reload the window** in the palette does |
 | `d` | Toggle the agent rail |
-| `Mod`+`Shift`+`F` | Open the focused agent's transcript in the rail's Transcript tab (opening the rail), from inside the terminal too. An agent with no transcript yet, one asleep, or one showing Chat (its conversation is on screen already, and the rail has no Transcript tab then) leaves the key to the terminal. With focus in the panel's Files tab, it searches file contents instead (below) |
+| `Mod`+`Shift`+`F` | Search the focused agent's files in the Code surface's Search, the search box focused and Code's last query kept, from inside the terminal and Chat too. The folder is the one the panel's Files tab lists, else the agent's cwd, else Code's current project. With focus in the panel's Files tab, the filter's text becomes the query (below) |
 | `Mod`+`Shift`+`K` | Switch a Claude agent between Chat and its terminal (the header's Chat and Terminal control, or a split cell's own switch), from inside the terminal too. From a canvas, review or brainstorm in the terminal's place it shows Chat. Acts on the agent in focus; an agent that is not Claude, or is asleep, leaves the key to the terminal. Chat or Terminal is remembered per agent |
 | `Tab` | While you read a Claude agent's Chat with the focus out of the box (after a scroll, or a click in the conversation or on a pill), put the focus back in its chat box so you type on. Not from a field or the terminal, where Tab is theirs |
 | `Mod`+`↓` | While you read a Claude agent's Chat scrolled up, jump to the latest message (the round ↓ above the box), awake or asleep, from the chat box too, where the caret also moves down the text (to its end on a Mac). At the end already, or with no Chat on screen, the key passes |
@@ -271,7 +272,7 @@ A link inside an item view does a full open, even with `Mod` held.
 | `Ctrl`+`Enter` (`⌘`+`Enter` on a Mac) | In an empty chat box while a message shows Queued: Send now (Claude Code's send-now chord). With text in the box it sends that text, as Enter does |
 | `Esc` | In Chat while Claude works, in the chat box or out of it: stop the turn, as `Esc` in Claude Code does. The messages that show Queued, or else the message Claude has not answered yet, come back into the box ahead of what you typed. A second `Esc` while the turn stops is swallowed. When Claude is not working, the box lets go of the keys, and out of the box `Esc` goes back as below |
 | `↑` | In an empty chat box while messages show Queued: take them back into the box, as `↑` in Claude Code's own box does; the turn runs on. Otherwise it recalls the messages you sent |
-| `i` | The focused agent's initiative (not while you type: in the chat box `i` is a letter). Opens or closes the agent's Initiative tab on the rail, in Chat and Terminal alike: the first press shows the rail on that tab (progress, the chunks, Plan to review, the latest note), the next goes back to the tab it came from. The ◇ chip under the agent's name (`<initiative> · done/total`) does the same on a click, in a split on the cell it sits in. An agent with no initiative opens Link to initiative instead (the `+ Link to initiative` chip in either header). The tab takes the keyboard when it opens, and there: `m` Mark done (the agent moves on to the chunk that starts), `n` Add note, `w` Switch to this chunk (move the agent to the chunk under the cursor, when no one holds it, and tell it at once when the chat box is empty), `↑` / `↓` move over the chunks, `Enter` opens a chunk's status menu, `i` goes back to the previous tab, and `Esc` gives the focus back to the chat box. The Brainstorm tab has one key, `b` with focus in it, which opens the Brainstorm view; `Tab` reaches its board chips, and a chip opens that board large over the agent's cell, Chat or terminal: there `Esc` closes it, `←` / `→` step to the previous / next board, and `b` opens the Brainstorm view |
+| `i` | The focused agent's initiative (not while you type: in the chat box `i` is a letter). Opens or closes the agent's Initiative tab on the rail, in Chat and Terminal alike: the first press shows the rail on that tab (progress, the chunks, Plan to review, the latest note), the next goes back to the tab it came from. The ◇ chip under the agent's name (`<initiative> · done/total`) does the same on a click, in a split on the cell it sits in. An agent with no initiative opens Link to initiative instead (the `+ Link to initiative` chip in either header). The tab takes the keyboard when it opens, and there: `m` Mark done (the agent moves on to the chunk that starts), `n` Add note, `w` Switch to this chunk (move the agent to the chunk under the cursor, when no one holds it, and tell it at once when the chat box is empty), `↑` / `↓` move over the chunks, `Enter` opens a chunk's status menu, `i` goes back to the previous tab, and `Esc` gives the focus back to the chat box. The Brainstorm tab is wide (600 px, or the widest the cell leaves; its own grip sets its width, which File keeps apart) and holds the agent's design questions while it asks them: the question, the judge's wait or the note that the agent is writing on top, with the Decided so far and Boards folds below it (Decided open, Boards closed; each agent keeps its folds). It opens by itself at a brainstorm's first question, once, and when you pick it. `Ctrl`+`Shift`+`B` (anywhere on the Agent surface), `b` (where a bare letter is a shortcut, so not in Chat, whose letters are typed), the header's Brainstorm option and the agent's chip in the tree open the tab with the focus in it. There: `a`–`d` focus that answer (`Enter` sends it), `b` picks B when B is an answer and otherwise opens the design over Chat (once the design is done, the review in the center), `]` / `[` open the first / last board of the Boards fold large over the agent's cell, Chat or terminal (there `Esc` closes it, `←` / `→` step to the previous / next board), and `Esc` gives the focus back to Chat's box (with the design open over Chat it closes the design first). `Tab` reaches the folds and their board chips. A part's link and "Open the design" open the design in the center with that part's row open; when the design is done and the center is not on it, the tab offers **Review the design** |
 | `Shift`+`N` / `Shift`+`P` | With the rail's Changes tab showing: next / previous change, over every file's hunks in order (a closed file opens while a step is in it, and closes again when the next step leaves it; one you opened stays open). Not from a field or the terminal |
 | `Shift`+`W` | With the rail's Changes tab showing: hide whitespace changes (the Diff surface's switch, shared) |
 | `f` | Toggle terminal fullscreen |
@@ -279,7 +280,7 @@ A link inside an item view does a full open, even with `Mod` held.
 | `Shift`+`F` | Toggle float: the window shrinks to the focused terminal, and its pin keeps it on top of other apps |
 | `r` | Review: open the focused lead's Spec review or Plan review dialog, or show the focused agent's Doc review in place of its terminal |
 | `p` | Hand the agent to the phone (remote mode), or take it back; a run's worker or a codex session cannot be handed over |
-| `Esc` | Back to where you jumped from, else to Cockpit (not while a Claude agent showing Chat works: then it stops the turn, above); exits fullscreen first; from a council, a project's Overview or a held agent, back to the terminal |
+| `Esc` | Back to where you jumped from, else to Cockpit (not while a Claude agent showing Chat works: then it stops the turn, above); exits fullscreen first; from a council, a project's Overview or a held agent, back to the terminal; from the sidebar review, Cancel (the review ends and writes nothing) |
 | `Enter` / `Mod`+`Enter` | With a held agent showing: Start now. `Enter` from anywhere on the surface but a field or a button; `Mod`+`Enter` from a button too |
 | `Shift`+`Esc` | Return focus to the nav (from inside the terminal) |
 | `Ctrl`+`C` | In a terminal on Windows: copy while text is selected (the selection goes with it), else the interrupt as always. `Cmd`+`C` copies on a Mac. `Ctrl`+`Shift`+`C` copies too |
@@ -446,8 +447,8 @@ worker's transcript each show one thing in place of the grid; the grid comes bac
 | Keys | Action |
 |---|---|
 | `c` | Show the agent's canvas; from the canvas, back to the terminal. An agent with no canvas that started a council: show that council's chat on the Agent panel's Council tab (opening the panel) |
-| `Alt`+`C` | Switch Chat → Terminal → Canvas → Review, skipping the ones the agent doesn't have (Chat is a Claude agent's only; an agent with a brainstorm has Brainstorm in the canvas's place). A sleeping Claude agent's Chat and Terminal are disabled, so the key walks only its Canvas (or Brainstorm) and Review. Works from inside the terminal, where a bare `c` is typed into it; with only one of them, the key goes to the terminal |
-| `Alt`+`W` | Close the agent whose header shows **✓ Close · N tok** (its last turn committed and you have read it). Works from inside the terminal; when the header offers no Close, the key goes to the terminal |
+| `Alt`+`C` | Switch Chat → Terminal → Canvas → Review, skipping the ones the agent doesn't have (Chat is a Claude agent's only; an agent with a brainstorm has Brainstorm in the canvas's place, except while it asks its design questions: the rail's Brainstorm tab holds those, so the key skips Brainstorm then). A sleeping Claude agent's Chat and Terminal are disabled, so the key walks only its Canvas (or Brainstorm) and Review. Works from inside the terminal, where a bare `c` is typed into it; with only one of them, the key goes to the terminal |
+| `Alt`+`W` | Archive the agent whose header shows **✓ Archive · N tok** (its last turn committed and you have read it). Works from inside the terminal; when the header offers no Archive, the key goes to the terminal |
 | `Alt`+`S` | Ship the agent whose header shows **Ship**: it commits its own changes, pulls and resolves conflicts, then pushes. Works from inside the terminal; when the header offers no Ship, the key goes to the terminal |
 | `Alt`+`J` | Read the code and pick: when the agent's last message ends on a choice question (A or B?), Chat shows a suggested answer under it, and this starts a fresh sonnet session that reads the code without seeing the agent's lean (30–90 s; it may name a better option). After a failed run it is Retry. Works from the chat box too; with no Read the code and pick on the line, the key goes on to the terminal |
 | `[` / `]` or `←` / `→` | Previous / next board |
@@ -470,22 +471,22 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 
 ### Agent: brainstorm mode
 
-`b` works when the focused agent has a brainstorm (the Cockpit's own `b`, Background, is live on the Cockpit surface only, so the two never meet). Such an agent never shows canvas mode, so `c` does nothing for it: the Terminal | Brainstorm | Review control takes the canvas's place. In brainstorm mode, `d`, `f` and `F11` do not do their usual jobs, and `Esc` steps back inside the brainstorm instead of leaving the surface; the agent keys (`j` / `k`, the arrows, `Ctrl`+`Tab`) still move between agents, since the tree stays beside the brainstorm, except that `j` / `k` move between decisions while the builder check's review fills the main area (the arrows and `Ctrl`+`Tab` still move between agents there). The first time a brainstorm pane opens, a card at its top says how to use it; its ✕ keeps it away for good. The footer lists the pane's keys while it is up.
+`b` works when the focused agent has a brainstorm (the Cockpit's own `b`, Background, is live on the Cockpit surface only, so the two never meet). Such an agent never shows canvas mode, so `c` does nothing for it: the Terminal | Brainstorm | Review control takes the canvas's place. Brainstorm mode is the center showing the brainstorm: its design, the builder check's questions and the review of what the check changed. While the agent asks its design questions (a question, the judge's wait, the agent writing) the question is the right rail's Brainstorm tab's, not the center's; the center is on the brainstorm then only once you open the design over Chat (a link in the tab, `b` there), and the details rail stays on the right with the tab. In brainstorm mode, `d`, `f` and `F11` do not do their usual jobs, and `Esc` steps back inside the brainstorm instead of leaving the surface; the agent keys (`j` / `k`, the arrows, `Ctrl`+`Tab`) still move between agents, since the tree stays beside the brainstorm, except that `j` / `k` move between decisions while the builder check's review fills the main area (the arrows and `Ctrl`+`Tab` still move between agents there). The first time a brainstorm pane opens, a card at its top says how to use it; its ✕ keeps it away for good. The footer lists the pane's keys while it is up.
 
 | Keys | Action |
 |---|---|
-| `b` | Show the agent's brainstorm; from the brainstorm, back to the terminal (while the question offers a B, `b` picks it instead) |
-| `Ctrl`+`Shift`+`B` | The same switch, and it also works while typing in the terminal or while `b` picks an answer |
-| `Alt`+`C` | Next of Chat, Terminal, Brainstorm, Review (Chat for a Claude agent) |
-| `a` / `b` / `c` / `d` | While the brainstorm asks a question with answers to pick from: focus that answer; `Enter` sends it. Over a board open in its dialog they close the dialog first; they stand down while that board is being marked |
+| `b` | Show the agent's brainstorm: while the agent asks its design questions, the right rail's Brainstorm tab, opened with the focus in it (Chat or the terminal stays in the center); once the design is done, the center. From the brainstorm in the center, back to the terminal (in the builder check, while the question offers a B, `b` picks it instead) |
+| `Ctrl`+`Shift`+`B` | The same switch (the brainstorm in the center goes back to the terminal), and it also works while typing in the terminal or while `b` picks an answer |
+| `Alt`+`C` | Next of Chat, Terminal, Brainstorm, Review (Chat for a Claude agent); while the agent asks its design questions it skips Brainstorm, which the rail's tab holds |
+| `a` / `b` / `c` / `d` | While the builder check asks a question with answers to pick from: focus that answer; `Enter` sends it. Over a board open in its dialog they close the dialog first; they stand down while that board is being marked. In the design phase the center draws no answers, so they do nothing there: the Brainstorm tab's own keys pick (see the `i` row's Brainstorm tab) |
 | `[` / `]`, `←` / `→` | Previous / next board, while a board is open in its dialog |
 | `Enter` / `Shift`+`Enter` | In the answer box or an edit box: send / a new line |
-| `Esc` | Back one level, as the pane's back control does: an open board's dialog closes; from the design opened over the question (or over the agent writing) back to it. A focused field keeps its own `Esc`, and on an open board with a drawn mark `Esc` stays the mark note's |
+| `Esc` | Back one level, as the pane's back control does: an open board's dialog closes; the design opened over Chat during the design questions closes (the chip reads "Close the design"; Chat or the terminal is back and the question is still in the Brainstorm tab); the builder check's review opened over its question goes back to it. A focused field keeps its own `Esc`, and on an open board with a drawn mark `Esc` stays the mark note's |
 | `j` / `k` | In the builder check's review: next / previous decision (also under an open board, but not while it is being marked) |
 | `Enter` | In the review: show or hide what the cursor decision was (a focused button keeps its own `Enter`) |
 | `y` | In the review: keep the cursor decision's change; on a guess, confirm it |
 | `u` | In the review: put mine back |
-| `Mod`+`Shift`+`W` | Close the agent, from the pane as from the terminal (the chord is live anywhere on the Agent surface, with focus in the pane's answer box too; it asks first) |
+| `Mod`+`Shift`+`W` | Archive the agent, from the pane as from the terminal (the chord is live anywhere on the Agent surface, with focus in the pane's answer box too; it asks first) |
 
 ### Jarvis
 
@@ -589,11 +590,12 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 
 ### Study
 
-The Overview (progress, the Monday recap), Words (the notebook and its review cards), Tips (the study tips and your
-mistake table) and Test (the monthly level check, `study:test`) tabs are buttons; `←` / `→` on the tab strip step between
-them (`Home` / `End` jump to the first and last). Tips and Test have no keys of their own: a tip opened from elsewhere (a
-link in Chat or on the rail, or the address `study:tips#<tip>`) scrolls into view and is ringed once. The keys below are
-live on the Words tab only, and not while the search box or any text field has the focus.
+The Overview (progress, the Monday recap), Words (the notebook and its review cards), Read (the day's slow read,
+`study:read`), Tips (the study tips and your mistake table) and Test (the monthly level check, `study:test`) tabs are
+buttons; `←` / `→` on the tab strip step between them (`Home` / `End` jump to the first and last). Tips and Test have no
+keys of their own: a tip opened from elsewhere (a link in Chat or on the rail, or the address `study:tips#<tip>`)
+scrolls into view and is ringed once. The keys of the next table are live on the Words tab only, and not while the
+search box or any text field has the focus; the Read tab's keys follow it.
 
 | Keys | Action |
 |---|---|
@@ -603,6 +605,18 @@ live on the Words tab only, and not while the search box or any text field has t
 | `V` | Show the Vietnamese under the English meaning of the card on top. The answer keeps it back until you press it (or tap Show the Vietnamese), so you think in English first. Passes before the answer shows, once the Vietnamese is out, and for a word with no Vietnamese to show |
 | `Enter` | In the sentence box: send the sentence to be checked (`Shift`+`Enter` is a new line). Once the correction shows, `Enter` or `Space` goes to the next card |
 | `Esc` in the sentence box | Leave the box without sending, so `Space` skips again; a second `Esc` goes back as below |
+| `Esc` | Back to the surface you jumped from, else the Cockpit |
+
+The Read tab (the day's one long reply, shown one part at a time) has its own keys, live there only and not while the
+summary box or any other text field has the focus:
+
+| Keys | Action |
+|---|---|
+| `Enter` / `Space` / `J` | The next part. After the last part it opens the summary step. `Enter` and `Space` stand down while a button has the focus, which presses itself (a tab of the strip does not count), so a click on Read still leaves the keys free |
+| `K` | The part before. Passes on the first part |
+| `L` | Listen to the part on show, or stop it. Passes when this machine has no voice (the button is greyed with the reason). Next and Back stop it; leaving the tab does not |
+| `W` | Add the word or short phrase you selected in the text to your words, with its sentence (tagged "you added"). Passes with nothing selected |
+| `Ctrl`+`Enter` (`⌘`+`Enter` on a Mac) | In the summary box: check the summary (3 to 60 words). A plain `Enter` is a new line |
 | `Esc` | Back to the surface you jumped from, else the Cockpit |
 
 While the Study tour shows (the first time the Study surface opens, or Tips' **Take the tour again**), only its own keys

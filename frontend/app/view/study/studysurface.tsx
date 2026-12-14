@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Study surface (boards Dashboard.dc.html and Words.dc.html; docs/superpowers/specs/2026-12-09-english-study-mode-design.md):
-// how the English practice is going (Overview), the notebook with its review cards (Words) and the study tips with the
+// how the English practice is going (Overview), the notebook with its review cards (Words), one long reply read one part
+// at a time (Read; docs/superpowers/specs/2026-12-13-study-listen-slow-read-design.md) and the study tips with the
 // person's own mistake table (Tips; docs/superpowers/specs/2026-12-09-study-tips-design.md), and the monthly level check
 // (Test; docs/superpowers/specs/2026-12-10-study-five-features-design.md). The header's New study agent opens the English
 // tutor, and the first-time tour is mounted here. The state of the toggle and the level is wavesrv's, read through
@@ -17,6 +18,7 @@ import { GraduationCap } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { startStudyAgent } from "./studyagent";
 import { StudyOverviewView } from "./studyoverview";
+import { READ_LINE, StudyReadView } from "./studyreadview";
 import { startStudyFeed, studyStateAtom } from "./studystore";
 import { openStudyTab, setStudyRange, studyRangeAtom, studyTabAtom, type StudyTab } from "./studysurfacestore";
 import { StudyTestView, TEST_LINE } from "./studytestview";
@@ -25,8 +27,14 @@ import { StudyTour } from "./studytourview";
 import { headerLine, OVERVIEW_RANGES, wordsLine } from "./studywords";
 import { StudyWordsView } from "./studywordsview";
 
-const TABS: readonly StudyTab[] = ["overview", "words", "tips", "test"];
-const TAB_LABEL: Record<StudyTab, string> = { overview: "Overview", words: "Words", tips: "Tips", test: "Test" };
+const TABS: readonly StudyTab[] = ["overview", "words", "read", "tips", "test"];
+const TAB_LABEL: Record<StudyTab, string> = {
+    overview: "Overview",
+    words: "Words",
+    read: "Read",
+    tips: "Tips",
+    test: "Test",
+};
 
 const PILL =
     "flex h-[28px] cursor-pointer items-center rounded-full border-0 px-[11px] text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
@@ -67,9 +75,11 @@ export function StudySurface({ model }: { model: AgentsViewModel }) {
                             ? headerLine(state)
                             : tab === "words"
                               ? wordsLine(state)
-                              : tab === "tips"
-                                ? TIPS_LINE
-                                : TEST_LINE}
+                              : tab === "read"
+                                ? READ_LINE
+                                : tab === "tips"
+                                  ? TIPS_LINE
+                                  : TEST_LINE}
                     </div>
                 </div>
                 <div className="flex items-center gap-[4px]">
@@ -107,6 +117,17 @@ export function StudySurface({ model }: { model: AgentsViewModel }) {
                                     {due} due
                                 </span>
                             ) : null}
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            data-study-tab-btn="read"
+                            aria-selected={tab === "read"}
+                            tabIndex={tab === "read" ? 0 : -1}
+                            onClick={() => openStudyTab("read")}
+                            className={cn(PILL, tab === "read" ? ON : OFF)}
+                        >
+                            Read
                         </button>
                         <button
                             type="button"
@@ -175,6 +196,8 @@ export function StudySurface({ model }: { model: AgentsViewModel }) {
                     <StudyOverviewView />
                 ) : tab === "words" ? (
                     <StudyWordsView />
+                ) : tab === "read" ? (
+                    <StudyReadView />
                 ) : tab === "tips" ? (
                     <StudyTipsView />
                 ) : (
