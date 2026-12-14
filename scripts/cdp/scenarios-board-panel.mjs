@@ -9,6 +9,10 @@
 // has no tab. Closing the board brings back A's own panel (`aside[aria-label="Agent details"]`) with its tabs as they were.
 // Opened again with agent C of P2 as its bubble, focusing C shows C's own panel over the board.
 //
+// A board coming on the stage closes the right panel, so the board has the width (agentsurface.tsx railBeforeBoardRef); `d`
+// opens it again, and the last board leaving puts the panel back as it was before the first came. So each step that brings the
+// board on records that the arrival closed the panel, then opens it the way a person does (railVisibleAtom, through the store).
+//
 // Two fixture claude agents over real tabs (no controller, so nothing runs) and a mock roster for them. The board commands are
 // stubbed in the page (boards-fixtures.mjs): no drawer runs and wavesrv holds no board. P1 and P2 are real registered
 // projects over temp folders, so the Files tab lists real files; teardown removes them and their channels.
@@ -31,6 +35,8 @@ const OWNER = `board:${KEY}`;
 const WAIT_MS = 15_000;
 // the config watcher's reload after createproject / deleteproject has taken past 10 s under memory pressure
 const CONFIG_WAIT_MS = 30_000;
+// the board's arrival closes the right panel from an effect, one render after the stage changes
+const ARRIVAL_WAIT_MS = 5_000;
 const NOTE = "b-notes.md";
 const OTHER = "b-other.md";
 
@@ -247,6 +253,35 @@ export default function (kit) {
                     S.openBoard(agentsModel(), ${q(A)}, ${q(P2)}, ${q(BOARD)});
                     return true;`
                 );
+            // the right panel's open flag (railstore.ts): `d` flips it; openRail is that press, through the store
+            const railVisible = () =>
+                AC.agentPage(
+                    h,
+                    `const R = await mod("app/view/agents/railstore.ts");
+                    return globalStore.get(R.railVisibleAtom);`
+                );
+            const openRail = () =>
+                AC.agentPage(
+                    h,
+                    `const R = await mod("app/view/agents/railstore.ts");
+                    globalStore.set(R.railVisibleAtom, true);
+                    return true;`
+                );
+            // A board on the stage, then the panel open as a person opens it. The arrival closes the panel from an effect, so
+            // the open waits until that has happened: sent at once it could land first and be undone. Opening the panel does
+            // not change what the surface restores when the last board leaves (railBeforeBoardRef holds the state from before
+            // the first board), so step 5 still finds the panel as it was. Resolves to whether the arrival closed the panel,
+            // and the flag it last read.
+            const openBoardWithPanel = async () => {
+                await openBoardOn();
+                let visible = null;
+                const closed = await until(async () => {
+                    visible = await railVisible();
+                    return visible === false && (await state()).stage === KEY;
+                }, ARRIVAL_WAIT_MS);
+                await openRail();
+                return { closed, visible };
+            };
             const closeBoards = () =>
                 AC.agentPage(
                     h,
@@ -278,13 +313,15 @@ export default function (kit) {
             });
 
             await run("2. a board of P2 opened on its own: the panel lists P2's root, with the Files tab only", async (name) => {
-                await openBoardOn();
+                const arrival = await openBoardWithPanel();
+                // the panel settles at its 300px once it is open and the board's tree is listed
                 await until(async () => {
                     const s = await state();
-                    return s.boardPanel && s.rows.includes(NOTE);
+                    return s.boardPanel && s.rows.includes(NOTE) && Math.abs(s.width - 300) <= 2;
                 });
                 const s = await state();
                 const c = checks();
+                c.is("the board's arrival closed the right panel", arrival.closed, arrival);
                 c.eq("the board in front", s.stage, KEY);
                 c.eq("the panel's owner", s.owner, KEY);
                 c.eq("focus still on A", s.focus, A);
@@ -448,7 +485,8 @@ export default function (kit) {
             });
 
             await run("6. a bubble of the board in focus: that bubble's own panel over the board", async (name) => {
-                await openBoardOn();
+                // the board comes on the stage again, closing the panel again: open it, as step 2 does
+                await openBoardWithPanel();
                 await until(async () => (await state()).boardPanel);
                 await AC.agentPage(
                     h,
@@ -460,7 +498,8 @@ export default function (kit) {
                 );
                 await until(async () => {
                     const s = await state();
-                    return s.agentPanel && !s.boardPanel;
+                    // the tabs draw only in an open panel: wait for them, not for the aside alone
+                    return s.agentPanel && !s.boardPanel && s.agentTabs.length > 0;
                 });
                 const s = await state();
                 const c = checks();
