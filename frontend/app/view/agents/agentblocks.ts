@@ -34,8 +34,9 @@ export type BlockPlaces = Readonly<Record<string, BlockPlace>>;
 export const OTHER_BLOCK = "*other";
 export const LABEL_PREFIX = "label:";
 export const EFFORT_PREFIX = "effort:";
-// the Boards block (By work and Flat), after the work blocks and before Other: every board the rail lists, under a divider
-// drawn like theirs. A key no work block can take; its fold is kept in the same list as theirs (collapsedBlocksAtom)
+// the Boards block (By work and Flat): every board the rail lists, under a divider drawn like theirs. A key no work block
+// can take; its fold is kept in the same list as theirs (collapsedBlocksAtom). By work draws it before Other until the
+// person drags it, which files it in the block order like any block
 export const BOARDS_BLOCK = "*boards";
 
 /** The key of a Boards divider: By work's and Flat's block (one key, so a fold holds in both), or with `project` the
@@ -50,10 +51,10 @@ export function isBoardsBlock(key: string | null | undefined): boolean {
 }
 
 export interface AgentBlock {
-    key: string; // `effort:<oid>`, `label:<text>` or OTHER_BLOCK
+    key: string; // `effort:<oid>`, `label:<text>`, OTHER_BLOCK, or BOARDS_BLOCK's place (CutOptions.boards)
     label: string;
     count: number; // the items drawn under its divider (`items.length`)
-    source: "effort" | "model" | "hand" | "other";
+    source: "effort" | "model" | "hand" | "other" | "boards";
     items: BlockItem[]; // the unpinned items drawn under its divider, in input order
 }
 
@@ -121,13 +122,35 @@ export interface CutOptions {
      *  item instead of falling into Other; it is the only exemption from the two-item rule, so a block the person only
      *  renamed or merged into is not one. */
     made?: ReadonlySet<string>;
+    /** Whether the list has boards: the result then holds a place for the Boards block (key BOARDS_BLOCK, no items),
+     *  which the caller fills with the boards' rows. */
+    boards?: boolean;
+}
+
+/** Pure: `list` with `keys` put in, each by its place in `guide`: right before the first key after it there that `list`
+ *  holds by then, or at the end, as is a key `guide` does not hold. cutBlocks puts Boards and Other into the work blocks
+ *  with the stored order as guide, so until the person drags them they close the list, Boards first; moveBlock puts the
+ *  drawn keys the stored order lacks into it with the drawn order as guide. */
+export function insertInOrder(list: readonly string[], keys: readonly string[], guide: readonly string[]): string[] {
+    const out = list.slice();
+    for (const key of keys) {
+        const at = guide.indexOf(key);
+        const next = at < 0 ? undefined : guide.slice(at + 1).find((k) => out.includes(k));
+        if (next != null) {
+            out.splice(out.indexOf(next), 0, key);
+        } else {
+            out.push(key);
+        }
+    }
+    return out;
 }
 
 /** Pure: the blocks the rail draws, in the order it draws them. Items go by key (blockKeyOf); a key holding fewer than
  *  two items (items, not agents: a run with five workers is one) falls into OTHER_BLOCK with the items that have no
  *  key at all, unless the person made that block by hand (`opts.made`), which keeps even one item. A block holding an
- *  unpinned asking item comes first, the longest wait first; then the stored order, a block it does not hold in front;
- *  OTHER_BLOCK is always last, even when it holds the asking agent. A pinned item belongs to no block: it is left out
+ *  unpinned asking item comes first, the longest wait first; then the stored order, a block it does not hold in front.
+ *  OTHER_BLOCK, and the Boards block with `opts.boards`, go where the person dragged them (insertInOrder), at the end
+ *  until then; Other never rises for the asking agent it holds. A pinned item belongs to no block: it is left out
  *  before the cut, so it neither counts toward a block nor keeps one of two alive, and a block whose items are all
  *  pinned gets no divider. Its place stays filed, so it goes back to its block when it is unpinned. */
 export function cutBlocks(all: readonly BlockItem[], opts: CutOptions): AgentBlock[] {
@@ -177,8 +200,11 @@ export function cutBlocks(all: readonly BlockItem[], opts: CutOptions): AgentBlo
         .filter((k) => waiting.has(k))
         .sort((a, b) => (waiting.get(b) as number) - (waiting.get(a) as number));
     const rest = ordered.filter((k) => !waiting.has(k));
-    const other = blocks.get(OTHER_BLOCK);
-    return [...lifted, ...rest].map((k) => blocks.get(k) as AgentBlock).concat(other != null ? [other] : []);
+    if (opts.boards === true) {
+        blocks.set(BOARDS_BLOCK, { key: BOARDS_BLOCK, label: "Boards", count: 0, source: "boards", items: [] });
+    }
+    const fixed = [BOARDS_BLOCK, OTHER_BLOCK].filter((k) => blocks.has(k));
+    return [...lifted, ...insertInOrder(rest, fixed, order)].map((k) => blocks.get(k) as AgentBlock);
 }
 
 function sourceOf(key: string, members: readonly BlockItem[], places: BlockPlaces): AgentBlock["source"] {
@@ -194,9 +220,10 @@ function sourceOf(key: string, members: readonly BlockItem[], places: BlockPlace
 
 /** Pure: `stored` with `key` taken out and put back right before `before`; with no `before` (or one the list does not
  *  hold), at the end. Keys the list does not show keep their places. `shown`, the block keys as drawn top to bottom,
- *  seeds the list first: a block the stored order does not hold is drawn in front, so without it a drag on a profile
- *  that never stored an order would put the block at the end and leave it where it was. Mirrors treeorder's moveKey on
- *  purpose. A block dropped before itself leaves the order as it was. */
+ *  seeds the list first: each drawn block the stored order does not hold goes in where it is drawn (insertInOrder), a
+ *  new work block in front and Boards and Other at the end, so without it a drag on a profile that never stored an order
+ *  would put the block at the end and leave it where it was. Mirrors treeorder's moveKey on purpose. A block dropped
+ *  before itself leaves the order as it was. */
 export function moveBlock(
     stored: readonly string[],
     key: string,
@@ -207,7 +234,14 @@ export function moveBlock(
         return stored.slice();
     }
     const known = new Set(stored);
-    const seeded = shown == null ? stored : [...shown.filter((k) => !known.has(k)), ...stored];
+    const seeded =
+        shown == null
+            ? stored
+            : insertInOrder(
+                  stored,
+                  shown.filter((k) => !known.has(k)),
+                  shown
+              );
     const rest = seeded.filter((k) => k !== key);
     if (before != null) {
         const at = rest.indexOf(before);
@@ -256,12 +290,11 @@ export function blockDropTarget(rows: readonly BlockRow[], index: number): Block
     }
     const below = index < rows.length ? rows[index] : undefined;
     let before: string | null | undefined;
-    if (isBoardsBlock(inside)) {
-        // the Boards block stands after every work block: no divider lands among its rows or between it and Other
+    if (inside != null && inside !== BOARDS_BLOCK && isBoardsBlock(inside)) {
+        // a folder's Boards divider in By project closes its folder: no divider lands among its rows
         before = undefined;
     } else if (below?.block != null) {
-        // Other and Boards have no place in the order: landing right above either is landing at the end
-        before = below.block.key === OTHER_BLOCK || isBoardsBlock(below.block.key) ? null : below.block.key;
+        before = below.block.key;
     } else if (inside != null && (below == null || ENDS_BLOCKS.has(below.kind))) {
         before = null;
     }
@@ -372,14 +405,14 @@ export interface MoveChoice {
     current: boolean;
 }
 
-/** Pure: the blocks the "Move to block" menu lists, in the order the rail draws them (Other last, when something falls
- *  into it). It is the cut with no item hidden as pinned, so a block whose items are all pinned (a hand-made one the
+/** Pure: the blocks the "Move to block" menu lists, in the order the rail draws them (Other where the rail draws it, when
+ *  something falls into it; never Boards, which holds no agent). It is the cut with no item hidden as pinned, so a block whose items are all pinned (a hand-made one the
  *  rail draws no divider for) is still a place to move to; a pinned item that asks lifts no block here either, as in
  *  the rail. `itemKey` is the `BlockItem.key` of the item being moved: its block is the one marked `current`, and no
  *  block is when no item has that key. */
 export function moveChoices(items: readonly BlockItem[], opts: CutOptions, itemKey: string): MoveChoice[] {
     const shown = items.map((it) => (it.pinned ? { ...it, pinned: false, askingMs: undefined } : it));
-    return cutBlocks(shown, opts).map((b) => ({
+    return cutBlocks(shown, { ...opts, boards: false }).map((b) => ({
         key: b.key,
         label: b.label,
         current: b.items.some((it) => it.key === itemKey),

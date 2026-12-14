@@ -9,7 +9,7 @@
 // items inside each, its boards last under a Boards divider of the folder's own. sidebarRows is the one entry both the
 // tree and the nav order call, so the digits and j/k follow the list that is drawn.
 
-import { BOARDS_BLOCK, boardsBlockKey, cutBlocks, OTHER_BLOCK, type BlockItem, type BlockPlaces } from "./agentblocks";
+import { BOARDS_BLOCK, boardsBlockKey, cutBlocks, type BlockItem, type BlockPlaces } from "./agentblocks";
 import {
     ALL_PROJECTS,
     HOME_PROJECT,
@@ -156,7 +156,8 @@ function itemRows(item: Item, filtered: boolean): ProjectTreeRow[] {
 
 // The By work items as rows. Membership is read over every item, the pinned ones too, before they are lifted, so a pin
 // never breaks a block. What is drawn: the pinned agents (the rail's pinned block), the items that are no agent's and no
-// board in the order they have, then each block under a divider with its items, the Boards block, Other last. The
+// board in the order they have, then each block under a divider with its items, the Boards block among them where the
+// block order puts it (before Other until the person drags either: agentblocks.ts insertInOrder). The
 // divider's `project` is "" like the trailing one's: the `block` field is what tells them apart.
 function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): ProjectTreeRow[] {
     const { pinnedAgents, filtered } = view;
@@ -185,12 +186,13 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
     for (const item of loose) {
         out.push(...itemRows(item, filtered));
     }
-    const boardRows = boardsBlock(BOARDS_BLOCK, "", boards);
-    let boardsPlaced = false;
-    for (const { key, label, count, source, items: drawn } of cutBlocks(candidates, blocks)) {
-        if (key === OTHER_BLOCK) {
-            out.push(...boardRows);
-            boardsPlaced = true;
+    for (const { key, label, count, source, items: drawn } of cutBlocks(candidates, {
+        ...blocks,
+        boards: boards.length > 0,
+    })) {
+        if (key === BOARDS_BLOCK) {
+            out.push(...boardsBlock(BOARDS_BLOCK, "", boards));
+            continue;
         }
         out.push({
             kind: "divider",
@@ -200,9 +202,6 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
         for (const blockItem of drawn) {
             out.push(...itemRows(itemOf.get(blockItem) as Item, filtered));
         }
-    }
-    if (!boardsPlaced) {
-        out.push(...boardRows);
     }
     return out;
 }

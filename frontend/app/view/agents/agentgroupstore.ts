@@ -31,7 +31,6 @@ import {
     LABEL_PREFIX,
     mergeBlocks,
     moveBlock,
-    OTHER_BLOCK,
     placeInBlock,
     prunePlaces,
     renameBlock,
@@ -227,7 +226,7 @@ export async function mergeBlockLabels(from: string, into: string): Promise<void
  *  `label:<name>` joins the list of made blocks (`session:handblocks`), which By work keeps with one agent, in the same
  *  write as the place. A name that spells a block already there only files the session in it (the key is listed all the
  *  same: the person named it, so it stays at one agent). The new block is set in the block order right before the block
- *  the session left, `at.from` (at the end when it left Other), so it shows near where the person acted; a block that
+ *  the session left, `at.from` (Other too, wherever the person put it), so it shows near where the person acted; a block that
  *  already shows keeps its row. `at.shown` is the block keys as the rail draws them, top to bottom, which the caller
  *  holds: this module cannot read the rail (activenav.ts imports it). An empty name is refused. Never rejects. */
 export async function moveToNewBlock(
@@ -249,12 +248,8 @@ export async function moveToNewBlock(
         if (!at.shown.includes(key)) {
             globalStore.set(
                 blockOrderAtom,
-                moveBlock(
-                    globalStore.get(blockOrderAtom),
-                    key,
-                    at.from === OTHER_BLOCK ? null : at.from,
-                    at.shown.filter((k) => k !== OTHER_BLOCK)
-                )
+                // right before the block it came from, Other too, which now has a place in the order
+                moveBlock(globalStore.get(blockOrderAtom), key, at.from, at.shown)
             );
         }
     } catch (e) {

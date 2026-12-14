@@ -113,7 +113,7 @@ import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/board
 import { showLibraryBoard } from "../library/librarystore";
 import { activeNavRows } from "./activenav";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
-import { blockDropTarget, isBoardsBlock, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
+import { blockDropTarget, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
 import {
     centerModeAtom,
     heldSelAtom,
@@ -275,6 +275,7 @@ import {
     groupingSessions,
     handBlockAgents,
     isLabelBlock,
+    isOrderedBlock,
     itemDropPlan,
     mergeTargets,
     movedByHand,
@@ -5211,11 +5212,12 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 
 // A block's divider in By work (flatlist.ts's `divider` row that carries a `block`): a thin row, not an agent row. A 10px
 // mark for where the block came from, the label at 11px in medium `secondary`, the count in `ink-faint`, then a 1px rule to
-// the right edge: no caps, no background, no box, one step of tone and a rule. Every block but Other drags, which reorders
-// the blocks (Other is always last), and a label block's right-click menu renames it or merges it into another block.
+// the right edge: no caps, no background, no box, one step of tone and a rule. Every block drags, Other and Boards too,
+// which reorders the blocks, and a label block's right-click menu renames it or merges it into another block.
 // A press on the chevron, the mark or the label folds the block (its rows go, the divider stays) or opens it again; every
 // block starts open. A folded block keeps the agent open and the ones asking drawn under its divider. A Boards divider
-// (By work's and Flat's Boards block, a folder's in By project) is drawn by the same component, with no drag and no menu,
+// (By work's and Flat's Boards block, a folder's in By project) is drawn by the same component, with no menu (it drags
+// only in By work),
 // and goes by `data-boards-divider` instead of `data-block-divider`, which names a work block; folded, it keeps the board
 // on the stage and the unread ones drawn.
 // A folded block whose shut agents finished turns you have not read carries their count (`unread`), as an agent's row does.
@@ -6090,9 +6092,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             }
                             renaming={renamingRow === blockRenameId(block.key)}
                             onMenu={isLabelBlock(block.key) ? (e) => openBlockMenu(block, e) : undefined}
-                            // Other is always last and Boards stands before it: neither has a place in the block order
+                            // every block of By work drags, Other and Boards too; a folder's Boards divider in By
+                            // project, and Flat's lone Boards divider, stay put
                             drag={
-                                block.key === OTHER_BLOCK || isBoardsBlock(block.key)
+                                mode !== "work" || !isOrderedBlock(block.key)
                                     ? undefined
                                     : {
                                           start: (e) => beginTreeDrag(e, { divider: block.key }),

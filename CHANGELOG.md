@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
+
 ## 1.18.18 — 2026-12-14
 
 ### Changed
