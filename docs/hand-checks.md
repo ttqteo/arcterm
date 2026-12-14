@@ -34,6 +34,11 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   `failureDetailOf`; unit tests only). When a task fails `worker-exit-unreported`, `wsh jarvis dag status t-N` shows a
   line `t-N failed (worker-exit-unreported): exited with code … ; its terminal ended: …`, the lead's wake carries the
   same, and the task's worker time is not 0 s.
+- [ ] (arcterm) **A failed Final's error starts with its failing steps** (`failingFinalSteps` in
+  `pkg/orchestrate/finalshots.go`, f9fa60dce; Go tests only, never seen in the app). On the next run whose Final fails
+  on a scenario step: the run sheet's Final stage error and the lead's `the final stage failed` wake open with
+  `N steps failed in shots.json:` and one `- <scenario>: <step>` line per failing step, its broken checks under it,
+  before the output's tail. The pane should still read well with that block on top.
 
 ## 2026-12-14
 - [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`

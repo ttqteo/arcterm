@@ -429,10 +429,17 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	step(FinalStep_Final, func(progress planProgress) (bool, string) {
 		finalCtx := jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Final", Always: true, Peak: memgate.DevBytes})
 		exit, tail, err = runFinalCommand(withRunCmdOwner(finalCtx, owner.ID, PlanCmd_Final, ""), tree, g.FinalCmd, g.Final.OutDir, finalCommandTimeout, progress)
+		// whatever the exit: a failing scenario's screenshots are the ones worth seeing
+		res.shots, res.shotsManifest = readFinalShots(dagID, g.Final.OutDir)
+		// a failure leads with the steps the manifest marks failed, which the tail may have lost: the kept output and
+		// the stage's detail, which the lead's wake carries, both name them. The last line stays the command's own.
+		if exit != 0 && exit != FinalExitUnverified {
+			if failing := failingFinalSteps(res.shots); failing != "" {
+				tail = failing + "\n…\n" + tail
+			}
+		}
 		return err == nil && exit == 0, tail
 	})
-	// whatever the exit: a failing scenario's screenshots are the ones worth seeing
-	res.shots, res.shotsManifest = readFinalShots(dagID, g.Final.OutDir)
 	switch {
 	case err != nil:
 		res.detail = fmt.Sprintf("Final `%s` failed (%s):\n%s", g.FinalCmd, commandReason(err), tail)
