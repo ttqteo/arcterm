@@ -62,7 +62,7 @@ export function movedByHand(places: BlockPlaces, transcriptPath: string | undefi
 }
 
 // How deep a row's block sits: flatlist.ts blockRows sets `blockDepth` on a nested block's divider and on every row of that
-// block's own items, and leaves it off at the top level, so absent is 0 (Flat and By project rows never carry it).
+// block's own items, and leaves it off at the top level, so absent is 0 (No grouping and By project rows never carry it).
 type Depth = { blockDepth?: number };
 
 function depthOf(r: Depth): number {
@@ -296,52 +296,6 @@ export function foldMarks<R extends FoldRow>(
     }
     closeFold();
     return { rows: out, shut, levels };
-}
-
-/** Pure: for each folded block, the finished turns not read yet (`unread`, by agent id: unreadagentsstore's map) of the
- *  agents in its shut rows, so a folded divider still says a turn waits to be read. A shut row counts toward the outermost
- *  folded divider whose run holds it (the dividers foldMarks marked `folded`; with none marked, the block the row sits in,
- *  as a list with no nesting reads), so a folded parent adds up its child blocks. An agent drawn on two rows counts once;
- *  a block with none is left out. */
-export function foldedUnread(
-    rows: readonly {
-        kind: string;
-        blockDepth?: number;
-        block?: { key: string; folded?: boolean };
-        agent?: { id: string };
-    }[],
-    shut: readonly boolean[],
-    unread: ReadonlyMap<string, number>
-): Map<string, number> {
-    const out = new Map<string, number>();
-    const seen = new Set<string>();
-    // the dividers above the row, one per depth: the blocks the row sits in, the outermost first
-    const chain: { key: string; folded: boolean }[] = [];
-    rows.forEach((r, i) => {
-        const d = depthOf(r);
-        if (r.kind === "divider" && r.block != null) {
-            chain.length = Math.min(chain.length, d);
-            chain.push({ key: r.block.key, folded: r.block.folded === true });
-            return;
-        }
-        if (ENDS_BLOCK.has(r.kind)) {
-            chain.length = 0;
-            return;
-        }
-        // a row closes the blocks deeper than its own: they ended before it
-        chain.length = Math.min(chain.length, d + 1);
-        const id = r.agent?.id;
-        if (chain.length === 0 || !shut[i] || id == null || seen.has(id)) {
-            return;
-        }
-        seen.add(id);
-        const n = unread.get(id) ?? 0;
-        if (n > 0) {
-            const block = (chain.find((b) => b.folded) ?? chain[chain.length - 1]).key;
-            out.set(block, (out.get(block) ?? 0) + n);
-        }
-    });
-    return out;
 }
 
 /** Pure: foldMarks's rows without the shut ones: what the keys (j/k, the digits) step through. */

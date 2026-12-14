@@ -389,6 +389,57 @@ describe("runGroupingTurn: a failed call", () => {
         expect(rpc.agentGroup).toHaveBeenCalledTimes(3);
     });
 
+    it("gives a session the model keeps leaving out up after GROUPING_MAX_ASKS asks, and asks about it no more", async () => {
+        // the default reply names nobody: each ask reaches the model and leaves s1 unplaced
+        const { runGroupingTurn, GROUPING_MAX_ASKS, GROUPING_RETRY_MAX_MS } = await fresh();
+        const turn = async (id = "s1") => {
+            runGroupingTurn([sess(id)], []);
+            await vi.advanceTimersByTimeAsync(WINDOW);
+        };
+        for (let i = 0; i < GROUPING_MAX_ASKS; i++) {
+            await turn();
+            await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MAX_MS);
+        }
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(GROUPING_MAX_ASKS);
+        // a day of re-renders later, every retry wait long over: no further call about it
+        for (let i = 0; i < 48; i++) {
+            await turn();
+            await vi.advanceTimersByTimeAsync(GROUPING_RETRY_MAX_MS);
+        }
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(GROUPING_MAX_ASKS);
+        // another session is still asked about, alone
+        await turn("s2");
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(GROUPING_MAX_ASKS + 1);
+        expect(askedIds(GROUPING_MAX_ASKS)).toEqual(["s2"]);
+    });
+
+    it("counts a failed call toward the cap as it counts a reply that left the session out", async () => {
+        rpc.agentGroup.mockRejectedValue(new Error("EC-TIME: timeout waiting for response"));
+        const { runGroupingTurn, GROUPING_MAX_ASKS, GROUPING_RETRY_MAX_MS } = await fresh();
+        for (let i = 0; i < GROUPING_MAX_ASKS + 3; i++) {
+            runGroupingTurn([sess("s1")], []);
+            await vi.advanceTimersByTimeAsync(WINDOW + GROUPING_RETRY_MAX_MS);
+        }
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(GROUPING_MAX_ASKS);
+    });
+
+    it("does not count a reply that asked no model (no key): once a key is there, the session is asked again", async () => {
+        rpc.agentGroup.mockResolvedValue({ unavailable: "nokey" });
+        const { runGroupingTurn, places, GROUPING_MAX_ASKS, GROUPING_RETRY_MAX_MS } = await fresh();
+        const turn = async () => {
+            runGroupingTurn([sess("s1")], []);
+            await vi.advanceTimersByTimeAsync(WINDOW + GROUPING_RETRY_MAX_MS);
+        };
+        for (let i = 0; i < GROUPING_MAX_ASKS + 2; i++) {
+            await turn();
+        }
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(GROUPING_MAX_ASKS + 2);
+        rpc.agentGroup.mockResolvedValue({ labels: { s1: "Thesis" } });
+        await turn();
+        expect(rpc.agentGroup).toHaveBeenCalledTimes(GROUPING_MAX_ASKS + 3);
+        expect(places().s1).toMatchObject({ block: "label:Thesis", by: "model" });
+    });
+
     it("leaves a session the reply did not name unplaced and waits before asking about it again", async () => {
         rpc.agentGroup.mockResolvedValue({ labels: { s1: "Thesis" } });
         const { runGroupingTurn, places } = await fresh();
