@@ -25,6 +25,9 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Old agents keep their sidebar place when a new agent starts** (`treeorder.ts` capOrder, 864c1f241;
+  unit tests only). With an old agent you have not written to near the bottom of its block, start a new agent: the old
+  one stays where it was, and waveapp.log has no `[tree-move]` line for it at that moment.
 - [ ] (arcterm) **Review the sidebar's motions** (`reviewpage.tsx`; written by an Arc run agent, so no CDP and no motion
   was watched: the `sidebar-review` scenario asserts each end state, not the frames between). Press Review with a few
   agents: a summary that arrives fades in (about 140 ms, no slide) and its row slides to its group on the layout spring,
