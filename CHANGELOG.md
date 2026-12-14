@@ -42,8 +42,33 @@ and a picture given to a line that is not big.
   does the same once a file is open there.
 
 ## 1.18.20 — 2026-12-14
+### Added
+
+- The block of your other machine in the Agent list has a project picker on its divider: pick `mit-thesis` and it
+  lists only that machine's `mit-thesis` agents, with a "N in other projects" row under them to show the rest again. It
+  is kept per machine and leaves the app bar's project filter for this machine alone.
+
+## 1.18.21 — 2026-12-14
 
 ### Added
+
+- Your other machine on the tailnet gets a block at the end of the Agent list, with its agents awake first and the
+  ones that slept last after them. It reads that machine only when you open the block or press its refresh, and an
+  agent's row opens a page with its last answer and a box to send it a prompt.
+
+### Changed
+
+- In the chat box's `@` picker, `@m` lists your other machine's agents straight away, and `@d:` stands for the
+  machine whose name starts with `d`; the list is read when the box opens, so it shows without a wait.
+
+### Fixed
+
+- On a Mac, a `tailscale serve` left behind by an arcterm that quit badly no longer blocks the peer port (or remote
+  mode) from opening again.
+
+## 1.18.20 — 2026-12-14
+
+### Changed
 
 - **Blocks inside blocks**, in the Agent list's By work: right-click a block's divider and pick Move into… to keep it as a
   block of its own inside another one (evo-read and evo-pov inside thesis, say). It is drawn a step in under its parent's
@@ -56,9 +81,6 @@ and a picture given to a line that is not big.
   like; Open in Code brings the main window back to the file to edit it. <!-- big --> <!-- shot: none -->
 - With Zed installed, a file link's right-click menu has Open in Zed (the file at its line, in a window on the agent's
   folder), Open folder in Zed and Show change in Zed. Zed stays open when arcterm quits.
-
-### Changed
-
 - A brainstorm's questions now sit in a wide Brainstorm tab on the right, beside Chat, instead of taking its place;
   the review and the builder check still open in the center.
 

@@ -70,6 +70,12 @@ type portState struct {
 	lastErr  string
 	settled  chan struct{}
 	settledB bool
+
+	// the last tailnet peer list (discoverPeers), so a call to one named machine does not run `tailscale status`
+	// each time; resolveMachine reads it fresh when it misses, and a call that gets no answer drops it
+	peersMu sync.Mutex
+	peers   []tailPeer
+	peersAt time.Time
 }
 
 var cur = &portState{}
