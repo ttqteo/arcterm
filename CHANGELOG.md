@@ -41,6 +41,9 @@ and a picture given to a line that is not big.
 - After you send a prompt from that page, it waits for the agent's answer and shows it when the turn ends, with its
   state in the header following along, instead of asking you to press Read again. It stops waiting when you leave the
   page, and after 10 minutes, saying so under your prompt.
+- On a Mac, a file or folder dropped from Finder on the New agent's Task box, the chat box or a terminal now goes in
+  by its own path, as on Windows, instead of being copied, so a file over 3.5 MB no longer fails. A file with no path
+  yet, such as a photo dragged from Photos, is still copied.
 
 ## 1.18.24 — 2026-12-14
 
