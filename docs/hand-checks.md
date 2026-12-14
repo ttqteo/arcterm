@@ -25,6 +25,27 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **The context popover's motions** (`chatfooter.tsx` ChipMenu/ContextChip, `chatcontextpopover.tsx`,
+  `ctxbreakdownview.tsx`; written by an Arc run agent, so no CDP and no motion was watched). In Chat, click the ring at the
+  footer's right: the panel fades and scales in from its bottom right corner (about 140 ms), the ring keeps its fill while
+  it is open, and Escape, a click outside or the ring again fades it out at once with the focus back on the ring. Open
+  Memory files: the rows slide open under it (about 360 ms) and the chevron turns 90° with it; fold it and they slide
+  shut; with reduced motion on both snap. On an agent whose folder nothing has read, open it: the head and the percent
+  show at once, a skeleton bar and three skeleton rows stand where the groups will be, and when the read lands (about
+  30 s) they crossfade to the bar and groups without the bar's segments growing in from zero. A group you had open stays
+  open through Refresh. With the popover open, a turn ending moves Messages and the head's figure in place.
+- [ ] (arcterm) **The footer's left part folds in and out** (`chatfooter.tsx` `data-chat-footer-left`, `foldX`; no motion
+  was watched). Open a Chat on an agent in a git folder: after the first token total arrives, "branch · 1.6M tokens" folds
+  in from the left (about 140 ms) without the model, mode and ring jumping. Press Sleep on the agent: the branch and total
+  fold away as the moon words fold in; wake it: they come back the same way. Narrow the Chat: the branch truncates with an
+  ellipsis before anything else moves, and the right group stays on the first row.
+- [ ] (arcterm) **A real /context read from the popover** (`chatcontextpopover.tsx`, `readCtxBreakdown`; the scenario seeds
+  the breakdown, so no headless claude ran). On a Claude agent whose folder has no read yet (a fresh app start), open the
+  ring's popover: the skeleton shows "Reading what fills the …k from Claude Code's /context… about 30 s", then, about 30 s
+  later, the groups: Messages first with "≈", System tools, Memory files, Skills and the rest, each percent of the window.
+  Open the Agent details rail's Context part on the same agent: it already holds the read (no second 30 s). Press
+  Refresh: "Reading…" replaces the read time and the groups stay; press Compact on an awake agent: the popover closes and
+  `/compact` is typed into the terminal.
 - [ ] (arcterm) **Chat's Send is a filled accent square** (`chatcomposer.tsx` `data-chat-send`, `data-chat-stop`; no dev
   app was up, so not seen). Empty box: the square is dimmed. Type: it turns full accent with the white return arrow.
   While the agent works: Stop is a white square beside it, same size and corners. Asleep: the square widens to Wake and

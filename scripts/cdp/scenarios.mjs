@@ -17186,7 +17186,9 @@ async function focusFixtureLead(h, ctx, leadName) {
     await h.goto("agent");
     // the lead row nests once its run loads, which is when its mark turns from a dot into the Workflow icon. A parent
     // row's name is a span, not a div (ParentRow, agenttree.tsx), so the name leaf is found in any element; the row is
-    // the one the tree tags data-agent-row, whose first child is the name line and that line's first child the mark
+    // the one the tree tags data-agent-row, whose first child is the name line and that line's first child the mark. A
+    // pickable row's mark is wrapped (PickSlot): span.relative holding the checkbox button and then span.flex with the icon,
+    // so the icon is the svg in that last span, never the checkbox's (which can hold a Check svg)
     ctx.leadFocused = await h.ev(`(async () => {
         const leadRow = () => {
             const tree = document.querySelector("[data-agent-tree]");
@@ -17197,7 +17199,9 @@ async function focusFixtureLead(h, ctx, leadName) {
         };
         for (let i = 0; i < 40; i++) {
             const row = leadRow();
-            if (row && row.firstElementChild?.firstElementChild?.tagName.toLowerCase() === "svg") {
+            const mark = row?.firstElementChild?.firstElementChild;
+            const icon = mark?.tagName.toLowerCase() === "svg" ? mark : mark?.querySelector(":scope > span:last-child > svg");
+            if (row && icon) {
                 row.click();
                 return true;
             }
