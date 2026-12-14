@@ -132,6 +132,17 @@ describe("core stand-in", () => {
         await expect(invoke("sidecar_form", { change: { small: true } })).rejects.toThrow(/Tauri host/);
         await expect(invoke("sidecar_corner")).rejects.toThrow(/Tauri host/);
     });
+
+    it("refuses the file window's commands the same way, and names no renderer for it", async () => {
+        const { invoke } = await import("./core");
+        await expect(invoke("open_file_window", { query: "abs=%2Fa.md&view=source" })).rejects.toThrow(
+            "A file window is a window of the Tauri host"
+        );
+        await expect(invoke("file_window_pin", { pinned: true })).rejects.toThrow(
+            "A file window is a window of the Tauri host"
+        );
+        expect(await invoke("file_window_pids")).toEqual([]);
+    });
 });
 
 describe("window stand-in", () => {
