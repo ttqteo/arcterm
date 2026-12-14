@@ -21,7 +21,8 @@ vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: { PairCloseWorkerCommand: m
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("./devmock", async () => {
     const { atom } = await import("jotai");
-    return { devRosterAtom: atom<unknown[]>([]) };
+    // never ready: a close here ends at the gate, as one during launch does (dropEmptyBlocks)
+    return { devRosterAtom: atom<unknown[]>([]), devRosterReadyAtom: atom(false) };
 });
 
 import { closeTabLogged } from "./closetab";

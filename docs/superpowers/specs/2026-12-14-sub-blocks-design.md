@@ -182,9 +182,10 @@ tasks share.
   - an entry that names itself, Other, Boards, or a key that is no work block.
 - Where it runs: in the close path (with the live roster, no `efforts`), and in the rail through
   `syncBlockLinks(live: readonly LiveAgent[], efforts?: ReadonlySet<string>)` (`agentgroupstore.ts`), called by
-  `agenttree.tsx` on every change of the places, the links, the live roster or the initiatives, once the roster has
-  seeded. It writes only when the map changes. The roster is `liveAgentsAtom` as `closetab.ts` reads it, never the
-  drawn rows (a project filter cuts those).
+  `agenttree.tsx` on every change of the places, the links, the live roster or the initiatives, once the roster the rail
+  reads is ready (`devRosterReadyAtom`: seeded, and in a dev build the fixture fetch settled). It writes only when the
+  map changes. The roster is `devRosterAtom` (the live roster, or a dev fixture standing in for it), as both the rail
+  and `closetab.ts` read it, never the drawn rows (a project filter cuts those).
 - Why the rail calls it: the store cannot import the roster module (`liveagents.ts` pulls the session models;
   `closetab.ts` loads it lazily for the same cycle), and the rail is always mounted.
 
