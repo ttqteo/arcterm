@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- `Ctrl+Shift+F` (`⌘⇧F`) on the Agent surface now stays there: it opens the panel's Files tab with the caret in its
+  filter box, instead of going to Code's Search. On the Code surface it still searches there, and the search button in
+  the Files tab still opens Code's Search with the filter's text.
+
 ### Fixed
 
 - Chat dims the conversation under the message box again while a reply grows below it after you send, so its text

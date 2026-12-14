@@ -12,6 +12,7 @@ import { centerModeAtom } from "@/app/view/agents/agentcenter";
 import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
 import {
     railBrainstormFocusAtom,
+    railFilterFocusAtom,
     railInitiativeFocusAtom,
     railInitiativeSectionAtom,
     railPanelsAtom,
@@ -197,7 +198,7 @@ vi.mock("@/app/view/code/codestore", async (orig) => {
         caretWord: vi.fn(mod.caretWord),
         goToDefinition: vi.fn(mod.goToDefinition),
         findReferences: vi.fn(mod.findReferences),
-        // switches surface and project and focuses a DOM input: the agent:code-search cases check the call alone
+        // switches surface and project and focuses a DOM input: the agent:files-filter cases check it is never called
         searchInCode: vi.fn(),
     };
 });
@@ -2269,28 +2270,31 @@ describe("leader reachability and the fullscreen chord", () => {
     });
 });
 
-describe("agent:code-search", () => {
+describe("agent:files-filter", () => {
     const inTerm: KeyContext = { surface: "agent", editable: true, modalOpen: false, leader: null };
     const modelWith = (focus: string | undefined, agents: any[]) => ({ ...stubModel(focus), agentsAtom: atom(agents) });
-    const find = (model: any) => buildAgentBindings(model).find((x) => x.id === "agent:code-search")!;
+    const find = (model: any) => buildAgentBindings(model).find((x) => x.id === "agent:files-filter")!;
     const claude = { id: "a1", agent: "claude", transcriptPath: "C:/s/a1.jsonl", cwd: "C:/p/live" };
+    const reset = () => {
+        globalStore.set(railCwdsAtom, {});
+        globalStore.set(railPanelsAtom, {});
+        globalStore.set(railFilterFocusAtom, null);
+        globalStore.set(railVisibleAtom, true);
+    };
 
     beforeEach(() => {
         vi.mocked(searchInCode).mockClear();
-        globalStore.set(railCwdsAtom, {});
-        globalStore.set(codeProjectAtom, null);
+        reset();
     });
-    afterEach(() => {
-        globalStore.set(railCwdsAtom, {});
-        globalStore.set(codeProjectAtom, null);
-    });
+    afterEach(reset);
 
-    it("is Mod+Shift+F, the agent key that the Transcript tab used to hold", () => {
+    it("is Mod+Shift+F, no longer a way to Code", () => {
+        const bs = buildAgentBindings(modelWith("a1", [claude]));
         const b = find(modelWith("a1", [claude]));
         expect(b.keys).toBe("Mod:Shift:f");
         expect(b.group).toBe("Agent");
-        expect(b.label).toBe("Search the agent's files in Code");
-        expect(buildAgentBindings(modelWith("a1", [claude])).some((x) => x.id === "agent:transcript")).toBe(false);
+        expect(bs.some((x) => x.id === "agent:code-search")).toBe(false);
+        expect(bs.some((x) => x.id === "agent:transcript")).toBe(false);
     });
 
     it("is live from the terminal, Chat's box and the centre's other modes, on the Agent surface only, and stands down for a modal", () => {
@@ -2304,31 +2308,29 @@ describe("agent:code-search", () => {
         expect(b.when!({ ...inTerm, modalOpen: true })).toBe(false);
     });
 
-    it("searches the folder the panel's Files tab lists, keeping Code's query, in Chat as in Terminal", () => {
-        globalStore.set(railCwdsAtom, { a1: "C:/p/tree" });
+    it("opens the focused agent's Files tab, showing a hidden panel, and asks for the caret in its filter", () => {
+        globalStore.set(railVisibleAtom, false);
+        globalStore.set(railPanelsAtom, { a1: { tab: "changes", prevTab: "overview", files: [], active: 0 } as any });
         const model = modelWith("a1", [{ id: "a0", cwd: "C:/p/other" }, claude]);
         expect(find(model).run(inTerm)).not.toBe(false);
-        expect(searchInCode).toHaveBeenCalledWith(model, "C:/p/tree", null);
-        setChatMode("a1", "terminal");
-        find(model).run(inTerm);
-        expect(searchInCode).toHaveBeenCalledTimes(2);
-        setChatMode("a1", "chat");
+        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("tree");
+        expect(globalStore.get(railVisibleAtom)).toBe(true);
+        expect(globalStore.get(railFilterFocusAtom)).toBe("a1");
+        expect(searchInCode).not.toHaveBeenCalled();
     });
 
-    it("falls back to the agent's own cwd, then to Code's project, and lets the key pass with neither", () => {
-        const model = modelWith("a1", [claude]);
-        find(model).run(inTerm);
-        expect(searchInCode).toHaveBeenLastCalledWith(model, "C:/p/live", null);
+    it("needs a folder to list, the panel's or the agent's own, and lets the key pass with neither", () => {
+        globalStore.set(railCwdsAtom, { a2: "C:/p/tree" });
+        expect(find(modelWith("a2", [{ id: "a2" }])).run(inTerm)).not.toBe(false);
+        expect(globalStore.get(railFilterFocusAtom)).toBe("a2");
+        globalStore.set(railFilterFocusAtom, null);
         // a plain terminal the roster has no row for, or no focus at all
-        const none = modelWith(undefined, []);
-        expect(find(none).run(inTerm)).toBe(false);
-        globalStore.set(codeProjectAtom, { name: "p", path: "C:/p/code" });
-        expect(find(none).run(inTerm)).not.toBe(false);
-        expect(searchInCode).toHaveBeenLastCalledWith(none, "C:/p/code", null);
-        expect(searchInCode).toHaveBeenCalledTimes(2);
+        expect(find(modelWith("t1", [])).run(inTerm)).toBe(false);
+        expect(find(modelWith(undefined, [])).run(inTerm)).toBe(false);
+        expect(globalStore.get(railFilterFocusAtom)).toBe(null);
     });
 
-    it("passes the key to the panel's Files tab while focus is in it, which searches with its filter's text", () => {
+    it("passes the key to the panel's Files tab while focus is in it, which puts the caret back in its filter", () => {
         const b = find(modelWith("a1", [claude]));
         const inFiles = { closest: (sel: string) => (sel === "[data-rail-tree]" ? {} : null) };
         vi.stubGlobal("document", { activeElement: inFiles });
@@ -2337,6 +2339,7 @@ describe("agent:code-search", () => {
         } finally {
             vi.unstubAllGlobals();
         }
+        expect(globalStore.get(railFilterFocusAtom)).toBe(null);
         expect(searchInCode).not.toHaveBeenCalled();
     });
 });

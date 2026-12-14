@@ -398,19 +398,20 @@ export default function (kit) {
                     JSON.stringify({ control, markers0: markers0.map((m) => m.text.slice(0, 40)), newestClear, newest: newest.map((m) => ({ off: m.off, band: m.band })), start4, start4b, older, olderOffsets: olderMarkers.map((m) => ({ off: m.off, band: m.band })), none, noneText, atStart, fileLines: ctx.lines, heapMbAfterLoadingBackToTheStart: heap4 })
                 );
 
-                // 5. Mod+Shift+F from the agent's terminal no longer opens Transcript: it lands on Code's Search with the box focused
+                // 5. Mod+Shift+F from the agent's terminal no longer opens Transcript, nor goes to Code: it opens the panel's
+                // Files tab with the caret in its filter box, on the Agent surface
                 await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="overview"]')?.click()`);
                 await polishNap(400);
                 const focused5 = await h.ev(`(() => { const t = document.querySelector('[data-agent-terminal="${AGENT}"] .xterm-helper-textarea'); t?.focus(); return document.activeElement === t; })()`);
                 await key(h, "F", "KeyF", 70, MOD_BIT | 8);
-                const inSearch = await polishWaitFor(h, `document.activeElement?.matches?.("[data-code-search-input]") === true`, 5000);
+                const inFilter = await polishWaitFor(h, `document.activeElement?.matches?.("[data-rail-filter]") === true`, 5000);
                 const surface5 = await h.activeSurfaceLabel();
                 const tabs5 = await h.ev(TAB_LABELS);
-                await h.shot("cdp-shots/rail-transcript-key-code-search.png");
+                await h.shot("cdp-shots/rail-transcript-key-files-filter.png");
                 rec(
-                    "5. from the agent's terminal, Mod+Shift+F lands on Code with its Search box focused, and the rail did not switch to Transcript",
-                    focused5 && inSearch && surface5 === SURFACE_LABEL.code && !tabs5.includes("Transcript*"),
-                    JSON.stringify({ focused5, inSearch, surface5, tabs5 })
+                    "5. from the agent's terminal, Mod+Shift+F stays on the Agent surface and puts the caret in the Files tab's filter box, the rail on Files, not Transcript",
+                    focused5 && inFilter && surface5 === SURFACE_LABEL.agent && tabs5.includes("Files*") && !tabs5.includes("Transcript*"),
+                    JSON.stringify({ focused5, inFilter, surface5, tabs5 })
                 );
 
                 // 6. the same file as a past session, in Conversation History's session view: scrolled to the top, items past the first 200

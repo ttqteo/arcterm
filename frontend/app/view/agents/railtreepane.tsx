@@ -26,7 +26,6 @@ import { treeKeyAction, type TreeKey } from "@/app/view/code/codetreekeys";
 import { NameInput } from "@/app/view/code/nameinput";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { revealInList } from "@/app/view/code/treescroll";
-import { formatChordString } from "@/util/keysym";
 import { joinRepoPath, repoBasename } from "@/util/paths";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -45,7 +44,7 @@ import {
     X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { openFileInPanel, railPanelsAtom } from "./agentrailstore";
+import { openFileInPanel, railFilterFocusAtom, railPanelsAtom } from "./agentrailstore";
 import { activeFile } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import { encodePathsDrag, isPathsDrag, setDraggedPathsCount } from "./pathdrop";
@@ -133,6 +132,17 @@ export function RailTreePane({
     const [query, setQuery] = useState("");
     const filtering = query.trim() !== "";
     const filterRef = useRef<HTMLInputElement>(null);
+    // Mod+Shift+F on the Agent surface (agent:files-filter, openRailFiles) asks for the caret in the filter box: on mount
+    // when the key opened the tab, at once when the tab already showed
+    const filterFocusFor = useAtomValue(railFilterFocusAtom);
+    useEffect(() => {
+        if (filterFocusFor !== owner) {
+            return;
+        }
+        globalStore.set(railFilterFocusAtom, null);
+        filterRef.current?.focus();
+        filterRef.current?.select();
+    }, [filterFocusFor, owner]);
     // New File / New Folder waiting on its name: the folder it goes in ("" the root)
     const [creating, setCreating] = useState<{ dir: string; isDir: boolean } | null>(null);
 
@@ -582,9 +592,14 @@ export function RailTreePane({
                                       : "")
                                 : "No files"}
                             {filtering ? (
-                                <div data-rail-filter-content-hint className="mt-1 text-ink-faint">
-                                    {formatChordString("Mod:Shift:f")} searches inside the files
-                                </div>
+                                <button
+                                    type="button"
+                                    data-rail-filter-content-hint
+                                    onClick={() => searchFolderInCode(model, cwd, query.trim())}
+                                    className="mt-1 block text-left text-ink-faint hover:text-ink-mid"
+                                >
+                                    Search inside the files in Code
+                                </button>
                             ) : null}
                         </div>
                     ) : null}
@@ -618,13 +633,14 @@ export function RailTreePane({
         <div
             data-rail-tree
             data-rail-tree-state={status}
-            // Mod+Shift+F from the filter or the tree: Code's Search on this folder with the filter's text, for the
-            // files' contents (agent:code-search lets the key through while focus is in here)
+            // Mod+Shift+F from the filter or the tree: the caret back in the filter box, its text selected, as the key
+            // does from anywhere else on the Agent surface (agent:files-filter lets the key through while focus is in here)
             onKeyDown={(ev) => {
                 if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "f") {
                     ev.preventDefault();
                     ev.stopPropagation();
-                    searchFolderInCode(model, cwd, query.trim());
+                    filterRef.current?.focus();
+                    filterRef.current?.select();
                 }
             }}
             className="flex min-h-0 flex-1 flex-col"
@@ -633,12 +649,12 @@ export function RailTreePane({
                 <span title={cwd} className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink-hi">
                     {repoBasename(cwd)}
                 </span>
-                {/* the onKeyDown chord above as a button: Code's Search on this folder, with the filter's text */}
+                {/* Code's Search on this folder, with the filter's text */}
                 <button
                     type="button"
                     data-rail-tree-search
                     aria-label="Search inside the files"
-                    title={`Search inside the files in Code (${formatChordString("Mod:Shift:f")})`}
+                    title="Search inside the files in Code"
                     onClick={() => searchFolderInCode(model, cwd, query.trim())}
                     className={ICON_BTN}
                 >
