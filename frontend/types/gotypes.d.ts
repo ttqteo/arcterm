@@ -3302,6 +3302,16 @@ declare global {
         resolvedids: {[key: string]: ORef};
     };
 
+    // wshrpc.CommandReviewSidebarData
+    type CommandReviewSidebarData = {
+        agents: SidebarReviewAgent[];
+    };
+
+    // wshrpc.CommandReviewSidebarKeepData
+    type CommandReviewSidebarKeepData = {
+        transcriptpaths: string[];
+    };
+
     // wshrpc.CommandReviewTokenEstimatesData
     type CommandReviewTokenEstimatesData = {
         days?: number;
@@ -6878,6 +6888,28 @@ declare global {
         error?: string;
         startts?: number;
         endts?: number;
+    };
+
+    // wshrpc.SidebarReviewAgent
+    type SidebarReviewAgent = {
+        id: string;
+        transcriptpath: string;
+        harness: string;
+        title: string;
+        project?: string;
+        state: string;
+        agems: number;
+        committed?: boolean;
+        unread?: number;
+    };
+
+    // wshrpc.SidebarReviewResult
+    type SidebarReviewResult = {
+        id: string;
+        status: string;
+        summary?: string;
+        suggest?: string;
+        error?: string;
     };
 
     // baseds.SleptData

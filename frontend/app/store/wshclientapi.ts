@@ -2130,6 +2130,18 @@ export class RpcApiType {
         return client.wshRpcCall("resumerun", data, opts);
     }
 
+    // command "reviewsidebar" [responsestream]
+	ReviewSidebarCommand(client: WshClient, data: CommandReviewSidebarData, opts?: RpcOpts): AsyncGenerator<SidebarReviewResult, void, boolean> {
+        if (this.mockClient) return this.mockClient.mockWshRpcStream(client, "reviewsidebar", data, opts);
+        return client.wshRpcStream("reviewsidebar", data, opts);
+    }
+
+    // command "reviewsidebarkeep" [call]
+    ReviewSidebarKeepCommand(client: WshClient, data: CommandReviewSidebarKeepData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "reviewsidebarkeep", data, opts);
+        return client.wshRpcCall("reviewsidebarkeep", data, opts);
+    }
+
     // command "reviewtokenestimates" [call]
     ReviewTokenEstimatesCommand(client: WshClient, data: CommandReviewTokenEstimatesData, opts?: RpcOpts): Promise<CommandReviewTokenEstimatesRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "reviewtokenestimates", data, opts);
