@@ -1,7 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The line under the chat box, right-aligned plain text (chat-compact-composer/Main.dc.html): the agent's model and effort
+// The line under the chat box (chat-compact-composer/Main.dc.html). At its left, the git branch and the session's total
+// tokens ("main · 1.6M tokens", footerLeft); the rest is right-aligned plain text: the agent's model and effort
 // in one control, as Claude Desktop has them
 // ("Opus 5.5 High"; its menu lists the current models, a pick types `/model <id>`, then Effort, Claude Code's levels
 // drawn as a five-bar meter, a pick typing `/effort <level>`, and More models, the earlier ones, as submenus),
@@ -25,12 +26,23 @@ import { readTermLines } from "@/app/view/term/termpaste";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget, stringToBase64 } from "@/util/util";
 import { autoUpdate, offset, shift, useFloating } from "@floating-ui/react";
-import { Check, ChevronRight, ShieldAlert } from "lucide-react";
+import { useAtomValue } from "jotai";
+import { Check, ChevronRight, GitBranch, ShieldAlert } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type FocusEvent,
+    type KeyboardEvent,
+    type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { useAccountBadge } from "./agentaccountstore";
 import { contextLevel, contextNote, contextPctNow, contextTokens } from "./agentrailmodel";
+import { liveBranches } from "./agentsidebarmodel";
 import { submitToAgent } from "./agentsubmit";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import {
@@ -39,6 +51,7 @@ import {
     EFFORT_CHOICES,
     effortChoice,
     effortCommand,
+    footerLeft,
     MODE_CHOICES,
     MODEL_CHOICES,
     modeLabel,
@@ -49,7 +62,10 @@ import {
     reportedEffort,
     ringDash,
 } from "./chatfootermodel";
+import { useFallingAsleep } from "./fallasleepstore";
+import { liveTokensAtom } from "./livetokensstore";
 import { safeguardNote } from "./safeguardmark";
+import { sessionsArchiveAtom } from "./sessionsarchivestore";
 import { tuiEffort, tuiMode, type ClaudeMode, type EffortLevel } from "./tuiscreen";
 
 // the bottom rows of the screen hold the footer, even under a notice or the effort line
@@ -746,12 +762,12 @@ function ContextRing({ pct, max, dim }: { pct: number; max?: number; dim: boolea
 export function ChatFooter({
     agent,
     entries,
-    noAccount,
+    compact,
 }: {
     agent: AgentVM;
     entries?: AgentEntry[];
-    /** leave out the account (a bubble's narrow window) */
-    noAccount?: boolean;
+    /** leave out the account and the branch and total at the left (a bubble's narrow window) */
+    compact?: boolean;
 }) {
     const asleep = agent.sleeping != null;
     const { mode, effort: seenEffort, setEffort, read } = useTuiMode(asleep ? undefined : agent.blockId);
@@ -841,8 +857,20 @@ export function ChatFooter({
     const hasModel = agent.model != null && agent.model !== "";
     // the Claude account it runs on, left of the model (agentaccountbadge.ts)
     const badge = useAccountBadge(agent.id);
-    const account = noAccount ? null : badge;
+    const account = compact ? null : badge;
     const accountPart = usePartMotion(foldX);
+    // The branch and the session's total tokens at the line's left. The roster hands out a new agent object on every
+    // status event, so the memo keys on what liveBranches reads of it (its id and transcript), not on the object.
+    const archive = useAtomValue(sessionsArchiveAtom);
+    const branch = useMemo(
+        () => liveBranches(archive, [agent]).get(agent.id),
+        [archive, agent.id, agent.transcriptPath]
+    );
+    const total = useAtomValue(liveTokensAtom).get(agent.id);
+    // asleep or falling asleep, the line's left holds the moon and its words (chatcomposer.tsx): branch and total wait
+    const dozing = useFallingAsleep(agent.id, asleep) != null;
+    const left = footerLeft({ branch, total, quiet: asleep || dozing, compact: compact === true });
+    const leftPart = usePartMotion(foldX);
     // null for an agent study mode does not reach, and until wavesrv has answered once
     const studyView = useStudyToggleView(agent);
     return (
@@ -850,6 +878,68 @@ export function ChatFooter({
         // The model, mode and context are one group that never shrinks: when it does not fit beside the words it takes a
         // second line, at the right, rather than run past the Chat's edge (in a bubble's window the words are cut instead).
         <div data-chat-footer className="contents">
+            {/* The branch and the total: a basis of 0, so the line never wraps for the sake of the branch, and a grow of
+            1000 capped at its own width (max-w-max), so it takes what it needs first and the account gets the rest. It
+            never shrinks below min-content, which is the icon, the dot and the total: inside, a grid, not a flex row,
+            since a nowrap child of a flex row adds its whole text to the part's min-content and the group would wrap
+            before the branch truncated. A minmax(0, max-content) column adds nothing to it and still grows to the full
+            name when there is room. With no branch it is the total alone. */}
+            <AnimatePresence initial={false}>
+                {left != null ? (
+                    <motion.span
+                        key="left"
+                        {...leftPart}
+                        data-chat-footer-left
+                        className="flex-[1000_1_0%] max-w-max min-w-min text-[12.5px]"
+                    >
+                        {left.branch != null ? (
+                            <span
+                                className={cn(
+                                    "grid h-[22px] items-center gap-x-1.5",
+                                    left.total != null
+                                        ? "grid-cols-[auto_minmax(0,max-content)_auto_auto]"
+                                        : "grid-cols-[auto_minmax(0,max-content)]"
+                                )}
+                            >
+                                <GitBranch
+                                    size={12}
+                                    strokeWidth={2}
+                                    aria-hidden
+                                    data-chat-branch-icon
+                                    className="-mr-px flex-none text-muted"
+                                />
+                                <span
+                                    data-chat-branch
+                                    title={`Git branch\n\n${left.branch}`}
+                                    className="min-w-0 truncate text-secondary"
+                                >
+                                    {left.branch}
+                                </span>
+                                {left.total != null ? (
+                                    <>
+                                        <span aria-hidden data-chat-dot className="text-ink-faint">
+                                            ·
+                                        </span>
+                                        <span
+                                            data-chat-total
+                                            title={left.total.title}
+                                            className="whitespace-nowrap text-muted"
+                                        >
+                                            {left.total.text}
+                                        </span>
+                                    </>
+                                ) : null}
+                            </span>
+                        ) : left.total != null ? (
+                            <span className="flex h-[22px] items-center">
+                                <span data-chat-total title={left.total.title} className="whitespace-nowrap text-muted">
+                                    {left.total.text}
+                                </span>
+                            </span>
+                        ) : null}
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
             {/* it takes the line's free width, its words at the right beside the model; with a basis of 0 it never
             pushes the group to a second line, and is cut to nothing first when the line is full. The cap is on the
             words, not on this box: a capped box left the rest of the free width between it and the group, so the

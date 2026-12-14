@@ -139,6 +139,7 @@ import studyAgentScenarios from "./scenarios-study-agent.mjs";
 import studyTourScenarios from "./scenarios-study-tour.mjs";
 import studyReadScenarios from "./scenarios-study-read.mjs";
 import agentAccountScenarios from "./scenarios-agent-account.mjs";
+import chatContextPopoverScenarios from "./scenarios-chat-context-popover.mjs";
 import gitAccountsScenarios from "./scenarios-git-accounts.mjs";
 import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
 import railAskScenarios from "./scenarios-rail-ask.mjs";
@@ -80784,6 +80785,7 @@ export const SCENARIOS = [
     ...studyReadScenarios(CR_KIT),
     ...laterCardScenarios(CR_KIT),
     ...agentAccountScenarios(CR_KIT),
+    ...chatContextPopoverScenarios(CR_KIT),
     ...gitAccountsScenarios(CR_KIT),
     ...chatJudgeScenarios(CR_KIT),
     ...railAskScenarios(CR_KIT),

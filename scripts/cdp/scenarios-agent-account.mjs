@@ -68,7 +68,9 @@ export default function (kit) {
             const row = (id) => document.querySelector('[data-agent-row="' + id + '"] [data-row-account]');
             const footer = document.querySelector('[data-agent-chat="${a}"] [data-chat-footer]');
             const word = footer?.querySelector("[data-chat-account]");
-            const chip = footer?.firstElementChild?.nextElementSibling ?? null;
+            // the right group (study toggle, model, mode, ring), found by its mark: the footer's first child is the branch
+            // and total at the left when there are any, so the account no longer sits first or the group second
+            const chip = footer?.querySelector("[data-chat-footer-group]") ?? null;
             const box = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { left: Math.round(b.left), right: Math.round(b.right), width: Math.round(b.width) }; };
             const inner = word?.querySelector(".truncate");
             return {
