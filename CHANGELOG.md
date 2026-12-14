@@ -60,6 +60,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A file name in a Chat reply now opens when the agent reached the file with `cd` into another folder, such as the main
+  checkout from a worktree, instead of saying "File not found".
 - An old agent in the sidebar that you have not written to no longer jumps to the top of its block when a new agent
   starts.
 - In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.
