@@ -86,6 +86,7 @@ type WshRpcInterface interface {
 	BoardCommands
 	PairCommands
 	AgentGroupCommands
+	ZedCommands
 	WshRpcRemoteFileInterface
 	WshRpcFileInterface
 }

@@ -25,6 +25,13 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Zed opens from a file link** (`pkg/zed`, `pathlinkcontext.tsx`; scenario `zed-file-link` reads the menu
+  rows and what each asks wavesrv, with Zed stubbed, so Zed itself never starts there). With Zed installed, right-click a
+  file link in an agent's Chat. Open in Zed opens the file at its line in a Zed window on the agent's folder, and a second
+  link of that agent reuses the window. Open folder in Zed goes to the same window. Show change in Zed opens Zed's diff
+  view: an edited file against HEAD, a file the agent committed against the copy before its newest commit, and a new
+  file against an empty side, each old side colored as the file is. Quit arcterm: Zed stays open. On a Mac, check the
+  same, Zed staying open included (`detach_other.go` starts it in a session of its own).
 - [ ] (arcterm) **Opening the design from the Brainstorm tab keeps the details rail** (`agentsurface.tsx` swaps
   `BrainstormRailSlot` and `AgentDetailsRail`, `RailRow` in `brainstormpane.tsx`; scenario `brainstorm-rail-tab` steps 4
   to 6 read the end states, not the swap). With a question open, press a part's link in the Brainstorm tab so the design
