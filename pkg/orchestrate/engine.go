@@ -1205,8 +1205,10 @@ func workerContract(g *waveobj.TaskGroup, task *waveobj.TaskNode, runtime, tree 
 		fmt.Fprintf(&b, " Don't run the plan's full Verify (`%s`), a whole package or the full suite, even when your task says to: the engine runs Verify after your task merges and again on the merged result. Run the tests your task names alone (for Go, `-run '<names>'`).", g.Verify)
 	}
 	if g.FinalCmd != "" {
-		// first-round workers wrote scenarios they never ran, so Final was their first run (5 of 13 runs failed it, 2026-10-07 review)
-		fmt.Fprintf(&b, " The plan's Final command (`%s`) checks the running app, and the engine runs it only after every task has merged: when your task adds or changes a scenario it runs, or the view or interaction one of its steps checks, run that one scenario yourself (the Final command narrowed to it) and get its steps passing before you complete.", g.FinalCmd)
+		// The Final is the run's one live pass, as an agent a run started runs no app of its own (AGENTS.md, the
+		// ux-check skill): the old "run that one scenario yourself" made every task that added a scenario ask which text
+		// wins (runs b5d2e58f, 78b0b34c). A project whose Final is cheap names the run in the task's steps.
+		fmt.Fprintf(&b, " The plan's Final command (`%s`) is the run's live check of the app: the engine runs it once, on the merged result after every task has merged, and starts the app it needs itself. Don't start the app or run the Final, whole or narrowed to one scenario, yourself unless your task's steps say to. When your task adds or changes a scenario the Final runs, or the view or interaction one of its steps checks, write that step against the code (the hooks, names and text it reads), check what runs without the app, and name the step under Not verified: the Final is its first run.", g.FinalCmd)
 	}
 	b.WriteString(" To reproduce a flake, run the one failing test alone (for Go, `-run '^TestX$' -count=N`), never `-count=N` on a whole package.")
 	b.WriteString(" Don't pipe a test into `tail`, `head` or `grep`: a pipe exits with its last command's status, so a failing test reads as passing. If you must pipe, run `set -o pipefail` first.")
