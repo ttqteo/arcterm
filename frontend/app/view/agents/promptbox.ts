@@ -17,7 +17,7 @@ import { readDropPaths } from "./droppaths";
 import { useFileMention, type FileMentionState } from "./filemention";
 import { isPathsDrag, pathsFromDrop } from "./pathdrop";
 import type { PickerLook } from "./pickerlist";
-import { useRefItems } from "./refmentionstore";
+import { loadRefPeers, useRefItems } from "./refmentionstore";
 import { useSlashMenu, type SlashMenuState } from "./slashmenu";
 
 export const dragHasFiles = (dt: DataTransfer | null) => Array.from(dt?.types ?? []).includes("Files");
@@ -143,6 +143,14 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
         o.selfId,
         !o.mentionOff && text.includes("@")
     );
+    // the other machines' agents are read ahead of the `@`, when the box opens and when typing starts, so `@m` lists
+    // them at once instead of after a read across the tailnet (loadRefPeers reads at most once per PEER_FRESH_MS)
+    const typing = text !== "";
+    useEffect(() => {
+        if (!o.mentionOff) {
+            void loadRefPeers();
+        }
+    }, [o.mentionOff, typing]);
     const mention = useFileMention({
         text: o.mentionOff ? "" : text,
         setText: setTextAt,
