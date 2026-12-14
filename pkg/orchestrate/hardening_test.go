@@ -163,6 +163,48 @@ func TestHandleChildOutcomeFailsUnreportedWorkerExit(t *testing.T) {
 	}
 }
 
+// Run 40bd8364's t-1 (2026-11-27): its worker died with code 1 at 21:22:34, 18 minutes into a turn, mid `docker run`,
+// and its transcript read a clean turn. The task failed worker-exit-unreported, and dag status, the wake and the report
+// gave no reason, nor any worker time. The exit now writes a task-failed row naming the worker's run, its exit code
+// and the end of its terminal, and the wake carries the same.
+func TestAnUnreportedWorkerExitSaysWhy(t *testing.T) {
+	f := newFakeLead(t)
+	h := newChildOutcomeHarness(t, 1)
+	childRunID := h.loadDag(t).Tasks[0].RunID
+	terminal := "Docker is up and python:3.11 is already local.\n" +
+		"⎿ $ export MSYS_NO_PATHCONV=1 && docker run --rm -v \"C:/wt/40bd8364-t-1:/w:ro\" python:3.11 sh -c 'sh tools.sh kind'\n" +
+		"✻ Deliberating… running PreToolUse hook · 18m 42s\n" +
+		"[command exited (exit code 1)]"
+	if err := HandleChildOutcome(h.ctx, h.workers[0], jarvis.OutcomeData{Status: "done", Summary: "tests pass", ExitCode: 1, Output: terminal}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.loadDag(t).Tasks[0]; got.State != TaskState_Failed || got.LastFailureKind != FailureKindWorkerExit {
+		t.Fatalf("unreported exit task = %+v", got)
+	}
+
+	var row map[string]any
+	for _, r := range f.rows {
+		if r["eventkind"] == waveobj.RunEventKindTaskFailed {
+			row = r
+		}
+	}
+	if row == nil || row["taskid"] != "t-0" || row["runid"] != childRunID || row["lastfailurekind"] != FailureKindWorkerExit {
+		t.Fatalf("want a task-failed row naming the task, its worker's run and the kind, got %v", f.rows)
+	}
+	detail, _ := row["detail"].(string)
+	for _, want := range []string{"exited with code 1 without reporting complete", "its terminal ended:", "docker run --rm", "running PreToolUse hook · 18m 42s"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail %q does not say %q", detail, want)
+		}
+	}
+	if strings.Contains(detail, "tests pass") || strings.Contains(detail, "[command exited") {
+		t.Errorf("a clean turn's summary and the terminal's own exit line are not why, got %q", detail)
+	}
+	if len(f.sends) != 1 || !strings.HasPrefix(f.sends[0], "wake: task t-0 failed (worker-exit-unreported): exited with code 1 without reporting complete; its terminal ended:") {
+		t.Fatalf("the wake says why, got %q", f.sends)
+	}
+}
+
 // the child's completion RPC lands just before its process exits, so a clean exit on an already
 // completed run must stay a no-op.
 func TestHandleChildOutcomeIgnoresExitAfterCompletion(t *testing.T) {

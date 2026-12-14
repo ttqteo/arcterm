@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
@@ -85,6 +86,7 @@ func HandleChildOutcome(ctx context.Context, workerORef string, data jarvis.Outc
 			// the summary of a clean exit describes the work, not a fault — never classify it
 			kind = FailureKindWorkerExit
 		}
+		detail := workerExitDetail(data)
 		task.LastFailureKind = kind
 		mayRetry := retryDecision(kind, task.Attempts)
 		task.Attempts++
@@ -116,16 +118,16 @@ func HandleChildOutcome(ctx context.Context, workerORef string, data jarvis.Outc
 		}
 		// emit only after the persist lands so the event never describes state the store rejected
 		if mayRetry {
-			detail := map[string]any{"taskid": task.ID, "kind": kind, "attempt": attempt}
+			row := map[string]any{"taskid": task.ID, "kind": kind, "attempt": attempt, "detail": detail}
 			publishDagEvent(DagEventTaskRetried, g, task.ID)
-			appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskRetried, nil, detail)
+			appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskRetried, nil, row)
 		} else {
-			// a clean exit's summary describes the work, not what went wrong
-			why := data.Summary
-			if data.Status == "done" {
-				why = ""
-			}
-			PostWake(ctx, g.ChannelId, g.RunID, taskFailedWake(task.ID, kind, why))
+			// the tick that follows finds the task already failed and records nothing: the row is this exit's to write,
+			// and it is where dag status, the worker's time and the report read why
+			appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskFailed, nil, map[string]any{
+				"taskid": task.ID, "runid": run.ID, "lastfailurekind": kind, "attempts": attempt, "detail": detail,
+			})
+			PostWake(ctx, g.ChannelId, g.RunID, taskFailedWake(task.ID, kind, detail))
 		}
 		poke = true
 		return nil
@@ -134,6 +136,52 @@ func HandleChildOutcome(ctx context.Context, workerORef string, data jarvis.Outc
 		return err
 	}
 	return runTick(ctx, run.DagORef)
+}
+
+// maxExitDetailLen bounds why a worker's exit failed its task. The wake keeps its first MaxFailureDetailLen bytes,
+// which hold the exit code; dag status shows it whole.
+const maxExitDetailLen = 600
+
+// workerExitDetail is why a dag worker's exit failed its task, on one line, for the task-failed row, the lead's wake
+// and dag status: what its last turn failed on when the transcript says so (a clean exit's summary describes the work,
+// not a fault), its exit code, and the end of what its terminal printed. Run 40bd8364's t-1 read only
+// "worker-exit-unreported" with 0 s of worker time, while its terminal showed it had died with code 1 in the middle of
+// a `docker run`, 18 minutes into its turn, three seconds after its lead died the same way.
+func workerExitDetail(data jarvis.OutcomeData) string {
+	detail := fmt.Sprintf("exited with code %d without reporting complete", data.ExitCode)
+	if data.Status == "failed" && data.Summary != "" {
+		detail = strings.Join(strings.Fields(data.Summary), " ") + "; " + detail
+	}
+	if room := maxExitDetailLen - len(detail) - len(terminalEndedLabel); room > 0 {
+		if tail := terminalTail(data.Output, room); tail != "" {
+			detail += terminalEndedLabel + tail
+		}
+	}
+	return strings.ToValidUTF8(truncateText(detail, maxExitDetailLen), "")
+}
+
+const terminalEndedLabel = "; its terminal ended: "
+
+// terminalTail is at most limit bytes of the end of what a worker printed, on one line, without the lines the terminal
+// adds once its process has exited: the exit code is named already.
+func terminalTail(output string, limit int) string {
+	var lines []string
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" || strings.HasPrefix(line, "[command exited") || strings.HasPrefix(line, "process finished with exit code") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	tail := strings.Join(lines, " / ")
+	const cut = "…"
+	if len(tail) > limit {
+		if limit <= len(cut) {
+			return ""
+		}
+		tail = cut + strings.ToValidUTF8(tail[len(tail)-(limit-len(cut)):], "")
+	}
+	return tail
 }
 
 // workerRunIds resolves the channel and run a worker tab was spawned for; empty ids for a tab no run owns.
