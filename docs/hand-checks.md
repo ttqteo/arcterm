@@ -25,6 +25,14 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Open in new window: what CDP cannot see** (`src-tauri/src/filewindow.rs`, `filewindow.tsx`; written by
+  an Arc run agent with no CDP: the `file-window` scenario asserts everything the page and the host's commands show,
+  including minimize, maximize, the pin's state, the remembered frame and the RAM). (1) Press the pin on a file window
+  and put another app over it: the file window stays above it; unpin, and the other app covers it. (2) On a Mac: the
+  window's frame has the traffic lights at the place Sidecar's have, no buttons of its own, and they close, minimize and
+  zoom it. (3) With two file windows open, close the main window: both close with it, and starting arcterm again opens
+  no file window. (4) Make the What's new picture with a file window open (`node scripts/whatsnew-shot.mjs file-window`)
+  and replace `<!-- shot: none -->` on the CHANGELOG's Open in new window line with the comment it prints.
 - [ ] (arcterm) **Old agents keep their sidebar place when a new agent starts** (`treeorder.ts` capOrder, 864c1f241;
   unit tests only). With an old agent you have not written to near the bottom of its block, start a new agent: the old
   one stays where it was, and waveapp.log has no `[tree-move]` line for it at that moment.

@@ -16,6 +16,7 @@ const page = (id, url) => ({ id, type: "page", url, webSocketDebuggerUrl: `ws://
 const MAIN = page("main", "http://localhost:5174/");
 const SIDECAR = page("sidecar", "http://localhost:5174/sidecar.html");
 const TRAY = page("tray", "http://localhost:5174/tray.html");
+const FILE_WINDOW = page("file-window", "http://localhost:5174/filewindow.html?abs=C%3A%2Fx%2Fa.md&view=preview");
 
 describe("pickMainTarget", () => {
     it("takes the main page when the Sidecar and tray pages are open beside it", () => {
@@ -59,12 +60,28 @@ describe("pickMainTarget", () => {
         expect(pickMainTarget([SIDECAR, TRAY])).toBeUndefined();
         expect(pickMainTarget([])).toBeUndefined();
     });
+
+    it("never takes a file window's page, whatever its query, and finds none when only file windows are open", () => {
+        expect(pickMainTarget([FILE_WINDOW, MAIN])).toBe(MAIN);
+        expect(pickMainTarget([MAIN, FILE_WINDOW, SIDECAR, TRAY])).toBe(MAIN);
+        const packaged = page("f", "http://tauri.localhost/filewindow.html?abs=a&pinned=1#x");
+        const main = page("m", "http://tauri.localhost/index.html");
+        expect(pickMainTarget([packaged, main])).toBe(main);
+        expect(pickMainTarget([FILE_WINDOW])).toBeUndefined();
+        expect(pickMainTarget([FILE_WINDOW, page("f2", "http://localhost:5174/filewindow.html")])).toBeUndefined();
+    });
 });
 
 describe("findPageByUrl", () => {
     it("finds the Sidecar page whatever its place in the list", () => {
         expect(findPageByUrl([MAIN, TRAY, SIDECAR], /\/sidecar\.html/)).toBe(SIDECAR);
         expect(findPageByUrl([SIDECAR, MAIN], "sidecar.html")).toBe(SIDECAR);
+    });
+
+    it("finds a file window's page by its query-bearing url, the first of several", () => {
+        const second = page("file-window-2", "http://localhost:5174/filewindow.html?abs=b");
+        expect(findPageByUrl([MAIN, FILE_WINDOW, second], /\/filewindow\.html(?:[?#]|$)/i)).toBe(FILE_WINDOW);
+        expect(findPageByUrl([MAIN, SIDECAR], /\/filewindow\.html(?:[?#]|$)/i)).toBeUndefined();
     });
 
     it("is undefined when no page matches, and a non-page target never does", () => {
