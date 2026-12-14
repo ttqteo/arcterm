@@ -25,6 +25,25 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Opening the design from the Brainstorm tab keeps the details rail** (`agentsurface.tsx` swaps
+  `BrainstormRailSlot` and `AgentDetailsRail`, `RailRow` in `brainstormpane.tsx`; scenario `brainstorm-rail-tab` steps 4
+  to 6 read the end states, not the swap). With a question open, press a part's link in the Brainstorm tab so the design
+  opens over Chat, so the details rail stays on the right. Let the agent finish its last question (or ask a new one)
+  while the design is open: the surface swaps the slot and the details rail in the same place, and the design's Boards
+  and Decided column moves between the rail and the design's own row. There should be no double slide and no jump in the
+  column.
+- [ ] (arcterm) **The "Close the design" chip comes and goes without motion** (`brainstormpane.tsx`, the design's back chip,
+  which reads `talkInRail`). With the design open over Chat, the chip appears when a question starts and goes when the questions end,
+  with no fade or slide. Confirm that reads as fine.
+- [ ] (arcterm) **The Brainstorm tab's folds and bodies** (`railbrainstormpane.tsx`, `foldReveal`, `viewFade`; scenario
+  `brainstorm-rail-tab` step 10 reads the fold states, not the motion). Press the Decided so far and Boards fold heads
+  twice fast: the body slides, the chevron turns, and the final state matches a slow press. When the questions end, the
+  tab fades from the talk body to Review the design. A new question fades in.
+- [ ] (arcterm) **Esc, `b` and Alt+C around the Brainstorm tab** (`bindings.ts` `agent:brainstorm-back`,
+  `agent:brainstorm-open`, `agent:view-cycle`; unit tests and scenario `brainstorm-rail-tab` steps 6, 7 and 12). With a
+  question open and the design open over Chat, press Esc: Chat comes back with the question still in the tab, and the
+  details rail does not jump. With the focus off the Agent surface (on the nav rail), press `b`: the rail opens on
+  Brainstorm with the focus in the tab. Alt+C from Chat goes Terminal, then Chat, never to the design.
 - [ ] (arcterm) **A brainstorm's first question slides the rail open on Brainstorm** (`maybeOpenRailFirst` in
   `brainstormroute.ts`; the slide is the rail's own, `collapsiblerail.tsx` / `railslide.ts`; scenario `brainstorm-rail-tab`
   step 1 reads where the rail ends up and what it holds, written by an Arc run agent, so no CDP and no motion was

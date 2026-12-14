@@ -61,10 +61,13 @@ export function openDesignAt(agentId: string, ids: string[], board?: string): vo
 }
 
 /** Leaves the design opened over Chat or the terminal: the center is the agent's Chat or terminal again (its chat mode
- *  decides which), and the design is no longer open over the question. */
+ *  decides which), and the design is no longer open over the question. An ask the tab made that the design never took
+ *  (the pane was on a check, a run or the exit card then) is dropped too, so it does not replay the next time the design
+ *  mounts. */
 export function leaveDesign(agentId: string): void {
     setAgentView(agentId, "terminal", Date.now());
     openBrainstormDesign(agentId, false);
+    globalStore.set(designFocusAtom(agentId), null);
 }
 
 /** The brainstorm files (by path) that have opened the rail on their own, in memory: also the pending flag. An unfocused
