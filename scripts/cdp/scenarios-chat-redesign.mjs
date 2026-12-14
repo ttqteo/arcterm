@@ -18,6 +18,12 @@
 // project registered with the app (the `@` list needs a registered project), and a fixture transcript the steps append
 // to the way Claude Code does. kit holds scenarios.mjs's helpers.
 //
+// The brainstorm card (steps 10 to 14c) is drawn only while the right rail is closed or on another tab: the first question of
+// a brainstorm opens the rail on its Brainstorm tab, once, and while the rail shows that tab Chat draws one line that points to
+// it in place of the question card (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md decisions 5 and 7,
+// P7). Step 10 closes the rail once the question has opened it, and step 15, which detaches the brainstorm, puts it back as it
+// was for the steps that measure the box beside it. scenarios-chat-brainstorm-review.mjs step 1c reads the line itself.
+//
 // Frame timing (step 16): `requestAnimationFrame` intervals while 30 assistant blocks land ~150 ms apart and the
 // view follows the tail. It passes at p95 <= 20 ms and reports p95 and the worst frame in its detail.
 //   main baseline (before the redesign, measured 2026-11-11 on main at 741a8c38a in a dev app of its own, one run on a
@@ -189,7 +195,15 @@ const KEYS = {
 export default function (kit) {
     const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY];
+    // the rail's visibility is a key too: step 10 closes the rail, and the teardown puts it back
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY, "agent.rail.visible"];
+
+    // The rail beside Chat: the key of the tab on show ("brainstorm", "overview", ...), null while the rail is hidden (its tab
+    // strip is drawn only while it is open), and the rail's visibility, read and set through its own atom (railstore.ts)
+    const RAIL_TAB = `document.querySelector('aside[aria-label="Agent details"] [role="tablist"][aria-label="Agent panel"] [role="tab"][aria-selected="true"]')?.getAttribute("data-rail-key") ?? null`;
+    const railVisible = (h) => AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); return globalStore.get(R.railVisibleAtom);`);
+    const setRailVisible = (h, on) =>
+        AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, ${JSON.stringify(on)}); return true;`);
 
     const ts = (ctx, offsetMs = 0) => ({ cwd: ctx.dir, ts: new Date(Date.now() + offsetMs).toISOString() });
     const append = (ctx, ...lines) => appendFileSync(ctx.transcript, lines.join("\n") + "\n");
@@ -747,7 +761,15 @@ export default function (kit) {
 
             // 10-14b. the brainstorm question card
             await run("10. brainstorm card open", async (name) => {
+                // the rail as it is now, for step 15 to put back
+                ctx.railWas = await railVisible(h);
+                await AC.focusAgent(h, A);
                 await writeBrainstorm(h, ctx, FILES_BRAINSTORM.open);
+                // The question's first open puts the rail on the Brainstorm tab a beat after the file is read, and Chat then draws
+                // its pointer line, not the card: wait for it, then close the rail so the card is what Chat draws. It stays closed,
+                // since the first open comes once per brainstorm (the steps after rewrite the same file)
+                const railOpened = await polishWaitFor(h, `(${RAIL_TAB}) === "brainstorm"`, SHORT_MS);
+                await setRailVisible(h, false);
                 const up = await polishWaitFor(h, `${layerOf(A)}?.querySelector('[data-chat-bscard][data-chat-bscard-state="waiting"]') != null`, WAIT_MS);
                 await polishNap(600);
                 await h.ev(`(() => { const s = ${scrollerOf(A)}; if (s) s.scrollTop = s.scrollHeight; return true; })()`);
@@ -765,9 +787,9 @@ export default function (kit) {
                 const placeholder = [...holders.near, ...holders.inBox, holders.attr].includes(QUESTION_PLACEHOLDER);
                 await shot(h, "10-brainstorm-card-open");
                 rec(
-                    `${name}: [data-chat-bscard] in state waiting with three [data-chat-bscard-option] rows, and the box's placeholder reads "${QUESTION_PLACEHOLDER}"`,
+                    `${name}: [data-chat-bscard] in state waiting with three [data-chat-bscard-option] rows (the rail closed, so Chat draws the card and not the pointer line), and the box's placeholder reads "${QUESTION_PLACEHOLDER}"`,
                     up && card.state === "waiting" && card.options === 3 && placeholder,
-                    { card, holders }
+                    { card, holders, railOpened, railWas: ctx.railWas }
                 );
             });
 
@@ -976,6 +998,8 @@ export default function (kit) {
                     S.detachBrainstorm(${JSON.stringify(A)});
                     return true;`
                 ).catch(() => {});
+                // the rail is back as it was before step 10 closed it, so the steps from here measure the box beside it as they did
+                if (ctx.railWas != null) await setRailVisible(h, ctx.railWas).catch(() => {});
                 await polishNap(500);
                 await h.ev(`(() => { const s = ${scrollerOf(A)}; if (s) s.scrollTop = s.scrollHeight; return true; })()`);
                 await polishNap(500);
