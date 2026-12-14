@@ -520,6 +520,10 @@ func checkLandingTree(ctx context.Context, owner *waveobj.Run) error {
 	if owner.LandPath == "" || worktreeOnBranch(ctx, owner.LandPath, owner.ID) {
 		return nil
 	}
+	return landingTreeLost(owner)
+}
+
+func landingTreeLost(owner *waveobj.Run) error {
 	return fmt.Errorf("landing tree %s is not a checkout of wave/%s: restore it with `git worktree prune && git worktree add %s wave/%s` from the project", owner.LandPath, owner.ID, owner.LandPath, owner.ID)
 }
 

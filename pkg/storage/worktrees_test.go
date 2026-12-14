@@ -91,8 +91,8 @@ func TestRunWorktreesJudgeEachTree(t *testing.T) {
 	if it := itemByID(rep.Items, landing); it.Cleanable || it.Reason != "run still landing" {
 		t.Fatalf("a run whose land is pending keeps its trees: %+v", it)
 	}
-	if it := itemByID(rep.Items, orphan); !it.Cleanable {
-		t.Fatalf("a tree no run claims counts as finished: %+v", it)
+	if it := itemByID(rep.Items, orphan); it.Cleanable || !it.Guarded || it.Reason != foreignRunReason {
+		t.Fatalf("a tree whose run this store lacks must be guarded: %+v", it)
 	}
 	if it := itemByID(rep.Items, dirty); it.Cleanable || !it.Guarded || it.Reason != "has uncommitted changes" {
 		t.Fatalf("a finished tree with changes must be guarded: %+v", it)
@@ -139,6 +139,28 @@ func TestUntrackedLinksAreNotUncommittedChanges(t *testing.T) {
 	}
 	if it := itemByID(rep.Items, mixed); it.Cleanable || !it.Guarded || it.Reason != "has uncommitted changes" {
 		t.Fatalf("a real untracked file beside the links must still guard the tree: %+v", it)
+	}
+}
+
+// run 8db60250: its landing tree sat under the project's .waveterm/worktrees, clean between merges, while a second
+// arcterm with its own store ran its auto-clean over the same project. That store had no such run, the tree read as
+// a finished one's, and it was emptied and unregistered twice mid-run. Auto-clean and Clean all must leave it; only
+// its own button removes it.
+func TestAnotherStoresCleanLeavesALiveRunsProjectTree(t *testing.T) {
+	repo := newRepo(t)
+	landing := addTree(t, repo, runOrphan)
+	env := worktreeEnv(repo, map[string]RunState{})
+
+	for _, opts := range []CleanOpts{{AllowGuarded: true, Auto: true}, {}} {
+		if res := (runWorktrees{}).clean(context.Background(), env, []string{landing}, opts); len(res.Cleaned) != 0 || len(res.Skipped) != 1 || res.Skipped[0].Reason != foreignRunReason {
+			t.Fatalf("clean with %+v = %+v, want the tree skipped as another store's", opts, res)
+		}
+	}
+	if out, err := gitOut(context.Background(), landing, "rev-parse", "--abbrev-ref", "HEAD"); err != nil || strings.TrimSpace(out) != "wave/"+runOrphan {
+		t.Fatalf("the tree must still be a checkout of wave/%s: %q, %v", runOrphan, out, err)
+	}
+	if res := (runWorktrees{}).clean(context.Background(), env, []string{landing}, CleanOpts{AllowGuarded: true}); len(res.Cleaned) != 1 {
+		t.Fatalf("its own button removes it: %+v", res)
 	}
 }
 
