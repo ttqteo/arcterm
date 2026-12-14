@@ -117,7 +117,6 @@ import { canDrive } from "./consumers";
 import { cacheWarn, contextGroups, fmtTok, rewriteNow } from "./ctxbreakdown";
 import { ctxBreakdownAtom } from "./ctxbreakdownstore";
 import { useDevServers } from "./devserversstore";
-import { FileTab } from "./filetab";
 import { finalRowFocusId, isFinalStageId } from "./finalstage";
 import { FinalStageRail } from "./finalstagerail";
 import { capFiles, statusColor } from "./gitstatus";
@@ -155,6 +154,7 @@ import { RailCouncilPane } from "./railcouncilpane";
 import { useAgentCouncil } from "./railcouncilstore";
 import { decidedPair, waitsOnYou } from "./raildecided";
 import { RailDecidedPane } from "./raildecidedpane";
+import { RailFilesView } from "./railfilesview";
 import { RAIL_ICON } from "./railicons";
 import { RailInitiativePane } from "./railinitiativepane";
 import { RailJarvisSlot } from "./railjarvisslot";
@@ -171,7 +171,6 @@ import {
     type RailChangesRange,
 } from "./railstore";
 import { RailTranscript } from "./railtranscript";
-import { RailTreePane } from "./railtreepane";
 import { UploadsSection } from "./railuploads";
 import { openVerifyTile, useAgentVerify, VerifyTile } from "./railverify";
 import { agentProject, endedRowRunId, isFinishedRowId, roleRunId } from "./runlineage";
@@ -1866,17 +1865,18 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                 </>
             }
             body={
-                shown === "tree" && openTab != null && fileRef != null ? (
-                    // the active file, until RailFilesView draws it beside the tree
-                    <FileTab model={model} owner={agent.id} agent={agent} file={openTab} cwd={railState?.cwd ?? null} />
-                ) : shown === "tree" && treeCwd != null ? (
-                    // keyed by agent and cwd: the pane's reload bookkeeping (railtreepane.tsx) belongs to one of each
-                    <RailTreePane
-                        key={`${agent.id}:${treeCwd}`}
+                shown === "tree" ? (
+                    // the open files, the file and the worktree tree side by side at the Files width, or the empty state
+                    // beside the tree; a subagent's interior has no tree (treeCwd null): its files alone
+                    <RailFilesView
                         model={model}
                         owner={agent.id}
-                        cwd={treeCwd}
+                        agent={agent}
+                        panel={panel}
+                        treeCwd={treeCwd}
+                        cwd={railState?.cwd ?? null}
                         agentState={agent.state}
+                        width={wide.width}
                     />
                 ) : shown === "changes" ? (
                     <div className="flex min-h-0 flex-1 flex-col">

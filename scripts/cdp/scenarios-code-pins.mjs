@@ -3,14 +3,15 @@
 // with no shell (a made-up block id) works in a seeded git repo, its cwd read from a one-line transcript, as the
 // rail-worktree-files scenario's agent B does. The roster goes in the page's dev mock roster, so nothing reloads to set it.
 //
-// Steps: pin (the File tab's pin button writes the meta, and the file heads the Files tab under Pinned), unpin (the
+// Steps: pin (the open file's pin button writes the meta, and the file heads the Files tab under Pinned), unpin (the
 // button again: the key leaves the meta and Pinned goes), external (a SetMetaCommand from outside the page, as
 // `wsh setmeta -b workspace:<oid> --json -` sends, redraws Pinned in the map's order with no reload), migrate (pins
 // localStorage still holds under `code.pins` move into a workspace without any on load, and the key is removed).
 //
-// DOM contract: the rail is aside[aria-label="Agent details"]; its tabs [data-rail-tab="tree"|"file"]; the tree
+// DOM contract: the rail is aside[aria-label="Agent details"]; its Files tab [data-rail-tab="tree"], which draws the open
+// files' row [data-rail-file-tab], the file [data-rail-file] and the tree beside it; the tree
 // [data-rail-tree] with rows [data-rail-tree-row="<rel>"]; the Pinned section [data-rail-pinned] with rows
-// [data-rail-pinned-row="<rel>"]; the File tab's Pin row [data-file-pin][aria-checked], in its header's ⋯ menu.
+// [data-rail-pinned-row="<rel>"]; the open file's Pin row [data-file-pin][aria-checked], in its header's ⋯ menu.
 //
 // Teardown puts back the workspace's `code:pins` and localStorage `code.pins` as they were, the page's roster, and removes
 // the temp directory.
@@ -132,7 +133,7 @@ export default function (kit) {
                 });
                 if (ctx.ready !== true) return steps;
                 try {
-                    // 1. pin: open paper/main.tex in the File tab and press its pin
+                    // 1. pin: open paper/main.tex beside the tree and press its pin
                     await h.ev(`${ASIDE}?.querySelector('[data-rail-tree-row="paper"]')?.click()`);
                     await polishWaitFor(h, `!!${ASIDE}?.querySelector('[data-rail-tree-row="paper/main.tex"]')`, WAIT_MS);
                     await h.ev(`${ASIDE}?.querySelector('[data-rail-tree-row="paper/main.tex"]')?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
@@ -145,26 +146,28 @@ export default function (kit) {
                     const pressed = await polishWaitFor(h, pinChecked, WAIT_MS);
                     const metaPinned = await metaIs(h, { [ctx.repo]: ["paper/main.tex"] });
                     const server = await h.rpc("getmeta", { oref: `workspace:${ctx.workspaceId}` });
-                    await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
+                    // the tree is beside the open file on Files (railfilesview.tsx), so Pinned is listed without leaving it
                     const listed = await pinnedIs(h, ["paper/main.tex"]);
+                    const beside = await h.ev(`${ASIDE}?.querySelector("[data-rail-files]")?.getAttribute("data-rail-files-tree") === "shown" && !!${ASIDE}?.querySelector("[data-rail-file]")`);
                     await shot(h, "1-pinned");
-                    rec("1. the pin button writes code:pins to the workspace, and Pinned lists the file", hasBtn && pressed && metaPinned && listed, {
+                    rec("1. the pin button writes code:pins to the workspace, and Pinned lists the file in the tree beside it", hasBtn && pressed && metaPinned && listed && beside === true, {
                         hasBtn,
                         pressed,
                         metaPinned,
+                        beside,
                         server: server?.["code:pins"] ?? null,
                         rows: await h.ev(PINNED_ROWS),
                     });
 
-                    // 2. unpin: the same button in the File tab
-                    await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="file"]')?.click()`);
+                    // 2. unpin: the same button in the open file's header, which is still on show beside the tree
+                    const stillOpen = await polishWaitFor(h, `!!${ASIDE}?.querySelector("[data-rail-file-tab][aria-selected=true]")`, WAIT_MS);
                     await polishWaitFor(h, pinChecked, WAIT_MS);
                     await h.ev(fileMenuJs(ASIDE, "[data-file-pin]", "click"));
                     const metaGone = await metaIs(h, null);
                     const serverGone = (await h.rpc("getmeta", { oref: `workspace:${ctx.workspaceId}` }))?.["code:pins"] ?? null;
-                    await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
                     const sectionGone = await polishWaitFor(h, `!${ASIDE}?.querySelector("[data-rail-pinned]")`, WAIT_MS);
-                    rec("2. unpinning the last file removes code:pins and the Pinned section", metaGone && serverGone == null && sectionGone, {
+                    rec("2. unpinning the last file removes code:pins and the Pinned section", stillOpen && metaGone && serverGone == null && sectionGone, {
+                        stillOpen,
                         metaGone,
                         serverGone,
                         sectionGone,
