@@ -2,6 +2,11 @@
 // line under the answers says how it got there, and what it dropped sits behind a toggle that starts closed. A failed
 // judge keeps the agent's labels and says why; once answered, the rail row keeps the judge's pick. kit holds
 // scenarios.mjs's brainstorm helpers.
+//
+// The question, the judge's read and work line and the judge's wait are drawn in the rail's Brainstorm tab while the
+// brainstorm is in its talk phase (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P1, P8), under
+// [data-brainstorm-talk], so these scenarios read them there; the center holds Chat or the terminal, and the design only
+// when the wait's link opens it. The builder check keeps its own wait in the center's pane (step 8 of brainstorm-judge-wait).
 
 const TOPIC = "agent-messages-judge";
 const NAME = "brainstorm-judged-question";
@@ -206,14 +211,48 @@ const WAIT_PROMPT = /[>$#%]$/;
 const WAIT_PROMPT_WAIT_MS = 20000;
 const WAIT_KEY_C = { key: "c", code: "KeyC", windowsVirtualKeyCode: 67, text: "c" };
 
-export default function (kit) {
-    const { bsBoardScenario, bsWrite, bsUntil, bsBrief, bsClick, BS_PANE } = kit;
+// the rail's talk view (the question, the judge's wait or the agent writing) and its answer box
+const TALK = `document.querySelector("[data-brainstorm-talk]")`;
+const TALK_ANSWER = `document.querySelector("[data-brainstorm-talk] [data-brainstorm-answer]")`;
 
-    const WORK = `${BS_PANE}?.querySelector("[data-brainstorm-judge-work]")`;
+// bsShowFile waits for the center's pane, and in the talk phase the center draws none: the question is the rail's Brainstorm
+// tab's. So when it finds no pane, the rail is put on that tab and the talk view is what must be drawn. Null once it is, else
+// why not. When bsShowFile itself knows the talk phase this changes nothing
+function talkShower(kit) {
+    const { bsShowFile, bsShowTalk, polishWaitFor } = kit;
+    return async (h, ctx) => {
+        const missing = await bsShowFile(h, ctx);
+        if (missing == null || ctx.launchError != null || !ctx.inRoster) return missing;
+        if ((await bsShowTalk(h, ctx)) && (await polishWaitFor(h, `!!${TALK}`, 3000))) return null;
+        return missing;
+    };
+}
+
+export default function (kit) {
+    const { bsArrangeAgent, bsTeardownAgent, skipStep, bsWrite, bsUntil, bsBrief, bsClick } = kit;
+    const showFile = talkShower(kit);
+
+    // as bsBoardScenario: arrange the agent with `file`, show it (its question in the rail's tab), then `check` what is drawn
+    const talkScenario = (name, topic, file, check) => ({
+        name,
+        surface: "agent",
+        arrange: (h) => bsArrangeAgent(h, topic, file),
+        async assert(h, ctx) {
+            const missing = await showFile(h, ctx);
+            if (missing != null) return [skipStep(name, `could not verify: ${missing}`)];
+            const steps = [];
+            const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+            await check(h, ctx, rec);
+            return steps;
+        },
+        teardown: (h, ctx) => bsTeardownAgent(h, ctx, name),
+    });
+
+    const WORK = `${TALK}?.querySelector("[data-brainstorm-judge-work]")`;
     const readJudge = (h) =>
         h.ev(`(() => {
             const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
-            const pane = ${BS_PANE};
+            const pane = ${TALK};
             const question = flat(pane?.querySelector("[data-brainstorm-question]"));
             const toggle = pane?.querySelector("[data-brainstorm-judge-dropped-toggle]");
             const list = pane?.querySelector("[data-brainstorm-judge-dropped]");
@@ -234,14 +273,15 @@ export default function (kit) {
 
     return [
         judgeWaitScenario(kit),
-        bsBoardScenario(NAME, TOPIC, JUDGED, async (h, ctx, rec) => {
+        talkScenario(NAME, TOPIC, JUDGED, async (h, ctx, rec) => {
             const s1 = await bsUntil(h, ctx, (s) => s.question.includes(Q4.text) && s.options.length === OPTIONS.length);
             await showWork(h);
             const m1 = await readJudge(h);
             await h.shot("cdp-shots/brainstorm-judged-question.png");
             rec(
-                "1. a weighed question: Judge’s read, one Judge’s pick, no Agent’s, the judge's work line, and the dropped list closed behind Show the 3 dropped",
+                "1. a weighed question, read in the rail's Brainstorm tab: Judge’s read, one Judge’s pick, no Agent’s, the judge's work line, and the dropped list closed behind Show the 3 dropped",
                 s1.ok &&
+                    s1.talk &&
                     m1.read === `Judge’s read: ${READ}` &&
                     m1.judgePicks === 1 &&
                     !m1.agents &&
@@ -252,7 +292,7 @@ export default function (kit) {
                 { ...bsBrief(s1), marks: m1 }
             );
 
-            const clicked = await bsClick(h, BS_PANE, "Show the 3 dropped");
+            const clicked = await bsClick(h, TALK, "Show the 3 dropped");
             await showWork(h);
             const m2 = await readJudge(h);
             await h.shot("cdp-shots/brainstorm-judged-question-dropped.png");
@@ -301,18 +341,32 @@ export default function (kit) {
 // file is written back and the tab gets a reading judge record with no run, as the server writes one; the stop the
 // pane calls then turns it stopped
 function judgeWaitScenario(kit) {
-    const { bsArrangeAgent, bsShowFile, bsTeardownAgent, skipStep, waveService, polishWaitFor, polishNap } = kit;
-    const { bsWrite, bsUntil, bsBrief, bsClick, bsMouseClick, bsMark, bsTyped, bsNothingTyped, bsAgentTook } = kit;
-    const { bsOpenDesign, bsCloseDesign, bsKeysArrive, bsKey, bsFill, bsTermText, BS_PANE, BS_ANSWER, BS_TREE_LINE } = kit;
+    const { bsArrangeAgent, bsTeardownAgent, skipStep, waveService, polishWaitFor, polishNap } = kit;
+    const { bsWrite, bsUntil, bsBrief, bsClick, bsMouseClick, bsMark, bsTyped, bsNothingTyped, bsPublishStatus } = kit;
+    const { bsOpenDesignFromTab, bsCloseDesign, bsShowPane, bsKeysArrive, bsKey, bsFill, bsTermText, BS_PANE, BS_TREE_LINE } = kit;
+    const showFile = talkShower(kit);
     const name = WAIT_NAME;
 
+    // the agent took the line and ended its turn: idle since now, which settles the line. Read in the tab, where the line's
+    // "writing up" note is (bsAgentTook reads the center's pane, which the talk phase has none of, and waits its whole time out)
+    const bsAgentTook = async (h, ctx) => {
+        await bsPublishStatus(h, ctx);
+        return polishWaitFor(h, `!!${TALK} && !${TALK}.querySelector("[data-brainstorm-working]")`, 7000);
+    };
+
+    // The wait is read where it is drawn: the rail's talk view while the brainstorm is in its talk phase, else the center's
+    // pane (the builder check draws its own wait there, step 8), as bsRead does. `talk` says which. The pane's own `view`
+    // and `back` are the center's either way: with the design opened over Chat or the terminal the pane is the design
     const readWait = (h) =>
         h.ev(`(() => {
             const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
-            const pane = ${BS_PANE};
+            const center = ${BS_PANE};
+            const talk = ${TALK};
+            const pane = talk ?? center;
             const box = pane?.querySelector("[data-brainstorm-answer]");
             return {
-                view: pane?.getAttribute("data-brainstorm-view") ?? null,
+                talk: !!talk,
+                view: center?.getAttribute("data-brainstorm-view") ?? null,
                 judging: !!pane?.querySelector("[data-brainstorm-judging]"),
                 status: flat(pane?.querySelector("[data-brainstorm-judge-status]")),
                 list: flat(pane?.querySelector("[data-brainstorm-judge-list]")),
@@ -334,7 +388,7 @@ function judgeWaitScenario(kit) {
                 buttons: [...(pane?.querySelectorAll("button") ?? [])].map(flat),
                 error: flat(pane?.querySelector("[data-brainstorm-judging] .text-error")),
                 working: flat(pane?.querySelector("[data-brainstorm-working]")),
-                back: flat(pane?.querySelector("[data-brainstorm-back]")),
+                back: flat(center?.querySelector("[data-brainstorm-back]")),
                 treeLine: flat(${BS_TREE_LINE}),
             };
         })()`);
@@ -345,7 +399,7 @@ function judgeWaitScenario(kit) {
     const wantToggles = WAIT_APPROACHES.map((a, i) => ({ i: String(i), text: factsLabel(a.facts.length), open: false }));
     const drawn = (w) => w.judging && w.status === WAIT_WORKING && eqJson(w.rows, wantRows) && eqJson(w.toggles, wantToggles);
     const ALL_ROWS = WAIT_APPROACHES.map((_, i) => String(i));
-    const ROW = (i) => `${BS_PANE}?.querySelector('[data-brainstorm-approach][data-brainstorm-option="${i}"]')`;
+    const ROW = (i) => `${TALK}?.querySelector('[data-brainstorm-approach][data-brainstorm-option="${i}"]')`;
 
     const setReading = (h, ctx) =>
         h.rpc("setmeta", {
@@ -372,7 +426,7 @@ function judgeWaitScenario(kit) {
     const rearm = async (h, ctx, file = WAIT) => {
         bsWrite(ctx, file);
         await setReading(h, ctx);
-        return polishWaitFor(h, `!!${BS_PANE}?.querySelector("[data-brainstorm-judging]") && !${BS_PANE}?.querySelector("[data-brainstorm-working]")`, 7000);
+        return polishWaitFor(h, `!!${TALK}?.querySelector("[data-brainstorm-judging]") && !${TALK}?.querySelector("[data-brainstorm-working]")`, 7000);
     };
     // a sent line is read in the terminal, and a line typed before the shell's first prompt can be lost
     const atPrompt = async (h, ctx) => {
@@ -400,9 +454,11 @@ function judgeWaitScenario(kit) {
             const w1 = await waitFor(h, drawn);
             await h.shot("cdp-shots/brainstorm-judge-wait-1.png");
             rec(
-                "1. the wait: the question and its why, the status line, the Answer now, or wait for the judge heading, the 7 approaches in file order with their facts counts, a letter and a tick box on each, the box open with its placeholder, no Guess for me, and the agent's tree line names the judge",
+                "1. the wait, in the rail's Brainstorm tab: the question and its why, the status line, the Answer now, or wait for the judge heading, the 7 approaches in file order with their facts counts, a letter and a tick box on each, the box open with its placeholder, no Guess for me, and the agent's tree line names the judge",
                 s1.ok &&
+                    s1.talk &&
                     w1.ok &&
+                    w1.talk &&
                     w1.treeLine === `judge weighing question ${WAIT_Q.n}` &&
                     s1.why === WAIT_Q.why &&
                     w1.list === WAIT_HEAD &&
@@ -414,22 +470,23 @@ function judgeWaitScenario(kit) {
                 { ...bsBrief(s1), why: s1.why, wait: w1 }
             );
 
-            // 2. Design over the wait, and back
-            const opened = await bsOpenDesign(h);
+            // 2. the wait's link opens the design in the center, and the design's back chip closes it. The question is the
+            // rail's, so the wait stays in the tab the whole time (it used to be hidden under the design, Back to question N)
+            const opened = await bsOpenDesignFromTab(h);
             const w2 = await readWait(h);
             await h.shot("cdp-shots/brainstorm-judge-wait-2-design.png");
             const closed = await bsCloseDesign(h);
             const w2b = await waitFor(h, drawn, 3000);
             rec(
-                `2. Design over the wait shows the design with Back to question ${WAIT_Q.n}; Back returns to the wait`,
-                opened && !w2.judging && w2.back === `Back to question ${WAIT_Q.n}` && closed && w2b.ok,
-                { opened, back: w2.back, judgingUnder: w2.judging, closed, returned: w2b.ok }
+                "2. the wait's link in the tab opens the design in the center with Close the design while the tab keeps the wait; Close the design returns to Chat or the terminal and the wait is still in the tab",
+                opened && w2.view === "design" && w2.judging && w2.talk && w2.back === "Close the design" && closed && w2b.ok,
+                { opened, view: w2.view, back: w2.back, judgingInTab: w2.judging, closed, returned: w2b.ok }
             );
 
             // 2b. the facts buttons: one row's opens its facts, Show all facts opens every row's; nothing is sent
             const markF = await bsMark(h, ctx, null);
-            const TOGGLE = (i) => `${BS_PANE}?.querySelector('[data-brainstorm-facts-toggle="${i}"]')`;
-            const ALL = `${BS_PANE}?.querySelector("[data-brainstorm-facts-all]")`;
+            const TOGGLE = (i) => `${TALK}?.querySelector('[data-brainstorm-facts-toggle="${i}"]')`;
+            const ALL = `${TALK}?.querySelector("[data-brainstorm-facts-all]")`;
             const press = (sel) => h.ev(`(() => { const b = ${sel}; if (!b) return "missing"; b.click(); return "clicked"; })()`);
             const one = await press(TOGGLE(1));
             const wOne = await waitFor(h, (w) => eqJson(w.factLists, ["1"]) && w.toggles[1]?.open && w.toggles[1]?.text === "Hide facts", 3000);
@@ -464,7 +521,8 @@ function judgeWaitScenario(kit) {
 
             // 4. the letter c focuses the third row and Enter sends it
             const armed4 = await rearm(h, ctx);
-            const focusClick = await bsMouseClick(h, `${BS_PANE}?.querySelector("[data-brainstorm-judging] h1")`);
+            // the tab's root owns the letter keys, so the click that gives the page focus lands on the talk view's title
+            const focusClick = await bsMouseClick(h, `${TALK}?.querySelector("h1")`);
             if (!(focusClick && (await bsKeysArrive(h)))) {
                 skip("4. the letter c focuses the third row and Enter sends its name", `could not verify: CDP keys do not reach the page (armed ${armed4}, clicked ${focusClick})`);
             } else {
@@ -489,8 +547,8 @@ function judgeWaitScenario(kit) {
             const armed5 = await rearm(h, ctx);
             const line = "Show me the transcript tail, nothing more.";
             mark = await bsMark(h, ctx, line);
-            const via = await bsFill(h, BS_ANSWER, line);
-            await bsKey(h, BS_ANSWER, "Enter", via);
+            const via = await bsFill(h, TALK_ANSWER, line);
+            await bsKey(h, TALK_ANSWER, "Enter", via);
             const typed5 = await bsTyped(h, ctx, mark, line);
             const w5 = await waitFor(h, (w) => w.working.includes("Writing up your answer."));
             await h.shot("cdp-shots/brainstorm-judge-wait-5-typed.png");
@@ -506,7 +564,7 @@ function judgeWaitScenario(kit) {
             // 6. Skip the questions
             const armed6 = await rearm(h, ctx);
             mark = await bsMark(h, ctx, "brainstorm: skip questions");
-            const skipped = await bsClick(h, BS_PANE, "Skip the questions");
+            const skipped = await bsClick(h, TALK, "Skip the questions");
             const typed6 = await bsTyped(h, ctx, mark, "brainstorm: skip questions");
             const w6 = await waitFor(h, (w) => w.working.includes("Taking in your change."));
             await h.shot("cdp-shots/brainstorm-judge-wait-6-skip.png");
@@ -538,12 +596,16 @@ function judgeWaitScenario(kit) {
                 { armed: armed7, wrapped, clicked: clicked7, sent: quiet.sent, error: w7.error, judging: w7.judging }
             );
 
-            // 8. the same wait in the builder check's pane
+            // 8. the same wait in the builder check's pane. The check is the center's phase (the rail's tab holds only the
+            // timeline then), so the brainstorm is put in the center first, as the person's Brainstorm option does
             bsWrite(ctx, WAIT_IN_CHECK);
-            const w8 = await waitFor(h, (w) => w.view === "check" && drawn(w), 7000);
+            const centered = await bsShowPane(h);
+            const w8 = await waitFor(h, (w) => w.view === "check" && !w.talk && drawn(w), 7000);
             await h.shot("cdp-shots/brainstorm-judge-wait-8-check.png");
-            rec("8. the builder check's pane shows the wait: the status line, the heading and the 7 rows", w8.ok && w8.list === WAIT_HEAD, {
+            rec("8. the builder check's pane shows the wait in the center: the status line, the heading and the 7 rows", centered && w8.ok && w8.list === WAIT_HEAD, {
+                centered,
                 view: w8.view,
+                talk: w8.talk,
                 status: w8.status,
                 list: w8.list,
                 rows: w8.rows?.length,
@@ -569,7 +631,7 @@ function judgeWaitScenario(kit) {
         surface: "agent",
         arrange: (h) => bsArrangeAgent(h, WAIT_TOPIC, WAIT),
         async assert(h, ctx) {
-            const missing = await bsShowFile(h, ctx);
+            const missing = await showFile(h, ctx);
             if (missing != null) return [skipStep(name, `could not verify: ${missing}`)];
             const steps = [];
             const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });

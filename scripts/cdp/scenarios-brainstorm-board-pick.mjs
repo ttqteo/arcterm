@@ -6,6 +6,12 @@
 // brainstormmodel.ts); brainstorm-mode's step 2l4 reaches the same pick as part of a long walk, this one is the short
 // version Task 7 of docs/superpowers/plans/2026-11-06-kael-sync-surfaces.md asks for.
 //
+// The question is the rail's Brainstorm tab's while the brainstorm talks (docs/superpowers/specs/2026-12-14-brainstorm-in-right-
+// rail-design.md P1, P8, P10), so the scenario starts there: the tab holds the question and, in its Boards fold, a chip per
+// board. A board opens large only in the design's own dialog, over the center, so the tab's link opens the design first; its
+// column (Boards and Decided, in the center, no [data-brainstorm-rail-slot]) holds the live tile board A is opened from, and
+// board B is opened from the tab's Boards chip with the design still open (openTabBoard asks the design to open it).
+//
 // kit is scenarios.mjs's BS_KIT. What brainstorm-mode's arrange and steps use that the kit lacks is duplicated here, not
 // added to scenarios.mjs: the recorder of the lines the page sends an agent, the shell's prompt, and the read of the rail's
 // tiles and the board dialog.
@@ -14,6 +20,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const NAME = "brainstorm-board-pick";
+// the rail's talk view and its Boards fold
+const TALK = `document.querySelector("[data-brainstorm-talk]")`;
+const FOLD = `document.querySelector('[data-rail-brainstorm-fold="boards"]')`;
+const FOLD_TOGGLE = `${FOLD}?.querySelector("button[aria-expanded]")`;
 // the shell's prompt ends its last row: pwsh and cmd end in >, bash and zsh in $, # or %
 const PROMPT = /[>$#%]$/;
 const PROMPT_WAIT_MS = 20000;
@@ -51,17 +61,20 @@ export default function (kit) {
         BS_FILES,
         BS_PANE,
         BS_TOPIC,
-        bsAgentTook,
         bsArrangeAgent,
         bsHoldAgent,
         bsMark,
         bsMouseClick,
+        bsOpenDesignFromTab,
+        bsPublishStatus,
         bsShowFile,
+        bsShowTalk,
         bsTeardownAgent,
         bsTermText,
         bsTyped,
         bsUntil,
         polishNap,
+        polishWaitFor,
         skipStep,
     } = kit;
 
@@ -69,9 +82,34 @@ export default function (kit) {
     const LETTERS = ["A", "B"];
     const tile = (name) => `document.querySelector('[data-brainstorm-board-rail] [data-brainstorm-rail-board="${name}"]')`;
     const tileButton = (name) => `${tile(name)}?.querySelector("button")`;
-    const DIALOG = `${BS_PANE}?.querySelector("[data-brainstorm-board-dialog]")`;
-    const PICK = `${BS_PANE}?.querySelector("[data-brainstorm-board-pick]")`;
+    // the tab's chip for a board, in its Boards fold
+    const chip = (name) => `${FOLD}?.querySelector('[data-rail-board="${name}"]')`;
+    // the board's dialog is the design's, over the center (inside the pane), whether a column tile or a tab chip opened it
+    const DIALOG = `document.querySelector("[data-brainstorm-board-dialog]")`;
+    const PICK = `${DIALOG}?.querySelector("[data-brainstorm-board-pick]")`;
     const CLOSE = `${DIALOG}?.querySelector("[data-brainstorm-rail-close]")`;
+
+    // bsShowFile waits for the center's pane, and in the talk phase the center draws none: the question is the rail's Brainstorm
+    // tab's. So when it finds no pane, the rail is put on that tab and the talk view is what must be drawn. Null once it is,
+    // else why not. When bsShowFile itself knows the talk phase this changes nothing
+    const showFile = async (h, ctx) => {
+        const missing = await bsShowFile(h, ctx);
+        if (missing == null || ctx.launchError != null || !ctx.inRoster) return missing;
+        if ((await bsShowTalk(h, ctx)) && (await polishWaitFor(h, `!!${TALK}`, 3000))) return null;
+        return missing;
+    };
+    // the agent took the line and ended its turn: idle since now. Read in the tab, where the line's "writing up" note and the
+    // question are (bsAgentTook reads the center's pane, which the talk phase has none of)
+    const agentTook = async (h, ctx) => {
+        await bsPublishStatus(h, ctx);
+        return polishWaitFor(h, `!!${TALK} && !${TALK}.querySelector("[data-brainstorm-working]")`, 7000);
+    };
+    // the Boards fold open (it starts closed), and the boards its chips name
+    const openFold = async (h) => {
+        await h.ev(`(() => { const t = ${FOLD_TOGGLE}; if (t && t.getAttribute("aria-expanded") !== "true") t.click(); return true; })()`);
+        return polishWaitFor(h, `${FOLD_TOGGLE}?.getAttribute("aria-expanded") === "true"`, 3000);
+    };
+    const foldBoards = (h) => h.ev(`[...(${FOLD}?.querySelectorAll("[data-rail-board]") ?? [])].map((c) => c.getAttribute("data-rail-board"))`);
 
     // everything a step judges: the rail's tiles, the board dialog, the board it shows, and the pick row under that board
     const READ = `(() => {
@@ -142,7 +180,7 @@ export default function (kit) {
             return ctx;
         },
         async assert(h, ctx) {
-            const missing = await bsShowFile(h, ctx);
+            const missing = await showFile(h, ctx);
             if (missing != null) return [skipStep(NAME, `could not verify: ${missing}`)];
             const steps = [];
             const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
@@ -164,22 +202,32 @@ export default function (kit) {
             if (!PROMPT.test(prompt) || !held) return steps;
             await h.ev(TYPED_INSTALL);
 
-            // 1. the question with a board tile per answer, and no board open
+            // 1. the question in the rail's tab with the part's two boards in its Boards fold; its link opens the design, whose
+            // column holds a board tile per answer; no board open
             const asked = await bsUntil(h, ctx, (s) => s.question.includes(QUESTION.text) && s.options.length === 2);
-            const rail = await until(h, (r) => r.tiles.length === 2 && r.tiles.every((t) => t.frame));
+            const folded = await openFold(h);
+            const chips = await foldBoards(h);
             await h.shot("cdp-shots/brainstorm-board-pick-1-question.png");
+            const designUp = await bsOpenDesignFromTab(h);
+            const rail = await until(h, (r) => r.tiles.length === 2 && r.tiles.every((t) => t.frame));
+            const slot = await h.ev(`!!document.querySelector("[data-brainstorm-rail-slot]")`);
             rec(
-                "1. the layout question is up with its two answers and a live board tile for each in the rail; no board is open and no pick is offered yet",
+                "1. the layout question is up in the rail's Brainstorm tab with its two answers and the two boards as chips in its Boards fold; the tab's link opens the design in the center, whose column holds a live board tile for each, with no rail slot; no board is open and no pick is offered yet",
                 asked.ok &&
+                    asked.talk &&
+                    folded &&
+                    JSON.stringify(chips) === JSON.stringify(BS_BOARDS) &&
+                    designUp &&
                     rail.ok &&
                     JSON.stringify(rail.tiles.map((t) => t.name)) === JSON.stringify(BS_BOARDS) &&
+                    !slot &&
                     !rail.dialog &&
                     rail.pick === "",
-                { question: asked.ok, tiles: rail.tiles, dialog: rail.dialog, pick: rail.pick }
+                { question: asked.ok, talk: asked.talk, folded, chips, designUp, tiles: rail.tiles, slot, dialog: rail.dialog, pick: rail.pick }
             );
-            if (!asked.ok || !rail.ok) return steps;
+            if (!asked.ok || !designUp || !rail.ok) return steps;
 
-            // 2. board A opened full size: its answer's pick under it, tagged as the agent's pick
+            // 2. board A opened full size from the design's column: its answer's pick under it, tagged as the agent's pick
             const openedA = await bsMouseClick(h, tileButton(BS_BOARDS[0]));
             const a = await until(h, (r) => r.dialog && r.board === BS_BOARDS[0] && r.pick !== "");
             await h.shot("cdp-shots/brainstorm-board-pick-2-board-a.png");
@@ -204,20 +252,22 @@ export default function (kit) {
             const sA = await bsUntil(h, ctx, (s) => s.question.includes(QUESTION.text) && s.options.length === 2, 2000);
             const typedAfter = await h.ev(`(window.__bsTyped ?? []).length`);
             rec(
-                "3. closing the board sends nothing: the dialog is gone, the question and its two answers still on screen",
-                closedA !== false && gone.ok && sA.ok && typedAfter === typedBefore,
-                { closed: closedA, dialog: gone.dialog, question: sA.ok, typed: [typedBefore, typedAfter] }
+                "3. closing the board sends nothing: the dialog is gone, the question and its two answers still in the rail's tab",
+                closedA !== false && gone.ok && sA.ok && sA.talk && typedAfter === typedBefore,
+                { closed: closedA, dialog: gone.dialog, question: sA.ok, talk: sA.talk, typed: [typedBefore, typedAfter] }
             );
             if (!gone.ok) return steps;
 
-            // 4. board B: its own answer's pick, with no agent's-pick tag since B is not the agent's pick
-            const openedB = await bsMouseClick(h, tileButton(BS_BOARDS[1]));
+            // 4. board B, from the tab's Boards chip with the design still open: its own answer's pick, with no agent's-pick tag
+            // since B is not the agent's pick
+            await openFold(h);
+            const openedB = await bsMouseClick(h, chip(BS_BOARDS[1]));
             const b = await until(h, (r) => r.dialog && r.board === BS_BOARDS[1] && r.pick !== "");
             await h.shot("cdp-shots/brainstorm-board-pick-3-board-b.png");
             const lineB = QUESTION.options[1].label;
             const wantB = `Pick ${LETTERS[1]} · ${lineB}`;
             rec(
-                "4. board B offers B's answer, not A's: Pick B · Trend first, the only pick in its dialog, with no Agent’s pick tag",
+                "4. board B, opened from the tab's Boards chip, offers B's answer, not A's: Pick B · Trend first, the only pick in the design's dialog, with no Agent’s pick tag",
                 openedB !== false &&
                     b.ok &&
                     b.pick === wantB &&
@@ -232,7 +282,7 @@ export default function (kit) {
             if (!b.ok) return steps;
 
             // 5. the pick sends the answer as the answer's own row does: B's label, once, to the agent's block, and the
-            // dialog closes on the pane reading the agent writing it up
+            // dialog closes on the tab reading the agent writing it up
             const mark = await bsMark(h, ctx, lineB);
             const picked = await bsMouseClick(h, PICK);
             const typed = await bsTyped(h, ctx, mark, lineB);
@@ -240,18 +290,19 @@ export default function (kit) {
             const writing = await bsUntil(h, ctx, (s) => s.working !== "", WORKING_WAIT_MS);
             await h.shot("cdp-shots/brainstorm-board-pick-4-answered.png");
             rec(
-                "5. Pick B sends Trend first as the question's answer, once, and closes the board: the pane reads the agent writing it up, in the question's place, with no answer box",
+                "5. Pick B sends Trend first as the question's answer, once, and closes the board: the rail's tab reads the agent writing it up, in the question's place, with no answer box",
                 picked !== false &&
                     typed.ok &&
                     closed.ok &&
                     writing.ok &&
+                    writing.talk &&
                     writing.working.includes("Writing up your answer.") &&
                     !writing.answerBox &&
                     writing.question === "",
-                { picked, ...typed.detail, dialog: closed.dialog, working: writing.working, answerBox: writing.answerBox, question: writing.question }
+                { picked, ...typed.detail, dialog: closed.dialog, talk: writing.talk, working: writing.working, answerBox: writing.answerBox, question: writing.question }
             );
-            // the agent takes the line and ends its turn, so the pane is left as it would be
-            await bsAgentTook(h, ctx);
+            // the agent takes the line and ends its turn, so the tab is left as it would be
+            await agentTook(h, ctx);
             return steps;
         },
         async teardown(h, ctx) {
