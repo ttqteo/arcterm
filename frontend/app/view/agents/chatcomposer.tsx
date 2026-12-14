@@ -1580,7 +1580,7 @@ function ComposerBox({
                                 <AnimatePresence initial={false}>
                                     {showSend ? (
                                         <Fold key="send">
-                                            {/* The return arrow, bright once there is something to send. Asleep (and while a wake
+                                            {/* The return arrow on a filled accent square, dimmed until there is something to send. Asleep (and while a wake
                                     is in flight) the button widens to its word on the accent, the arrow and the word
                                     crossfading: Waking… is the one sign that the message was taken. The widths are the
                                     board's (CSS cannot transition to auto). */}
@@ -1604,10 +1604,7 @@ function ComposerBox({
                                                 disabled={!(ready || wakeOnly) || held}
                                                 style={turnTransition}
                                                 className={cn(
-                                                    "relative flex h-[28px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-full transition-[width,background-color,color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised disabled:cursor-default motion-reduce:transition-none",
-                                                    showWord
-                                                        ? "bg-accent text-background shadow-inset-highlight hover:opacity-90 disabled:opacity-40 disabled:hover:opacity-40"
-                                                        : "bg-transparent text-primary hover:bg-surface-hover disabled:text-ink-faint disabled:hover:bg-transparent",
+                                                    "relative flex h-[28px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] bg-accent text-background shadow-inset-highlight transition-[width,background-color,color,opacity] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised disabled:cursor-default disabled:opacity-40 disabled:hover:opacity-40 motion-reduce:transition-none",
                                                     waking ? "w-[84px]" : asleep ? "w-[64px]" : "w-[28px]"
                                                 )}
                                             >
@@ -1653,7 +1650,7 @@ function ComposerBox({
                                                         stop();
                                                     }
                                                 }}
-                                                className="flex size-[28px] flex-none cursor-pointer items-center justify-center rounded-full bg-primary hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
+                                                className="flex size-[28px] flex-none cursor-pointer items-center justify-center rounded-[8px] bg-primary hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
                                             >
                                                 <span aria-hidden className="size-[9px] rounded-[2px] bg-background" />
                                             </button>

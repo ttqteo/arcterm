@@ -25,6 +25,10 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Chat's Send is a filled accent square** (`chatcomposer.tsx` `data-chat-send`, `data-chat-stop`; no dev
+  app was up, so not seen). Empty box: the square is dimmed. Type: it turns full accent with the white return arrow.
+  While the agent works: Stop is a white square beside it, same size and corners. Asleep: the square widens to Wake and
+  Waking… without its corners jumping. Check a light theme too: the arrow stays readable on the accent.
 - [ ] (arcterm) **New agent's Model button names the model Default runs on** (`launchermodelpicker.tsx`,
   `launchermodel.ts` launchModelLabel/defaultModelNote, `GetClaudeSettingsModelCommand`; written by an Arc run agent,
   so no CDP and no motion was watched: the label swap is a text change with no motion of its own). With
