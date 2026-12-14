@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.27 — 2026-12-15
+
 ### Changed
 
 - Another machine's folded block shows its agents' states as a coloured dot and a number each (asking in amber first, then working, idle, asleep), so its name and project no longer get cut off; hover for the words.
