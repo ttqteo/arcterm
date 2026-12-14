@@ -7,6 +7,7 @@
 // inputs, and agentgroupstore.ts does the writes.
 
 import {
+    BOARDS_BLOCK,
     isBoardsBlock,
     LABEL_PREFIX,
     moveChoices,
@@ -81,17 +82,23 @@ export function handBlockAgents(
 /** The rows the helpers below read: a block divider carries its block, anything else none. */
 type DividerRow = { kind: string; block?: { key: string; label: string } };
 
-// a work block's divider: one the person orders and merges into, which a Boards divider (agentblocks.ts BOARDS_BLOCK) and
-// Other are not
+// a work block's divider: one the person merges into, which a Boards divider (agentblocks.ts BOARDS_BLOCK) and Other are
+// not
 function isWorkBlock(key: string): boolean {
     return key !== OTHER_BLOCK && !isBoardsBlock(key);
 }
 
-/** Pure: the work block keys as the divider rows draw them, top to bottom, Other and Boards left out: what `moveBlock`
- *  seeds its order from. */
+/** Pure: whether a block's divider drags to reorder the blocks: a work block, Other, and By work's Boards block. A
+ *  folder's Boards divider in By project closes its folder and stays put. */
+export function isOrderedBlock(key: string): boolean {
+    return key === BOARDS_BLOCK || !isBoardsBlock(key);
+}
+
+/** Pure: the keys of the blocks that take a place in the order (isOrderedBlock), as the divider rows draw them, top to
+ *  bottom: what `moveBlock` seeds its order from. */
 export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
     return rows.flatMap((r) =>
-        r.kind === "divider" && r.block != null && isWorkBlock(r.block.key) ? [r.block.key] : []
+        r.kind === "divider" && r.block != null && isOrderedBlock(r.block.key) ? [r.block.key] : []
     );
 }
 

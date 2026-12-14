@@ -25,6 +25,10 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Drag Boards and Other in By work** (`agentblocks.ts` insertInOrder, `agenttree.tsx` BlockDivider;
+  `rail-blocks` passed but drags neither). Drag the Boards divider above a work block, then Other to the top: each lands
+  where the accent line showed and stays after a reload. Drag another block below Other: it lands there. A block that asks
+  still rises above an Other dragged to the top. In By project a folder's Boards divider does not drag.
 - [ ] (arcterm) **Chat's stop button as a plain square** (`chatcomposer.tsx` `[data-chat-stop]`, b73af3249). While an
   agent works, the stop button is a 12px filled square with no white button around it; hover shows a light background
   in the 28px area, and Tab shows the focus ring. Check it in a light theme too.

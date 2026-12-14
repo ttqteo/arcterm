@@ -593,11 +593,14 @@ describe("moveToNewBlock", () => {
         expect(globalStore.get(blockOrderAtom)).toEqual(["effort:e1", "label:Mine", "label:B", "label:C"]);
     });
 
-    it("puts the block at the end of the order when the agent left Other, and keeps Other out of the order", async () => {
+    it("puts the block right before Other when the agent left Other, wherever Other stands", async () => {
         const { moveToNewBlock, globalStore, blockOrderAtom } = await fresh();
         globalStore.set(blockOrderAtom, ["label:A", "label:B"]);
         await moveToNewBlock("s1", "Mine", at("*other", ["label:A", "label:B", "*other"]));
-        expect(globalStore.get(blockOrderAtom)).toEqual(["label:A", "label:B", "label:Mine"]);
+        expect(globalStore.get(blockOrderAtom)).toEqual(["label:A", "label:B", "label:Mine", "*other"]);
+        globalStore.set(blockOrderAtom, ["*other", "label:A", "label:B"]);
+        await moveToNewBlock("s2", "Yours", at("*other", ["*other", "label:A", "label:B"]));
+        expect(globalStore.get(blockOrderAtom)).toEqual(["label:Yours", "*other", "label:A", "label:B"]);
     });
 
     it("takes a stale position the order held for the same name away, so the block is where the agent left", async () => {

@@ -22,6 +22,7 @@ import {
     groupingSessions,
     handBlockAgents,
     isLabelBlock,
+    isOrderedBlock,
     itemDropPlan,
     mergeTargets,
     movedByHand,
@@ -162,8 +163,15 @@ describe("the divider rows", () => {
         { kind: "terminal" },
     ];
 
-    it("shownBlockKeys lists the blocks as drawn, Other, Boards and the plain divider left out", () => {
-        expect(shownBlockKeys(rows)).toEqual(["effort:e1", "label:Rail"]);
+    it("shownBlockKeys lists the blocks as drawn, Boards and Other with them, the plain divider left out", () => {
+        expect(shownBlockKeys(rows)).toEqual(["effort:e1", "label:Rail", BOARDS_BLOCK, OTHER_BLOCK]);
+    });
+
+    it("isOrderedBlock takes every block of By work but leaves a folder's Boards divider out", () => {
+        for (const key of ["effort:e1", "label:Rail", BOARDS_BLOCK, OTHER_BLOCK]) {
+            expect(isOrderedBlock(key)).toBe(true);
+        }
+        expect(isOrderedBlock(boardsBlockKey("p"))).toBe(false);
     });
 
     it("mergeTargets lists every other block but Other and Boards, in drawn order", () => {

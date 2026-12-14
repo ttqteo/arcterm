@@ -188,6 +188,54 @@ describe("cutBlocks", () => {
         expect(blocks[1].items).toEqual([asking]);
     });
 
+    it("puts Boards' place before Other until the person drags either, then where the stored order puts it", () => {
+        const items = [item("a1"), item("a2"), item("b1"), item("b2"), item("free")];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+        };
+        const withBoards = (order: string[]) =>
+            keysOf(cutBlocks(items, { places, effortTitles: NO_TITLES, order, now: 0, boards: true }));
+        expect(withBoards(["label:A", "label:B"])).toEqual(["label:A", "label:B", BOARDS_BLOCK, OTHER_BLOCK]);
+        expect(withBoards([OTHER_BLOCK, "label:A", BOARDS_BLOCK, "label:B"])).toEqual([
+            OTHER_BLOCK,
+            "label:A",
+            BOARDS_BLOCK,
+            "label:B",
+        ]);
+        expect(withBoards(["label:A", OTHER_BLOCK, "label:B"])).toEqual([
+            "label:A",
+            OTHER_BLOCK,
+            "label:B",
+            BOARDS_BLOCK,
+        ]);
+        const boards = cutBlocks(items, { places, effortTitles: NO_TITLES, order: [], now: 0, boards: true });
+        expect(boards.find((b) => b.key === BOARDS_BLOCK)).toEqual({
+            key: BOARDS_BLOCK,
+            label: "Boards",
+            count: 0,
+            source: "boards",
+            items: [],
+        });
+    });
+
+    it("keeps a block that asks above an Other the person dragged to the top", () => {
+        const items = [item("a1"), item("a2", { askingMs: 5_000 }), item("b1"), item("b2"), item("free")];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+        };
+        expect(keysOf(cut(items, places, [OTHER_BLOCK, "label:B", "label:A"]))).toEqual([
+            "label:A",
+            OTHER_BLOCK,
+            "label:B",
+        ]);
+    });
+
     it("lifts a block whose worker, nested inside a run item, is asking", () => {
         const places = {
             "s-a1": model("label:A"),
@@ -607,6 +655,22 @@ describe("moveBlock", () => {
         const stored = moveBlock(["b", "a"], "a", "new", ["new", "b", "a"]);
         expect(applyBlockOrder(["new", "b", "a"], stored)).toEqual(["a", "new", "b"]);
     });
+
+    it("seeds Boards and Other where they are drawn, at the end, so a drag of another block leaves them there", () => {
+        const shown = ["label:A", "label:B", BOARDS_BLOCK, OTHER_BLOCK];
+        expect(moveBlock(["label:A", "label:B"], "label:B", "label:A", shown)).toEqual([
+            "label:B",
+            "label:A",
+            BOARDS_BLOCK,
+            OTHER_BLOCK,
+        ]);
+        expect(moveBlock(["label:A", "label:B"], OTHER_BLOCK, "label:A", shown)).toEqual([
+            OTHER_BLOCK,
+            "label:A",
+            "label:B",
+            BOARDS_BLOCK,
+        ]);
+    });
 });
 
 describe("blockDropTarget", () => {
@@ -663,7 +727,7 @@ describe("blockDropTarget", () => {
         expect(blockDropTarget(loose, 2)).toEqual({ inside: null, before: "label:A" });
     });
 
-    it("puts a gap among the boards inside the Boards block, which no divider lands in; right above it is the end", () => {
+    it("puts a gap among the boards inside the Boards block, which no divider lands in; right above it is before Boards", () => {
         // 0 [A], 1 agent, 2 [Boards], 3-4 boards, 5 [Other], 6 agent
         const withBoards: BlockRow[] = [
             row("divider", "label:A"),
@@ -674,10 +738,11 @@ describe("blockDropTarget", () => {
             row("divider", OTHER_BLOCK),
             row("parent"),
         ];
-        expect(blockDropTarget(withBoards, 2)).toEqual({ inside: "label:A", before: null });
-        for (const index of [3, 4, 5]) {
+        expect(blockDropTarget(withBoards, 2)).toEqual({ inside: "label:A", before: BOARDS_BLOCK });
+        for (const index of [3, 4]) {
             expect(blockDropTarget(withBoards, index)).toEqual({ inside: BOARDS_BLOCK, before: undefined });
         }
+        expect(blockDropTarget(withBoards, 5)).toEqual({ inside: BOARDS_BLOCK, before: OTHER_BLOCK });
         expect(blockDropTarget(withBoards, withBoards.length)).toEqual({ inside: OTHER_BLOCK, before: null });
         // a folder's Boards divider in By project: its gaps are inside it, up to the next folder
         const folder: BlockRow[] = [
@@ -694,8 +759,8 @@ describe("blockDropTarget", () => {
         expect(blockDropTarget(folder, 5).inside).toBeNull();
     });
 
-    it("says a divider dropped above Other, or at the end of the last block, lands at the end", () => {
-        expect(blockDropTarget(rows, 8).before).toBeNull();
+    it("says a divider dropped above Other lands before Other, and at the end of the last block at the end", () => {
+        expect(blockDropTarget(rows, 8).before).toBe(OTHER_BLOCK);
         expect(blockDropTarget(rows, 10).before).toBeNull();
     });
 
