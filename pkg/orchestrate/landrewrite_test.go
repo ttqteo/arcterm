@@ -332,6 +332,44 @@ func TestLandHoldsWhenMainsCopyOfTheBaseIsUnproven(t *testing.T) {
 	}
 }
 
+// A rewrite of main alone, one that rewords every commit, leaves the branch holding its start but no copy of it by
+// subject, so the land holds. The person merges main into the branch as the hold says, and the branch, which then holds
+// main's tip, lands plain: a branch that holds the tip needs no proof, whether or not it still holds the run's base. After
+// the hand merge `git log head ^tip` still lists the run's old base commits and none has a subject match on tip, so a
+// land that asked for the copy proof here would hold on the same reason for good.
+func TestLandClearsTheHoldAfterAHandMergeOfAMainRewrittenAlone(t *testing.T) {
+	f, tree, _ := rewriteFixture(t, notesWith("C:/Users/alice/notes", "done: wrote it"), historyRewrite{from: scrub.from, to: scrub.to, reword: true})
+	calls := captureSpawns(t)
+	main := gitCmd(t, f.project, "rev-parse", "main")
+
+	f.assertHeld(t, f.landRun(t, false), main, "holds no commit with the subject and author date of the run's base")
+
+	// merge main by hand, keeping main's version of every file the run did not change: the shipped plan stays deleted,
+	// and the run's change to the notes is kept over main's copy of the base's
+	exec.Command("git", "-C", tree, "merge", "--no-ff", "--no-commit", "main").Run()
+	if !mergeInProgress(tree) {
+		t.Fatal("the hand merge of main did not stop on the notes both sides added")
+	}
+	if got := gitCmd(t, tree, "diff", "--name-only", "--diff-filter=U"); got != "docs/notes.md" {
+		t.Fatalf("the hand merge stopped on %q, want only docs/notes.md", got)
+	}
+	writeFile(t, filepath.Join(tree, "docs", "notes.md"), notesWith("C:/Users/me/notes", "done: wrote it"))
+	gitCmd(t, tree, "add", "docs/notes.md")
+	gitCmd(t, tree, "rm", "-q", "docs/plan.md")
+	gitCmd(t, tree, "commit", "-q", "-m", "Merge main into wave/"+f.ownerID+" by hand")
+
+	if land := f.landRun(t, false); land.State != LandState_Landed {
+		t.Fatalf("land after the hand merge = %+v, want landed", land)
+	}
+	if subjects := gitCmd(t, f.project, "log", "--format=%s", "main"); strings.Contains(subjects, "copy of the run's base") {
+		t.Fatalf("a link commit was made:\n%s", subjects)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("a resolver started: %+v", *calls)
+	}
+	assertLandedOnScrubbedMain(t, f)
+}
+
 // The run changed the line the rewrite scrubbed: carrying its changes onto main's copy conflicts there, and the land
 // holds with that file named, for the human: a resolver's or the lead's `git merge main` would meet every base commit
 // as an add/add conflict, so no resolver starts and the lead is told, not asked to merge.
