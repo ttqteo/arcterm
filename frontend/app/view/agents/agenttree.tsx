@@ -5744,8 +5744,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // where each agent's row is, for a hovered run to light its origin's row, or the fold that hides it
     const originTargets = originLitTargets(rows, tree, roots);
     useLayoutEffect(() => setOriginTargets(originTargets));
-    // which item each drawn agent moves with, so a message you send it brings that item to the top (bumpAgentInTree)
-    useLayoutEffect(() => setAgentItems(agentItemKeys(orderedRows)));
+    // which item each drawn agent moves with, so a message you send it brings that item to the top (bumpAgentInTree),
+    // and the items drawn, whose keys that send's cut of the order spares
+    useLayoutEffect(() => setAgentItems(agentItemKeys(orderedRows), itemKeys));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
     useTreeMoveLog(orderedRows, agents, order, waits, pinnedAgents);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)

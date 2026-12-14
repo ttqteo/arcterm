@@ -42,7 +42,7 @@ export function treeItemKey(row: ProjectTreeRow): string | undefined {
 /** Pure: `stored` with the keys of `seen` it does not hold added. A new key goes right before the first of its `anchors`
  *  the order holds (orderAnchors: an item that takes in agents keeps the place they had); one with none goes in front,
  *  in `seen`'s order, so a board just drawn heads its Boards block. Returns `stored` itself when nothing is new, and
- *  holds at most 500 keys (the oldest at the end go). */
+ *  holds at most 500 keys (capOrder: keys `seen` does not hold go first, from the end). */
 export function reconcileOrder(
     stored: readonly string[],
     seen: readonly string[],
@@ -66,7 +66,26 @@ export function reconcileOrder(
     if (out.length === stored.length && front.length === 0) {
         return stored as string[];
     }
-    return [...front, ...out].slice(0, ORDER_CAP);
+    return capOrder([...front, ...out], new Set(seen));
+}
+
+/** Pure: `order` cut to 500 keys. The keys `live` does not hold (closed agents, finished runs, a launch long gone) go
+ *  first, from the end; only when they are not enough do the oldest live keys go. Cutting a key the list still draws
+ *  makes it new on the next layout, and a new key goes in front: an old agent you never wrote to jumped to the top of
+ *  its block each time any new item came, once the order was full of dead keys. Returns `order` itself when it fits. */
+export function capOrder(order: readonly string[], live?: ReadonlySet<string>): string[] {
+    if (order.length <= ORDER_CAP) {
+        return order as string[];
+    }
+    let excess = order.length - ORDER_CAP;
+    const drop = new Set<number>();
+    for (let i = order.length - 1; i >= 0 && excess > 0 && live != null; i--) {
+        if (!live.has(order[i])) {
+            drop.add(i);
+            excess--;
+        }
+    }
+    return order.filter((_, i) => !drop.has(i)).slice(0, ORDER_CAP);
 }
 
 // rows that end the item before them: nothing after one belongs to that item
@@ -128,12 +147,13 @@ export function agentItemKeys(rows: readonly ProjectTreeRow[]): Map<string, stri
 }
 
 /** Pure: `stored` with `key` moved to the front (a message you sent to the agent, treeviewstore.ts bumpAgentInTree); a
- *  key it does not hold yet goes in front too. Returns `stored` itself when `key` already leads it. */
-export function bumpKey(stored: readonly string[], key: string): string[] {
+ *  key it does not hold yet goes in front too, and the cut spares the keys of `live`, the items the list draws (capOrder).
+ *  Returns `stored` itself when `key` already leads it. */
+export function bumpKey(stored: readonly string[], key: string, live?: ReadonlySet<string>): string[] {
     if (stored[0] === key) {
         return stored as string[];
     }
-    return [key, ...stored.filter((k) => k !== key)].slice(0, ORDER_CAP);
+    return capOrder([key, ...stored.filter((k) => k !== key)], live);
 }
 
 /** Pure: `keys` sorted by their place in `stored`; a key `stored` does not hold goes first, in its input order. */
