@@ -33,6 +33,20 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- **Context popover** in Chat: click the ring at the right of the footer to see what fills the context, as a stacked bar
+  and one row per group (Messages, System tools, Memory files, Skills, MCP …), each with its share of the window. A
+  group opens to its files, skills or servers. Under them it shows how long the cache stays warm, the free space and
+  what autocompact keeps, with Compact and Refresh. The first open reads the breakdown from Claude Code's `/context`
+  (about 30 s, beside the agent). The footer's left now also shows the git branch and the session's total tokens.
+  <!-- big --> <!-- shot: none -->
+
+### Changed
+
+- The English study pill in Chat's footer reads "English" instead of "English only · all agents"; hover it for the
+  details.
+
 ## 1.18.16 — 2026-12-14
 
 ### Changed

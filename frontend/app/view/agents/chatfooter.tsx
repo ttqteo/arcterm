@@ -7,7 +7,8 @@
 // ("Opus 5.5 High"; its menu lists the current models, a pick types `/model <id>`, then Effort, Claude Code's levels
 // drawn as a five-bar meter, a pick typing `/effort <level>`, and More models, the earlier ones, as submenus),
 // Claude Code's permission mode (a menu of the modes; a pick presses Shift+Tab until Claude Code's footer names that
-// mode) and, at the right, how full the context is as a small ring with its percent. English study mode's toggle leads the
+// mode) and, at the right, how full the context is as a small ring with its percent, a button that opens the context popover
+// (chatcontextpopover.tsx: what fills the context, Compact). English study mode's toggle leads the
 // group (study/studytogglechip.tsx: a Claude agent the person chats with, never a run's). The mode is read off the terminal
 // that stays mounted under the chat (tuiscreen.ts). A dialog or a menu covers Claude Code's footer for a while: the
 // poll keeps the last mode seen, and until one is read the mode is not drawn. Asleep, the model is a muted label (a
@@ -45,6 +46,7 @@ import { contextLevel, contextNote, contextPctNow, contextTokens } from "./agent
 import { liveBranches } from "./agentsidebarmodel";
 import { submitToAgent } from "./agentsubmit";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
+import { ChatContextPopover } from "./chatcontextpopover";
 import {
     chipEffort,
     currentModelId,
@@ -166,9 +168,12 @@ function useChipMenu() {
         Array.from(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []).filter(
             (r) => (r.closest("[data-submenu]")?.getAttribute("data-submenu") ?? null) === level
         );
-    const landOn = (level: string | null) => {
+    // true when a row took the focus
+    const landOn = (level: string | null): boolean => {
         const all = rows(level);
-        (all.find((r) => r.getAttribute("aria-checked") === "true") ?? all[0])?.focus();
+        const row = all.find((r) => r.getAttribute("aria-checked") === "true") ?? all[0];
+        row?.focus();
+        return row != null;
     };
     useEffect(() => {
         if (!open) {
@@ -190,8 +195,11 @@ function useChipMenu() {
         if (root.current != null) {
             gone.observe(root.current);
         }
-        // the keyboard lands on the row in use, so ↑ / ↓ and Enter work at once
-        landOn(null);
+        // the keyboard lands on the row in use, so ↑ / ↓ and Enter work at once; a dialog (the context popover) has no
+        // rows, so the focus goes to the dialog itself, and Tab walks its buttons from there
+        if (!landOn(null)) {
+            panel.current?.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+        }
         return () => {
             document.removeEventListener("pointerdown", onDown, true);
             gone.disconnect();
@@ -297,7 +305,9 @@ const SUBMENU =
     "absolute bottom-[-6px] right-[calc(100%+5px)] z-10 rounded-[10px] border border-edge-mid frost p-[6px] shadow-popover";
 
 // a chip with a menu opening upward from it; `onKey` sees a key first while the menu is open and answers whether it used it;
-// `submenus` are the panels of its submenus, drawn beside the main panel (see MENU)
+// `submenus` are the panels of its submenus, drawn beside the main panel (see MENU). `role` is "menu" (rows that take ↑ / ↓)
+// or "dialog" (a popover of its own content, as the context ring's: the focus lands on the panel); `panelClass` adjusts the
+// frosted panel (the dialog's padding).
 function ChipMenu({
     menuLabel,
     width,
@@ -305,6 +315,8 @@ function ChipMenu({
     menu,
     submenus,
     onKey,
+    role = "menu",
+    panelClass,
 }: {
     menuLabel: string;
     width: string;
@@ -312,6 +324,8 @@ function ChipMenu({
     menu: (m: ChipMenuState) => ReactNode;
     submenus?: (m: ChipMenuState) => ReactNode;
     onKey?: (e: KeyboardEvent<HTMLElement>, m: ChipMenuState) => boolean;
+    role?: "menu" | "dialog";
+    panelClass?: string;
 }) {
     const m = useChipMenu();
     const { refs, floatingStyles } = useFloating({
@@ -366,11 +380,17 @@ function ChipMenu({
                                     animate="animate"
                                     exit="exit"
                                     style={{ transformOrigin: "bottom right" }}
-                                    className={MENU}
+                                    // a dialog is the frosted panel itself (its box is the popover's), a menu's list sits inside it
+                                    {...(role === "dialog" ? { role, "aria-label": menuLabel, tabIndex: -1 } : {})}
+                                    className={cn(MENU, role === "dialog" && "outline-none", panelClass)}
                                 >
-                                    <div role="menu" aria-label={menuLabel}>
-                                        {menu(m)}
-                                    </div>
+                                    {role === "dialog" ? (
+                                        menu(m)
+                                    ) : (
+                                        <div role={role} aria-label={menuLabel}>
+                                            {menu(m)}
+                                        </div>
+                                    )}
                                 </motion.div>
                                 {submenus?.(m)}
                             </div>
@@ -715,7 +735,52 @@ const RING_TEXT: Record<"ok" | "warn" | "hot", string> = {
     hot: "text-error",
 };
 
-function ContextRing({ pct, max, dim }: { pct: number; max?: number; dim: boolean }) {
+// The ring is the button of the context popover (chatcontextpopover.tsx): a click opens what fills the context, over the
+// composer, closed by Escape, a press outside or Tab out (ChipMenu). Asleep the ring is dimmed and the popover opens all the
+// same, its figures the last turn's. Compact sends /compact after closing it, as the model menu's picks send theirs.
+function ContextChip({
+    agent,
+    pct,
+    asleep,
+    dozing,
+}: {
+    agent: AgentVM;
+    pct: number;
+    asleep: boolean;
+    dozing: boolean;
+}) {
+    if (ringDash(pct, RING_CIRC) == null) {
+        return null;
+    }
+    return (
+        <ChipMenu
+            menuLabel="Context"
+            role="dialog"
+            width="w-[360px]"
+            // padding as the board has it; a tall popover (every group open) scrolls rather than run off a short window
+            panelClass="max-h-[calc(100vh-96px)] overflow-y-auto px-[14px] pb-[10px] pt-[12px]"
+            chip={(m) => <ContextRing pct={pct} max={agent.usage?.contextmax} dim={asleep} m={m} />}
+            menu={(m) => (
+                <ChatContextPopover
+                    agent={agent}
+                    pct={pct}
+                    asleep={asleep}
+                    dozing={dozing}
+                    onCompact={() => {
+                        const blockid = agent.blockId;
+                        m.close(true);
+                        if (blockid == null) {
+                            return;
+                        }
+                        fireAndForget(() => submitToAgent(blockid, "/compact"));
+                    }}
+                />
+            )}
+        />
+    );
+}
+
+function ContextRing({ pct, max, dim, m }: { pct: number; max?: number; dim: boolean; m: ChipMenuState }) {
     const dash = ringDash(pct, RING_CIRC);
     if (dash == null) {
         return null;
@@ -727,12 +792,20 @@ function ContextRing({ pct, max, dim }: { pct: number; max?: number; dim: boolea
     // past the warn line the tokens show beside the percent: on a 1M window 25% reads calm while each turn re-reads 250k
     const showTokens = !dim && level !== "ok" && tokens != null;
     return (
-        <div
+        // the padding and the negative margin leave the ring's own box where the plain ring sat: the hover fill reaches 6px
+        // past it each side, as the other chips' does
+        <button
+            type="button"
+            data-chip-trigger
             data-chat-context={rounded}
             data-chat-context-level={level}
+            aria-haspopup="dialog"
+            aria-expanded={m.open}
             title={`Context ${rounded}%${tokens ? ` (${tokens} tokens)` : ""}${note ? ` · ${note}` : ""}`}
+            onClick={() => m.setOpen(!m.open)}
             className={cn(
-                "flex flex-none items-center gap-[5px] text-[12.5px] tabular-nums transition-colors motion-reduce:transition-none",
+                "-mx-[6px] flex h-[22px] flex-none cursor-pointer items-center gap-[5px] rounded-[6px] px-[6px] text-[12.5px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
+                chipTone(m.open),
                 dim ? "text-muted" : RING_TEXT[level]
             )}
         >
@@ -754,7 +827,7 @@ function ContextRing({ pct, max, dim }: { pct: number; max?: number; dim: boolea
                 />
             </svg>
             <span>{showTokens ? `${rounded}% · ${tokens}` : `${rounded}%`}</span>
-        </div>
+        </button>
     );
 }
 
@@ -1005,7 +1078,7 @@ export function ChatFooter({
                         </Fold>
                     ) : null}
                 </AnimatePresence>
-                {pct != null ? <ContextRing pct={pct} max={agent.usage?.contextmax} dim={asleep} /> : null}
+                {pct != null ? <ContextChip agent={agent} pct={pct} asleep={asleep} dozing={dozing} /> : null}
             </div>
         </div>
     );
