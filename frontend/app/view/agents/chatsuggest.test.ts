@@ -163,8 +163,8 @@ describe("ruleChips", () => {
 
 describe("closeChip", () => {
     it("offers to close an agent the cockpit counts as done, in the person's language", () => {
-        expect(closeChip(true, true)).toEqual({ text: "đóng agent", kind: "close", source: "rule" });
-        expect(closeChip(true, false)).toEqual({ text: "close agent", kind: "close", source: "rule" });
+        expect(closeChip(true, true)).toEqual({ text: "lưu trữ agent", kind: "close", source: "rule" });
+        expect(closeChip(true, false)).toEqual({ text: "archive agent", kind: "close", source: "rule" });
     });
 
     it("offers nothing while the agent is not done", () => {

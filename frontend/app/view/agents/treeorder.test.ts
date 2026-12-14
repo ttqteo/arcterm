@@ -7,6 +7,7 @@ import {
     applyOrder,
     bumpKey,
     canDrop,
+    capOrder,
     dropTarget,
     moveKey,
     nearestGap,
@@ -108,6 +109,17 @@ describe("reconcileOrder", () => {
         expect(out[0]).toBe("agent:new");
         expect(out[499]).toBe("agent:498");
     });
+    it("a full order cuts the keys it no longer sees first, so an old drawn agent keeps its place", () => {
+        // the order full of closed agents' keys, the two oldest still open at its end
+        const stored = [...Array.from({ length: 498 }, (_, i) => `agent:gone${i}`), "agent:old1", "agent:old2"];
+        const out = reconcileOrder(stored, ["parked:new", "agent:old1", "agent:old2"]);
+        expect(out).toHaveLength(500);
+        expect(out[0]).toBe("parked:new");
+        expect(out.slice(-2)).toEqual(["agent:old1", "agent:old2"]);
+        expect(out).not.toContain("agent:gone497");
+        // and the next layout finds nothing new, so nothing moves
+        expect(reconcileOrder(out, ["parked:new", "agent:old1", "agent:old2"])).toBe(out);
+    });
     it("a new key with an anchor goes right before the first anchor the order holds", () => {
         const stored = ["agent:a", "agent:b", "agent:c"];
         const anchors = new Map([["board:p/new", ["agent:gone", "agent:c"]]]);
@@ -159,6 +171,29 @@ describe("bumpKey", () => {
     });
     it("puts a key it does not hold in front", () => {
         expect(bumpKey(["agent:a"], "run:r1")).toEqual(["run:r1", "agent:a"]);
+    });
+    it("on a full order spares the live keys and cuts a dead one", () => {
+        const stored = [...Array.from({ length: 499 }, (_, i) => `agent:${i}`), "agent:old"];
+        const out = bumpKey(stored, "agent:new", new Set(["agent:new", "agent:old"]));
+        expect(out).toHaveLength(500);
+        expect(out[0]).toBe("agent:new");
+        expect(out[499]).toBe("agent:old");
+        expect(out).not.toContain("agent:498");
+    });
+});
+
+describe("capOrder", () => {
+    it("hands back the order itself when it fits", () => {
+        const order = ["agent:a", "agent:b"];
+        expect(capOrder(order, new Set())).toBe(order);
+    });
+    it("cuts live keys from the end only when the dead ones are not enough", () => {
+        const order = Array.from({ length: 502 }, (_, i) => `agent:${i}`);
+        const live = new Set(order.filter((k) => k !== "agent:3"));
+        const out = capOrder(order, live);
+        expect(out).toHaveLength(500);
+        expect(out).not.toContain("agent:3");
+        expect(out[499]).toBe("agent:500");
     });
 });
 

@@ -46,7 +46,9 @@ import {
     clampLogSplit,
     clampPanelWidth,
     commitTabCount,
+    LOG_SPLIT_DEFAULT,
     logSplitAtom,
+    PANEL_WIDTH_DEFAULT,
     panelTabAtom,
     panelWidthAtom,
     type PanelTab,
@@ -480,6 +482,8 @@ export function DiffPanel({
                                 splitDrag.current = null;
                                 e.currentTarget.releasePointerCapture?.(e.pointerId);
                             }}
+                            onDoubleClick={() => globalStore.set(logSplitAtom, LOG_SPLIT_DEFAULT)}
+                            title="Drag to resize · double-click for the default height"
                             className="h-[5px] flex-none cursor-row-resize border-t border-border hover:bg-surface-hover"
                         />
                         <div className="flex min-h-0 flex-1 flex-col">{logBottom}</div>
@@ -509,6 +513,8 @@ export function DiffPanel({
                     widthDrag.current = null;
                     e.currentTarget.releasePointerCapture?.(e.pointerId);
                 }}
+                onDoubleClick={() => globalStore.set(panelWidthAtom, PANEL_WIDTH_DEFAULT)}
+                title="Drag to resize · double-click for the default width"
                 className="absolute inset-y-0 -right-[3px] z-20 w-[6px] cursor-col-resize hover:bg-edge-strong/40"
             />
         </div>

@@ -15,7 +15,7 @@ import { activeNavOrder } from "@/app/view/agents/activenav";
 import { closeAgentChord, confirmCloseSession } from "@/app/view/agents/agentactions";
 import { centerModeAtom, leaveCenter } from "@/app/view/agents/agentcenter";
 import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
-import { openRailCouncil, openRailTranscript, toggleRailInitiative } from "@/app/view/agents/agentrailstore";
+import { openRailCouncil, toggleRailInitiative } from "@/app/view/agents/agentrailstore";
 import { AgentsViewModel, RAIL_ORDER, SURFACE_ORDER, type SurfaceKey } from "@/app/view/agents/agents";
 import { AGENT_DIGITS } from "@/app/view/agents/agentsidebarmodel";
 import { answerDigitTarget, canSubmitAsk, moveCursor, type AgentVM } from "@/app/view/agents/agentsviewmodel";
@@ -132,17 +132,20 @@ import {
     type MemVerdict,
 } from "@/app/view/agents/memorystore";
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
+import { searchFolderInCode } from "@/app/view/agents/pathlinkroute";
 import { canRequest } from "@/app/view/agents/proseanchor";
 import { changesShownAtom, stepChangesHunk } from "@/app/view/agents/railchangesstore";
 import { agentCouncilNow } from "@/app/view/agents/railcouncilstore";
 import {
     dockedTerminalAtom,
+    railCwdsAtom,
     railVisibleAtom,
     terminalDockFoldedAtom,
     terminalFullscreenAtom,
 } from "@/app/view/agents/railstore";
 import { toggleHandToPhone } from "@/app/view/agents/remotestore";
 import { activeReviewAtom, toggleOpenFile } from "@/app/view/agents/reviewmarks";
+import { cancelReview, openReview as openSidebarReview } from "@/app/view/agents/reviewstore";
 import { renamingRowAtom } from "@/app/view/agents/rowrenameatom";
 import { resolveActiveRunId } from "@/app/view/agents/runmodel";
 import { runQueueAtom } from "@/app/view/agents/runqueuestore";
@@ -673,6 +676,19 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
             run: () => openNewCouncil(model),
         },
         {
+            // Review the sidebar (reviewstore.ts): lands on the Agent surface and opens the page that reads every agent and
+            // lets one press close the ones you pick. No chord: each open can start small-model reads, as New council costs
+            // tokens and has none; it is reached by name, from the palette's "Review the sidebar" row, the app bar's Review
+            // button or What's new's Try it, and the matcher skips it. Not `agent:review`: that id is the document review's
+            // `r` (below), and Try it finds a binding by its id.
+            id: "review-sidebar",
+            keys: "",
+            group: "Global",
+            label: "Review the sidebar",
+            when: (ctx) => !ctx.modalOpen,
+            run: () => openSidebarReview(model),
+        },
+        {
             // Sidecar, the second window: every agent at a glance on another screen (sidecar.rs). No chord: it is opened by
             // name, from the palette's Open Sidecar row, or What's new's Try it; the matcher skips it.
             id: "open-sidecar",
@@ -770,7 +786,7 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
             id: "close-agent",
             keys: closeAgentChord(),
             group: "Agent",
-            label: "Close the agent or terminal in focus",
+            label: "Archive the agent or close the terminal in focus",
             // a chord, so it works from inside the terminal; the close still asks first
             when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen,
             run: () => {
@@ -2000,18 +2016,20 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             id: "agent:leave-center",
             keys: "Escape",
             group: "Agent",
-            label: "Back to the terminal (from a council, a project's Overview or a held agent)",
+            label: "Back to the terminal (from a council, a project's Overview, a held agent or the sidebar review)",
             // exclusive with agent:back (which needs the centre at rest) and with subagent:back (which needs a focused
             // subagent), so Escape never means two things. Deliberately not gated on noCanvas(): the focused agent's
             // canvas or review can still be on while a council covers the terminal, and Escape must leave the council
             // then too. The palette lists it only while it applies (buildCommandItems filters on when()).
+            // From the review of the sidebar Escape is Cancel: the review ends, with no kept mark written, as leaving the
+            // centre alone would have left it waiting behind the terminal (reviewstore.ts cancelReview).
             when: (ctx) =>
                 navigateStrict(ctx) &&
                 ctx.surface === "agent" &&
                 !centerAtRest() &&
                 globalStore.get(focusSubagentAtom) == null &&
                 !councilHoldsEscape(),
-            run: () => leaveCenter(),
+            run: () => (globalStore.get(centerModeAtom) === "review" ? cancelReview() : leaveCenter()),
         },
         // A held agent's Start now, wherever the focus sits on the surface: closing the New dialog hands the focus back
         // to where it was (the terminal under the pane, the tree), so a pane-only key never saw the press. Enter leaves a
@@ -2443,27 +2461,31 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             run: () => globalStore.set(terminalDockFoldedAtom, !globalStore.get(terminalDockFoldedAtom)),
         },
         {
-            // The focused agent's conversation in the rail's Transcript tab. Deliberately NOT gated on !editable, like
-            // fullscreen's chords: it is reached from inside the terminal. The agent is in the model's atoms, which a
-            // when() cannot read (whenstate.ts), so run() looks it up and lets the key pass when it has no transcript
-            // (a plain terminal, or an agent that is not writing one yet), or when it sleeps: its conversation is
-            // already in the terminal's place, and the rail has no Transcript tab then.
-            id: "agent:transcript",
+            // Code's Search on the focused agent's folder, the way Code's own Ctrl+Shift+F searches there. Deliberately
+            // NOT gated on !editable, like fullscreen's chords: it is reached from inside the terminal and Chat's box.
+            // The folder is the one the panel's Files tab lists (railCwdsAtom), else the agent's own cwd; with neither
+            // (no agent focused) Code's current project. The agent is in the model's atoms, which a when() cannot read
+            // (whenstate.ts), so run() looks it up.
+            id: "agent:code-search",
             keys: "Mod:Shift:f",
             group: "Agent",
-            label: "Open the transcript",
-            when: fullscreenChordActive,
+            label: "Search the agent's files in Code",
+            when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen,
             run: () => {
-                // in the panel's Files tab the key is the tab's own: Code's Search on its folder (railtreepane.tsx)
+                // in the panel's Files tab the key is the tab's own: the same Search, with its filter's text (railtreepane.tsx)
                 if (globalThis.document?.activeElement?.closest?.("[data-rail-tree]") != null) {
                     return false;
                 }
-                const agent = globalStore.get(model.agentsAtom).find((a) => a.id === focusId());
-                // showing Chat, the conversation is on screen already and the rail has no Transcript tab
-                if (!agent?.transcriptPath || agent.sleeping || getChatMode(agent) === "chat" || boardOwnsPanel()) {
+                const id = focusId();
+                const agent = globalStore.get(model.agentsAtom).find((a) => a.id === id);
+                const cwd =
+                    (id != null ? globalStore.get(railCwdsAtom)[id] : undefined) ??
+                    agent?.cwd ??
+                    globalStore.get(codeProjectAtom)?.path;
+                if (!cwd) {
                     return false;
                 }
-                openRailTranscript(agent.id);
+                searchFolderInCode(model, cwd, null);
             },
         },
         {

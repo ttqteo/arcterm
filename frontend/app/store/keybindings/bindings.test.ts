@@ -15,7 +15,6 @@ import {
     railInitiativeFocusAtom,
     railInitiativeSectionAtom,
     railPanelsAtom,
-    railTranscriptFocusAtom,
 } from "@/app/view/agents/agentrailstore";
 import { RAIL_ORDER, SURFACE_ORDER, type SurfaceKey } from "@/app/view/agents/agents";
 import { setAgentView } from "@/app/view/agents/agentview";
@@ -79,11 +78,13 @@ import { activeReviewKeyAtom, lineReviewsAtom, type LineReviewState } from "@/ap
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
 import {
     dockedTerminalAtom,
+    railCwdsAtom,
     railVisibleAtom,
     terminalDockFoldedAtom,
     terminalFullscreenAtom,
 } from "@/app/view/agents/railstore";
 import { activeReviewAtom, reviewMarksAtom } from "@/app/view/agents/reviewmarks";
+import { cancelReview, openReview as openSidebarReview, reviewSessionAtom } from "@/app/view/agents/reviewstore";
 import { renamingRowAtom } from "@/app/view/agents/rowrenameatom";
 import { NO_LINEAGE } from "@/app/view/agents/runlineage";
 import { focusSubagentAtom } from "@/app/view/agents/subagentsstore";
@@ -100,6 +101,7 @@ import {
     codeTreeFocusedAtom,
     findReferences,
     goToDefinition,
+    searchInCode,
 } from "@/app/view/code/codestore";
 import { autonomyPanelOpenAtom } from "@/app/view/jarvis/autonomyladder";
 import { councilSheetAtom } from "@/app/view/jarvis/councilsheetstore";
@@ -195,6 +197,8 @@ vi.mock("@/app/view/code/codestore", async (orig) => {
         caretWord: vi.fn(mod.caretWord),
         goToDefinition: vi.fn(mod.goToDefinition),
         findReferences: vi.fn(mod.findReferences),
+        // switches surface and project and focuses a DOM input: the agent:code-search cases check the call alone
+        searchInCode: vi.fn(),
     };
 });
 vi.mock("@/app/view/code/codereviewstore", async (orig) => {
@@ -1615,6 +1619,60 @@ describe("new council", () => {
     });
 });
 
+describe("review the sidebar", () => {
+    const find = (model: any) => buildGlobalBindings(model).find((x) => x.id === "review-sidebar")!;
+    const model = () =>
+        ({
+            ...stubModel(),
+            surfaceAtom: atom<SurfaceKey>("cockpit"),
+            projectFilterAtom: atom("all"),
+            dismissedAtom: atom(new Set<string>()),
+            pendingLaunchesAtom: atom([]),
+            lineageAtom: atom(NO_LINEAGE),
+            structuralNowAtom: atom(0),
+        }) as any;
+
+    afterEach(() => {
+        cancelReview();
+        globalStore.set(centerModeAtom, "terminal");
+    });
+
+    // each open can start small-model reads, so it is reached by name (the palette row, the app bar's button, What's new's Try it)
+    it("has no chord, so no keypress runs it, and opens from anywhere but a modal", () => {
+        const b = find(model());
+        expect(b.keys).toBe("");
+        expect(b.group).toBe("Global");
+        expect(b.label).toBe("Review the sidebar");
+        expect(b.when?.({ ...ctx("agent"), editable: true })).toBe(true);
+        expect(b.when?.({ ...ctx(), modalOpen: true })).toBe(false);
+    });
+
+    it("lands on the Agent surface and opens the page", () => {
+        const m = model();
+        find(m).run(ctx("cockpit"));
+        expect(globalStore.get(m.surfaceAtom)).toBe("agent");
+        expect(globalStore.get(centerModeAtom)).toBe("review");
+        expect(globalStore.get(reviewSessionAtom)).not.toBeNull();
+    });
+
+    // the document review's own `r` keeps its id (`agent:review`), which Try it and the palette find a binding by
+    it("has an id of its own, apart from the document review's agent:review", () => {
+        const ids = [...buildGlobalBindings(model()), ...buildAgentBindings(model())].map((b) => b.id);
+        expect(ids.filter((id) => id === "review-sidebar")).toHaveLength(1);
+        expect(ids.filter((id) => id === "agent:review")).toHaveLength(1);
+    });
+
+    it("shows the page again, with the session it left, when one waits behind an opened agent", () => {
+        const m = model();
+        find(m).run(ctx("cockpit"));
+        const session = globalStore.get(reviewSessionAtom);
+        globalStore.set(centerModeAtom, "terminal");
+        find(m).run(ctx("agent"));
+        expect(globalStore.get(centerModeAtom)).toBe("review");
+        expect(globalStore.get(reviewSessionAtom)).toBe(session);
+    });
+});
+
 describe("open sidecar", () => {
     const model = { surfaceAtom: atom<SurfaceKey>("cockpit") } as any;
     const find = () => buildGlobalBindings(model).find((x) => x.id === "open-sidecar")!;
@@ -2211,62 +2269,75 @@ describe("leader reachability and the fullscreen chord", () => {
     });
 });
 
-describe("agent:transcript", () => {
+describe("agent:code-search", () => {
     const inTerm: KeyContext = { surface: "agent", editable: true, modalOpen: false, leader: null };
     const modelWith = (focus: string | undefined, agents: any[]) => ({ ...stubModel(focus), agentsAtom: atom(agents) });
-    const find = (model: any) => buildAgentBindings(model).find((x) => x.id === "agent:transcript")!;
-    const withTranscript = { id: "a1", transcriptPath: "C:/s/a1.jsonl" };
+    const find = (model: any) => buildAgentBindings(model).find((x) => x.id === "agent:code-search")!;
+    const claude = { id: "a1", agent: "claude", transcriptPath: "C:/s/a1.jsonl", cwd: "C:/p/live" };
 
     beforeEach(() => {
-        globalStore.set(centerModeAtom, "terminal");
-        globalStore.set(railVisibleAtom, false);
-        globalStore.set(railPanelsAtom, {});
-        globalStore.set(railTranscriptFocusAtom, 0);
+        vi.mocked(searchInCode).mockClear();
+        globalStore.set(railCwdsAtom, {});
+        globalStore.set(codeProjectAtom, null);
     });
     afterEach(() => {
-        globalStore.set(railVisibleAtom, false);
-        globalStore.set(railPanelsAtom, {});
-        globalStore.set(railTranscriptFocusAtom, 0);
+        globalStore.set(railCwdsAtom, {});
+        globalStore.set(codeProjectAtom, null);
     });
 
-    it("is Mod+Shift+F, Open the transcript", () => {
-        const b = find(modelWith("a1", [withTranscript]));
+    it("is Mod+Shift+F, the agent key that the Transcript tab used to hold", () => {
+        const b = find(modelWith("a1", [claude]));
         expect(b.keys).toBe("Mod:Shift:f");
         expect(b.group).toBe("Agent");
-        expect(b.label).toBe("Open the transcript");
+        expect(b.label).toBe("Search the agent's files in Code");
+        expect(buildAgentBindings(modelWith("a1", [claude])).some((x) => x.id === "agent:transcript")).toBe(false);
     });
 
-    it("is live while the terminal holds focus, on the Agent surface only, and stands down for a modal or the centre's other modes", () => {
-        const b = find(modelWith("a1", [withTranscript]));
+    it("is live from the terminal, Chat's box and the centre's other modes, on the Agent surface only, and stands down for a modal", () => {
+        const b = find(modelWith("a1", [claude]));
         expect(b.when!(inTerm)).toBe(true);
         expect(b.when!({ ...inTerm, editable: false })).toBe(true);
+        globalStore.set(centerModeAtom, "project");
+        expect(b.when!(inTerm)).toBe(true);
+        globalStore.set(centerModeAtom, "terminal");
         expect(b.when!({ ...inTerm, surface: "cockpit" })).toBe(false);
         expect(b.when!({ ...inTerm, modalOpen: true })).toBe(false);
-        globalStore.set(centerModeAtom, "project");
-        expect(b.when!(inTerm)).toBe(false);
     });
 
-    it("opens the rail on the focused agent's Transcript tab and asks the tab for focus", () => {
-        const b = find(modelWith("a1", [{ id: "a0" }, withTranscript]));
-        expect(b.run(inTerm)).not.toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-        expect(globalStore.get(railPanelsAtom).a0).toBeUndefined();
-        expect(globalStore.get(railVisibleAtom)).toBe(true);
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(1);
-        // pressed again with the tab already shown: the rail stays open and the tab is asked again
-        b.run(inTerm);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(2);
+    it("searches the folder the panel's Files tab lists, keeping Code's query, in Chat as in Terminal", () => {
+        globalStore.set(railCwdsAtom, { a1: "C:/p/tree" });
+        const model = modelWith("a1", [{ id: "a0", cwd: "C:/p/other" }, claude]);
+        expect(find(model).run(inTerm)).not.toBe(false);
+        expect(searchInCode).toHaveBeenCalledWith(model, "C:/p/tree", null);
+        setChatMode("a1", "terminal");
+        find(model).run(inTerm);
+        expect(searchInCode).toHaveBeenCalledTimes(2);
+        setChatMode("a1", "chat");
     });
 
-    it("lets the key pass when the focused agent has no transcript, or the focus is on no agent", () => {
-        expect(find(modelWith("a1", [{ id: "a1" }])).run(inTerm)).toBe(false);
-        expect(find(modelWith("a1", [{ id: "a1", transcriptPath: "" }])).run(inTerm)).toBe(false);
-        expect(find(modelWith("t1", [withTranscript])).run(inTerm)).toBe(false); // a plain terminal
-        expect(find(modelWith(undefined, [withTranscript])).run(inTerm)).toBe(false);
-        expect(globalStore.get(railPanelsAtom)).toEqual({});
-        expect(globalStore.get(railVisibleAtom)).toBe(false);
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(0);
+    it("falls back to the agent's own cwd, then to Code's project, and lets the key pass with neither", () => {
+        const model = modelWith("a1", [claude]);
+        find(model).run(inTerm);
+        expect(searchInCode).toHaveBeenLastCalledWith(model, "C:/p/live", null);
+        // a plain terminal the roster has no row for, or no focus at all
+        const none = modelWith(undefined, []);
+        expect(find(none).run(inTerm)).toBe(false);
+        globalStore.set(codeProjectAtom, { name: "p", path: "C:/p/code" });
+        expect(find(none).run(inTerm)).not.toBe(false);
+        expect(searchInCode).toHaveBeenLastCalledWith(none, "C:/p/code", null);
+        expect(searchInCode).toHaveBeenCalledTimes(2);
+    });
+
+    it("passes the key to the panel's Files tab while focus is in it, which searches with its filter's text", () => {
+        const b = find(modelWith("a1", [claude]));
+        const inFiles = { closest: (sel: string) => (sel === "[data-rail-tree]" ? {} : null) };
+        vi.stubGlobal("document", { activeElement: inFiles });
+        try {
+            expect(b.run(inTerm)).toBe(false);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+        expect(searchInCode).not.toHaveBeenCalled();
     });
 });
 
@@ -2377,27 +2448,6 @@ describe("chat mode keys", () => {
         cycle.run(inTerm);
         expect([canvasMode(), getDocReview("a1")!.mode]).toEqual(["terminal", "terminal"]);
         expect(mode()).toBe("chat");
-    });
-
-    it("Mod+Shift+F passes the key while the agent shows Chat, and opens the transcript from Terminal", () => {
-        const b = find(modelWith("a1", [claude]), "agent:transcript");
-        expect(b.run(inTerm)).toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1).toBeUndefined();
-        setChatMode("a1", "terminal");
-        expect(b.run(inTerm)).not.toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-    });
-
-    it("Mod+Shift+F passes the key to the panel's Files tab while focus is in it", () => {
-        const b = find(modelWith("a1", [claude]), "agent:transcript");
-        setChatMode("a1", "terminal");
-        const inFiles = { closest: (sel: string) => (sel === "[data-rail-tree]" ? {} : null) };
-        vi.stubGlobal("document", { activeElement: inFiles });
-        try {
-            expect(b.run(inTerm)).toBe(false);
-        } finally {
-            vi.unstubAllGlobals();
-        }
     });
 });
 
@@ -3045,6 +3095,52 @@ describe("Agent centre modes", () => {
         globalStore.set(centerModeAtom, "project");
         find("agent:leave-center").run(agentCtx);
         expect(globalStore.get(centerModeAtom)).toBe("terminal");
+    });
+
+    describe("the review of the sidebar", () => {
+        // the page's own atoms, as openReview reads them; no agent on the roster, so no read is started
+        const reviewModel = (surface: SurfaceKey = "agent"): any => ({
+            ...stubModel(),
+            surfaceAtom: atom<SurfaceKey>(surface),
+            projectFilterAtom: atom("all"),
+            dismissedAtom: atom(new Set<string>()),
+            pendingLaunchesAtom: atom([]),
+            lineageAtom: atom(NO_LINEAGE),
+            structuralNowAtom: atom(0),
+        });
+        afterEach(() => cancelReview());
+
+        it("gives Escape to the review's Cancel: the session ends with the centre, and no other Escape binding claims it", () => {
+            vi.stubGlobal("document", { activeElement: null, querySelector: () => null });
+            const model = reviewModel();
+            openSidebarReview(model);
+            expect(globalStore.get(centerModeAtom)).toBe("review");
+            expect(globalStore.get(reviewSessionAtom)).not.toBeNull();
+            const everyBinding = [
+                ...buildAgentBindings(model),
+                ...buildGlobalBindings(model),
+                ...buildListNavBindings(model),
+            ];
+            const claiming = everyBinding.filter((b) => b.keys === "Escape" && (b.when ? b.when(agentCtx) : true));
+            expect(claiming.map((b) => b.id)).toEqual(["agent:leave-center"]);
+            claiming[0].run(agentCtx);
+            expect(globalStore.get(reviewSessionAtom)).toBeNull();
+            expect(globalStore.get(centerModeAtom)).toBe("terminal");
+        });
+
+        it("leaves Escape in a text field to the field, and to an open modal, on the review page too", () => {
+            openSidebarReview(reviewModel());
+            const leave = find("agent:leave-center");
+            expect(leave.when!(typing)).toBe(false);
+            expect(leave.when!({ ...agentCtx, modalOpen: true })).toBe(false);
+            expect(leave.when!(agentCtx)).toBe(true);
+        });
+
+        it("keeps the agent's keys down while the page covers the terminal, as for a council or a held agent", () => {
+            openSidebarReview(reviewModel());
+            expect(find("agent:back").when!(agentCtx)).toBe(false);
+            expect(find("agent:fullscreen").when!(agentCtx)).toBe(false);
+        });
     });
 
     it("starts a held agent on Enter and Mod+Enter wherever the focus sits but a field, the hidden terminal included", () => {

@@ -112,6 +112,9 @@ export const MORE_MODEL_CHOICES: { id: string; label: string }[] = [
     { id: "claude-sonnet-5", label: "Sonnet 5" },
     { id: "claude-sonnet-4-6", label: "Sonnet 4.6" },
     { id: "claude-haiku-4-5", label: "Haiku 4.5" },
+    // Mythos is invite-only: Claude Code lists it under its own More models only for accounts that have it
+    { id: "claude-mythos-5-2", label: "Mythos 5.2" },
+    { id: "claude-mythos-5-1", label: "Mythos 5.1" },
 ];
 
 // a model name or id reduced to its family and version digits: "opus 5.5", "Opus 5.5" and "claude-opus-5-5[1m]" all

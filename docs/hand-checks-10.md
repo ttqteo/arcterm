@@ -412,7 +412,8 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   `deltapov/results/aamas2027_rebuttal`): the Files tab shows "Showing the first 20,000 files" and filtering `PREREG`
   finds the two `harnesspov/results/*/PREREG.md`; while an agent turn ends (a reload) the filtered list stays instead of
   the skeleton. With focus in the filter box or the tree, `Ctrl+Shift+F` lands on Code, on mit-thesis, Search mode, the
-  filter's text in the box and its results listed; with focus in the terminal, `Ctrl+Shift+F` still opens Transcript.
+  filter's text in the box and its results listed; with focus in the terminal or Chat, `Ctrl+Shift+F` lands on Code's
+  Search for the agent's folder too, the box focused and Code's last query kept (it no longer opens Transcript).
 - [ ] (arcterm) **A new agent's name goes from your first message straight to its title, the words fading in**
   (`frontend/app/element/textswap.tsx`, `frontend/app/view/agents/launchtitles.ts`, `firstPromptTitle` in
   `cmd/wsh/cmd/wshcmd-agenthook.go`). Vitest and Go tests only; not run in the app. After installing a build with it,

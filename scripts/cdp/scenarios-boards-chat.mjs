@@ -756,7 +756,7 @@ export default function (kit) {
                 );
             });
 
-            await run("7. Open on the card shows the board alone on the stage, its chat a bubble whose window is open", async (name) => {
+            await run("7. Open on the card shows the board alone on the stage, its chat a folded bubble and the right panel closed", async (name) => {
                 await closeSplit();
                 const before = await state();
                 // the agent's xterm node as the board's absence leaves it: the stage must not remount it
@@ -768,11 +768,16 @@ export default function (kit) {
                     open.click();
                     return true;`
                 );
-                // the focus moves onto the board's bubble, which opens its window (the surface's effect)
+                // the focus moves onto the board's bubble, but a board coming on the stage opens with its chats folded
                 await until(async () => {
                     const s = await state();
-                    return s.stage === STAGE_KEY && s.cells === 1 && s.look === "window";
+                    return s.stage === STAGE_KEY && s.cells === 1 && s.look === "bubble";
                 });
+                const railShut = await AC.agentPage(
+                    h,
+                    `const R = await mod("app/view/agents/railstore.ts");
+                    return globalStore.get(R.railVisibleAtom) === false;`
+                );
                 const after = await state();
                 const xterm = await sameXterm();
                 await shot("card-opened");
@@ -789,16 +794,18 @@ export default function (kit) {
                         after.chat === "chat" &&
                         after.split?.project === PROJECT &&
                         after.split?.boardId === BOARD_ID &&
-                        // the board alone on the stage, the grid's one visible cell; its chat is the one bubble, its window open
+                        // the board alone on the stage, the grid's one visible cell; its chat is the one bubble, folded, and the
+                        // right panel closed
                         after.stage === STAGE_KEY &&
                         after.cells === 1 &&
                         after.count === "1" &&
                         after.agentCells === 0 &&
                         after.bubbles.length === 1 &&
                         after.bubbles[0] === A &&
-                        after.look === "window" &&
+                        after.look === "bubble" &&
+                        railShut &&
                         xterm,
-                    { clicked, before, after, xterm }
+                    { clicked, before, after, xterm, railShut }
                 );
             });
 
@@ -1605,14 +1612,15 @@ export default function (kit) {
 
             // --- opening the board again shows its remaining bubble; focusing a bubble from the tree shows its board ---
             const BOARD_ROW = `[data-tree-board="${BOARD_ID}"]`;
-            await run("7i. the board's row opens it again with its one remaining bubble's window open; the bubble's own row, its board not in front, shows it alone", async (name) => {
+            await run("7i. the board's row opens it again with its one remaining bubble folded; the bubble's own row, its board not in front, shows it alone", async (name) => {
                 const rowThere = await until(() => h.ev(`document.querySelector(${JSON.stringify(BOARD_ROW)}) != null`));
                 const rowClicked = await click(BOARD_ROW);
                 const opened = await until(async () => {
                     const s = await state();
                     return s.stage === STAGE_KEY && s.cells === 1 && JSON.stringify(s.bubbles) === JSON.stringify([ctx.other.tabId]);
                 });
-                await until(async () => (await layout(ctx.other.tabId)).look === "window");
+                // a board comes on the stage with its chats folded
+                await until(async () => (await layout(ctx.other.tabId)).look === "bubble");
                 await polishNap(300);
                 const reopened = await state();
                 const winOpened = await layout(ctx.other.tabId);
@@ -1626,9 +1634,9 @@ export default function (kit) {
                 await until(async () => (await state()).focus === ctx.other.tabId);
                 await polishNap(300);
                 const aloneBubble = await state();
-                // the board's row again: the board comes back with the bubble's window open
+                // the board's row again: the board comes back with the bubble folded
                 const rowAgain = await click(BOARD_ROW);
-                await until(async () => (await state()).stage === STAGE_KEY && (await layout(ctx.other.tabId)).look === "window");
+                await until(async () => (await state()).stage === STAGE_KEY && (await layout(ctx.other.tabId)).look === "bubble");
                 await polishNap(300);
                 const back = await state();
                 const winBack = await layout(ctx.other.tabId);
@@ -1638,13 +1646,12 @@ export default function (kit) {
                     rowThere &&
                         rowClicked &&
                         opened &&
-                        // its one remaining bubble, the docked agent no longer one, the window of the bubble open
+                        // its one remaining bubble, the docked agent no longer one, the bubble folded
                         reopened.focus === ctx.other.tabId &&
                         reopened.count === "1" &&
                         reopened.agentCells === 0 &&
                         !reopened.bubbles.includes(A) &&
-                        windowAt(winOpened) &&
-                        winOpened.bubblePressed === "true" &&
+                        winOpened.look === "bubble" &&
                         toFirst &&
                         aloneFirst.focus === A &&
                         aloneFirst.stage == null &&
@@ -1661,10 +1668,12 @@ export default function (kit) {
                         back.cells === 1 &&
                         back.count === "1" &&
                         JSON.stringify(back.bubbles) === JSON.stringify([ctx.other.tabId]) &&
-                        windowAt(winBack) &&
-                        winBack.bubblePressed === "true",
+                        winBack.look === "bubble",
                     { reopened, winOpened, aloneFirst, aloneBubble, back, winBack }
                 );
+                // the steps after start from the bubble's window open
+                await click(BUBBLE_OF(ctx.other.tabId));
+                await until(async () => (await layout(ctx.other.tabId)).look === "window");
             });
 
             // --- a board with no bubble (spec point 7, D10): shown alone with the + and no agent header over it ---

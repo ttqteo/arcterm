@@ -13,6 +13,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { boardPanelAtom } from "@/app/view/boards/boardbubblesstore";
+import { searchInCode } from "@/app/view/code/codestore";
 import { homeFromInfo } from "@/app/view/jarvis/projectpicker";
 import { fireAndForget } from "@/util/util";
 import { resolveCwd } from "./agentcwdresolve";
@@ -101,6 +102,22 @@ export function homeDir(): Promise<string> {
             home = null;
         }
         return h;
+    });
+}
+
+// Code's Search on an agent's folder (Ctrl+Shift+F on the Agent surface and in its Files tab). A terminal opened in home
+// has the cwd "~", which Code cannot list, so a leading ~ is read as the home folder first; with no home known the
+// key does nothing. Any other path goes at once, so the surface switch is not held up by the ask.
+export function searchFolderInCode(model: AgentsViewModel, cwd: string, query: string | null): void {
+    if (cwd !== "~" && !cwd.startsWith("~/") && !cwd.startsWith("~\\")) {
+        searchInCode(model, cwd, query);
+        return;
+    }
+    fireAndForget(async () => {
+        const h = await homeDir();
+        if (h !== "") {
+            searchInCode(model, h + cwd.slice(1), query);
+        }
     });
 }
 
@@ -217,8 +234,9 @@ export function touchedPathForBlock(blockId: string, cwd: string | null, path: s
     return owner == null ? Promise.resolve(null) : touchedMatch(owner, cwd, path);
 }
 
-// the shell folders a path is tried under, past the agent's own: the most recent few, so a click checks a handful
-const SHELL_CWDS_TRIED = 8;
+// the shell folders a path is tried under, past the agent's own: the most recent few (its cwds and the folders its
+// commands cd'd into), checked at once, so a click asks about a handful
+const SHELL_CWDS_TRIED = 12;
 
 // a path an agent named: under its working directory, else the one file it touched that the path is the tail of, else
 // under a folder its shell cd'd into (it named the path from there, after an ls it ran)
@@ -235,11 +253,14 @@ async function locateAgentPath(agent: AgentVM, cwd: string | null, path: string)
     if (knownPathTail(path) == null) {
         return null;
     }
-    for (const dir of (await transcriptSnapshot(agent, cwd)).cwds.slice(0, SHELL_CWDS_TRIED)) {
-        const there = resolvePath(dir, path, home);
-        if (there != null && (await fileExists(there))) {
-            return there;
-        }
+    const tried = (await transcriptSnapshot(agent, cwd)).cwds
+        .slice(0, SHELL_CWDS_TRIED)
+        .map((dir) => resolvePath(dir, path, home))
+        .filter((p): p is string => p != null);
+    const present = await Promise.all(tried.map(fileExists));
+    const there = tried.find((_, i) => present[i]);
+    if (there != null) {
+        return there;
     }
     return cwd == null ? null : listedMatch(cwd, path);
 }

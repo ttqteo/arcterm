@@ -57,6 +57,8 @@ type AgentCommands interface {
 	AgentsUnparkCommand(ctx context.Context, data CommandAgentsUnparkData) (*CommandAgentsUnparkRtnData, error)                           // put the parked sessions of ended runs back on the roster, or count them
 	StopProcessCommand(ctx context.Context, data CommandStopProcessData) error                                                            // end one of an agent's descendant processes and its subtree (the tray's Free up)
 	GetConsumersCommand(ctx context.Context) (*CommandGetConsumersRtnData, error)                                                         // every live agent's RAM and last-10-minutes tokens, and arcterm's own processes' RAM
+	ReviewSidebarCommand(ctx context.Context, data CommandReviewSidebarData) chan RespOrErrorUnion[SidebarReviewResult]                   // Review the sidebar: stream one result per agent (summary and close/keep suggestion) as it is known
+	ReviewSidebarKeepCommand(ctx context.Context, data CommandReviewSidebarKeepData) error                                                // mark the agents the person kept with their transcript's size, so they sit in Kept earlier until it grows
 }
 
 // what a live agent session is doing, as AgentInfo.State and CommandAgentsReadRtnData.State carry it.

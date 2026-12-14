@@ -210,6 +210,13 @@ function MenuRow({
             {...item.attrs}
             ref={ref}
             data-menu-item={item.label}
+            // a toggle row says whether it is on, for a screen reader and a scenario alike
+            {...(item.type === "checkbox" || item.type === "radio"
+                ? {
+                      role: item.type === "checkbox" ? "menuitemcheckbox" : "menuitemradio",
+                      "aria-checked": !!item.checked,
+                  }
+                : {})}
             aria-disabled={disabled || undefined}
             title={item.title}
             className={cn(
