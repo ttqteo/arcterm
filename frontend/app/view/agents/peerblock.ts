@@ -97,12 +97,88 @@ export function answerKey(a: Pick<AgentInfo, "tabid" | "state" | "sleptat">): st
     return `${a.tabid}|${a.state}|${a.state === SLEEPING ? (a.sleptat ?? 0) : ""}`;
 }
 
-/** What the page says under a prompt it sent: the agent was mid-turn and reads it once that turn ends, or it was
- *  free and its answer shows here when read again. */
+// how many messages the page reads at once: the last ones when it opens, then a page before them each time the person
+// scrolls up to the oldest
+export const PEER_PAGE = 5;
+
+// how close to the top the person scrolls before the page reads the messages before the oldest one shown
+export const PEER_OLDER_EDGE_PX = 160;
+
+/** The page's conversation, oldest first. The machine clips each message it sends; when the newest is an answer, the
+ *  full last answer, read with it, stands in for its clipped copy. */
+export function peerConversation(messages: readonly SessionPeekMessage[], answer: string): SessionPeekMessage[] {
+    const out = [...messages];
+    const last = out.length - 1;
+    if (last >= 0 && out[last].role === "assistant" && answer.trim() !== "") {
+        out[last] = { ...out[last], text: answer };
+    }
+    return out;
+}
+
+/** Whether a scroll at `scrollTop` reads the page before the oldest message shown: near the top, with something older
+ *  left and no read on its way or failed (a failed one is tried again by its button, not by every scroll). */
+export function peerWantsOlder(scrollTop: number, before: number, busy: boolean, failed: boolean): boolean {
+    return scrollTop <= PEER_OLDER_EDGE_PX && before > 0 && !busy && !failed;
+}
+
+// after a send the page looks at the agent every PEER_WAIT_POLL_MS until it has answered (peerWaitStep), and gives up
+// after PEER_WAIT_MAX_MS, after PEER_WAIT_MAX_FAILS reads in a row that fail, or when a send that should have started a
+// turn has seen none in PEER_WAKE_CONFIRM_MS (orchestrate.WakeConfirmTimeout, as `wsh agents wait` does)
+export const PEER_WAIT_POLL_MS = 3_000;
+export const PEER_WAIT_MAX_MS = 10 * 60_000;
+export const PEER_WAKE_CONFIRM_MS = 30_000;
+export const PEER_WAIT_MAX_FAILS = 3;
+
+/** How a wait after a send ended: the agent answered it, it is asking the person something, it never started a turn,
+ *  it was still at it when the wait gave up, or its machine stopped answering. */
+export type PeerWaitEnd = "answered" | "asking" | "no-start" | "timeout" | "unreachable";
+
+/** One look at the agent while the page waits for its answer to a send (sentTs, midTurn: the send's answer), as
+ *  `wsh agents wait` decides it: done once it is no longer working and its last answer is newer than the send, or
+ *  once it asks; a send into a running turn has no start to see. `started` carries over between looks. */
+export function peerWaitStep(
+    r: { state: string; answerts: number },
+    sent: { sentts: number; midturn: boolean },
+    started: boolean,
+    elapsedMs: number
+): { end: PeerWaitEnd | null; started: boolean } {
+    const now = started || sent.midturn || r.state !== "idle";
+    if (r.state === "asking") {
+        return { end: "asking", started: now };
+    }
+    if (r.state !== "working" && r.answerts > sent.sentts) {
+        return { end: "answered", started: now };
+    }
+    if (!now && elapsedMs >= PEER_WAKE_CONFIRM_MS) {
+        return { end: "no-start", started: now };
+    }
+    if (elapsedMs >= PEER_WAIT_MAX_MS) {
+        return { end: "timeout", started: now };
+    }
+    return { end: null, started: now };
+}
+
+/** What the page says under a prompt it sent while it waits for the answer: the agent was mid-turn and reads it once
+ *  that turn ends, or it was free and is on it. */
 export function sentNote(midTurn: boolean): string {
     return midTurn
-        ? "Sent · it was working, so it reads this when its turn ends"
-        : "Sent · read again for its answer once it has replied";
+        ? "Sent · it was working, so it reads this when its turn ends · waiting for its answer"
+        : "Sent · waiting for its answer";
+}
+
+/** What the page says under a prompt it sent once the wait for its answer gave up (an answer replaces the note with
+ *  the conversation read again). */
+export function sentEndNote(end: Exclude<PeerWaitEnd, "answered">, machine: string): string {
+    switch (end) {
+        case "asking":
+            return `Sent · it is asking you something in its terminal on ${machine}`;
+        case "no-start":
+            return `Sent, but it did not start a turn in ${PEER_WAKE_CONFIRM_MS / 1000} s · look at its terminal on ${machine}`;
+        case "timeout":
+            return `Sent · still working after ${PEER_WAIT_MAX_MS / 60_000} min · Read again for its answer`;
+        case "unreachable":
+            return `Sent · ${machine} stopped answering while the page waited · Read again later`;
+    }
 }
 
 /** "read just now", "read 3m ago": when the block last read its machine. */

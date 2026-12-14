@@ -227,9 +227,9 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
                 setDragging(false);
             }
         },
-        // Explorer hands over real files, which attach by their path where they are (droppaths.ts; Finder's are copied,
-        // as a paste is: macOS gives no path); arcterm's tree, VS Code, Obsidian and "Copy as path" hand over paths as
-        // text, which the box would otherwise take as typed text: those attach in place too
+        // Explorer's and Finder's files attach by their path where they are (droppaths.ts; a drop with no path to read,
+        // such as a file promised by Photos, is copied as a paste is); arcterm's tree, VS Code, Obsidian and "Copy as
+        // path" hand over paths as text, which the box would otherwise take as typed text: those attach in place too
         onDrop: (e) => {
             endDrag();
             const dt = e.dataTransfer;
@@ -239,12 +239,17 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
             if (dragHasFiles(dt)) {
                 e.preventDefault();
                 const reading = readDropPaths(dt);
+                const files = Array.from(dt.files); // the drop's data is gone once this event returns
                 if (reading == null) {
-                    att.addFiles(Array.from(dt.files));
+                    att.addFiles(files);
                     return;
                 }
                 reading.then(
                     (paths) => {
+                        if (paths == null) {
+                            att.addFiles(files);
+                            return;
+                        }
                         if (paths.length === 0) {
                             pushToast({
                                 title: "The drop named no file arcterm can reach",

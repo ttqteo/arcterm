@@ -276,6 +276,15 @@ export function roleRunId(role: RunRole): string {
     return role.kind === "lead" ? role.runId : role.leadRunId;
 }
 
+// runPausedFor reports whether the run an agent works for is paused: its lineage role's run (a lead, a task's tab, a
+// stage session), else the run its tab is stamped with (a Quick run's agent has no role). A pause ends the run's
+// processes and keeps the tabs, so such an agent's transcript can still name background commands as running that are gone.
+export function runPausedFor(lineage: Lineage, agent: { id: string; runId?: string }): boolean {
+    const role = lineage.roles[agent.id];
+    const runId = role != null ? roleRunId(role) : agent.runId;
+    return runId != null && lineage.runs[runId]?.status === "paused";
+}
+
 // runAgentsOf is every roster tab a run still holds: its lead, its tasks' tabs and its stage sessions.
 export function runAgentsOf<T extends { id: string }>(lineage: Lineage, agents: T[], runId: string): T[] {
     return agents.filter((a) => {

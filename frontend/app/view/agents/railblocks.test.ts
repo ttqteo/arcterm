@@ -633,6 +633,52 @@ describe("foldMarks keeps the agent open, the ones asking, working or unread", (
     });
 });
 
+describe("foldMarks with a paused run", () => {
+    const paused = { status: "paused" };
+    // a pause ends the run's processes without putting its agents to sleep: the lead reads idle and awake, a worker can
+    // still read working from its last report, and a run whose lead left the roster has no agent of its own
+    const rows = [
+        { kind: "divider", block: { key: OTHER_BLOCK } },
+        { kind: "lead", id: "lead", agent: { id: "lead", state: "idle" }, run: paused },
+        { kind: "worker", id: "w", agent: { id: "w", state: "working" }, run: paused, depth: 1 },
+        { kind: "run", id: "run", run: paused },
+        { kind: "worker", id: "w2", agent: { id: "w2", state: "idle" }, run: paused, depth: 1 },
+        { kind: "lead", id: "asks", agent: { id: "asks", state: "asking" }, run: paused },
+        { kind: "lead", id: "live", agent: { id: "live", state: "idle" }, run: { status: "executing" } },
+        { kind: "parent", id: "asleep", agent: { id: "asleep", sleeping: {} } },
+    ];
+    const closed = (rs: typeof rows, folded: string[], kept?: ReadonlySet<string>, open?: string) => {
+        const { shut } = foldMarks(rs, folded, kept, undefined, open);
+        return rs.filter((_, i) => shut[i]).map((r) => r.id);
+    };
+
+    it("shuts a paused run in Other, an awake lead, a worker reading working and a lead-less run alike", () => {
+        expect(closed(rows, [OTHER_BLOCK])).toEqual(["lead", "w", "run", "w2", "asleep"]);
+    });
+    it("counts the paused runs Other shut apart from its sleepers", () => {
+        const { rows: out } = foldMarks(rows, [OTHER_BLOCK]);
+        expect(out[0].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 1, paused: 2 });
+    });
+    it("shuts a paused run with turns you have not read, which the folded divider still counts", () => {
+        const label = [{ kind: "divider", block: { key: "label:A" } }, ...rows.slice(1)];
+        const unread = new Map([["lead", 2]]);
+        // an idle agent goes in a label block anyway; the paused lead goes even though it has unread turns
+        expect(closed(label, ["label:A"], agentsKept(undefined, unread))).toEqual([
+            "lead",
+            "w",
+            "run",
+            "w2",
+            "live",
+            "asleep",
+        ]);
+        const { rows: out, shut } = foldMarks(label, ["label:A"], agentsKept(undefined, unread));
+        expect(foldedUnread(out, shut, unread)).toEqual(new Map([["label:A", 2]]));
+    });
+    it("leaves a paused run drawn while an agent in it waits on you, or is the one open", () => {
+        expect(closed(rows, [OTHER_BLOCK], agentsKept("lead", new Map()), "lead")).toEqual(["run", "w2", "asleep"]);
+    });
+});
+
 describe("foldMarks", () => {
     it("keeps every row, marks the folded divider and shuts the rows under it up to the next divider", () => {
         const rows = [

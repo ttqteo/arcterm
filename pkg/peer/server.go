@@ -96,7 +96,7 @@ func serveRead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, errBody("this machine's agent roster is not ready"))
 		return
 	}
-	out, err := ReadHook(r.Context(), req.Tab)
+	out, err := ReadHook(r.Context(), req.Tab, req.Messages)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
 		return

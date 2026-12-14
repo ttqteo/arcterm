@@ -656,12 +656,13 @@ func agentGoneText(blockId string) string {
 }
 
 func (ws *WshServer) AgentsReadCommand(ctx context.Context, data wshrpc.CommandAgentsReadData) (*wshrpc.CommandAgentsReadRtnData, error) {
-	return PeerRead(ctx, data.Tab)
+	return PeerRead(ctx, data.Tab, nil)
 }
 
 // PeerRead is what AgentsReadCommand returns, for the peer listener to serve: one live agent by tab id or unique
-// prefix, with its state and last answer.
-func PeerRead(ctx context.Context, tab string) (*wshrpc.CommandAgentsReadRtnData, error) {
+// prefix, with its state and last answer, and a page of its prompts and answers when msgs asks for one (a Claude
+// session's only: other harnesses answer without).
+func PeerRead(ctx context.Context, tab string, msgs *wshrpc.AgentsMessagesQuery) (*wshrpc.CommandAgentsReadRtnData, error) {
 	facts, err := loadAgentRosterFacts(ctx)
 	if err != nil {
 		return nil, err
@@ -677,6 +678,13 @@ func PeerRead(ctx context.Context, tab string) (*wshrpc.CommandAgentsReadRtnData
 	rtn := &wshrpc.CommandAgentsReadRtnData{TabId: target.TabId, State: target.State, TranscriptPath: tpath, Harness: target.Harness}
 	if tpath != "" {
 		rtn.Answer, rtn.AnswerTs = agentsessions.LastAnswer(tpath, target.Harness)
+	}
+	if msgs != nil && msgs.Before >= 0 && target.Harness == "claude" && strings.HasSuffix(tpath, ".jsonl") {
+		page, err := agentsessions.ClaudeTailPage(tpath, msgs.Count, agentsessions.PeekCursor{Before: msgs.Before, Answered: msgs.Answered})
+		if err != nil {
+			return nil, fmt.Errorf("reading its messages: %w", err)
+		}
+		rtn.Messages = peekRtn(page)
 	}
 	return rtn, nil
 }
