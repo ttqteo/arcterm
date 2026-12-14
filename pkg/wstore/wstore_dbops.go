@@ -191,6 +191,15 @@ func GetOrphanMarkedBlocksShared(ctx context.Context) ([]*waveobj.Block, error) 
 	return selectShared[*waveobj.Block](ctx, orphanMarkedBlocksSQL)
 }
 
+// GetBlockTranscriptPaths is the transcript path every stored block names (agent:transcriptpath), each once: the
+// sessions a block still runs, asleep or awake. Only that one value is read from each row.
+func GetBlockTranscriptPaths(ctx context.Context) ([]string, error) {
+	return WithReadTxRtn(ctx, func(tx *TxWrap) ([]string, error) {
+		return tx.SelectStrings(`SELECT DISTINCT json_extract(data, '$.meta."agent:transcriptpath"') FROM db_block
+			WHERE json_extract(data, '$.meta."agent:transcriptpath"') != ''`), nil
+	})
+}
+
 // sharedObjs holds the objects the Shared readers have decoded, each at the version it was read.
 // ponytail: a deleted row's entry stays until wavesrv exits; drop it in DBDelete if deletes ever add up.
 var sharedObjs = struct {

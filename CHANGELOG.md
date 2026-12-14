@@ -36,17 +36,41 @@ and a picture given to a line that is not big.
 ### Changed
 
 - In By work, a folded block also keeps its working agents and those with a turn you have not read in view, besides
-  the agent you have open and any asking you, so collapsing a group hides only the quiet ones.
+  the agent you have open and any asking you, so collapsing a group hides only the quiet ones. Unread turns now show on
+  those rows instead of a count on the folded divider.
 
 ### Fixed
 
 - Opening a long Chat holds up the window for less time, up to half as long on a very long one: its tables and the
   pinned prompt bar no longer make the whole conversation lay out again.
 
+## 1.18.14 — 2026-12-13
+
+### Changed
+
+- Agent list, By work: agents with no block are filed into blocks only while **Auto sort** is on, a switch in the
+  By work menu of the app bar. It starts off, so blocks never move while you look until you turn it on.
+- Agent list: picking several agents is easier to find and use. Hover a row and its status mark turns into a checkbox;
+  a pick opens a bar at the top of the list with the count, **Discuss together**, **Pair** and **Close**, every row
+  shows its checkbox, and a plain click picks. **Done** or Esc leaves.
+- Agent list: an agent you send a message to from arcterm (a wake of a sleeping one included) moves to the top of its
+  block, folder or list; one pinned moves to the top of Pinned. Nothing else moves a row.
+- Agent list, By work: a pinned agent belongs to no block. A block's count is the agents drawn under it, and a pin no
+  longer keeps a block of two alive; unpinned, the agent goes back to its block.
+
+### Fixed
+
+- Agent list, By work: a folded block (Other included) shows the unread count of the agents it hides; folding Other
+  used to hide sleepers' unread turns with no trace.
+
 ## 1.18.13 — 2026-12-13
 
 ### Fixed
 
+- Agents: closing a pinned agent unpins it, so resuming its session later brings it back unpinned; it used to come
+  back pinned at the top of its folder. Sleeping still keeps the pin.
+
+## 1.18.12 — 2026-12-13
 - Clicks no longer freeze the window for a moment while a long Chat is open: each press and each release made the whole
   window redraw its styles, up to a third of a second apiece.
 

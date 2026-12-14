@@ -7,6 +7,7 @@ import { useAtom, useAtomValue } from "jotai";
 import { Check, ChevronDown, EyeOff } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { treeFoldedAtom } from "../boards/boardsplitstore";
+import { autoSortAtom } from "./agentgroupstore";
 import type { AgentsViewModel } from "./agents";
 import { ALL_PROJECTS, treeFolder } from "./agentsidebarmodel";
 import { projectsAtom } from "./projectsstore";
@@ -23,6 +24,10 @@ import { treeModeAtom } from "./treeviewstore";
 // (treeFoldedAtom), and the words and chevron beside it open the menu of modes. The list's own options live here, where
 // the list is named, instead of on a strip beside it (agenttreeslot.tsx draws that strip only while the list is folded,
 // to list the agents as dots and open the peek card).
+//
+// In By work the menu carries Auto sort under the modes (autoSortAtom, agentgroupstore.ts): on, the agents with no block
+// are filed into blocks by the small model; off (the default), they stay in Other. It is a checkbox, so a press flips it
+// and leaves the menu open, the tick showing what the press did.
 //
 // Under the modes the menu names the apps the person hid from the list (a service row's Hide), each to show again, so a
 // Hide is never a dead end. The part is there only while something in the filtered project is hidden, and the button
@@ -88,6 +93,7 @@ function useHiddenApps(model: AgentsViewModel): ServiceStatus[] {
 export function RailModeButton({ model }: { model: AgentsViewModel }) {
     const [mode, setMode] = useAtom(treeModeAtom);
     const [folded, setFolded] = useAtom(treeFoldedAtom);
+    const [autoSort, setAutoSort] = useAtom(autoSortAtom);
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
     const copy = treeModeButtonCopy(mode);
@@ -124,7 +130,11 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") {
             return;
         }
-        const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]')];
+        const rows = [
+            ...e.currentTarget.querySelectorAll<HTMLElement>(
+                '[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]'
+            ),
+        ];
         const at = rows.indexOf(document.activeElement as HTMLElement);
         const step = e.key === "ArrowDown" ? 1 : -1;
         e.preventDefault();
@@ -204,6 +214,31 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                             {m.label}
                         </button>
                     ))}
+                    {mode === "work" ? (
+                        <>
+                            <div role="separator" className="mx-1.5 my-1 h-px bg-edge-mid" />
+                            <button
+                                type="button"
+                                role="menuitemcheckbox"
+                                aria-checked={autoSort}
+                                data-rail-auto-sort={autoSort ? "on" : "off"}
+                                title={
+                                    autoSort
+                                        ? "Agents with no block are filed into blocks on their own"
+                                        : "File agents with no block into blocks on their own"
+                                }
+                                onClick={() => setAutoSort(!autoSort)}
+                                className={cn(ROW, autoSort ? "text-primary" : "text-secondary")}
+                            >
+                                <span className="flex w-3 flex-none items-center justify-center">
+                                    {autoSort ? (
+                                        <Check size={12} strokeWidth={2.4} aria-hidden className="text-success" />
+                                    ) : null}
+                                </span>
+                                Auto sort
+                            </button>
+                        </>
+                    ) : null}
                     {hiddenApps.length > 0 ? (
                         <div role="group" aria-label="Hidden apps" data-rail-hidden-apps={hiddenApps.length}>
                             <div role="separator" className="mx-1.5 my-1 h-px bg-edge-mid" />

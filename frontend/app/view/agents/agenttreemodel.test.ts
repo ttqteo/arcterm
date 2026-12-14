@@ -8,6 +8,7 @@ import {
     tasksShown,
     TASK_FOLD_AT,
     discussTogetherSeats,
+    exitSelect,
     extendRow,
     NO_ROW_SELECTION,
     pairPickable,
@@ -15,6 +16,7 @@ import {
     rowDepth,
     seatableOf,
     selectableRowIds,
+    selectBarLabel,
     selectOnly,
     stageOutcome,
     stageOutcomeText,
@@ -1869,12 +1871,16 @@ describe("row multi-selection", () => {
     describe("Ctrl/Cmd+click", () => {
         it("starts from the focused agent's row, so the second row makes two", () => {
             const sel = toggleRow(selectOnly("a"), "c", "a", rows);
-            expect(sel).toEqual({ ids: ["a", "c"], anchor: "c" });
+            expect(sel).toEqual({ ids: ["a", "c"], anchor: "c", mode: true });
         });
 
         it("starts from the row alone when nothing is focused, or the focus is no agent row", () => {
-            expect(toggleRow(NO_ROW_SELECTION, "b", null, rows)).toEqual({ ids: ["b"], anchor: "b" });
-            expect(toggleRow(NO_ROW_SELECTION, "b", "a-terminal", rows)).toEqual({ ids: ["b"], anchor: "b" });
+            expect(toggleRow(NO_ROW_SELECTION, "b", null, rows)).toEqual({ ids: ["b"], anchor: "b", mode: true });
+            expect(toggleRow(NO_ROW_SELECTION, "b", "a-terminal", rows)).toEqual({
+                ids: ["b"],
+                anchor: "b",
+                mode: true,
+            });
         });
 
         it("adds a row in the order picked, and takes a picked row off again", () => {
@@ -1883,7 +1889,7 @@ describe("row multi-selection", () => {
             sel = toggleRow(sel, "c", "d", rows);
             expect(sel.ids).toEqual(["d", "a", "c"]);
             sel = toggleRow(sel, "a", "d", rows);
-            expect(sel).toEqual({ ids: ["d", "c"], anchor: "a" });
+            expect(sel).toEqual({ ids: ["d", "c"], anchor: "a", mode: true });
         });
 
         it("does not seed the focused agent again once it was toggled off", () => {
@@ -1903,18 +1909,45 @@ describe("row multi-selection", () => {
         });
     });
 
+    describe("a row's checkbox and a click in select mode", () => {
+        it("pick that row alone (no focused row seeded) and stay in select mode with every row unticked", () => {
+            let sel = toggleRow(selectOnly("a"), "c", null, rows);
+            expect(sel).toEqual({ ids: ["c"], anchor: "c", mode: true });
+            sel = toggleRow(sel, "c", null, rows);
+            expect(sel).toEqual({ ids: [], anchor: "c", mode: true });
+        });
+
+        it("Done or Escape leaves select mode, unpicks every row and keeps the anchor", () => {
+            expect(exitSelect({ ids: ["a", "c"], anchor: "c", mode: true })).toEqual({ ids: [], anchor: "c" });
+        });
+
+        it("the select bar counts the picked rows, and says what to do with none", () => {
+            expect(selectBarLabel(0)).toBe("Pick agents");
+            expect(selectBarLabel(1)).toBe("1 selected");
+            expect(selectBarLabel(3)).toBe("3 selected");
+        });
+    });
+
     describe("Shift+click", () => {
         it("takes the rows from the last clicked row through the clicked one, in the order drawn", () => {
-            expect(extendRow(selectOnly("b"), "d", "b", rows)).toEqual({ ids: ["b", "c", "d"], anchor: "b" });
+            expect(extendRow(selectOnly("b"), "d", "b", rows)).toEqual({
+                ids: ["b", "c", "d"],
+                anchor: "b",
+                mode: true,
+            });
             // upwards too
-            expect(extendRow(selectOnly("d"), "b", "d", rows)).toEqual({ ids: ["b", "c", "d"], anchor: "d" });
+            expect(extendRow(selectOnly("d"), "b", "d", rows)).toEqual({
+                ids: ["b", "c", "d"],
+                anchor: "d",
+                mode: true,
+            });
         });
 
         it("keeps the anchor, so the next one ranges from the same row and replaces the last range", () => {
             let sel = extendRow(selectOnly("b"), "e", "b", rows);
             expect(sel.ids).toEqual(["b", "c", "d", "e"]);
             sel = extendRow(sel, "c", "b", rows);
-            expect(sel).toEqual({ ids: ["b", "c"], anchor: "b" });
+            expect(sel).toEqual({ ids: ["b", "c"], anchor: "b", mode: true });
         });
 
         it("ranges from the last Ctrl/Cmd+clicked row", () => {
@@ -1924,7 +1957,7 @@ describe("row multi-selection", () => {
 
         it("falls back to the focused agent when the anchor is gone, and to the row itself when neither is there", () => {
             expect(extendRow({ ids: [], anchor: "x" }, "c", "a", rows).ids).toEqual(["a", "b", "c"]);
-            expect(extendRow(NO_ROW_SELECTION, "c", null, rows)).toEqual({ ids: ["c"], anchor: "c" });
+            expect(extendRow(NO_ROW_SELECTION, "c", null, rows)).toEqual({ ids: ["c"], anchor: "c", mode: true });
         });
 
         it("leaves a row that is no agent row alone", () => {
@@ -1954,11 +1987,13 @@ describe("row multi-selection", () => {
                 ["a", "A", "idle", false],
             ]);
         });
-        it("is empty with fewer than two rows picked, counting only rows still in the tree", () => {
+        it("is empty with no row picked, counting only rows still in the tree, and takes a single one (the select bar's Close)", () => {
             const none = { agents: [], runs: [] };
             expect(closablePicked(selectOnly("a"), agents, all, noRoles, runOf)).toEqual(none);
-            expect(closablePicked({ ids: ["a", "gone"], anchor: "a" }, agents, all, noRoles, runOf)).toEqual(none);
+            expect(closablePicked({ ids: ["gone"], anchor: "gone" }, agents, all, noRoles, runOf)).toEqual(none);
             expect(closablePicked(NO_ROW_SELECTION, agents, all, noRoles, runOf)).toEqual(none);
+            const one = closablePicked({ ids: ["a", "gone"], anchor: "a" }, agents, all, noRoles, runOf);
+            expect(one.agents.map((r) => r.vm.id)).toEqual(["a"]);
         });
         it("takes a picked run agent's whole run, each run once, beside the plain agents picked", () => {
             const lineage = {

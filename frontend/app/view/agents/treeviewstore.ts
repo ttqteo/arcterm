@@ -5,9 +5,11 @@
 // By work (the default), Flat or By project, the hand-set order of its items (treeorder.ts) and of its blocks, and the
 // boards whose bubbles are folded away.
 
+import { getApi } from "@/app/store/global";
+import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
-import type { TreeMode } from "./treeorder";
+import { bumpKey, type TreeMode } from "./treeorder";
 
 // An absent key reads back this fallback, so a profile that never picked a mode opens on By work; one that ever picked
 // has the word in localStorage (a chosen "flat" included) and keeps it. Nothing is written on read, so the two stay apart.
@@ -35,3 +37,30 @@ export const treeOrderAtom = atomWithStorage<string[]>("agent.tree.order", [], u
 export const blockOrderAtom = atomWithStorage<string[]>("agent.tree.blockorder", [], undefined, {
     getOnInit: true,
 }) as PrimitiveAtom<string[]>;
+
+// agent id -> the key of the item that moves with it (treeorder.ts agentItemKeys), as the list last drew it: the tree sets
+// it on each layout, so a send needs no rows of its own to move the right item
+let agentItems: ReadonlyMap<string, string> = new Map();
+
+/** The tree's layout tells which item each agent it draws belongs to (AgentTree, on each layout). */
+export function setAgentItems(items: ReadonlyMap<string, string>): void {
+    agentItems = items;
+}
+
+/** A message you sent to the agent (useAgentSend, Chat's answer to its question): its item goes to the front of the
+ *  hand-set order, so its row heads its block, folder or list (a pinned one heads the pinned ones). Nothing else moves a
+ *  row: a state change, a turn ending or another agent's message leave the order as it is. */
+export function bumpAgentInTree(agentId: string): void {
+    const key = agentItems.get(agentId) ?? `agent:${agentId}`;
+    const stored = globalStore.get(treeOrderAtom);
+    const next = bumpKey(stored, key);
+    if (next === stored) {
+        return;
+    }
+    globalStore.set(treeOrderAtom, next);
+    try {
+        getApi().sendLog(`[tree-bump] agent=${agentId.slice(0, 8)} item=${key} (you sent it a message)`);
+    } catch {
+        // a log line never stops the move
+    }
+}

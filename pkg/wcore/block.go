@@ -106,6 +106,10 @@ func DeleteBlock(ctx context.Context, blockId string, recursive bool) error {
 			}
 		}
 	}
+	// closing an agent unpins its session (sessionpins.go); sleeping keeps the block, so it keeps the pin
+	if err := unpinClosedBlock(ctx, block); err != nil {
+		log.Printf("unpinning block %s's session: %v", blockId, err)
+	}
 	parentBlockCount, err := deleteBlockObj(ctx, blockId)
 	if err != nil {
 		return fmt.Errorf("error deleting block: %w", err)
