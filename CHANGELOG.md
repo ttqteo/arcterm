@@ -38,6 +38,11 @@ and a picture given to a line that is not big.
 - In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
   that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
 
+### Fixed
+
+- Folding a block in the Agent list now hides a paused run, in Other too, and Other's folded header says how many
+  ("2 paused"). A paused run's background commands no longer read running under it: the pause stopped them.
+
 ## 1.18.24 — 2026-12-14
 
 ### Changed
