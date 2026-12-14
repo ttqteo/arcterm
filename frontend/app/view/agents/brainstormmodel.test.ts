@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
 import {
     BUILDER_PART,
+    OPTION_KEYS,
     QUESTION_MIN_W,
     RAIL_DEFAULT_FRAC,
     RAIL_MIN_W,
@@ -47,6 +48,7 @@ import {
     droppedQuestion,
     editLock,
     exitedSummary,
+    firstRailOpen,
     handoffData,
     handoffView,
     hasMockups,
@@ -113,6 +115,8 @@ import {
     spikeUrl,
     stopsJudge,
     suggestedShape,
+    talkInRail,
+    talkOptions,
     terminalAnswer,
     togglePick,
     treeLine,
@@ -2815,6 +2819,115 @@ describe("paneBack", () => {
         expect(back({ designOpen: true, exited: true })).toBeNull();
         expect(back({ designOpen: true, file: null, error: "bad" })).toBeNull();
         expect(back({ designOpen: true, removed: true })).toBeNull();
+    });
+});
+
+describe("talkInRail", () => {
+    const q = { n: 1, text: "Q", part: "a" };
+    const check = { yours: [], calls: [], answered: [] };
+    const s = { error: null, removed: false, showDesign: false, board: null, sent: null };
+    const sent: SentLine = { at: 1, modifiedMs: 1, kind: "line" };
+
+    it("is true for a design-phase question", () => {
+        expect(talkInRail(file({ question: q }), s, false)).toBe(true);
+    });
+
+    it("is true while the judge weighs the approaches", () => {
+        expect(talkInRail(waitFile(), s, false)).toBe(true);
+    });
+
+    it("is true while the agent writes, with no question", () => {
+        expect(talkInRail(file({ working: "Writing" }), s, false)).toBe(true);
+    });
+
+    it("is true under a board widened over the question, and with a line pending (the agent writing)", () => {
+        expect(talkInRail(file({ question: q }), { ...s, board: "B.dc.html" }, false)).toBe(true);
+        expect(talkInRail(file({ working: "w" }), { ...s, sent }, false)).toBe(true);
+        // the pane passes the file as shownBrainstormFile reads it; a pending line over the wait ends the wait, still talk
+        expect(talkInRail(waitFile(), { ...s, sent }, false)).toBe(true);
+    });
+
+    it("is false with no question and nothing being written: the design itself", () => {
+        expect(talkInRail(file(), s, false)).toBe(false);
+        expect(talkInRail(file({ done: true }), s, false)).toBe(false);
+    });
+
+    it("is false once a check or a run is in the file: the center owns that phase", () => {
+        expect(talkInRail(file({ question: q, check }), s, false)).toBe(false);
+        expect(talkInRail(file({ working: "w", check }), s, false)).toBe(false);
+        expect(talkInRail(file({ check }), s, false)).toBe(false);
+        expect(talkInRail(file({ question: q, run: "r1" }), s, false)).toBe(false);
+        expect(talkInRail(file({ check, run: "r1" }), s, false)).toBe(false);
+    });
+
+    it("is false for an exited agent, the design opened over its exit card included", () => {
+        expect(talkInRail(file({ question: q }), s, true)).toBe(false);
+        expect(talkInRail(file({ question: q }), { ...s, showDesign: true }, true)).toBe(false);
+    });
+
+    it("is false for a removed or an unreadable file", () => {
+        expect(talkInRail(file({ question: q }), { ...s, removed: true }, false)).toBe(false);
+        expect(talkInRail(null, s, false)).toBe(false);
+        expect(talkInRail(null, { ...s, error: "bad" }, false)).toBe(false);
+    });
+});
+
+describe("talkOptions", () => {
+    const options = ["A", "B", "C", "D", "E"].map((label) => ({ label, detail: "" }));
+    const q = { n: 1, text: "Q", part: "a", options: options.slice(0, 3) };
+    const s = { removed: false };
+    const sent: SentLine = { at: 1, modifiedMs: 1, kind: "line" };
+    const check = { yours: [], calls: [], answered: [] };
+
+    it("is the options of the question asked", () => {
+        expect(talkOptions(file({ question: q }), s)).toBe(3);
+        expect(talkOptions(file({ question: { ...q, options: undefined } }), s)).toBe(0);
+    });
+
+    it("is the approaches the judge weighs, during its wait", () => {
+        expect(talkOptions(waitFile({ question: waitQuestion(2) }), s)).toBe(2);
+        expect(talkOptions(waitFile({ question: waitQuestion(2) }), { ...s, sent: null })).toBe(2);
+    });
+
+    it("is never above the letter keys", () => {
+        expect(talkOptions(file({ question: { ...q, options } }), s)).toBe(OPTION_KEYS.length);
+        expect(talkOptions(waitFile(), s)).toBe(OPTION_KEYS.length);
+        expect(OPTION_KEYS.length).toBe(4);
+    });
+
+    it("is none while the agent writes with no approaches, or with no question", () => {
+        expect(talkOptions(file({ question: q, working: "w" }), s)).toBe(0);
+        expect(talkOptions(file({ working: "w" }), s)).toBe(0);
+        expect(talkOptions(file(), s)).toBe(0);
+        expect(talkOptions(null, s)).toBe(0);
+    });
+
+    it("is none with a check in the file, even one over the talk question", () => {
+        expect(talkOptions(file({ question: q, check }), s)).toBe(0);
+        expect(talkOptions(waitFile({ check }), s)).toBe(0);
+    });
+
+    it("is none while a line Arc sent is pending, and for a removed file", () => {
+        expect(talkOptions(file({ question: q }), { ...s, sent })).toBe(0);
+        expect(talkOptions(waitFile(), { ...s, sent })).toBe(0);
+        expect(talkOptions(file({ question: q }), { ...s, removed: true })).toBe(0);
+    });
+});
+
+describe("firstRailOpen", () => {
+    const f = file({ question: { n: 1, text: "Q", part: "a" } });
+
+    it("is true for the talk phase with a question whose brainstorm has not opened the rail", () => {
+        expect(firstRailOpen(true, f, false)).toBe(true);
+        expect(firstRailOpen(true, waitFile(), false)).toBe(true);
+    });
+
+    it("is false once it opened, outside the talk phase, or with no question", () => {
+        expect(firstRailOpen(true, f, true)).toBe(false);
+        expect(firstRailOpen(false, f, false)).toBe(false);
+        expect(firstRailOpen(true, file({ working: "w" }), false)).toBe(false);
+        expect(firstRailOpen(true, file(), false)).toBe(false);
+        expect(firstRailOpen(true, null, false)).toBe(false);
     });
 });
 
