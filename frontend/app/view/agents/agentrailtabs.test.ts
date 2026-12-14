@@ -30,6 +30,7 @@ import {
     panelFor,
     previewFile,
     quotePath,
+    RAIL_BORDER_PX,
     RAIL_BRAINSTORM_DEFAULT_PX,
     RAIL_FILES_DEFAULT_PX,
     RAIL_FILES_TREE_PX,
@@ -559,23 +560,25 @@ describe("widths", () => {
 });
 
 describe("filesTreeFits and filesTreeShown", () => {
-    it("fits the tree while the file keeps its 360px: 610px and up", () => {
-        expect(filesTreeFits(610)).toBe(true);
-        expect(filesTreeFits(609)).toBe(false);
+    it("fits the tree while the file keeps its 360px inside the panel's 1px border: 611px and up", () => {
+        expect(RAIL_BORDER_PX).toBe(1);
+        expect(filesTreeFits(611)).toBe(true);
+        expect(filesTreeFits(610)).toBe(false);
         expect(filesTreeFits(RAIL_FILES_DEFAULT_PX)).toBe(true);
-        expect(filesTreeFits(RAIL_WIDE_MIN_PX + RAIL_FILES_TREE_PX)).toBe(true);
+        expect(filesTreeFits(RAIL_WIDE_MIN_PX + RAIL_FILES_TREE_PX + RAIL_BORDER_PX)).toBe(true);
+        expect(filesTreeFits(RAIL_WIDE_MIN_PX + RAIL_FILES_TREE_PX)).toBe(false);
     });
 
     it("shows the tree beside an open file while the switch is on and the panel has room", () => {
-        const base = { tree: true, fileOpen: true, on: true, width: 610 };
+        const base = { tree: true, fileOpen: true, on: true, width: 611 };
         expect(filesTreeShown(base)).toBe(true);
-        expect(filesTreeShown({ ...base, width: 609 })).toBe(false);
+        expect(filesTreeShown({ ...base, width: 610 })).toBe(false);
         expect(filesTreeShown({ ...base, on: false })).toBe(false);
     });
 
     it("shows the tree with no file open, whatever the switch and the width say", () => {
         expect(filesTreeShown({ tree: true, fileOpen: false, on: false, width: 300 })).toBe(true);
-        expect(filesTreeShown({ tree: true, fileOpen: false, on: true, width: 609 })).toBe(true);
+        expect(filesTreeShown({ tree: true, fileOpen: false, on: true, width: 610 })).toBe(true);
     });
 
     it("never shows a tree there is none of", () => {

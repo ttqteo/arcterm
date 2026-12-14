@@ -18,9 +18,9 @@ describe("filesTreeMode", () => {
         expect(filesTreeMode({ ...base, on: false })).toBe("hidden");
     });
 
-    it("hides it at 609px and shows it again at 610px, the switch unchanged", () => {
-        expect(filesTreeMode({ ...base, width: 610 })).toBe("shown");
-        expect(filesTreeMode({ ...base, width: 609 })).toBe("hidden");
+    it("hides it at 610px and shows it again at 611px (the file keeps 360px inside the panel's 1px border), the switch unchanged", () => {
+        expect(filesTreeMode({ ...base, width: 611 })).toBe("shown");
+        expect(filesTreeMode({ ...base, width: 610 })).toBe("hidden");
     });
 
     it("shows the tree with no file open, whatever the switch and the width say", () => {
@@ -53,14 +53,14 @@ describe("filesTreeToggle", () => {
         });
     });
 
-    it("is disabled and says why when the panel is too narrow, whichever way the switch is", () => {
+    it("is disabled and says why when the panel is too narrow (610px, the file would keep 359px inside the border), whichever way the switch is", () => {
         for (const on of [true, false]) {
-            const t = filesTreeToggle({ ...base, on, width: 609 }, CHORD);
+            const t = filesTreeToggle({ ...base, on, width: 610 }, CHORD);
             expect(t?.disabled).toBe(true);
             expect(t?.shown).toBe(false);
             expect(t?.title).toBe(TREE_TOO_NARROW_TITLE);
             expect(t?.title).toMatch(/too narrow/);
         }
-        expect(filesTreeToggle({ ...base, width: 610 }, CHORD)?.disabled).toBe(false);
+        expect(filesTreeToggle({ ...base, width: 611 }, CHORD)?.disabled).toBe(false);
     });
 });

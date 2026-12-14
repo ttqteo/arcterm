@@ -156,6 +156,9 @@ export const RAIL_WIDE_MIN_PX = 360;
 // takes a fixed strip of it, RAIL_FILES_TREE_PX, on the right
 export const RAIL_FILES_DEFAULT_PX = 780;
 export const RAIL_FILES_TREE_PX = 250;
+// the panel's own left border: CollapsibleRail's aside has `border-l` (collapsiblerail.tsx) and is border-box, so the
+// content gets the panel's width less this
+export const RAIL_BORDER_PX = 1;
 // the Brainstorm tab opens wider than the shared wide tabs: a question with its options and reasons reads at about this
 // width
 export const RAIL_BRAINSTORM_DEFAULT_PX = 600;
@@ -516,9 +519,10 @@ export function wideTabOf(tab: RailTab): ResizableTab | null {
 }
 
 // Whether the tree strip (RAIL_FILES_TREE_PX) fits beside an open file at this panel width: the file keeps its
-// RAIL_WIDE_MIN_PX. Narrower, the tree hides for that view and the shared switch stays as it was.
+// RAIL_WIDE_MIN_PX inside the panel's border (RAIL_BORDER_PX), so it fits from 611px and hides at 610px. Narrower, the
+// tree hides for that view and the shared switch stays as it was.
 export function filesTreeFits(width: number): boolean {
-    return width - RAIL_FILES_TREE_PX >= RAIL_WIDE_MIN_PX;
+    return width - RAIL_BORDER_PX - RAIL_FILES_TREE_PX >= RAIL_WIDE_MIN_PX;
 }
 
 // Whether Files draws its tree now: the owner has one (`tree`), and either no file is open (the tree is all there is to
