@@ -337,6 +337,27 @@ func TestSleepFactsFromBlockMeta(t *testing.T) {
 	}
 }
 
+func TestTitleFromBlockMeta(t *testing.T) {
+	// asleep: the block's kept title stands in for the status's, which the exit event left empty
+	slept := agentTabFacts{Status: baseds.AgentStatusData{Agent: "claude"}}
+	applyBlockMeta(&slept, waveobj.MetaMapType{blockcontroller.MetaKey_AgentTitle: " Rail files split ", waveobj.MetaKey_AgentSleeping: float64(1)})
+	if slept.Status.Title != "Rail files split" || slept.Sleeping != 1 {
+		t.Errorf("facts = %+v, want the kept title and the sleep marks", slept)
+	}
+	// running with no title yet (this server restarted): the kept title, and no sleep marks read
+	quiet := agentTabFacts{ShellRunning: true}
+	applyBlockMeta(&quiet, waveobj.MetaMapType{blockcontroller.MetaKey_AgentTitle: "Chapter 3 figures", waveobj.MetaKey_AgentSleeping: float64(1)})
+	if quiet.Status.Title != "Chapter 3 figures" || quiet.Sleeping != 0 {
+		t.Errorf("facts = %+v, want the kept title on a running agent and no sleep read", quiet)
+	}
+	// a title the status reports wins over the kept one
+	live := agentTabFacts{ShellRunning: true, Status: baseds.AgentStatusData{Title: "now"}}
+	applyBlockMeta(&live, waveobj.MetaMapType{blockcontroller.MetaKey_AgentTitle: "before"})
+	if live.Status.Title != "now" {
+		t.Errorf("title = %q, the kept title overrode the reported one", live.Status.Title)
+	}
+}
+
 func TestSessionKey(t *testing.T) {
 	cases := []struct {
 		name, harness, transcript, sessionID, want string

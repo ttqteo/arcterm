@@ -176,13 +176,15 @@ func readAgentRosterFacts(ctx context.Context) (*agentRosterFacts, error) {
 			OpenAsk:      openAsk,
 			HasStream:    agentctl.Has(blockId),
 		}
-		if !tf.ShellRunning {
+		if !tf.ShellRunning || tf.Status.Title == "" {
 			stopped = append(stopped, blockId)
 		}
 		facts.Tabs = append(facts.Tabs, tf)
 	}
 	// a slept agent has no process, and the bare idle its exit published carries no cwd or transcript path: its
-	// block meta keeps what the row needs. One shared read for all of them: a block is decoded only when it changed
+	// block meta keeps what the row needs. So does an agent whose status has no title yet (one asleep, or one this
+	// server has not heard from since it started): the block keeps the last one it reported (agent:title), which
+	// another machine's list names it by. One shared read for all of them: a block is decoded only when it changed
 	var blocks map[string]*waveobj.Block
 	if len(stopped) > 0 {
 		blocks, _ = wstore.DBGetObjsShared[*waveobj.Block](ctx, stopped)
@@ -190,7 +192,7 @@ func readAgentRosterFacts(ctx context.Context) (*agentRosterFacts, error) {
 	for i := range facts.Tabs {
 		tf := &facts.Tabs[i]
 		if block := blocks[tf.BlockId]; block != nil {
-			applySleepMeta(tf, block.Meta)
+			applyBlockMeta(tf, block.Meta)
 		}
 		tf.ProjectPath = jarvis.MainCheckoutCached(tf.Status.Cwd)
 	}
@@ -228,6 +230,17 @@ func agentsState(status string, openAsk bool) string {
 		return wshrpc.AgentsState_Idle
 	}
 	return wshrpc.AgentsState_Working
+}
+
+// applyBlockMeta fills in from a block's meta what its tab's facts lack: the sleep marks of an agent with no
+// process, and the title it last reported when its status carries none.
+func applyBlockMeta(tf *agentTabFacts, meta waveobj.MetaMapType) {
+	if !tf.ShellRunning {
+		applySleepMeta(tf, meta)
+	}
+	if tf.Status.Title == "" {
+		tf.Status.Title = strings.TrimSpace(meta.GetString(blockcontroller.MetaKey_AgentTitle, ""))
+	}
 }
 
 // applySleepMeta reads what a block's meta says about its agent being asleep into tf, and fills in the
