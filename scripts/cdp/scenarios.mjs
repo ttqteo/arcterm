@@ -83,6 +83,7 @@ import navRailLabelsScenarios from "./scenarios-nav-rail-labels.mjs";
 import sidebarPermissionRowScenarios from "./scenarios-sidebar-permission-row.mjs";
 import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
 import railBlocksScenarios from "./scenarios-rail-blocks.mjs";
+import subBlocksScenarios from "./scenarios-sub-blocks.mjs";
 import railModeScenarios from "./scenarios-rail-mode.mjs";
 import railPinnedScenarios from "./scenarios-rail-pinned.mjs";
 import agentStreamsScenarios from "./scenarios-agent-streams.mjs";
@@ -80985,6 +80986,7 @@ export const SCENARIOS = [
     ...sidebarPermissionRowScenarios(RT_KIT),
     ...sleepKeepsAskScenarios(RT_KIT),
     ...railBlocksScenarios(RT_KIT),
+    ...subBlocksScenarios(RT_KIT),
     ...railModeScenarios(RT_KIT),
     ...railPinnedScenarios(RT_KIT),
     ...agentStreamsScenarios(RT_KIT),

@@ -25,6 +25,21 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **A parent block folds with its child blocks** (`agenttree.tsx` rows' `levels`, `railblocks.ts` `foldMarks`;
+  scenario `sub-blocks` step 5 reads the end state of the fold, not the motion; written by an Arc run agent, so no CDP ran and
+  no motion was watched).
+  In By work, nest a block inside another (Move into…, twice for three levels), then press the parent's divider to fold it
+  and again to open it. The child dividers and their agents should close on the same spring as the parent's own agents, with no
+  row left behind or jumping, and open again from where they were. With an agent inside a child block asking you (or one open),
+  folding the parent leaves only that agent drawn right under the parent's divider, at the parent's level, not stepped in.
+- [ ] (arcterm) **The rows reflow after Move into… and after a drag out** (`agenttree.tsx` `BlockDivider`, `BlockGap`, the row
+  wrappers' `data-block-level`; scenario `sub-blocks` steps 2, 3 and 6 read the end states, and no CDP ran and no motion was
+  watched). Right-click a
+  block, Move into… another: the block and its agents should slide to their new place under the target's divider a step in,
+  and the target should open if it was folded, so the moved block is never lost under a fold. Drag a nested block's divider to
+  a gap at the top level: the line lights in the gap (stepped in when the gap is among a parent's children), the block and its
+  agents slide out to the top level, and nothing flashes. A gap among another block's children shows no line and the cursor
+  says no.
 - [ ] (arcterm) **Opening the design from the Brainstorm tab keeps the details rail** (`agentsurface.tsx` swaps
   `BrainstormRailSlot` and `AgentDetailsRail`, `RailRow` in `brainstormpane.tsx`; scenario `brainstorm-rail-tab` steps 4
   to 6 read the end states, not the swap). With a question open, press a part's link in the Brainstorm tab so the design

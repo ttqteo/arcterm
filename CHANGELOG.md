@@ -33,6 +33,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- **Blocks inside blocks**, in the Agent list's By work: right-click a block's divider and pick Move into… to keep it as a
+  block of its own inside another one (evo-read and evo-pov inside thesis, say). It is drawn a step in under its parent's
+  divider and folds with it; drag its divider to a gap outside the parent to put it back. An initiative's block has Move
+  into… in its menu too, and nothing else. <!-- big --> <!-- shot: none -->
+
 ## 1.18.19 — 2026-12-14
 
 ### Added
