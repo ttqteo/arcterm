@@ -38,6 +38,17 @@ and a picture given to a line that is not big.
 - In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
   that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
 
+### Fixed
+
+- A run you resume after Arc paused it to free memory now keeps running for 30 minutes before Arc may pause it again.
+  Before, Arc paused it again about a minute later while memory stayed tight, and each pause stopped its workers'
+  background commands. A resumed agent is now told that the pause stopped its background commands, so it starts again
+  the ones it still needs.
+- When a run's task fails because its worker exited without reporting, `wsh jarvis dag status` and the lead's wake now
+  say why: the exit code and the last lines its terminal printed. The worker's time no longer reads 0 s. The lead is
+  also no longer told a worker "may be stuck" while it waits on its own background command or writes files outside
+  the repo.
+
 ## 1.18.24 — 2026-12-14
 
 ### Changed
