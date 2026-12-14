@@ -1,0 +1,255 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+//
+// One block per machine of the person's on the tailnet, at the end of the Agent list (canvas peer-rail-block). Drawn
+// like a work block, but apart from the list's rows: its agents are no focus target, no drag source and take no digit,
+// since they have no terminal here. It starts folded and reads its machine only when opened and on its refresh
+// (peerblockstore.ts); a row opens the agent's page in the centre (peerpane.tsx).
+
+import { springFoldHeight } from "@/app/element/motiontokens";
+import { usePartMotion } from "@/app/element/springbatch";
+import { cn } from "@/util/util";
+import { useAtomValue } from "jotai";
+import { ChevronDown, RotateCw, WifiOff } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect } from "react";
+import { centerModeAtom } from "./agentcenter";
+import type { AgentsViewModel } from "./agents";
+import { BlockDivider, CONVERSATION_META, RuntimeGlyph, SleepGlyph, Slot, type DividerBlock } from "./agenttree";
+import type { ShownState } from "./bgactivity";
+import { peerAgentMeta, peerAgentName, peerBlockList, peerCountsLine, peerStateWord, readAgoLine } from "./peerblock";
+import {
+    loadPeerMachines,
+    peerListAtom,
+    peerMachinesAtom,
+    peerOpenAtom,
+    peerSelAtom,
+    peerShowAllAtom,
+    readPeerList,
+    showPeerAgent,
+    togglePeerBlock,
+    togglePeerShowAll,
+} from "./peerblockstore";
+
+/** The blocks of the person's other machines; none while the peer port is off or no machine has answered on it. */
+export function PeerBlocks({ model }: { model: AgentsViewModel }) {
+    const machines = useAtomValue(peerMachinesAtom);
+    useEffect(() => loadPeerMachines(), []);
+    if (machines == null || machines.length === 0) {
+        return null;
+    }
+    return (
+        <>
+            {machines.map((m) => (
+                <PeerBlock key={m} model={model} machine={m} />
+            ))}
+        </>
+    );
+}
+
+const STATE_TEXT: Record<string, string> = {
+    asking: "text-warning",
+    working: "text-working",
+    idle: "text-muted",
+    sleeping: "text-ink-faint",
+};
+
+function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string }) {
+    const open = useAtomValue(peerOpenAtom).has(machine);
+    const all = useAtomValue(peerShowAllAtom).has(machine);
+    const list = useAtomValue(peerListAtom(machine));
+    const now = useAtomValue(model.nowAtom);
+    const bodyMotion = usePartMotion(springFoldHeight);
+    const moreMotion = usePartMotion(springFoldHeight);
+    const read = list.readAt > 0;
+    const block: DividerBlock = {
+        key: `*peer:${machine}`,
+        label: machine,
+        count: read && list.err === "" ? list.agents.length : -1,
+        source: "machine",
+        folded: !open,
+    };
+    // folded, the divider keeps what the last read saw; nothing before the first
+    const note = !read ? undefined : list.err !== "" ? "offline" : peerCountsLine(list.agents);
+    const trailing = !open ? null : list.reading ? (
+        <span role="status" className="flex-none text-[11px] text-ink-faint">
+            reading…
+        </span>
+    ) : read ? (
+        <>
+            <span data-peer-read-at className="flex-none text-[11px] tabular-nums text-ink-faint">
+                {readAgoLine(list.readAt, now)}
+            </span>
+            <button
+                type="button"
+                data-peer-refresh={machine}
+                aria-label={`Read ${machine}'s agents again`}
+                title="Read again"
+                onClick={() => void readPeerList(machine)}
+                className="-my-[2px] -mr-[4px] flex h-[20px] w-[20px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-muted outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
+            >
+                <RotateCw size={11} strokeWidth={2} aria-hidden />
+            </button>
+        </>
+    ) : null;
+    const view = peerBlockList(list.agents, false);
+    const rest = peerBlockList(list.agents, true).asleep.slice(view.asleep.length);
+    return (
+        <div data-peer-block={machine}>
+            <BlockDivider
+                block={block}
+                renaming={false}
+                onToggle={() => togglePeerBlock(machine)}
+                note={note}
+                trailing={trailing}
+            />
+            <AnimatePresence initial={false}>
+                {open ? (
+                    <motion.div key="body" {...bodyMotion}>
+                        {list.reading && !read ? (
+                            <div role="status" className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
+                                Reading {machine}…
+                            </div>
+                        ) : list.err !== "" ? (
+                            <Unreachable machine={machine} reading={list.reading} />
+                        ) : read && list.agents.length === 0 ? (
+                            <div className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
+                                No agents on {machine}
+                            </div>
+                        ) : (
+                            <>
+                                {[...view.awake, ...view.asleep].map((a) => (
+                                    <PeerRow key={a.tabid} model={model} machine={machine} agent={a} now={now} />
+                                ))}
+                                <AnimatePresence initial={false}>
+                                    {all && rest.length > 0 ? (
+                                        <motion.div key="more" {...moreMotion}>
+                                            {rest.map((a) => (
+                                                <PeerRow
+                                                    key={a.tabid}
+                                                    model={model}
+                                                    machine={machine}
+                                                    agent={a}
+                                                    now={now}
+                                                />
+                                            ))}
+                                        </motion.div>
+                                    ) : null}
+                                </AnimatePresence>
+                                {rest.length > 0 ? (
+                                    <button
+                                        type="button"
+                                        data-peer-more={machine}
+                                        aria-expanded={all}
+                                        onClick={() => togglePeerShowAll(machine)}
+                                        className="flex w-full cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[5px] text-left text-[12px] text-muted outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
+                                    >
+                                        <Slot>
+                                            <ChevronDown
+                                                size={11}
+                                                strokeWidth={2}
+                                                aria-hidden
+                                                className={cn(
+                                                    "transition-transform duration-[140ms] motion-reduce:transition-none",
+                                                    all && "rotate-180"
+                                                )}
+                                            />
+                                        </Slot>
+                                        {all ? "Show fewer" : `Show ${rest.length} more asleep`}
+                                    </button>
+                                ) : null}
+                            </>
+                        )}
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
+        </div>
+    );
+}
+
+// the machine did not answer: the agents it listed before are not drawn, since a stale row would look live
+function Unreachable({ machine, reading }: { machine: string; reading: boolean }) {
+    return (
+        <div data-peer-unreachable={machine} className="flex flex-col gap-[6px] px-[10px] py-[8px]">
+            <div className="flex items-center gap-[9px] text-[12px] text-secondary">
+                <Slot>
+                    <WifiOff size={12} strokeWidth={1.8} aria-hidden className="text-muted" />
+                </Slot>
+                <span className="min-w-0 truncate">Cannot reach {machine}</span>
+            </div>
+            <div className="pl-[23px] text-[11px] leading-[1.5] text-muted">Asleep, off, or off the tailnet.</div>
+            <button
+                type="button"
+                disabled={reading}
+                onClick={() => void readPeerList(machine)}
+                className="ml-[23px] h-[24px] self-start rounded-[6px] border border-edge-mid bg-surface-raised px-[10px] text-[11px] text-muted outline-none hover:border-edge-strong hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:opacity-60"
+            >
+                {reading ? "Trying…" : "Try again"}
+            </button>
+        </div>
+    );
+}
+
+function PeerRow({
+    model,
+    machine,
+    agent,
+    now,
+}: {
+    model: AgentsViewModel;
+    machine: string;
+    agent: AgentInfo;
+    now: number;
+}) {
+    const center = useAtomValue(centerModeAtom);
+    const sel = useAtomValue(peerSelAtom);
+    const selected = center === "peer" && sel?.machine === machine && sel.tab === agent.tabid;
+    const asleep = agent.state === "sleeping";
+    const name = peerAgentName(agent);
+    const open = () => showPeerAgent(model, machine, agent);
+    return (
+        <div
+            data-peer-agent={agent.tabid}
+            data-peer-agent-open={selected ? "" : undefined}
+            role="button"
+            tabIndex={0}
+            aria-pressed={selected}
+            title={`${name} · on ${machine}`}
+            onClick={open}
+            onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    open();
+                }
+            }}
+            className={cn(
+                "relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[6px] outline-none transition-colors duration-[140ms] focus-visible:ring-1 focus-visible:ring-accent",
+                selected ? "bg-surface-selected" : "hover:bg-surface-hover"
+            )}
+        >
+            <div className="flex min-w-0 items-center gap-[9px]">
+                <Slot>
+                    {asleep ? (
+                        <SleepGlyph id={agent.tabid} runtime={agent.harness} />
+                    ) : (
+                        <RuntimeGlyph runtime={agent.harness} state={agent.state as ShownState} />
+                    )}
+                </Slot>
+                <span
+                    className={cn(
+                        "min-w-0 flex-1 truncate text-[12px]",
+                        selected ? "text-ink-hi" : asleep ? "text-muted" : "text-secondary"
+                    )}
+                >
+                    {name}
+                </span>
+            </div>
+            <div className={cn(CONVERSATION_META, "mt-[3px] pl-[23px]")}>
+                <span className={cn("flex-none", STATE_TEXT[agent.state] ?? "text-muted")}>
+                    {peerStateWord(agent.state)}
+                </span>
+                <span className="min-w-0 truncate">{peerAgentMeta(agent, now)}</span>
+            </div>
+        </div>
+    );
+}

@@ -12,6 +12,8 @@
 //             which one is heldSelAtom, a parked launch's id (parkedstore.ts)
 //   pair      one pair's conversation, the working agent and its judge(s) as messages in time order: the header's Paired
 //             button. Which pair is pairSelAtom (a pair id, pairstore.ts)
+//   peer      one agent on the person's other machine (peerpane.tsx): its last answer and a box to send it a prompt; which
+//             one is peerblockstore.ts's peerSelAtom
 // The terminal stack stays mounted, hidden, in the others, so a live xterm is never torn down and re-fitted.
 // Conversation History, the Canvas gallery, the Councils list and an ended session's or run's transcript are not centre
 // modes: they are the Library surface (view/library/librarystore.ts), and a council that is still in the tree opens here.
@@ -40,7 +42,7 @@ import {
 import { reopenView } from "./councilsummarymodel";
 import { markPairSeen } from "./pairstore";
 
-export type CenterMode = "terminal" | "council" | "project" | "held" | "pair";
+export type CenterMode = "terminal" | "council" | "project" | "held" | "pair" | "peer";
 
 export const centerModeAtom = atom<CenterMode>("terminal") as PrimitiveAtom<CenterMode>;
 

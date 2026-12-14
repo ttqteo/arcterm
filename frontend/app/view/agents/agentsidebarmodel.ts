@@ -367,7 +367,8 @@ export type ProjectTreeRow =
               key: string;
               label: string;
               count: number;
-              source: "effort" | "model" | "hand" | "other" | "boards";
+              // "machine" is another machine's block (peerblockview.tsx), drawn with this divider but never a row of the list
+              source: "effort" | "model" | "hand" | "other" | "boards" | "machine";
               folded?: boolean;
               // folded Other only: how many of its items it shut, those whose agents all sleep (railblocks.ts foldMarks)
               asleep?: number;

@@ -1,0 +1,103 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from "vitest";
+import {
+    answerKey,
+    ASLEEP_FIRST,
+    peerAgentMeta,
+    peerAgentName,
+    peerBlockList,
+    peerCountsLine,
+    peerStateWord,
+    readAgoLine,
+} from "./peerblock";
+
+const agent = (tabid: string, state: string, extra: Partial<AgentInfo> = {}): AgentInfo =>
+    ({
+        tabid,
+        name: "arcterm",
+        project: "arcterm",
+        projectpath: "C:\\work\\arcterm",
+        runid: "",
+        harness: "claude",
+        state,
+        ...extra,
+    }) as AgentInfo;
+
+describe("peerBlockList", () => {
+    it("lists the awake ones asking, working, idle, the machine's order kept within each", () => {
+        const list = peerBlockList(
+            [agent("i1", "idle"), agent("w1", "working"), agent("a1", "asking"), agent("w2", "working")],
+            false
+        );
+        expect(list.awake.map((a) => a.tabid)).toEqual(["a1", "w1", "w2", "i1"]);
+        expect(list.asleep).toEqual([]);
+        expect(list.more).toBe(0);
+    });
+
+    it("draws the asleep ones that slept last first, ASLEEP_FIRST of them, and counts the rest", () => {
+        const asleep = Array.from({ length: 8 }, (_, i) => agent(`s${i}`, "sleeping", { sleptat: 1000 + i }));
+        const list = peerBlockList([agent("w", "working"), ...asleep], false);
+        expect(list.asleep.map((a) => a.tabid)).toEqual(["s7", "s6", "s5", "s4", "s3"]);
+        expect(list.asleep).toHaveLength(ASLEEP_FIRST);
+        expect(list.more).toBe(3);
+        const all = peerBlockList(asleep, true);
+        expect(all.asleep).toHaveLength(8);
+        expect(all.more).toBe(0);
+    });
+});
+
+describe("the divider and the rows", () => {
+    it("counts the states the last read saw, asking first, none for a state nobody is in", () => {
+        const agents = [
+            agent("w1", "working"),
+            agent("w2", "working"),
+            agent("i", "idle"),
+            agent("s1", "sleeping"),
+            agent("s2", "sleeping"),
+        ];
+        expect(peerCountsLine(agents)).toBe("2 working · 1 idle · 2 asleep");
+        expect(peerCountsLine([agent("a", "asking"), agent("s", "sleeping")])).toBe("1 asking · 1 asleep");
+        expect(peerCountsLine([])).toBe("");
+    });
+
+    it("names an agent by its task title, else its tab name, else its id", () => {
+        expect(peerAgentName(agent("6978d3ec-x", "working", { title: "Nested blocks pure model" }))).toBe(
+            "Nested blocks pure model"
+        );
+        expect(peerAgentName(agent("6978d3ec-x", "working", { title: "  " }))).toBe("arcterm");
+        expect(peerAgentName(agent("6978d3ec-x", "working", { name: "" }))).toBe("6978d3ec");
+    });
+
+    it("says the project, then a run or a worktree, then how long an asleep one has slept", () => {
+        const now = 10 * 3_600_000;
+        expect(peerAgentMeta(agent("a", "working", { runid: "8d52a038-1234" }), now)).toBe("arcterm · run 8d52a038");
+        expect(
+            peerAgentMeta(agent("a", "idle", { cwd: "C:\\Users\\me\\AppData\\Local\\arc-wt\\94d91b70" }), now)
+        ).toBe("arcterm · worktree 94d91b70");
+        expect(peerAgentMeta(agent("a", "idle", { cwd: "C:\\work\\arcterm" }), now)).toBe("arcterm");
+        expect(peerAgentMeta(agent("a", "sleeping", { sleptat: now - 2 * 3_600_000 }), now)).toBe("arcterm · 2h ago");
+        expect(peerAgentMeta(agent("a", "idle", { project: "" }), now)).toBe("No folder");
+    });
+
+    it("says a state as the local rows do", () => {
+        expect(peerStateWord("asking")).toBe("asks");
+        expect(peerStateWord("sleeping")).toBe("asleep");
+        expect(peerStateWord("working")).toBe("working");
+    });
+
+    it("says when the machine was read", () => {
+        expect(readAgoLine(1000, 1000 + 5_000)).toBe("read just now");
+        expect(readAgoLine(0, 3 * 60_000)).toBe("read 3m ago");
+    });
+});
+
+describe("answerKey", () => {
+    it("keeps an asleep agent's answer while it sleeps on, and drops an awake one's when its state moves", () => {
+        const asleep = agent("t", "sleeping", { sleptat: 50 });
+        expect(answerKey(asleep)).toBe(answerKey({ ...asleep }));
+        expect(answerKey(asleep)).not.toBe(answerKey({ ...asleep, sleptat: 90 }));
+        expect(answerKey(agent("t", "working"))).not.toBe(answerKey(agent("t", "idle")));
+    });
+});

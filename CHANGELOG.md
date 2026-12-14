@@ -33,6 +33,17 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Your other machine on the tailnet gets a block at the end of the Agent list, with its agents awake first and the
+  ones that slept last after them. It reads that machine only when you open the block or press its refresh, and an
+  agent's row opens a page with its last answer and a box to send it a prompt.
+
+### Fixed
+
+- On a Mac, a `tailscale serve` left behind by an arcterm that quit badly no longer blocks the peer port (or remote
+  mode) from opening again.
+
 ### Changed
 
 - In the chat box's `@` picker, `@m` lists your other machine's agents straight away, and `@d:` stands for the
