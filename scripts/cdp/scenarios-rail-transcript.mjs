@@ -18,9 +18,13 @@ const AGENT_NONE = "fx-rail-transcript-none";
 // step 13 adds this agent, whose transcript is the past session's file, so Conversation History shows that session live
 const AGENT_LIVE = "fx-rail-transcript-live";
 const PROJECT = "verify-rail-transcript";
-const KEYS = ["agent.rail.visible", "cockpit.rail.sections", "agent.rail.tab", "agent.rail.wideWidth", "code.project.last", "agent.launch.recentprojects", "agent.chatmode"];
-// the remembered wide width the scenario starts from (the window's max at the pinned 1600px viewport is 634)
+const KEYS = ["agent.rail.visible", "cockpit.rail.sections", "agent.rail.tab", "agent.rail.wideWidth", "agent.rail.filesWidth", "agent.rail.filesTree", "code.project.last", "agent.launch.recentprojects", "agent.chatmode"];
+// the remembered wide width (the one Transcript, Council, Ask, Summary and Changes share) the scenario starts from; the
+// window's max at the pinned 1600px viewport is read from the open tab's grip
 const WIDE_PX = 600;
+// the Files view's default width (RAIL_FILES_DEFAULT_PX, agentrailtabs.ts), mirrored: a file opened from a tool line shows
+// there, on a width of its own, not at the shared wide one
+const FILES_PX = 780;
 
 // the fixture: 1,050 turns of a user message, three tool calls with their results, and the reply (8 lines each), a
 // compaction after turns 375 and 875 (2 lines each). The last 300 lines (the first read) hold about 37 turns; the newer
@@ -46,7 +50,8 @@ const ASIDE = `document.querySelector('aside[aria-label="Agent details"]')`;
 const SCROLLER = `document.querySelector("[data-rail-transcript]")`;
 const ROOT = `${SCROLLER}?.querySelector("[data-compact-transcript]")`;
 const ITEMS = `${ROOT}?.querySelectorAll(":scope > [data-compact-item]")`;
-const TAB_LABELS = `[...(${ASIDE}?.querySelectorAll('[role="tab"]') ?? [])].map((t) => t.getAttribute("aria-label") + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`;
+// the panel strip's tabs only: the open files' row of the Files view has role=tab buttons of its own
+const TAB_LABELS = `[...(${ASIDE}?.querySelectorAll('[role="tablist"][aria-label="Agent panel"] [role="tab"]') ?? [])].map((t) => t.getAttribute("aria-label") + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`;
 const ASIDE_WIDTH = `Math.round(${ASIDE}?.getBoundingClientRect().width ?? 0)`;
 const LOADED = `(() => { const s = ${SCROLLER}; return s ? { start: Number(s.dataset.loadedStart ?? -1), lines: Number(s.dataset.loadedLines ?? -1) } : null; })()`;
 const LOADED_START = `Number(${SCROLLER}?.dataset.loadedStart ?? -1)`;
@@ -242,7 +247,7 @@ export default function (kit) {
                 // a known rail: open, on Overview, every section at its default, the wide width at a value of its own
                 await h.ev(`(() => {
                     localStorage.setItem("agent.rail.visible", "true");
-                    for (const k of ["cockpit.rail.sections", "agent.rail.tab"]) localStorage.removeItem(k);
+                    for (const k of ["cockpit.rail.sections", "agent.rail.tab", "agent.rail.filesWidth", "agent.rail.filesTree"]) localStorage.removeItem(k);
                     localStorage.setItem("agent.rail.wideWidth", ${JSON.stringify(String(WIDE_PX))});
                     // an agent showing Chat has no Transcript tab on its rail: the three fixture agents are pinned to
                     // Terminal, which the tab belongs to (the chat mode is read at boot; teardown restores the key)
@@ -284,17 +289,23 @@ export default function (kit) {
                 const want = await h.ev(
                     `Math.min(${WIDE_PX}, Number(${ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN))`
                 );
-                // the last turn's Read names notes.txt: its fold opened, the tool line's link opens the file in the File tab
+                // the last turn's Read names notes.txt: its fold opened, the tool line's link opens the file on Files
                 await h.ev(`${ROOT}?.querySelector(":scope > [data-compact-item]:last-child [data-fold], :scope > [data-compact-item]:nth-last-child(2) [data-fold]")?.click()`);
                 const linked = await polishWaitFor(h, `!![...(${ROOT}?.querySelectorAll("[data-path-link]") ?? [])].find((b) => b.dataset.pathLink.endsWith("notes.txt"))`, 8000);
                 await h.ev(`[...${ROOT}.querySelectorAll("[data-path-link]")].find((b) => b.dataset.pathLink.endsWith("notes.txt"))?.click()`);
                 const fileOpen = await polishWaitFor(h, `!!${ASIDE}?.querySelector("[data-rail-file]")`, 10000);
                 await polishNap(700);
                 const w1f = await h.ev(ASIDE_WIDTH);
+                // Files has a width of its own (780 by default), so the file does not take the Transcript's remembered one; the
+                // widest the window leaves is the Files grip's own aria-valuemax
+                const wantF = await h.ev(
+                    `Math.min(${FILES_PX}, Number(${ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN))`
+                );
                 const tabs1f = await h.ev(TAB_LABELS);
+                const fileTabs1f = await h.ev(`[...(${ASIDE}?.querySelectorAll("[data-rail-file-tab]") ?? [])].map((t) => t.textContent.trim() + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`);
                 const stored = await h.ev(`localStorage.getItem("agent.rail.wideWidth")`);
                 rec(
-                    "1. the strip shows Transcript on the agent (Overview 300px); clicking it opens the rail at the remembered wide width and reads the last 300 lines (transcriptviewcache.ts FIRST_LINES, then up to FILL_LINES); a file opened from a tool line opens at the same width",
+                    "1. the strip shows Transcript on the agent (Overview 300px); clicking it opens the rail at the remembered wide width and reads the last 300 lines (transcriptviewcache.ts FIRST_LINES, then up to FILL_LINES); a file opened from a tool line opens on Files, as a tab of its open-files row, at the Files width and leaves the remembered wide width as it was",
                     JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript"]) &&
                         Math.abs(w1a - 300) <= 2 &&
                         opened1 &&
@@ -304,11 +315,11 @@ export default function (kit) {
                         items1 > 0 &&
                         linked &&
                         fileOpen &&
-                        Math.abs(w1f - w1) <= 2 &&
-                        tabs1f.includes("Transcript") &&
-                        tabs1f.some((t) => t.startsWith("File notes.txt")) &&
+                        Math.abs(w1f - wantF) <= 2 &&
+                        JSON.stringify(tabs1f) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript"]) &&
+                        JSON.stringify(fileTabs1f) === JSON.stringify(["notes.txt*"]) &&
                         stored === String(WIDE_PX),
-                    JSON.stringify({ tabs1, w1a, w1, want, w1f, first, fileLines: ctx.lines, items1, readMs, linked, fileOpen, tabs1f, stored, heapMbBefore: heap0, heapMbAfterFirstRead: heap1 })
+                    JSON.stringify({ tabs1, w1a, w1, want, w1f, wantF, first, fileLines: ctx.lines, items1, readMs, linked, fileOpen, tabs1f, fileTabs1f, stored, heapMbBefore: heap0, heapMbAfterFirstRead: heap1 })
                 );
 
                 // back on Transcript for the steps that follow

@@ -17,8 +17,8 @@ import { RailResizeGrip, RailTabStrip, useWideWidth } from "./agentrailpanel";
 import { railPanelsAtom, selectRailTab } from "./agentrailstore";
 import { activeFile, panelFor, RAIL_OVERVIEW_PX, shownTab } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
-import { FileTab } from "./filetab";
 import { KeyTip } from "./keytip";
+import { RailFilesView } from "./railfilesview";
 import { RailJarvisSlot } from "./railjarvisslot";
 import { boardOwnerKey, boardRailHas, boardRoot } from "./railowner";
 import { railVisibleAtom } from "./railstore";
@@ -35,7 +35,7 @@ export function BoardRail({ model, board }: { model: AgentsViewModel; board: str
     const shown = shownTab(panel, has);
     const openTab = activeFile(panel);
     const fileRef = openTab?.current ?? null;
-    // Files with a file open draws the file (RailFilesView beside the tree, once mounted) at the Files view's own dragged
+    // Files with a file open draws RailFilesView (the file beside the tree, the board's root) at the Files view's own dragged
     // width, as on an agent's panel; with none the tree alone at the panel's fixed 300px, so the board on the stage keeps
     // its width
     const onFile = root != null && shown === "tree" && openTab != null && fileRef != null;
@@ -80,7 +80,17 @@ export function BoardRail({ model, board }: { model: AgentsViewModel; board: str
                 ) : (
                     <div data-board-rail={board} data-board-rail-root={root} className="flex min-h-0 flex-1 flex-col">
                         {onFile ? (
-                            <FileTab model={model} owner={owner} agent={null} file={openTab} cwd={root} />
+                            // the board's root as the tree: the joined view, drawn only once a file is open
+                            <RailFilesView
+                                model={model}
+                                owner={owner}
+                                agent={null}
+                                panel={panel}
+                                treeCwd={root}
+                                cwd={root}
+                                agentState={null}
+                                width={wide.width}
+                            />
                         ) : (
                             // keyed by owner and root: the pane's reload bookkeeping (railtreepane.tsx) belongs to one of each
                             <RailTreePane
