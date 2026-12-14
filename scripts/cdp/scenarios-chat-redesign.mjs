@@ -193,7 +193,7 @@ const KEYS = {
 };
 
 export default function (kit) {
-    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints } = kit;
+    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, bsHoldAgent } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
     // the rail's visibility is a key too: step 10 closes the rail, and the teardown puts it back
     const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY, "agent.rail.visible"];
@@ -331,9 +331,22 @@ export default function (kit) {
                 await h.ev(`(() => { window.__chatSuggestFake = () => []; return true; })()`);
                 await h.goto("agent");
                 at = "making the tab";
-                ctx.tab = await makeTab(h, ctx, { label: NAME });
+                // a shell controller, as bsArrangeAgent / openCanvasTerminal give a terminal: a line the page sends the agent (the
+                // brainstorm card's pick, step 14c) is typed there
+                ctx.tab = await makeTab(h, ctx, { label: NAME, blockMeta: { view: "term", controller: "shell", "cmd:cwd": "~" } });
                 at = "setting the roster";
                 await AC.setRoster(h, roster(ctx));
+                // A shell at its prompt with nothing under it reads as an agent that exited, and AgentPrompt refuses every line sent
+                // to it (unreachablePrompt, "back at its shell prompt, its agent gone"): a nested shell stands in for the agent, so
+                // the lines the cards send are typed. It is typed with the agent's terminal on screen, where its scrollback reads,
+                // and the agent goes back to Chat after (scenarios-chat-brainstorm-review.mjs does the same). A hold that failed is
+                // kept for step 14c, whose typed reply and clicked option send lines, and does not stop the steps that send none
+                at = "holding the terminal";
+                await AC.focusAgent(h, ctx.tab.tabId);
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "terminal")`);
+                const termUp = await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${ctx.tab.tabId}"]')`, WAIT_MS);
+                ctx.hold = termUp ? await bsHoldAgent(h, { blockId: ctx.tab.blockId }) : { ok: false, why: "the agent's terminal never showed" };
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "chat")`);
             } catch (e) {
                 ctx.arrangeError = `${at}: ${String(e?.message ?? e)}`;
             }
@@ -983,9 +996,9 @@ export default function (kit) {
                 const pickedRow = whenPicked.find((r) => r.text.includes(OPTION));
                 rec(
                     `${name}: a question typed in the box holds the card as working with [data-chat-bscard-sent] naming it, and its [data-chat-bscard-answered] row reads "You replied"; once the file is rewritten still asking question 1 the card waits again in the same [data-chat-brainstorm-row] element; a clicked option's row reads "You picked"`,
-                    waiting && sentOk && held && replied && back && sameSlot === true && typedRow?.label === "You replied" && clicked && picked &&
+                    ctx.hold?.ok === true && waiting && sentOk && held && replied && back && sameSlot === true && typedRow?.label === "You replied" && clicked && picked &&
                         pickedRow?.label === "You picked",
-                    { waiting, sentOk, held, replied, whileHeld, back, sameSlot, whenBack, oldRow, clicked, picked, whenPicked }
+                    { hold: ctx.hold, waiting, sentOk, held, replied, whileHeld, back, sameSlot, whenBack, oldRow, clicked, picked, whenPicked }
                 );
             });
 
