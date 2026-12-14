@@ -35,6 +35,11 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- **Open in new window**, the first row of the ⋯ menu of Code's path bar and of the agent panel's File tab, opens the
+  file in a light window of its own, at the same view and line, to read beside your work or on a second screen: Preview
+  (diagrams and links work, and a link stays in the window, with Back and Forward), Source with Wrap, or Diff, refreshed
+  when the file changes, with Ctrl+F to find in any of them. Pin it to keep it over other apps; open as many as you
+  like; Open in Code brings the main window back to the file to edit it. <!-- big --> <!-- shot: none -->
 - **Review**, a button in the app bar beside the project switcher on the Agent surface, goes through every agent in the
   sidebar for you: a small model reads each one and writes what it did and what is left, and suggests Close or Keep.
   Flip any agent's Close / Keep switch, then one press closes the ones set to Close. The ones you keep rest in "Kept

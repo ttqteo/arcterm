@@ -121,8 +121,9 @@ function connect(wsUrl) {
 }
 
 // the app's other windows have pages of their own, listed beside the main window's in the same /json/list: the tray
-// popover (tray.html) and the Sidecar window (sidecar.html). A scenario drives the main page, so the pick skips them.
-const SECONDARY_PAGE_URL = /\/(?:tray|sidecar)\.html(?:[?#]|$)/i;
+// popover (tray.html), the Sidecar window (sidecar.html) and the file windows (filewindow.html, one page each, its
+// target in the query). A scenario drives the main page, so the pick skips them.
+const SECONDARY_PAGE_URL = /\/(?:tray|sidecar|filewindow)\.html(?:[?#]|$)/i;
 
 // the app is only ever served from this machine: the dev Vite server (localhost:<port>), a packaged build
 // (tauri.localhost), or task dev:browser. A person's own Chrome can hold the same CDP port with remote tabs open, and an
