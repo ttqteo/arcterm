@@ -321,7 +321,7 @@ Ba đường, cùng một engine. Chi tiết theo dõi run ở [Orchestrator](or
 
    đường dẫn tuyệt đối; run được suy ra từ terminal, nơi khác thì thêm `--channel <id> --runid <id>`. Sau lần submit đầu tiên, engine review plan; nếu review không qua, lead sửa plan rồi chạy lại đúng lệnh này. Lệnh in `dag <id> submitted (N tasks, M lanes, longest chain K, parallelism P)`.
 
-   Sau một final stage thất bại, lead viết **fix plan** theo cùng định dạng và nộp bằng `wsh jarvis dag submit --round --plan <fix plan>`: các task của nó được nối vào dag. Fix plan chỉ mang task; các dòng Verify/Setup/Check/Final (nếu có) phải **trùng** với của run, khác thì bị từ chối. Fix plan viết ngoài repository (ví dụ trong thư mục temp) được chép vào cây của run cạnh plan của run, thành `<plan>-fix-<vòng>.md`. Fix round không qua plan review nhưng từng task vẫn được review.
+   Sau một final stage thất bại, lead viết **fix plan** theo cùng định dạng và nộp bằng `wsh jarvis dag submit --round --plan <fix plan>`: các task của nó được nối vào dag. Fix plan chỉ mang task; các dòng Verify/Setup/Check/Final (nếu có) phải **trùng** với của run, khác thì bị từ chối. Fix plan viết ngoài repository (ví dụ trong thư mục temp) được chép vào cây của run cạnh plan của run, thành `<plan>-fix-<vòng>.md`. Engine tự nhận hai fix round; một vòng quá vòng cuối chỉ nhận khi bạn cho, bằng `wsh jarvis dag submit --round --granted "<lời của bạn>" --plan <fix plan>` (đi cùng `--round`, và bị từ chối trên run tự chủ). Fix round không qua plan review nhưng từng task vẫn được review.
 
 `wsh jarvis dag submit --help` in đầy đủ định dạng này, kèm lời nhắc một run chỉ giữ một dag.
 

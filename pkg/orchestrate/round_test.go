@@ -73,7 +73,7 @@ func TestAppendRoundExtendsTheDagAndCutsFromTheLandingHead(t *testing.T) {
 	gitCmd(t, tree, "commit", "-m", "docs: fix plan")
 	tip := gitCmd(t, tree, "rev-parse", "HEAD")
 
-	g, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t))
+	g, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,30 +116,43 @@ func TestAppendRoundExtendsTheDagAndCutsFromTheLandingHead(t *testing.T) {
 	}
 }
 
-// a round is refused unless the final stage finished with a round left (Review Focus)
+// a round is refused unless the final stage finished with a round left (Review Focus), or the human granted one
+// past a failed last round on a run with a human at the cockpit
 func TestCheckFixRoundRefuses(t *testing.T) {
 	cases := []struct {
-		name    string
-		final   *waveobj.FinalStage
-		status  string
-		errPart string
+		name       string
+		final      *waveobj.FinalStage
+		status     string
+		autonomous bool
+		granted    string
+		errPart    string
 	}{
-		{"no final stage yet", nil, "", "the final stage has not finished"},
-		{"a round not started", &waveobj.FinalStage{Round: 2}, "", "the final stage has not finished"},
-		{"running its commands", &waveobj.FinalStage{State: FinalState_Checking, Round: 1}, "", "the final stage has not finished"},
-		{"its verifier judging", &waveobj.FinalStage{State: FinalState_Verifying, Round: 1}, "", "the final stage has not finished"},
-		{"failed the last round", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds}, "", "no fix rounds left; forward to the human"},
-		{"passed the last round", &waveobj.FinalStage{State: FinalState_Passed, Round: MaxFinalRounds}, "", "no rounds left"},
-		{"unverified in the last round", &waveobj.FinalStage{State: FinalState_Unverified, Round: MaxFinalRounds}, "", "effort chunks"},
-		{"cancelled", &waveobj.FinalStage{State: FinalState_Passed, Round: 1}, DagStatus_Cancelled, "cancelled"},
-		{"failed with a round left", &waveobj.FinalStage{State: FinalState_Failed, Round: 1}, "", ""},
-		{"passed with a round left", &waveobj.FinalStage{State: FinalState_Passed, Round: 1}, "", ""},
-		{"unverified with a round left", &waveobj.FinalStage{State: FinalState_Unverified, Round: 1}, "", ""},
+		{"no final stage yet", nil, "", false, "", "the final stage has not finished"},
+		{"a round not started", &waveobj.FinalStage{Round: 2}, "", false, "", "the final stage has not finished"},
+		{"running its commands", &waveobj.FinalStage{State: FinalState_Checking, Round: 1}, "", false, "", "the final stage has not finished"},
+		{"its verifier judging", &waveobj.FinalStage{State: FinalState_Verifying, Round: 1}, "", false, "", "the final stage has not finished"},
+		{"failed the last round", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds}, "", false, "", "no fix rounds left; put it to the human, who can grant one more"},
+		{"passed the last round", &waveobj.FinalStage{State: FinalState_Passed, Round: MaxFinalRounds}, "", false, "", "no rounds left"},
+		{"unverified in the last round", &waveobj.FinalStage{State: FinalState_Unverified, Round: MaxFinalRounds}, "", false, "", "effort chunks"},
+		{"cancelled", &waveobj.FinalStage{State: FinalState_Passed, Round: 1}, DagStatus_Cancelled, false, "", "cancelled"},
+		{"failed with a round left", &waveobj.FinalStage{State: FinalState_Failed, Round: 1}, "", false, "", ""},
+		{"failed the second round, a round left", &waveobj.FinalStage{State: FinalState_Failed, Round: 2}, "", false, "", ""},
+		{"passed with a round left", &waveobj.FinalStage{State: FinalState_Passed, Round: 1}, "", false, "", ""},
+		{"unverified with a round left", &waveobj.FinalStage{State: FinalState_Unverified, Round: 1}, "", false, "", ""},
+		{"granted past a failed last round", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds}, "", false, "one more, it is one step", ""},
+		{"granted past a granted round that failed", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds + 1}, "", false, "again", ""},
+		{"granted on an autonomous run", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds}, "", true, "one more", "autonomous"},
+		{"granted with a round left", &waveobj.FinalStage{State: FinalState_Failed, Round: 1}, "", false, "one more", "drop --granted"},
+		{"granted after a passed last round", &waveobj.FinalStage{State: FinalState_Passed, Round: MaxFinalRounds}, "", false, "one more", "drop --granted"},
+		{"granted on a cancelled run", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds}, DagStatus_Cancelled, false, "one more", "cancelled"},
+		{"a blank grant is no grant", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds}, "", false, "  ", "no fix rounds left"},
+		{"a grant over the note limit", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds}, "", false, strings.Repeat("é", MaxReviewNoteLen+1), "the limit is"},
+		{"a grant at the note limit", &waveobj.FinalStage{State: FinalState_Failed, Round: MaxFinalRounds}, "", false, strings.Repeat("é", MaxReviewNoteLen), ""},
 	}
 	for _, c := range cases {
 		g := mustGroup(t, []waveobj.TaskNode{{ID: "t-1", Label: "a"}})
-		g.Final, g.Status = c.final, c.status
-		err := CheckFixRound(g)
+		g.Final, g.Status, g.Autonomous = c.final, c.status, c.autonomous
+		err := CheckFixRound(g, c.granted)
 		if c.errPart == "" {
 			if err != nil {
 				t.Fatalf("%s: want no refusal, got %v", c.name, err)
@@ -152,12 +165,60 @@ func TestCheckFixRoundRefuses(t *testing.T) {
 	}
 }
 
+// the human's grant takes a round past the last, numbered on from it, and the human's words go to the run's channel
+// once the round has committed
+func TestAGrantedRoundExtendsPastTheLast(t *testing.T) {
+	origWakes := wakes
+	wakes = newWaker()
+	restoreAfterStages(t, func() { wakes = origWakes })
+
+	f, _ := failedFinalFixture(t, MaxFinalRounds)
+	g, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t), "  one more round,\nit is one step ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Tasks) != 9 || !reflect.DeepEqual(g.Final, &waveobj.FinalStage{Round: MaxFinalRounds + 1}) || g.Status != DagStatus_Running {
+		t.Fatalf("round %d is set up and the dag runs again, got %d tasks, %+v / %s", MaxFinalRounds+1, len(g.Tasks), g.Final, g.Status)
+	}
+	if len(g.PastFinals) != 1 || g.PastFinals[0].State != FinalState_Failed || g.PastFinals[0].Round != MaxFinalRounds {
+		t.Fatalf("the failed last round is kept beside the granted one, got %+v", g.PastFinals)
+	}
+	wakes.lock.Lock()
+	defer wakes.lock.Unlock()
+	rw := wakes.runs[g.RunID]
+	want := fmt.Sprintf("the human granted round %d, past the last: one more round, it is one step", MaxFinalRounds+1)
+	if rw == nil || !reflect.DeepEqual(rw.quiet, []string{want}) {
+		t.Fatalf("the channel holds one line, %q, got %+v", want, rw)
+	}
+}
+
+// a round with no grant, or a refused one, says nothing to the channel: the line is the record of who lifted the cap
+func TestAppendRoundWithoutAGrantPostsNoGrantLine(t *testing.T) {
+	origWakes := wakes
+	wakes = newWaker()
+	restoreAfterStages(t, func() { wakes = origWakes })
+
+	f, _ := failedFinalFixture(t, 1)
+	if _, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t), ""); err != nil {
+		t.Fatal(err)
+	}
+	g := f.dag(t)
+	if _, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t), "one more"); err == nil {
+		t.Fatal("a grant while the final stage has not finished must be refused")
+	}
+	wakes.lock.Lock()
+	defer wakes.lock.Unlock()
+	if rw := wakes.runs[g.RunID]; rw != nil && len(rw.quiet) != 0 {
+		t.Fatalf("no round was granted, so nothing is posted, got %q", rw.quiet)
+	}
+}
+
 func TestAppendRoundRefusedLeavesTheDagAlone(t *testing.T) {
 	f, _ := failedFinalFixture(t, MaxFinalRounds)
 	before := f.dag(t)
 
-	_, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t))
-	if err == nil || !strings.Contains(err.Error(), "no fix rounds left; forward to the human") {
+	_, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t), "")
+	if err == nil || !strings.Contains(err.Error(), "no fix rounds left; put it to the human") {
 		t.Fatalf("round %d failed: want the refusal, got %v", MaxFinalRounds, err)
 	}
 	if after := f.dag(t); len(after.Tasks) != len(before.Tasks) || !reflect.DeepEqual(after.Final, before.Final) {
@@ -229,7 +290,7 @@ func TestAppendRoundAfterAPassedFinalStage(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	g, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t))
+	g, err := AppendRound(f.ctx, f.dagID, "docs/fix.md", fixPlanTasks(t), "")
 	if err != nil {
 		t.Fatalf("a passed stage with a round left takes a round: %v", err)
 	}

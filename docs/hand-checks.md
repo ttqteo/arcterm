@@ -25,6 +25,15 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **The lead offers One more round after a failed last Final round** (`finalFailedWake` / `grantedRoundOption`
+  in `pkg/orchestrate/queue.go`, the final-stage-failed rule in `pkg/jarvis/leadprompt.go`; Go tests read the wake's and
+  the rules' text and drive `AppendRound` with a grant, but no lead was ever asked and no one answered it). On the next
+  Ask-me orchestrator run whose Final fails in round 3, the lead's question to you should offer `One more round`
+  beside `Land anyway` and `Keep the land held`. Pick One more round: the lead writes a fix plan and submits it with
+  `wsh jarvis dag submit --round --granted "<your words>" --plan <fix plan>`, the dag runs a round 4 and its Final
+  runs again, and the run's next wake carries `the human granted round 4, past the last: <your words>`. If round 4
+  fails too, the lead asks you again the same way. On an Autonomous run the lead completes held instead and offers no
+  such choice.
 - [ ] (arcterm) **A failed Final's error starts with its failing steps** (`failingFinalSteps` in
   `pkg/orchestrate/finalshots.go`, f9fa60dce; Go tests only, never seen in the app). On the next run whose Final fails
   on a scenario step: the run sheet's Final stage error and the lead's `the final stage failed` wake open with
