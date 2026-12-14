@@ -9,7 +9,15 @@
 // items inside each, its boards last under a Boards divider of the folder's own. sidebarRows is the one entry both the
 // tree and the nav order call, so the digits and j/k follow the list that is drawn.
 
-import { BOARDS_BLOCK, boardsBlockKey, cutBlocks, type BlockItem, type BlockPlaces } from "./agentblocks";
+import {
+    BOARDS_BLOCK,
+    boardsBlockKey,
+    cutBlocks,
+    type AgentBlock,
+    type BlockItem,
+    type BlockParents,
+    type BlockPlaces,
+} from "./agentblocks";
 import {
     ALL_PROJECTS,
     HOME_PROJECT,
@@ -28,13 +36,15 @@ type Item = { key: string | undefined; rows: ProjectTreeRow[] };
 
 /** What By work cuts the blocks from: where each session was put (`session:groups`), the title of each initiative
  *  (effort oid -> title, which the caller supplies), the block order the person set (blockOrderAtom), the clock
- *  cutBlocks reads, and the blocks made by hand (`session:handblocks`, madeBlocksAtom), which stand with one item. */
+ *  cutBlocks reads, the blocks made by hand (`session:handblocks`, madeBlocksAtom), which stand with one item, and where
+ *  the child blocks sit (`session:blockparents`, `parents`): with none every block is at the top level. */
 export interface BlocksView {
     places: BlockPlaces;
     effortTitles: ReadonlyMap<string, string>;
     order: readonly string[];
     now: number;
     made?: ReadonlySet<string>;
+    parents?: BlockParents;
 }
 
 /** What the Flat list reads besides the rows: the hand-set `order` (item keys), the pinned agents, and whether a project
@@ -158,7 +168,9 @@ function itemRows(item: Item, filtered: boolean): ProjectTreeRow[] {
 // never breaks a block. What is drawn: the pinned agents (the rail's pinned block), the items that are no agent's and no
 // board in the order they have, then each block under a divider with its items, the Boards block among them where the
 // block order puts it (before Other until the person drags either: agentblocks.ts insertInOrder). The
-// divider's `project` is "" like the trailing one's: the `block` field is what tells them apart.
+// divider's `project` is "" like the trailing one's: the `block` field is what tells them apart. A block draws its
+// divider, then its child blocks (each whole), then its own items; the rows of a block at depth 1 or more carry
+// `blockDepth`, the divider's too, and a top-level row carries none.
 function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): ProjectTreeRow[] {
     const { pinnedAgents, filtered } = view;
     const out: ProjectTreeRow[] = [];
@@ -186,21 +198,27 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
     for (const item of loose) {
         out.push(...itemRows(item, filtered));
     }
-    for (const { key, label, count, source, items: drawn } of cutBlocks(candidates, {
-        ...blocks,
-        boards: boards.length > 0,
-    })) {
-        if (key === BOARDS_BLOCK) {
-            out.push(...boardsBlock(BOARDS_BLOCK, "", boards));
-            continue;
-        }
+    const drawBlock = ({ key, label, count, source, depth, children, items: drawn }: AgentBlock): void => {
         out.push({
             kind: "divider",
             project: "",
             block: { key, label, count, source },
+            ...(depth > 0 ? { blockDepth: depth } : {}),
         });
+        for (const child of children) {
+            drawBlock(child);
+        }
         for (const blockItem of drawn) {
-            out.push(...itemRows(itemOf.get(blockItem) as Item, filtered));
+            for (const row of itemRows(itemOf.get(blockItem) as Item, filtered)) {
+                out.push(depth > 0 ? { ...row, blockDepth: depth } : row);
+            }
+        }
+    };
+    for (const block of cutBlocks(candidates, { ...blocks, boards: boards.length > 0 })) {
+        if (block.key === BOARDS_BLOCK) {
+            out.push(...boardsBlock(BOARDS_BLOCK, "", boards));
+        } else {
+            drawBlock(block);
         }
     }
     return out;
