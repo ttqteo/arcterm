@@ -289,7 +289,7 @@ export default function (kit) {
                     await h.shot(`cdp-shots/${NAME}-1-rows.png`);
                     const rows = Object.values(IDS).map((id) => got.rows[id]);
 
-                    rec("1. the Agent sidebar is 280px wide", got.width === 280, { width: got.width });
+                    rec("1. the Agent sidebar is 320px wide", got.width === 320, { width: got.width });
 
                     rec(
                         "2. every fixture row (agent, unread agent, lead, worker, asking agent, origin agent, lead without a dag) is in the tree, the lead nested on its run with its task strip and the origin agent reading `2 runs`",
@@ -347,13 +347,13 @@ export default function (kit) {
                         Object.fromEntries(Object.entries(got.rows).map(([id, r]) => [id, r?.overflow]))
                     );
 
-                    // a column turned off gives its room back: the tree is 248px again (agentTreeWidth in rowfields.ts);
-                    // teardown restores the stored fields
+                    // a column turned off leaves the width alone: the tree stays 320px (AGENT_TREE_PX in rowfields.ts);
+                    // wait for the Tokens cell to go, then read; teardown restores the stored fields
                     const narrowed = await AC.agentPage(
                         h,
                         `const F = await mod("app/view/agents/rowfieldsstore.ts");
                         globalStore.set(F.rowFieldsAtom, "tokens", false);
-                        return await until(() => Math.round(document.querySelector("[data-agent-tree]")?.getBoundingClientRect().width ?? 0) === 248, 5000);`
+                        return await until(() => document.querySelector("[data-agent-tree] [data-row-col='tokens']") == null, 5000);`
                     );
                     await polishNap(300);
                     const narrow = await h.ev(readRows(Object.values(IDS)));
@@ -363,9 +363,9 @@ export default function (kit) {
                         ["ram", "age"].map((k) => [k, narrowRows.filter(Boolean).map((r) => r.cells.find((c) => c.key === k)?.right ?? null)])
                     );
                     rec(
-                        "9. with Tokens turned off the sidebar is 248px, every row ends with RAM · age lined up down the list, and no second line spills past its row",
+                        "9. with Tokens turned off the sidebar stays 320px, every row ends with RAM · age lined up down the list, and no second line spills past its row",
                         narrowed === true &&
-                            narrow.width === 248 &&
+                            narrow.width === 320 &&
                             narrowRows.every((r) => r != null && r.cells.map((c) => c.key).join(",") === "ram,age" && r.overflow === false) &&
                             Object.values(narrowEdges).every((xs) => xs.every((x) => x != null) && Math.max(...xs) - Math.min(...xs) <= 1),
                         { narrowed, width: narrow.width, edges: narrowEdges, overflow: Object.fromEntries(Object.entries(narrow.rows).map(([id, r]) => [id, r?.overflow])) }

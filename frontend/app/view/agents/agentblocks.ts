@@ -5,7 +5,8 @@
 // of one initiative, and the agents a small model gathered under a label it coined. An "item" is what flatlist/treeorder
 // already move as one (an agent, a run with its workers, a board), and a block holds items, never
 // loose agents. Where a session was put is filed by session id on the workspace (`session:groups`, the way
-// `session:pins` is), so closing an agent and resuming its session keeps its block; the order of the blocks is a list
+// `session:pins` is), so closing an agent and resuming its session keeps its block while another open agent is still in it
+// (a block with none left is dropped on close: dropEmptyBlocks); the order of the blocks is a list
 // of block keys the person set (`agent.tree.blockorder`). No React, no jotai, and no import from flatlist.ts or
 // agentsidebarmodel.ts: the list and the store both reach this through the minimal shapes below.
 
@@ -332,6 +333,22 @@ export function renameInOrder(order: readonly string[], from: string, to: string
 export function keepMade(made: readonly string[], places: BlockPlaces): string[] {
     const placed = new Set(Object.values(places).map((p) => p.block));
     return [...new Set(made)].filter((key) => placed.has(key));
+}
+
+/** Pure: `places` without the blocks no open agent is in any more. `live` holds the session ids (`laterKey`) of the agents
+ *  still on the roster, asleep ones too. A block keeps every place behind it, a closed session's too, while one live
+ *  session is still in it; once none is, all its places go, so its name leaves the rail and the Move to block menu, and a
+ *  closed session resumed later starts in no block. The same map when no block is empty. */
+export function dropEmptyBlocks(places: BlockPlaces, live: ReadonlySet<string>): BlockPlaces {
+    const used = new Set<string>();
+    for (const [id, place] of Object.entries(places)) {
+        if (live.has(id)) {
+            used.add(place.block);
+        }
+    }
+    const entries = Object.entries(places);
+    const kept = entries.filter(([, place]) => used.has(place.block));
+    return kept.length === entries.length ? places : Object.fromEntries(kept);
 }
 
 /** Pure: the made list after block `from` was renamed to `to`: `to` takes the place `from` had, or keeps its own mark

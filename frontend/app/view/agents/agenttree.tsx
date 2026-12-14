@@ -286,7 +286,7 @@ import {
 import { dockedTerminalAtom } from "./railstore";
 import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { rowCols, type RamReading, type RowCell, type RowColKey } from "./rowcols";
-import { AGENT_TREE_WIDE_PX, agentTreeWidth } from "./rowfields";
+import { AGENT_TREE_PX } from "./rowfields";
 import { rowFieldsAtom } from "./rowfieldsstore";
 import { RenameBox, startRowRename } from "./rowrename";
 import { renamingRowAtom } from "./rowrenameatom";
@@ -5464,8 +5464,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const pinnedList = useAtomValue(pinnedProjectsAtom);
     const center = useAtomValue(centerModeAtom);
     const overviewProject = useAtomValue(overviewProjectAtom);
-    // 280px while RAM and tokens are both on; either one off and the tree is back to 248px (rowfields.ts)
-    const wide = agentTreeWidth(useAtomValue(rowFieldsAtom)) === AGENT_TREE_WIDE_PX;
     // One tree per project: each project's live agents, a divider, then its terminals and tools (projectTree), a collapsed
     // project folding to its folder row. Ended conversations are the Library surface's.
     const filter = useAtomValue(model.projectFilterAtom);
@@ -6372,10 +6370,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             }}
             // a run's row that goes from under the pointer fires no leave of its own: leaving the tree clears its light
             onPointerLeave={() => globalStore.set(hoveredOriginAtom, null)}
-            className={cn(
-                "relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface outline-none",
-                wide ? "w-[280px]" : "w-[248px]"
-            )}
+            // one fixed width, whichever row fields are on (AGENT_TREE_PX in rowfields.ts)
+            style={{ width: AGENT_TREE_PX }}
+            className="relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface outline-none"
         >
             <PanelWeb />
             <TreeSpider sensing={asking > 0} />

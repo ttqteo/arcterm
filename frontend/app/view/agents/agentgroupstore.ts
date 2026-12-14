@@ -26,6 +26,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage, selectAtom } from "jotai/utils";
 import {
+    dropEmptyBlocks,
     keepMade,
     LABEL_PREFIX,
     mergeBlocks,
@@ -157,6 +158,21 @@ export async function moveToBlock(sessionId: string, blockKey: string): Promise<
         await writePlaces(placeInBlock(places, sessionId, blockKey, "hand", Date.now()));
     } catch (e) {
         console.log("agent group move error", e);
+    }
+}
+
+/** After an agent closes: drop every block no live session is in any more (`dropEmptyBlocks`), and with it its made mark.
+ *  `live` is the session ids (`laterKey`) of the agents still on the roster, asleep ones too, the closed one left out.
+ *  Never rejects. */
+export async function dropEmptyBlocksAfterClose(live: ReadonlySet<string>): Promise<void> {
+    try {
+        const places = globalStore.get(blockPlacesAtom);
+        const next = dropEmptyBlocks(places, live);
+        if (next !== places) {
+            await writePlaces(next);
+        }
+    } catch (e) {
+        console.log("agent group drop error", e);
     }
 }
 

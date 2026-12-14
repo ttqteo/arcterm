@@ -12,8 +12,8 @@
 // the context ring (chatfooter.tsx), with the asleep words at that line's left. The parts fold in place when the agent
 // sleeps or wakes. The box is one object that changes shape by state (chatboxstate.ts: idle, running, drop, suggest, bash,
 // asleep): its root is `data-chat-box` carrying `data-chat-box-state` and `data-chat-box-layout` (row or grown), its
-// height springs to its content's measured height, a running agent puts Stop where Send was (Send stays beside it once
-// there is a message to send), a drag of files turns the box into a dashed drop zone. The wrapper around the chips, the
+// height springs to its content's measured height, a running agent puts Stop where Send was (Send comes back in its place
+// once there is a message to send; Esc still stops), a drag of files turns the box into a dashed drop zone. The wrapper around the chips, the
 // box and the line under it carries `data-agent-chat-composer` (and the sleeping overlay's `data-sleeping-composer`).
 // What it sends and how a sleeping agent is woken is
 // useAgentSend's (agentcomposer.tsx), the same path as the compact composer; this adds attachments
@@ -1076,9 +1076,11 @@ function ComposerBox({
     if (showWord) {
         sendWord.current = waking ? "Waking…" : wakeOnly ? "Wake" : "Send";
     }
-    // Stop takes Send's place while the agent works and there is nothing to send; a message ready to go brings Send back
-    // beside it (a running agent queues what is sent), so a box with text never loses its way to send
+    // One button: Stop takes Send's place while the agent works and there is nothing to send; a message ready to go brings
+    // Send back in its place (a running agent queues what is sent), so a box with text never loses its way to send, and
+    // Esc still stops the turn
     const showSend = !(showStop && !ready);
+    const showStopButton = showStop && !showSend;
     // the box's shape (chatboxstate.ts): the root says it, and the pane words the empty box from it
     const state = boxState({
         asleep,
@@ -1523,8 +1525,8 @@ function ComposerBox({
                                     </Fold>
                                 ) : null}
                             </AnimatePresence>
-                            {/* Send and Stop at the row's right (grown, the bottom row's right): Stop last, at the far right,
-                    while the agent works; Send folds out before it with nothing to send */}
+                            {/* Send or Stop at the row's right (grown, the bottom row's right), one at a time: Stop while
+                    the agent works and the box has nothing to send, Send otherwise */}
                             <div className="ml-auto flex flex-none items-center gap-1.5">
                                 {/* bash mode, as Claude Desktop marks its shell: a pill naming the shell beside Send. The
                                 `!` before the command stays (Backspace at its start leaves bash mode); the pill's title says
@@ -1597,7 +1599,9 @@ function ComposerBox({
                                                           ? "Run in the agent's shell"
                                                           : wakeOnly
                                                             ? "Wake: relaunch the agent where its conversation left off"
-                                                            : "Send")
+                                                            : showStop
+                                                              ? "Send: the agent takes it after its turn · Esc stops the agent"
+                                                              : "Send")
                                                 }
                                                 aria-label={hold != null ? "Queue" : showWord ? undefined : "Send"}
                                                 onClick={submit}
@@ -1633,7 +1637,7 @@ function ComposerBox({
                                     ) : null}
                                 </AnimatePresence>
                                 <AnimatePresence initial={false}>
-                                    {showStop ? (
+                                    {showStopButton ? (
                                         <Fold key="stop">
                                             <button
                                                 type="button"
