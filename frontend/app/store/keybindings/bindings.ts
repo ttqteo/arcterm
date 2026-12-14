@@ -15,7 +15,7 @@ import { activeNavOrder } from "@/app/view/agents/activenav";
 import { closeAgentChord, confirmCloseSession } from "@/app/view/agents/agentactions";
 import { centerModeAtom, leaveCenter } from "@/app/view/agents/agentcenter";
 import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
-import { openRailCouncil, toggleRailInitiative } from "@/app/view/agents/agentrailstore";
+import { openRailCouncil, toggleRailFilesTree, toggleRailInitiative } from "@/app/view/agents/agentrailstore";
 import { AgentsViewModel, RAIL_ORDER, SURFACE_ORDER, type SurfaceKey } from "@/app/view/agents/agents";
 import { AGENT_DIGITS } from "@/app/view/agents/agentsidebarmodel";
 import { answerDigitTarget, canSubmitAsk, moveCursor, type AgentVM } from "@/app/view/agents/agentsviewmodel";
@@ -3151,6 +3151,24 @@ export function buildCouncilTabBindings(): Binding[] {
         tab("summary", "Show the council's Report"),
         tab("discussion", "Show the council's Discussion"),
         tab("map", "Show the council's Map"),
+    ];
+}
+
+// Hide file tree (the Agent panel's Files view, railfilesview.tsx): Ctrl+Shift+Y flips the one switch every agent and board
+// shares. Control on a Mac too, not Mod: Cmd+Shift+Y there is the system's "Make New Sticky Note" service. Registered by
+// the Files view itself, and only while it shows a file beside a tree it has room for, so with no file open, no tree or a
+// panel too narrow the key is not this binding's. Not gated on editable: like the view chord it is reached from inside
+// the terminal and Chat's box.
+export function buildRailFilesBindings(): Binding[] {
+    return [
+        {
+            id: "agent:files-tree",
+            keys: "Ctrl:Shift:y",
+            group: "Agent",
+            label: "Hide or show the file tree beside the open file",
+            when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen,
+            run: () => toggleRailFilesTree(),
+        },
     ];
 }
 
