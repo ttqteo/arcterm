@@ -142,6 +142,7 @@ import {
 } from "@/app/view/agents/railstore";
 import { toggleHandToPhone } from "@/app/view/agents/remotestore";
 import { activeReviewAtom, toggleOpenFile } from "@/app/view/agents/reviewmarks";
+import { cancelReview, openReview as openSidebarReview } from "@/app/view/agents/reviewstore";
 import { renamingRowAtom } from "@/app/view/agents/rowrenameatom";
 import { resolveActiveRunId } from "@/app/view/agents/runmodel";
 import { runQueueAtom } from "@/app/view/agents/runqueuestore";
@@ -670,6 +671,19 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
             label: "New council",
             when: (ctx) => !ctx.modalOpen,
             run: () => openNewCouncil(model),
+        },
+        {
+            // Review the sidebar (reviewstore.ts): lands on the Agent surface and opens the page that reads every agent and
+            // lets one press close the ones you pick. No chord: each open can start small-model reads, as New council costs
+            // tokens and has none; it is reached by name, from the palette's "Review the sidebar" row, the app bar's Review
+            // button or What's new's Try it, and the matcher skips it. Not `agent:review`: that id is the document review's
+            // `r` (below), and Try it finds a binding by its id.
+            id: "review-sidebar",
+            keys: "",
+            group: "Global",
+            label: "Review the sidebar",
+            when: (ctx) => !ctx.modalOpen,
+            run: () => openSidebarReview(model),
         },
         {
             // Sidecar, the second window: every agent at a glance on another screen (sidecar.rs). No chord: it is opened by
@@ -1980,18 +1994,20 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             id: "agent:leave-center",
             keys: "Escape",
             group: "Agent",
-            label: "Back to the terminal (from a council, a project's Overview or a held agent)",
+            label: "Back to the terminal (from a council, a project's Overview, a held agent or the sidebar review)",
             // exclusive with agent:back (which needs the centre at rest) and with subagent:back (which needs a focused
             // subagent), so Escape never means two things. Deliberately not gated on noCanvas(): the focused agent's
             // canvas or review can still be on while a council covers the terminal, and Escape must leave the council
             // then too. The palette lists it only while it applies (buildCommandItems filters on when()).
+            // From the review of the sidebar Escape is Cancel: the review ends, with no kept mark written, as leaving the
+            // centre alone would have left it waiting behind the terminal (reviewstore.ts cancelReview).
             when: (ctx) =>
                 navigateStrict(ctx) &&
                 ctx.surface === "agent" &&
                 !centerAtRest() &&
                 globalStore.get(focusSubagentAtom) == null &&
                 !councilHoldsEscape(),
-            run: () => leaveCenter(),
+            run: () => (globalStore.get(centerModeAtom) === "review" ? cancelReview() : leaveCenter()),
         },
         // A held agent's Start now, wherever the focus sits on the surface: closing the New dialog hands the focus back
         // to where it was (the terminal under the pane, the tree), so a pane-only key never saw the press. Enter leaves a

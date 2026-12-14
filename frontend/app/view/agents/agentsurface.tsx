@@ -154,6 +154,7 @@ import {
     undock,
 } from "./railstore";
 import { projectFocusTarget } from "./railterminals";
+import { ReviewPage } from "./reviewpage";
 import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { isEndedWorkerId } from "./runlineage";
 import { shownServices } from "./serviceseen";
@@ -1607,8 +1608,8 @@ function seedTerminalName(blockId: string) {
     });
 }
 
-// A council, a project's Overview, a pair's conversation and a held agent take the centre column; the terminal
-// stack stays mounted beside them
+// A council, a project's Overview, a pair's conversation, a held agent and the review of the sidebar take the centre
+// column; the terminal stack stays mounted beside them
 function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclude<CenterMode, "terminal"> }) {
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1618,6 +1619,8 @@ function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclud
                 <ProjectOverview model={model} />
             ) : mode === "pair" ? (
                 <PairPane model={model} />
+            ) : mode === "review" ? (
+                <ReviewPage model={model} />
             ) : (
                 <HeldPane model={model} />
             )}
