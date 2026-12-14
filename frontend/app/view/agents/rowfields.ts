@@ -23,9 +23,9 @@ export function rowFieldsOf(raw: unknown): RowFields {
     return out;
 }
 
-// The Agent tree's width: one fixed 320px, whichever fields are on. It once shrank to 248px when RAM or tokens was off,
-// which cut the titles short; the person wants the room for the titles kept.
-export const AGENT_TREE_PX = 320;
+// The Agent tree's width: one fixed 280px, whichever fields are on. It once shrank to 248px when RAM or tokens was off,
+// which cut the titles short; 320px (1.18.17) took too much room from Chat.
+export const AGENT_TREE_PX = 280;
 
 /** The Settings row of each field: its id, title and what it shows. */
 export const ROW_FIELD_ROWS: { field: RowField; id: string; title: string; desc: string }[] = [
