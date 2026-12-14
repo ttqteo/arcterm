@@ -329,7 +329,10 @@ func TestOrchestrationRulesCompleteOnTheirOwn(t *testing.T) {
 	}
 	for _, want := range []string{
 		"wsh jarvis dag submit --round --plan <fix plan>",
-		"at most 2 rounds",
+		"the engine counts the rounds",
+		// the human, not the engine, lifts the cap after a failed last round
+		"`One more round`",
+		`wsh jarvis dag submit --round --granted "<the human's words>" --plan <fix plan>`,
 		`wsh jarvis dag planreview accept "<the human's reason>"`,
 		// an accepted finding goes to a pending task, not to a post-final wrap-up commit (run 33880f82)
 		"first carry each accepted finding into the pending tasks it affects with `wsh jarvis dag amend <task>",
@@ -350,6 +353,10 @@ func TestOrchestrationRulesCompleteOnTheirOwn(t *testing.T) {
 		if !strings.Contains(strings.ToLower(r), strings.ToLower(want)) {
 			t.Fatalf("rules missing %q:\n%s", want, r)
 		}
+	}
+	// the engine counts the rounds, and three of them are not "at most 2"
+	if strings.Contains(r, "at most 2 rounds") {
+		t.Fatalf("the rules still name a round count the engine owns:\n%s", r)
 	}
 }
 
@@ -678,6 +685,11 @@ func TestOrchestrationRulesAutonomous(t *testing.T) {
 	// the asking rules offer --force-land on the human's answer; the autonomous ones only forbid it
 	if n, never := strings.Count(AutonomousRules, "--force-land"), strings.Count(AutonomousRules, "never with `--force-land`"); n != never {
 		t.Fatalf("AutonomousRules names --force-land other than to forbid it:\n%s", AutonomousRules)
+	}
+	// the asking rules offer `One more round` (--granted) on the human's answer, and the engine refuses a grant on an
+	// autonomous run: the autonomous lead reads those rules too, so these only forbid it
+	if n, never := strings.Count(AutonomousRules, "--granted"), strings.Count(AutonomousRules, "never a round with `--granted`"); n == 0 || n != never {
+		t.Fatalf("AutonomousRules names --granted other than to forbid it:\n%s", AutonomousRules)
 	}
 }
 

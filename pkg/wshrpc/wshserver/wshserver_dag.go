@@ -253,6 +253,10 @@ func postLeadHandoff(ctx context.Context, channelId string, owner *waveobj.Run) 
 
 func (ws *WshServer) DagSubmitCommand(ctx context.Context, data wshrpc.CommandDagSubmitData) (*waveobj.TaskGroup, error) {
 	var plan jarvis.Plan
+	// a grant lifts the round cap and nothing else: sent with no round it would be ignored without a word
+	if strings.TrimSpace(data.Granted) != "" && !data.Round {
+		return nil, fmt.Errorf("granted goes with round: a grant is only for a fix round past the last")
+	}
 	if data.Round {
 		// a fix round implements the run's spec; its plan brings no spec of its own
 		data.SpecPath = ""
@@ -493,7 +497,7 @@ func submitFixRound(ctx context.Context, run *waveobj.Run, data wshrpc.CommandDa
 	}
 	// checked before the snapshot too: a refused round must not commit its plan into a landing tree the final
 	// stage may be running in
-	if err := orchestrate.CheckFixRound(g); err != nil {
+	if err := orchestrate.CheckFixRound(g, data.Granted); err != nil {
 		return nil, err
 	}
 	if err := orchestrate.CheckFixPlanCommands(g, plan.Verify, plan.Setup, plan.Check, plan.Final); err != nil {
@@ -515,7 +519,7 @@ func submitFixRound(ctx context.Context, run *waveobj.Run, data wshrpc.CommandDa
 		}
 		planPath = rels[0]
 	}
-	stored, err := orchestrate.AppendRound(ctx, g.OID, planPath, data.Tasks)
+	stored, err := orchestrate.AppendRound(ctx, g.OID, planPath, data.Tasks, data.Granted)
 	if err != nil {
 		return nil, err
 	}

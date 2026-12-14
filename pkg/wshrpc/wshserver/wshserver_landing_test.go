@@ -802,12 +802,14 @@ func TestDagSubmitRefusedLeavesTheLandingTreeAlone(t *testing.T) {
 }
 
 // roundLandingRun is a branch-landed run with its dag submitted from docs/plans/board.md in the run's tree, one task
-// not yet landed. submit sends a dag submit for the run; failFinal lands the task and fails the final stage's round 1.
+// not yet landed. submit sends a dag submit for the run; failFinal lands the task and fails the final stage's round 1,
+// and failFinalRound does the same for the given round.
 type roundLandingRun struct {
-	tree, branch string
-	execGit      func(args ...string) string
-	submit       func(data wshrpc.CommandDagSubmitData) (*waveobj.TaskGroup, error)
-	failFinal    func()
+	tree, branch   string
+	execGit        func(args ...string) string
+	submit         func(data wshrpc.CommandDagSubmitData) (*waveobj.TaskGroup, error)
+	failFinal      func()
+	failFinalRound func(round int)
 }
 
 func newRoundLandingRun(t *testing.T) roundLandingRun {
@@ -838,18 +840,21 @@ func newRoundLandingRun(t *testing.T) roundLandingRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	failFinal := func() {
+	failFinalRound := func(round int) {
 		if err := wstore.UpdateDag(ctx, g.OID, func(cur *waveobj.TaskGroup) error {
 			cur.Tasks[0].State, cur.Tasks[0].Merged = orchestrate.TaskState_Done, true
 			cur.PlanReview = &waveobj.PlanReviewStage{State: orchestrate.PlanReviewState_Passed, Round: 1}
-			cur.Final = &waveobj.FinalStage{State: orchestrate.FinalState_Failed, Round: 1, Detail: "FAIL"}
+			cur.Final = &waveobj.FinalStage{State: orchestrate.FinalState_Failed, Round: round, Detail: "FAIL"}
 			orchestrate.RecomputeDagStatus(cur)
 			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return roundLandingRun{tree: tree, branch: "wave/" + run.ID, execGit: execGit, submit: submit, failFinal: failFinal}
+	return roundLandingRun{
+		tree: tree, branch: "wave/" + run.ID, execGit: execGit, submit: submit,
+		failFinal: func() { failFinalRound(1) }, failFinalRound: failFinalRound,
+	}
 }
 
 func writeRoundDoc(t *testing.T, path, text string) {
@@ -909,6 +914,41 @@ func TestDagSubmitRoundTakesAFixPlanWrittenOutsideTheRepository(t *testing.T) {
 	}
 	if text := r.execGit("show", r.branch+":docs/plans/board.md"); !strings.HasPrefix(text, "# Board\n") {
 		t.Fatalf("the run's own plan is untouched, got %q", text)
+	}
+}
+
+// after a failed last round the engine takes no fix plan unless the human granted one more: the grant rides with the
+// round, and a grant with no round is refused rather than dropped
+func TestDagSubmitRoundPastTheLastNeedsTheHumansGrant(t *testing.T) {
+	r := newRoundLandingRun(t)
+	r.failFinalRound(orchestrate.MaxFinalRounds)
+	fix := filepath.Join(r.tree, "docs", "plans", "board-fix.md")
+	writeRoundDoc(t, fix, "# Board fix\n\n### Task 1: widen\n")
+	tip := r.execGit("rev-parse", r.branch)
+
+	if _, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true}); err == nil || !strings.Contains(err.Error(), "put it to the human, who can grant one more") {
+		t.Fatalf("a fix plan past the last round with no grant: want it put to the human, got %v", err)
+	}
+	if _, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Granted: "one more, it is one step"}); err == nil || !strings.Contains(err.Error(), "granted goes with round") {
+		t.Fatalf("a grant with no round: want a refusal, got %v", err)
+	}
+	if _, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true, Granted: strings.Repeat("x", orchestrate.MaxReviewNoteLen+1)}); err == nil || !strings.Contains(err.Error(), "the limit is") {
+		t.Fatalf("a grant over the note limit: want a refusal, got %v", err)
+	}
+	if got := r.execGit("rev-parse", r.branch); got != tip {
+		t.Fatalf("a refused round moved the branch from %s to %s", tip, got)
+	}
+
+	got, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true, Granted: "one more, it is one step"})
+	if err != nil {
+		t.Fatalf("the human's grant takes a round past the last, got %v", err)
+	}
+	if got.Final == nil || got.Final.Round != orchestrate.MaxFinalRounds+1 || len(got.PastFinals) != 1 || got.PastFinals[0].State != orchestrate.FinalState_Failed {
+		t.Fatalf("round %d is set up beside the failed last one, got %+v / %+v", orchestrate.MaxFinalRounds+1, got.Final, got.PastFinals)
+	}
+	want := fmt.Sprintf("Fix round %d: this is task 1 of the fix plan at docs/plans/board-fix.md;", orchestrate.MaxFinalRounds+1)
+	if !strings.HasPrefix(got.Tasks[1].Description, want) {
+		t.Fatalf("the fix task names the round past the last, got %q", got.Tasks[1].Description)
 	}
 }
 
