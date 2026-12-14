@@ -206,6 +206,17 @@ Thao tác trên hàng:
 - Bấm: chọn terminal và đưa nó vào trung tâm. Kéo hàng thả lên lưới để cho nó một ô. Có phím số `Alt+1`–`9` như hàng agent.
 - Chuột phải: **Open in split**, **Move to the panel**, **Rename**, **Duplicate**, **Copy name**, **Close terminal**.
 
+### Review the sidebar
+
+Khi sidebar chất nhiều agent, **Review** đi qua từng agent một lượt: một model đọc từng cái, viết vài câu tóm tắt nó đã làm gì và còn gì, gợi ý **Close** hay **Keep**, rồi bạn xác nhận hoặc đổi từng cái và đóng hết các cái đã chọn bằng một nút. Nút **Review** nằm ở app bar, ngay sau nút chọn project / kiểu danh sách và chỉ hiện trên Agent; bấm nó mở trang review ở giữa (sidebar không đổi), nút sáng lên khi trang đang hiện. Bấm lại nút, **Cancel** hoặc `Esc` để thoát mà không đổi gì. Cũng mở được từ palette bằng lệnh **Review the sidebar** (lệnh này không có phím tắt, vì mỗi lần mở có thể gọi model).
+
+- **Ai nằm trong trang:** mọi agent trong sidebar, kể cả agent đang làm hoặc đang hỏi, agent đang ngủ và agent ở lane Background. Terminal thường, session của run (lead, worker, reviewer) và agent đã dismiss thì không. Khi app bar đang chọn một project, trang chỉ đọc agent của project đó, nên **Close N** không bao giờ đụng tới agent mà sidebar đang ẩn. Không có agent nào thì trang ghi `No agents to review.`
+- **Mỗi hàng:** tên agent, `project · trạng thái · tuổi`, đoạn tóm tắt, và công tắc **Close / Keep** đặt sẵn theo gợi ý. Hàng nằm trong nhóm theo *gợi ý*, không theo công tắc, nên bật công tắc không làm hàng nhảy đi: **Suggested to close**, **Suggested to keep**, **Still reading** (model chưa trả lời, tóm tắt ghi `Reading…`) và **Kept earlier, no new turn** (gấp lại, bấm tiêu đề để mở). Tên hàng mờ đi khi nó đang đặt Close.
+- **Ai gợi ý:** luật đi trước: agent đang hỏi hoặc đang làm thì Keep; agent rảnh, lượt cuối kết thúc bằng một git commit và bạn đã đọc thì Close (cùng điều kiện với nút ✓ Close ở sidebar). Chỗ luật không chắc thì haiku đọc phần cuối hội thoại và gợi ý. Chỉ agent Claude được đọc: agent codex hay pi mặc định Keep và ghi `No summary: only Claude agents are read for now.`; agent chưa có hội thoại ghi `No conversation yet.`; đọc lỗi thì ghi `Could not read this agent.` và để Keep. Kết quả được nhớ theo kích thước hội thoại, nên mở lại trang chỉ đọc lại agent có lượt mới. **Read again** ở đầu trang đọc lại cả những cái lỗi và thêm agent mới xuất hiện từ lúc mở trang.
+- **Đóng agent đang bận:** đặt Close cho agent đang làm hoặc đang hỏi thì chân trang báo ngay trước khi bấm (`<tên> is still working and will be stopped.` hoặc `<tên> is asking you; its question will be dropped.`); **Close N** đóng nó cùng các agent khác, không hỏi lại.
+- **Close N agents** (nút chính ở chân trang, `Close nothing` khi chưa chọn cái nào) đóng các hàng đặt Close, rồi đánh dấu giữ các hàng còn lại ở Keep: lần review sau chúng nằm trong **Kept earlier** và không bị đọc lại cho tới khi có lượt mới. Hàng đóng lỗi thì ở lại với dòng lỗi dưới nó và trang không thoát. Hội thoại đã đóng vẫn còn ở Conversations. **Cancel**, `Esc` và rời trang không đánh dấu gì.
+- **Mở một agent từ trang** (bấm tên hàng) hoặc từ sidebar thì Review giữ nguyên các lựa chọn của bạn, và nút ở app bar đổi thành **Back to review** để quay lại.
+
 ## Lưới terminal (2x2)
 
 Có thể xem tới **bốn** ô cùng lúc, mỗi ô là một agent **hoặc một terminal / tool** (một shell, lazygit cạnh agent đang sửa code).
