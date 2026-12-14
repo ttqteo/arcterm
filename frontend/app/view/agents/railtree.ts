@@ -52,8 +52,8 @@ export function moveCursorTo(s: RailTreeState, path: string): RailTreeState {
     return { ...s, selected: [path], anchor: path, cursor: path };
 }
 
-// A pinned file opened from above the tree: its folders open and the cursor lands on it, so Back from the File tab finds
-// where it lives
+// A pinned file opened from above the tree: its folders open and the cursor lands on it, so the tree shows where the
+// file lives
 export function revealRow(s: RailTreeState, path: string): RailTreeState {
     const expanded = [...s.expanded];
     for (let cut = path.indexOf("/"); cut !== -1; cut = path.indexOf("/", cut + 1)) {
@@ -63,6 +63,21 @@ export function revealRow(s: RailTreeState, path: string): RailTreeState {
         }
     }
     return { ...moveCursorTo(s, path), expanded };
+}
+
+// The tree follows the file the panel shows: `rel`, the file's path in this tree, is revealed as revealRow does (its
+// folders open, its row the one selected, under the cursor); null, a file outside the worktree (one under ~/.claude, say),
+// leaves no row selected and no cursor, with the open folders as they were. A state already as this would leave it comes
+// back as the same object, so an atom set from it does not re-render.
+export function followShown(s: RailTreeState, rel: string | null): RailTreeState {
+    const next = rel == null ? { ...s, selected: [], anchor: null, cursor: null } : revealRow(s, rel);
+    const same =
+        next.expanded.length === s.expanded.length && // a reveal only adds folders
+        next.selected.length === s.selected.length &&
+        next.selected.every((p, i) => p === s.selected[i]) &&
+        next.anchor === s.anchor &&
+        next.cursor === s.cursor;
+    return same ? s : next;
 }
 
 // New File / New Folder into `dir` ("" the root): `dir` and every folder above it open, so the name row shows as its first
