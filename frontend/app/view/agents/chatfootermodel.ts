@@ -1,9 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The words of the chat box's footer: the agent's model, how full its context is, and the permission mode Claude Code
-// shows on its own footer (read by tuiscreen.ts). Pure; chatfooter.tsx draws them.
+// The words of the chat box's footer: the agent's model, how full its context is, the permission mode Claude Code
+// shows on its own footer (read by tuiscreen.ts), and at the left the git branch and the session's total tokens. Pure;
+// chatfooter.tsx draws them.
 
+import { formatTokens } from "./agentsviewmodel";
 import type { ClaudeMode, EffortLevel } from "./tuiscreen";
 
 const modeLabels: Record<ClaudeMode, string> = {
@@ -46,6 +48,46 @@ export function footerParts(
         parts.push({ text: ctx, warn: contextWarn(contextPct) });
     }
     return parts;
+}
+
+export interface FooterLeft {
+    /** the git branch the agent works on; absent when none is known */
+    branch?: string;
+    /** the session's token total, cache reads included; absent when there is none */
+    total?: { text: string; title: string };
+}
+
+/**
+ * The footer's left part: the agent's git branch, then the session's total tokens ("main · 1.6M tokens"). Any branch
+ * shows, the default one too. A part with nothing to say is left out, so no branch leaves the total alone (and no
+ * `·`), and neither leaves null. `quiet` (asleep, or falling asleep: the line's left holds the moon and its words) and
+ * `compact` (a bubble's narrow window) leave the whole part out.
+ */
+export function footerLeft({
+    branch,
+    total,
+    quiet,
+    compact,
+}: {
+    branch: string | undefined;
+    total: number | undefined;
+    quiet: boolean;
+    compact: boolean;
+}): FooterLeft | null {
+    if (quiet || compact) {
+        return null;
+    }
+    const left: FooterLeft = {};
+    if (branch != null && branch !== "") {
+        left.branch = branch;
+    }
+    if (total != null && Number.isFinite(total) && total > 0) {
+        left.total = {
+            text: `${formatTokens(total)} tokens`,
+            title: `${total.toLocaleString("en-US")} tokens processed this session, cache reads included`,
+        };
+    }
+    return left.branch == null && left.total == null ? null : left;
 }
 
 // The model menu's choices, newest family first. A pick types `/model <id>` with the full model id, which Claude Code

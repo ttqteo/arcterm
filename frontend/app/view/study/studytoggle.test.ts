@@ -29,7 +29,7 @@ describe("studyToggleView", () => {
 
     it("on names every agent and carries the level beside it", () => {
         const v = studyToggleView(state({ englishonly: true, level: "Easy" }));
-        expect(v).toMatchObject({ on: true, text: "English only · all agents", level: "Easy" });
+        expect(v).toMatchObject({ on: true, text: "English", level: "Easy" });
     });
 
     it("on follows the level wavesrv holds", () => {
@@ -57,13 +57,11 @@ describe("studyToggleView", () => {
     describe("English hours (decision 17)", () => {
         it("on inside the hours names when they end", () => {
             const v = studyToggleView(state({ englishonly: true, until: "18:00", hours: "mon-fri 09:00-18:00" }))!;
-            expect(v).toMatchObject({ on: true, text: "English only · all agents · until 18:00", level: "Easy" });
+            expect(v).toMatchObject({ on: true, text: "English · until 18:00", level: "Easy" });
         });
 
         it("on inside the hours follows the end wavesrv names", () => {
-            expect(studyToggleView(state({ englishonly: true, until: "17:30" }))?.text).toBe(
-                "English only · all agents · until 17:30"
-            );
+            expect(studyToggleView(state({ englishonly: true, until: "17:30" }))?.text).toBe("English · until 17:30");
         });
 
         it("on inside the hours: the tip says when it ends and that a turn-off holds until the next working day", () => {
@@ -76,13 +74,13 @@ describe("studyToggleView", () => {
 
         it("on outside the hours is the label of today, with no end named", () => {
             const v = studyToggleView(state({ englishonly: true, hours: "mon-fri 09:00-18:00" }))!;
-            expect(v).toMatchObject({ on: true, text: "English only · all agents", level: "Easy" });
+            expect(v).toMatchObject({ on: true, text: "English", level: "Easy" });
             expect(v.title).not.toContain("18:00");
             expect(v.title).toMatch(/turn it off/i);
         });
 
         it("an empty until is no end", () => {
-            expect(studyToggleView(state({ englishonly: true, until: "" }))?.text).toBe("English only · all agents");
+            expect(studyToggleView(state({ englishonly: true, until: "" }))?.text).toBe("English");
         });
 
         it("off for today reads English: off for today, with no level", () => {
@@ -126,9 +124,7 @@ describe("studyToggleView", () => {
         });
 
         it("on wins over a stale offtoday, and off over a stale until", () => {
-            expect(studyToggleView(state({ englishonly: true, offtoday: true }))?.text).toBe(
-                "English only · all agents"
-            );
+            expect(studyToggleView(state({ englishonly: true, offtoday: true }))?.text).toBe("English");
             expect(studyToggleView(state({ englishonly: false, until: "18:00" }))?.text).toBe("English: off");
         });
     });

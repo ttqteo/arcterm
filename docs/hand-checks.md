@@ -395,7 +395,7 @@ Older parts: [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [pa
 - [ ] (arcterm) **English only leaves a project out** (`pkg/study/projects.go`, `offProjectFor` in `studytoggle.ts`):
   with English only on and `wsh study project off mit-thesis` run, an agent opened in `mit-thesis` (or a subfolder)
   shows `English: off in mit-thesis` under the chat box, its placeholder is the Vietnamese one, and a message gets no
-  correction note and a reply with no English context. An arcterm agent still shows `English only · all agents`.
+  correction note and a reply with no English context. An arcterm agent still shows `English`.
   Clicking the chip in the thesis agent puts it back (`wsh study project list` then shows none). Check also an agent
   whose roster project name differs from its folder: the chip may still say on while wavesrv leaves it out.
 - [ ] (arcterm) **A brainstorm's sidebar row: Approve and Keep talking** (`brainstormrowline.tsx`, `rowApproveAction` in
