@@ -25,6 +25,11 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **Double-click a resize edge for the default size** (`agentrailpanel.tsx` RailResizeGrip,
+  `diffpanel.tsx`, `brainstormrail.tsx`, `codesurface.tsx`, `codeeditorarea.tsx`; typecheck only). Drag each edge to a
+  new size, then double-click it: the right panel's wide tabs go to their default width, the Diff panel to 340 px and its
+  log split back to its default, the brainstorm rail to its first width, the Code sidebar to 280 px, the Code side column
+  to half. Each stays after a reload. A double-click does not leave a half-drag behind.
 - [ ] (arcterm) **Drag Boards and Other in By work** (`agentblocks.ts` insertInOrder, `agenttree.tsx` BlockDivider;
   `rail-blocks` passed but drags neither). Drag the Boards divider above a work block, then Other to the top: each lands
   where the accent line showed and stays after a reload. Drag another block below Other: it lands there. A block that asks

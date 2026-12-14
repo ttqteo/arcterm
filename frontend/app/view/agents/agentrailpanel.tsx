@@ -775,6 +775,8 @@ export function RailResizeGrip({ tab, width, max }: { tab: ResizableTab; width: 
             onPointerCancel={(e) => end(e, false)}
             onLostPointerCapture={(e) => end(e, false)}
             onKeyDown={onKeyDown}
+            onDoubleClick={() => globalStore.set(railWidthAtoms[tab], clampWideWidth(RAIL_WIDTHS[tab].def, max, tab))}
+            title="Drag to resize · double-click for the default width"
             className="group absolute inset-y-0 left-0 z-10 flex w-2 cursor-col-resize justify-start outline-none"
         >
             <span className="h-full w-px bg-transparent group-hover:bg-accent group-focus-visible:bg-accent" />

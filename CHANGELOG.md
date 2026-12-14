@@ -36,6 +36,8 @@ and a picture given to a line that is not big.
 ### Added
 
 - A board's drawings row has ‹ › buttons that step to the drawing before or after.
+- Double-click any resize edge to put the panel back to its default size: the right panel, the Diff panel and its
+  log split, the brainstorm rail, the Code sidebar and the Code side column.
 
 ### Changed
 
