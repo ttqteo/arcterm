@@ -638,6 +638,54 @@ func TestDurationRunMsPartialRunningPhase(t *testing.T) {
 	}
 }
 
+// workerFailedRow is the task-failed row HandleChildOutcome writes when a worker's exit fails its task.
+func workerFailedRow(taskID, runID, detail string, ts int64) waveobj.RunEvent {
+	ev := retainedEvent(waveobj.RunEventKindTaskFailed, taskID, ts)
+	ev.Detail, _ = json.Marshal(map[string]any{"taskid": taskID, "runid": runID, "lastfailurekind": FailureKindWorkerExit, "detail": detail})
+	return ev
+}
+
+// Run 40bd8364's t-1: its worker ran 18 minutes and died; the engine failed the task on the exit and left the worker's
+// run executing, so its phase had no end and status read 0 s of worker time. The failure ends the phase.
+func TestDurationRunMsOfAWorkerTheEngineFailedEndsAtTheFailure(t *testing.T) {
+	g := digestGroup(t, false, plainTasks())
+	setTaskStates(g, map[string]string{"t-0": TaskState_Failed})
+	g.Tasks[0].RunID = "run-t-0"
+	run := childRun("run-t-0", []waveobj.RunPhase{phase("execute", 2000, 0)})
+	run.Status = "executing"
+	retained := []waveobj.RunEvent{
+		workerFailedRow("t-0", "an-earlier-run", "earlier", 1500),
+		workerFailedRow("t-0", "run-t-0", "exited with code 1", 2000+18*60_000),
+	}
+	td := BuildDigest(digestSnapshot(g, []*waveobj.Run{run}, nil, retained, digestNow)).Durations.Tasks[0]
+	if td.RunMs != 18*60_000 || td.Partial {
+		t.Fatalf("a worker the engine failed ran until the failure, got %+v", td)
+	}
+}
+
+// status says why a failed task failed: its newest task-failed row's detail, unless a new attempt has started since
+func TestFailureDetailIsTheNewestFailureOfAFailedTask(t *testing.T) {
+	g := digestGroup(t, false, plainTasks())
+	setTaskStates(g, map[string]string{"t-0": TaskState_Failed, "t-1": TaskState_Failed, "t-2": TaskState_Pending})
+	retained := []waveobj.RunEvent{
+		workerFailedRow("t-0", "r-a", "exited with code 1 without reporting complete", 100),
+		retainedEvent(waveobj.RunEventKindTaskRetried, "t-0", 200),
+		workerFailedRow("t-0", "r-b", "exited with code 0 without reporting complete; its terminal ended: /exit", 300),
+		// t-1 failed, was retried, and failed again on a path that records no detail
+		workerFailedRow("t-1", "r-c", "stale", 100),
+		retainedEvent(waveobj.RunEventKindTaskSpawned, "t-1", 200),
+		retainedEvent(waveobj.RunEventKindTaskFailed, "t-1", 300),
+		workerFailedRow("t-2", "r-d", "not failed now", 100),
+	}
+	d := BuildDigest(digestSnapshot(g, nil, nil, retained, digestNow))
+	want := map[string]string{"t-0": "exited with code 0 without reporting complete; its terminal ended: /exit", "t-1": "", "t-2": ""}
+	for _, td := range d.Tasks {
+		if td.FailureDetail != want[td.TaskId] {
+			t.Errorf("%s failure detail = %q, want %q", td.TaskId, td.FailureDetail, want[td.TaskId])
+		}
+	}
+}
+
 func TestDurationMergeWait(t *testing.T) {
 	g := digestGroup(t, true, plainTasks())
 	setTaskStates(g, map[string]string{"t-0": TaskState_Done})
