@@ -8,6 +8,7 @@
 // own, never `bootWaveCore`. Keep that so: frontend/tauri/filewindowimports.test.ts fails when this page's static imports
 // reach the agents view, the boot, Monaco or xterm.
 
+import { globalStore } from "@/app/store/jotaiStore";
 import { initWshrpc } from "@/app/store/wshrpcutil";
 import { FileWindowApp } from "@/app/view/filewindow/filewindowapp";
 import { parseFileWindowQuery } from "@/app/view/filewindow/filewindowquery";
@@ -15,6 +16,7 @@ import { loadFonts } from "@/util/fontutil";
 import { setPlatform } from "@/util/platformutil";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Provider } from "jotai";
 import { createRoot } from "react-dom/client";
 import { hlog, installTauriApi, type InitData } from "./api";
 import "./tailwind.css";
@@ -74,8 +76,16 @@ async function boot(): Promise<void> {
         }
         // the route is this window's alone: one window's client never answers for another's
         initWshrpc(`filewindow:${getCurrentWindow().label}`, init.authKey || undefined);
+        // Under the store the cockpit renders under (cockpit-root.tsx): the shared pieces write `globalStore` (the ⋯ menu's
+        // `useMenuButton` sets `contextMenuAtom` there), so a hook that fell back to jotai's default store would never see it.
         root.render(
-            <FileWindowApp target={target} pinned={query.get("pinned") === "1"} mac={query.get("frame") === "mac"} />
+            <Provider store={globalStore}>
+                <FileWindowApp
+                    target={target}
+                    pinned={query.get("pinned") === "1"}
+                    mac={query.get("frame") === "mac"}
+                />
+            </Provider>
         );
     } catch (e) {
         hlog("FILE WINDOW BOOT ERROR: " + ((e as Error)?.stack ?? String(e)));
