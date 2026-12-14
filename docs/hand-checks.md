@@ -31,7 +31,7 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   header): the strip's width slides to nothing on a spring while the file's right edge follows it, the two never part,
   and the strip's own content (its header row, the rows) keeps its 250px and is clipped, not squeezed. Press Show
   file tree: the same in the other direction, the tree finding the open file's row. Drag the panel's grip across the
-  610px line while a file is open: the tree hides and shows with it. With reduced motion on in the system, the strip goes
+  611px line while a file is open (the tree shows from 611px, 610px and under it hides): the tree hides and shows with it. With reduced motion on in the system, the strip goes
   and comes at once. Opening the first file from the tree (an italic preview tab) and the preview turning real on a
   double click make no motion at all.
 - [ ] (arcterm) **Ctrl+Shift+Y hides the file tree on a Mac** (`bindings.ts` `agent:files-tree`; the key is `Ctrl:Shift:y`,

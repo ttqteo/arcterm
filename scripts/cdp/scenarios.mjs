@@ -42964,10 +42964,13 @@ const RWF_KEYS = [
     RWF_FILES_TREE_KEY,
     GRID_KEY,
 ];
-// RAIL_FILES_TREE_PX and RAIL_WIDE_MIN_PX (agentrailtabs.ts), mirrored: the tree strip beside an open file, and the file's
-// least width, which together are the narrowest panel that shows the tree (610px)
+// RAIL_FILES_TREE_PX, RAIL_WIDE_MIN_PX and RAIL_BORDER_PX (agentrailtabs.ts), mirrored: the tree strip beside an open file,
+// the file's least width, and the panel's own 1px border (CollapsibleRail's border-l), which together are the narrowest
+// panel that shows the tree (611px; at 610px the file would keep 359px)
 const RWF_TREE_PX = 250;
 const RWF_FILE_MIN_PX = 360;
+const RWF_BORDER_PX = 1;
+const RWF_TREE_MIN_PANEL_PX = RWF_TREE_PX + RWF_FILE_MIN_PX + RWF_BORDER_PX;
 // TREE_TOO_NARROW_TITLE (railfilesmode.ts), mirrored
 const RWF_TOO_NARROW = "The panel is too narrow to show the file tree";
 // the server's listing cap (maxListFiles, pkg/gitinfo/gitinfo.go), mirrored: agent C's repo holds one file more
@@ -43587,7 +43590,7 @@ const agentRailWorktreeFiles = {
             const focusTree8 = await rwfFocusTree(h);
             await key("Escape", "Escape", 27);
             const esc8 = await rwfView(h);
-            const leak8 = await h.ev(`(() => {
+            const leak8Page = await h.ev(`(() => {
                 const aside = ${RWF_ASIDE};
                 const file = aside?.querySelector("[data-rail-file]");
                 const abs = file?.getAttribute("data-rail-file") ?? "";
@@ -43597,11 +43600,26 @@ const agentRailWorktreeFiles = {
                     .map((r) => (r.getAttribute("data-rail-tree-row") ?? "").split("/").pop())
                     .filter((n) => n && !abs.includes(n));
                 return {
-                    names: names.length,
+                    names,
                     inText: names.filter((n) => text.includes(n)),
                     treeInside: file?.querySelector("[data-rail-tree], [data-rail-tree-row]") != null,
                 };
             })()`);
+            // A name the open file's own content holds is in its text whether or not the tree leaked (the fixture's .gitignore
+            // reads `build/`, and the tree has a build row), so it says nothing: read the file here and drop those names.
+            let own8 = null;
+            try {
+                own8 = esc8.file != null ? readFileSync(esc8.file, "utf8") : null;
+            } catch {
+                own8 = null;
+            }
+            const leak8 = {
+                own: own8 != null,
+                names: own8 == null ? 0 : leak8Page.names.filter((n) => !own8.includes(n)).length,
+                inText: own8 == null ? leak8Page.inText : leak8Page.inText.filter((n) => !own8.includes(n)),
+                droppedForOwnText: own8 == null ? [] : leak8Page.names.filter((n) => own8.includes(n)),
+                treeInside: leak8Page.treeInside,
+            };
             rec(
                 "8. Files: Hide file tree (the toggle, then Ctrl+Shift+Y) hides and shows the strip, the file widens by the strip's 250px, the panel keeps its width and agent.rail.filesTree is stored; Esc on a focused tree row leaves the file open, and none of the tree is inside the file",
                 before8.toggle?.label === "Hide file tree" && before8.toggle.pressed === "true" && !before8.toggle.disabled &&
@@ -43616,30 +43634,33 @@ const agentRailWorktreeFiles = {
             );
 
             // --- 8b. a narrow panel hides the tree and disables the toggle ---------------------------------------------------------
-            // 609px leaves the file 359 (under its 360 least), 610 leaves exactly 360. The width is set through the store, the
-            // grip's own stops being 16px apart
+            // 610px leaves the file 359 (610 less the panel's 1px border, less the 250px strip: under its 360 least), 611
+            // leaves exactly 360. The width is set through the store, the grip's own stops being 16px apart. The panel must
+            // measure the width asked for to the pixel: a looser wait could not tell 610 from 611.
+            const narrow8b = RWF_TREE_MIN_PANEL_PX - 1;
             const setWidth = (px) => rwfStore(h, `globalStore.set(R.railFilesWidthAtom, ${px}); return true;`);
-            const panelIs = (px) => polishWaitFor(h, `Math.abs((${RWF_ASIDE}?.getBoundingClientRect().width ?? 0) - ${px}) <= 2`, 5000);
+            const panelIs = (px) => polishWaitFor(h, `Math.round(${RWF_ASIDE}?.getBoundingClientRect().width ?? 0) === ${px}`, 5000);
             const max8b = await h.ev(`Number(${RWF_ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN)`);
-            const room8b = max8b >= RWF_TREE_PX + RWF_FILE_MIN_PX;
-            await setWidth(RWF_TREE_PX + RWF_FILE_MIN_PX - 1);
-            const at609 = room8b && (await panelIs(RWF_TREE_PX + RWF_FILE_MIN_PX - 1));
+            const room8b = max8b >= RWF_TREE_MIN_PANEL_PX;
+            await setWidth(narrow8b);
+            const at610 = room8b && (await panelIs(narrow8b));
             const gone8b = await rwfStripIs(h, false);
-            const v609 = await rwfView(h);
-            const stored609 = await h.ev(`localStorage.getItem(${JSON.stringify(RWF_FILES_TREE_KEY)})`);
-            await shot("8b-narrow-panel");
-            await setWidth(RWF_TREE_PX + RWF_FILE_MIN_PX);
-            const at610 = room8b && (await panelIs(RWF_TREE_PX + RWF_FILE_MIN_PX));
-            const back8b = await rwfStripIs(h, true);
             const v610 = await rwfView(h);
+            const stored610 = await h.ev(`localStorage.getItem(${JSON.stringify(RWF_FILES_TREE_KEY)})`);
+            await shot("8b-narrow-panel");
+            await setWidth(RWF_TREE_MIN_PANEL_PX);
+            const at611 = room8b && (await panelIs(RWF_TREE_MIN_PANEL_PX));
+            const back8b = await rwfStripIs(h, true);
+            const v611 = await rwfView(h);
             // the default again, for what follows
             await setWidth(780);
             rec(
-                "8b. Files: at 609px the tree hides and the toggle is disabled with the too-narrow title, agent.rail.filesTree unchanged; at 610px the tree shows again",
-                room8b && at609 && gone8b && v609.mode === "hidden" && v609.strip == null && v609.toggle?.disabled === true &&
-                    v609.toggle.title === RWF_TOO_NARROW && v609.toggle.pressed === "false" && stored609 === storedOn8 &&
-                    at610 && back8b && v610.mode === "shown" && v610.toggle?.disabled === false && (v610.toggle.title ?? "").startsWith("Hide file tree (") && rwfBeside(v610),
-                { max8b, at609, gone8b, v609, stored609, at610, back8b, v610 }
+                "8b. Files: at 610px (the file would keep 359 inside the panel's 1px border) the tree hides and the toggle is disabled with the too-narrow title, agent.rail.filesTree unchanged; at 611px (the file keeps 360) the tree shows again",
+                room8b && at610 && gone8b && v610.panel === narrow8b && v610.mode === "hidden" && v610.strip == null && v610.toggle?.disabled === true &&
+                    v610.toggle.title === RWF_TOO_NARROW && v610.toggle.pressed === "false" && stored610 === storedOn8 &&
+                    at611 && back8b && v611.panel === RWF_TREE_MIN_PANEL_PX && v611.mode === "shown" && v611.toggle?.disabled === false &&
+                    (v611.toggle.title ?? "").startsWith("Hide file tree (") && rwfBeside(v611),
+                { max8b, at610, gone8b, v610, stored610, at611, back8b, v611 }
             );
             const filesPx = before8.panel;
 
