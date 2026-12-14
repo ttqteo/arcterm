@@ -415,6 +415,26 @@ const PEER_QUERY = /^([a-z0-9][a-z0-9-]*):([0-9a-f-]*)$/;
 // the agents a machine's own list shows at most: it is the one list the query asks for, with no files under it
 export const PEER_MAX_ROWS = 12;
 
+/** The machine row a typed machine name stands for: the machine of that exact name, else the one machine whose name
+ *  starts with it (`d` or `desk` for `desktop-nnrea7h`); null when none does, or several do. */
+function machineFor(name: string, items: readonly RefItem[]): RefItem | null {
+    const machines = items.filter((it) => it.kind === "machine");
+    const exact = machines.find((it) => it.machine?.toLowerCase() === name);
+    if (exact != null) {
+        return exact;
+    }
+    const prefixed = machines.filter((it) => it.machine?.toLowerCase().startsWith(name));
+    return prefixed.length === 1 ? prefixed[0] : null;
+}
+
+// a machine's agents whose id starts with `id`, awake first, at most PEER_MAX_ROWS
+function machineAgents(machine: RefItem, id: string, items: readonly RefItem[]): RefItem[] {
+    return items
+        .filter((it) => it.kind === "peer" && it.machine === machine.machine && it.id.toLowerCase().startsWith(id))
+        .sort((a, b) => b.ts - a.ts)
+        .slice(0, PEER_MAX_ROWS);
+}
+
 /**
  * The rows the `@` query lists, at most REF_MAX_ROWS: with no query none (a bare `@` lists files, as it always has); a
  * query that names a kind lists that kind's items; a query written as `kind:<id>` lists that kind's items whose id
@@ -422,7 +442,9 @@ export const PEER_MAX_ROWS = 12;
  * holds every word of it, or whose label holds it once the spaces of both are taken out (`buildl` finds "Build Library"), diacritics aside in
  * both (`baó` finds "báo", the tone typed on the other vowel).
  * A query written as `<machine>:<id>` for a machine on the tailnet lists that machine's agents whose id starts with it,
- * awake first, at most PEER_MAX_ROWS.
+ * awake first, at most PEER_MAX_ROWS; the machine part may be any start of the name that only one machine has
+ * (`d:` for `desktop-nnrea7h:`). With one other machine, a machine word (`@m`) lists its agents the same way, or its
+ * row alone when it lists none (unreachable, or no agents).
  * A query that holds a `/` or a `.` is a path, and lists none. This machine's agents first, then the other machines and
  * their agents, runs, councils, conversations, initiatives and boards, each newest first.
  */
@@ -441,20 +463,18 @@ export function refMatches(query: string, items: readonly RefItem[]): RefItem[] 
             .slice(0, REF_MAX_ROWS);
     }
     const peer = PEER_QUERY.exec(q);
-    if (peer != null && items.some((it) => it.kind === "machine" && it.machine?.toLowerCase() === peer[1])) {
-        return items
-            .filter(
-                (it) =>
-                    it.kind === "peer" &&
-                    it.machine?.toLowerCase() === peer[1] &&
-                    it.id.toLowerCase().startsWith(peer[2])
-            )
-            .sort((a, b) => b.ts - a.ts)
-            .slice(0, PEER_MAX_ROWS);
+    const peerMachine = peer == null ? null : machineFor(peer[1], items);
+    if (peer != null && peerMachine != null) {
+        return machineAgents(peerMachine, peer[2], items);
     }
     // with no other machine on the tailnet, a machine word ("@mac", "@m") is the search it always was
     const named = queryKind(q);
-    const kind = named === "machine" && !items.some((it) => it.kind === "machine") ? null : named;
+    const machines = items.filter((it) => it.kind === "machine");
+    if (named === "machine" && machines.length === 1) {
+        const agents = machineAgents(machines[0], "", items);
+        return agents.length > 0 ? agents : machines;
+    }
+    const kind = named === "machine" && machines.length === 0 ? null : named;
     const hit = (it: RefItem) => {
         if (kind != null) {
             return it.kind === kind;
@@ -477,7 +497,7 @@ export function peerNote(query: string, items: readonly RefItem[]): string | nul
     if (peer == null) {
         return null;
     }
-    const machine = items.find((it) => it.kind === "machine" && it.machine?.toLowerCase() === peer[1]);
+    const machine = machineFor(peer[1], items);
     if (machine == null || refMatches(query, items).length > 0) {
         return null;
     }

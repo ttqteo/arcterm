@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In the chat box's `@` picker, `@m` lists your other machine's agents straight away, and `@d:` stands for the
+  machine whose name starts with `d`; the list is read when the box opens, so it shows without a wait.
+
 ## 1.18.14 — 2026-12-13
 
 ### Changed
