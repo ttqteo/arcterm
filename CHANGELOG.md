@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.22 — 2026-12-14
+
 ### Added
 
 - The block of your other machine in the Agent list has a project picker on its divider: pick `mit-thesis` and it
