@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The file pill of the chat message box (chateditor.tsx): a Lexical node that draws a file you @-mentioned as a chip (the
-// file's icon and its short name, the full path on hover) where the message holds `@<path>`. Its text is exactly that
+// file's icon and its short name, or `~/…` outside the agent's folders (mentionlabel.tsx), the full path on hover) where the message holds `@<path>`. Its text is exactly that
 // mention (`mentionText`), so the box's plain text, which is what the agent receives, never changes with how a pill is
 // drawn. Inline, and keyboard-selectable: Backspace beside it selects it (the accent ring), the next one deletes it.
 
@@ -22,7 +22,8 @@ import {
 } from "lexical";
 import type { JSX } from "react";
 import { mentionText } from "./chateditormodel";
-import { mentionBaseName } from "./filementiontokens";
+import { useMentionLabel } from "./mentionlabel";
+import { PathLabel } from "./pathlabel";
 
 export type SerializedFileMentionNode = Spread<{ path: string }, SerializedLexicalNode>;
 
@@ -30,6 +31,7 @@ function FileMentionPill({ nodeKey, path }: { nodeKey: NodeKey; path: string }) 
     const [editor] = useLexicalComposerContext();
     const [selected] = useLexicalNodeSelection(nodeKey);
     const dir = /[\\/]$/.test(path);
+    const label = useMentionLabel(path);
     // a click selects the pill alone, so Backspace or Delete takes it away whole
     const select = () => {
         editor.update(() => {
@@ -53,7 +55,7 @@ function FileMentionPill({ nodeKey, path }: { nodeKey: NodeKey; path: string }) 
             )}
         >
             <FileIcon path={dir ? path.replace(/[\\/]+$/, "") : path} dir={dir} size={13} />
-            <span className="truncate">{mentionBaseName(path)}</span>
+            <PathLabel label={label} />
         </span>
     );
 }
