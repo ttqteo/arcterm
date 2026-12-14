@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import { crc32 as zlibCrc32, deflateSync } from "node:zlib";
 import { SURFACE_LABEL } from "./attach.mjs";
 import { checks } from "./checks.mjs";
+import { fileMenuJs } from "./file-menu.mjs";
 import { narrationFeed } from "./narrationfeed.mjs";
 import {
     MEMORY_ASK_ERROR,
@@ -130,6 +131,7 @@ import laterSheetScenarios from "./scenarios-later-sheet.mjs";
 import chatVerdictHandoffScenarios from "./scenarios-chat-verdict-handoff.mjs";
 import chatCouncilScenarios from "./scenarios-chat-council.mjs";
 import chatSuggestCardScenarios from "./scenarios-chat-suggest-card.mjs";
+import sidebarReviewScenarios from "./scenarios-sidebar-review.mjs";
 import studyToggleScenarios from "./scenarios-study-toggle.mjs";
 import studyChatScenarios from "./scenarios-study-chat.mjs";
 import studyRailScenarios from "./scenarios-study-rail.mjs";
@@ -12540,10 +12542,8 @@ const codePlainDir = {
         rec("opening a file mounts the editor", editor === true, `editor=${editor}`);
         const diff = await h.ev(`document.querySelector('[data-code-view-mode="diff"]')?.disabled ?? null`);
         rec("the Diff toggle is disabled", diff === true, `disabled=${diff}`);
-        const blame = await h.ev(`(() => {
-            const b = document.querySelector('[data-code-blame-toggle]');
-            return b ? { disabled: b.disabled, title: b.title } : null;
-        })()`);
+        // Blame is a row of the path bar's ⋯ menu (fileheader.tsx)
+        const blame = await h.ev(fileMenuJs("document", "[data-code-blame-toggle]", "read"));
         rec(
             "the Blame toggle is disabled with its reason",
             blame?.disabled === true && /no change tracking/.test(blame?.title ?? ""),
@@ -12661,7 +12661,7 @@ const codeDiff = {
 
         // line review in the Diff surface replaced the path bar's one-line handoff
         const handoff = await h.ev(`(() => {
-            const bar = document.querySelector('[data-code-path]')?.parentElement;
+            const bar = document.querySelector('[data-code-path-bar]');
             if (!bar) return null;
             return [...bar.querySelectorAll('button')]
                 .map((b) => b.textContent.trim())
@@ -13075,7 +13075,7 @@ const codeBlame = {
         );
         rec("open the file in the run's landing tree", editor === true, `editor=${editor}`);
 
-        await h.ev(`document.querySelector('[data-code-blame-toggle]')?.click()`);
+        await h.ev(fileMenuJs("document", "[data-code-blame-toggle]", "click"));
         // the first blame after launch reads every landed run's commits to credit them
         await polishWaitFor(h, `${BLAME_ENTRIES}.length >= 3`, 40000);
         const rows = (await h.ev(BLAME_ROWS)) ?? [];
@@ -13143,14 +13143,15 @@ const codeBlame = {
 
         // the column draws beside the source editor only: Blame pressed in Diff switches to Source with it on, and back
         // in Diff the toggle reads unpressed while its setting stays on
-        const BLAME_PRESSED = `document.querySelector('[data-code-blame-toggle]')?.getAttribute('aria-pressed')`;
+        const blameIs = (column, checked) =>
+            `(async () => ${column ? "!!" : "!"}document.querySelector('[data-code-blame-column]') && (await ${fileMenuJs("document", "[data-code-blame-toggle]", "checked")}) === '${checked}')()`;
         await h.ev(`document.querySelector('[data-code-view-mode="diff"]')?.click()`);
         await polishWaitFor(h, `!!document.querySelector('[data-code-diff-target]')`, 5000);
-        await h.ev(`document.querySelector('[data-code-blame-toggle]')?.click()`);
-        const toSource = await polishWaitFor(h, `!!document.querySelector('[data-code-blame-column]') && ${BLAME_PRESSED} === 'true'`, 10000);
+        await h.ev(fileMenuJs("document", "[data-code-blame-toggle]", "click"));
+        const toSource = await polishWaitFor(h, blameIs(true, "true"), 10000);
         rec("Blame pressed in Diff switches to Source with the column on", toSource === true, `toSource=${toSource}`);
         await h.ev(`document.querySelector('[data-code-view-mode="diff"]')?.click()`);
-        const unpressed = await polishWaitFor(h, `!document.querySelector('[data-code-blame-column]') && ${BLAME_PRESSED} === 'false'`, 5000);
+        const unpressed = await polishWaitFor(h, blameIs(false, "false"), 5000);
         rec("in Diff the Blame toggle reads unpressed", unpressed === true, `unpressed=${unpressed}`);
         return steps;
     },
@@ -14564,7 +14565,8 @@ const codeTexPdf = {
             h.ev(
                 `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', altKey: true, bubbles: true }))`
             );
-        const wrapPressed = () => h.ev(`document.querySelector('[data-code-wrap]')?.getAttribute('aria-pressed')`);
+        // Wrap is a row of the path bar's ⋯ menu (fileheader.tsx)
+        const wrapPressed = () => h.ev(fileMenuJs("document", "[data-code-wrap]", "checked"));
 
         await h.goto("code");
         await open(join(ctx.cwd, "main.tex"));
@@ -14649,8 +14651,12 @@ const codeTexPdf = {
 
         const wrapDefault = await wrapPressed();
         await altZ();
-        await wait(`document.querySelector('[data-code-wrap]')?.getAttribute('aria-pressed') === 'false'`, 2000);
-        const wrapAfter = await wrapPressed();
+        // read through the ⋯ menu, which opens and closes on each read: one read at a time, not docReviewWait's `!!(expr)`
+        let wrapAfter = await wrapPressed();
+        for (let i = 0; i < 8 && wrapAfter !== "false"; i++) {
+            await new Promise((r) => setTimeout(r, 250));
+            wrapAfter = await wrapPressed();
+        }
         rec(
             "5. a .tex file wraps by default, and Alt+Z turns it off",
             wrapDefault === "true" && wrapAfter === "false",
@@ -24295,8 +24301,9 @@ const agentRailFileLink = {
             const link = railFile(${JSON.stringify(third)});
             link?.click();
             // a changed file opens on the File tab beside the terminal; its Open in Diff is the way to the Diff surface
-            const open = !!link && (await until(() => ${RAIL_LINK_RAIL}?.querySelector("[data-file-open-diff]")));
-            ${RAIL_LINK_RAIL}?.querySelector("[data-file-open-diff]")?.click();
+            // (a row of the header's ⋯ menu, fileheader.tsx)
+            const header = !!link && (await until(() => ${RAIL_LINK_RAIL}?.querySelector("[data-file-menu]")));
+            const open = !!header && (await ${fileMenuJs(RAIL_LINK_RAIL, "[data-file-open-diff]", "click")}) === true;
             const ok = open && (await until(() => selectedRows().length > 0));
             // the surface settles on the first file before a late claim could move it, so read after a beat
             await new Promise((r) => setTimeout(r, 1500));
@@ -40225,8 +40232,14 @@ const agentRailTabs = {
         const diff1b = await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-file-diff] .monaco-diff-editor .line-insert")`, 10000);
         const surface1b = await h.activeSurfaceLabel();
         const views1b = await h.ev(`[...(${RAIL_TABS_ASIDE}?.querySelectorAll("[data-file-view]") ?? [])].map((b) => b.dataset.fileView + (b.getAttribute("aria-pressed") === "true" ? "*" : ""))`);
-        const openDiff1b = await h.ev(`!!${RAIL_TABS_ASIDE}?.querySelector("[data-file-open-diff]")`);
+        const openDiff1b = (await h.ev(fileMenuJs(RAIL_TABS_ASIDE, "[data-file-open-diff]", "has"))) === true;
         await h.shot("cdp-shots/agent-rail-tabs-diff.png");
+        // the header's ⋯ menu open: copy items, Wrap and Pin with their state, Open in Diff
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector("[data-file-menu]")?.click()`);
+        await polishWaitFor(h, `!!document.querySelector("[data-file-open-diff]")`, 3000);
+        await h.shot("cdp-shots/agent-rail-file-menu.png");
+        await h.ev(`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }))`);
+        await polishWaitFor(h, `!document.querySelector("[data-menu-item]")`, 2000);
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-file-view="source"]')?.click()`);
         const source1b = await polishWaitFor(h, `!${RAIL_TABS_ASIDE}?.querySelector("[data-file-diff]") && !!${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] .monaco-editor")`, 8000);
         rec(
@@ -44798,8 +44811,9 @@ const CONSUMERS_STOP_WORKER =
     "Stop worker t-3 of run 85548d0b? Its task stops and is not retried; tasks after it wait until you Retry or Skip it in the run.";
 // → Sonnet on a working worker re-runs its task on Sonnet (sonnetRerunMessage): /model would wait for its turn
 const CONSUMERS_SONNET_RERUN = "Re-run worker t-3 of run 85548d0b on Sonnet?";
-const CONSUMERS_STOP_MINE = `End the session for "${CONSUMERS_MINE}"? This stops the agent and can't be undone.`;
-const CONSUMERS_STOP_LIVE = `End the session for "${CONSUMERS_LIVE}"? This stops the agent and can't be undone.`;
+// Archive's confirm (archiveAgentMessage): its words depend on the agent's state, so the dialog is found by the quoted name
+const CONSUMERS_STOP_MINE = `"${CONSUMERS_MINE}"`;
+const CONSUMERS_STOP_LIVE = `"${CONSUMERS_LIVE}"`;
 
 // One mock for the whole scenario. `mode` picks getconsumers' answer: "hold" keeps the poll waiting (the loading
 // state) until consumersMode moves on, "reading" answers `reading` (CONSUMERS_READING plus the throwaway tab),
@@ -45118,7 +45132,7 @@ const consumersPopover = {
         await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_MINE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Cancel"))?.click()`);
         const cancelled = await polishWaitFor(h, `!${consumersDialogExpr(CONSUMERS_STOP_MINE)} && !!${consumersRowExpr("fx-consumers-mine")}`, 3000);
         rec(
-            "9. Stop on an agent you opened asks the Close agent confirm; Cancel keeps it",
+            "9. Stop on an agent you opened asks the Archive confirm; Cancel keeps it",
             mineConfirm && cancelled,
             JSON.stringify({ mineConfirm, cancelled })
         );
@@ -45219,14 +45233,14 @@ const consumersPopover = {
         await polishWaitFor(h, `!!${consumersRowExpr(ctx.liveTabId)}`, 5000);
         await h.ev(`${consumersRowExpr(ctx.liveTabId)}?.querySelector("[data-consumer-stop]")?.click()`);
         const liveConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_LIVE)}`, 3000);
-        await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_LIVE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Close agent"))?.click()`);
+        await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_LIVE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Archive"))?.click()`);
         const liveTabOpen = async () =>
             (await h.rpc("workspacelist", null)).some((w) => (w.workspacedata?.tabids ?? []).includes(ctx.liveTabId));
         let liveGone = false;
         for (let i = 0; i < 25 && !(liveGone = !(await liveTabOpen())); i++) await settle(200);
         if (liveGone) ctx.liveTabClosed = true;
         rec(
-            "18. Stop on a live agent asks the Close agent confirm, and Close agent ends it: its tab leaves the workspace",
+            "18. Stop on a live agent asks the Archive confirm, and Archive ends it: its tab leaves the workspace",
             liveConfirm && liveGone,
             JSON.stringify({ liveConfirm, liveGone, tab: ctx.liveTabId })
         );
@@ -45468,7 +45482,7 @@ const consumersClosePicked = {
         rec("2. hovering a row shows its tick and only its", hover.idle && !hover.work, JSON.stringify({ at, ...hover }));
 
         await h.ev(`${cpProjectTick("notes")}?.click()`);
-        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 1 agent")`, 2000);
+        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 1 agent")`, 2000);
         const notes = await h.ev(`({
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z3: ${cpTick("fx-cp-z3")}?.getAttribute("aria-checked"),
@@ -45485,7 +45499,7 @@ const consumersClosePicked = {
         );
 
         await h.ev(`${CP_SLEEP_TICK}?.click()`);
-        const allSleeping = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 3 agents")`, 2000);
+        const allSleeping = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 3 agents")`, 2000);
         const picked = await h.ev(`({
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z2: ${cpTick("fx-cp-z2")}?.getAttribute("aria-checked"),
@@ -45496,14 +45510,14 @@ const consumersClosePicked = {
         })`);
         await h.shot("cdp-shots/consumers-close-picked-sleeping.png");
         rec(
-            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Close 3 agents",
+            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Archive 3 agents",
             allSleeping && picked.z1 === "true" && picked.z2 === "true" && picked.z3 === "true" && picked.head === "true" &&
                 picked.shown === 5 && /3 selected/.test(picked.bar ?? ""),
             JSON.stringify(picked)
         );
 
         await h.ev(`${cpTick("fx-cp-work")}?.click()`);
-        const withWork = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 4 agents · 1 working")`, 2000);
+        const withWork = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 4 agents · 1 working")`, 2000);
         await h.ev(`document.querySelector("[data-consumers-close-picked]")?.click()`);
         const asked = await polishWaitFor(h, `!!${consumersDialogExpr("Lumen is working")}`, 2000);
         await h.shot("cdp-shots/consumers-close-picked-confirm.png");
@@ -45518,9 +45532,9 @@ const consumersClosePicked = {
         );
 
         await h.ev(`${cpTick("fx-cp-work")}?.click()`);
-        await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 3 agents")`, 2000);
+        await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 3 agents")`, 2000);
         await h.ev(`document.querySelector("[data-consumers-close-picked]")?.click()`);
-        const toast = await polishWaitFor(h, consumersToastExpr("Closed 3 agents"), 3000);
+        const toast = await polishWaitFor(h, consumersToastExpr("Archived 3 agents"), 3000);
         const calls = await closed();
         const after = await h.ev(`({ bar: !!${CP_BAR}, dialog: !!${consumersDialogExpr("Closing stops")} })`);
         rec(
@@ -45739,11 +45753,11 @@ const agentSleep = {
         );
         rec(
             "1b. the sleeping row holds a hidden × named for it; the awake row has none",
-            row.close?.label === `Close ${AS_SLEEPING_NAME}` && row.close?.opacity === "0" && !row.awakeClose,
+            row.close?.label === `Archive ${AS_SLEEPING_NAME}` && row.close?.opacity === "0" && !row.awakeClose,
             JSON.stringify({ close: row.close, awakeClose: row.awakeClose })
         );
 
-        // 1c. hovered, the row shows its ×; a click asks first (Close agent), and Escape leaves the agent where it was
+        // 1c. hovered, the row shows its ×; a click asks first (Archive agent), and Escape leaves the agent where it was
         const AS_CLOSE = `document.querySelector('[data-agent-sleep-close="${AS_SLEEPING_ID}"]')`;
         const slBox = await h.ev(`(() => {
             const r = ${asRow(AS_SLEEPING_ID)}?.getBoundingClientRect();
@@ -45767,7 +45781,7 @@ const agentSleep = {
                 return { inside: r.left >= n.left - 0.5 && r.right <= n.right + 0.5, close: Math.round(r.right), box: Math.round(n.right) };
             })()`);
             await h.ev(`${AS_CLOSE}?.click()`);
-            const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Close agent")`;
+            const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Archive agent")`;
             closeAsked = await polishWaitFor(h, dialogUp, 3000);
             await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
             await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -62971,13 +62985,13 @@ const jobqueueRunTag = {
 // --- tree-multi-close: Close on the Agent tree's multi-selection. agent-tree-rail's fixture roster (a run's lead, two
 // askers, a scribe here made working) with the lead focused; Ctrl/Cmd+click picks rows, and the right-click menu of a
 // picked row offers one Close for them all, the picked lead's run whole (docs/superpowers/specs/
-// 2026-11-29-bulk-close-runs-design.md): "Close 1 run and 2 agents". The confirm is only read and cancelled: the
+// 2026-11-29-bulk-close-runs-design.md): "Archive 1 run and 2 agents". The confirm is only read and cancelled: the
 // fixture's tabs are not real, so nothing is closed. A pick turns select mode on: the select bar heads the tree, every
 // row shows its checkbox, Done or Escape leaves it, and a row's checkbox (shown on hover) picks that row alone.
 const TMC_TREE = `document.querySelector("[data-agent-tree]")`;
 const tmcRow = (id) => `${TMC_TREE}?.querySelector('[data-agent-row="${id}"]')`;
 // the picked lead's run (its lead alone open, working) and the wave asker and the scribe (made working)
-const TMC_CLOSE = "Close 1 run and 2 agents · 2 working";
+const TMC_CLOSE = "Archive 1 run and 2 agents · 2 working";
 
 const treeMultiClose = {
     name: "tree-multi-close",
@@ -63067,13 +63081,13 @@ const treeMultiClose = {
             const open2 = await polishWaitFor(h, menuOpen, 3000);
             const menu2 = await h.ev(`(() => {
                 const items = [...document.querySelectorAll("[data-context-menu] [data-menu-item]")];
-                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Close 1 run"));
+                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Archive 1 run"));
                 return { items: items.map((el) => el.getAttribute("data-menu-item")), close: close?.textContent.trim() ?? null };
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-menu.png");
             rec(
-                "2. the picked row's menu offers `Close 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
+                "2. the picked row's menu offers `Archive 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
                 c2 && open2 && menu2.items.includes(TMC_CLOSE) && !/in a run stay/.test(menu2.close ?? ""),
                 { c2, open2, menu2 }
             );
@@ -63085,18 +63099,18 @@ const treeMultiClose = {
                 el?.click();
                 return !!el;
             })()`);
-            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
+            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, 3000);
             const dialog3 = await h.ev(`(() => {
-                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close runs"));
+                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Archive runs"));
                 return d ? { text: d.textContent.replace(/\\s+/g, " ").trim(), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) } : null;
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-confirm.png");
             await escape();
-            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
+            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, 3000);
             const picked3 = await picked();
             rec(
-                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Close 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
+                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Archive 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
                 pressed3 &&
                     asked3 &&
                     /idle scribe and .+ are working, and ".+" is still going/.test(dialog3?.text ?? "") &&
@@ -63106,7 +63120,7 @@ const treeMultiClose = {
                 { pressed3, asked3, dialog3, gone3, picked3 }
             );
 
-            // 4. a row's menu with no multi-selection has no Close N (one row's own menu has Close agent). Done leaves select
+            // 4. a row's menu with no multi-selection has no Close N (one row's own menu has Archive). Done leaves select
             // mode first: in it a plain click picks
             const done4 = await h.ev(`(() => { const b = document.querySelector("[data-agent-select-done]"); b?.click(); return !!b; })()`);
             const barGone4 = await polishWaitFor(h, `!document.querySelector("[data-agent-select-bar]")`, 3000);
@@ -63117,8 +63131,8 @@ const treeMultiClose = {
             const menu4 = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((el) => el.getAttribute("data-menu-item"))`);
             await escape();
             rec(
-                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Close agent and no Close N agents",
-                done4 && barGone4 && c4 && open4 && menu4.includes("Close agent") && !menu4.some((x) => /^Close \d+ agents/.test(x ?? "")),
+                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Archive and no Archive N agents",
+                done4 && barGone4 && c4 && open4 && menu4.includes("Archive") && !menu4.some((x) => /^Archive \d+ agents/.test(x ?? "")),
                 { done4, barGone4, c4, open4, menu4 }
             );
 
@@ -81046,6 +81060,7 @@ export const SCENARIOS = [
     ...chatVerdictHandoffScenarios(CBR_KIT),
     ...chatCouncilScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),
+    ...sidebarReviewScenarios(CR_KIT),
     ...studyToggleScenarios(CR_KIT),
     ...studyChatScenarios(CR_KIT),
     ...studyRailScenarios(CR_KIT),

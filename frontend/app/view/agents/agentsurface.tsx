@@ -156,6 +156,7 @@ import {
     undock,
 } from "./railstore";
 import { projectFocusTarget } from "./railterminals";
+import { ReviewPage } from "./reviewpage";
 import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { isEndedWorkerId } from "./runlineage";
 import { shownServices } from "./serviceseen";
@@ -532,13 +533,36 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // its chat window opens, one at a time. Keyed on the board and on whether the focus is a bubble, not on the open set, so a
     // window the person folded stays folded while the focus stays; read the open set when it runs. A window the person
     // folded stays folded when the focus comes back to it, too (bubbleFoldedAtom), until they open it.
+    // A board coming on the stage opens with its chats folded to bubbles, the board filling the area: the focus already
+    // on one of its bubbles as it comes (the drawing agent's own board, a tree click) opens nothing. Only a focus move
+    // while the board stays opens a window. Keyed on the board with its bubbles drawn, as they can show a render after
+    // the board does; a new agent from the board's + opens its own window (chatbubblestore.ts sendDraft).
     const focusedBubble = agent != null && bubbles.includes(agent.id);
+    const bubbleBoard = bubbles.length > 0 ? stageKey : null;
+    const bubbleBoardRef = useRef<string | null | undefined>(undefined);
     useEffect(() => {
+        const fresh = bubbleBoardRef.current !== bubbleBoard;
+        bubbleBoardRef.current = bubbleBoard;
+        if (fresh) {
+            return;
+        }
         const id = windowToOpen(agent?.id, bubbles, globalStore.get(bubbleOpenAtom), globalStore.get(bubbleFoldedAtom));
         if (id != null) {
             toggleBubble(id);
         }
-    }, [stageKey, agent?.id, focusedBubble]);
+    }, [bubbleBoard, agent?.id, focusedBubble]);
+    // A board coming on the stage closes the right panel, so the board has the width; `d` opens it again. As the last
+    // board leaves the stage the panel goes back to how it was before the first came.
+    const railBeforeBoardRef = useRef<boolean | null>(null);
+    useEffect(() => {
+        if (stageKey != null) {
+            railBeforeBoardRef.current ??= globalStore.get(railVisibleAtom);
+            globalStore.set(railVisibleAtom, false);
+        } else if (railBeforeBoardRef.current != null) {
+            globalStore.set(railVisibleAtom, railBeforeBoardRef.current);
+            railBeforeBoardRef.current = null;
+        }
+    }, [stageKey]);
     // Fold: the window shrinks into its bubble and goes, and the keyboard goes to the bubble at once (the button that held
     // it goes with the window)
     const foldToBubble = (id: string) => {
@@ -1612,8 +1636,8 @@ function seedTerminalName(blockId: string) {
     });
 }
 
-// A council, a project's Overview, a pair's conversation and a held agent take the centre column; the terminal
-// stack stays mounted beside them
+// A council, a project's Overview, a pair's conversation, a held agent and the review of the sidebar take the centre
+// column; the terminal stack stays mounted beside them
 function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclude<CenterMode, "terminal"> }) {
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1623,6 +1647,8 @@ function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclud
                 <ProjectOverview model={model} />
             ) : mode === "pair" ? (
                 <PairPane model={model} />
+            ) : mode === "review" ? (
+                <ReviewPage model={model} />
             ) : (
                 <HeldPane model={model} />
             )}

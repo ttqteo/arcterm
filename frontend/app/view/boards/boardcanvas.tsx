@@ -65,9 +65,9 @@ import {
     drawingInView,
     drawingShapes,
     drawingsOf,
+    drawingToFit,
     drawingViewport,
     isFollowing,
-    opensFitted,
     rowState,
     stepDrawing,
     type Drawing,
@@ -263,10 +263,13 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     const pointerSigRef = useRef("");
     // the wrapper, which Copy view reads Excalidraw's canvas from
     const rootRef = useRef<HTMLDivElement>(null);
-    // How the board opens, set as the file loads: a board never opened here, or left following its newest drawing when a
-    // newer one has landed since, is fitted to that drawing (fitOnOpen, pending until the view has a size); any other
-    // returns to the pan and zoom it was left at (opensFitted).
-    const fitOnOpenRef = useRef(false);
+    // How the board opens, set as the file loads: fitted to one whole drawing (drawingToFit: the newest, or the earlier
+    // one it was left on), pending until the view has a size; a board with no drawing opens at the view it was left at.
+    const fitOnOpenRef = useRef<string | null>(null);
+    // The drawing the opening fitted and the canvas size it fitted at: kept fitted as the canvas resizes (the right panel
+    // closing as the board comes on the stage widens it) until the person moves the view (a press, the wheel, a key, a
+    // pick).
+    const openFitRef = useRef<{ id: string; width: number; height: number } | null>(null);
     const startViewRef = useRef<BoardViewport | null>(null);
     // the first frame has placed the view where the board opens; until then a change publishes nothing
     const openedRef = useRef(false);
@@ -435,6 +438,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         if (api == null) {
             return;
         }
+        openFitRef.current = null;
         stopEasing();
         const st = api.getAppState();
         const from: Viewport = { zoom: st.zoom.value, scrollX: st.scrollX, scrollY: st.scrollY };
@@ -526,17 +530,37 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         }
     }
 
-    // a board that opens fitted to its newest drawing is placed once its view has a size; the change that placing
-    // causes publishes the row (syncView)
+    // a board opening fitted to a drawing is placed once its view has a size; the change that placing causes publishes
+    // the row (syncView)
     function placeOpening(): void {
         const api = apiRef.current;
-        if (api == null || !fitOnOpenRef.current) {
+        const id = fitOnOpenRef.current;
+        if (api == null || id == null) {
             return;
         }
-        const newest = drawingsOf(api.getSceneElements()).at(-1);
-        if (newest == null || fitDrawing(newest, true)) {
-            fitOnOpenRef.current = false;
+        const drawings = drawingsOf(api.getSceneElements());
+        const d = drawings.find((x) => x.id === id) ?? drawings.at(-1);
+        if (d == null || fitDrawing(d, true)) {
+            fitOnOpenRef.current = null;
+            const st = api.getAppState();
+            openFitRef.current = d == null ? null : { id: d.id, width: st.width, height: st.height };
         }
+    }
+
+    // the canvas resized while the opening's fit still stands: fit that drawing again at the new size. True when it did
+    // (the change that causes publishes the row).
+    function keepOpeningFit(elements: readonly ExcalidrawElement[], appState: AppState): boolean {
+        const kept = openFitRef.current;
+        if (kept == null || (kept.width === appState.width && kept.height === appState.height)) {
+            return false;
+        }
+        const d = drawingsOf(elements).find((x) => x.id === kept.id);
+        if (d == null || !fitDrawing(d, true)) {
+            openFitRef.current = null;
+            return false;
+        }
+        openFitRef.current = { id: d.id, width: appState.width, height: appState.height };
+        return true;
     }
 
     // The drawings row, the drawing in view, the drawing the selection names and following, from the scene and view as
@@ -546,8 +570,11 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         if (!openedRef.current || easingRef.current != null || appState.width === 0 || appState.height === 0) {
             return;
         }
-        if (fitOnOpenRef.current) {
+        if (fitOnOpenRef.current != null) {
             placeOpening();
+            return;
+        }
+        if (keepOpeningFit(elements, appState)) {
             return;
         }
         const drawings = drawingsOf(elements);
@@ -570,7 +597,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             vp?.scrollY !== appState.scrollY ||
             vp?.zoom !== appState.zoom.value ||
             vp?.following !== following ||
-            vp?.newest !== newest
+            vp?.newest !== newest ||
+            vp?.inView !== inView
         ) {
             globalStore.set(vpAtom, {
                 scrollX: appState.scrollX,
@@ -578,6 +606,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 zoom: appState.zoom.value,
                 following,
                 newest,
+                inView,
             });
         }
         const rowAtom = boardDrawingsAtom(boardId);
@@ -752,6 +781,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     // that did not move, so a drag that pans never does
     const pressRef = useRef<{ x: number; y: number } | null>(null);
     function onPointerDownCapture(e: ReactPointerEvent<HTMLDivElement>): void {
+        openFitRef.current = null;
         pressRef.current = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
     }
     function onPointerUpCapture(e: ReactPointerEvent<HTMLDivElement>): void {
@@ -853,8 +883,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                     return;
                 }
                 const left = globalStore.get(boardViewportAtom(boardId));
-                fitOnOpenRef.current = opensFitted(drawingsOf(scene.elements), left);
-                startViewRef.current = fitOnOpenRef.current ? null : left;
+                fitOnOpenRef.current = drawingToFit(drawingsOf(scene.elements), left);
+                startViewRef.current = fitOnOpenRef.current != null ? null : left;
                 revRef.current = read.rev;
                 sceneRef.current = scene;
                 setInitial(scene);
@@ -1310,6 +1340,10 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             data-board-part={part ?? ""}
             onKeyDownCapture={onKeyDownCapture}
             onPointerDownCapture={onPointerDownCapture}
+            // the wheel moves the view: the opening's fit no longer follows the canvas's size
+            onWheelCapture={() => {
+                openFitRef.current = null;
+            }}
             onPointerUpCapture={onPointerUpCapture}
             onPointerMove={onPointerMove}
             onPointerLeave={unglowLink}

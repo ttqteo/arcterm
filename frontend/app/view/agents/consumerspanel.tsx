@@ -1225,7 +1225,7 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
                                 Clear
                             </DialogButton>
                             <DialogButton
-                                variant="danger"
+                                variant="primary"
                                 data-consumers-close-picked
                                 className="px-[10px] py-[5px] text-[12px]"
                                 onClick={closePicked}

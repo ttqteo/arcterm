@@ -19,6 +19,7 @@ const CHROME: MonacoChrome = {
     lineHighlight: "#171c22",
     added: "#3fb950",
     removed: "#f85149",
+    ground: "#0d1014",
 };
 
 describe("monacoThemeFromTokens", () => {
@@ -103,10 +104,18 @@ describe("monacoThemeFromTokens", () => {
         expect(monacoThemeFromTokens(TOKENS, CHROME, false).colors["editor.background"]).toBe("#fefefe");
     });
 
-    it("keeps the existing minimap/sticky-scroll chrome values", () => {
-        const t = monacoThemeFromTokens(TOKENS, CHROME, true);
-        expect(t.colors["minimap.background"]).toBe("#00000077");
-        expect(t.colors["editorStickyScroll.background"]).toBe("#00000055");
+    it("keeps the existing minimap chrome value", () => {
+        expect(monacoThemeFromTokens(TOKENS, CHROME, true).colors["minimap.background"]).toBe("#00000077");
+    });
+
+    // a see-through sticky header drew the pinned def line on top of the code scrolling under it
+    it("paints the sticky-scroll header opaque, in the ground under the editor", () => {
+        expect(monacoThemeFromTokens(TOKENS, CHROME, true).colors["editorStickyScroll.background"]).toBe("#0d1014");
+        const translucent = monacoThemeFromTokens(TOKENS, { ...CHROME, ground: "#0d101480" }, true);
+        expect(translucent.colors["editorStickyScroll.background"]).toBe("#0d1014");
+        const noGround = monacoThemeFromTokens(TOKENS, { ...CHROME, ground: null }, true);
+        expect(noGround.colors["editorStickyScroll.background"]).toBe("#000000");
+        expect(monacoThemeFromTokens(TOKENS, CHROME, false).colors["editorStickyScroll.background"]).toBe("#fefefe");
     });
 
     it("selects the light base when dark is false", () => {

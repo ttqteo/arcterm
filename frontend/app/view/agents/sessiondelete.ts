@@ -38,6 +38,36 @@ export function deleteSessionMessage(task: string): string {
     return `Delete session '${taskLabel(task)}'? Its transcript moves to ~/.arc/trash and is purged after 7 days; the session will no longer be in claude --resume.`;
 }
 
+// An open agent's two ways out (agentactions.ts): Archive stops it and keeps its conversation in History, where the reopen
+// chord brings it back; Delete stops it and moves its transcript to the trash, as Delete session does an ended one.
+export const ARCHIVE_LABEL = "Archive";
+export const DELETE_AGENT_LABEL = "Delete";
+
+type DeletableAgent = { kind?: string; agent?: string; transcriptPath?: string; runId?: string };
+
+// a Claude agent with a transcript, outside a run: only a Claude transcript goes to the trash, and a run's lead or worker
+// shares its run with the others, so deleting one alone leaves the run half there
+export function canDeleteAgent(vm: DeletableAgent): boolean {
+    return vm.kind !== "terminal" && vm.agent === "claude" && (vm.transcriptPath ?? "") !== "" && vm.runId == null;
+}
+
+// what Archive's confirm says: a working agent loses its turn, and only a transcript can come back
+export function archiveAgentMessage(
+    vm: { name: string; state?: string; transcriptPath?: string },
+    reopenKeys: string
+): string {
+    const keep = vm.transcriptPath
+        ? `The conversation stays in History, and ${reopenKeys} reopens it.`
+        : "It has no conversation to keep yet.";
+    return vm.state === "working"
+        ? `"${vm.name}" is working. Archiving stops its turn now. ${keep}`
+        : `Archive "${vm.name}"? It stops the agent. ${keep}`;
+}
+
+export function deleteAgentMessage(name: string): string {
+    return `Stop "${name}" and delete its conversation? The transcript moves to ~/.arc/trash and is purged after 7 days. It leaves History and claude --resume.`;
+}
+
 // Move the session to the trash, take its row out now (the reload below re-reads only the first page, and the row may
 // sit on an older one), then reload the archive. The server refuses a session that is still
 // running (or a path that is not a Claude transcript) and says why; that message is shown as it came. onDeleted runs

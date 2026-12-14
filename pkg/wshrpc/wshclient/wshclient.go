@@ -2124,6 +2124,17 @@ func ResumeRunCommand(w *wshutil.WshRpc, data wshrpc.CommandPauseRunData, opts *
 	return err
 }
 
+// command "reviewsidebar", wshserver.ReviewSidebarCommand
+func ReviewSidebarCommand(w *wshutil.WshRpc, data wshrpc.CommandReviewSidebarData, opts *wshrpc.RpcOpts) chan wshrpc.RespOrErrorUnion[wshrpc.SidebarReviewResult] {
+	return sendRpcRequestResponseStreamHelper[wshrpc.SidebarReviewResult](w, "reviewsidebar", data, opts)
+}
+
+// command "reviewsidebarkeep", wshserver.ReviewSidebarKeepCommand
+func ReviewSidebarKeepCommand(w *wshutil.WshRpc, data wshrpc.CommandReviewSidebarKeepData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "reviewsidebarkeep", data, opts)
+	return err
+}
+
 // command "reviewtokenestimates", wshserver.ReviewTokenEstimatesCommand
 func ReviewTokenEstimatesCommand(w *wshutil.WshRpc, data wshrpc.CommandReviewTokenEstimatesData, opts *wshrpc.RpcOpts) (*wshrpc.CommandReviewTokenEstimatesRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandReviewTokenEstimatesRtnData](w, "reviewtokenestimates", data, opts)

@@ -253,6 +253,17 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
             }
         }
     };
+    // back to the width the rail takes before any drag
+    const resetWidth = () => {
+        setStored(null);
+        if (!place.slotted) {
+            try {
+                localStorage.removeItem(WIDTH_KEY);
+            } catch (e) {
+                console.warn("brainstorm rail: clearing the stored width failed", e);
+            }
+        }
+    };
 
     // the tiles' columns follow the inner width of the groups' box, which the drag changes every frame
     const [measureRef, , innerRect] = useDimensionsWithCallbackRef<HTMLDivElement>();
@@ -360,8 +371,9 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
                     role="separator"
                     aria-orientation="vertical"
                     aria-label="Resize the rail"
-                    title="Drag to resize"
+                    title="Drag to resize · double-click for the default width"
                     data-brainstorm-rail-handle
+                    onDoubleClick={resetWidth}
                     onPointerDown={startDrag}
                     onPointerMove={moveDrag}
                     onPointerUp={endDrag}

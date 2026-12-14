@@ -14,8 +14,10 @@ import {
     parseUnread,
     sameCounts,
     seenAtSight,
+    seenUnlessHeld,
     stillShown,
     unreadLabel,
+    unreadMenuChoice,
     unreadTotal,
     viewingIds,
 } from "./unreadagents";
@@ -255,6 +257,27 @@ describe("seenAtSight", () => {
         const seen = seenAtSight(new Set(["a"]), new Set(["a"]));
         const counts = nextUnread(new Map([["a", 2]]), new Map([["a", "working"]]), [{ id: "a", state: "idle" }], seen);
         expect(counts.get("a")).toBe(3);
+    });
+});
+
+describe("seenUnlessHeld", () => {
+    it("keeps an agent marked unread in view from being read at sight", () => {
+        const seen = seenUnlessHeld(new Set(["a", "b"]), new Set(["b"]));
+        const counts = nextUnread(new Map([["b", 1]]), new Map(), roster({ a: "idle", b: "idle" }), seen);
+        expect(counts.get("b")).toBe(1);
+        expect([...seen]).toEqual(["a"]);
+    });
+});
+
+describe("unreadMenuChoice", () => {
+    it("offers read once there is a count, and unread only where a count would stay", () => {
+        expect(unreadMenuChoice(2, { id: "a", state: "idle" }, noIds)).toBe("read");
+        expect(unreadMenuChoice(0, { id: "a", state: "idle" }, noIds)).toBe("unread");
+        expect(unreadMenuChoice(0, { id: "a", state: "working" }, noIds)).toBe("unread");
+        expect(unreadMenuChoice(0, { id: "a", state: "asking" }, noIds)).toBeNull();
+        expect(unreadMenuChoice(0, { id: "a", state: "idle" }, new Set(["a"]))).toBeNull();
+        expect(unreadMenuChoice(0, { id: "a", state: "idle", startError: "x" }, noIds)).toBeNull();
+        expect(unreadMenuChoice(0, { id: "a", state: "idle", exitedBeforeSession: true }, noIds)).toBeNull();
     });
 });
 
