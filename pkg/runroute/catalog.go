@@ -148,15 +148,17 @@ func enumerateClaude(ctx context.Context) ([]ModelEntry, error) {
 		}
 		break
 	}
-	if defaultModel := claudeSettingsDefault(); defaultModel != "" {
+	if defaultModel := ClaudeSettingsModel(); defaultModel != "" {
 		entries = append([]ModelEntry{{Runtime: "claude", Model: defaultModel, Default: true}}, entries...)
 	}
 	return entries, nil
 }
 
-// claudeSettingsDefault reads the operator's own model choice from ~/.claude/settings.json, the
-// same file claude reads — that is the "CLI default" picker row.
-func claudeSettingsDefault() string {
+// ClaudeSettingsModel reads the operator's own model choice from ~/.claude/settings.json, the
+// same file claude reads — that is the "CLI default" picker row, and the model a launch with no
+// --model runs on. "" when the file names none or cannot be read. A file read, cheap enough to call
+// on every New agent dialog open (GetClaudeSettingsModelCommand), unlike the cached catalog.
+func ClaudeSettingsModel() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""

@@ -6,6 +6,8 @@ package runroute
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -279,5 +281,32 @@ func TestCatalogKeepsStaleOnProbeFailure(t *testing.T) {
 	}
 	if got := ModelsForRuntime(context.Background(), "opencode"); len(got) != 0 {
 		t.Fatalf("garbage with no usable stale cache must yield free-form-only, got %d", len(got))
+	}
+}
+
+// ClaudeSettingsModel is the New agent dialog's Default label (GetClaudeSettingsModelCommand): settings.json's model
+// key, trimmed, and "" for no key, no file or a file that does not parse.
+func TestClaudeSettingsModel(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if got := ClaudeSettingsModel(); got != "" {
+		t.Fatalf("no settings.json: got %q, want \"\"", got)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ raw, want string }{
+		{`{"model": " claude-opus-5-5 "}`, "claude-opus-5-5"},
+		{`{"model": "opus", "theme": "dark"}`, "opus"},
+		{`{"theme": "dark"}`, ""},
+		{`{not json`, ""},
+	} {
+		if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(c.raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := ClaudeSettingsModel(); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.raw, got, c.want)
+		}
 	}
 }

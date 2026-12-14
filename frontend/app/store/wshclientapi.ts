@@ -1218,6 +1218,12 @@ export class RpcApiType {
         return client.wshRpcCall("getclaudesession", data, opts);
     }
 
+    // command "getclaudesettingsmodel" [call]
+    GetClaudeSettingsModelCommand(client: WshClient, opts?: RpcOpts): Promise<string> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getclaudesettingsmodel", null, opts);
+        return client.wshRpcCall("getclaudesettingsmodel", null, opts);
+    }
+
     // command "getconsumers" [call]
     GetConsumersCommand(client: WshClient, opts?: RpcOpts): Promise<CommandGetConsumersRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getconsumers", null, opts);

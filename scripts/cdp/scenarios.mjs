@@ -28694,13 +28694,58 @@ const launcherScenario = {
             `[...document.querySelectorAll('[data-launcher-model-menu] [data-launcher-model-item]')].map((b) => b.getAttribute('data-launcher-model-item'))`
         );
         await h.shot("cdp-shots/launcher-14-model-menu.png");
+        // 29a. Default names the model ~/.claude/settings.json gives it (GetClaudeSettingsModelCommand, re-read as the menu
+        // opens): the button reads "Model: Default · Opus 5.5" and the Default row's note "Opus 5.5 · settings.json", or a
+        // bare Default and "Claude Code decides" when the file names none. The file is whatever this machine's is, so the
+        // words are checked against the read that landed; a forced empty read then shows the no-model words on the button.
+        await polishNap(300);
+        const defaultWords = () =>
+            h.ev(`(async () => {
+                ${agentPageFixtures.PAGE_LIB}
+                const L = await mod("app/view/agents/launcherstore.ts");
+                const M = await mod("app/view/agents/launchermodel.ts");
+                const settings = globalStore.get(L.claudeSettingsModelAtom);
+                const btn = ${LAUNCHER}?.querySelector('[data-launcher-model]');
+                return {
+                    settings,
+                    button: btn?.querySelector('span')?.textContent ?? null,
+                    wantButton: "Model: " + M.launchModelLabel("default", settings),
+                    note: document.querySelector('[data-launcher-model-menu] [data-launcher-model-item="default"]')?.textContent ?? null,
+                    wantNote: "Default" + M.defaultModelNote(settings),
+                };
+            })()`);
+        const withSettings = await defaultWords();
+        await launcherPress(h, "Escape");
+        await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
+        const noModel = await h.ev(`(async () => {
+            ${agentPageFixtures.PAGE_LIB}
+            const L = await mod("app/view/agents/launcherstore.ts");
+            const before = globalStore.get(L.claudeSettingsModelAtom);
+            globalStore.set(L.claudeSettingsModelAtom, "");
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const button = ${LAUNCHER}?.querySelector('[data-launcher-model] span')?.textContent ?? null;
+            globalStore.set(L.claudeSettingsModelAtom, before);
+            return { button };
+        })()`);
+        rec(
+            "29a. Default names settings.json's model on the button (Model: Default · <name>) and in its row's note, and a bare Default with none",
+            withSettings.button === withSettings.wantButton &&
+                withSettings.note === withSettings.wantNote &&
+                (withSettings.settings === "" ? withSettings.button === "Model: Default" : withSettings.button.startsWith("Model: Default · ")) &&
+                noModel.button === "Model: Default",
+            JSON.stringify({ withSettings, noModel })
+        );
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+        await polishWaitFor(h, `!!document.querySelector('[data-launcher-model-menu]')`, 2000);
         await launcherPress(h, "Escape");
         const menuShut = await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
         const dialogStays = await h.ev(`!!${LAUNCHER}`);
         const cycled = [];
+        const cycledWords = [];
         for (let i = 0; i < 6; i++) {
             await launcherPress(h, "m", { alt: true });
             cycled.push(await modelNow());
+            cycledWords.push(await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model] span')?.textContent ?? null`));
         }
         // the open menu's 2 picks the second current model, and shuts it
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
@@ -28725,7 +28770,7 @@ const launcherScenario = {
         const keptPick = await modelNow();
         const keptEffort = await effortNow();
         rec(
-            "29. Claude Code's title row shows the Model menu on Default with Default and the four current models; Esc shuts it, not the dialog; Alt+M cycles them and wraps; 2 picks Opus 5.5; Effort picks High; Terminal hides it and Claude Code brings both picks back",
+            "29. Claude Code's title row shows the Model menu on Default with Default and the four current models; Esc shuts it, not the dialog; Alt+M cycles them (each named, Default with settings.json's model) and wraps; 2 picks Opus 5.5; Effort picks High; Terminal hides it and Claude Code brings both picks back",
             modelOpened === "default" &&
                 JSON.stringify(menuItems) ===
                     JSON.stringify(["default", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) &&
@@ -28733,6 +28778,8 @@ const launcherScenario = {
                 dialogStays &&
                 JSON.stringify(cycled) ===
                     JSON.stringify(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "default", "claude-fable-5-2"]) &&
+                JSON.stringify(cycledWords) ===
+                    JSON.stringify(["Model: Fable 5.2", "Model: Opus 5.5", "Model: Sonnet 5.5", "Model: Haiku 5.5", withSettings.wantButton, "Model: Fable 5.2"]) &&
                 digitPick === "claude-opus-5-5" &&
                 digitShut &&
                 effortShown &&
@@ -28740,7 +28787,7 @@ const launcherScenario = {
                 hiddenOnTerminal &&
                 keptPick === "claude-opus-5-5" &&
                 keptEffort === "high",
-            JSON.stringify({ modelOpened, menuItems, menuShut, dialogStays, cycled, digitPick, digitShut, effortShown, effortPicked, hiddenOnTerminal, keptPick, keptEffort })
+            JSON.stringify({ modelOpened, menuItems, menuShut, dialogStays, cycled, cycledWords, digitPick, digitShut, effortShown, effortPicked, hiddenOnTerminal, keptPick, keptEffort })
         );
 
         await h.ev(`(async () => {

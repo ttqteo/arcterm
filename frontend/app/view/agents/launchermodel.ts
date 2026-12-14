@@ -7,7 +7,7 @@
 // agent:baseargs and a reopen keeps them, and never touches ~/.claude/settings.json. Pure; launchermodel.test.ts covers
 // it.
 
-import { currentModelId, EFFORT_CHOICES, MODEL_CHOICES, MORE_MODEL_CHOICES } from "./chatfootermodel";
+import { currentModelId, EFFORT_CHOICES, MODEL_CHOICES, modelChipLabel, MORE_MODEL_CHOICES } from "./chatfootermodel";
 import { splitCommandLine } from "./launch";
 import type { EffortLevel } from "./tuiscreen";
 
@@ -19,11 +19,27 @@ export type LaunchEffort = "default" | EffortLevel;
 // the picks Alt+M steps through: Default, then the four current models
 export const LAUNCH_MODELS: LaunchModel[] = ["default", ...MODEL_CHOICES.map((c) => c.id)];
 
-export function launchModelLabel(model: LaunchModel): string {
+// The model Default runs on, read from the `model` key of ~/.claude/settings.json (GetClaudeSettingsModelCommand): the
+// menu's name for a known id or family alias ("claude-opus-5-5" and "opus" read "Opus 5.5"), else the id as written.
+// null when settings.json names none: Claude Code then picks its own.
+export function settingsModelName(settingsModel: string): string | null {
+    const id = settingsModel.trim();
+    return id === "" ? null : modelChipLabel(id);
+}
+
+// The button's word for a pick: Default names the model settings.json gives it ("Default · Opus 5.5"), if any.
+export function launchModelLabel(model: LaunchModel, settingsModel = ""): string {
     if (model === "default") {
-        return "Default";
+        const resolved = settingsModelName(settingsModel);
+        return resolved == null ? "Default" : `Default · ${resolved}`;
     }
     return [...MODEL_CHOICES, ...MORE_MODEL_CHOICES].find((c) => c.id === model)?.label ?? model;
+}
+
+// The Default row's note: the model it runs on and where that comes from, else that Claude Code decides.
+export function defaultModelNote(settingsModel: string): string {
+    const resolved = settingsModelName(settingsModel);
+    return resolved == null ? "Claude Code decides" : `${resolved} · settings.json`;
 }
 
 export function launchEffortLabel(effort: LaunchEffort): string {

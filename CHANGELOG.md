@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- New agent's Model button names the model Default runs on, from the `model` in `~/.claude/settings.json`
+  ("Model: Default · Opus 5.5"), and the Default row in its menu says where it comes from. Default still adds no
+  `--model`, and an edit to settings.json shows the next time you open the menu.
+
 ## 1.18.15 — 2026-12-14
 
 ### Added
