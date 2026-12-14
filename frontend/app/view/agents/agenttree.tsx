@@ -34,6 +34,7 @@ import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import {
     AppWindow,
+    Archive,
     ArrowDown,
     ArrowRight,
     ArrowUp,
@@ -43,9 +44,11 @@ import {
     BookmarkCheck,
     Bot,
     Check,
+    CheckCheck,
     ChevronDown,
     ChevronRight,
     ChevronUp,
+    CircleDot,
     CirclePause,
     Clock,
     Columns2,
@@ -112,7 +115,13 @@ import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "../library/boarddelete";
 import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/boardrename";
 import { showLibraryBoard } from "../library/librarystore";
 import { activeNavRows } from "./activenav";
-import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
+import {
+    confirmCloseAgents,
+    confirmCloseProject,
+    confirmCloseRun,
+    confirmCloseSession,
+    confirmDeleteAgent,
+} from "./agentactions";
 import { blockDropTarget, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
 import {
     centerModeAtom,
@@ -369,6 +378,7 @@ import {
     subagentExpanded,
     visibleSubagents,
 } from "./session-models/sessionviewmodel";
+import { ARCHIVE_LABEL, canDeleteAgent, DELETE_AGENT_LABEL } from "./sessiondelete";
 import { sessionsArchiveAtom } from "./sessionsarchivestore";
 import { openSettingsSection } from "./settingsstore";
 import { startingMeta, type StartingRun } from "./startingrunsmodel";
@@ -406,8 +416,8 @@ import {
 } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
 import { blockOrderAtom, setAgentItems, treeModeAtom, treeOrderAtom } from "./treeviewstore";
-import { unreadLabel } from "./unreadagents";
-import { unreadAgentsAtom } from "./unreadagentsstore";
+import { nestedIds, unreadLabel, unreadMenuChoice } from "./unreadagents";
+import { markAllRead, markLastTurnUnread, unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking } from "./wakingstore";
 import { folderName } from "./worktreegone";
 import { goneTerminalIdsAtom } from "./worktreegonestore";
@@ -602,6 +612,27 @@ function runMenuItems(
     return { items, danger };
 }
 
+// Mark as read for an agent with unread turns, Mark as unread for one without (its last finished turn counts again).
+// Left out where a count would be dropped at once (unreadMenuChoice): an agent asking, a run's worker, a dead launch.
+function unreadMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
+    const count = globalStore.get(unreadAgentsAtom).get(agent.id) ?? 0;
+    const agents = globalStore.get(model.agentsAtom);
+    const choice = unreadMenuChoice(count, agent, nestedIds(globalStore.get(model.lineageAtom), agents));
+    if (choice === "read") {
+        return [{ label: "Mark as read", icon: <CheckCheck size={15} />, click: () => markAllRead(agent.id) }];
+    }
+    if (choice === "unread") {
+        return [
+            {
+                label: "Mark as unread",
+                icon: <CircleDot size={15} />,
+                click: () => markLastTurnUnread(model, agent.id),
+            },
+        ];
+    }
+    return [];
+}
+
 // Wake for a sleeping agent, Sleep for an awake idle one that the server may sleep: a terminal, a background agent,
 // a codex agent and anything a run owns (its engine wakes and ends those) are refused there, so the menu leaves
 // them out. A failed Wake toasts here; Sleep owns its confirm and toasts in sleepWithConfirm.
@@ -720,8 +751,34 @@ function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMe
     ];
 }
 
+// An open agent's way out, last in its menus: Archive (a plain row: the conversation stays in History and the reopen chord
+// brings it back), then a red Delete for a Claude agent outside a run (canDeleteAgent). A run's worker passes noDelete: it
+// shares its run with the others. `from` names the menu in the [close] lines.
+function archiveMenuItems(model: AgentsViewModel | undefined, agent: AgentVM, from: string): ContextMenuItem[] {
+    return [
+        {
+            label: ARCHIVE_LABEL,
+            icon: <Archive size={15} />,
+            // not while a wake relaunches it (confirmCloseSession refuses then too)
+            enabled: !isWaking(agent.id),
+            click: () => confirmCloseSession(agent, model, from),
+        },
+        ...(canDeleteAgent(agent)
+            ? [
+                  {
+                      label: DELETE_AGENT_LABEL,
+                      icon: <Trash2 size={15} />,
+                      danger: true,
+                      enabled: !isWaking(agent.id),
+                      click: () => confirmDeleteAgent(agent, from),
+                  },
+              ]
+            : []),
+    ];
+}
+
 // An agent's row menu, which ParentRow and the agent's cell in a split row (SplitCell) share. A lead's row is also its
-// run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Close agent. The lead's terminal is
+// run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Archive. The lead's terminal is
 // the row itself. `later` is whether its transcript is marked to read later. `selection` is what the row's menu offers for
 // the agents picked with it (Discuss together, from two).
 function agentRowMenuItems(
@@ -746,26 +803,20 @@ function agentRowMenuItems(
         idMenuItem(agent),
         ...(lead == null ? [pinMenuItem(model, agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
+        ...unreadMenuItems(model, agent),
         ...moveToBlockMenuItems(model, agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
         ...(runMenu != null ? [{ type: "separator" } as const, ...runMenu.items] : []),
         { type: "separator" },
         ...(runMenu?.danger ?? []),
-        {
-            label: "Close agent",
-            icon: <X size={15} />,
-            danger: true,
-            // not while a wake relaunches it (confirmCloseSession refuses then too)
-            enabled: !isWaking(agent.id),
-            click: () => confirmCloseSession(agent, model, "tree menu"),
-        },
+        ...archiveMenuItems(model, agent, "tree menu"),
     ];
 }
 
 // A board bubble's right-click menu (chatbubbleview.tsx BubbleStack): its chat window first (open or fold it, show the agent
 // alone off the board), then the agent's own items that make sense away from its tree row (no Rename: its box is the
-// row's), Remove from board, and Close agent last.
+// row's), Remove from board, and Archive (and Delete) last.
 export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
     const open = globalStore.get(bubbleOpenAtom).has(agent.id);
     return [
@@ -789,29 +840,19 @@ export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): Context
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
         { type: "separator" },
-        {
-            label: "Close agent",
-            icon: <X size={15} />,
-            danger: true,
-            enabled: !isWaking(agent.id),
-            click: () => confirmCloseSession(agent, model, "bubble menu"),
-        },
+        ...archiveMenuItems(model, agent, "bubble menu"),
     ];
 }
 
 // The short menu of a run's worker or stage row (WorkerRow, StageRow) and of its cell in a split row: the split items
-// (none once the task is `ended`, whose transcript has no terminal to split), a separator, Close agent.
+// (none once the task is `ended`, whose transcript has no terminal to split), a separator, Archive. No Delete: a worker
+// shares its run (canDeleteAgent says no for any agent with a runId).
 function taskRowMenuItems(model: AgentsViewModel, agent: AgentVM, ended = false): ContextMenuItem[] {
     const split = ended ? [] : splitMenuItem(model, agent);
     return [
         ...split,
         ...(split.length > 0 ? [{ type: "separator" as const }] : []),
-        {
-            label: "Close agent",
-            icon: <X size={15} />,
-            danger: true,
-            click: () => confirmCloseSession(agent, undefined, "tree menu"),
-        },
+        ...archiveMenuItems(undefined, agent, "tree menu"),
     ];
 }
 
@@ -2199,7 +2240,6 @@ function ParentRow({
             {/* a lead's run that landed and still holds sessions: the same ✓, closing the whole run (on the session
                 that started it instead, while that one is open) */}
             {lead != null ? <LandedClose model={model} run={lead.run} variant="chip" /> : null}
-            <ServerMark servers={servers} ports />
             {cols}
         </>
     );
@@ -2404,6 +2444,13 @@ function ParentRow({
                         {badges}
                     </div>
                 )}
+                {/* the dev servers it left running, on a line of their own: on the second line the ports fought the
+                    model, the branch and the columns for room, and most of them went into `+N` */}
+                {servers.length > 0 ? (
+                    <div data-agent-server-line={agent.id} className={cn(CONVERSATION_META, "mt-[3px]")}>
+                        <ServerMark servers={servers} ports />
+                    </div>
+                ) : null}
                 <PermissionRowLine
                     agentId={agent.id}
                     perm={perm}
@@ -2552,9 +2599,8 @@ function RunRow({
             { type: "separator" },
             ...runMenu.danger,
             {
-                label: "Close run",
-                icon: <X size={15} />,
-                danger: true,
+                label: "Archive run",
+                icon: <Archive size={15} />,
                 click: () => confirmCloseRun(run.title, tabIds),
             },
         ];
@@ -2949,14 +2995,7 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
         if (agent == null) {
             return;
         }
-        const items: ContextMenuItem[] = [
-            {
-                label: "Close agent",
-                icon: <X size={15} />,
-                danger: true,
-                click: () => confirmCloseSession(agent, undefined, "tree menu"),
-            },
-        ];
+        const items: ContextMenuItem[] = archiveMenuItems(undefined, agent, "tree menu");
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
     return (
@@ -3202,8 +3241,8 @@ function SleepingCloseButton({
                 confirmCloseSession(agent, model, "tree sleeping ×");
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            title="Close this sleeping agent"
-            aria-label={`Close ${agent.name}`}
+            title="Archive this sleeping agent"
+            aria-label={`Archive ${agent.name}`}
             className={cn(
                 "pointer-events-none absolute top-1/2 flex h-[18px] -translate-y-1/2 w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
                 marked ? "right-[4px]" : "right-0",
@@ -5866,12 +5905,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     click: () => showCouncilSetupWithAgents(seats, model),
                 });
             }
-            // from two on: one row's own menu has Close agent
+            // from two on: one row's own menu has Archive
             if (picked.length >= 2 && closable.agents.length + closable.runs.length > 0) {
                 items.push({
                     label: closePickedLabel(closable.agents, closable.runs),
-                    icon: <X size={15} />,
-                    danger: true,
+                    icon: <Archive size={15} />,
                     click: () => closePicked(closable),
                 });
             }

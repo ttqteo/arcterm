@@ -26,8 +26,10 @@ export interface BoardViewport {
     zoom: number;
     // the newest drawing is the one in view, so a new one is fitted as it lands
     following?: boolean;
-    // the newest drawing when the view was kept: a board reopened following it is fitted only to a newer one (opensFitted)
+    // the newest drawing when the view was kept
     newest?: string | null;
+    // the drawing in view when the view was kept: a board reopened off the newest is fitted to it again (drawingToFit)
+    inView?: string | null;
 }
 
 // null = not read yet

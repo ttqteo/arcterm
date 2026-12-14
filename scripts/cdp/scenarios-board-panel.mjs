@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
+import { fileMenuJs } from "./file-menu.mjs";
 import { installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures.mjs";
 
 const NAME = "board-panel";
@@ -213,7 +214,6 @@ export default function (kit) {
                             quote: inBoard("[data-md-quote]"),
                             plus: inBoard("[data-md-plus]"),
                             tray: inBoard("[data-md-tray]"),
-                            diff: inBoard("[data-file-open-diff]"),
                         },
                         panelA: panels[${q(A)}] ?? null,
                         panelBoard: panels[${q(OWNER)}] ?? null,
@@ -305,6 +305,9 @@ export default function (kit) {
                 await polishNap(400);
                 const s = await state();
                 await h.ev(`(getSelection().removeAllRanges(), true)`);
+                // Open in Diff is a row of the header's ⋯ menu (fileheader.tsx), read with the menu open
+                const offersDiff = await h.ev(fileMenuJs(`document.querySelector(${q(BOARD_PANEL)})`, "[data-file-open-diff]", "has"));
+                s.agentOnly.diff = offersDiff === true ? 1 : 0;
                 const opened = s.panelBoard?.files?.[0]?.current ?? null;
                 const c = checks();
                 c.is("the file on show", norm(s.file).endsWith(`/${NOTE}`), s.file);
@@ -312,6 +315,7 @@ export default function (kit) {
                 c.eq("resolved against P2's root", norm(opened?.root), norm(ctx.rootB));
                 c.eq("focus still on A", s.focus, A);
                 c.eq("A's panel untouched", s.panelA, before);
+                c.eq("the file header's ⋯ menu opens", offersDiff !== null, true);
                 c.eq("nothing toward an agent", s.agentOnly, { comment: 0, quote: 0, plus: 0, tray: 0, diff: 0 });
                 await shot("3-board-file");
                 rec(name, c, s);

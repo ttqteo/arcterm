@@ -39,10 +39,29 @@ and a picture given to a line that is not big.
   sidebar for you: a small model reads each one and writes what it did and what is left, and suggests Close or Keep.
   Flip any agent's Close / Keep switch, then one press closes the ones set to Close. The ones you keep rest in "Kept
   earlier" until they have a new turn. <!-- try: review-sidebar --> <!-- big --> <!-- shot: 1.19.0-sidebar-review.webp -->
+- A board's drawings row has ‹ › buttons that step to the drawing before or after.
+- Right-click an agent in the sidebar to Mark as unread, or Mark as read when it has unread turns.
+- Double-click any resize edge to put the panel back to its default size: the right panel, the Diff panel and its
+  log split, the brainstorm rail, the Code sidebar and the Code side column.
 
 ### Changed
 
+- Close agent is now called Archive: it stops the agent and keeps its conversation in History, where `Ctrl+Shift+T`
+  brings it back. Under it, a red Delete stops a Claude agent and moves its conversation to the trash in one step
+  (not for an agent in a run). Picked rows, finished runs, a landed run's ✓ and the Chat chip say Archive too.
 - In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
+- The ports of an agent's running dev servers sit on their own line in the sidebar, so more of them show.
+- A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the
+  view fits a whole drawing instead of the pan and zoom you left. The panel comes back as it was when the board closes.
+- A file's header in Code and in the agent panel's File tab is quieter and the same in both: the path reads as folders
+  and a bold file name (a folder in Code shows it in Files), Preview, Source and Diff are icons, and Wrap, Blame, Pin,
+  Back to the top, Open in Diff and the copy items moved into a `⋯` menu that shows what is on and its key.
+
+### Fixed
+
+- In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.
+- Usage no longer sits on grey placeholders for 15–25 seconds the first time you open it after arcterm starts: arcterm
+  reads the last four weeks of history in the background a couple of minutes after it starts.
 
 ## 1.18.18 — 2026-12-14
 

@@ -195,6 +195,29 @@ export function stillShown(ids: ReadonlySet<string>, shown: ReadonlySet<string>)
 /** Pure: the agents in view whose count goes to 0 at sight, those showing their terminal. One showing Chat is left out
  *  of it (`chatShown`): its Chat counts its turns down as it reads them, and a turn that ends while you read further up
  *  still adds one. */
+/** Pure: what a row menu offers for the agent's unread count. "read" once it has a count; "unread" for one whose turns
+ *  count (nextUnread's rules: not asking, not nested, its launch did not die); null where a count would be dropped at
+ *  once, so the item would do nothing. */
+export function unreadMenuChoice(
+    count: number,
+    agent: UnreadAgent,
+    nested: ReadonlySet<string>
+): "read" | "unread" | null {
+    if (count > 0) {
+        return "read";
+    }
+    if (agent.state === "asking" || nested.has(agent.id) || agent.startError || agent.exitedBeforeSession) {
+        return null;
+    }
+    return "unread";
+}
+
+/** Pure: the agents read at sight (seenAtSight) less those the person marked unread while on screen (unreadHoldAtom):
+ *  a mark on an agent in view showing its terminal stays until the agent leaves the screen. */
+export function seenUnlessHeld(seen: ReadonlySet<string>, held: ReadonlySet<string>): Set<string> {
+    return new Set([...seen].filter((id) => !held.has(id)));
+}
+
 export function seenAtSight(viewing: ReadonlySet<string>, chatShown: ReadonlySet<string>): Set<string> {
     return new Set([...viewing].filter((id) => !chatShown.has(id)));
 }

@@ -21,9 +21,12 @@ vi.mock("./sessionsarchivestore", () => ({
 }));
 
 import {
+    archiveAgentMessage,
+    canDeleteAgent,
     canDeleteSession,
     confirmDeleteSession,
     DELETE_SESSION_LABEL,
+    deleteAgentMessage,
     deleteSession,
     deleteSessionMessage,
     type DeletableSession,
@@ -59,6 +62,50 @@ describe("canDeleteSession", () => {
     });
     it("is false when there is no transcript to move", () => {
         expect(canDeleteSession(session({ transcriptpath: "" }))).toBe(false);
+    });
+});
+
+describe("canDeleteAgent", () => {
+    const vm = { agent: "claude", transcriptPath: "/home/u/.claude/projects/p/abc.jsonl" };
+    it("is true for an open Claude agent with a transcript", () => {
+        expect(canDeleteAgent(vm)).toBe(true);
+        expect(canDeleteAgent({ ...vm, kind: "background" })).toBe(true);
+    });
+    it("is false for a terminal, another runtime, or no transcript yet", () => {
+        expect(canDeleteAgent({ ...vm, kind: "terminal" })).toBe(false);
+        expect(canDeleteAgent({ ...vm, agent: "pi" })).toBe(false);
+        expect(canDeleteAgent({ ...vm, agent: undefined })).toBe(false);
+        expect(canDeleteAgent({ ...vm, transcriptPath: "" })).toBe(false);
+        expect(canDeleteAgent({ agent: "claude" })).toBe(false);
+    });
+    it("is false for a run's lead or worker", () => {
+        expect(canDeleteAgent({ ...vm, runId: "run-1" })).toBe(false);
+    });
+});
+
+describe("archiveAgentMessage", () => {
+    it("says a working agent loses its turn, and how to reopen it", () => {
+        expect(
+            archiveAgentMessage({ name: "fix-build", state: "working", transcriptPath: "/t.jsonl" }, "Ctrl+Shift+T")
+        ).toBe(
+            '"fix-build" is working. Archiving stops its turn now. The conversation stays in History, and Ctrl+Shift+T reopens it.'
+        );
+    });
+    it("asks plainly for an idle agent, and promises nothing without a transcript", () => {
+        expect(archiveAgentMessage({ name: "a", state: "idle", transcriptPath: "/t.jsonl" }, "K")).toBe(
+            'Archive "a"? It stops the agent. The conversation stays in History, and K reopens it.'
+        );
+        expect(archiveAgentMessage({ name: "a", state: "idle" }, "K")).toBe(
+            'Archive "a"? It stops the agent. It has no conversation to keep yet.'
+        );
+    });
+});
+
+describe("deleteAgentMessage", () => {
+    it("says it stops the agent and where the transcript goes", () => {
+        expect(deleteAgentMessage("fix-build")).toBe(
+            'Stop "fix-build" and delete its conversation? The transcript moves to ~/.arc/trash and is purged after 7 days. It leaves History and claude --resume.'
+        );
     });
 });
 

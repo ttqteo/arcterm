@@ -6,13 +6,13 @@ import {
     drawingInView,
     drawingNumber,
     drawingShapes,
+    drawingToFit,
     drawingViewport,
     drawingsOf,
     isFollowing,
     isFrame,
     isModelFrame,
     markModelFrame,
-    opensFitted,
     rowState,
     stepDrawing,
     type BoardDrawings,
@@ -248,38 +248,32 @@ describe("drawingViewport", () => {
     });
 });
 
-describe("opensFitted", () => {
+describe("drawingToFit", () => {
     const d1 = drawing("d1", 1, 0, 0, 800, 500);
     const d2 = drawing("d2", 2, 900, 0, 1500, 400);
     const view = { scrollX: -120, scrollY: 40, zoom: 1.6 };
 
     it("fits a board never opened here to its newest drawing", () => {
-        expect(opensFitted([d1], null)).toBe(true);
+        expect(drawingToFit([d1, d2], null)).toBe("d2");
     });
 
-    it("returns to the view it was left in when no drawing landed since, even left on the newest one", () => {
-        // a board of one drawing is always on its newest: panned and zoomed there, it reopened fitted
-        expect(opensFitted([d1], { ...view, following: true, newest: "d1" })).toBe(false);
-        expect(opensFitted([d1, d2], { ...view, following: true, newest: "d2" })).toBe(false);
+    it("fits the newest drawing when it was left following, even with none newer since", () => {
+        expect(drawingToFit([d1], { ...view, following: true, inView: "d1" })).toBe("d1");
+        expect(drawingToFit([d1, d2], { ...view, following: true, inView: "d1" })).toBe("d2");
     });
 
-    it("fits the drawing that landed while it was closed, when it was left following", () => {
-        expect(opensFitted([d1, d2], { ...view, following: true, newest: "d1" })).toBe(true);
+    it("fits the earlier drawing it was left on, whatever landed since", () => {
+        expect(drawingToFit([d1, d2], { ...view, following: false, inView: "d1" })).toBe("d1");
     });
 
-    it("returns to an earlier drawing it was left on, whatever landed since", () => {
-        expect(opensFitted([d1, d2], { ...view, following: false, newest: "d1" })).toBe(false);
+    it("fits the newest when the drawing it was left on is gone, or none was kept", () => {
+        expect(drawingToFit([d1, d2], { ...view, following: false, inView: "gone" })).toBe("d2");
+        expect(drawingToFit([d1, d2], { ...view, following: false })).toBe("d2");
     });
 
-    it("fits a view left before the newest drawing was kept with it, when it was following", () => {
-        expect(opensFitted([d1], { ...view, following: true })).toBe(true);
-        // a view kept with no `following` at all
-        expect(opensFitted([d1], { ...view, following: undefined })).toBe(false);
-    });
-
-    it("never fits a board with no drawings: there is nothing to fit to", () => {
-        expect(opensFitted([], null)).toBe(false);
-        expect(opensFitted([], { ...view, following: true, newest: "d1" })).toBe(false);
+    it("fits nothing on a board with no drawings", () => {
+        expect(drawingToFit([], null)).toBeNull();
+        expect(drawingToFit([], { ...view, following: false, inView: "d1" })).toBeNull();
     });
 });
 

@@ -29,6 +29,9 @@ export interface MonacoChrome {
     lineHighlight: string | null;
     added: string | null;
     removed: string | null;
+    // the opaque ground under the transparent editor: the sticky-scroll header paints it, or the code it covers
+    // shows through the header's text
+    ground: string | null;
 }
 
 // the selection is the theme's accent, not surface-selected: that is a row tint one step above the panel, and at
@@ -67,11 +70,17 @@ export function monacoThemeFromTokens(
     for (const scope of PUNCT_SCOPES) {
         add(scope, tokens.punct);
     }
+    const editorBg = dark ? "#00000000" : "#fefefe";
     const colors: Record<string, string> = {
         // transparent background lets the surface chrome show through; opaque on light
-        "editor.background": dark ? "#00000000" : "#fefefe",
-        // carried over from the original scaffold so the minimap/sticky scroll do not regress
-        "editorStickyScroll.background": "#00000055",
+        "editor.background": editorBg,
+        // the sticky header sits over the lines that scroll under it, so it must be opaque: a see-through one
+        // (#00000055 before 2026-12-14) drew the pinned def line on top of the code beneath it
+        "editorStickyScroll.background": dark
+            ? chrome.ground != null
+                ? colord(chrome.ground).alpha(1).toHex()
+                : "#000000"
+            : editorBg,
         "minimap.background": "#00000077",
         focusBorder: "#00000000",
     };
@@ -126,6 +135,7 @@ export function readChromeRoles(root: HTMLElement): MonacoChrome {
         lineHighlight: cssVar(root, "--color-surface-hover"),
         added: cssVar(root, "--color-diff-added"),
         removed: cssVar(root, "--color-diff-removed"),
+        ground: cssVar(root, "--color-background"),
     };
 }
 
@@ -147,6 +157,7 @@ export function useSyncMonacoTheme(): void {
             lineHighlight: vars["--color-surface-hover"],
             added: cssVar(root, "--color-diff-added"),
             removed: cssVar(root, "--color-diff-removed"),
+            ground: vars["--color-background"],
         };
         const tokens = readSyntaxTokens(document.documentElement);
         let cancelled = false;

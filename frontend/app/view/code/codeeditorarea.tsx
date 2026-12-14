@@ -138,6 +138,11 @@ export function CodeEditorArea({ model }: { model: AgentsViewModel }) {
                         onPointerMove={onGripMove}
                         onPointerUp={onGripUp}
                         onPointerCancel={onGripUp}
+                        onDoubleClick={() => {
+                            setRatio(0.5);
+                            writeSideRatio(0.5);
+                        }}
+                        title="Drag to resize · double-click to split in half"
                         className="group relative z-10 flex w-2 flex-none cursor-col-resize items-center justify-center"
                     >
                         <span className="h-full w-px bg-edge-mid group-hover:bg-accent" />
