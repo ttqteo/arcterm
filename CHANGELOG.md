@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.17 — 2026-12-14
+
 ### Added
 
 - **Context popover** in Chat: click the ring at the right of the footer to see what fills the context, as a stacked bar
