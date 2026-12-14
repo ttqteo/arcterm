@@ -84,6 +84,7 @@ import {
     applyContextPanel,
     openFileInPanel,
     railPanelsAtom,
+    railShownAtom,
     railTabDefaultAtom,
     selectRailTab,
 } from "./agentrailstore";
@@ -980,11 +981,27 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         // keyed on autoTab, not `has` (a new object each render): it changes exactly when `has` asks for another tab
     }, [agent.id, autoTab]);
     const shown = shownTab(panel, has);
-    // File, Transcript, Council and Summary keep a dragged width (one, shared); Overview, Files, Changes, Decided, Ask,
-    // Brainstorm, Initiative and Study share one fixed width, so moving between them never resizes the panel
+    // File, Council, Ask, Summary and Changes share one dragged width, Transcript keeps its own, and so does Brainstorm
+    // (the question being answered, wider by default); each shows the resize grip (wideTabOf). Overview, Files, Decided,
+    // Initiative and Study share one fixed width, so moving between them never resizes the panel
     const wideTab: ResizableTab = wideTabOf(shown) ?? "file";
     const fixedWidth = wideTabOf(shown) == null;
     const wide = useWideWidth(wideTab);
+    // tell Chat what this rail draws and whose it is (railShows reads it, with the rail's visibility): it clears the atom
+    // on the way out, but only while the atom still holds its own value, so a rail that took over meanwhile (another
+    // agent's, one mounted before this one unmounted) keeps what it published
+    useEffect(() => {
+        globalStore.set(railShownAtom, { owner: agent.id, tab: shown });
+    }, [agent.id, shown]);
+    useEffect(
+        () => () => {
+            const cur = globalStore.get(railShownAtom);
+            if (cur != null && cur.owner === agent.id) {
+                globalStore.set(railShownAtom, null);
+            }
+        },
+        [agent.id]
+    );
     const openTab = activeFile(panel);
     const fileRef = openTab?.current ?? null;
     const railVisible = useAtomValue(railVisibleAtom);
