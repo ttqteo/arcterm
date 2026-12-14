@@ -372,6 +372,11 @@ func judgeBatch(ctx context.Context, batch []batchTip, ordered bool, output stri
 		return out
 	}
 	out.failed, out.held = out.batch[0], out.batch[1:]
+	// Verify never ran: the landing tree's install failed, which a bisect over prefixes cannot pin on a tip
+	if errors.Is(verr, errLandingSetup) {
+		out.reason = "Setup, run again in the landing tree before Verify, failed: " + verifyReason(verr) + "; Verify did not run"
+		return out
+	}
 	if !ordered || len(batch) < 2 {
 		return out
 	}
@@ -527,8 +532,9 @@ func startVerify(channelID, dagID, runID, projectPath, command string, l *landin
 		}
 		appendRunEvent(ctx, channelID, runID, waveobj.RunEventKindTaskVerifyStarted, nil, started)
 		project := projectPath
+		landingTree := false
 		if owner, err := wstore.GetRun(bg, channelID, runID); err == nil {
-			project = owner.ProjectPath
+			project, landingTree = owner.ProjectPath, owner.LandPath != ""
 		}
 		start := time.Now()
 		// a tail is cosmetic, so it skips a beat rather than queueing behind a Setup: waiting here would
@@ -543,8 +549,23 @@ func startVerify(channelID, dagID, runID, projectPath, command string, l *landin
 			return ran && err == nil
 		}
 		env := batchScopeEnv(bg, dagID, projectPath, batch)
-		// a batch's Verify is its first tip's, the id its TaskVerifyStarted event reports
-		output, flaky, verr := runVerifyCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: runID, Label: stepLabel, Tasks: strings.Join(tipIDs(batch), ","), Always: true}), runID, PlanCmd_Verify, first), projectPath, command, env, progress)
+		var output string
+		var flaky []string
+		var verr error
+		// a run's own landing tree is installed again when a merged lane changed its dependency manifests; Verify in
+		// the human's checkout never runs Setup there
+		if landingTree {
+			setupCtx := withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: runID, Label: "Setup · landing tree", Tasks: strings.Join(ids, ",")}), runID, PlanCmd_Setup, first)
+			if why, tail, err := refreshLandingDeps(setupCtx, projectPath, setup); err != nil {
+				output, verr = tail, fmt.Errorf("%w (run again there because %s): %w", errLandingSetup, why, err)
+			} else if why != "" {
+				log.Printf("dag %s: ran Setup again in the landing tree %s before Verify: %s", dagID, projectPath, why)
+			}
+		}
+		if verr == nil {
+			// a batch's Verify is its first tip's, the id its TaskVerifyStarted event reports
+			output, flaky, verr = runVerifyCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: runID, Label: stepLabel, Tasks: strings.Join(tipIDs(batch), ","), Always: true}), runID, PlanCmd_Verify, first), projectPath, command, env, progress)
+		}
 		run := batchRunner{channelID: channelID, dagID: dagID, runID: runID, project: project, tree: projectPath,
 			setup: setup, command: command, progress: progress}
 		// judged on the claim's context, so a cancelled dag also stops whatever judging runs

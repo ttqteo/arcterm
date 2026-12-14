@@ -40,6 +40,12 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A run whose own tree went missing mid-run no longer stops at every merge until you add the tree back by hand: the
+  engine checks it out again from the run's branch and runs the plan's Setup there before the next Verify.
+- When a merged task changes `package.json` or a lockfile, the run's Setup runs again in the run's tree before Verify,
+  so a package the task added (vitest, say) is installed instead of failing Verify as "not recognized".
+- Storage's auto-clean and Clean all no longer remove a run tree inside a project when this arcterm has no record of
+  its run: it may be a live run of another arcterm (the dev app, or a test's). Only that tree's own button removes it.
 - A run you resume after Arc paused it to free memory now keeps running for 30 minutes before Arc may pause it again.
   Before, Arc paused it again about a minute later while memory stayed tight, and each pause stopped its workers'
   background commands. A resumed agent is now told that the pause stopped its background commands, so it starts again
