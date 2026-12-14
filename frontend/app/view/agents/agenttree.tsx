@@ -296,6 +296,7 @@ import {
     agentsKept,
     blockRenameId,
     boardsKept,
+    canMoveInto,
     effortTitleMap,
     foldedUnread,
     foldMarks,
@@ -5111,6 +5112,28 @@ function BlockGap({
     );
 }
 
+// The middle of a block's divider while a block divider is dragged: a drop there moves the dragged block into this one, as
+// Move into… does (railblocks.ts canMoveInto). It registers as one more gap of the list, its line the divider's middle, so
+// the drop zone's nearest-gap pick gives it the middle half of the divider and leaves the edges to the gaps above and
+// below, which still reorder. Lit, it rings the whole divider with the accent, as a folder of the file tree does under a
+// drop, at once and with no fade, as a gap's line. The dragged block itself, a block inside it, the block it sits in now,
+// Other and Boards are drawn but refuse, so the cursor says no over their middle.
+function BlockInto({ id, target, ok, drop }: { id: string; target: string; ok: boolean; drop: () => void }) {
+    const on = useGapDrop(id, ok, drop);
+    return (
+        <div
+            data-drop-gap={id}
+            data-block-into={target}
+            data-block-into-on={on ? "" : undefined}
+            data-block-into-refused={ok ? undefined : ""}
+            className={cn(
+                "pointer-events-none absolute inset-0 z-10 rounded-[6px]",
+                on && "bg-accent/15 ring-1 ring-inset ring-accent"
+            )}
+        />
+    );
+}
+
 // By work's nested blocks (spec D10): a row `level` blocks deep is drawn `level` steps in, LEVEL_PX each beyond the folder's
 // own indent `base`, and a 1px guide per step runs down its wrapper through the chevron column of the block at that step
 // (the divider's 10px padding and the middle of its 10px chevron), as a nested agent's own guides do (Guides). A row at
@@ -5347,8 +5370,9 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 // A block's divider in By work (flatlist.ts's `divider` row that carries a `block`): a thin row, not an agent row. A 10px
 // mark for where the block came from, the label at 11px in medium `secondary`, the count in `ink-faint`, then a 1px rule to
 // the right edge: no caps, no background, no box, one step of tone and a rule. Every block drags, Other and Boards too,
-// which reorders the blocks (and, dropped in a gap among the blocks of another level, moves a nested block out), and a work
-// block's right-click menu moves it into another block: a label block's also renames it or merges it into another block.
+// which reorders the blocks (and, dropped in a gap among the blocks of another level, moves a nested block out); a work
+// block dropped on the middle of another work block's divider (`into`, BlockInto) moves into it, as the right-click menu's
+// Move into… does: a label block's menu also renames it or merges it into another block.
 // `depth` is how many blocks deep the divider is drawn (0 at the top level); the row's wrapper steps it in.
 // A press on the chevron, the mark or the label folds the block (its rows go, the divider stays) or opens it again; every
 // block starts open. A folded block keeps the agent open and the ones asking drawn under its divider. A Boards divider
@@ -5369,12 +5393,15 @@ export function BlockDivider({
     trailing,
     labelTitle,
     labelTail,
+    into,
 }: {
     block: DividerBlock;
     renaming: boolean;
     onToggle: () => void;
     onMenu?: (e: React.MouseEvent) => void;
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
+    // the drop on this divider's middle while a block divider is dragged (BlockInto), laid over the whole divider
+    into?: React.ReactNode;
     unread?: number;
     depth?: number;
     // what a folded divider says after its count in place of "N asleep" (another machine's states at its last read)
@@ -5409,7 +5436,7 @@ export function BlockDivider({
             // a label block takes the keyboard focus, so Shift+F10 (or the menu key) raises its menu without the pointer
             tabIndex={onMenu != null ? 0 : undefined}
             className={cn(
-                "flex items-center gap-[6px] px-[10px] pb-[3px] pt-[8px]",
+                "relative flex items-center gap-[6px] px-[10px] pb-[3px] pt-[8px]",
                 onMenu != null && "rounded-[6px] outline-none focus-visible:bg-surface-hover"
             )}
         >
@@ -5493,6 +5520,7 @@ export function BlockDivider({
             </AnimatePresence>
             <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
             {trailing}
+            {into}
         </div>
     );
 }
@@ -6137,6 +6165,22 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
 
     // the block each gap lies in, and the block keys as drawn, which a dragged divider's drop seeds the order from
     const shownBlocks = shownBlockKeys(rows);
+    // the drop on the middle of block `target`'s divider while a block divider is dragged (only By work drags them): it
+    // moves the dragged block into `target` (BlockInto), opening the folds above it as Move into… does
+    const dropInto = (target: string): React.ReactNode => {
+        if (mode !== "work" || treeDrag == null || !isDividerDrag(treeDrag)) {
+            return null;
+        }
+        const dragged = treeDrag.divider;
+        return (
+            <BlockInto
+                id={`in-${target}`}
+                target={target}
+                ok={canMoveInto(rows, dragged, target)}
+                drop={() => moveBlockIntoOpen(dragged, target)}
+            />
+        );
+    };
     // One row of the list, drawn in the pinned block or in the scrolling part below it: `i` is its index in `rows`, whichever
     // part holds it, so the drop gaps, the fold variants and the digits are the list's own.
     const renderRow = (r: ProjectTreeRow, i: number): React.ReactNode => {
@@ -6334,6 +6378,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                           end: endAgentDrag,
                                       }
                             }
+                            into={dropInto(block.key)}
                         />
                         <AnimatePresence initial={false}>
                             {block.key === OTHER_BLOCK && groupingUnavailable === "nokey" && !block.folded ? (

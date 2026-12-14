@@ -25,6 +25,13 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`
+  `canMoveInto`; scenario `sub-blocks` steps 10 and 11 drive the hit test with synthetic drag events and read the end
+  state, so no real mouse drag, no drag cursor and no motion was watched). In By work, drag a block's header with the mouse
+  over another block's header: near its top edge the accent line lights above it (a reorder); over its middle the whole
+  header lights up in the accent instead, at once, and follows the pointer with no flicker between the two. Let go there:
+  the dragged block and its agents slide in under the target a step in, and a folded target opens. Over the middle of the
+  block it already sits in, of a block inside it, or of Other or Boards, nothing lights and the cursor says no.
 - [ ] (arcterm) **The Files tab's tree strip slides, and the file follows its edge** (`railfilesview.tsx` `useTreeSlide`;
   scenario `rail-worktree-files` step 8 reads the strip's width before and after the slide, not the motion between).
   With a file open beside the tree on an agent's Files tab, press Hide file tree (the button at the right of the file's

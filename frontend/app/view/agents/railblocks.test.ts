@@ -15,6 +15,7 @@ import {
     agentsKept,
     blockRenameId,
     boardsKept,
+    canMoveInto,
     effortTitleMap,
     foldBlocks,
     foldedUnread,
@@ -1060,6 +1061,44 @@ describe("nested blocks", () => {
             expect(moveIntoTargets(flat, "label:Rail")).toEqual(mergeTargets(flat, "label:Rail"));
             expect(moveIntoTargets(flat, "effort:e1")).toEqual(mergeTargets(flat, "effort:e1"));
             expect(moveIntoTargets(flat, "label:Gone").map((t) => t.key)).toEqual(["effort:e1", "label:Rail"]);
+        });
+    });
+
+    describe("canMoveInto", () => {
+        const board: NRow[] = [
+            ...rows.slice(0, 8),
+            agent("s1"),
+            div("effort", EFFORT),
+            agent("e1"),
+            div("boards", BOARDS_BLOCK),
+            { kind: "board", id: "b1" },
+            div("other", OTHER_BLOCK),
+            agent("o1"),
+        ];
+
+        it("takes a drop on any work block Move into… lists, an initiative's too", () => {
+            expect(canMoveInto(board, READ, THESIS)).toBe(true);
+            expect(canMoveInto(board, READ, SIEM)).toBe(true);
+            expect(canMoveInto(board, SIEM, POV)).toBe(true);
+            expect(canMoveInto(board, SIEM, EFFORT)).toBe(true);
+            expect(canMoveInto(board, EFFORT, READ)).toBe(true);
+        });
+
+        it("refuses the block itself, a block inside it, and the block it sits in now", () => {
+            expect(canMoveInto(board, POV, POV)).toBe(false);
+            expect(canMoveInto(board, POV, READ)).toBe(false);
+            expect(canMoveInto(board, THESIS, READ)).toBe(false);
+            // the drop would change nothing: evo-read is in evo-pov already, evo-pov in thesis
+            expect(canMoveInto(board, READ, POV)).toBe(false);
+            expect(canMoveInto(board, POV, THESIS)).toBe(false);
+        });
+
+        it("refuses Other and Boards, as a target or as the block dragged, and a block the rows do not draw", () => {
+            expect(canMoveInto(board, SIEM, OTHER_BLOCK)).toBe(false);
+            expect(canMoveInto(board, SIEM, BOARDS_BLOCK)).toBe(false);
+            expect(canMoveInto(board, OTHER_BLOCK, SIEM)).toBe(false);
+            expect(canMoveInto(board, BOARDS_BLOCK, SIEM)).toBe(false);
+            expect(canMoveInto(board, SIEM, "label:Gone")).toBe(false);
         });
     });
 });

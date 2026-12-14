@@ -445,6 +445,36 @@ export function moveIntoTargets(rows: readonly DividerRow[], from: string): { ke
     return out;
 }
 
+// the block whose divider the divider of `key` sits right under (its parent, one step shallower), null at the top level or
+// when the rows do not draw `key`
+function drawnParent(rows: readonly DividerRow[], key: string): string | null {
+    const index = rows.findIndex((r) => r.kind === "divider" && r.block?.key === key);
+    if (index < 0) {
+        return null;
+    }
+    const depth = depthOf(rows[index]);
+    for (let j = index - 1; j >= 0 && depth > 0; j--) {
+        const r = rows[j];
+        if (r.kind === "divider" && r.block != null && depthOf(r) < depth) {
+            return r.block.key;
+        }
+        if (r.kind !== "divider" && ENDS_BLOCK.has(r.kind)) {
+            return null;
+        }
+    }
+    return null;
+}
+
+/** Pure: whether the divider of block `dragged`, dropped on the divider of block `target`, moves it into `target` (the drop
+ *  that does Move into…): `target` is one of its moveIntoTargets, and not the block it sits in now, where the drop would
+ *  change nothing. Other and Boards never move into a block, so a drag of theirs takes no such drop. */
+export function canMoveInto(rows: readonly DividerRow[], dragged: string, target: string): boolean {
+    if (!isWorkBlock(dragged) || target === drawnParent(rows, dragged)) {
+        return false;
+    }
+    return moveIntoTargets(rows, dragged).some((t) => t.key === target);
+}
+
 /** The id a divider's rename box goes by in `renamingRowAtom`, apart from every tab id. */
 export function blockRenameId(key: string): string {
     return `block:${key}`;

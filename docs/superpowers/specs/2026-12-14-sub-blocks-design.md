@@ -43,6 +43,12 @@ parent (evo-pov and evo-read under thesis), so they sit together and fold togeth
 - **Out: drag.** A dragged divider drops in a gap between dividers at its own level or any level above it (its
   parent's, the top level), and lands at that level and place. A gap among another block's child blocks refuses the
   drop, with a no-drop mark. Drag never puts a block inside another block; only Move into… does.
+- **Later the same day (the person asked): In by drag too.** A divider dropped on the *middle* of another block's divider
+  moves into it, as Move into… does (`agenttree.tsx` `BlockInto`, `railblocks.ts` `canMoveInto`). The middle is one more
+  gap of the list, its line at the divider's centre, so the nearest-gap pick gives it the middle half of the divider and
+  the edges stay with the gaps above and below, which still reorder and drag out as above. Lit, it rings the target's
+  divider in the accent. The dragged block itself, a block inside it, the block it sits in now, Other and Boards refuse
+  it with the no-drop mark. The gaps between dividers keep the rule above: a drop *between* blocks never nests.
 - A parent moves with its children, by drag or by Move into….
 - The grouping model does not nest blocks. It keeps filing sessions into label keys as today; a label that is a child
   block is still just a key.

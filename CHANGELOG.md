@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
+  that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
+
 ## 1.18.24 — 2026-12-14
 
 ### Changed
