@@ -48,12 +48,12 @@ export interface LiveAgent {
 export const OTHER_BLOCK = "*other";
 export const LABEL_PREFIX = "label:";
 export const EFFORT_PREFIX = "effort:";
-// the Boards block (By work and Flat): every board the rail lists, under a divider drawn like theirs. A key no work block
+// the Boards block (By work and No grouping): every board the rail lists, under a divider drawn like theirs. A key no work block
 // can take; its fold is kept in the same list as theirs (collapsedBlocksAtom). By work draws it before Other until the
 // person drags it, which files it in the block order like any block
 export const BOARDS_BLOCK = "*boards";
 
-/** The key of a Boards divider: By work's and Flat's block (one key, so a fold holds in both), or with `project` the
+/** The key of a Boards divider: By work's and No grouping's block (one key, so a fold holds in both), or with `project` the
  *  divider that closes that folder's items in By project. */
 export function boardsBlockKey(project?: string): string {
     return project == null ? BOARDS_BLOCK : `${BOARDS_BLOCK}:${project}`;
@@ -602,14 +602,18 @@ function refile(places: BlockPlaces, from: string, to: string, now: number): Blo
 }
 
 /** Pure: `places` with every place behind block `from` moved to `to` and stamped by hand, so a later model turn leaves
- *  those sessions alone. Only a label block has places behind it: an initiative's agents are its by their own
- *  `effortId`, and its title is the initiative's. */
+ *  those sessions alone. It moves the places of any key: an initiative's block has places too, the hand moves of agents
+ *  dragged into it (its other agents are its by their own `effortId`, and stay). Which blocks may be renamed is the
+ *  caller's rule: agentgroupstore.ts renameBlockLabels takes only a label block, since an initiative's title is the
+ *  initiative's, and holds that rule for the links, the block order and the made list as well. */
 export function renameBlock(places: BlockPlaces, from: string, to: string, now: number): BlockPlaces {
     return refile(places, from, to, now);
 }
 
 /** Pure: `places` with block `from` folded into `into`, which may be any block's key, an initiative's too. Its own
- *  places stay as they were; those of `from` become hand places in it. */
+ *  places stay as they were; those of `from` become hand places in it, whatever kind of block `from` is. Which blocks
+ *  may be folded away is the caller's rule: agentgroupstore.ts mergeBlockLabels takes only a label block, since an
+ *  initiative's agents would stay behind by their `effortId`. */
 export function mergeBlocks(places: BlockPlaces, from: string, into: string, now: number): BlockPlaces {
     return refile(places, from, into, now);
 }

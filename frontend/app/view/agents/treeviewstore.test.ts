@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The rail's layout prefs (treeviewstore.ts): the mode defaults to By work for a profile that never stored one, keeps a
-// stored Flat or By project as it is, and never writes the key just by being read.
+// stored "flat" (No grouping) or "project" (By project) as it is, and never writes the key just by being read.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -55,7 +55,7 @@ describe("treeModeAtom", () => {
     it("opens on By work for a profile that never stored a mode", async () => {
         expect(await modeAtStartup()).toBe("work");
     });
-    it("keeps a stored Flat as Flat", async () => {
+    it('keeps a stored "flat" as No grouping', async () => {
         expect(await modeAtStartup(JSON.stringify("flat"))).toBe("flat");
     });
     it("keeps a stored By project as By project", async () => {
@@ -83,7 +83,7 @@ describe("treeModeAtom", () => {
         expect(lsMock.store.has(MODE_KEY)).toBe(false);
     });
 
-    it("keeps a mode the person chose, Flat included, over the new default", async () => {
+    it("keeps a mode the person chose, No grouping included, over the new default", async () => {
         lsMock.clear();
         const first = await fresh();
         first.store.set(first.treeModeAtom, "flat");
