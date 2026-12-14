@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { cacheMinutes, contextGroups, fmtTok, readAgo, rewriteNow, type CtxBreakdownData } from "./ctxbreakdown";
+import {
+    cacheMinutes,
+    contextGroups,
+    fmtTok,
+    ofWindow,
+    readAgo,
+    rewriteNow,
+    type CtxBreakdownData,
+} from "./ctxbreakdown";
 
 const B: CtxBreakdownData = {
     model: "claude-opus-5-5",
@@ -79,6 +87,50 @@ describe("contextGroups", () => {
         const low = contextGroups(B, 10_000);
         expect(low[0].tokens).toBe(0);
         expect(low.reduce((a, x) => a + x.pct, 0)).toBeCloseTo(100, 0);
+    });
+});
+
+describe("ofWindow", () => {
+    // 21.6k of System tools is the only every-turn group, so live 122.4k leaves Messages 100.8k
+    const SMALL: CtxBreakdownData = {
+        model: "claude-opus-5-5",
+        windowtokens: 1_000_000,
+        readat: 0,
+        categories: [{ name: "System tools", tokens: 21_600 }],
+    };
+    const WINDOW = 1_000_000;
+
+    it("takes each group's share of the whole window, not of the context in use", () => {
+        const g = ofWindow(contextGroups(SMALL, 122_400), WINDOW);
+        expect(g.find((x) => x.id === "messages")!.pct).toBeCloseTo(10.08, 6);
+        expect(g.find((x) => x.id === "tools")!.pct).toBeCloseTo(2.16, 6);
+    });
+    it("leaves an every-turn group's share where it was whatever the context in use", () => {
+        const low = ofWindow(contextGroups(SMALL, 122_400), WINDOW);
+        const high = ofWindow(contextGroups(SMALL, 700_000), WINDOW);
+        expect(low.find((x) => x.id === "tools")!.pct).toBeCloseTo(2.16, 6);
+        expect(high.find((x) => x.id === "tools")!.pct).toBeCloseTo(2.16, 6);
+        expect(high.find((x) => x.id === "messages")!.pct).toBeCloseTo(67.84, 6);
+    });
+    it("gives every group 0 when the window is 0 or less", () => {
+        for (const w of [0, -1]) {
+            const g = ofWindow(contextGroups(B, 70_000), w);
+            expect(g.length).toBeGreaterThan(0);
+            expect(g.map((x) => x.pct)).toEqual(g.map(() => 0));
+        }
+    });
+    it("keeps everything but the percent", () => {
+        const [from] = contextGroups(B, 70_000);
+        const [to] = ofWindow([from], WINDOW);
+        expect({ ...to, pct: 0 }).toEqual({ ...from, pct: 0 });
+    });
+    it("leaves its input unchanged", () => {
+        const input = contextGroups(B, 70_000);
+        const before = JSON.parse(JSON.stringify(input));
+        const out = ofWindow(input, WINDOW);
+        expect(input).toEqual(before);
+        expect(out).not.toBe(input);
+        out.forEach((g, i) => expect(g).not.toBe(input[i]));
     });
 });
 
