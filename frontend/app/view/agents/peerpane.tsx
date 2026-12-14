@@ -5,7 +5,7 @@
 // terminal stays on that machine: the page shows the agent's last few prompts and answers (its last answer alone from a
 // harness or build that sends none), read when the page opens (unless one read in the same state stands) and on Read
 // again, reads the ones before them when the person scrolls up to the oldest, and sends it the person's prompt as typed
-// there (peerblockstore.ts).
+// there, then waits for its answer while the page stays open (peerblockstore.ts).
 
 import { MOTION, sentRise, springFoldHeight } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
@@ -21,7 +21,7 @@ import { RuntimeGlyph, SleepGlyph } from "./agenttree";
 import type { ShownState } from "./bgactivity";
 import { youBubbleBox } from "./chatconversation";
 import { MarkdownMessage } from "./markdownmessage";
-import { peerAgentName, peerConversation, peerStateWord, peerWantsOlder, sentNote } from "./peerblock";
+import { peerAgentName, peerConversation, peerStateWord, peerWantsOlder, sentEndNote, sentNote } from "./peerblock";
 import {
     peerAnswerAtom,
     peerListAtom,
@@ -29,6 +29,8 @@ import {
     readPeerAnswer,
     readPeerOlder,
     sendToPeer,
+    stopPeerWait,
+    waitPeerAnswer,
     type PeerAnswerState,
 } from "./peerblockstore";
 
@@ -50,7 +52,8 @@ export function PeerPane() {
     return <PeerBody key={`${sel.machine}:${sel.tab}`} machine={sel.machine} agent={agent} offline={list.err !== ""} />;
 }
 
-type Sent = { text: string; note: string };
+// waiting: the page is looking for its answer
+type Sent = { text: string; note: string; waiting: boolean };
 
 function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentInfo; offline: boolean }) {
     const answer = useAtomValue(peerAnswerAtom(`${machine}:${agent.tabid}`));
@@ -66,6 +69,8 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
     const asleep = agent.state === "sleeping";
     // the page takes the keyboard when it opens: the box is what it is for
     useEffect(() => boxRef.current?.focus({ preventScroll: true }), []);
+    // a wait for an answer ends with the page
+    useEffect(() => () => stopPeerWait(machine, agent.tabid), [machine, agent.tabid]);
 
     const canSend = !offline && !sending && draft.trim() !== "";
     const send = async () => {
@@ -77,8 +82,24 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
         setSendErr("");
         try {
             const rtn = await sendToPeer(machine, agent.tabid, text);
-            setSent({ text, note: sentNote(rtn?.midturn === true) });
+            setSent({ text, note: sentNote(rtn?.midturn === true), waiting: true });
             setDraft("");
+            setSending(false);
+            if (rtn == null) {
+                return;
+            }
+            const end = await waitPeerAnswer(machine, agent, rtn);
+            if (end == null) {
+                return;
+            }
+            // an answer is drawn in the conversation, read again with the prompt in it
+            setSent((cur) =>
+                cur?.text !== text
+                    ? cur
+                    : end === "answered"
+                      ? null
+                      : { text, note: sentEndNote(end, machine), waiting: false }
+            );
         } catch (e) {
             setSendErr(String(e).replace(/^Error:\s*/, ""));
         } finally {
@@ -232,7 +253,15 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                                 className="flex origin-bottom-right flex-col items-end gap-[6px] self-end"
                             >
                                 <div className={cn(youBubbleBox(), "whitespace-pre-wrap")}>{sent.text}</div>
-                                <div role="status" className="text-[11px] text-muted">
+                                <div role="status" className="flex items-center gap-[6px] text-[11px] text-muted">
+                                    {sent.waiting ? (
+                                        <Loader2
+                                            size={11}
+                                            strokeWidth={1.8}
+                                            aria-hidden
+                                            className="animate-spin motion-reduce:animate-none"
+                                        />
+                                    ) : null}
                                     {sent.note}
                                 </div>
                             </motion.div>
