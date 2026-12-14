@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.19 — 2026-12-14
+
 ### Added
 
 - **Review**, a button in the app bar beside the project switcher on the Agent surface, goes through every agent in the
@@ -47,6 +49,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A click on a For later row in Jarvis opens the session in a Quick look dialog, so you stay on Jarvis. Its Open
+  button still takes you to the full session.
 - In the sidebar, a chain of agents that wait on each other now nests level by level: an agent waiting on an agent
   that itself waits sits one step further in, instead of staying at the top with "waits on …".
 - Close agent is now called Archive: it stops the agent and keeps its conversation in History, where `Ctrl+Shift+T`
