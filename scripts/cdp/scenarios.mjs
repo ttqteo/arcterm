@@ -78,6 +78,7 @@ import railSwitchBackScenarios from "./scenarios-rail-switch-back.mjs";
 import remoteScenarios from "./scenarios-remote.mjs";
 import agentStartFailedScenarios from "./scenarios-agent-start-failed.mjs";
 import sidebarColumnsScenarios from "./scenarios-sidebar-columns.mjs";
+import navRailLabelsScenarios from "./scenarios-nav-rail-labels.mjs";
 import sidebarPermissionRowScenarios from "./scenarios-sidebar-permission-row.mjs";
 import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
 import railBlocksScenarios from "./scenarios-rail-blocks.mjs";
@@ -60474,7 +60475,7 @@ const settingsVaultSync = {
 const SP_PAGES = [
     { id: "general", cards: ["startup", "menubar", "notifications"] },
     { id: "remote", cards: ["remotemode", "remotesetup"] },
-    { id: "appearance", cards: ["theme", "colors", "fonts", "agentrows", "agentheader", "chat"] },
+    { id: "appearance", cards: ["theme", "colors", "fonts", "navrail", "agentrows", "agentheader", "chat"] },
     { id: "agents", cards: ["claudeaccount", "gitaccounts", "sleep", "flags"] },
     { id: "runs", cards: ["runs", "whilework", "dume", "tokenburn"] },
     { id: "terminal", cards: ["text", "cursor", "behavior"] },
@@ -80801,6 +80802,7 @@ export const SCENARIOS = [
     sidebarAgentRam,
     agentListFlat,
     ...sidebarColumnsScenarios(RT_KIT),
+    ...navRailLabelsScenarios(RT_KIT),
     machineServers,
     sidebarAgentGlyph,
     capacityWarn,
