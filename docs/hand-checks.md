@@ -35,9 +35,8 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   `pkg/orchestrate/landrewrite.go`; Go tests rewrite a real repo's main, but no live run has landed across a rewrite
   yet). The next time you rewrite main alone (a path scrub, with the run's branch left as it is) while a branch-landed
   run is open, its run-finished wake should not list a conflict per base commit, and its land should land. Check main's
-  log for `Merge main's copy of the run's base into wave/<run> before landing`: it holds for a rewrite of main alone, a
-  same-pass rewrite (`-- --branches`) makes no such commit. Check that `git grep` of a scrubbed path on main finds
-  nothing.
+  log for `Merge main's copy of the run's base into wave/<run> before landing`. Only a rewrite of main alone makes it;
+  a same-pass rewrite (`-- --branches`) makes none. Check that `git grep` of a scrubbed path on main finds nothing.
 - [ ] (arcterm) **The lead offers One more round after a failed last Final round** (`finalFailedWake` / `grantedRoundOption`
   in `pkg/orchestrate/queue.go`, the final-stage-failed rule in `pkg/jarvis/leadprompt.go`; Go tests read the wake's and
   the rules' text and drive `AppendRound` with a grant, but no lead was ever asked and no one answered it). On the next
