@@ -18,6 +18,7 @@ import { spotCorner, SPROUT_CORNER_LABEL, SPROUT_CORNERS } from "@/app/view/agen
 import { reopenLauncher } from "@/app/view/agents/launcherstore";
 import { ProjectSwitcher } from "@/app/view/agents/projectswitcher";
 import { RailModeButton } from "@/app/view/agents/railmodebutton";
+import { ReviewButton } from "@/app/view/agents/reviewbutton";
 import { writeConfig } from "@/app/view/agents/settingsui";
 import { SpiderMark, useSpiderDecor } from "@/app/view/agents/themedecorview";
 import { HeaderUsage } from "@/app/view/agents/usagemeters";
@@ -157,6 +158,9 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                     <ProjectSwitcher model={model} variant="bar" joined={onAgent} />
                     {onAgent ? <RailModeButton model={model} /> : null}
                 </div>
+                {/* Review the sidebar, Agent surface only: a page that reads every agent and lets one press close the ones
+                    you pick. Beside the split button, not in it: it is an action, and not part of how the list is laid out */}
+                {onAgent ? <ReviewButton model={model} /> : null}
             </div>
 
             {/* the padding is drag room: at a narrow window the search otherwise fills the whole middle, and
