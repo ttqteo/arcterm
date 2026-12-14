@@ -70,6 +70,8 @@ and a picture given to a line that is not big.
 - In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.
 - Usage no longer sits on grey placeholders for 15–25 seconds the first time you open it after arcterm starts: arcterm
   reads the last four weeks of history in the background a couple of minutes after it starts.
+- A document's Outline lights its last heading when you scroll to the end, even when that last section is short, and
+  picking the first heading scrolls to the very top, so a frontmatter card above it shows.
 
 ## 1.18.18 — 2026-12-14
 
