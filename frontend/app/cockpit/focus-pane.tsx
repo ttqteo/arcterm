@@ -6,10 +6,11 @@
 // bootWaveCore connected the global client) and unregisters it in dispose(), so we recreate the
 // model on blockId change and dispose the previous one to avoid leaking FE block routes.
 //
-// It is also where things are dropped on a terminal. An OS file or folder is typed by its own path (droppaths.ts; on
-// macOS, which gives no path, it is copied to a temp file and that path pasted, uploadsingest.ts). Paths dragged from the Worktree files tree (pathdrop.ts) are already on
-// disk: the drop types them at the prompt, `@`-mentioned for an agent, and copies nothing. An agent row being dragged
-// into the grid carries its own MIME and is left alone (isFileDrag, isAgentDrag).
+// It is also where things are dropped on a terminal. An OS file or folder is typed by its own path (droppaths.ts; a
+// drop with no path to read is copied to a temp file and that path pasted, uploadsingest.ts). Paths dragged from the
+// Worktree files tree (pathdrop.ts) are already on disk: the drop types them at the prompt, `@`-mentioned for an agent,
+// and copies nothing. An agent row being dragged into the grid carries its own MIME and is left alone (isFileDrag,
+// isAgentDrag).
 import { makeViewModel } from "@/app/block/blockregistry";
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -72,9 +73,15 @@ async function insertDroppedPaths(blockId: string, data: string): Promise<void> 
     await typePaths(blockId, paths);
 }
 
-// The files dropped from Explorer, typed by their own paths as insertDroppedPaths types the tree's.
-async function insertFilePaths(blockId: string, reading: Promise<string[]>): Promise<void> {
-    let paths: string[];
+// The files dropped from Explorer or Finder, typed by their own paths as insertDroppedPaths types the tree's.
+// `copy` is what the drop would copy, taken while its event ran: a macOS drop whose paths the drag pasteboard does not
+// hold is copied after all
+async function insertFilePaths(
+    blockId: string,
+    reading: Promise<string[] | null>,
+    copy: ReturnType<typeof collectDroppedFiles>
+): Promise<void> {
+    let paths: string[] | null;
     try {
         paths = await reading;
     } catch (err) {
@@ -84,6 +91,10 @@ async function insertFilePaths(blockId: string, reading: Promise<string[]>): Pro
             message: err instanceof Error ? err.message : String(err),
             level: "error",
         });
+        return;
+    }
+    if (paths == null) {
+        await ingestFiles(blockId, copy.files, copy.rejected);
         return;
     }
     await typePaths(blockId, paths);
@@ -162,12 +173,12 @@ export function CockpitFocusPane({ blockId, tabId }: { blockId: string; tabId: s
             return;
         }
         const reading = readDropPaths(e.dataTransfer);
+        const copy = collectDroppedFiles(e.dataTransfer.items, e.dataTransfer.files);
         if (reading != null) {
-            fireAndForget(() => insertFilePaths(blockId, reading));
+            fireAndForget(() => insertFilePaths(blockId, reading, copy));
             return;
         }
-        const { files, rejected } = collectDroppedFiles(e.dataTransfer.items, e.dataTransfer.files);
-        fireAndForget(() => ingestFiles(blockId, files, rejected));
+        fireAndForget(() => ingestFiles(blockId, copy.files, copy.rejected));
     };
 
     return (

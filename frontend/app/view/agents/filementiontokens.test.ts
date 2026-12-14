@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { gapAfterMention, gapBeforeMention, mentionBaseName, mentionTokens } from "./filementiontokens";
+import { gapAfterMention, gapBeforeMention, mentionBaseName, mentionLabel, mentionTokens } from "./filementiontokens";
 
 const paths = (text: string, caret?: number) => mentionTokens(text, caret).map((t) => t.path);
 
@@ -16,7 +16,9 @@ describe("mentionTokens", () => {
         ]);
     });
     it("reads a quoted path with spaces", () => {
-        expect(mentionTokens('see @"C:/My Files/a b.md" now')).toEqual([{ start: 4, end: 25, path: "C:/My Files/a b.md" }]);
+        expect(mentionTokens('see @"C:/My Files/a b.md" now')).toEqual([
+            { start: 4, end: 25, path: "C:/My Files/a b.md" },
+        ]);
     });
     it("drops trailing punctuation from the path", () => {
         expect(paths("look at @src/app.ts, then @a/b.")).toEqual(["src/app.ts", "a/b"]);
@@ -45,6 +47,48 @@ describe("mentionBaseName", () => {
         expect(mentionBaseName("D:\\a\\b\\x.pdf")).toBe("x.pdf");
         expect(mentionBaseName("src/views/")).toBe("views");
         expect(mentionBaseName("README.md")).toBe("README.md");
+    });
+});
+
+// A Finder drop of ~/Downloads drew the same `Downloads` pill as the project's own folder of that name (2026-12-15)
+describe("mentionLabel", () => {
+    const mac = "/Users/me";
+    const win = "C:\\Users\\me";
+    it("names a file of the agent's own by its name alone", () => {
+        expect(mentionLabel("src/app.ts", [], mac)).toEqual({ folder: "", name: "app.ts" });
+        expect(mentionLabel("/Users/me/dev/arc/src/app.ts", ["/Users/me/dev/arc"], mac)).toEqual({
+            folder: "",
+            name: "app.ts",
+        });
+        expect(mentionLabel("~/dev/arc/src/", ["/Users/me/dev/arc"], mac)).toEqual({ folder: "", name: "src" });
+        expect(mentionLabel("c:\\dev\\arc\\a.ts", ["C:\\dev\\arc"], win)).toEqual({ folder: "", name: "a.ts" });
+    });
+    it("names a path outside them whole, the home folder as ~", () => {
+        expect(mentionLabel("/Users/me/Downloads", ["/Users/me/dev/arc"], mac)).toEqual({
+            folder: "~/",
+            name: "Downloads",
+        });
+        expect(mentionLabel("/Users/me/Downloads/", [], mac)).toEqual({ folder: "~/", name: "Downloads" });
+        expect(mentionLabel("C:\\Users\\me\\Downloads\\x.pdf", [], win)).toEqual({
+            folder: "~\\Downloads\\",
+            name: "x.pdf",
+        });
+        expect(mentionLabel("D:\\data\\x.pdf", [], win)).toEqual({ folder: "D:\\data\\", name: "x.pdf" });
+        expect(mentionLabel("/tmp/a.log", [], mac)).toEqual({ folder: "/tmp/", name: "a.log" });
+    });
+    it("does not take a sibling folder for the project or for home", () => {
+        expect(mentionLabel("/Users/me/dev/arc2/a.ts", ["/Users/me/dev/arc"], mac).folder).toBe("~/dev/arc2/");
+        expect(mentionLabel("/Users/meg/a.ts", [], mac).folder).toBe("/Users/meg/");
+    });
+    it("cuts a deep folder to its first and last", () => {
+        expect(mentionLabel("/Users/me/Workspaces/free/vc/oki/src/services/foo.ts", [], mac)).toEqual({
+            folder: "~/…/services/",
+            name: "foo.ts",
+        });
+        expect(mentionLabel("/a/b/c/d.ts", [], "")).toEqual({ folder: "/…/c/", name: "d.ts" });
+    });
+    it("names the path whole while home is not known yet", () => {
+        expect(mentionLabel("/Users/me/Downloads", [], "")).toEqual({ folder: "/Users/me/", name: "Downloads" });
     });
 });
 

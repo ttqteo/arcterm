@@ -46,7 +46,7 @@ func (ws *WshServer) PeerAgentsListCommand(ctx context.Context, data wshrpc.Comm
 }
 
 func (ws *WshServer) PeerAgentsReadCommand(ctx context.Context, data wshrpc.CommandPeerAgentsReadData) (*wshrpc.CommandAgentsReadRtnData, error) {
-	return peer.ReadFn(ctx, data.Machine, data.Tab)
+	return peer.ReadFn(ctx, data.Machine, data.Tab, data.Messages)
 }
 
 // PeerAgentsSendCommand hands a prompt from a local agent to one on another machine. The target is resolved to its
