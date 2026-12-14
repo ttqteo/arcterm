@@ -43,9 +43,11 @@ import {
     BookmarkCheck,
     Bot,
     Check,
+    CheckCheck,
     ChevronDown,
     ChevronRight,
     ChevronUp,
+    CircleDot,
     CirclePause,
     Clock,
     Columns2,
@@ -406,8 +408,8 @@ import {
 } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
 import { blockOrderAtom, setAgentItems, treeModeAtom, treeOrderAtom } from "./treeviewstore";
-import { unreadLabel } from "./unreadagents";
-import { unreadAgentsAtom } from "./unreadagentsstore";
+import { nestedIds, unreadLabel, unreadMenuChoice } from "./unreadagents";
+import { markAllRead, markLastTurnUnread, unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking } from "./wakingstore";
 import { folderName } from "./worktreegone";
 import { goneTerminalIdsAtom } from "./worktreegonestore";
@@ -602,6 +604,27 @@ function runMenuItems(
     return { items, danger };
 }
 
+// Mark as read for an agent with unread turns, Mark as unread for one without (its last finished turn counts again).
+// Left out where a count would be dropped at once (unreadMenuChoice): an agent asking, a run's worker, a dead launch.
+function unreadMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
+    const count = globalStore.get(unreadAgentsAtom).get(agent.id) ?? 0;
+    const agents = globalStore.get(model.agentsAtom);
+    const choice = unreadMenuChoice(count, agent, nestedIds(globalStore.get(model.lineageAtom), agents));
+    if (choice === "read") {
+        return [{ label: "Mark as read", icon: <CheckCheck size={15} />, click: () => markAllRead(agent.id) }];
+    }
+    if (choice === "unread") {
+        return [
+            {
+                label: "Mark as unread",
+                icon: <CircleDot size={15} />,
+                click: () => markLastTurnUnread(model, agent.id),
+            },
+        ];
+    }
+    return [];
+}
+
 // Wake for a sleeping agent, Sleep for an awake idle one that the server may sleep: a terminal, a background agent,
 // a codex agent and anything a run owns (its engine wakes and ends those) are refused there, so the menu leaves
 // them out. A failed Wake toasts here; Sleep owns its confirm and toasts in sleepWithConfirm.
@@ -746,6 +769,7 @@ function agentRowMenuItems(
         idMenuItem(agent),
         ...(lead == null ? [pinMenuItem(model, agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
+        ...unreadMenuItems(model, agent),
         ...moveToBlockMenuItems(model, agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
@@ -2199,7 +2223,6 @@ function ParentRow({
             {/* a lead's run that landed and still holds sessions: the same ✓, closing the whole run (on the session
                 that started it instead, while that one is open) */}
             {lead != null ? <LandedClose model={model} run={lead.run} variant="chip" /> : null}
-            <ServerMark servers={servers} ports />
             {cols}
         </>
     );
@@ -2404,6 +2427,13 @@ function ParentRow({
                         {badges}
                     </div>
                 )}
+                {/* the dev servers it left running, on a line of their own: on the second line the ports fought the
+                    model, the branch and the columns for room, and most of them went into `+N` */}
+                {servers.length > 0 ? (
+                    <div data-agent-server-line={agent.id} className={cn(CONVERSATION_META, "mt-[3px]")}>
+                        <ServerMark servers={servers} ports />
+                    </div>
+                ) : null}
                 <PermissionRowLine
                     agentId={agent.id}
                     perm={perm}

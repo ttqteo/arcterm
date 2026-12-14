@@ -36,12 +36,14 @@ and a picture given to a line that is not big.
 ### Added
 
 - A board's drawings row has ‹ › buttons that step to the drawing before or after.
+- Right-click an agent in the sidebar to Mark as unread, or Mark as read when it has unread turns.
 - Double-click any resize edge to put the panel back to its default size: the right panel, the Diff panel and its
   log split, the brainstorm rail, the Code sidebar and the Code side column.
 
 ### Changed
 
 - In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
+- The ports of an agent's running dev servers sit on their own line in the sidebar, so more of them show.
 - A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the
   view fits a whole drawing instead of the pan and zoom you left. The panel comes back as it was when the board closes.
 
