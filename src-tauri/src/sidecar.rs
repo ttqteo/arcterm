@@ -504,7 +504,7 @@ pub fn on_exit_requested(app: &AppHandle) {
 }
 
 // the main window's centre in physical pixels; None while it cannot be read (it is gone)
-fn main_centre(app: &AppHandle) -> Option<(i32, i32)> {
+pub(crate) fn main_centre(app: &AppHandle) -> Option<(i32, i32)> {
     let main = app.get_webview_window(crate::MAIN_WINDOW_LABEL)?;
     let pos = main.outer_position().ok()?;
     let size = main.outer_size().ok()?;
@@ -514,8 +514,8 @@ fn main_centre(app: &AppHandle) -> Option<(i32, i32)> {
     ))
 }
 
-// the screens' work areas, and each one's scale
-fn screens_of(app: &AppHandle) -> tauri::Result<(Vec<Screen>, Vec<f64>)> {
+// the screens' work areas, and each one's scale (filewindow.rs places its windows by them too)
+pub(crate) fn screens_of(app: &AppHandle) -> tauri::Result<(Vec<Screen>, Vec<f64>)> {
     Ok(app
         .available_monitors()?
         .iter()
@@ -1157,16 +1157,21 @@ pub async fn sidecar_pids(app: AppHandle) -> Result<Vec<u32>, String> {
     let Some(win) = app.get_webview_window(SIDECAR_LABEL) else {
         return Err("Sidecar is not open".to_string());
     };
-    renderer_pids(&win).await
+    renderer_pids(&win, SIDECAR_PAGE).await
 }
 
+/// The path of Sidecar's page in a frame's url: its renderers are the ones drawing it (filewindow.rs asks for its own).
+const SIDECAR_PAGE: &str = "/sidecar.html";
+
+/// The pids of the processes drawing `win`'s page, `page` being the path of the html file in the frame's url (Windows
+/// lists the renderers of every window of the app, so it filters on it; macOS asks the window's own WebContent process).
 #[cfg(not(any(windows, target_os = "macos")))]
-async fn renderer_pids(_win: &WebviewWindow) -> Result<Vec<u32>, String> {
+pub(crate) async fn renderer_pids(_win: &WebviewWindow, _page: &str) -> Result<Vec<u32>, String> {
     Ok(Vec::new())
 }
 
 #[cfg(target_os = "macos")]
-async fn renderer_pids(win: &WebviewWindow) -> Result<Vec<u32>, String> {
+pub(crate) async fn renderer_pids(win: &WebviewWindow, _page: &str) -> Result<Vec<u32>, String> {
     use objc2::runtime::AnyObject;
     use objc2::{msg_send, sel};
 
@@ -1191,7 +1196,7 @@ async fn renderer_pids(win: &WebviewWindow) -> Result<Vec<u32>, String> {
 }
 
 #[cfg(windows)]
-async fn renderer_pids(win: &WebviewWindow) -> Result<Vec<u32>, String> {
+pub(crate) async fn renderer_pids(win: &WebviewWindow, page: &str) -> Result<Vec<u32>, String> {
     use std::cell::RefCell;
     use std::rc::Rc;
     use webview2_com::GetProcessExtendedInfosCompletedHandler;
@@ -1201,11 +1206,11 @@ async fn renderer_pids(win: &WebviewWindow) -> Result<Vec<u32>, String> {
     };
     use windows::core::{Interface, BOOL, PWSTR};
 
-    // the page's url in a dev build (localhost:5174) and a packaged one (tauri.localhost) alike
-    const PAGE: &str = "/sidecar.html";
-
+    // `page` is matched against the frame's url, which ends in it in a dev build (localhost:5174) and a packaged one
+    // (tauri.localhost) alike
     unsafe fn pids_of(
         list: &ICoreWebView2ProcessExtendedInfoCollection,
+        page: &str,
     ) -> windows::core::Result<Vec<u32>> {
         let mut out = Vec::new();
         let mut count = 0u32;
@@ -1229,7 +1234,7 @@ async fn renderer_pids(win: &WebviewWindow) -> Result<Vec<u32>, String> {
                 let frame = frames.GetCurrent()?;
                 let mut source = PWSTR::null();
                 frame.Source(&mut source)?;
-                if webview2_com::take_pwstr(source).contains(PAGE) {
+                if webview2_com::take_pwstr(source).contains(page) {
                     let mut pid = 0i32;
                     process.ProcessId(&mut pid)?;
                     out.push(pid as u32);
@@ -1241,6 +1246,7 @@ async fn renderer_pids(win: &WebviewWindow) -> Result<Vec<u32>, String> {
         Ok(out)
     }
 
+    let page = page.to_string();
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<Vec<u32>, String>>();
     win.with_webview(move |wv| unsafe {
         // runs on the main thread; the list comes back on it later, so the sender is shared with the handler
@@ -1264,7 +1270,7 @@ async fn renderer_pids(win: &WebviewWindow) -> Result<Vec<u32>, String> {
             let handler =
                 GetProcessExtendedInfosCompletedHandler::create(Box::new(move |res, list| {
                     done(res.map_err(|e| e.to_string()).and_then(|_| match list {
-                        Some(list) => pids_of(&list).map_err(|e| e.to_string()),
+                        Some(list) => pids_of(&list, &page).map_err(|e| e.to_string()),
                         None => Ok(Vec::new()),
                     }));
                     Ok(())

@@ -10,7 +10,6 @@
 // way to an agent's Diff.
 
 import { SkeletonLine } from "@/app/element/skeleton";
-import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { isHtmlPath, isMarkdownPath, languageForPath } from "@/app/view/code/codeclassify";
 import { isPinned } from "@/app/view/code/codepins";
@@ -19,7 +18,7 @@ import { toggleCodePinIn } from "@/app/view/code/codestore";
 import { toggleWrap, useWrap } from "@/app/view/code/codewrap";
 import { FileCrumbs, FileMenuButton, HEAD_ICON_BTN, HEAD_ROW, ViewSwitch } from "@/app/view/code/fileheader";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
-import { PLATFORM, PlatformMacOS } from "@/util/platformutil";
+import { fileWindowMenuItems, fileWindowTargetOfRef } from "@/app/view/filewindow/openfilewindow";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ChevronLeft, ChevronRight, FileCode2 } from "lucide-react";
@@ -49,8 +48,9 @@ import { hasChatBox } from "./chatinsert";
 import { quoteFileInChat } from "./chatquote";
 import { DocFindBar } from "./docfindbar";
 import { openKey, savedScroll, saveScroll } from "./filescroll";
+import { FILE_BTN, FileStateMessage } from "./filestatemessage";
 import { FileTabDiff } from "./filetabdiff";
-import { afterReread, canOpenInOsApp, formatSize, readPanelFile, type PanelFile } from "./filetabload";
+import { afterReread, readPanelFile, type PanelFile } from "./filetabload";
 import { frameToTop, HtmlFrame } from "./htmlframe";
 import { ImageFrame } from "./imageframe";
 import { LiveOutput } from "./liveoutput";
@@ -77,8 +77,6 @@ const WATCH_POLL_MS = 1500;
 // the line a link named: a grey fill (selection is grey, DESIGN.md) and an accent mark in the gutter
 const HIT_LINE = "bg-surface-hover";
 const HIT_MARK = "border-l-2 border-accent";
-const BTN =
-    "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] border border-edge-mid bg-transparent px-2 text-[11.5px] font-medium text-secondary hover:border-edge-strong";
 
 // Source's "Quote in chat" (Alt+Q, and the right-click menu): the selection into the agent's chat box under its file and
 // lines, while the agent has a chat box and the selection holds text. The chat box comes and goes with the agent's cell
@@ -353,6 +351,8 @@ export function FileTab({
         toggles.push({ label: "Back to the top", attrs: { "data-file-top": "" }, click: toTop });
     }
     const menuItems: ContextMenuItem[] = [
+        // first, with its separator: the file in a window of its own, at the view shown here (none for a Live log)
+        ...fileWindowMenuItems(fileWindowTargetOfRef(ref, view)),
         ...pathMenuItems(ref.abs, fileRel(ref)),
         ...(toggles.length > 0 ? [{ type: "separator" } satisfies ContextMenuItem, ...toggles] : []),
         ...(diff != null && agent != null
@@ -522,50 +522,16 @@ export function FileTab({
             </Suspense>
         );
     } else {
-        // a deck, a sheet or a media file the panel cannot show opens in the OS's default app instead
-        const osOpen = (state.kind === "binary" || state.kind === "toolarge") && canOpenInOsApp(ref.abs);
-        const msg =
-            state.kind === "missing"
-                ? { title: "This file no longer exists", body: `${dir}${name} was deleted or moved.`, close: true }
-                : state.kind === "error"
-                  ? { title: "Cannot read this file", body: state.message, close: !!ref.live }
-                  : {
-                        title: `${state.kind === "binary" ? "Binary file" : "Large file"}, ${formatSize(state.size)}`,
-                        body: osOpen
-                            ? "The panel shows text files up to 2 MB, PDFs and images. Open it in its own app."
-                            : "The panel shows text files up to 2 MB.",
-                        close: !!ref.live,
-                    };
         body = (
-            <div className="flex h-full flex-col items-center justify-center gap-2 px-10 text-center">
-                <div className="text-[13px] font-semibold text-ink-hi">{msg.title}</div>
-                <div className="text-[12px] leading-[1.5] text-ink-mid">{msg.body}</div>
-                <div className="mt-1.5 flex gap-2">
-                    {osOpen ? (
-                        <>
-                            <button
-                                type="button"
-                                data-file-os-open={ref.abs}
-                                onClick={() => getApi().openPath(ref.abs)}
-                                className={BTN}
-                            >
-                                Open
-                            </button>
-                            <button type="button" onClick={() => getApi().revealPath(ref.abs)} className={BTN}>
-                                {PLATFORM === PlatformMacOS ? "Show in Finder" : "Show in Explorer"}
-                            </button>
-                        </>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={msg.close ? () => closeRailFile(owner) : openCode}
-                            className={BTN}
-                        >
-                            {msg.close ? "Close" : "Open in Code"}
-                        </button>
-                    )}
-                </div>
-            </div>
+            <FileStateMessage
+                state={state}
+                abs={ref.abs}
+                dir={dir}
+                name={name}
+                close={!!ref.live}
+                onClose={() => closeRailFile(owner)}
+                onOpenInCode={openCode}
+            />
         );
     }
 
@@ -619,7 +585,10 @@ export function FileTab({
                             }
                             setFollowing(!following);
                         }}
-                        className={cn(BTN, following && "border-accent/40 text-accent-soft hover:border-accent/60")}
+                        className={cn(
+                            FILE_BTN,
+                            following && "border-accent/40 text-accent-soft hover:border-accent/60"
+                        )}
                     >
                         <span
                             aria-hidden
