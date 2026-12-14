@@ -70,7 +70,12 @@ var readStatusJSON = func(path string) ([]byte, error) {
 	return out, nil
 }
 
-// discoverPeers lists the devices on the tailnet logged in as the same person as this machine.
+// peersTTL is how long resolveMachine trusts the last peer list: a device's name and address do not move, and a peer
+// that went offline meanwhile fails its call, which drops the list.
+const peersTTL = 5 * time.Minute
+
+// discoverPeers lists the devices on the tailnet logged in as the same person as this machine, and keeps the list
+// for resolveMachine.
 func discoverPeers() ([]tailPeer, error) {
 	path, err := findTailscale()
 	if err != nil {
@@ -80,12 +85,44 @@ func discoverPeers() ([]tailPeer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parsePeers(raw)
+	peers, err := parsePeers(raw)
+	if err != nil {
+		return nil, err
+	}
+	cur.peersMu.Lock()
+	cur.peers, cur.peersAt = peers, time.Now()
+	cur.peersMu.Unlock()
+	return peers, nil
 }
 
-// resolveMachine finds the peer a machine argument names (short or full name). An unknown name errors, listing the
-// names found.
+// cachedPeer is the online peer the last list names machine by, while that list is fresh.
+func cachedPeer(machine string) (tailPeer, bool) {
+	cur.peersMu.Lock()
+	defer cur.peersMu.Unlock()
+	if cur.peers == nil || time.Since(cur.peersAt) >= peersTTL {
+		return tailPeer{}, false
+	}
+	for _, p := range cur.peers {
+		if p.Online && peerid.MatchMachine(machine, p.DNSName) {
+			return p, true
+		}
+	}
+	return tailPeer{}, false
+}
+
+// forgetPeers drops the kept list, so the next call reads tailscale again: a call got no answer.
+func forgetPeers() {
+	cur.peersMu.Lock()
+	cur.peers = nil
+	cur.peersMu.Unlock()
+}
+
+// resolveMachine finds the peer a machine argument names (short or full name), from the kept list when it names it
+// online, else from a fresh `tailscale status`. An unknown name errors, listing the names found.
 func resolveMachine(machine string) (tailPeer, error) {
+	if p, ok := cachedPeer(machine); ok {
+		return p, nil
+	}
 	peers, err := discoverPeers()
 	if err != nil {
 		return tailPeer{}, err

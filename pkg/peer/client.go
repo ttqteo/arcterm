@@ -174,6 +174,16 @@ func target(machine string) (tailPeer, error) {
 	return resolveMachine(machine)
 }
 
+// unanswered drops the kept peer list when err is a call that got no answer, so the next call to that machine reads
+// tailscale again instead of trusting an address that went quiet; it returns err.
+func unanswered(err error) error {
+	var u *unreachable
+	if errors.As(err, &u) {
+		forgetPeers()
+	}
+	return err
+}
+
 // List asks one machine (short or full name) for its agents, with each row's Machine set. It returns ErrOff when the
 // peer port is off, and an error when the machine is not on the tailnet. A machine that is named but does not answer
 // comes back with Err set, known or not: the person asked for it.
@@ -184,7 +194,7 @@ func List(ctx context.Context, machine string) (wshrpc.PeerAgents, error) {
 	}
 	agents, err := fetchAgents(ctx, p)
 	if err != nil {
-		return wshrpc.PeerAgents{Machine: p.Machine(), Agents: []wshrpc.AgentInfo{}, Err: err.Error()}, nil
+		return wshrpc.PeerAgents{Machine: p.Machine(), Agents: []wshrpc.AgentInfo{}, Err: unanswered(err).Error()}, nil
 	}
 	return wshrpc.PeerAgents{Machine: p.Machine(), Agents: agents}, nil
 }
@@ -197,7 +207,7 @@ func Read(ctx context.Context, machine, tab string) (*wshrpc.CommandAgentsReadRt
 	}
 	var out wshrpc.CommandAgentsReadRtnData
 	if err := call(ctx, p, readTimeout, http.MethodPost, PathRead, ReadRequest{Tab: tab}, &out); err != nil {
-		return nil, err
+		return nil, unanswered(err)
 	}
 	cur.noteKnown(p.Machine())
 	return &out, nil
@@ -211,7 +221,7 @@ func Send(ctx context.Context, machine string, req SendRequest) (*wshrpc.Command
 	}
 	var out wshrpc.CommandAgentsSendRtnData
 	if err := call(ctx, p, sendTimeout, http.MethodPost, PathSend, req, &out); err != nil {
-		return nil, err
+		return nil, unanswered(err)
 	}
 	cur.noteKnown(p.Machine())
 	return &out, nil

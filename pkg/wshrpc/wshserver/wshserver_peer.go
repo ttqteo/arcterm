@@ -14,6 +14,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentmsg"
 	"github.com/wavetermdev/waveterm/pkg/peer"
 	"github.com/wavetermdev/waveterm/pkg/peerid"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -55,9 +56,15 @@ func (ws *WshServer) PeerAgentsSendCommand(ctx context.Context, data wshrpc.Comm
 	if err != nil {
 		return nil, err
 	}
-	senderBlock, sender, err := senderTab(facts, data.FromORef)
-	if err != nil {
-		return nil, err
+	// no sender block is the person, typing in the cockpit: no send-back lock, and the far side types it as is
+	person := data.FromORef == ""
+	var senderBlock string
+	var sender *waveobj.Tab
+	if !person {
+		senderBlock, sender, err = senderTab(facts, data.FromORef)
+		if err != nil {
+			return nil, err
+		}
 	}
 	text := strings.TrimSpace(data.Text)
 	if text == "" {
@@ -84,18 +91,18 @@ func (ws *WshServer) PeerAgentsSendCommand(ctx context.Context, data wshrpc.Comm
 	if err != nil {
 		return nil, err
 	}
-	if agentmsg.SendBackLocked(senderBlock, machine+":"+target.TabId) {
+	if !person && agentmsg.SendBackLocked(senderBlock, machine+":"+target.TabId) {
 		return nil, errors.New(sendLockedText(target.Name))
 	}
 	self, err := peer.SelfMachineFn()
 	if err != nil {
 		return nil, err
 	}
-	return peer.SendFn(ctx, machine, peer.SendRequest{
-		Tab:  target.TabId,
-		Text: text,
-		From: peer.Sender{Machine: self, Tab: sender.OID, Name: sender.Name},
-	})
+	from := peer.Sender{Machine: self}
+	if !person {
+		from.Tab, from.Name = sender.OID, sender.Name
+	}
+	return peer.SendFn(ctx, machine, peer.SendRequest{Tab: target.TabId, Text: text, From: from})
 }
 
 // PeerReceive is peer.ReceiveHook: a prompt from an agent on another machine, which already passed TailnetVerify, so
@@ -111,8 +118,28 @@ func PeerReceive(ctx context.Context, req peer.SendRequest) (*wshrpc.CommandAgen
 	if err != nil {
 		return nil, err
 	}
+	if req.From.Tab == "" {
+		return personSend(ctx, rows, target, req.Text)
+	}
 	from := req.From.Machine + ":" + req.From.Tab
 	return sendEnvelope(ctx, rows, target, from, from, req.From.Name, req.Text)
+}
+
+// personSend types the person's own prompt, sent from their other machine's cockpit, into target as is: no envelope
+// and no send-back lock, as if typed here. A sleeping agent is woken with it.
+func personSend(ctx context.Context, rows []agentRow, target *agentRow, text string) (*wshrpc.CommandAgentsSendRtnData, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, errors.New("the message is empty")
+	}
+	if err := deliverToAgent(ctx, rows, target, text, nil); err != nil {
+		return nil, err
+	}
+	return &wshrpc.CommandAgentsSendRtnData{
+		TabId:   target.TabId,
+		SentTs:  time.Now().UnixMilli(),
+		MidTurn: target.State != wshrpc.AgentsState_Idle && target.State != wshrpc.AgentsState_Sleeping,
+	}, nil
 }
 
 const originTTL = 5 * time.Minute
