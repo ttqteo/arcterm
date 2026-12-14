@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
+  so it no longer looks like a file of the project; a file inside the project still shows only its name.
+
 ## 1.18.25 — 2026-12-15
 
 ### Changed

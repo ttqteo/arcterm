@@ -73,5 +73,63 @@ export function gapBeforeMention(text: string): boolean {
 
 /** Pure: the name a pill shows for a path, its last segment. */
 export function mentionBaseName(path: string): string {
-    return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+    return (
+        path
+            .replace(/[\\/]+$/, "")
+            .split(/[\\/]/)
+            .pop() || path
+    );
+}
+
+/** What a pill shows: `folder` (empty, or ending in its separator) before `name`. */
+export interface MentionLabel {
+    folder: string;
+    name: string;
+}
+
+// a path that starts at a root rather than in the agent's folder: `/…`, `~`, `C:…`, `\\server\…`
+const ABSOLUTE = /^(?:[\\/]|~(?:[\\/]|$)|[A-Za-z]:)/;
+// the folders a pill keeps between its first and its last before it puts `…` there
+const FOLDER_KEEP = 3;
+
+// a path with `~` read as `home`, separators as `/`, no trailing one, lower case for a drive path (Windows ignores case)
+function comparable(path: string, home: string): string {
+    let p = path;
+    if (home !== "" && /^~(?:[\\/]|$)/.test(p)) {
+        p = home + p.slice(1);
+    }
+    p = p.replace(/\\/g, "/").replace(/\/+$/, "");
+    return /^[A-Za-z]:/.test(p) || p.startsWith("//") ? p.toLowerCase() : p;
+}
+
+function within(path: string, root: string): boolean {
+    return root !== "" && (path === root || path.startsWith(root + "/"));
+}
+
+/** Pure: how a pill labels `path`. A file of the agent's own (a relative path, or one under any of `roots`, its folder
+ *  and its project's) is its name alone, as it always was. One outside them is named whole, so `~/Downloads` and the
+ *  project's own `Downloads` are told apart: the home folder (`home`, "" while unknown) as `~`, the separators as written,
+ *  and a folder deeper than three steps cut to its first and last (`~/…/services/foo.ts`). */
+export function mentionLabel(path: string, roots: readonly string[], home: string): MentionLabel {
+    const name = mentionBaseName(path);
+    if (!ABSOLUTE.test(path)) {
+        return { folder: "", name };
+    }
+    const abs = comparable(path, home);
+    if (roots.some((r) => r !== "" && within(abs, comparable(r, home)))) {
+        return { folder: "", name };
+    }
+    let shown = path.replace(/[\\/]+$/, "");
+    if (home !== "" && within(comparable(shown, ""), comparable(home, ""))) {
+        shown = "~" + shown.slice(home.replace(/[\\/]+$/, "").length);
+    }
+    const cut = Math.max(shown.lastIndexOf("/"), shown.lastIndexOf("\\")) + 1;
+    if (cut === 0) {
+        return { folder: "", name: shown };
+    }
+    const sep = shown[cut - 1];
+    const steps = shown.slice(0, cut - 1).split(/[\\/]/);
+    const folder =
+        steps.length > FOLDER_KEEP ? `${steps[0]}${sep}…${sep}${steps[steps.length - 1]}${sep}` : shown.slice(0, cut);
+    return { folder, name: shown.slice(cut) };
 }
