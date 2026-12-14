@@ -88,6 +88,7 @@ const (
 	MetaKey_SessionPins            = "session:pins"
 	MetaKey_SessionGroups          = "session:groups"
 	MetaKey_SessionHandBlocks      = "session:handblocks"
+	MetaKey_SessionBlockParents    = "session:blockparents"
 	MetaKey_SessionHelper          = "session:helper"
 	MetaKey_SessionConductor       = "session:conductor"
 
