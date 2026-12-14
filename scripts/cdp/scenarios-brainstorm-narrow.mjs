@@ -1,13 +1,19 @@
-// brainstorm-narrow: brainstorm mode at narrow widths. Chat's question card and the Brainstorm tab are held to 360, 440 and
-// 640px (a board open beside Chat, a split grid), and at each width nothing in them may be squeezed to a word a line or
-// pushed past the edge. The fixture is chat-brainstorm-review's: one Claude agent over a real tab, a fixture roster row,
-// a throwaway project with a brainstorm file the steps rewrite.
+// brainstorm-narrow: brainstorm mode at narrow widths. Chat's question card is held to 640, 440 and 360px (a board open
+// beside Chat, a split grid), and the rail's Brainstorm tab is checked at its own widths, the 600px it opens at and the 360px
+// minimum its grip's Home key sets (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P5, P8): the question,
+// the judge's wait and the design to confirm are the tab's while the brainstorm talks, and the center's stacked column is
+// only the review's now. At each width nothing may be squeezed to a word a line or pushed past the edge. The fixture is
+// chat-brainstorm-review's: one Claude agent over a real tab, a fixture roster row, a throwaway project with a brainstorm
+// file the steps rewrite.
 //
 // What is drawn: a question whose options carry pros and cons, the agent's pick and one board per option (so each row has
 // its Board chip and the footer reads "Pros and cons are there too" beside Decided 8), a judge weighing five approaches,
 // and a design to confirm. What each width is judged by (AUDIT): an element whose own text has three or more words drawn
 // under 90px wide on as many lines as words (squeezed), and an element past the right edge of the nearest box that clips
 // it, when that box is the audited root or above it (overflow).
+//
+// Chat draws its question card only while the rail is closed or on another tab, so step 1 closes the rail the question's
+// first open made, and the later steps open it again on Brainstorm.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -111,6 +117,13 @@ const FILES = {
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const cardOf = (id) => `${layerOf(id)}?.querySelector('[data-chat-bscard-kind="question"]')`;
 const PANE = `document.querySelector("[data-brainstorm-pane]")`;
+// the rail's Brainstorm tab: its root, the talk view in it, the "Review the design" button, and the grip on the rail's left edge
+const TAB = `document.querySelector("[data-rail-brainstorm]")`;
+const TALK = `document.querySelector("[data-brainstorm-talk]")`;
+const TAB_REVIEW = `document.querySelector("[data-rail-brainstorm-review]")`;
+const GRIP = `document.querySelector('aside[aria-label="Agent details"] [role="separator"][aria-label="Resize panel"]')`;
+// the rail's own keys, which the scenario changes (the grip's stored width, whether the rail is open and its tab) and puts back
+const RAIL_KEYS = ["agent.rail.visible", "agent.rail.tab", "agent.rail.brainstormWidth"];
 
 // what is squeezed or pushed out inside `root` (see the header)
 const AUDIT = (rootExpr) => `(() => {
@@ -151,7 +164,33 @@ const AUDIT = (rootExpr) => `(() => {
 export default function (kit) {
     const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", HINTS_KEY];
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", HINTS_KEY, ...RAIL_KEYS];
+
+    // This scenario's kit is CBR_KIT, which has not got scenarios.mjs's talk-phase helpers (bsShowTalk, bsCloseRail, bsRailTab of
+    // BS_KIT), so these are theirs, kept to what the steps use. The rail is aside[aria-label="Agent details"]; its tab strip is
+    // drawn only while it is open (collapsed it is one button labelled like the aside, and the strip's own collapse button is
+    // "Collapse panel"), and its tabs carry data-rail-key
+    const DETAILS = `document.querySelector('aside[aria-label="Agent details"]')`;
+    const DETAILS_TABS = `${DETAILS}?.querySelector('[role="tablist"][aria-label="Agent panel"]')`;
+    // the key of the rail's tab on show ("brainstorm", ...), null while the rail is hidden
+    const bsRailTab = (h) => h.ev(`${DETAILS_TABS}?.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("data-rail-key") ?? null`);
+    // the rail open on the Brainstorm tab; true once its talk view or its timeline is drawn
+    async function bsShowTalk(h) {
+        if ((await bsRailTab(h)) == null) {
+            await h.ev(`${DETAILS}?.querySelector('button[aria-label="Agent details"]')?.click()`);
+            await polishWaitFor(h, `!!${DETAILS_TABS}`, 2000);
+        }
+        if ((await bsRailTab(h)) !== "brainstorm") {
+            await h.ev(`${DETAILS_TABS}?.querySelector('[role="tab"][data-rail-key="brainstorm"]')?.click()`);
+        }
+        return polishWaitFor(h, `!!${TALK} || !!${DETAILS}?.querySelector("[data-rail-brainstorm]")`, 3000);
+    }
+    // the rail hidden with its own collapse button; true once its tab strip is gone
+    async function bsCloseRail(h) {
+        if ((await bsRailTab(h)) == null) return true;
+        await h.ev(`${DETAILS}?.querySelector('button[aria-label="Collapse panel"]')?.click()`);
+        return polishWaitFor(h, `!${DETAILS_TABS}`, 3000);
+    }
 
     const rosterRows = (ctx) => [
         {
@@ -211,6 +250,8 @@ export default function (kit) {
                     at = "resetting the grid";
                     await h.ev(`localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))})`);
                     await h.ev(`localStorage.removeItem("agent.chatmode")`);
+                    // a fresh Brainstorm tab: no dragged width, so it opens at its default, and the rail's tab is the context's
+                    await h.ev(`(() => { for (const k of ${JSON.stringify(["agent.rail.brainstormWidth", "agent.rail.tab"])}) localStorage.removeItem(k); return true; })()`);
                     if (typeof bsSeeHints === "function") await bsSeeHints(h);
                     if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
                     await h.goto("agent");
@@ -254,34 +295,71 @@ export default function (kit) {
                     await hold(rootExpr, null);
                 };
 
-                // 1. the question card in Chat: options with a pick and a Board chip each, the footer with Decided 8
+                // The rail's Brainstorm tab at the widths a person gets it at: where it opens (the default, read from the grip), then
+                // its minimum, which the grip's Home key sets. `rootExpr` is audited as it stands, since the rail's width is the
+                // grip's, not a max-width held on it. The grip's value is the width the audit judges, so a step names it
+                const gripNow = () => h.ev(`(() => { const g = ${GRIP}; return g ? { now: Number(g.getAttribute("aria-valuenow")), min: Number(g.getAttribute("aria-valuemin")), max: Number(g.getAttribute("aria-valuemax")) } : null; })()`);
+                const homeKey = async () => {
+                    const was = await gripNow();
+                    if (was == null) return null;
+                    await h.ev(`(() => { const g = ${GRIP}; g.focus(); g.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", code: "Home", bubbles: true, cancelable: true })); return true; })()`);
+                    await polishWaitFor(h, `Number(${GRIP}?.getAttribute("aria-valuenow")) === ${was.min}`, 3000);
+                    await polishNap(450);
+                    return gripNow();
+                };
+                const auditTab = async (label, rootExpr) => {
+                    await polishNap(450);
+                    const grip = await gripNow();
+                    const got = await h.ev(AUDIT(rootExpr));
+                    await shot(`${label}-${grip?.now ?? "x"}`);
+                    rec(`${label} at ${grip?.now ?? "?"}px: nothing squeezed to a word a line or past the edge`, grip != null && got != null && got.n === 0, { grip, audit: got ?? "the root is not drawn" });
+                    return grip;
+                };
+                // the tab at its default, then its minimum (the width stays there for the steps after it)
+                const sweepTab = async (label, rootExpr, atDefault = true) => {
+                    if (atDefault) await auditTab(label, rootExpr);
+                    const min = await homeKey();
+                    rec(`${label}: the grip's Home key sets the tab's minimum, ${min?.min ?? "?"}px`, min != null && min.now === min.min, min);
+                    await auditTab(label, rootExpr);
+                };
+
+                // 1. the question card in Chat: options with a pick and a Board chip each, the footer with Decided 8. The question's
+                // first open puts the rail on Brainstorm and Chat gives its card way to a line that points there, so the rail is
+                // closed once it has opened (the first open comes once per brainstorm, so it stays closed)
                 await AC.focusAgent(h, A);
                 await view("chat");
                 await writeBrainstorm(h, ctx, FILES.question);
+                await polishWaitFor(h, `${TALK} != null`, 5000);
+                const railClosed = await bsCloseRail(h);
                 const card = await polishWaitFor(h, `${cardOf(A)}?.getAttribute("data-chat-bscard-state") === "waiting"`, WAIT_MS);
-                rec("1. the question card waits on the user", card, { card });
+                rec("1. the question card waits on the user (the rail closed, so Chat draws it)", card && railClosed, { card, railClosed });
                 if (card) {
                     const conv = `${cardOf(A)}?.closest("[data-chat-conversation]")`;
                     await h.ev(`(() => { ${cardOf(A)}?.scrollIntoView({ block: "end" }); return true; })()`);
                     await sweep("1-chat-question", conv, cardOf(A));
                 }
 
-                // 2. the same question in the Brainstorm tab
-                await view("brainstorm");
-                const pane = await polishWaitFor(h, `!!${PANE}?.querySelector("[data-brainstorm-question]")`, WAIT_MS);
-                rec("2. the Brainstorm tab shows the question", pane, { pane });
-                if (pane) await sweep("2-pane-question", PANE, PANE);
+                // 2. the same question in the Brainstorm tab: at the width it opens at, then at its 360px minimum
+                const shown = await bsShowTalk(h);
+                const tabQ = await polishWaitFor(h, `!!${TALK}?.querySelector("[data-brainstorm-question]")`, WAIT_MS);
+                rec("2. the Brainstorm tab shows the question", shown && tabQ && !(await h.ev(`!!${PANE}`)), { shown, tabQ });
+                if (tabQ) await sweepTab("2-tab-question", TAB);
 
-                // 3. the judge weighing five approaches
+                // 3. the judge weighing five approaches, in the tab at its minimum
                 await writeBrainstorm(h, ctx, FILES.judging);
-                const judging = await polishWaitFor(h, `!!${PANE}?.querySelector("[data-brainstorm-approach]")`, WAIT_MS);
-                rec("3. the pane lists the approaches the judge weighs", judging, { judging });
-                if (judging) await sweep("3-pane-judging", PANE, PANE);
+                const judging = await polishWaitFor(h, `!!${TALK}?.querySelector("[data-brainstorm-approach]")`, WAIT_MS);
+                rec("3. the tab lists the approaches the judge weighs", judging, { judging });
+                if (judging) await auditTab("3-tab-judging", TAB);
 
-                // 4. a design to confirm
+                // 4. a design to confirm: the tab offers Review the design under its timeline, and the review itself is the
+                // center's, as the stacked column the pane's widths hold
                 await writeBrainstorm(h, ctx, FILES.review);
-                const review = await polishWaitFor(h, `!!${PANE}?.querySelector("[data-brainstorm-review], [data-brainstorm-confirm-all]")`, WAIT_MS);
-                rec("4. the pane asks to confirm the design", review, { review });
+                const offer = await polishWaitFor(h, `!!${TAB_REVIEW}`, WAIT_MS);
+                rec("4. the tab offers Review the design", offer && (await bsRailTab(h)) === "brainstorm", { offer });
+                if (offer) await auditTab("4-tab-review", TAB);
+                const opened = offer ? await h.ev(`(() => { const b = ${TAB_REVIEW}; const t = b?.matches("button") ? b : b?.querySelector("button"); t?.click(); return !!t; })()`) : false;
+                const review = opened && (await polishWaitFor(h, `!!${PANE}?.querySelector("[data-brainstorm-review], [data-brainstorm-confirm-all]")`, WAIT_MS));
+                rec("4b. Review the design puts the review in the center, asking to confirm the design", review, { opened, review });
                 if (review) await sweep("4-pane-review", PANE, PANE);
                 return steps;
             },
