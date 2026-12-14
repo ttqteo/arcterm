@@ -69,6 +69,7 @@ import {
     Loader2,
     MessageCircleQuestion,
     MessagesSquare,
+    Monitor,
     Moon,
     Pencil,
     PenTool,
@@ -260,6 +261,7 @@ import type { PairSheetPick } from "./pairsheetmodel";
 import { startingJudgesAtom, usePairs, useRestingJudges } from "./pairstore";
 import { parkedAge, parkedMeta, parkedTitle } from "./parkedmodel";
 import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHeld } from "./parkedstore";
+import { PeerBlocks } from "./peerblockview";
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
 import { canPin, PIN_CAP, pinCount, pinnedAgentIds, pinRefusedMessage, type PinMarks } from "./pinmodel";
 import { pinMarksAtom, setPinned } from "./pinstore";
@@ -821,7 +823,7 @@ function useHeldDigit(digit: number | undefined): number | undefined {
 }
 
 // Every row's leading mark sits in one column, so dots, icons and fold marks line up down the tree.
-function Slot({ children }: { children: React.ReactNode }) {
+export function Slot({ children }: { children: React.ReactNode }) {
     return <span className="flex w-[14px] shrink-0 items-center justify-center">{children}</span>;
 }
 
@@ -3021,7 +3023,7 @@ function FoldRow({
     );
 }
 
-const CONVERSATION_META = "flex min-w-0 items-center gap-[5px] text-[10.5px] tabular-nums text-muted";
+export const CONVERSATION_META = "flex min-w-0 items-center gap-[5px] text-[10.5px] tabular-nums text-muted";
 // a row's RAM, tokens and age end its meta line as right-aligned columns of fixed least widths, so they line up down
 // the list. Every figure is faint; the RAM cell alone turns to the warning colour (rowcols.ts)
 const COL = "flex-none whitespace-nowrap text-right text-[11px] tabular-nums";
@@ -3061,7 +3063,7 @@ function RowCols({ cells, ram }: { cells: RowCell[]; ram?: { attrs: Record<strin
 // the runtime's glyph at the head of a row, in a slot as wide as the run icon so titles line up. On an agent's row it
 // also carries the agent's state, where a dot used to: working pulses in the working green, asking in the warning colour, and
 // an idle one goes muted, so the rows doing something stand out
-function RuntimeGlyph({ runtime, state, error }: { runtime: string; state?: ShownState; error?: string }) {
+export function RuntimeGlyph({ runtime, state, error }: { runtime: string; state?: ShownState; error?: string }) {
     const rt = runtimeMeta(runtime);
     const busy = state === "working" || state === "asking" || state === "waiting";
     return (
@@ -3088,7 +3090,7 @@ function RuntimeGlyph({ runtime, state, error }: { runtime: string; state?: Show
 
 // a sleeping agent's moon takes its runtime glyph's place, the slot that carries a row's state, so a parked agent reads
 // apart from an idle one down the glyph column
-function SleepGlyph({ id, runtime }: { id: string; runtime: string }) {
+export function SleepGlyph({ id, runtime }: { id: string; runtime: string }) {
     const label = `${runtimeMeta(runtime).label} · sleeping`;
     return (
         <span title={label} className="flex min-w-[12px] flex-none justify-center text-muted">
@@ -5024,7 +5026,7 @@ function BlockGap({
     );
 }
 
-type DividerBlock = NonNullable<Extract<ProjectTreeRow, { kind: "divider" }>["block"]>;
+export type DividerBlock = NonNullable<Extract<ProjectTreeRow, { kind: "divider" }>["block"]>;
 
 // The initiatives the Brief last loaded (briefingstore.ts), which By work's blocks take their titles from. The selection
 // keeps the array across the briefing's loading flag, so the tree is drawn again only when the summaries move.
@@ -5092,6 +5094,16 @@ function BlockMark({ source }: { source: DividerBlock["source"] }) {
                     strokeWidth={2}
                     aria-hidden
                     data-block-icon="boards"
+                    className="flex-none text-ink-faint"
+                />
+            );
+        case "machine":
+            return (
+                <Monitor
+                    size={10}
+                    strokeWidth={2}
+                    aria-hidden
+                    data-block-icon="machine"
                     className="flex-none text-ink-faint"
                 />
             );
@@ -5218,13 +5230,15 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 // and goes by `data-boards-divider` instead of `data-block-divider`, which names a work block; folded, it keeps the board
 // on the stage and the unread ones drawn.
 // A folded block whose shut agents finished turns you have not read carries their count (`unread`), as an agent's row does.
-function BlockDivider({
+export function BlockDivider({
     block,
     renaming,
     onToggle,
     onMenu,
     drag,
     unread = 0,
+    note,
+    trailing,
 }: {
     block: DividerBlock;
     renaming: boolean;
@@ -5232,10 +5246,20 @@ function BlockDivider({
     onMenu?: (e: React.MouseEvent) => void;
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
     unread?: number;
+    // what a folded divider says after its count in place of "N asleep" (another machine's states at its last read)
+    note?: string;
+    // drawn after the rule (another machine's "read 3m ago" and its refresh)
+    trailing?: React.ReactNode;
 }) {
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
-    const identity = { [block.source === "boards" ? "data-boards-divider" : "data-block-divider"]: block.key };
+    const identity = {
+        [block.source === "boards"
+            ? "data-boards-divider"
+            : block.source === "machine"
+              ? "data-peer-divider"
+              : "data-block-divider"]: block.key,
+    };
     return (
         <div
             {...identity}
@@ -5282,9 +5306,25 @@ function BlockDivider({
                 )}
             </button>
             {renaming ? <BlockRenameBox blockKey={block.key} initial={block.label} /> : null}
-            <span data-block-count-text className="flex-none text-[11px] tabular-nums text-ink-faint">
-                {block.count}
-            </span>
+            {block.count >= 0 ? (
+                <span data-block-count-text className="flex-none text-[11px] tabular-nums text-ink-faint">
+                    {block.count}
+                </span>
+            ) : null}
+            <AnimatePresence initial={false}>
+                {!open && note ? (
+                    <motion.span
+                        key="note"
+                        data-block-note
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        exit={{ opacity: 0, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        className="min-w-0 truncate text-[11px] text-ink-faint"
+                    >
+                        {note}
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
             <AnimatePresence initial={false}>
                 {!open && asleep > 0 ? (
                     <motion.span
@@ -5315,6 +5355,7 @@ function BlockDivider({
                 ) : null}
             </AnimatePresence>
             <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
+            {trailing}
         </div>
     );
 }
@@ -6476,6 +6517,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     {elsewhere.agents > 0 ? (
                         <ElsewhereRow model={model} agents={elsewhere.agents} asking={elsewhere.asking} />
                     ) : null}
+                    {/* the person's other machines on the tailnet, after everything of this one (peerblockview.tsx) */}
+                    <PeerBlocks model={model} />
                 </div>
                 <AskingJump model={model} scrollRef={scrollRef} rowsRef={activeRowsRef} waitKey={waitKey} />
             </div>

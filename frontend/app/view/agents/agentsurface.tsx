@@ -139,6 +139,7 @@ import { rosterSeededAtom } from "./liveagents";
 import { agentFocusFallback } from "./modalfocusfallback";
 import { PairPane } from "./pairpane";
 import { NO_PANES, nextPaneMounts } from "./panemounts";
+import { PeerPane } from "./peerpane";
 import { ProjectOverview } from "./projectoverview";
 import { appSurfaceService } from "./railapps";
 import { appSurfaceIdAtom, railPinsAtom } from "./railappsstore";
@@ -1584,7 +1585,7 @@ function seedTerminalName(blockId: string) {
     });
 }
 
-// A council, a project's Overview, a pair's conversation and a held agent take the centre column; the terminal
+// A council, a project's Overview, a pair's conversation, a held agent and an agent on another machine take the centre column; the terminal
 // stack stays mounted beside them
 function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclude<CenterMode, "terminal"> }) {
     return (
@@ -1595,6 +1596,8 @@ function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclud
                 <ProjectOverview model={model} />
             ) : mode === "pair" ? (
                 <PairPane model={model} />
+            ) : mode === "peer" ? (
+                <PeerPane />
             ) : (
                 <HeldPane model={model} />
             )}
