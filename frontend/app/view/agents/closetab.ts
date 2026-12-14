@@ -14,6 +14,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { WorkspaceService } from "@/app/store/services";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import type { LiveAgent } from "./agentblocks";
 import { shortTabId } from "./agentrowmodel";
 import { closeLogLine, type CloseEvent } from "./closelog";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
@@ -81,25 +82,26 @@ function mayHaveJudges(tabId: string): boolean {
 const closedTabs = new Set<string>();
 
 // After a close: By work's blocks no open agent is in any more go, names and all (agentgroupstore.ts
-// dropEmptyBlocksAfterClose). Live is every agent on the roster, asleep ones too, less the tabs closed. Only once the
-// roster has seeded, so a close during launch never reads an empty roster as "no agent open". The modules load here,
-// not at import, for the same cycle as judgesToClose's.
+// dropEmptyBlocksAfterClose). Live is every agent on the roster, asleep ones too, less the tabs closed, each as the
+// session and initiative that decide its block. The roster is devmock.ts's, the one the rail draws (the live roster, or a dev
+// fixture standing in for it), and only once it is ready (devRosterReadyAtom: seeded, and in a dev build the fixture fetch
+// settled), so a close during launch never reads a roster that is still empty (or still the live one, under a fixture) as
+// "no agent open". The modules load here, not at import, for the same cycle as judgesToClose's.
 async function dropEmptyBlocks(tabId: string): Promise<void> {
     closedTabs.add(tabId);
     try {
-        const [{ liveAgentsAtom, rosterSeededAtom }, { dropEmptyBlocksAfterClose }, { laterKey }] = await Promise.all([
-            import("./liveagents"),
+        const [{ devRosterAtom, devRosterReadyAtom }, { dropEmptyBlocksAfterClose }, { laterKey }] = await Promise.all([
+            import("./devmock"),
             import("./agentgroupstore"),
             import("./latermodel"),
         ]);
-        if (!globalStore.get(rosterSeededAtom)) {
+        if (!globalStore.get(devRosterReadyAtom)) {
             return;
         }
-        const live = new Set<string>();
-        for (const agent of globalStore.get(liveAgentsAtom)) {
-            const key = closedTabs.has(agent.id) ? undefined : laterKey(agent.transcriptPath);
-            if (key != null) {
-                live.add(key);
+        const live: LiveAgent[] = [];
+        for (const agent of globalStore.get(devRosterAtom)) {
+            if (!closedTabs.has(agent.id)) {
+                live.push({ sessionId: laterKey(agent.transcriptPath), effortId: agent.effortId });
             }
         }
         await dropEmptyBlocksAfterClose(live);

@@ -26,6 +26,7 @@ import {
     itemDropPlan,
     mergeTargets,
     movedByHand,
+    moveIntoTargets,
     moveMenuOf,
     newBlockId,
     renamedBlockKey,
@@ -708,5 +709,357 @@ describe("boardsKept", () => {
         expect([...boardsKept("p/a", { "p/b": 2, "q/c": 1 })].sort()).toEqual(["p/a", "p/b", "q/c"]);
         expect([...boardsKept(null, {})]).toEqual([]);
         expect([...boardsKept(undefined, { "p/b": 1 })]).toEqual(["p/b"]);
+    });
+});
+
+// By work with a block inside a block, as flatlist.ts blockRows draws the board's thesis > evo-pov > evo-read: under a
+// block's divider its child blocks come first, each a step deeper (`blockDepth`, absent at 0), then the block's own items
+describe("nested blocks", () => {
+    type NRow = {
+        kind: string;
+        id: string;
+        block?: { key: string; label: string; source: string; folded?: boolean };
+        blockDepth?: number;
+        agent?: { id: string; state?: string; sleeping?: { asking?: boolean } };
+    };
+    const THESIS = "label:thesis";
+    const POV = "label:evo-pov";
+    const READ = "label:evo-read";
+    const SIEM = "label:SIEM";
+    const EFFORT = "effort:e1";
+    const at = (blockDepth: number) => (blockDepth > 0 ? { blockDepth } : {});
+    const div = (id: string, key: string, blockDepth = 0, source = "model"): NRow => ({
+        kind: "divider",
+        id,
+        block: { key, label: id, source },
+        ...at(blockDepth),
+    });
+    const agent = (id: string, blockDepth = 0, state = "idle"): NRow => ({
+        kind: "parent",
+        id,
+        agent: { id, state },
+        ...at(blockDepth),
+    });
+    // 0 thesis, 1 evo-pov, 2 evo-read, 3 read1, 4 pov1, 5 pov2, 6 th1 (thesis's own agent, after its child blocks), 7 SIEM,
+    // 8 s1, 9 the plain divider, 10 a terminal
+    const rows: NRow[] = [
+        div("thesis", THESIS),
+        div("pov", POV, 1),
+        div("read", READ, 2),
+        agent("read1", 2),
+        agent("pov1", 1),
+        agent("pov2", 1),
+        agent("th1"),
+        div("siem", SIEM),
+        agent("s1"),
+        { kind: "divider", id: "plain" },
+        { kind: "terminal", id: "t1" },
+    ];
+    const withState = (over: Record<string, string>): NRow[] =>
+        rows.map((r) =>
+            r.agent != null && over[r.id] != null ? { ...r, agent: { ...r.agent, state: over[r.id] } } : r
+        );
+    // what the tree draws: each row that is not shut, as `id:level`
+    const drawn = (rs: readonly NRow[], collapsed: string[], kept?: ReadonlySet<string>) => {
+        const { rows: out, shut, levels } = foldMarks(rs, collapsed, kept);
+        return out.flatMap((r, i) => (shut[i] ? [] : [`${r.id}:${levels[i]}`]));
+    };
+    const closed = (rs: readonly NRow[], collapsed: string[], kept?: ReadonlySet<string>) => {
+        const { rows: out, shut } = foldMarks(rs, collapsed, kept);
+        return out.filter((_, i) => shut[i]).map((r) => r.id);
+    };
+
+    describe("foldMarks", () => {
+        it("shuts a folded parent's child dividers and every row of its run, up to the next divider at its level", () => {
+            const { rows: out, shut, levels } = foldMarks(rows, [THESIS]);
+            expect(shut).toEqual([false, true, true, true, true, true, true, false, false, false, false]);
+            expect(levels).toEqual([0, 1, 2, 2, 1, 1, 0, 0, 0, 0, 0]);
+            expect(out[0].block?.folded).toBe(true);
+            // a child divider is shut with its run: nothing marks it folded on its own
+            expect(out[1].block?.folded).toBeUndefined();
+            expect(drawn(rows, [THESIS])).toEqual(["thesis:0", "siem:0", "s1:0", "plain:0", "t1:0"]);
+        });
+
+        it("keeps an asking agent two levels down drawn right under the folded parent, flattened to its level", () => {
+            const asking = withState({ read1: "asking" });
+            const { rows: out } = foldMarks(asking, [THESIS]);
+            expect(drawn(asking, [THESIS])).toEqual(["thesis:0", "read1:0", "siem:0", "s1:0", "plain:0", "t1:0"]);
+            // the row keeps its own block depth, so a drag of it still knows its real block; no child divider is drawn
+            expect(out.find((r) => r.id === "read1")?.blockDepth).toBe(2);
+            expect(closed(asking, [THESIS])).toEqual(["pov", "read", "pov1", "pov2", "th1"]);
+        });
+
+        it("keeps a working agent, the one open and an unread one of a child block drawn at the parent's level", () => {
+            const busy = withState({ pov1: "working" });
+            expect(drawn(busy, [THESIS])).toEqual(["thesis:0", "pov1:0", "siem:0", "s1:0", "plain:0", "t1:0"]);
+            const kept = agentsKept("th1", new Map([["read1", 1]]));
+            expect(drawn(rows, [THESIS], kept)).toEqual([
+                "thesis:0",
+                "read1:0",
+                "th1:0",
+                "siem:0",
+                "s1:0",
+                "plain:0",
+                "t1:0",
+            ]);
+        });
+
+        it("folds only the child block and ends at its parent's own items, which stay drawn", () => {
+            const { shut } = foldMarks(rows, [POV]);
+            expect(shut).toEqual([false, false, true, true, true, true, false, false, false, false, false]);
+            expect(drawn(rows, [POV])).toEqual(["thesis:0", "pov:1", "th1:0", "siem:0", "s1:0", "plain:0", "t1:0"]);
+        });
+
+        it("keeps a row of the folded child at the child's level, not the parent's", () => {
+            const asking = withState({ read1: "asking" });
+            expect(drawn(asking, [POV])).toEqual([
+                "thesis:0",
+                "pov:1",
+                "read1:1",
+                "th1:0",
+                "siem:0",
+                "s1:0",
+                "plain:0",
+                "t1:0",
+            ]);
+        });
+
+        it("folds the innermost block alone up to the next row of its parent", () => {
+            expect(closed(rows, [READ])).toEqual(["read1"]);
+            expect(drawn(rows, [READ])).toEqual([
+                "thesis:0",
+                "pov:1",
+                "read:2",
+                "pov1:1",
+                "pov2:1",
+                "th1:0",
+                "siem:0",
+                "s1:0",
+                "plain:0",
+                "t1:0",
+            ]);
+        });
+
+        it("changes nothing more for a fold inside a folded run", () => {
+            const outer = foldMarks(rows, [THESIS]);
+            const nested = foldMarks(rows, [THESIS, POV, READ]);
+            expect(nested.shut).toEqual(outer.shut);
+            expect(nested.levels).toEqual(outer.levels);
+            expect(nested.rows).toEqual(outer.rows);
+        });
+
+        it("folds a child block inside an open parent beside the parent's other children", () => {
+            // thesis holds two child blocks, pov then read (both at depth 1), then its own agent
+            const sibs: NRow[] = [
+                div("thesis", THESIS),
+                div("pov", POV, 1),
+                agent("pov1", 1),
+                div("read", READ, 1),
+                agent("read1", 1),
+                agent("th1"),
+                div("siem", SIEM),
+            ];
+            // the fold of pov ends at its sibling's divider, which is not shut
+            expect(closed(sibs, [POV])).toEqual(["pov1"]);
+            expect(closed(sibs, [POV, READ])).toEqual(["pov1", "read1"]);
+            expect(closed(sibs, [READ])).toEqual(["read1"]);
+        });
+
+        it("ends a nested fold at the list's tail and at a folder", () => {
+            const tail: NRow[] = [
+                div("thesis", THESIS),
+                div("pov", POV, 1),
+                agent("pov1", 1),
+                { kind: "divider", id: "plain" },
+                agent("t1"),
+            ];
+            expect(closed(tail, [POV])).toEqual(["pov1"]);
+            expect(closed(tail, [THESIS])).toEqual(["pov", "pov1"]);
+            const service: NRow[] = [div("pov", POV, 1), agent("pov1", 1), { kind: "service", id: "svc" }, agent("x")];
+            expect(closed(service, [POV])).toEqual(["pov1"]);
+            const folder: NRow[] = [div("pov", POV, 1), agent("pov1", 1), { kind: "group", id: "g" }, agent("g1")];
+            expect(closed(folder, [POV])).toEqual(["pov1"]);
+            const lone: NRow[] = [div("pov", POV, 1), agent("pov1", 1)];
+            expect(closed(lone, [POV])).toEqual(["pov1"]);
+        });
+
+        it("gives every row of a flat list level 0, a kept row too, and shuts what it did before", () => {
+            const flat: NRow[] = [
+                agent("pin"),
+                div("a", "label:A"),
+                agent("a1"),
+                agent("a2", 0, "asking"),
+                div("other", OTHER_BLOCK),
+                agent("o1"),
+            ];
+            const { shut, levels } = foldMarks(flat, ["label:A"]);
+            expect(shut).toEqual([false, false, true, false, false, false]);
+            expect(levels).toEqual([0, 0, 0, 0, 0, 0]);
+        });
+
+        it("folds Other's sleepers and Boards as before, whatever the blocks above are", () => {
+            const mixed: NRow[] = [
+                div("thesis", THESIS),
+                div("pov", POV, 1),
+                agent("pov1", 1),
+                div("other", OTHER_BLOCK),
+                { kind: "parent", id: "sleeper", agent: { id: "sleeper", sleeping: {} } },
+                div("boards", BOARDS_BLOCK),
+                { kind: "board", id: "b1" },
+            ];
+            // a sleeper in Other shuts; a board of the Boards block shuts; the blocks above are open
+            expect(closed(mixed, [OTHER_BLOCK, BOARDS_BLOCK])).toEqual(["sleeper", "b1"]);
+            // a fold of the parent stops at Other's divider
+            expect(closed(mixed, [THESIS])).toEqual(["pov", "pov1"]);
+        });
+    });
+
+    describe("foldBlocks", () => {
+        it("drops the shut rows, the nested ones too", () => {
+            expect(foldBlocks(rows, [THESIS]).map((r) => r.id)).toEqual(["thesis", "siem", "s1", "plain", "t1"]);
+            expect(foldBlocks(rows, [POV]).map((r) => r.id)).toEqual([
+                "thesis",
+                "pov",
+                "th1",
+                "siem",
+                "s1",
+                "plain",
+                "t1",
+            ]);
+            // a kept row stays, with its own block depth
+            const kept = foldBlocks(withState({ read1: "asking" }), [THESIS]);
+            expect(kept.map((r) => r.id)).toEqual(["thesis", "read1", "siem", "s1", "plain", "t1"]);
+            expect(kept[1].blockDepth).toBe(2);
+        });
+    });
+
+    describe("foldedUnread", () => {
+        const unread = new Map([
+            ["read1", 2],
+            ["pov1", 3],
+            ["th1", 4],
+            ["s1", 1],
+        ]);
+        const count = (collapsed: string[]) => {
+            const { rows: out, shut } = foldMarks(rows, collapsed);
+            return foldedUnread(out, shut, unread);
+        };
+
+        it("sums a child block's shut unread turns into the folded parent", () => {
+            expect(count([THESIS])).toEqual(new Map([[THESIS, 9]]));
+        });
+
+        it("counts a shut row toward the outermost folded divider whose run holds it", () => {
+            expect(count([THESIS, POV, READ])).toEqual(new Map([[THESIS, 9]]));
+            expect(count([POV])).toEqual(new Map([[POV, 5]]));
+            expect(count([READ])).toEqual(new Map([[READ, 2]]));
+            expect(count([READ, THESIS])).toEqual(new Map([[THESIS, 9]]));
+        });
+
+        it("keeps two folded blocks apart, and counts nothing for a row that is drawn", () => {
+            expect(count([POV, SIEM])).toEqual(
+                new Map([
+                    [POV, 5],
+                    [SIEM, 1],
+                ])
+            );
+            // th1 is thesis's own agent: folding pov leaves it drawn, so it counts nowhere
+            expect(count([POV]).has(THESIS)).toBe(false);
+        });
+    });
+
+    describe("handBlockAgents", () => {
+        const hdiv = (id: string, blockDepth: number, source: string): NRow =>
+            div(id, `label:${id}`, blockDepth, source);
+
+        it("judges a parent's own agents after a hand-made child block by the parent's mark", () => {
+            const list: NRow[] = [
+                hdiv("thesis", 0, "model"),
+                hdiv("pov", 1, "hand"),
+                agent("pov1", 1),
+                agent("th1"),
+                hdiv("siem", 0, "model"),
+                agent("s1"),
+            ];
+            // pov is by hand and thesis is not: th1 follows thesis
+            expect([...handBlockAgents(list)]).toEqual(["pov1"]);
+        });
+
+        it("lists a hand parent's own agents, and not those of a model child inside it", () => {
+            const list: NRow[] = [
+                hdiv("thesis", 0, "hand"),
+                hdiv("pov", 1, "model"),
+                agent("pov1", 1),
+                hdiv("read", 2, "hand"),
+                agent("read1", 2),
+                agent("pov2", 1),
+                agent("th1"),
+                hdiv("siem", 0, "model"),
+                agent("s1"),
+            ];
+            expect([...handBlockAgents(list)]).toEqual(["read1", "th1"]);
+        });
+
+        it("ends a block's agents at a folder, a divider with no block and the tail, at any depth", () => {
+            const list: NRow[] = [
+                hdiv("thesis", 0, "hand"),
+                hdiv("pov", 1, "hand"),
+                agent("pov1", 1),
+                { kind: "divider", id: "plain" },
+                agent("loose"),
+                hdiv("read", 0, "hand"),
+                { kind: "group", id: "g" },
+                agent("g1"),
+            ];
+            expect([...handBlockAgents(list)]).toEqual(["pov1"]);
+        });
+    });
+
+    describe("moveIntoTargets", () => {
+        const board: NRow[] = [
+            ...rows.slice(0, 8),
+            agent("s1"),
+            div("effort", EFFORT),
+            agent("e1"),
+            div("boards", BOARDS_BLOCK),
+            { kind: "board", id: "b1" },
+            div("other", OTHER_BLOCK),
+            agent("o1"),
+            { kind: "divider", id: "plain" },
+        ];
+        const keys = (from: string) => moveIntoTargets(board, from).map((t) => t.key);
+
+        it("leaves out the block itself and the blocks inside it, and keeps the current parent", () => {
+            // evo-read sits in evo-pov: the parent stays listed
+            expect(keys(READ)).toEqual([THESIS, POV, SIEM, EFFORT]);
+            expect(keys(POV)).toEqual([THESIS, SIEM, EFFORT]);
+            expect(keys(THESIS)).toEqual([SIEM, EFFORT]);
+        });
+
+        it("lists every work block of a block at the top level, Other and Boards left out", () => {
+            expect(keys(SIEM)).toEqual([THESIS, POV, READ, EFFORT]);
+            expect(keys(EFFORT)).toEqual([THESIS, POV, READ, SIEM]);
+        });
+
+        it("hands back key and label in drawn order, and lists a block whose own run is folded away", () => {
+            expect(moveIntoTargets(board, SIEM)[1]).toEqual({ key: POV, label: "pov" });
+            // shut rows are still in the rows it is handed: the shut flags are foldMarks's, not read here
+            const { rows: marked } = foldMarks(board, [THESIS]);
+            expect(moveIntoTargets(marked, SIEM).map((t) => t.key)).toEqual([THESIS, POV, READ, EFFORT]);
+        });
+
+        it("reads a flat list as mergeTargets does, and lists every block when `from` is not drawn", () => {
+            const flat = [
+                { kind: "divider", block: { key: "effort:e1", label: "Thesis" } },
+                { kind: "parent" },
+                { kind: "divider", block: { key: "label:Rail", label: "Rail" } },
+                { kind: "parent" },
+                { kind: "divider", block: { key: BOARDS_BLOCK, label: "Boards" } },
+                { kind: "divider", block: { key: OTHER_BLOCK, label: "Other" } },
+            ];
+            expect(moveIntoTargets(flat, "label:Rail")).toEqual(mergeTargets(flat, "label:Rail"));
+            expect(moveIntoTargets(flat, "effort:e1")).toEqual(mergeTargets(flat, "effort:e1"));
+            expect(moveIntoTargets(flat, "label:Gone").map((t) => t.key)).toEqual(["effort:e1", "label:Rail"]);
+        });
     });
 });

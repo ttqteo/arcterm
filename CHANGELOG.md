@@ -35,6 +35,10 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- **Blocks inside blocks**, in the Agent list's By work: right-click a block's divider and pick Move into… to keep it as a
+  block of its own inside another one (evo-read and evo-pov inside thesis, say). It is drawn a step in under its parent's
+  divider and folds with it; drag its divider to a gap outside the parent to put it back. An initiative's block has Move
+  into… in its menu too, and nothing else. <!-- big --> <!-- shot: none -->
 - **Open in new window**, the first row of the ⋯ menu of Code's path bar and of the agent panel's File tab, opens the
   file in a light window of its own, at the same view and line, to read beside your work or on a second screen: Preview
   (diagrams and links work, and a link stays in the window, with Back and Forward), Source with Wrap, or Diff, refreshed

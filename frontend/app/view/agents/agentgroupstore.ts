@@ -6,7 +6,9 @@
 // grouping turn, which asks a small model to name the block of the sessions that have none yet (stamped "model").
 // `session:handblocks` beside it lists the blocks the person made by hand ("New block…"), which the rail keeps with one
 // agent; it is written in the same call as the places and filtered by them (`keepMade`), so a key never outlives its
-// last place.
+// last place. `session:blockparents` is the third of the set: where a block sits inside another (BlockParents, child key
+// -> parent key, "" for a block put at the top by hand). Every write of the three goes through `writeBlocks`, one
+// SetMetaCommand, so they never disagree; the links are pruned on a close and by `syncBlockLinks`, which the rail calls.
 //
 // The turn runs only while Auto sort is on (`autoSortAtom`, the By work menu, railmodebutton.tsx): off, an agent with no
 // block stays in Other and nothing moves under the pointer. It is off until the person turns it on.
@@ -27,18 +29,25 @@ import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage, selectAtom } from "jotai/utils";
 import {
     dropEmptyBlocks,
+    EFFORT_PREFIX,
+    isInsideBlock,
     keepMade,
     LABEL_PREFIX,
+    liveBlockKeys,
     mergeBlocks,
     moveBlock,
     placeInBlock,
+    pruneParents,
     prunePlaces,
+    refileParents,
     renameBlock,
     renameInMade,
     renameInOrder,
     ungrouped,
     type BlockItem,
+    type BlockParents,
     type BlockPlaces,
+    type LiveAgent,
 } from "./agentblocks";
 import { blockOrderAtom } from "./treeviewstore";
 
@@ -89,6 +98,31 @@ function madeListAtom(): Atom<readonly string[]> {
  *  agent (`CutOptions.made`). */
 export const madeBlocksAtom = atom<ReadonlySet<string>>((get) => new Set(get(madeListAtom())));
 
+const NO_PARENTS: BlockParents = {};
+
+function sameLinks(a: BlockParents, b: BlockParents): boolean {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
+}
+
+// the stored links, kept as the same object while its entries do not change, for the reason madeList is: the rail's blocks
+// are not cut again for a meta write that did not touch them. Made on first use, like madeList.
+let parentLinks: Atom<BlockParents> | undefined;
+
+function parentLinksAtom(): Atom<BlockParents> {
+    parentLinks ??= selectAtom(
+        atoms.workspace,
+        (ws): BlockParents => (ws?.meta?.["session:blockparents"] as BlockParents | undefined) ?? NO_PARENTS,
+        sameLinks
+    );
+    return parentLinks;
+}
+
+/** Where each work block sits (`session:blockparents`, `BlockParents`): child block key -> the key of the block it is in,
+ *  "" for a block put at the top level by hand. An entry is also the mark of a block placed by hand, so the rail keeps such
+ *  a block with one item (`CutOptions.parents`). The same object while the entries do not change. */
+export const blockParentsAtom = atom<BlockParents>((get) => get(parentLinksAtom()));
+
 /** The `unavailable` string of the last reply ("nokey": no Background AI key), "" when the last turn ran. The rail
  *  reads it to draw the line in the Other block, so the feature never fails silently. */
 export const groupingUnavailableAtom = atom("");
@@ -123,25 +157,40 @@ export function groupingDue(pending: ReadonlyMap<string, { since: number }>, now
     return pending.size > 0 && groupingWait(pending, now) === 0;
 }
 
-// ---- writing the places ----
+// ---- writing the places, the made list and the links ----
 
-// Writes the places, and with them the made list (`made`, the stored one when not given) filtered to the keys some kept
-// place points at, in one call: so every write (a move, a rename, a merge, a model turn, the prune) drops a key whose last
-// place went, and the two never disagree. Both are null when empty.
-async function writePlaces(places: BlockPlaces, made?: readonly string[]): Promise<void> {
+/** What a write changes: each part the stored one when not given. */
+interface BlockWrite {
+    places?: BlockPlaces;
+    made?: readonly string[];
+    parents?: BlockParents;
+}
+
+// Writes the places, the made list and the links in one call: so every write (a move, a rename, a merge, a nesting, a model
+// turn, the prune) leaves the three agreeing. The made list (`made`, the stored one when not given) is filtered to the keys
+// some kept place points at or some link names as its parent, so a key whose last place went leaves with it, and a parent
+// that only its children keep stays. All three are null when empty.
+async function writeBlocks(next: BlockWrite = {}): Promise<void> {
     const ws = globalStore.get(atoms.workspace);
     if (ws?.oid == null) {
         return;
     }
-    const kept = prunePlaces(places, PLACES_CAP);
-    const keptMade = keepMade(made ?? globalStore.get(madeListAtom()), kept);
+    const kept = prunePlaces(next.places ?? globalStore.get(blockPlacesAtom), PLACES_CAP);
+    const links = next.parents ?? globalStore.get(blockParentsAtom);
+    const keptMade = keepMade(next.made ?? globalStore.get(madeListAtom()), kept, links);
     await RpcApi.SetMetaCommand(TabRpcClient, {
         oref: WOS.makeORef("workspace", ws.oid),
         meta: {
             "session:groups": Object.keys(kept).length > 0 ? kept : null,
             "session:handblocks": keptMade.length > 0 ? keptMade : null,
+            "session:blockparents": Object.keys(links).length > 0 ? links : null,
         },
     });
+}
+
+// whether `key` is a block of work: a label's or an initiative's. Other and Boards never move into a block or take one.
+function isWorkBlock(key: string): boolean {
+    return key.startsWith(LABEL_PREFIX) || key.startsWith(EFFORT_PREFIX);
 }
 
 /** Put the session (its `laterKey`) in the block (`effort:<oid>`, `label:<text>` or `*other`) by hand. A hand place beats
@@ -154,45 +203,125 @@ export async function moveToBlock(sessionId: string, blockKey: string): Promise<
         if (current?.by === "hand" && current.block === blockKey) {
             return;
         }
-        await writePlaces(placeInBlock(places, sessionId, blockKey, "hand", Date.now()));
+        await writeBlocks({ places: placeInBlock(places, sessionId, blockKey, "hand", Date.now()) });
     } catch (e) {
         console.log("agent group move error", e);
     }
 }
 
-/** After an agent closes: drop every block no live session is in any more (`dropEmptyBlocks`), and with it its made mark.
- *  `live` is the session ids (`laterKey`) of the agents still on the roster, asleep ones too, the closed one left out.
- *  Never rejects. */
-export async function dropEmptyBlocksAfterClose(live: ReadonlySet<string>): Promise<void> {
+/** After an agent closes: drop every block no live agent is in or below any more (`dropEmptyBlocks`), with its made mark,
+ *  and the links that died with a label block (`pruneParents`, with no initiatives given: only the rail knows those).
+ *  `live` is the agents still on the roster, asleep ones too, the closed one left out: each is read by its block
+ *  (`liveBlockKeys`), a session's place or its initiative. A parent's places stay while a child block lives. Never
+ *  rejects. */
+export async function dropEmptyBlocksAfterClose(live: readonly LiveAgent[]): Promise<void> {
     try {
         const places = globalStore.get(blockPlacesAtom);
-        const next = dropEmptyBlocks(places, live);
-        if (next !== places) {
-            await writePlaces(next);
+        const parents = globalStore.get(blockParentsAtom);
+        const liveBlocks = liveBlockKeys(live, places);
+        const nextPlaces = dropEmptyBlocks(places, liveBlocks, parents);
+        const nextParents = pruneParents(parents, liveBlocks);
+        if (nextPlaces !== places || nextParents !== parents) {
+            await writeBlocks({ places: nextPlaces, parents: nextParents });
         }
     } catch (e) {
         console.log("agent group drop error", e);
     }
 }
 
-// the same file-and-reorder for a rename and a merge: every place behind `from` moves to `to` by hand, then the block
-// order follows, so the block keeps its row. Nothing to do when nobody is behind `from` (the same map comes back). A
-// rename passes `carryMade`, which moves the made mark from `from` to `to`; a merge passes none, so the key of the block
-// folded away leaves with its last place and the target keeps the standing it had.
-async function refileBlock(
-    from: string,
-    to: string,
-    refile: (places: BlockPlaces, from: string, to: string, now: number) => BlockPlaces,
-    carryMade?: (made: readonly string[], from: string, to: string) => readonly string[]
+/** Prune the links that lost their meaning (`pruneParents`): a label's whose block no live agent is in or below, one whose
+ *  child or parent is an initiative `efforts` does not hold, and one that names itself, Other, Boards or no work block.
+ *  The rail calls it on every change of the places, the links, the live roster or the initiatives, once the roster it
+ *  reads is ready (devmock.ts `devRosterReadyAtom`: seeded, and in a dev build the fixture fetch settled). `live` is the
+ *  whole roster as `closetab.ts` reads it (`devRosterAtom`), never the drawn rows (a project filter cuts those).
+ *  `efforts` is the oids of the Brief's initiatives, given only when the Brief loaded in full: without it no initiative's
+ *  link is pruned, since an initiative the Brief has not loaded is not one that is gone. Writes only when the map changes.
+ *  Never rejects. */
+export async function syncBlockLinks(live: readonly LiveAgent[], efforts?: ReadonlySet<string>): Promise<void> {
+    try {
+        const parents = globalStore.get(blockParentsAtom);
+        const next = pruneParents(parents, liveBlockKeys(live, globalStore.get(blockPlacesAtom)), efforts);
+        if (next !== parents) {
+            await writeBlocks({ parents: next });
+        }
+    } catch (e) {
+        console.log("agent group link sync error", e);
+    }
+}
+
+/** Put the block `key` inside the block `parent` by hand (Move into…): its entry in `session:blockparents`, which is also
+ *  the mark of a block placed by hand, so it stands with one item at any level. Both are work blocks (a label's or an
+ *  initiative's). Refused, with no write, when `parent` is the block itself or a block inside it (no block ends up in
+ *  itself), or either is not a work block, or the entry is there already. Opens nothing: the rail opens the target.
+ *  Never rejects. */
+export async function moveBlockInto(key: string, parent: string): Promise<void> {
+    try {
+        const parents = globalStore.get(blockParentsAtom);
+        if (!isWorkBlock(key) || !isWorkBlock(parent) || isInsideBlock(parents, parent, key)) {
+            return;
+        }
+        if (parents[key] === parent) {
+            return;
+        }
+        await writeBlocks({ parents: { ...parents, [key]: parent } });
+    } catch (e) {
+        console.log("agent group nest error", e);
+    }
+}
+
+/** Drop a dragged divider: put the block `key` in the level of `parent` (the parent block's key, null for the top level)
+ *  right before the block `before` (null: last among its new siblings). The entry (`parent ?? ""`) is written only when it
+ *  differs from the stored one, so a reorder among siblings marks nothing, and the block order moves with
+ *  `moveBlock(order, key, before, shown)`, `shown` being the block keys as the rail draws them, top to bottom. Other and
+ *  Boards only move in the order, at the top level. Refused, with nothing changed, when `parent` is the block itself or a
+ *  block inside it, or is no work block. Never rejects. */
+export async function placeBlockAt(
+    key: string,
+    parent: string | null,
+    before: string | null,
+    shown: readonly string[]
 ): Promise<void> {
     try {
+        const parents = globalStore.get(blockParentsAtom);
+        const level = parent === "" ? null : parent;
+        const work = isWorkBlock(key);
+        if (level != null && (!work || !isWorkBlock(level) || isInsideBlock(parents, level, key))) {
+            return;
+        }
+        if (work && (parents[key] ?? "") !== (level ?? "")) {
+            await writeBlocks({ parents: { ...parents, [key]: level ?? "" } });
+        }
+        const order = globalStore.get(blockOrderAtom);
+        const next = moveBlock(order, key, before, shown);
+        if (next.length !== order.length || next.some((k, i) => k !== order[i])) {
+            globalStore.set(blockOrderAtom, next);
+        }
+    } catch (e) {
+        console.log("agent group place error", e);
+    }
+}
+
+// the same file-and-reorder for a rename and a merge: every place behind `from` moves to `to` by hand, every child block
+// of `from` becomes a child of `to` (refileParents), then the block order follows, so the block keeps its row. Nothing to
+// do when neither the places nor the links change (the same objects come back); a parent with no places of its own, only
+// child blocks, is written for its links. A rename also moves the made mark and the entry of `from` to `to`; a merge does
+// not, so the key of the block folded away leaves with its last place and link, and the target keeps the standing it had.
+async function refileBlock(from: string, to: string, kind: "rename" | "merge"): Promise<void> {
+    try {
+        const rename = kind === "rename";
         const places = globalStore.get(blockPlacesAtom);
-        const next = refile(places, from, to, Date.now());
-        if (next === places) {
+        const parents = globalStore.get(blockParentsAtom);
+        const nextPlaces = (rename ? renameBlock : mergeBlocks)(places, from, to, Date.now());
+        const nextParents = refileParents(parents, from, to, rename);
+        if (nextPlaces === places && nextParents === parents) {
             return;
         }
         const made = globalStore.get(madeListAtom());
-        await writePlaces(next, carryMade != null ? carryMade(made, from, to) : made);
+        await writeBlocks({
+            places: nextPlaces,
+            parents: nextParents,
+            made: rename ? renameInMade(made, from, to) : made,
+        });
         globalStore.set(blockOrderAtom, renameInOrder(globalStore.get(blockOrderAtom), from, to));
     } catch (e) {
         console.log("agent group refile error", e);
@@ -200,8 +329,9 @@ async function refileBlock(
 }
 
 /** Rename the label block `from` to `to` (both block keys, `label:<text>`) everywhere: its places, by hand from now on,
- *  its place in the block order, and its mark as a block made by hand. Only a label block can be renamed: an
- *  initiative's title is the initiative's, and Other has no name. An empty new name is refused. Never rejects. */
+ *  its place in the block order, its mark as a block made by hand, and its place among the blocks: its entry moves with it
+ *  and its child blocks stay its children. Only a label block can be renamed: an initiative's title is the initiative's,
+ *  and Other has no name. An empty new name is refused. Never rejects. */
 export async function renameBlockLabels(from: string, to: string): Promise<void> {
     if (!from.startsWith(LABEL_PREFIX) || !to.startsWith(LABEL_PREFIX)) {
         return;
@@ -210,16 +340,17 @@ export async function renameBlockLabels(from: string, to: string): Promise<void>
     if (text === "") {
         return;
     }
-    await refileBlock(from, `${LABEL_PREFIX}${text}`, renameBlock, renameInMade);
+    await refileBlock(from, `${LABEL_PREFIX}${text}`, "rename");
 }
 
 /** Fold the label block `from` into `into`, any block's key (an initiative's too): the places behind `from` become hand
- *  places in it, and `into` keeps its own row in the block order. Only a label block can be folded away. Never rejects. */
+ *  places in it, its child blocks become children of `into`, and `into` keeps its own row in the block order. Only a label
+ *  block can be folded away. Never rejects. */
 export async function mergeBlockLabels(from: string, into: string): Promise<void> {
     if (!from.startsWith(LABEL_PREFIX)) {
         return;
     }
-    await refileBlock(from, into, mergeBlocks);
+    await refileBlock(from, into, "merge");
 }
 
 /** Make a block of the person's own named `name` and put the session (its `laterKey`) in it, by hand: the key
@@ -241,10 +372,10 @@ export async function moveToNewBlock(
         }
         const key = `${LABEL_PREFIX}${text}`;
         const made = globalStore.get(madeListAtom());
-        await writePlaces(
-            placeInBlock(globalStore.get(blockPlacesAtom), sessionId, key, "hand", Date.now()),
-            made.includes(key) ? made : [...made, key]
-        );
+        await writeBlocks({
+            places: placeInBlock(globalStore.get(blockPlacesAtom), sessionId, key, "hand", Date.now()),
+            made: made.includes(key) ? made : [...made, key],
+        });
         if (!at.shown.includes(key)) {
             globalStore.set(
                 blockOrderAtom,
@@ -321,7 +452,7 @@ async function applyReply(rtn: AgentGroupRtnData | undefined, asked: ReadonlySet
         }
     }
     if (next !== before) {
-        await writePlaces(next);
+        await writeBlocks({ places: next });
     }
 }
 
