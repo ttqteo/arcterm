@@ -25,6 +25,10 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **The Code view's sticky line is opaque** (`monacotheme.ts`, `editorStickyScroll.background`; unit
+  test only). With `editor:stickyscrollenabled` on, open a long file and scroll inside a function: the pinned `def` /
+  `function` line at the top has a solid ground, and the line under it no longer shows through its text. Switch theme:
+  the band follows the new background.
 - [ ] (arcterm) **Double-click a resize edge for the default size** (`agentrailpanel.tsx` RailResizeGrip,
   `diffpanel.tsx`, `brainstormrail.tsx`, `codesurface.tsx`, `codeeditorarea.tsx`; typecheck only). Drag each edge to a
   new size, then double-click it: the right panel's wide tabs go to their default width, the Diff panel to 340 px and its

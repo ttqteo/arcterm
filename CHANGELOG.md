@@ -45,6 +45,10 @@ and a picture given to a line that is not big.
 - A board opens with room to read: its chats stay folded to bubbles, the right panel closes (`d` opens it), and the
   view fits a whole drawing instead of the pan and zoom you left. The panel comes back as it was when the board closes.
 
+### Fixed
+
+- In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.
+
 ## 1.18.18 — 2026-12-14
 
 ### Changed
