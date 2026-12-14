@@ -53,10 +53,11 @@ export type RowWhere = { project: string; home?: true; board?: { project: string
 
 export type AgentTreeRow =
     | { kind: "group"; project: string; count: number; attn: number; running: number }
-    // a plain agent. `nested`: it waits on the plain agent of its folder just above it, and sits under it; `waitsFor`:
+    // a plain agent. `nested`: it waits on a plain agent of its folder above it, and sits under it; `waitsFor`:
     // the name of the agent it waits on where it cannot nest (another folder, a lead, one that nests itself); `checks`:
     // the builder check and judge sessions it started, which its row folds (their `check` rows follow it while `open`);
-    // `depth`: a quick run's agent nested under the agent that started it, how many levels in (rowDepth); `pair`: it works
+    // `depth`: how many levels in a nested row sits (rowDepth), for a quick run's agent under the agent that started it and
+    // a waiter further down a chain of waits (left out at one level); `pair`: it works
     // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them;
     // `bubbleOf`: the board it is a bubble of (agentsidebarmodel.ts markBubbles), drawn ` › <board>` beside its name;
     // `where`: flatlist.ts's, the Flat list's line naming the project and that board
@@ -117,8 +118,8 @@ export type AgentTreeRow =
     | { kind: "done"; project: string; run: RunInfo; count: number; stages: number; failed: number; open: boolean }
     | { kind: "queued"; project: string; run: RunInfo; count: number; open: boolean };
 
-/** Pure: how many tree levels in an agent's row sits: a run nested under the agent that started it says so (`depth`),
- *  any other nested row (an agent waiting on the one above it) is one level in, the rest are at the top. */
+/** Pure: how many tree levels in an agent's row sits: a row that says so (`depth`: a nested run, a waiter down a chain),
+ *  else a nested row is one level in, the rest are at the top. */
 export function rowDepth(row: { nested?: boolean; depth?: number }): number {
     return row.depth ?? (row.nested ? 1 : 0);
 }
@@ -582,8 +583,9 @@ const NO_WAITS: ReadonlyMap<string, string> = new Map();
  *  is how many are working now.
  *
  *  `waits` (waiter id -> the id it waits on, agentwaits.ts) nests a plain agent under the plain agent of its folder it
- *  waits on, after that agent's row, in order; one level deep, so it never nests under one that nests itself: a chain
- *  nests its head and a cycle nests no one. A waiter that cannot nest keeps its place and names whom it waits on.
+ *  waits on, after that agent's row, in order; a chain nests one level further per link (`depth` past the first), and a
+ *  cycle, or a chain that runs into one, nests no one on it. A waiter that cannot nest keeps its place and names whom it
+ *  waits on.
  *
  *  A brainstorming agent's builder check and judge sessions (its `builderCheck` and `brainstormJudge` records name their
  *  runs) are `check` rows right under its row while they show (checksShown), and count in its folder either way; with
@@ -774,13 +776,21 @@ export function buildAgentTree(
         let attn = 0;
         let running = 0;
         const plain = new Set(g.items.flatMap((i) => (i.kind === "parent" ? [i.agent.id] : [])));
+        // the agent `id` nests under: the one it waits on, while the chain of waits up from it ends at an agent that
+        // waits on none of this folder; a chain that loops (or runs into a loop) nests no one on it
         const nestsUnder = (id: string): string | undefined => {
             const target = waits.get(id);
             if (target == null || !plain.has(target)) {
                 return undefined;
             }
-            const next = waits.get(target);
-            return next != null && plain.has(next) ? undefined : target;
+            const seen = new Set([id]);
+            for (let up: string | undefined = target; up != null && plain.has(up); up = waits.get(up)) {
+                if (seen.has(up)) {
+                    return undefined;
+                }
+                seen.add(up);
+            }
+            return target;
         };
         const waiters = new Map<string, AgentVM[]>();
         for (const item of g.items) {
@@ -836,6 +846,24 @@ export function buildAgentTree(
                 pushStarted(agent.id, depth + 1);
             }
         };
+        // the agents waiting on an agent, under its row at `depth`, each followed by the runs it started and the agents
+        // waiting on it in turn, one level further per link of the chain
+        const pushWaiters = (targetId: string, depth: number) => {
+            for (const agent of waiters.get(targetId) ?? []) {
+                body.push(
+                    ...withChecks({
+                        kind: "parent",
+                        agent,
+                        project: g.project,
+                        nested: true,
+                        ...(depth > 1 ? { depth } : {}),
+                        ...pairOn(agent.id),
+                    })
+                );
+                pushStarted(agent.id, depth + 1);
+                pushWaiters(agent.id, depth + 1);
+            }
+        };
         for (const item of g.items) {
             if (item.kind === "parent") {
                 tally([item.agent, ...checksOf(item.agent.id), ...judgesOf(item.agent.id)]);
@@ -848,18 +876,7 @@ export function buildAgentTree(
                     ...withChecks({ ...item, ...(waitsFor != null ? { waitsFor } : {}), ...pairOn(item.agent.id) })
                 );
                 pushStarted(item.agent.id, 1);
-                for (const agent of waiters.get(item.agent.id) ?? []) {
-                    body.push(
-                        ...withChecks({
-                            kind: "parent",
-                            agent,
-                            project: item.project,
-                            nested: true,
-                            ...pairOn(agent.id),
-                        })
-                    );
-                    pushStarted(agent.id, 2);
-                }
+                pushWaiters(item.agent.id, 1);
                 continue;
             }
             const r = runRows(
