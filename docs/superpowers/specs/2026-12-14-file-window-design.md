@@ -23,9 +23,11 @@ Each **Open in new window** opens a new window for that file, so several file wi
 shows one file; a link followed inside it stays in that window, with Back and Forward.
 
 Diff in the window (Agent's call): a file opened from the File tab with a Files-changed base (`FileRef.diff`) keeps
-that base, its range (`end`) included, as the File tab shows it (`filetabdiff.tsx`). Any other tracked file, and a file
-reached by a link inside the window, diffs against HEAD, as Code does (`codepathbar.tsx`). A file outside git has no
-Diff. The window's query carries `rel`, `base`, `cwd` and `end` when the opener had them.
+that base, its range (`end`) included, as the File tab shows it (`filetabdiff.tsx`). A file opened from Code carries the
+base Code's Diff is against when that is the branch base (its commit, decision 11), and HEAD when Code's Diff is
+against HEAD or against disk (`codepathbar.tsx`). Any other tracked file, and a file reached by a link inside the
+window, diffs against HEAD. A file outside git has no Diff. The window's query carries `rel`, `base`, `cwd` and `end`
+when the opener had them.
 
 ### The window's top
 
@@ -115,10 +117,18 @@ Made by the planning agent with nobody at the cockpit; each says why. Where one 
    Expand and maximize / restore. `docs/hand-checks.md` keeps only what CDP cannot see: the pin over another app,
    minimize, the Mac traffic lights, and the main window's close taking the file windows with it (and a restart
    opening none).
-3. **RAM is measured by the scenario.** A host command `file_window_pids` names the renderer processes drawing a
-   `filewindow.html` page (sidecar.rs's `renderer_pids`, given the page to look for). The scenario reads their working
-   set from the OS (Windows `Get-Process`, macOS `ps -o rss=`), reports it, and fails its step over 100 MB, which is
-   the spec's flag. The RAM watch row in `docs/open-issues.md` names that step as the measure.
+3. **RAM is measured by the scenario, and a reading over 100 MB is flagged, not failed.** A host command
+   `file_window_pids` names the renderer processes drawing a `filewindow.html` page (sidecar.rs's `renderer_pids`,
+   given the page to look for). The scenario's "ram" step reads each one's working set from the OS (Windows
+   `Get-Process`, macOS `ps -o rss=`) and, on Windows, its private working set too (`WorkingSetPrivate` of
+   `Win32_PerfFormattedData_PerfProc_Process`; `ps` gives rss only, so private is null on a Mac), per renderer and in
+   total, and puts them in its detail with `limitMB: 100` and `over: true|false` for the working set. A reading over
+   100 MB is the flag of "Measure the RAM of one file window" above: the step's detail and the RAM watch row in
+   `docs/open-issues.md` carry it, and to drop or cap is the person's call, not a bound the build must meet. The step
+   fails only when it cannot measure (no pid, or a pid the OS reads as 0) or when Monaco loaded in the window. Why not
+   a bound: a dev build's working set overstates a release window (unbundled modules, React's development build), and
+   this project's 100 MB budget rows (Sidecar's) read private working set on a release build. The RAM watch row names
+   the step as the measure. This replaces the first draft's "fails its step over 100 MB".
 4. **Diff with no base reads the file's own folder.** A window opened without `rel`/`cwd` (Code's open passes them;
    a link followed in the window does not) diffs `HEAD:./<name>` from the file's folder (`gitinfo.FileAtRef` resolves
    `./path` against `cwd`). One probe with `maxbytes: 1` tells whether the file is in a git work tree (`isrepo`):
@@ -159,6 +169,9 @@ Made by the planning agent with nobody at the cockpit; each says why. Where one 
     `<!-- shot: none -->` and `docs/hand-checks.md` asks for the picture (`node scripts/whatsnew-shot.mjs`).
 16. **A link followed in the window** opens a markdown or HTML file at Preview and any other file at Source (an
     image, a PDF or a binary file shows its frame or its state block whatever the view).
-17. **"No change since the last commit"** shows only when no commit ever changed the file and it matches HEAD, which
-    no scenario fixture can stage (any committed file has the commit that added it, and so shows "Committed in"). It
-    is covered by `shownDiff`'s unit tests; the scenario covers "Committed in" and "Cannot show the diff".
+17. **"No change since the last commit"** shows when no commit ever changed the file and it matches HEAD. An untracked
+    empty file in a repository reaches it: its base reads as "" (a file missing at the base is read as empty), which
+    equals the working copy, and no commit is found for it. A tracked file never does, since any committed file has
+    the commit that added it and so shows "Committed in". The scenario's "same" step covers it with `empty.txt`, its
+    "committed" step covers "Committed in" and its "diff refused" step "Cannot show the diff"; `shownDiff`'s unit
+    tests cover the rule.
