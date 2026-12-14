@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Chat shows one button at a time while the agent works: Stop with an empty box, Send once you type. Esc still stops
+  the agent.
+
 ## 1.18.16 — 2026-12-14
 
 ### Changed
