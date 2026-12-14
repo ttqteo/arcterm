@@ -107,8 +107,9 @@ export type CardKind =
     | "pair"
     | "judge";
 
-// true inside a CardSlot once it has drawn its first card (CardShell's enter is then the slot's height spring)
-const SlotSettled = createContext(false);
+// true inside a CardSlot once it has drawn its first card (CardShell's enter is then the slot's height spring); the rail
+// pointer line (chatbrainstormcard.tsx) enters by the same rule
+export const SlotSettled = createContext(false);
 
 /** The one place the brainstorm's card lives at the end of the conversation. It stays mounted from the first card to the
  *  last, so a question answered, the next question, Confirm the design and the builder check take turns in it rather
