@@ -215,19 +215,19 @@ function warningFor(p: Placed): string | null {
 
 function footerOf(count: number): ReviewView["footer"] {
     if (count === 0) {
-        return { count, text: "Nothing will close.", button: "Close nothing" };
+        return { count, text: "Nothing will be archived.", button: "Archive nothing" };
     }
     if (count === 1) {
         return {
             count,
-            text: "1 agent will close. Its conversation stays in Conversations.",
-            button: "Close 1 agent",
+            text: "1 agent will be archived. Its conversation stays in History.",
+            button: "Archive 1 agent",
         };
     }
     return {
         count,
-        text: `${count} agents will close. Their conversations stay in Conversations.`,
-        button: `Close ${count} agents`,
+        text: `${count} agents will be archived. Their conversations stay in History.`,
+        button: `Archive ${count} agents`,
     };
 }
 

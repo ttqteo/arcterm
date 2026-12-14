@@ -36,8 +36,8 @@ and a picture given to a line that is not big.
 ### Added
 
 - **Review**, a button in the app bar beside the project switcher on the Agent surface, goes through every agent in the
-  sidebar for you: a small model reads each one and writes what it did and what is left, and suggests Close or Keep.
-  Flip any agent's Close / Keep switch, then one press closes the ones set to Close. The ones you keep rest in "Kept
+  sidebar for you: a small model reads each one and writes what it did and what is left, and suggests Archive or Keep.
+  Flip any agent's Archive / Keep switch, then one press archives the ones set to Archive. The ones you keep rest in "Kept
   earlier" until they have a new turn. <!-- try: review-sidebar --> <!-- big --> <!-- shot: 1.19.0-sidebar-review.webp -->
 - A board's drawings row has ‹ › buttons that step to the drawing before or after.
 - Right-click an agent in the sidebar to Mark as unread, or Mark as read when it has unread turns.
@@ -62,6 +62,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- At a narrow window (under 1200px) the app bar fits again, so the window's Close button stays on screen: the list mode
+  shows its icon only, and the RAM chip reads `10 GB · 58%` (its tooltip has the full words).
 - A file name in a Chat reply now opens when the agent reached the file with `cd` into another folder, such as the main
   checkout from a worktree, instead of saying "File not found".
 - An old agent in the sidebar that you have not written to no longer jumps to the top of its block when a new agent

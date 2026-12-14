@@ -158,7 +158,7 @@ function RowView({
                     </div>
                     <div
                         role="group"
-                        aria-label="Close or keep"
+                        aria-label="Archive or keep"
                         className="flex flex-none gap-0.5 rounded-[6px] bg-background p-0.5"
                     >
                         {(["close", "keep"] as const).map((pick) => (
@@ -177,7 +177,7 @@ function RowView({
                                         : "bg-transparent text-muted hover:text-secondary"
                                 )}
                             >
-                                {pick === "close" ? "Close" : "Keep"}
+                                {pick === "close" ? "Archive" : "Keep"}
                             </button>
                         ))}
                     </div>
@@ -214,7 +214,7 @@ function Rows({ rows, summaries, ...rest }: RowProps & { rows: ReviewRow[] }) {
 }
 
 const GROUPS = [
-    { key: "close", label: "Suggested to close" },
+    { key: "close", label: "Suggested to archive" },
     { key: "keep", label: "Suggested to keep" },
     { key: "reading", label: "Still reading" },
 ] as const;
