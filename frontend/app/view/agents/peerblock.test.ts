@@ -9,6 +9,8 @@ import {
     peerAgentName,
     peerBlockList,
     peerCountsLine,
+    peerInProject,
+    peerProjects,
     peerStateWord,
     readAgoLine,
 } from "./peerblock";
@@ -73,9 +75,9 @@ describe("the divider and the rows", () => {
     it("says the project, then a run or a worktree, then how long an asleep one has slept", () => {
         const now = 10 * 3_600_000;
         expect(peerAgentMeta(agent("a", "working", { runid: "8d52a038-1234" }), now)).toBe("arcterm · run 8d52a038");
-        expect(
-            peerAgentMeta(agent("a", "idle", { cwd: "C:\\Users\\me\\AppData\\Local\\arc-wt\\94d91b70" }), now)
-        ).toBe("arcterm · worktree 94d91b70");
+        expect(peerAgentMeta(agent("a", "idle", { cwd: "C:\\Users\\me\\AppData\\Local\\arc-wt\\94d91b70" }), now)).toBe(
+            "arcterm · worktree 94d91b70"
+        );
         expect(peerAgentMeta(agent("a", "idle", { cwd: "C:\\work\\arcterm" }), now)).toBe("arcterm");
         expect(peerAgentMeta(agent("a", "sleeping", { sleptat: now - 2 * 3_600_000 }), now)).toBe("arcterm · 2h ago");
         expect(peerAgentMeta(agent("a", "idle", { project: "" }), now)).toBe("No folder");
@@ -99,5 +101,37 @@ describe("answerKey", () => {
         expect(answerKey(asleep)).toBe(answerKey({ ...asleep }));
         expect(answerKey(asleep)).not.toBe(answerKey({ ...asleep, sleptat: 90 }));
         expect(answerKey(agent("t", "working"))).not.toBe(answerKey(agent("t", "idle")));
+    });
+});
+
+describe("the project picker", () => {
+    const agents = [
+        agent("t1", "sleeping", { project: "mit-thesis" }),
+        agent("t2", "idle", { project: "mit-thesis" }),
+        agent("t3", "sleeping", { project: "mit-thesis" }),
+        agent("a1", "working", { project: "arcterm" }),
+        agent("h1", "sleeping", { project: "" }),
+        agent("h2", "sleeping", { project: "" }),
+    ];
+
+    it("lists the projects with agents awake first, then by size, then by name", () => {
+        // arcterm and mit-thesis have one agent awake each, so the bigger leads; No folder has none awake
+        expect(peerProjects(agents)).toEqual([
+            { name: "mit-thesis", count: 3, awake: 1 },
+            { name: "arcterm", count: 1, awake: 1 },
+            { name: "No folder", count: 2, awake: 0 },
+        ]);
+        // a second agent awake puts arcterm ahead of the bigger mit-thesis
+        expect(peerProjects([agent("a2", "idle", { project: "arcterm" }), ...agents])[0].name).toBe("arcterm");
+        expect(peerProjects([])).toEqual([]);
+    });
+
+    it("keeps the picked project's agents and counts the rest, every agent with none picked", () => {
+        const one = peerInProject(agents, "mit-thesis");
+        expect(one.shown.map((a) => a.tabid)).toEqual(["t1", "t2", "t3"]);
+        expect(one.elsewhere).toBe(3);
+        expect(peerInProject(agents, "No folder").shown.map((a) => a.tabid)).toEqual(["h1", "h2"]);
+        expect(peerInProject(agents, "").shown).toHaveLength(6);
+        expect(peerInProject(agents, "gone").shown).toEqual([]);
     });
 });

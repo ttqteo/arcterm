@@ -102,3 +102,38 @@ export function sentNote(midTurn: boolean): string {
 export function readAgoLine(readAt: number, now: number): string {
     return `read ${formatAgo(now - readAt)}`;
 }
+
+/** The project a peer agent counts under in the block's project picker: its project's name, or "No folder". */
+export function peerProjectOf(a: Pick<AgentInfo, "project">): string {
+    return a.project || "No folder";
+}
+
+export type PeerProject = { name: string; count: number; awake: number };
+
+/** The projects the machine's agents are in, for the picker: the ones with agents awake first (most awake leading),
+ *  then by how many agents each has, then by name. */
+export function peerProjects(agents: readonly AgentInfo[]): PeerProject[] {
+    const by = new Map<string, PeerProject>();
+    for (const a of agents) {
+        const name = peerProjectOf(a);
+        const p = by.get(name) ?? { name, count: 0, awake: 0 };
+        p.count++;
+        if (a.state !== SLEEPING) {
+            p.awake++;
+        }
+        by.set(name, p);
+    }
+    return [...by.values()].sort((x, y) => y.awake - x.awake || y.count - x.count || x.name.localeCompare(y.name));
+}
+
+/** The agents the block shows with `project` picked ("" for every project), and how many it leaves out. */
+export function peerInProject(
+    agents: readonly AgentInfo[],
+    project: string
+): { shown: AgentInfo[]; elsewhere: number } {
+    if (project === "") {
+        return { shown: [...agents], elsewhere: 0 };
+    }
+    const shown = agents.filter((a) => peerProjectOf(a) === project);
+    return { shown, elsewhere: agents.length - shown.length };
+}

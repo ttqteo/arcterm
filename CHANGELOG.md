@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- The block of your other machine in the Agent list has a project picker on its divider: pick `mit-thesis` and it
+  lists only that machine's `mit-thesis` agents, with a "N in other projects" row under them to show the rest again. It
+  is kept per machine and leaves the app bar's project filter for this machine alone.
+
 ## 1.18.21 — 2026-12-14
 
 ### Added
