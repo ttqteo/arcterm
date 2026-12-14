@@ -33,6 +33,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- **Review**, a button in the app bar beside the project switcher on the Agent surface, goes through every agent in the
+  sidebar for you: a small model reads each one and writes what it did and what is left, and suggests Close or Keep.
+  Flip any agent's Close / Keep switch, then one press closes the ones set to Close. The ones you keep rest in "Kept
+  earlier" until they have a new turn. <!-- try: review-sidebar --> <!-- big --> <!-- shot: none -->
+
 ### Changed
 
 - In By work, you can now drag the Boards and Other blocks to any place, and drag other blocks below Other.
