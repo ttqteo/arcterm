@@ -11,6 +11,7 @@ import {
     EFFORT_CHOICES,
     effortChoice,
     effortCommand,
+    footerLeft,
     footerParts,
     MODE_CHOICES,
     MODEL_CHOICES,
@@ -65,6 +66,54 @@ describe("footerParts", () => {
     });
     it("marks a full context", () => {
         expect(footerParts("opus 5.5", 85)[1]).toEqual({ text: "ctx 85%", warn: true });
+    });
+});
+
+describe("footerLeft", () => {
+    const awake = { quiet: false, compact: false };
+    const total = {
+        text: "1.6M tokens",
+        title: "1,612,408 tokens processed this session, cache reads included",
+    };
+
+    it("is the branch and the total", () => {
+        expect(footerLeft({ branch: "feat/chat-context-popover", total: 1_612_408, ...awake })).toEqual({
+            branch: "feat/chat-context-popover",
+            total,
+        });
+    });
+    it("keeps the word tokens, and the exact count in the title", () => {
+        const left = footerLeft({ branch: "main", total: 1_612_408, ...awake });
+        expect(left?.total?.text).toBe("1.6M tokens");
+        expect(left?.total?.title).toBe("1,612,408 tokens processed this session, cache reads included");
+        expect(footerLeft({ branch: undefined, total: 48_200, ...awake })?.total?.text).toBe("48k tokens");
+    });
+    it("shows the default branch too", () => {
+        expect(footerLeft({ branch: "main", total: 1_612_408, ...awake })).toEqual({ branch: "main", total });
+    });
+    it("with no branch known is the total alone", () => {
+        for (const branch of [undefined, ""]) {
+            const left = footerLeft({ branch, total: 1_612_408, ...awake });
+            expect(left).toEqual({ total });
+            expect(left).not.toHaveProperty("branch");
+        }
+    });
+    it("with a total of 0 or none is the branch alone", () => {
+        for (const n of [0, undefined, Number.NaN]) {
+            const left = footerLeft({ branch: "main", total: n, ...awake });
+            expect(left).toEqual({ branch: "main" });
+            expect(left).not.toHaveProperty("total");
+        }
+    });
+    it("with neither is null", () => {
+        expect(footerLeft({ branch: undefined, total: undefined, ...awake })).toBeNull();
+        expect(footerLeft({ branch: "", total: 0, ...awake })).toBeNull();
+    });
+    it("is null while the agent sleeps or dozes off", () => {
+        expect(footerLeft({ branch: "main", total: 1_612_408, quiet: true, compact: false })).toBeNull();
+    });
+    it("is null in a compact footer (a bubble's window)", () => {
+        expect(footerLeft({ branch: "main", total: 1_612_408, quiet: false, compact: true })).toBeNull();
     });
 });
 

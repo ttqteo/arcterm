@@ -11,7 +11,83 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { retainAgentMemories } from "./agentmemory";
-import { agentCacheStatusAtom, formatCacheCountdown, loadCacheStatusForAgent } from "./cachestatusstore";
+import {
+    agentCacheStatusAtom,
+    agentCacheStatusIdAtom,
+    formatCacheCountdown,
+    loadCacheStatusForAgent,
+} from "./cachestatusstore";
+
+describe("agentCacheStatusIdAtom", () => {
+    test("names the agent a loaded status belongs to, and moves with the focus", async () => {
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 1000, onehour: true });
+        await loadCacheStatusForAgent("ida", "/ida.jsonl");
+        expect(globalStore.get(agentCacheStatusIdAtom)).toBe("ida");
+        expect(globalStore.get(agentCacheStatusAtom)?.lastWriteTs).toBe(1000);
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 2000, onehour: true });
+        await loadCacheStatusForAgent("idb", "/idb.jsonl");
+        expect(globalStore.get(agentCacheStatusIdAtom)).toBe("idb");
+        expect(globalStore.get(agentCacheStatusAtom)?.lastWriteTs).toBe(2000);
+    });
+
+    test("a silent refresh writes the same agent's id again", async () => {
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 1000, onehour: false });
+        await loadCacheStatusForAgent("idc", "/idc.jsonl");
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 1500, onehour: false });
+        await loadCacheStatusForAgent("idc", "/idc.jsonl", { silent: true });
+        expect(globalStore.get(agentCacheStatusIdAtom)).toBe("idc");
+        expect(globalStore.get(agentCacheStatusAtom)?.lastWriteTs).toBe(1500);
+    });
+
+    test("an agent with no transcript owns the (empty) status it clears", async () => {
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 1000, onehour: true });
+        await loadCacheStatusForAgent("idd", "/idd.jsonl");
+        await loadCacheStatusForAgent("ide", undefined);
+        expect(globalStore.get(agentCacheStatusIdAtom)).toBe("ide");
+        expect(globalStore.get(agentCacheStatusAtom)).toBeNull();
+    });
+
+    test("a switch back shows the remembered status with its own agent's id at once", async () => {
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 100, onehour: true });
+        await loadCacheStatusForAgent("idf", "/idf.jsonl");
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 200, onehour: true });
+        await loadCacheStatusForAgent("idg", "/idg.jsonl");
+        const seen: (string | null)[] = [];
+        const unsub = globalStore.sub(agentCacheStatusIdAtom, () => seen.push(globalStore.get(agentCacheStatusIdAtom)));
+        let land!: (v: unknown) => void;
+        getCacheStatus.mockReturnValueOnce(new Promise((r) => (land = r)));
+        const back = loadCacheStatusForAgent("idf", "/idf.jsonl");
+        // the load has not answered: what shows is idf's remembered status, and the id already says it is idf's
+        expect(globalStore.get(agentCacheStatusAtom)?.lastWriteTs).toBe(100);
+        expect(globalStore.get(agentCacheStatusIdAtom)).toBe("idf");
+        land({ lastwritets: 150, onehour: true });
+        await back;
+        unsub();
+        expect(globalStore.get(agentCacheStatusIdAtom)).toBe("idf");
+        expect(seen[0]).toBe("idf");
+    });
+
+    test("a first view with nothing remembered shows an empty status under the new agent's id", async () => {
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 100, onehour: true });
+        await loadCacheStatusForAgent("idh", "/idh.jsonl");
+        getCacheStatus.mockReturnValueOnce(new Promise(() => {}));
+        void loadCacheStatusForAgent("idi", "/idi.jsonl");
+        expect(globalStore.get(agentCacheStatusAtom)).toBeNull();
+        expect(globalStore.get(agentCacheStatusIdAtom)).toBe("idi");
+    });
+
+    test("a late status for an agent the focus moved off does not take the id back", async () => {
+        let land!: (v: unknown) => void;
+        getCacheStatus.mockReturnValueOnce(new Promise((r) => (land = r)));
+        const late = loadCacheStatusForAgent("idj", "/idj.jsonl");
+        getCacheStatus.mockResolvedValueOnce({ lastwritets: 200, onehour: true });
+        await loadCacheStatusForAgent("idk", "/idk.jsonl");
+        land({ lastwritets: 900, onehour: true });
+        await late;
+        expect(globalStore.get(agentCacheStatusIdAtom)).toBe("idk");
+        expect(globalStore.get(agentCacheStatusAtom)?.lastWriteTs).toBe(200);
+    });
+});
 
 describe("loadCacheStatusForAgent", () => {
     test("a silent reload picks up a newer cache write for the same agent", async () => {

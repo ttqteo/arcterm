@@ -6,7 +6,7 @@
 // tested table and studytoggle.tsx only draws them.
 
 export const ENGLISH_OFF_TEXT = "English: off";
-export const ENGLISH_ON_TEXT = "English only · all agents";
+export const ENGLISH_ON_TEXT = "English";
 /** Off after a turn-off inside the English hours: the schedule leaves it off until the next working day (decision 17). */
 export const ENGLISH_OFF_TODAY_TEXT = "English: off for today";
 /** The study agent's pill (decision 5): always on for that agent, so it is a label and no switch. */
