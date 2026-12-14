@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
 - Your other machine's block names each agent by its task, as that machine's own Agent list does, instead of by its
   project's name; an agent asleep, or not heard from since that machine's arcterm started, keeps the title it last had.
   The other machine needs this version too.
+- Chat dims the conversation under the message box again while a reply grows below it after you send, so its text
+  no longer shows through the box and the line under it.
 
 ## 1.18.22 — 2026-12-14
 

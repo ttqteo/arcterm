@@ -872,12 +872,16 @@ function useDockPadding(
             frame = requestAnimationFrame(apply);
         });
         ro.observe(dock);
-        // the conversation's own growth is not observed: a stuck tail re-pins (a scroll event), and a reader scrolled up
-        // past DOCK_FADE has the fade whole already
         ro.observe(scroller);
+        // the conversation's own growth moves no scroll when the tail is let go (an own send pins its prompt at the top
+        // and the reply grows on under the box), so the fade is read again then too; only its opacity, which sizes
+        // nothing, so it is written in the callback (apply's padding would loop this observer)
+        const grow = new ResizeObserver(shade);
+        grow.observe(content, { box: "border-box" });
         scroller.addEventListener("scroll", shade, { passive: true });
         return () => {
             ro.disconnect();
+            grow.disconnect();
             cancelAnimationFrame(frame);
             scroller.removeEventListener("scroll", shade);
         };
