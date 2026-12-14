@@ -144,6 +144,19 @@ export function openRailAsk(agentId: string): void {
     globalStore.set(railVisibleAtom, true);
 }
 
+// the owner (an agent id, or a board's key: railowner.ts) whose Files tab should put the caret in its filter box when it
+// next shows; the pane clears it
+export const railFilterFocusAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+// Opens the panel on the owner's Files tab with the caret in its filter box (Mod+Shift+F on the Agent surface), showing
+// the panel when it is hidden. The caller has checked that the owner has a folder to list; Files' place in the strip
+// depends on nothing else, so everything else is false.
+export function openRailFiles(owner: string): void {
+    update(owner, (p) => selectTab(p, "tree", { ...RAIL_HAS_NONE, tree: true }));
+    globalStore.set(railVisibleAtom, true);
+    globalStore.set(railFilterFocusAtom, owner);
+}
+
 // the agent whose Brainstorm tab should take focus when it next shows; the pane clears it, as the Initiative pane clears
 // railInitiativeFocusAtom
 export const railBrainstormFocusAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;

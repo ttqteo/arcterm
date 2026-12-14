@@ -15,7 +15,7 @@ import { activeNavOrder } from "@/app/view/agents/activenav";
 import { closeAgentChord, confirmCloseSession } from "@/app/view/agents/agentactions";
 import { centerModeAtom, leaveCenter } from "@/app/view/agents/agentcenter";
 import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
-import { openRailCouncil, toggleRailInitiative } from "@/app/view/agents/agentrailstore";
+import { openRailCouncil, openRailFiles, toggleRailInitiative } from "@/app/view/agents/agentrailstore";
 import { AgentsViewModel, RAIL_ORDER, SURFACE_ORDER, type SurfaceKey } from "@/app/view/agents/agents";
 import { AGENT_DIGITS } from "@/app/view/agents/agentsidebarmodel";
 import { answerDigitTarget, canSubmitAsk, moveCursor, type AgentVM } from "@/app/view/agents/agentsviewmodel";
@@ -132,10 +132,10 @@ import {
     type MemVerdict,
 } from "@/app/view/agents/memorystore";
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
-import { searchFolderInCode } from "@/app/view/agents/pathlinkroute";
 import { canRequest } from "@/app/view/agents/proseanchor";
 import { changesShownAtom, stepChangesHunk } from "@/app/view/agents/railchangesstore";
 import { agentCouncilNow } from "@/app/view/agents/railcouncilstore";
+import { boardOwnerKey } from "@/app/view/agents/railowner";
 import {
     dockedTerminalAtom,
     railCwdsAtom,
@@ -2461,31 +2461,33 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             run: () => globalStore.set(terminalDockFoldedAtom, !globalStore.get(terminalDockFoldedAtom)),
         },
         {
-            // Code's Search on the focused agent's folder, the way Code's own Ctrl+Shift+F searches there. Deliberately
-            // NOT gated on !editable, like fullscreen's chords: it is reached from inside the terminal and Chat's box.
-            // The folder is the one the panel's Files tab lists (railCwdsAtom), else the agent's own cwd; with neither
-            // (no agent focused) Code's current project. The agent is in the model's atoms, which a when() cannot read
-            // (whenstate.ts), so run() looks it up.
-            id: "agent:code-search",
+            // The panel's Files tab with the caret in its filter box: the Agent surface's Mod+Shift+F stays on the Agent
+            // surface (Code's own Mod+Shift+F is code:search). Deliberately NOT gated on !editable, like fullscreen's
+            // chords: it is reached from inside the terminal and Chat's box. Whose Files: the board's while a board owns
+            // the panel, else the focused agent's, which needs a folder to list (railCwdsAtom, else its cwd). The agent
+            // is in the model's atoms, which a when() cannot read (whenstate.ts), so run() looks it up.
+            id: "agent:files-filter",
             keys: "Mod:Shift:f",
             group: "Agent",
-            label: "Search the agent's files in Code",
+            label: "Filter the agent's files (the panel's Files tab)",
             when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen,
             run: () => {
-                // in the panel's Files tab the key is the tab's own: the same Search, with its filter's text (railtreepane.tsx)
+                // in the panel's Files tab the key is the tab's own, which puts the caret back in its filter (railtreepane.tsx)
                 if (globalThis.document?.activeElement?.closest?.("[data-rail-tree]") != null) {
                     return false;
                 }
+                const board = globalStore.get(boardPanelAtom(model));
+                if (board != null) {
+                    openRailFiles(boardOwnerKey(board));
+                    return;
+                }
                 const id = focusId();
                 const agent = globalStore.get(model.agentsAtom).find((a) => a.id === id);
-                const cwd =
-                    (id != null ? globalStore.get(railCwdsAtom)[id] : undefined) ??
-                    agent?.cwd ??
-                    globalStore.get(codeProjectAtom)?.path;
-                if (!cwd) {
+                const cwd = (id != null ? globalStore.get(railCwdsAtom)[id] : undefined) ?? agent?.cwd;
+                if (id == null || !cwd) {
                     return false;
                 }
-                searchFolderInCode(model, cwd, null);
+                openRailFiles(id);
             },
         },
         {
