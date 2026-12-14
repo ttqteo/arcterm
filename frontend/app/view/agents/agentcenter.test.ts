@@ -60,8 +60,8 @@ describe("openers", () => {
 });
 
 describe("leaveCenter", () => {
-    it("goes from the Overview, a council or a held agent back to the terminal", () => {
-        for (const mode of ["project", "council", "held"] as const) {
+    it("goes from the Overview, a council, a held agent or the review back to the terminal", () => {
+        for (const mode of ["project", "council", "held", "review"] as const) {
             globalStore.set(centerModeAtom, mode);
             leaveCenter();
             expect(globalStore.get(centerModeAtom)).toBe("terminal");
@@ -86,6 +86,12 @@ describe("showProjectOverview", () => {
         const model = stub();
         showProjectOverview("arcterm", model);
         expect(globalStore.get(model.surfaceAtom)).toBe("agent");
+    });
+
+    it("leaves the review's page when an agent is chosen", () => {
+        globalStore.set(centerModeAtom, "review");
+        showTerminal();
+        expect(globalStore.get(centerModeAtom)).toBe("terminal");
     });
 
     it("leaves the Overview when an agent is chosen", () => {

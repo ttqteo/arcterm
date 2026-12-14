@@ -218,6 +218,32 @@ export function closeSessions(vms: ClosingVM[], why: string): void {
     );
 }
 
+// Close several sessions one after another, with no confirm: Review the sidebar's Close N (reviewstore.ts). Each goes
+// through closeTabLogged in turn and a failure does not stop the next. Only the sessions that closed go on the reopen
+// stack (the first given on top, as closeSessions puts them), so a conversation whose tab is still open is never offered
+// back. Resolves to the error message of each session that failed, by its id; an empty map means every close went through.
+export async function closeSessionsEach(vms: ClosingVM[], why: string): Promise<Map<string, string>> {
+    const errors = new Map<string, string>();
+    const ws = globalStore.get(atoms.workspace);
+    const closed: ClosingVM[] = [];
+    for (const vm of vms) {
+        if (ws?.oid == null) {
+            errors.set(vm.id, "No workspace is open.");
+            continue;
+        }
+        try {
+            await closeTabLogged(ws.oid, vm.id, why);
+            closed.push(vm);
+        } catch (err) {
+            errors.set(vm.id, err instanceof Error ? err.message : String(err));
+        }
+    }
+    if (closed.length > 0) {
+        noteClosed(closed);
+    }
+    return errors;
+}
+
 type ClosingRows = (ClosePick & { vm: ClosingVM })[];
 
 // Close on several agents at once (the Resource Manager's ticked rows, the Agent tree's picked rows), and on whole runs

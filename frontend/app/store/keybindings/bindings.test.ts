@@ -82,6 +82,7 @@ import {
     terminalFullscreenAtom,
 } from "@/app/view/agents/railstore";
 import { activeReviewAtom, reviewMarksAtom } from "@/app/view/agents/reviewmarks";
+import { cancelReview, openReview as openSidebarReview, reviewSessionAtom } from "@/app/view/agents/reviewstore";
 import { renamingRowAtom } from "@/app/view/agents/rowrenameatom";
 import { NO_LINEAGE } from "@/app/view/agents/runlineage";
 import { focusSubagentAtom } from "@/app/view/agents/subagentsstore";
@@ -1553,6 +1554,60 @@ describe("new council", () => {
     });
 });
 
+describe("review the sidebar", () => {
+    const find = (model: any) => buildGlobalBindings(model).find((x) => x.id === "review-sidebar")!;
+    const model = () =>
+        ({
+            ...stubModel(),
+            surfaceAtom: atom<SurfaceKey>("cockpit"),
+            projectFilterAtom: atom("all"),
+            dismissedAtom: atom(new Set<string>()),
+            pendingLaunchesAtom: atom([]),
+            lineageAtom: atom(NO_LINEAGE),
+            structuralNowAtom: atom(0),
+        }) as any;
+
+    afterEach(() => {
+        cancelReview();
+        globalStore.set(centerModeAtom, "terminal");
+    });
+
+    // each open can start small-model reads, so it is reached by name (the palette row, the app bar's button, What's new's Try it)
+    it("has no chord, so no keypress runs it, and opens from anywhere but a modal", () => {
+        const b = find(model());
+        expect(b.keys).toBe("");
+        expect(b.group).toBe("Global");
+        expect(b.label).toBe("Review the sidebar");
+        expect(b.when?.({ ...ctx("agent"), editable: true })).toBe(true);
+        expect(b.when?.({ ...ctx(), modalOpen: true })).toBe(false);
+    });
+
+    it("lands on the Agent surface and opens the page", () => {
+        const m = model();
+        find(m).run(ctx("cockpit"));
+        expect(globalStore.get(m.surfaceAtom)).toBe("agent");
+        expect(globalStore.get(centerModeAtom)).toBe("review");
+        expect(globalStore.get(reviewSessionAtom)).not.toBeNull();
+    });
+
+    // the document review's own `r` keeps its id (`agent:review`), which Try it and the palette find a binding by
+    it("has an id of its own, apart from the document review's agent:review", () => {
+        const ids = [...buildGlobalBindings(model()), ...buildAgentBindings(model())].map((b) => b.id);
+        expect(ids.filter((id) => id === "review-sidebar")).toHaveLength(1);
+        expect(ids.filter((id) => id === "agent:review")).toHaveLength(1);
+    });
+
+    it("shows the page again, with the session it left, when one waits behind an opened agent", () => {
+        const m = model();
+        find(m).run(ctx("cockpit"));
+        const session = globalStore.get(reviewSessionAtom);
+        globalStore.set(centerModeAtom, "terminal");
+        find(m).run(ctx("agent"));
+        expect(globalStore.get(centerModeAtom)).toBe("review");
+        expect(globalStore.get(reviewSessionAtom)).toBe(session);
+    });
+});
+
 describe("open sidecar", () => {
     const model = { surfaceAtom: atom<SurfaceKey>("cockpit") } as any;
     const find = () => buildGlobalBindings(model).find((x) => x.id === "open-sidecar")!;
@@ -2983,6 +3038,52 @@ describe("Agent centre modes", () => {
         globalStore.set(centerModeAtom, "project");
         find("agent:leave-center").run(agentCtx);
         expect(globalStore.get(centerModeAtom)).toBe("terminal");
+    });
+
+    describe("the review of the sidebar", () => {
+        // the page's own atoms, as openReview reads them; no agent on the roster, so no read is started
+        const reviewModel = (surface: SurfaceKey = "agent"): any => ({
+            ...stubModel(),
+            surfaceAtom: atom<SurfaceKey>(surface),
+            projectFilterAtom: atom("all"),
+            dismissedAtom: atom(new Set<string>()),
+            pendingLaunchesAtom: atom([]),
+            lineageAtom: atom(NO_LINEAGE),
+            structuralNowAtom: atom(0),
+        });
+        afterEach(() => cancelReview());
+
+        it("gives Escape to the review's Cancel: the session ends with the centre, and no other Escape binding claims it", () => {
+            vi.stubGlobal("document", { activeElement: null, querySelector: () => null });
+            const model = reviewModel();
+            openSidebarReview(model);
+            expect(globalStore.get(centerModeAtom)).toBe("review");
+            expect(globalStore.get(reviewSessionAtom)).not.toBeNull();
+            const everyBinding = [
+                ...buildAgentBindings(model),
+                ...buildGlobalBindings(model),
+                ...buildListNavBindings(model),
+            ];
+            const claiming = everyBinding.filter((b) => b.keys === "Escape" && (b.when ? b.when(agentCtx) : true));
+            expect(claiming.map((b) => b.id)).toEqual(["agent:leave-center"]);
+            claiming[0].run(agentCtx);
+            expect(globalStore.get(reviewSessionAtom)).toBeNull();
+            expect(globalStore.get(centerModeAtom)).toBe("terminal");
+        });
+
+        it("leaves Escape in a text field to the field, and to an open modal, on the review page too", () => {
+            openSidebarReview(reviewModel());
+            const leave = find("agent:leave-center");
+            expect(leave.when!(typing)).toBe(false);
+            expect(leave.when!({ ...agentCtx, modalOpen: true })).toBe(false);
+            expect(leave.when!(agentCtx)).toBe(true);
+        });
+
+        it("keeps the agent's keys down while the page covers the terminal, as for a council or a held agent", () => {
+            openSidebarReview(reviewModel());
+            expect(find("agent:back").when!(agentCtx)).toBe(false);
+            expect(find("agent:fullscreen").when!(agentCtx)).toBe(false);
+        });
     });
 
     it("starts a held agent on Enter and Mod+Enter wherever the focus sits but a field, the hidden terminal included", () => {
