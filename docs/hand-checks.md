@@ -25,6 +25,10 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **For later's click opens Quick look** (`briefsurface.tsx` openLater; scenario jarvis-brief-later step
+  6 saw it open and close, motion not watched). In Jarvis, click a For later row with a real transcript: the Quick look
+  dialog fades in over Jarvis with the transcript; Esc closes it; its Open goes to the session (a Claude one asleep on
+  the roster, a live one to its agent). Enter on the row under the j/k cursor does the same.
 - [ ] (arcterm) **A chain of waiting agents nests level by level** (`agenttreemodel.ts` buildAgentTree, dca9b386a;
   unit tests only). In one folder, let agent B wait on A and agent C wait on B: the sidebar shows A, then B one step in,
   then C two steps in, each with its tree guide lines; neither B nor C shows "waits on …".

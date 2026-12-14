@@ -3,8 +3,8 @@
 //
 // The Brief's For later region (spec 2026-11-13-jarvis-later-design.md): the side column's last region, every session
 // marked for later as one flat list, newest mark first. A passive list: it counts toward no badge and nags about no
-// old mark. The rows are briefforlater.ts's; this draws them. A click opens the session (a live one's agent, an ended
-// one's transcript, never a launch), Resume continues an ended one, Done clears the mark behind the Brief's undo.
+// old mark. The rows are briefforlater.ts's; this draws them. A click reads the session in the Quick look dialog over
+// the Brief (sessionpeek.tsx, never a launch), Resume continues an ended one, Done clears the mark behind the Brief's undo.
 
 import { cn } from "@/util/util";
 import type { LaterRow, LaterSession } from "./briefforlater";
