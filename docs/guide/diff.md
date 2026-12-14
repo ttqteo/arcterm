@@ -182,7 +182,7 @@ options**) chứa:
 
 - **Split** / **Unified** (`Shift+D`), chỉ có khi pane đủ rộng.
 - **Hide whitespace** (`Shift+W`).
-- **Wrap** (`Alt+Z`): mọi file mặc định đã bọc dòng; lựa chọn này theo từng file và dùng chung với Code và tab File của
+- **Wrap** (`Alt+Z`): mọi file mặc định đã bọc dòng; lựa chọn này theo từng file và dùng chung với Code và tab Files của
   agent.
 
 Các vùng không đổi được gập lại, chỉ giữ 3 dòng ngữ cảnh quanh mỗi thay đổi; bấm dải gập để mở thêm.

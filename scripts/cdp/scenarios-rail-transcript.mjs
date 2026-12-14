@@ -18,9 +18,13 @@ const AGENT_NONE = "fx-rail-transcript-none";
 // step 13 adds this agent, whose transcript is the past session's file, so Conversation History shows that session live
 const AGENT_LIVE = "fx-rail-transcript-live";
 const PROJECT = "verify-rail-transcript";
-const KEYS = ["agent.rail.visible", "cockpit.rail.sections", "agent.rail.tab", "agent.rail.wideWidth", "code.project.last", "agent.launch.recentprojects", "agent.chatmode"];
-// the remembered wide width the scenario starts from (the window's max at the pinned 1600px viewport is 634)
+const KEYS = ["agent.rail.visible", "cockpit.rail.sections", "agent.rail.tab", "agent.rail.wideWidth", "agent.rail.filesWidth", "agent.rail.filesTree", "code.project.last", "agent.launch.recentprojects", "agent.chatmode"];
+// the remembered wide width (the one Transcript, Council, Ask, Summary and Changes share) the scenario starts from; the
+// window's max at the pinned 1600px viewport is read from the open tab's grip
 const WIDE_PX = 600;
+// the Files view's default width (RAIL_FILES_DEFAULT_PX, agentrailtabs.ts), mirrored: a file opened from a tool line shows
+// there, on a width of its own, not at the shared wide one
+const FILES_PX = 780;
 
 // the fixture: 1,050 turns of a user message, three tool calls with their results, and the reply (8 lines each), a
 // compaction after turns 375 and 875 (2 lines each). The last 300 lines (the first read) hold about 37 turns; the newer
@@ -37,6 +41,8 @@ const IMAGE_BYTES = 300_000; // a pasted image (400 KB as base64) on every 40th 
 
 // CompactTranscript's RENDER_CAP (compactwindow.ts): the most items drawn once a reader at the bottom is appended to
 const RENDER_CAP = 200;
+// transcriptviewcache.ts FILL_LINES: the lines the tab holds once its first read (FIRST_LINES) and the fill after it have landed
+const FILL_LINES = 300;
 // the Transcript's scroller is given this top padding by step 9, which the pinned prompt's band must cover
 const PAD_TOP = "28px";
 // a burst of appended turns: a user message and a reply each, so 2 items per turn
@@ -46,7 +52,8 @@ const ASIDE = `document.querySelector('aside[aria-label="Agent details"]')`;
 const SCROLLER = `document.querySelector("[data-rail-transcript]")`;
 const ROOT = `${SCROLLER}?.querySelector("[data-compact-transcript]")`;
 const ITEMS = `${ROOT}?.querySelectorAll(":scope > [data-compact-item]")`;
-const TAB_LABELS = `[...(${ASIDE}?.querySelectorAll('[role="tab"]') ?? [])].map((t) => t.getAttribute("aria-label") + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`;
+// the panel strip's tabs only: the open files' row of the Files view has role=tab buttons of its own
+const TAB_LABELS = `[...(${ASIDE}?.querySelectorAll('[role="tablist"][aria-label="Agent panel"] [role="tab"]') ?? [])].map((t) => t.getAttribute("aria-label") + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`;
 const ASIDE_WIDTH = `Math.round(${ASIDE}?.getBoundingClientRect().width ?? 0)`;
 const LOADED = `(() => { const s = ${SCROLLER}; return s ? { start: Number(s.dataset.loadedStart ?? -1), lines: Number(s.dataset.loadedLines ?? -1) } : null; })()`;
 const LOADED_START = `Number(${SCROLLER}?.dataset.loadedStart ?? -1)`;
@@ -242,7 +249,7 @@ export default function (kit) {
                 // a known rail: open, on Overview, every section at its default, the wide width at a value of its own
                 await h.ev(`(() => {
                     localStorage.setItem("agent.rail.visible", "true");
-                    for (const k of ["cockpit.rail.sections", "agent.rail.tab"]) localStorage.removeItem(k);
+                    for (const k of ["cockpit.rail.sections", "agent.rail.tab", "agent.rail.filesWidth", "agent.rail.filesTree"]) localStorage.removeItem(k);
                     localStorage.setItem("agent.rail.wideWidth", ${JSON.stringify(String(WIDE_PX))});
                     // an agent showing Chat has no Transcript tab on its rail: the three fixture agents are pinned to
                     // Terminal, which the tab belongs to (the chat mode is read at boot; teardown restores the key)
@@ -284,18 +291,24 @@ export default function (kit) {
                 const want = await h.ev(
                     `Math.min(${WIDE_PX}, Number(${ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN))`
                 );
-                // the last turn's Read names notes.txt: its fold opened, the tool line's link opens the file in the File tab
+                // the last turn's Read names notes.txt: its fold opened, the tool line's link opens the file on Files
                 await h.ev(`${ROOT}?.querySelector(":scope > [data-compact-item]:last-child [data-fold], :scope > [data-compact-item]:nth-last-child(2) [data-fold]")?.click()`);
                 const linked = await polishWaitFor(h, `!![...(${ROOT}?.querySelectorAll("[data-path-link]") ?? [])].find((b) => b.dataset.pathLink.endsWith("notes.txt"))`, 8000);
                 await h.ev(`[...${ROOT}.querySelectorAll("[data-path-link]")].find((b) => b.dataset.pathLink.endsWith("notes.txt"))?.click()`);
                 const fileOpen = await polishWaitFor(h, `!!${ASIDE}?.querySelector("[data-rail-file]")`, 10000);
                 await polishNap(700);
                 const w1f = await h.ev(ASIDE_WIDTH);
+                // Files has a width of its own (780 by default), so the file does not take the Transcript's remembered one; the
+                // widest the window leaves is the Files grip's own aria-valuemax
+                const wantF = await h.ev(
+                    `Math.min(${FILES_PX}, Number(${ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN))`
+                );
                 const tabs1f = await h.ev(TAB_LABELS);
+                const fileTabs1f = await h.ev(`[...(${ASIDE}?.querySelectorAll("[data-rail-file-tab]") ?? [])].map((t) => t.textContent.trim() + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`);
                 const stored = await h.ev(`localStorage.getItem("agent.rail.wideWidth")`);
                 rec(
-                    "1. the strip shows Transcript on the agent (Overview 300px); clicking it opens the rail at the remembered wide width and reads the last 300 lines (transcriptviewcache.ts FIRST_LINES, then up to FILL_LINES); a file opened from a tool line opens at the same width",
-                    JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript"]) &&
+                    "1. the strip shows Transcript and Study English on the agent (Overview 300px); clicking Transcript opens the rail at the remembered wide width and reads the last 300 lines (transcriptviewcache.ts FIRST_LINES, then up to FILL_LINES); a file opened from a tool line opens on Files, as a tab of its open-files row, at the Files width and leaves the remembered wide width as it was",
+                    JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript", "Study English"]) &&
                         Math.abs(w1a - 300) <= 2 &&
                         opened1 &&
                         Math.abs(w1 - want) <= 2 &&
@@ -304,39 +317,65 @@ export default function (kit) {
                         items1 > 0 &&
                         linked &&
                         fileOpen &&
-                        Math.abs(w1f - w1) <= 2 &&
-                        tabs1f.includes("Transcript") &&
-                        tabs1f.some((t) => t.startsWith("File notes.txt")) &&
+                        Math.abs(w1f - wantF) <= 2 &&
+                        JSON.stringify(tabs1f) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English"]) &&
+                        JSON.stringify(fileTabs1f) === JSON.stringify(["notes.txt*"]) &&
                         stored === String(WIDE_PX),
-                    JSON.stringify({ tabs1, w1a, w1, want, w1f, first, fileLines: ctx.lines, items1, readMs, linked, fileOpen, tabs1f, stored, heapMbBefore: heap0, heapMbAfterFirstRead: heap1 })
+                    JSON.stringify({ tabs1, w1a, w1, want, w1f, wantF, first, fileLines: ctx.lines, items1, readMs, linked, fileOpen, tabs1f, fileTabs1f, stored, heapMbBefore: heap0, heapMbAfterFirstRead: heap1 })
                 );
 
-                // back on Transcript for the steps that follow
+                // back on Transcript for the steps that follow. The tab mounts again on the window it kept and reads what was
+                // written since; the lines before that window, up to FILL_LINES, are read right after (railtranscript.tsx fill),
+                // so step 2 waits until the window holds all of them before it measures anything
                 await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="transcript"]')?.click()`);
-                await polishWaitFor(h, `Number(${SCROLLER}?.dataset.loadedLines ?? 0) > 0 && !!${ROOT}`, 90000);
+                const settled2 = await polishWaitFor(h, `Number(${SCROLLER}?.dataset.loadedLines ?? 0) >= ${FILL_LINES} && !!${ROOT} && (${ITEMS}?.length ?? 0) > 0`, 90000);
                 await polishNap(500);
 
-                // 2. scrolled to the top, more items are drawn, and the item that was at the top keeps its place
+                // 2. scrolled to the top, more items are drawn, and what was at the top keeps its place. The window's 300 lines
+                // draw about 113 items, all of them (under RENDER_CAP), so reaching the top reads the earlier chunk and then draws
+                // 200 of what it brought. The window starts on a turn's second tool result, so the item at its top is that turn's
+                // third call alone, a work line of one tool. The chunk brings the turn's first two calls, the run becomes one work
+                // line of three, and a work item is keyed by its first entry (compactwindow.ts itemSpan), so that line is drawn
+                // again under its new key and is the item holding what was at the top. Every other item keeps its key (keyOffset
+                // moves by the entries put in front). So: the item holding the old top's key stays within 2px, the next item
+                // stays mounted within 2px, and the old top element itself stays mounted whenever its key held
                 const before2 = await h.ev(`(() => {
                     const s = ${SCROLLER};
-                    const root = ${ROOT};
-                    const items = root.querySelectorAll(":scope > [data-compact-item]");
-                    window.__rtFirst = items[0];
                     s.scrollTop = 0;
-                    return { n: items.length, off: Math.round(items[0].getBoundingClientRect().top - s.getBoundingClientRect().top) };
+                    const top = s.getBoundingClientRect().top;
+                    const items = [...${ROOT}.querySelectorAll(":scope > [data-compact-item]")];
+                    window.__rtFirst = items[0];
+                    window.__rtSecond = items[1];
+                    const at = (el) => ({ key: Number(el.dataset.compactKey), off: Math.round(el.getBoundingClientRect().top - top), text: (el.textContent ?? "").trim().slice(0, 40) });
+                    return { n: items.length, loadedStart: Number(s.dataset.loadedStart), first: at(items[0]), second: at(items[1]) };
                 })()`);
-                const grew = await polishWaitFor(h, `(${ITEMS}?.length ?? 0) > ${before2.n}`, 8000);
+                const grew = await polishWaitFor(h, `(${ITEMS}?.length ?? 0) > ${before2.n}`, 30000);
                 await polishNap(300);
                 const after2 = await h.ev(`(() => {
                     const s = ${SCROLLER};
-                    const f = window.__rtFirst;
-                    return { n: ${ITEMS}.length, kept: f?.isConnected === true, off: f?.isConnected ? Math.round(f.getBoundingClientRect().top - s.getBoundingClientRect().top) : null };
+                    const top = s.getBoundingClientRect().top;
+                    const drawn = [...${ITEMS}];
+                    const off = (el) => (el?.isConnected ? Math.round(el.getBoundingClientRect().top - top) : null);
+                    // the drawn item holding what was at the top: the last one whose key is at or before the old top item's
+                    const holder = drawn.filter((el) => Number(el.dataset.compactKey) <= ${before2.first.key}).at(-1);
+                    return {
+                        n: drawn.length,
+                        loadedStart: Number(s.dataset.loadedStart),
+                        firstKept: window.__rtFirst?.isConnected === true,
+                        secondKept: window.__rtSecond?.isConnected === true,
+                        secondOff: off(window.__rtSecond),
+                        holder: holder ? { key: Number(holder.dataset.compactKey), same: holder === window.__rtFirst, off: off(holder), text: (holder.textContent ?? "").trim().slice(0, 40) } : null,
+                    };
                 })()`);
                 await h.shot("cdp-shots/rail-transcript-tab-more-items.png");
+                const within2 = (a, b) => a != null && Math.abs(a - b) <= 2;
+                const rekeyed2 = after2.holder != null && after2.holder.key !== before2.first.key;
+                const topHeld2 = after2.holder != null && (rekeyed2 || after2.holder.same) && within2(after2.holder.off, before2.first.off);
+                const nextHeld2 = after2.secondKept && within2(after2.secondOff, before2.second.off);
                 rec(
-                    "2. scrolling the tab to the top draws 200 more items, and the item that was at the top stays within 2px of where it was",
-                    grew && after2.n > before2.n && after2.kept && after2.off != null && Math.abs(after2.off - before2.off) <= 2,
-                    JSON.stringify({ before2, after2 })
+                    "2. scrolled to the top, the tab reads the earlier chunk and draws 200 more items; the item holding what was at the top stays within 2px of where it was (the same element unless its work line took in the turn's earlier calls from the chunk and so got a new key), and the item next to it stays mounted within 2px",
+                    settled2 && grew && after2.loadedStart < before2.loadedStart && after2.n > before2.n && topHeld2 && nextHeld2,
+                    JSON.stringify({ settled2, grew, before2, after2, rekeyed2, topHeld2, nextHeld2 })
                 );
 
                 // 3. a fold opened, then the top reached until an earlier chunk loads: the fold is still open

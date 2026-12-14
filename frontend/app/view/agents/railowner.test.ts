@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { closeFile, openFile, panelFor, selectTab, shownTab, stripKeys, visibleTabs } from "./agentrailtabs";
+import { closeFile, openFile, panelFor, previewFile, selectTab, shownTab, visibleTabs } from "./agentrailtabs";
 import { boardOwnerKey, boardRailHas, boardRoot, isBoardOwner } from "./railowner";
 
 const ROOTS = new Map([
@@ -36,18 +36,24 @@ describe("a board's panel", () => {
     const has = boardRailHas(true);
     const file = { abs: "D:/work/arcterm/README.md", root: "D:/work/arcterm" };
 
-    it("has the Files tab and the open files, none of an agent's tabs", () => {
+    it("has the Files tab alone, with or without open files, none of an agent's tabs", () => {
         const fresh = panelFor({}, boardOwnerKey("arcterm/b1"), "overview");
         expect(visibleTabs(fresh, has)).toEqual(["tree"]);
         const opened = openFile(fresh, file);
-        expect(visibleTabs(opened, has)).toEqual(["tree", "file"]);
-        expect(stripKeys(opened, has)).toEqual(["tree", "file:1"]);
+        expect(visibleTabs(opened, has)).toEqual(["tree"]);
+        expect(visibleTabs(previewFile(opened, { ...file, abs: "D:/work/arcterm/b.md" }), has)).toEqual(["tree"]);
     });
 
-    it("starts on Files, and Files is where closing its last file returns", () => {
+    it("starts on Files, and stays on it through opening and closing a file", () => {
         const fresh = panelFor({}, boardOwnerKey("arcterm/b1"), "overview");
         expect(shownTab(fresh, has)).toBe("tree");
-        expect(shownTab(closeFile(openFile(fresh, file)), has)).toBe("tree");
+        const opened = openFile(fresh, file);
+        expect(shownTab(opened, has)).toBe("tree");
+        const closed = closeFile(opened);
+        expect(shownTab(closed, has)).toBe("tree");
+        expect(closed.tab).toBe("tree");
+        expect(closed.files).toEqual([]);
+        expect(shownTab(closeFile(previewFile(fresh, file)), has)).toBe("tree");
     });
 
     it("refuses an agent's tab", () => {

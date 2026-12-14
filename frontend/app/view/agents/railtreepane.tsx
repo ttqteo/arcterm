@@ -35,7 +35,6 @@ import {
     ChevronsDownUp,
     FilePlus,
     FolderPlus,
-    LocateFixed,
     Pin,
     PinOff,
     RefreshCw,
@@ -44,7 +43,7 @@ import {
     X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { openFileInPanel, railFilterFocusAtom, railPanelsAtom } from "./agentrailstore";
+import { openFileInPanel, previewFileInPanel, railFilterFocusAtom, railPanelsAtom } from "./agentrailstore";
 import { activeFile } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import { encodePathsDrag, isPathsDrag, setDraggedPathsCount } from "./pathdrop";
@@ -57,6 +56,7 @@ import {
     clickRow,
     collapseAll,
     dragPaths,
+    followShown,
     moveCursorTo,
     openToDir,
     revealRow,
@@ -113,12 +113,16 @@ export function RailTreePane({
     const stateAtom = railTreeStateAtom(owner);
     const state = useAtomValue(stateAtom);
     const pinned = pinsFor(useAtomValue(codePinsAtom), cwd);
-    // the file the File tab holds, when it is in this tree: what Locate finds
+    // the file the panel shows, which the tree follows: its path in this tree, null when it is outside the worktree
     const shownPanel = useAtomValue(railPanelsAtom)[owner];
     const shownFile = shownPanel != null ? activeFile(shownPanel)?.current : null;
+    const fileOpen = shownFile != null;
     const shownRel = shownFile != null && isUnderRoot(cwd, shownFile.abs) ? toRel(cwd, shownFile.abs) : null;
-    // bumped by Locate, so the tree scrolls to the file even when its cursor was on it already
-    const [locate, setLocate] = useState(0);
+    // bumped to scroll the cursor's row into view when the cursor did not move (Esc from the filter)
+    const [jump, setJump] = useState(0);
+    // the row of a followed file, until it is scrolled to: it may not be a row yet (the listing still loading, an ignored
+    // folder still to be listed, the filter hiding it)
+    const followedRow = useRef<string | null>(null);
     const rowRefs = useRef(new Map<string, HTMLDivElement>());
     const treeRef = useRef<HTMLDivElement>(null);
     const seen = useRef<TreeReloadObservation | null>(null);
@@ -173,12 +177,44 @@ export function RailTreePane({
         fireAndForget(() => listIgnoredDirs(cwd, state.expanded));
     }, [cwd, state.expanded, listing, listed]);
 
-    // the keys move the cursor, which may be off-screen; a pinned file or Locate jumps it, to the middle (treescroll.ts)
+    // The tree follows the tab: when the file the panel shows changes, and when the pane mounts with one, that file's row is
+    // selected and its folders opened (followShown); a file outside the worktree leaves no row selected. With no file open
+    // the tree's own selection stays. The caller mounts the pane while the Files view shows it, so a tree shown again
+    // finds the open file's row too.
+    useEffect(() => {
+        if (!fileOpen) {
+            return;
+        }
+        globalStore.set(stateAtom, followShown(globalStore.get(stateAtom), shownRel));
+        followedRow.current = shownRel;
+    }, [fileOpen, shownRel, stateAtom]);
+
+    // the keys move the cursor, which may be off-screen; a pinned file or the filter's Esc jumps it, to the middle
+    // (treescroll.ts)
     useEffect(() => {
         if (state.cursor != null) {
             revealInList(treeRef.current, rowRefs.current.get(state.cursor));
         }
-    }, [state.cursor, locate]);
+    }, [state.cursor, jump]);
+
+    // A followed file's row is scrolled into view once, as soon as it is a row: the effect above has already done it when
+    // the row was there as the cursor moved to it. It stops waiting when the cursor moves off the row. After the follow
+    // effect, so the same commit's scroll finds what it set; it reads the store, as that effect has just written it.
+    useEffect(() => {
+        const path = followedRow.current;
+        if (path == null) {
+            return;
+        }
+        if (globalStore.get(stateAtom).cursor !== path) {
+            followedRow.current = null;
+            return;
+        }
+        const row = rowRefs.current.get(path);
+        if (row != null) {
+            revealInList(treeRef.current, row);
+            followedRow.current = null;
+        }
+    });
 
     // A handler reads the state from the store, not from this render: a click and the drag or key right after it can
     // beat a re-render. The rows are recomputed from it, since a plain click on a directory flips `expanded` itself.
@@ -186,17 +222,16 @@ export function RailTreePane({
         const s = globalStore.get(stateAtom);
         return { s, rows: filtered?.rows ?? visibleRows(tree, new Set(s.expanded)) };
     };
-    const openFile = (path: string) => openFileInPanel(model, owner, { abs: joinRepoPath(cwd, path), root: cwd });
+    // A file opens in the panel in one of two ways. A click on a row or Enter in the tree or the filter is a glance: the
+    // preview tab, which the next such click replaces. A double click, a pinned file and a new file are ones the person
+    // chose: a real tab of their own.
+    const refOf = (path: string) => ({ abs: joinRepoPath(cwd, path), root: cwd });
+    const previewFile = (path: string) => previewFileInPanel(model, owner, refOf(path));
+    const openFile = (path: string) => openFileInPanel(model, owner, refOf(path));
     const reload = () => fireAndForget(() => reloadTree(cwd, owner));
     const openPinned = (rel: string) => {
         globalStore.set(stateAtom, revealRow(globalStore.get(stateAtom), rel));
         openFile(rel);
-    };
-    const locateShown = () => {
-        if (shownRel != null) {
-            globalStore.set(stateAtom, revealRow(globalStore.get(stateAtom), shownRel));
-            setLocate((n) => n + 1);
-        }
     };
 
     // the name row shows as the folder's first child, so the filter, which would hide it, is cleared and the folder opened
@@ -240,7 +275,7 @@ export function RailTreePane({
         const s = globalStore.get(stateAtom);
         if (s.cursor != null) {
             globalStore.set(stateAtom, revealRow(s, s.cursor));
-            setLocate((n) => n + 1);
+            setJump((n) => n + 1);
         }
         treeRef.current?.focus();
     };
@@ -265,7 +300,7 @@ export function RailTreePane({
                 now.find((r) => r.path === s.cursor && r.kind === "file") ?? now.find((r) => r.kind === "file");
             if (file != null) {
                 globalStore.set(stateAtom, moveCursorTo(s, file.path));
-                openFile(file.path);
+                previewFile(file.path);
             }
             return;
         }
@@ -305,7 +340,7 @@ export function RailTreePane({
         } else if (action.kind === "toggle") {
             globalStore.set(stateAtom, toggleExpanded(s, action.path));
         } else if (action.kind === "open") {
-            openFile(action.path);
+            previewFile(action.path);
         }
     };
 
@@ -395,8 +430,13 @@ export function RailTreePane({
                 aria-expanded={row.kind === "dir" ? row.expanded : undefined}
                 draggable
                 onClick={(ev) => {
+                    const mod = clickMod(ev);
                     const { s, rows: now } = current();
-                    globalStore.set(stateAtom, clickRow(s, now, row.path, clickMod(ev)));
+                    globalStore.set(stateAtom, clickRow(s, now, row.path, mod));
+                    // a plain click on a file opens it in the preview tab; Ctrl/Cmd and Shift only select
+                    if (mod === "none" && row.kind === "file") {
+                        previewFile(row.path);
+                    }
                 }}
                 onDoubleClick={() => {
                     if (row.kind === "file") {
@@ -659,17 +699,6 @@ export function RailTreePane({
                     className={ICON_BTN}
                 >
                     <TextSearch size={13} aria-hidden />
-                </button>
-                <button
-                    type="button"
-                    data-rail-tree-locate
-                    aria-label="Locate the open file"
-                    title="Locate the File tab's file in the tree"
-                    disabled={shownRel == null}
-                    onClick={locateShown}
-                    className={ICON_BTN}
-                >
-                    <LocateFixed size={13} aria-hidden />
                 </button>
                 <button
                     type="button"

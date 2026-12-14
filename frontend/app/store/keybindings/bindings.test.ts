@@ -12,6 +12,7 @@ import { centerModeAtom } from "@/app/view/agents/agentcenter";
 import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
 import {
     railBrainstormFocusAtom,
+    railFilesTreeAtom,
     railFilterFocusAtom,
     railInitiativeFocusAtom,
     railInitiativeSectionAtom,
@@ -153,6 +154,7 @@ import {
     buildJarvisTourBindings,
     buildLibraryBindings,
     buildListNavBindings,
+    buildRailFilesBindings,
     buildStudyBindings,
     buildStudyReadBindings,
     buildStudyTourBindings,
@@ -5531,5 +5533,88 @@ describe("Chat takes the letters", () => {
         // no review to open: the bare r passes, its twin still takes the key
         expect(find("agent:review").run(nav)).toBe(false);
         expect(find("agent:review-alt").run(nav)).toBeUndefined();
+    });
+});
+
+// Hide file tree (the Agent panel's Files view): one chord, Ctrl+Shift+Y, shared by every agent and board
+describe("agent:files-tree", () => {
+    const find = () => buildRailFilesBindings().find((b) => b.id === "agent:files-tree")!;
+    const nav = ctx("agent");
+    const ctrlShiftY: WaveKeyboardEvent = {
+        control: true,
+        shift: true,
+        cmd: false,
+        option: false,
+        meta: false,
+        alt: false,
+        key: "y",
+        code: "KeyY",
+        location: 0,
+        repeat: false,
+        type: "keydown",
+    } as WaveKeyboardEvent;
+
+    afterEach(() => globalStore.set(railFilesTreeAtom, true));
+
+    it("is Ctrl+Shift+Y in the Agent group (Control on a Mac too, not Mod)", () => {
+        expect(buildRailFilesBindings().map((b) => b.id)).toEqual(["agent:files-tree"]);
+        expect(find().keys).toBe("Ctrl:Shift:y");
+        expect(find().group).toBe("Agent");
+        expect(find().label).toMatch(/file tree/);
+    });
+
+    it("flips the shared switch each press", () => {
+        globalStore.set(railFilesTreeAtom, true);
+        expect(find().run(nav)).toBeUndefined();
+        expect(globalStore.get(railFilesTreeAtom)).toBe(false);
+        find().run(nav);
+        expect(globalStore.get(railFilesTreeAtom)).toBe(true);
+    });
+
+    it("is live on the Agent surface, typing included, and stands down over a modal and elsewhere", () => {
+        expect(find().when!(nav)).toBe(true);
+        expect(find().when!({ ...nav, editable: true })).toBe(true);
+        expect(find().when!({ ...nav, modalOpen: true })).toBe(false);
+        expect(find().when!(ctx("cockpit"))).toBe(false);
+        expect(find().when!(ctx("code"))).toBe(false);
+    });
+
+    it("takes the chord from the matcher, as the only binding that does", () => {
+        const model = { ...stubModel("a1"), surfaceAtom: atom<SurfaceKey>("agent") };
+        const all = [
+            ...buildGlobalBindings(model),
+            ...buildListNavBindings(model),
+            ...buildAgentBindings(model),
+            ...buildRailFilesBindings(),
+        ];
+        for (const editable of [false, true]) {
+            const r = matchBinding(ctrlShiftY, { ...nav, editable }, all);
+            expect(r.kind === "run" ? r.binding.id : r.kind, `editable=${editable}`).toBe("agent:files-tree");
+        }
+    });
+
+    it("shares its chord with no other binding of any surface, on Windows (Mod is Ctrl) or on a Mac", () => {
+        const model = {
+            ...stubModel("a1"),
+            surfaceAtom: atom<SurfaceKey>("agent"),
+            paletteOpenAtom: {},
+            launcherAtom: {},
+        };
+        const others = [
+            ...buildGlobalBindings(model),
+            ...buildListNavBindings(model),
+            ...buildChannelsAskBindings(model, { current: undefined } as any),
+            ...buildJarvisBindings(model),
+            ...buildInitiativeSheetBindings({}),
+            ...buildCockpitBindings(),
+            ...buildAgentBindings(model),
+            ...buildFilesBindings(),
+            ...buildCodeBindings(model),
+            ...buildLibraryBindings(model),
+            ...buildCouncilBindings(),
+            ...buildCouncilTabBindings(),
+        ];
+        const clash = others.filter((b) => b.keys === "Ctrl:Shift:y" || b.keys === "Mod:Shift:y");
+        expect(clash.map((b) => b.id)).toEqual([]);
     });
 });
