@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { BrainstormBandModel } from "./brainstormband";
 import type { BrainstormFile } from "./brainstormmodel";
-import { brainstormPaneState, railBoardsFold, railBrainstormBody, railBrainstormRows } from "./railbrainstorm";
+import {
+    brainstormPaneState,
+    railBoardsFold,
+    railBrainstormBody,
+    railBrainstormRows,
+    railEscStep,
+} from "./railbrainstorm";
 
 const model = (o: Partial<BrainstormBandModel> = {}): BrainstormBandModel => ({
     title: "Lịch 3 ngày tới trên Overview",
@@ -167,5 +173,55 @@ describe("brainstormPaneState", () => {
     });
     it("has nothing to read with no brainstorm attached", () => {
         expect(brainstormPaneState(false, null, null)).toBe("empty");
+    });
+});
+
+describe("railEscStep", () => {
+    const asking: BrainstormFile = {
+        v: 1,
+        title: "Lag alerts",
+        spec: "",
+        question: { n: 1, text: "Which way?", part: "a" },
+        working: null,
+        parts: [],
+        history: [],
+        done: false,
+        check: null,
+        run: null,
+    };
+    // the store's state as the tab reads it: the center on the design opened over Chat, no board open
+    const state = {
+        mode: "brainstorm" as "terminal" | "brainstorm",
+        file: asking as BrainstormFile | null,
+        error: null,
+        removed: false,
+        exited: false,
+        showDesign: false,
+        board: null as string | null,
+        designOpen: false,
+        sent: null,
+    };
+
+    it("leaves the design opened over Chat in the talk phase", () => {
+        expect(railEscStep(state, state.file)).toBe("leave");
+    });
+    it("closes a board open in the design's dialog first, and the design stays", () => {
+        expect(railEscStep({ ...state, board: "B.dc.html" }, state.file)).toBe("board");
+        // with the board closed, the next press leaves the design
+        expect(railEscStep({ ...state, board: null }, state.file)).toBe("leave");
+    });
+    it("closes an open board after the talk phase too, where the center shows the design", () => {
+        const done = { ...asking, question: null, done: true };
+        expect(railEscStep({ ...state, file: done, board: "B.dc.html" }, done)).toBe("board");
+    });
+    it("gives the keyboard to Chat's box when the center is not on the brainstorm", () => {
+        expect(railEscStep({ ...state, mode: "terminal" }, state.file)).toBe("box");
+        // a board kept in the store while the center shows Chat is not drawn in the design's dialog
+        expect(railEscStep({ ...state, mode: "terminal", board: "B.dc.html" }, state.file)).toBe("box");
+    });
+    it("gives the keyboard to Chat's box when there is no brainstorm, or no step to take", () => {
+        expect(railEscStep(null, null)).toBe("box");
+        expect(railEscStep({ ...state, file: null }, null)).toBe("box");
+        expect(railEscStep({ ...state, exited: true }, state.file)).toBe("box");
     });
 });

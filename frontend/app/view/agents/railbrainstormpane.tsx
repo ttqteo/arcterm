@@ -20,8 +20,8 @@
 // The root is data-owns-keys, so the dispatcher counts focus in it as editable and the single-key bindings stand down; its
 // handler answers instead (P11): a-d focus that answer of the question (as many as talkOptions counts), `b` picks B when B is
 // an answer and otherwise opens the center (the design over Chat in the talk phase, the review after it), [ and ] open the
-// last and the first board of the Boards fold in its dialog, Esc leaves the design when it is open over Chat and gives the
-// keyboard back to Chat's box. The keys stand down while a field has the focus, Esc excepted. The tab takes the focus when a
+// last and the first board of the Boards fold in its dialog, Esc closes a board open in the design's dialog, then leaves
+// the design when it is open over Chat and gives the keyboard back to Chat's box (railEscStep). The keys stand down while a field has the focus, Esc excepted. The tab takes the focus when a
 // door asks for it (railBrainstormFocusAtom), so the letters work at once.
 
 import { KeyCap } from "@/app/element/keycap";
@@ -58,7 +58,13 @@ import {
 } from "./brainstormmodel";
 import { leaveDesign, openDesignAt, showBrainstorm } from "./brainstormroute";
 import type { BrainstormState } from "./brainstormstore";
-import { brainstormAtom, brainstormBandAtom, brainstormSeenAtom, shownBrainstormFile } from "./brainstormstore";
+import {
+    brainstormAtom,
+    brainstormBandAtom,
+    brainstormSeenAtom,
+    openBrainstormBoard,
+    shownBrainstormFile,
+} from "./brainstormstore";
 import { JudgingMain, QuestionMain, StaleBanner, WorkingMain } from "./brainstormui";
 import { boardUrl, DEFAULT_BOARD_H, DEFAULT_BOARD_W } from "./canvasmodel";
 import { focusChatBox } from "./chatinsert";
@@ -68,6 +74,7 @@ import {
     railBoardsFold,
     railBrainstormBody,
     railBrainstormRows,
+    railEscStep,
     type RailBrainstormBody,
 } from "./railbrainstorm";
 import { backgroundTasksAtomFor } from "./subagentsstore";
@@ -149,9 +156,13 @@ export function RailBrainstormPane({ agent }: { model: AgentsViewModel; agent: A
         };
         if (e.key === "Escape") {
             handled();
-            // the design opened over Chat in the talk phase is left first (the step the design's own back takes), then the
-            // keyboard goes to the box once the cell shows it again
-            if (talk && s?.mode === "brainstorm") {
+            // one level per press, the step the design's own back takes (P4): a board open in the design's dialog closes
+            // first and the design stays (the focus too, so the next Esc comes back here); then the design opened over Chat
+            // is left and the keyboard goes to the box once the cell shows it again
+            const step = railEscStep(s != null ? { ...s, exited } : null, f);
+            if (step === "board") {
+                openBrainstormBoard(agent.id, null);
+            } else if (step === "leave") {
                 leaveDesign(agent.id);
                 requestAnimationFrame(() => {
                     if (!focusChatBox(agent.id)) {

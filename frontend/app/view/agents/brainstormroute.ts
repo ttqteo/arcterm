@@ -19,6 +19,7 @@ import type { AgentVM } from "./agentsviewmodel";
 import { setAgentView } from "./agentview";
 import { firstRailOpen, procExited, talkInRail } from "./brainstormmodel";
 import { getBrainstorm, openBrainstormDesign, shownBrainstormFile } from "./brainstormstore";
+import { terminalFullscreenAtom } from "./railstore";
 
 /** The part of an agent the door reads: its id, the block whose process may have exited, and whether it sleeps. */
 type DoorAgent = Pick<AgentVM, "id" | "blockId" | "sleeping">;
@@ -34,9 +35,12 @@ export function brainstormTalks(agent: DoorAgent): boolean {
 }
 
 /** Shows the agent's brainstorm. During the talk phase that is the rail's Brainstorm tab, opened and given the focus (Chat
- *  or the terminal stays in the center); otherwise it is the center, in place of Chat or the terminal. */
+ *  or the terminal stays in the center), with terminal fullscreen turned off: fullscreen hides the rail, and a door that
+ *  shows nothing is no door (P3). Otherwise it is the center, in place of Chat or the terminal, which fullscreen leaves
+ *  alone. */
 export function showBrainstorm(agent: DoorAgent): void {
     if (brainstormTalks(agent)) {
+        globalStore.set(terminalFullscreenAtom, false);
         openRailBrainstorm(agent.id, true);
         return;
     }
@@ -76,7 +80,8 @@ export const railOpenedPathsAtom = atom<ReadonlySet<string>>(new Set<string>()) 
 
 /** The first question of a brainstorm opens the rail on its Brainstorm tab, once per brainstorm path. `agentSurfaceShown`:
  *  the Agent surface is on screen; the rail is the surface's, shared by every agent, so nothing opens while another
- *  surface is up. Returns whether it opened. */
+ *  surface is up. Returns whether it opened. It leaves terminal fullscreen as it is: the first open must not take the
+ *  screen from the person unasked (showBrainstorm, which they ask for, turns it off). */
 export function maybeOpenRailFirst(agent: DoorAgent, agentSurfaceShown: boolean): boolean {
     if (!agentSurfaceShown) {
         return false;

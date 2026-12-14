@@ -16,7 +16,7 @@ import {
     showBrainstorm,
 } from "./brainstormroute";
 import { attachBrainstorm, detachBrainstorm, getBrainstorm, updateBrainstorm } from "./brainstormstore";
-import { railVisibleAtom } from "./railstore";
+import { railVisibleAtom, terminalFullscreenAtom } from "./railstore";
 
 const agent = { id: "a1", blockId: "b1" };
 
@@ -46,6 +46,7 @@ describe("the brainstorm door", () => {
         globalStore.set(railBrainstormFocusAtom, null);
         globalStore.set(railOpenedPathsAtom, new Set());
         globalStore.set(designFocusAtom("a1"), null);
+        globalStore.set(terminalFullscreenAtom, false);
     });
 
     afterEach(() => {
@@ -53,6 +54,7 @@ describe("the brainstorm door", () => {
         globalStore.set(getProcExitAtom("b1"), undefined);
         globalStore.set(railVisibleAtom, false);
         globalStore.set(railPanelsAtom, {});
+        globalStore.set(terminalFullscreenAtom, false);
     });
 
     describe("brainstormTalks", () => {
@@ -106,6 +108,28 @@ describe("the brainstorm door", () => {
             showBrainstorm(agent);
             expect(getBrainstorm("a1")?.mode).toBe("brainstorm");
             expect(globalStore.get(railBrainstormFocusAtom)).toBeNull();
+        });
+
+        it("during a question turns terminal fullscreen off, which hides the rail, and opens the tab", () => {
+            withFile(asking);
+            globalStore.set(terminalFullscreenAtom, true);
+            showBrainstorm(agent);
+            expect(globalStore.get(terminalFullscreenAtom)).toBe(false);
+            expect(globalStore.get(railVisibleAtom)).toBe(true);
+            expect(globalStore.get(railPanelsAtom)["a1"]?.tab).toBe("brainstorm");
+            expect(globalStore.get(railBrainstormFocusAtom)).toBe("a1");
+        });
+
+        it("outside the talk phase leaves terminal fullscreen as it was", () => {
+            withFile(designDone);
+            globalStore.set(terminalFullscreenAtom, true);
+            showBrainstorm(agent);
+            expect(globalStore.get(terminalFullscreenAtom)).toBe(true);
+            expect(getBrainstorm("a1")?.mode).toBe("brainstorm");
+
+            globalStore.set(terminalFullscreenAtom, false);
+            showBrainstorm(agent);
+            expect(globalStore.get(terminalFullscreenAtom)).toBe(false);
         });
     });
 
@@ -198,6 +222,18 @@ describe("the brainstorm door", () => {
         it("does nothing for an agent with no brainstorm", () => {
             detachBrainstorm("a1");
             expect(maybeOpenRailFirst(agent, true)).toBe(false);
+        });
+
+        it("never takes the screen from the person: terminal fullscreen stays as it was", () => {
+            withFile(asking);
+            globalStore.set(terminalFullscreenAtom, true);
+            expect(maybeOpenRailFirst(agent, true)).toBe(true);
+            expect(globalStore.get(terminalFullscreenAtom)).toBe(true);
+
+            globalStore.set(terminalFullscreenAtom, false);
+            globalStore.set(railOpenedPathsAtom, new Set());
+            expect(maybeOpenRailFirst(agent, true)).toBe(true);
+            expect(globalStore.get(terminalFullscreenAtom)).toBe(false);
         });
     });
 });

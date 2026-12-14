@@ -6,7 +6,7 @@
 // the boards of its part under it; boards whose part is not decided yet list after it as Open parts. Pure.
 
 import type { BandBoard, BrainstormBandModel } from "./brainstormband";
-import type { BrainstormFile, MainView, PaneView } from "./brainstormmodel";
+import { paneBack, type BrainstormFile, type MainView, type PaneView } from "./brainstormmodel";
 
 /** What the wide Brainstorm tab draws (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P8): `talk` while
  *  the agent asks its design questions (the question, the judge's wait or the writing note, with Decided so far and Boards
@@ -28,6 +28,21 @@ export function railBrainstormBody(i: {
         return "talk";
     }
     return i.view === "design" && i.main === "design" && i.done && !i.centerOnBrainstorm ? "review" : "timeline";
+}
+
+/** What Esc does in the tab (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P4): `board` closes the
+ *  board open large in the design's dialog in the center, `leave` leaves the design opened over Chat, and `box` is neither,
+ *  so the keyboard goes back to Chat's box. The first two are `paneBack`'s step (the one the design's own back control and
+ *  agent:brainstorm-back take), read only while the center is on the brainstorm, so the order, the board before the design,
+ *  has one source. `s` is the store's state with `exited` (the agent's process has ended), null with no brainstorm. Pure. */
+export type RailEscStep = "board" | "leave" | "box";
+
+export function railEscStep(
+    s: (Parameters<typeof paneBack>[0] & { mode: "terminal" | "brainstorm" }) | null,
+    f: BrainstormFile | null
+): RailEscStep {
+    const step = s?.mode === "brainstorm" ? paneBack(s, f) : null;
+    return step === "board" || step === "leave" ? step : "box";
 }
 
 /** The boards the tab's Boards fold lists: the open question's part's, in the part's own order, when it has some the model

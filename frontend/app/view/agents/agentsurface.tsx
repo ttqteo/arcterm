@@ -973,7 +973,8 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     };
     // A click or a focus inside a cell makes it the focused one; the header, the rail and the tree follow focusIdAtom.
     // The x on the bar is left out: it removes its own cell, so focusing that cell first would, on one that is not
-    // focused, hand focus to a neighbour instead of keeping it where it was.
+    // focused, hand focus to a neighbour instead of keeping it where it was. So are the bar's ◇ chip and Brainstorm marker
+    // (CELL_BAR_OWN_PRESS): they focus the cell in their own click, after the press that a swapped bar would have lost.
     // A focus that a closing modal hands back is not a pick either: ModalShell restores focus to what had it when it
     // opened, which for a palette opened from a terminal is that cell's xterm, and counting it would undo the pick
     // the palette just made (Open in split, an agent already in the grid). relatedTarget cannot spot the restore (null
@@ -983,7 +984,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // palette thing-action changes the selection a commit before the palette closes). Clicks come in through
     // onMouseDownCapture, which this does not gate.
     const focusCell = (id: string, e: { target: EventTarget }, viaFocus = false) => {
-        if (e.target instanceof Element && e.target.closest("[data-agent-cell-remove]") != null) {
+        if (e.target instanceof Element && e.target.closest(CELL_BAR_OWN_PRESS) != null) {
             return;
         }
         if (viaFocus && restoringModalFocus()) {
@@ -1554,6 +1555,11 @@ function BoardGridCell({
         </div>
     );
 }
+
+// The buttons on an unfocused cell's bar that take a press of their own (GridCellBar): the x removes its cell, and the ◇
+// chip and the Brainstorm marker focus it themselves in their click. Focusing the cell on mousedown would swap the bar for
+// the focused agent's header, so the button would be gone before mouseup and its click would never run.
+const CELL_BAR_OWN_PRESS = "[data-agent-cell-remove], [data-agent-cell-initiative], [data-agent-cell-brainstorm]";
 
 // A chat window open as a split column beside the board: its width, and the gap between it and the board.
 const SPLIT_COLUMN_PX = 400;
