@@ -9,6 +9,7 @@
 // Save status stays in SurfaceHeader. Splitting identity from save state is a real cost, but moving
 // working controls for tidiness is churn.
 
+import { codeFileWindowTarget, fileWindowMenuItems, openFileWindow } from "@/app/view/filewindow/openfilewindow";
 import { joinRepoPath } from "@/util/paths";
 import { fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
@@ -20,6 +21,9 @@ import { codePinsAtom } from "./codepinsstore";
 import { isPreviewable } from "./codepreviewable";
 import { closeSide } from "./codeside";
 import {
+    caretLine,
+    codeDiffBaseAtom,
+    codeDiffTargetAtom,
     codeDraftsAtom,
     codeFileAtom,
     codePlainAtom,
@@ -40,6 +44,15 @@ import { toggleWrap, useWrap } from "./codewrap";
 import { FileCrumbs, FileMenuButton, HEAD_ROW, ViewSwitch } from "./fileheader";
 import { pathMenuItems } from "./pathmenu";
 
+// The ⋯ menu's first rows: Open in new window and its separator. The row is fileWindowMenuItems's, with its click
+// swapped for one that reads the caret's line when pressed: the items are built at render, and the caret moves on
+// without one.
+function newWindowRows(a: Omit<Parameters<typeof codeFileWindowTarget>[0], "caretLine">): ContextMenuItem[] {
+    const [row, ...rest] = fileWindowMenuItems(codeFileWindowTarget({ ...a, caretLine: null }));
+    const click = () => void openFileWindow(codeFileWindowTarget({ ...a, caretLine: caretLine() }));
+    return [{ ...row, click }, ...rest];
+}
+
 // `sideHidden`: the side column's file while the editor area is too narrow to show it; the chip opens it here instead
 export function CodePathBar({ sideHidden }: { sideHidden?: string | null }) {
     const project = useAtomValue(codeProjectAtom);
@@ -52,6 +65,8 @@ export function CodePathBar({ sideHidden }: { sideHidden?: string | null }) {
     const chosenMode = useAtomValue(codeViewModeAtom);
     const blameOn = useAtomValue(codeBlameOnAtom);
     const plain = useAtomValue(codePlainAtom);
+    const diffTarget = useAtomValue(codeDiffTargetAtom);
+    const diffBase = useAtomValue(codeDiffBaseAtom);
 
     if (project == null || file.kind === "none") {
         return null;
@@ -64,6 +79,15 @@ export function CodePathBar({ sideHidden }: { sideHidden?: string | null }) {
     const cut = file.path.lastIndexOf("/");
     const pinned = isPinned(pins, project.path, file.path);
     const items: ContextMenuItem[] = [
+        ...newWindowRows({
+            projectPath: project.path,
+            rel: file.path,
+            // the view ViewModeToggle shows
+            mode: resolveViewMode(file.path, chosenMode, hasPdf, previewable),
+            plain,
+            diffTarget,
+            diffBase,
+        }),
         ...pathMenuItems(abs, file.path),
         { type: "separator" },
         ...(file.kind === "text"

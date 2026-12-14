@@ -4,15 +4,14 @@
 // A drawn diagram opened full size: a trackpad swipe or a mouse wheel scrolls it (natively, so it stays smooth while the
 // page is busy), a drag pans, a pinch or cmd + wheel zooms toward the cursor, a double click or 0 fits it back, + and -
 // step the zoom, and Copy image puts the whole diagram on the clipboard. The diagram's own toolbar (Expand, Copy image)
-// sits over it in the chat and shows on hover.
+// sits over it in the chat and shows on hover (mermaidtoolbar.tsx). This file holds a modal, which reaches the whole
+// cockpit: mermaid.tsx loads it lazily, on the first Expand, and nothing imports it statically.
 
 import { ModalShell } from "@/app/modals/modalshell";
-import { cn } from "@/util/util";
-import { Camera, Check, Maximize2, Minus, Plus, Scan, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Minus, Plus, Scan, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { COPY_HOLD_MS } from "./copyfeedback";
-import { copyDiagramImage } from "./mermaidimage";
+import { CopyImageButton, ToolButton } from "./mermaidtoolbar";
 import {
     easeScale,
     fitScroll,
@@ -24,110 +23,6 @@ import {
     type ScrollView,
     type Size,
 } from "./mermaidzoom";
-
-const FOCUS_RING = "outline-none focus-visible:ring-2 focus-visible:ring-accent";
-
-type CopyState = "idle" | "busy" | "copied" | "failed";
-
-// Copy image's outcome, held a moment like every copy control; a click while one is pending or showing is ignored
-export function useDiagramCopy(): { state: CopyState; copy: (svg: SVGSVGElement | null) => void } {
-    const [state, setState] = useState<CopyState>("idle");
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const busy = useRef(false);
-    useEffect(() => () => (timer.current != null ? clearTimeout(timer.current) : undefined), []);
-    const copy = useCallback((svg: SVGSVGElement | null) => {
-        if (busy.current || svg == null) {
-            return;
-        }
-        busy.current = true;
-        setState("busy");
-        copyDiagramImage(svg)
-            .then(
-                () => setState("copied"),
-                (e) => {
-                    console.warn("copy diagram image failed", e);
-                    setState("failed");
-                }
-            )
-            .finally(() => {
-                timer.current = setTimeout(() => {
-                    busy.current = false;
-                    setState("idle");
-                }, COPY_HOLD_MS);
-            });
-    }, []);
-    return { state, copy };
-}
-
-function copyLabel(state: CopyState): string {
-    return state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy" : "Copy image";
-}
-
-function ToolButton({
-    label,
-    onClick,
-    children,
-    tone,
-}: {
-    label: string;
-    onClick: () => void;
-    children: ReactNode;
-    tone?: "ok" | "bad";
-}) {
-    return (
-        <button
-            type="button"
-            aria-label={label}
-            title={label}
-            onClick={(e) => {
-                e.stopPropagation();
-                onClick();
-            }}
-            className={cn(
-                "flex size-[26px] flex-none cursor-pointer items-center justify-center rounded-[6px] text-muted hover:bg-surface-hover hover:text-secondary",
-                tone === "ok" && "text-success hover:text-success",
-                tone === "bad" && "text-error hover:text-error",
-                FOCUS_RING
-            )}
-        >
-            {children}
-        </button>
-    );
-}
-
-export function CopyImageButton({ getSvg }: { getSvg: () => SVGSVGElement | null }) {
-    const { state, copy } = useDiagramCopy();
-    return (
-        <ToolButton
-            label={copyLabel(state)}
-            onClick={() => copy(getSvg())}
-            tone={state === "copied" ? "ok" : state === "failed" ? "bad" : undefined}
-        >
-            {state === "copied" ? (
-                <Check size={14} aria-hidden />
-            ) : state === "failed" ? (
-                <X size={14} aria-hidden />
-            ) : (
-                <Camera size={14} aria-hidden />
-            )}
-        </ToolButton>
-    );
-}
-
-// the toolbar over a diagram in the chat; it shows while the pointer is over the diagram or a button has focus
-export function DiagramToolbar({ onExpand, getSvg }: { onExpand: () => void; getSvg: () => SVGSVGElement | null }) {
-    return (
-        <div
-            data-mermaid-toolbar=""
-            className="absolute right-[6px] top-[6px] flex gap-[2px] rounded-[8px] border border-edge-mid bg-surface-raised p-[2px] opacity-0 shadow-popover transition-opacity group-hover/diagram:opacity-100 focus-within:opacity-100"
-        >
-            <ToolButton label="Expand" onClick={onExpand}>
-                <Maximize2 size={14} aria-hidden />
-            </ToolButton>
-            <CopyImageButton getSvg={getSvg} />
-        </div>
-    );
-}
 
 // the diagram's markup with its natural size written in: mermaid draws it `width="100%"` under a max-width, which in the
 // viewer's shrink-to-fit stage resolves to the 300 px default. Set in the markup, not on the mounted node, since a

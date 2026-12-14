@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { FileWindowBridge } from "@/app/cockpit/filewindowbridge";
 import { SidecarBridge } from "@/app/cockpit/sidecarbridge";
 import { TrayBridge } from "@/app/cockpit/traybridge";
 import { getSettingsKeyAtom } from "@/app/store/global";
@@ -289,6 +290,8 @@ export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: 
             <TrayBridge model={model} />
             {/* the Sidecar window's feed and acts: it emits only while a Sidecar page is live */}
             <SidecarBridge model={model} />
+            {/* a file window's Open in Code: its page has no Code surface, so it asks the main window */}
+            <FileWindowBridge model={model} />
             {/* last, so its effects run after every surface's (see ShellSync) */}
             <ShellSync model={model} />
         </div>

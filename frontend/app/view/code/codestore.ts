@@ -217,6 +217,10 @@ let readCaretLine: () => number | null = () => null;
 export function setCaretLineReader(read: () => number | null): void {
     readCaretLine = read;
 }
+/** The caret's 1-based line in the editor now, null with no editor. Read when it is needed (a click), never in a render. */
+export function caretLine(): number | null {
+    return readCaretLine();
+}
 // The same seam for the identifier under the caret, with the open file's language, for F12.
 export interface CaretWord {
     word: string;

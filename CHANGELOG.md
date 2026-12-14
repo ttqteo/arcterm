@@ -35,6 +35,11 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- **Open in new window**, the first row of the ⋯ menu of Code's path bar and of the agent panel's File tab, opens the
+  file in a light window of its own, at the same view and line, to read beside your work or on a second screen: Preview
+  (diagrams and links work, and a link stays in the window, with Back and Forward), Source with Wrap, or Diff, refreshed
+  when the file changes, with Ctrl+F to find in any of them. Pin it to keep it over other apps; open as many as you
+  like; Open in Code brings the main window back to the file to edit it. <!-- big --> <!-- shot: none -->
 - With Zed installed, a file link's right-click menu has Open in Zed (the file at its line, in a window on the agent's
   folder), Open folder in Zed and Show change in Zed. Zed stays open when arcterm quits.
 
@@ -92,6 +97,8 @@ and a picture given to a line that is not big.
 - In the Code view, the line pinned at the top while you scroll no longer shows the code under it through its text.
 - Usage no longer sits on grey placeholders for 15–25 seconds the first time you open it after arcterm starts: arcterm
   reads the last four weeks of history in the background a couple of minutes after it starts.
+- A document's Outline lights its last heading when you scroll to the end, even when that last section is short, and
+  picking the first heading scrolls to the very top, so a frontmatter card above it shows.
 
 ## 1.18.18 — 2026-12-14
 
