@@ -25,6 +25,23 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **A brainstorm's first question slides the rail open on Brainstorm** (`maybeOpenRailFirst` in
+  `brainstormroute.ts`; the slide is the rail's own, `collapsiblerail.tsx` / `railslide.ts`; scenario `brainstorm-rail-tab`
+  step 1 reads where the rail ends up and what it holds, written by an Arc run agent, so no CDP and no motion was
+  watched). With the rail closed on an agent in Chat, let its brainstorm ask its first question: the rail slides open from
+  the right edge on the Brainstorm tab to about 600px, the same motion as opening it by hand, and Chat narrows beside it
+  without a jump. Close the rail and let the next question arrive: the rail stays closed.
+- [ ] (arcterm) **The rail's width between Brainstorm and a 300px tab** (`agentdetailsrail.tsx`, `agentrailpanel.tsx`,
+  `railslide.ts`; scenario `brainstorm-rail-tab` steps 2 and 10 read the widths once they settled, not the change). With
+  the rail on Brainstorm, click Overview, then Brainstorm again: the width goes between the Brainstorm width and 300px the
+  way File and Overview do today, in one step with no slide through the widths between, Chat's lines wrapping once and
+  not on every frame. Brainstorm keeps the width you dragged it to, and File's tabs keep theirs.
+- [ ] (arcterm) **Chat's question card and the pointer line swap** (`chatconversation.tsx` `CardSlot`, the slot keyed
+  `rail:<cardKey>` while it draws the line; scenario `brainstorm-rail-chat` steps 1 to 4 read each end state, not the
+  swap). With a question open in Chat, switch the rail between Brainstorm and Files: the card and the one-line pointer
+  trade places in the card slot, which springs between their heights as it does when one card takes another's place,
+  with the conversation above standing still. The same for the Confirm the design card on a done design, and closing the
+  rail brings the card back the same way.
 - [ ] (arcterm) **Drag Boards and Other in By work** (`agentblocks.ts` insertInOrder, `agenttree.tsx` BlockDivider;
   `rail-blocks` passed but drags neither). Drag the Boards divider above a work block, then Other to the top: each lands
   where the accent line showed and stays after a reload. Drag another block below Other: it lands there. A block that asks
