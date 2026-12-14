@@ -13,6 +13,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { boardPanelAtom } from "@/app/view/boards/boardbubblesstore";
+import { searchInCode } from "@/app/view/code/codestore";
 import { homeFromInfo } from "@/app/view/jarvis/projectpicker";
 import { fireAndForget } from "@/util/util";
 import { resolveCwd } from "./agentcwdresolve";
@@ -101,6 +102,22 @@ export function homeDir(): Promise<string> {
             home = null;
         }
         return h;
+    });
+}
+
+// Code's Search on an agent's folder (Ctrl+Shift+F on the Agent surface and in its Files tab). A terminal opened in home
+// has the cwd "~", which Code cannot list, so a leading ~ is read as the home folder first; with no home known the
+// key does nothing. Any other path goes at once, so the surface switch is not held up by the ask.
+export function searchFolderInCode(model: AgentsViewModel, cwd: string, query: string | null): void {
+    if (cwd !== "~" && !cwd.startsWith("~/") && !cwd.startsWith("~\\")) {
+        searchInCode(model, cwd, query);
+        return;
+    }
+    fireAndForget(async () => {
+        const h = await homeDir();
+        if (h !== "") {
+            searchInCode(model, h + cwd.slice(1), query);
+        }
     });
 }
 

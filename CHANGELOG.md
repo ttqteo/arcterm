@@ -59,6 +59,8 @@ and a picture given to a line that is not big.
 - A file's header in Code and in the agent panel's File tab is quieter and the same in both: the path reads as folders
   and a bold file name (a folder in Code shows it in Files), Preview, Source and Diff are icons, and Wrap, Blame, Pin,
   Back to the top, Open in Diff and the copy items moved into a `⋯` menu that shows what is on and its key.
+- `Ctrl+Shift+F` on the Agent surface now opens Code's Search on the focused agent's folder, with the search box
+  focused, from the terminal or Chat alike. It no longer opens the Transcript tab: click the tab instead.
 
 ### Fixed
 

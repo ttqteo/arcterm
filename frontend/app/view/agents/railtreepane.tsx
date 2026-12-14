@@ -20,7 +20,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { provisionalIndex } from "@/app/view/code/codemutate";
 import { pinsFor } from "@/app/view/code/codepins";
 import { codePinsAtom } from "@/app/view/code/codepinsstore";
-import { searchInCode, toggleCodePinIn } from "@/app/view/code/codestore";
+import { toggleCodePinIn } from "@/app/view/code/codestore";
 import { visibleRows, type TreeRow } from "@/app/view/code/codetree";
 import { treeKeyAction, type TreeKey } from "@/app/view/code/codetreekeys";
 import { NameInput } from "@/app/view/code/nameinput";
@@ -49,6 +49,7 @@ import { openFileInPanel, railPanelsAtom } from "./agentrailstore";
 import { activeFile } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import { encodePathsDrag, isPathsDrag, setDraggedPathsCount } from "./pathdrop";
+import { searchFolderInCode } from "./pathlinkroute";
 import { dropDirFor, dropHintLabel, type DropEntryLike } from "./railfiledrop";
 import { copyDropInto, moveRowsInto, railDropProgressAtom } from "./railfiledropstore";
 import { filterRows, isPathQuery, rowMatchSpan } from "./railfilter";
@@ -618,12 +619,12 @@ export function RailTreePane({
             data-rail-tree
             data-rail-tree-state={status}
             // Mod+Shift+F from the filter or the tree: Code's Search on this folder with the filter's text, for the
-            // files' contents (agent:transcript lets the key through while focus is in here)
+            // files' contents (agent:code-search lets the key through while focus is in here)
             onKeyDown={(ev) => {
                 if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "f") {
                     ev.preventDefault();
                     ev.stopPropagation();
-                    searchInCode(model, cwd, query.trim());
+                    searchFolderInCode(model, cwd, query.trim());
                 }
             }}
             className="flex min-h-0 flex-1 flex-col"
@@ -638,7 +639,7 @@ export function RailTreePane({
                     data-rail-tree-search
                     aria-label="Search inside the files"
                     title={`Search inside the files in Code (${formatChordString("Mod:Shift:f")})`}
-                    onClick={() => searchInCode(model, cwd, query.trim())}
+                    onClick={() => searchFolderInCode(model, cwd, query.trim())}
                     className={ICON_BTN}
                 >
                     <TextSearch size={13} aria-hidden />

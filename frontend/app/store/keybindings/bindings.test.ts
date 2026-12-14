@@ -10,12 +10,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { confirmCloseSession } from "@/app/view/agents/agentactions";
 import { centerModeAtom } from "@/app/view/agents/agentcenter";
 import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
-import {
-    railInitiativeFocusAtom,
-    railInitiativeSectionAtom,
-    railPanelsAtom,
-    railTranscriptFocusAtom,
-} from "@/app/view/agents/agentrailstore";
+import { railInitiativeFocusAtom, railInitiativeSectionAtom, railPanelsAtom } from "@/app/view/agents/agentrailstore";
 import { RAIL_ORDER, SURFACE_ORDER, type SurfaceKey } from "@/app/view/agents/agents";
 import { setAgentView } from "@/app/view/agents/agentview";
 import type { BrainstormFile } from "@/app/view/agents/brainstormmodel";
@@ -77,6 +72,7 @@ import { activeReviewKeyAtom, lineReviewsAtom, type LineReviewState } from "@/ap
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
 import {
     dockedTerminalAtom,
+    railCwdsAtom,
     railVisibleAtom,
     terminalDockFoldedAtom,
     terminalFullscreenAtom,
@@ -99,6 +95,7 @@ import {
     codeTreeFocusedAtom,
     findReferences,
     goToDefinition,
+    searchInCode,
 } from "@/app/view/code/codestore";
 import { autonomyPanelOpenAtom } from "@/app/view/jarvis/autonomyladder";
 import { councilSheetAtom } from "@/app/view/jarvis/councilsheetstore";
@@ -194,6 +191,8 @@ vi.mock("@/app/view/code/codestore", async (orig) => {
         caretWord: vi.fn(mod.caretWord),
         goToDefinition: vi.fn(mod.goToDefinition),
         findReferences: vi.fn(mod.findReferences),
+        // switches surface and project and focuses a DOM input: the agent:code-search cases check the call alone
+        searchInCode: vi.fn(),
     };
 });
 vi.mock("@/app/view/code/codereviewstore", async (orig) => {
@@ -2204,62 +2203,75 @@ describe("leader reachability and the fullscreen chord", () => {
     });
 });
 
-describe("agent:transcript", () => {
+describe("agent:code-search", () => {
     const inTerm: KeyContext = { surface: "agent", editable: true, modalOpen: false, leader: null };
     const modelWith = (focus: string | undefined, agents: any[]) => ({ ...stubModel(focus), agentsAtom: atom(agents) });
-    const find = (model: any) => buildAgentBindings(model).find((x) => x.id === "agent:transcript")!;
-    const withTranscript = { id: "a1", transcriptPath: "C:/s/a1.jsonl" };
+    const find = (model: any) => buildAgentBindings(model).find((x) => x.id === "agent:code-search")!;
+    const claude = { id: "a1", agent: "claude", transcriptPath: "C:/s/a1.jsonl", cwd: "C:/p/live" };
 
     beforeEach(() => {
-        globalStore.set(centerModeAtom, "terminal");
-        globalStore.set(railVisibleAtom, false);
-        globalStore.set(railPanelsAtom, {});
-        globalStore.set(railTranscriptFocusAtom, 0);
+        vi.mocked(searchInCode).mockClear();
+        globalStore.set(railCwdsAtom, {});
+        globalStore.set(codeProjectAtom, null);
     });
     afterEach(() => {
-        globalStore.set(railVisibleAtom, false);
-        globalStore.set(railPanelsAtom, {});
-        globalStore.set(railTranscriptFocusAtom, 0);
+        globalStore.set(railCwdsAtom, {});
+        globalStore.set(codeProjectAtom, null);
     });
 
-    it("is Mod+Shift+F, Open the transcript", () => {
-        const b = find(modelWith("a1", [withTranscript]));
+    it("is Mod+Shift+F, the agent key that the Transcript tab used to hold", () => {
+        const b = find(modelWith("a1", [claude]));
         expect(b.keys).toBe("Mod:Shift:f");
         expect(b.group).toBe("Agent");
-        expect(b.label).toBe("Open the transcript");
+        expect(b.label).toBe("Search the agent's files in Code");
+        expect(buildAgentBindings(modelWith("a1", [claude])).some((x) => x.id === "agent:transcript")).toBe(false);
     });
 
-    it("is live while the terminal holds focus, on the Agent surface only, and stands down for a modal or the centre's other modes", () => {
-        const b = find(modelWith("a1", [withTranscript]));
+    it("is live from the terminal, Chat's box and the centre's other modes, on the Agent surface only, and stands down for a modal", () => {
+        const b = find(modelWith("a1", [claude]));
         expect(b.when!(inTerm)).toBe(true);
         expect(b.when!({ ...inTerm, editable: false })).toBe(true);
+        globalStore.set(centerModeAtom, "project");
+        expect(b.when!(inTerm)).toBe(true);
+        globalStore.set(centerModeAtom, "terminal");
         expect(b.when!({ ...inTerm, surface: "cockpit" })).toBe(false);
         expect(b.when!({ ...inTerm, modalOpen: true })).toBe(false);
-        globalStore.set(centerModeAtom, "project");
-        expect(b.when!(inTerm)).toBe(false);
     });
 
-    it("opens the rail on the focused agent's Transcript tab and asks the tab for focus", () => {
-        const b = find(modelWith("a1", [{ id: "a0" }, withTranscript]));
-        expect(b.run(inTerm)).not.toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-        expect(globalStore.get(railPanelsAtom).a0).toBeUndefined();
-        expect(globalStore.get(railVisibleAtom)).toBe(true);
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(1);
-        // pressed again with the tab already shown: the rail stays open and the tab is asked again
-        b.run(inTerm);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(2);
+    it("searches the folder the panel's Files tab lists, keeping Code's query, in Chat as in Terminal", () => {
+        globalStore.set(railCwdsAtom, { a1: "C:/p/tree" });
+        const model = modelWith("a1", [{ id: "a0", cwd: "C:/p/other" }, claude]);
+        expect(find(model).run(inTerm)).not.toBe(false);
+        expect(searchInCode).toHaveBeenCalledWith(model, "C:/p/tree", null);
+        setChatMode("a1", "terminal");
+        find(model).run(inTerm);
+        expect(searchInCode).toHaveBeenCalledTimes(2);
+        setChatMode("a1", "chat");
     });
 
-    it("lets the key pass when the focused agent has no transcript, or the focus is on no agent", () => {
-        expect(find(modelWith("a1", [{ id: "a1" }])).run(inTerm)).toBe(false);
-        expect(find(modelWith("a1", [{ id: "a1", transcriptPath: "" }])).run(inTerm)).toBe(false);
-        expect(find(modelWith("t1", [withTranscript])).run(inTerm)).toBe(false); // a plain terminal
-        expect(find(modelWith(undefined, [withTranscript])).run(inTerm)).toBe(false);
-        expect(globalStore.get(railPanelsAtom)).toEqual({});
-        expect(globalStore.get(railVisibleAtom)).toBe(false);
-        expect(globalStore.get(railTranscriptFocusAtom)).toBe(0);
+    it("falls back to the agent's own cwd, then to Code's project, and lets the key pass with neither", () => {
+        const model = modelWith("a1", [claude]);
+        find(model).run(inTerm);
+        expect(searchInCode).toHaveBeenLastCalledWith(model, "C:/p/live", null);
+        // a plain terminal the roster has no row for, or no focus at all
+        const none = modelWith(undefined, []);
+        expect(find(none).run(inTerm)).toBe(false);
+        globalStore.set(codeProjectAtom, { name: "p", path: "C:/p/code" });
+        expect(find(none).run(inTerm)).not.toBe(false);
+        expect(searchInCode).toHaveBeenLastCalledWith(none, "C:/p/code", null);
+        expect(searchInCode).toHaveBeenCalledTimes(2);
+    });
+
+    it("passes the key to the panel's Files tab while focus is in it, which searches with its filter's text", () => {
+        const b = find(modelWith("a1", [claude]));
+        const inFiles = { closest: (sel: string) => (sel === "[data-rail-tree]" ? {} : null) };
+        vi.stubGlobal("document", { activeElement: inFiles });
+        try {
+            expect(b.run(inTerm)).toBe(false);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+        expect(searchInCode).not.toHaveBeenCalled();
     });
 });
 
@@ -2370,27 +2382,6 @@ describe("chat mode keys", () => {
         cycle.run(inTerm);
         expect([canvasMode(), getDocReview("a1")!.mode]).toEqual(["terminal", "terminal"]);
         expect(mode()).toBe("chat");
-    });
-
-    it("Mod+Shift+F passes the key while the agent shows Chat, and opens the transcript from Terminal", () => {
-        const b = find(modelWith("a1", [claude]), "agent:transcript");
-        expect(b.run(inTerm)).toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1).toBeUndefined();
-        setChatMode("a1", "terminal");
-        expect(b.run(inTerm)).not.toBe(false);
-        expect(globalStore.get(railPanelsAtom).a1?.tab).toBe("transcript");
-    });
-
-    it("Mod+Shift+F passes the key to the panel's Files tab while focus is in it", () => {
-        const b = find(modelWith("a1", [claude]), "agent:transcript");
-        setChatMode("a1", "terminal");
-        const inFiles = { closest: (sel: string) => (sel === "[data-rail-tree]" ? {} : null) };
-        vi.stubGlobal("document", { activeElement: inFiles });
-        try {
-            expect(b.run(inTerm)).toBe(false);
-        } finally {
-            vi.unstubAllGlobals();
-        }
     });
 });
 
