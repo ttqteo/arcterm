@@ -44,9 +44,11 @@ type CommandPeerAgentsListRtnData struct {
 }
 
 // CommandPeerAgentsReadData names the agent by the machine and a tab id or unique prefix on it.
+// Messages asks for a page of its prompts and answers too.
 type CommandPeerAgentsReadData struct {
-	Machine string `json:"machine"`
-	Tab     string `json:"tab"`
+	Machine  string               `json:"machine"`
+	Tab      string               `json:"tab"`
+	Messages *AgentsMessagesQuery `json:"messages,omitempty"`
 }
 
 // CommandPeerAgentsSendData: FromORef is the sender's block oref, as for CommandAgentsSendData.

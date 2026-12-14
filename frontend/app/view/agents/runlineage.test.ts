@@ -35,6 +35,7 @@ import {
     runEngineBusy,
     runFocusAgent,
     runInfoOf,
+    runPausedFor,
     runProgress,
     runRoleOf,
     runSessionsOf,
@@ -547,6 +548,39 @@ describe("leadStandingBy", () => {
             false
         );
         expect(leadStandingBy({ atPrompt: true }, { ...run, dag: undefined })).toBe(false);
+    });
+});
+
+describe("runPausedFor", () => {
+    const info = (runId: string, status: string): RunInfo => ({
+        runId,
+        channelId: "c",
+        title: "",
+        project: "",
+        status,
+    });
+    const lineage: Lineage = {
+        roles: {
+            lead: { kind: "lead", runId: "held" },
+            worker: { kind: "worker", leadRunId: "held", taskId: "t-1" },
+            verifier: { kind: "stage", leadRunId: "held", stageRole: "verifier" },
+            other: { kind: "lead", runId: "going" },
+        },
+        runs: { held: info("held", "paused"), going: info("going", "executing"), quick: info("quick", "paused") },
+    };
+
+    it("is true for the lead, a worker and a stage session of a paused run", () => {
+        for (const id of ["lead", "worker", "verifier"]) {
+            expect(runPausedFor(lineage, { id })).toBe(true);
+        }
+    });
+    it("is true for a Quick run's agent, which has no role but is stamped with its run", () => {
+        expect(runPausedFor(lineage, { id: "q", runId: "quick" })).toBe(true);
+    });
+    it("is false for an agent of a run that is not paused, and for one of no run", () => {
+        expect(runPausedFor(lineage, { id: "other" })).toBe(false);
+        expect(runPausedFor(lineage, { id: "plain" })).toBe(false);
+        expect(runPausedFor(lineage, { id: "gone", runId: "unknown" })).toBe(false);
     });
 });
 

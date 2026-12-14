@@ -170,6 +170,33 @@ func snapshotInto(ctx context.Context, tree, p string) (string, error) {
 	return treeRel(tree, target)
 }
 
+// FixPlanInTree is the path a fix round's plan is snapshotted from. A fix plan the run's tree has no place for, one
+// written outside the repository (run 69a69bfc's lead had one refused), is copied beside the run's plan as
+// <plan>-fix-<round>.md, the failed round's number, so it never takes another doc's name and a resubmit of the same
+// round replaces its own copy. runPlan is the dag's repo-relative plan; with none, there is nothing to put it beside,
+// and SnapshotDocs refuses it as before.
+func FixPlanInTree(ctx context.Context, landTree, runPlan string, round int, fixPlan string) (string, error) {
+	if runPlan == "" || filepath.IsAbs(runPlan) {
+		return fixPlan, nil
+	}
+	if _, err := treeTarget(ctx, landTree, fixPlan); err == nil {
+		return fixPlan, nil
+	}
+	ext := filepath.Ext(runPlan)
+	target := filepath.Join(landTree, filepath.FromSlash(fmt.Sprintf("%s-fix-%d%s", strings.TrimSuffix(runPlan, ext), round, ext)))
+	data, err := os.ReadFile(fixPlan)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(target, data, 0o644); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
 // DocPaths returns the repo-relative paths SnapshotDocs would give paths, committing and copying nothing. An empty
 // path gives an empty one.
 func DocPaths(ctx context.Context, landTree string, paths ...string) ([]string, error) {

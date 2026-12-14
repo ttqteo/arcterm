@@ -199,14 +199,15 @@ func List(ctx context.Context, machine string) (wshrpc.PeerAgents, error) {
 	return wshrpc.PeerAgents{Machine: p.Machine(), Agents: agents}, nil
 }
 
-// Read reads the agent tab on machine. The target's own refusal comes back as its error text.
-func Read(ctx context.Context, machine, tab string) (*wshrpc.CommandAgentsReadRtnData, error) {
+// Read reads the agent tab on machine, with a page of its messages when msgs asks for one. The target's own refusal
+// comes back as its error text.
+func Read(ctx context.Context, machine, tab string, msgs *wshrpc.AgentsMessagesQuery) (*wshrpc.CommandAgentsReadRtnData, error) {
 	p, err := target(machine)
 	if err != nil {
 		return nil, err
 	}
 	var out wshrpc.CommandAgentsReadRtnData
-	if err := call(ctx, p, readTimeout, http.MethodPost, PathRead, ReadRequest{Tab: tab}, &out); err != nil {
+	if err := call(ctx, p, readTimeout, http.MethodPost, PathRead, ReadRequest{Tab: tab, Messages: msgs}, &out); err != nil {
 		return nil, unanswered(err)
 	}
 	cur.noteKnown(p.Machine())

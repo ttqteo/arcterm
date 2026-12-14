@@ -94,6 +94,8 @@ export function openPathFromTerminal(blockId: string, ref: FileRef): void {
 
 // the home folder a ~ path names, asked of the server once; a failed ask is tried again next time
 let home: Promise<string> | null = null;
+// what that ask found, for a draw that cannot wait on it; "" until it answers
+let homeFound = "";
 
 export function homeDir(): Promise<string> {
     home ??= RpcApi.FileInfoCommand(TabRpcClient, { info: { path: "~" } })
@@ -103,8 +105,14 @@ export function homeDir(): Promise<string> {
         if (h === "") {
             home = null;
         }
+        homeFound = h;
         return h;
     });
+}
+
+/** The home folder if `homeDir` has found it already, else "". */
+export function knownHomeDir(): string {
+    return homeFound;
 }
 
 // Code's Search on an agent's folder (Ctrl+Shift+F on the Agent surface and in its Files tab). A terminal opened in home
