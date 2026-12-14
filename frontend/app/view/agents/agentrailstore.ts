@@ -1,8 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent panel's state: per owner and in memory (the selected tab, the open files with their history), plus the three
-// persisted preferences (the tab an unseen agent opens on, the File tab's width, how a markdown file shows).
+// The Agent panel's state: per owner and in memory (the selected tab, the open files with their history), plus the
+// persisted preferences (the tab an unseen agent opens on, the widths, whether Files shows its tree beside an open file,
+// how a markdown file shows).
 
 import { isUnderRoot, toRel } from "@/app/cockpit/openfileroute";
 import { openFileInCode } from "@/app/cockpit/openfilestore";
@@ -18,14 +19,17 @@ import {
     followFile,
     goBack,
     goForward,
+    keepFile,
     openFile,
     openSummary,
     panelFor,
+    previewFile,
     RAIL_BRAINSTORM_DEFAULT_PX,
+    RAIL_FILES_DEFAULT_PX,
     RAIL_HAS_NONE,
     RAIL_WIDE_DEFAULT_PX,
     railSummaryShown,
-    selectKey,
+    selectFile,
     selectTab,
     type FileRef,
     type PanelState,
@@ -39,15 +43,32 @@ import { jumpToAgent } from "./channelsprimitives";
 import { isBoardOwner } from "./railowner";
 import { railVisibleAtom } from "./railstore";
 
-// the tab an agent not seen yet opens on: the last one chosen. Files, File and Transcript are never stored (a new agent
-// has no file open, and may have no worktree or transcript)
+// the tab an agent not seen yet opens on: the last one chosen. Files and Transcript are never stored (a new agent has no
+// file open, and may have no worktree or transcript); panelFor opens Overview for a value an earlier build stored
 export const railTabDefaultAtom = atomWithStorage<RailTab>("agent.rail.tab", "overview", undefined, {
     getOnInit: true,
 }) as PrimitiveAtom<RailTab>;
 
+// the width Council, Ask, Summary, Changes and Transcript share. It was File's before File joined Files, and its key stays
+// so a width the person dragged survives
 export const railWideWidthAtom = atomWithStorage<number>("agent.rail.wideWidth", RAIL_WIDE_DEFAULT_PX, undefined, {
     getOnInit: true,
 }) as PrimitiveAtom<number>;
+
+// the Files view's own remembered width (an open file beside the tree): dragging it leaves the shared wide width as it was
+export const railFilesWidthAtom = atomWithStorage<number>("agent.rail.filesWidth", RAIL_FILES_DEFAULT_PX, undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<number>;
+
+// whether Files draws its tree beside an open file (its Hide file tree switch): one choice for every agent and board,
+// kept across restarts. It only matters while a file is open and the panel has room (filesTreeShown).
+export const railFilesTreeAtom = atomWithStorage<boolean>("agent.rail.filesTree", true, undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<boolean>;
+
+export function toggleRailFilesTree(): void {
+    globalStore.set(railFilesTreeAtom, !globalStore.get(railFilesTreeAtom));
+}
 
 // how the File tab shows a markdown file: rendered (Preview, where comments are made) or Monaco (Source); one choice
 // for every agent
@@ -68,9 +89,11 @@ export const railBrainstormWidthAtom = atomWithStorage<number>(
     { getOnInit: true }
 ) as PrimitiveAtom<number>;
 
-// File and Transcript are both wide and read and write the one remembered width; Brainstorm reads and writes its own
+// Transcript and the tabs that widen with the shared grip (Council, Ask, Summary, Changes) read and write the one
+// remembered width; Files and Brainstorm each read and write their own
 export const railWidthAtoms: Record<ResizableTab, PrimitiveAtom<number>> = {
-    file: railWideWidthAtom,
+    wide: railWideWidthAtom,
+    files: railFilesWidthAtom,
     transcript: railWideWidthAtom,
     brainstorm: railBrainstormWidthAtom,
 };
@@ -110,15 +133,6 @@ export function selectRailTab(owner: string, tab: RailTab, has: RailHas): void {
     update(owner, (p) => selectTab(p, tab, has));
     if (tab === "overview") {
         globalStore.set(railTabDefaultAtom, tab);
-    }
-}
-
-// a strip key (agentrailtabs.ts stripKeys): Overview, Files, Changes, Decided, Transcript, Council, Brainstorm,
-// Initiative, or one open file's tab
-export function selectRailKey(owner: string, key: string, has: RailHas): void {
-    update(owner, (p) => selectKey(p, key, has));
-    if (key === "overview") {
-        globalStore.set(railTabDefaultAtom, key);
     }
 }
 
@@ -234,11 +248,11 @@ export function toggleRailSummary(agentId: string): void {
     openRailSummary(agentId);
 }
 
-// Opens the file in the owner's panel, in a tab of its own, and shows the panel. An agent owner is shown on the Agent
-// surface too; a board's panel (railowner.ts) is already on screen with its board, and its key is no focus. `follow`: a
-// link followed from the file on show, which moves that tab to it, with Back to return.
-export function openFileInPanel(model: AgentsViewModel, owner: string, ref: FileRef, follow = false): void {
-    update(owner, (p) => (follow ? followFile(p, ref) : openFile(p, ref)));
+// Shows `ref` in the owner's panel through `open` (a PanelState change that puts the panel on Files), and shows the panel.
+// An agent owner is shown on the Agent surface too; a board's panel (railowner.ts) is already on screen with its board,
+// and its key is no focus.
+function showInPanel(model: AgentsViewModel, owner: string, ref: FileRef, open: (p: PanelState) => PanelState): void {
+    update(owner, open);
     if (ref.diff != null) {
         globalStore.set(railDiffOnAtom, true);
     }
@@ -247,6 +261,23 @@ export function openFileInPanel(model: AgentsViewModel, owner: string, ref: File
         jumpToAgent(model, owner);
     }
 }
+
+// Opens the file in the owner's panel, in a real tab of its own on Files, and shows the panel. `follow`: a link followed
+// from the file on show, which moves that tab to it, with Back to return.
+export function openFileInPanel(model: AgentsViewModel, owner: string, ref: FileRef, follow = false): void {
+    showInPanel(model, owner, ref, (p) => (follow ? followFile(p, ref) : openFile(p, ref)));
+}
+
+// A click on a file in the tree: opens it in the panel's preview tab, which the next such click replaces
+// (agentrailtabs.ts previewFile)
+export function previewFileInPanel(model: AgentsViewModel, owner: string, ref: FileRef): void {
+    showInPanel(model, owner, ref, (p) => previewFile(p, ref));
+}
+
+// keeps a preview tab as a real one (a double click on its tab)
+export const keepRailFile = (owner: string, id: number) => update(owner, (p) => keepFile(p, id));
+// shows an open file's tab, in the Files view's row
+export const selectRailFile = (owner: string, id: number) => update(owner, (p) => selectFile(p, id));
 
 // closes a file's tab, the one on show when no id is given
 export const closeRailFile = (owner: string, id?: number) => update(owner, (p) => closeFile(p, id));

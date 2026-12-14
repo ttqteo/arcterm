@@ -25,6 +25,20 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-14
+- [ ] (arcterm) **The Files tab's tree strip slides, and the file follows its edge** (`railfilesview.tsx` `useTreeSlide`;
+  scenario `rail-worktree-files` step 8 reads the strip's width before and after the slide, not the motion between).
+  With a file open beside the tree on an agent's Files tab, press Hide file tree (the button at the right of the file's
+  header): the strip's width slides to nothing on a spring while the file's right edge follows it, the two never part,
+  and the strip's own content (its header row, the rows) keeps its 250px and is clipped, not squeezed. Press Show
+  file tree: the same in the other direction, the tree finding the open file's row. Drag the panel's grip across the
+  611px line while a file is open (the tree shows from 611px, 610px and under it hides): the tree hides and shows with it. With reduced motion on in the system, the strip goes
+  and comes at once. Opening the first file from the tree (an italic preview tab) and the preview turning real on a
+  double click make no motion at all.
+- [ ] (arcterm) **Ctrl+Shift+Y hides the file tree on a Mac** (`bindings.ts` `agent:files-tree`; the key is `Ctrl:Shift:y`,
+  Control and not Cmd, since Cmd+Shift+Y is macOS's Make New Sticky Note; the CDP run here is Windows, where Ctrl is the
+  modifier). On a Mac with a file open beside the tree on the agent panel's Files tab, press Control+Shift+Y: the tree
+  hides, and again: it shows. Press Cmd+Shift+Y: the system's own service answers and the tree stays as it was. The
+  button's tooltip reads Hide file tree with the chord in the Mac's spelling.
 - [ ] (arcterm) **A parent block folds with its child blocks** (`agenttree.tsx` rows' `levels`, `railblocks.ts` `foldMarks`;
   scenario `sub-blocks` step 5 reads the end state of the fold, not the motion; written by an Arc run agent, so no CDP ran and
   no motion was watched).
