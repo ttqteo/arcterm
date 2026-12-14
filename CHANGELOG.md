@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.16 — 2026-12-14
+
 ### Changed
 
 - New agent's Model button names the model Default runs on, from the `model` in `~/.claude/settings.json`
