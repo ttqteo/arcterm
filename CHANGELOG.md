@@ -99,6 +99,20 @@ and a picture given to a line that is not big.
 - Folding a block in the Agent list now hides a paused run, in Other too, and Other's folded header says how many
   ("2 paused"). A paused run's background commands no longer read running under it: the pause stopped them.
 
+## 1.18.27 — 2026-12-15
+
+### Changed
+
+- Another machine's folded block shows its agents' states as a coloured dot and a number each (asking in amber first, then working, idle, asleep), so its name and project no longer get cut off; hover for the words.
+- An agent's page on your other machine opens with its last 20 messages, not 5, and scrolling up reads 20 more at a time.
+
+## 1.18.26 — 2026-12-15
+
+### Changed
+
+- A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
+  so it no longer looks like a file of the project; a file inside the project still shows only its name.
+
 ## 1.18.25 — 2026-12-15
 
 ### Changed

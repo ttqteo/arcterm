@@ -41,17 +41,21 @@ export function peerBlockList(agents: readonly AgentInfo[], all: boolean): PeerB
     return { awake, asleep, more: sleeping.length - asleep.length };
 }
 
-/** What a folded divider says of its last read: "2 working · 2 idle · 16 asleep", a state only when some agent is
- *  in it, asking first. */
-export function peerCountsLine(agents: readonly AgentInfo[]): string {
+/** The states a folded divider shows as a dot and a number each, from its last read: asking first, then working,
+ *  idle and asleep, a state only when some agent is in it. */
+export function peerStateCounts(agents: readonly AgentInfo[]): { state: string; n: number }[] {
     const order = ["asking", "working", "idle", SLEEPING];
     const n = new Map<string, number>();
     for (const a of agents) {
         n.set(a.state, (n.get(a.state) ?? 0) + 1);
     }
-    return order
-        .filter((s) => (n.get(s) ?? 0) > 0)
-        .map((s) => `${n.get(s)} ${s === SLEEPING ? "asleep" : s}`)
+    return order.filter((s) => (n.get(s) ?? 0) > 0).map((s) => ({ state: s, n: n.get(s) ?? 0 }));
+}
+
+/** The same counts in words, for the dots' tooltip: "2 working · 2 idle · 16 asleep". */
+export function peerCountsLine(agents: readonly AgentInfo[]): string {
+    return peerStateCounts(agents)
+        .map((c) => `${c.n} ${c.state === SLEEPING ? "asleep" : c.state}`)
         .join(" · ");
 }
 
@@ -99,7 +103,8 @@ export function answerKey(a: Pick<AgentInfo, "tabid" | "state" | "sleptat">): st
 
 // how many messages the page reads at once: the last ones when it opens, then a page before them each time the person
 // scrolls up to the oldest
-export const PEER_PAGE = 5;
+// (20 is also the most a read returns: peekMaxCount in pkg/agentsessions)
+export const PEER_PAGE = 20;
 
 // how close to the top the person scrolls before the page reads the messages before the oldest one shown
 export const PEER_OLDER_EDGE_PX = 160;
