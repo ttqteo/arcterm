@@ -1796,17 +1796,16 @@ interface RowPicks {
     menu: () => ContextMenuItem[];
 }
 
-// A pickable row's leading mark with its checkbox over it. Hidden at rest; faint while the pointer is anywhere on the row,
-// so the row says it can be picked without reading as a checklist; full, on a tinted square, while the pointer is on the
-// row's left end, which is the checkbox's own hit area (a press there picks, one on the rest of the row opens). In select
-// mode it shows on every row at full strength, so the next pick needs no hunting, and hides the mark (the row's second
-// line still says its state). Tab reaches it at rest too (it is hidden by opacity, not display), and it shows while it
-// holds the keyboard focus, Space or Enter picking. Placed over the mark, so the name never moves as it comes and goes.
+// A pickable row's leading mark with its checkbox over it. Hidden at rest, and while the pointer is on the rest of the row,
+// so the mark keeps saying the agent's state; it shows, on a tinted square, only while the pointer is on the row's left
+// end, which is the checkbox's own hit area (a press there picks, one on the rest of the row opens). In select mode it
+// shows on every row, so the next pick needs no hunting, and hides the mark (the row's second line still says its state).
+// Tab reaches it at rest too (it is hidden by opacity, not display), and it shows while it holds the keyboard focus, Space
+// or Enter picking. Placed over the mark, so the name never moves as it comes and goes.
 function PickSlot({ picks, name, children }: { picks: RowPicks | undefined; name: string; children: React.ReactNode }) {
     if (picks == null) {
         return <>{children}</>;
     }
-    const strong = picks.mode || picks.picked;
     return (
         <span className="relative flex flex-none items-center justify-center">
             <button
@@ -1827,29 +1826,24 @@ function PickSlot({ picks, name, children }: { picks: RowPicks | undefined; name
                 className={cn(
                     // the hit area: the row's left end around the mark, wider and taller than the box it holds
                     "group/pick peer/pick absolute left-1/2 top-1/2 flex h-[26px] w-[24px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-[5px] p-0 outline-none transition-[opacity,background-color] duration-100 hover:bg-accent/10 focus-visible:ring-1 focus-visible:ring-accent motion-reduce:transition-none",
-                    picks.mode
-                        ? "opacity-100"
-                        : "pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100"
+                    picks.mode ? "opacity-100" : "opacity-0 hover:opacity-100 focus-visible:opacity-100"
                 )}
             >
                 <span
                     aria-hidden
                     className={cn(
-                        "flex size-[14px] items-center justify-center rounded-[4px] border-[1.5px] transition-opacity duration-100 motion-reduce:transition-none",
-                        picks.picked ? "border-primary bg-primary text-background" : "border-muted bg-transparent",
-                        strong
-                            ? "opacity-100"
-                            : "opacity-40 group-hover/pick:opacity-100 group-focus-visible/pick:opacity-100"
+                        "flex size-[14px] items-center justify-center rounded-[4px] border-[1.5px]",
+                        picks.picked ? "border-primary bg-primary text-background" : "border-muted bg-transparent"
                     )}
                 >
                     {picks.picked ? <Check size={10} strokeWidth={3.2} /> : null}
                 </span>
             </button>
-            {/* after the box, so a focused box can hide it (peer) */}
+            {/* after the box, so a hovered or focused box can hide it (peer) */}
             <span
                 className={cn(
                     "flex",
-                    picks.mode ? "invisible" : "group-hover/agentrow:invisible peer-focus-visible/pick:invisible"
+                    picks.mode ? "invisible" : "peer-hover/pick:invisible peer-focus-visible/pick:invisible"
                 )}
             >
                 {children}

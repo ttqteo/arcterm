@@ -37,6 +37,8 @@ and a picture given to a line that is not big.
 
 - When a brainstorm's design is done, Chat shows the Confirm the design card again, even with the right rail on the
   Brainstorm tab. Before, Chat showed only a line that sent you to the tab.
+- In the Agent list, a row's checkbox shows only when you point at the row's left end. Pointing at the rest of the
+  row keeps the agent's status mark in view.
 
 ### Fixed
 
