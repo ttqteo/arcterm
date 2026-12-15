@@ -346,6 +346,162 @@ func TestBoardForwardIsTypedOnce(t *testing.T) {
 	}
 }
 
+// sendAnswerNow is an answer typed into the board's answer box, handled by the forwarder to the end; it returns the
+// answer's turn.
+func (w *boardWorld) sendAnswerNow(info wshrpc.BoardInfo, question, words string) wshrpc.BoardTurn {
+	w.t.Helper()
+	if err := w.sendAnswer(info.ID, "box1", "f1", question, words); err != nil {
+		w.t.Fatal(err)
+	}
+	boardForwards.work.Wait()
+	return w.lastTurn(info.ID)
+}
+
+// an answer goes to the agent under its own marker, which names the board, the question the box asked and the turn, and
+// carries the person's words: not under the board-question marker
+func TestBoardForwardAnswerTypesTheAnswerMarkerIntoAFreeAgent(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	turn := w.sendAnswerNow(info, "How many\nstores?", "12")
+
+	if fw := w.forward(info.ID, turn.ID); fw.State != boarddrawer.ForwardSent || fw.SentTs == 0 {
+		t.Fatalf("forward: %+v", fw)
+	}
+	want := boardforward.AnswerMarker("Auth flow", "How many stores?", turn.ID, "12")
+	if want != `[Answer on board "Auth flow" · How many stores? · turn `+turn.ID+"]\n12" {
+		t.Fatalf("the marker is not the §7 text: %q", want)
+	}
+	if got := w.typedNow(); len(got) != 1 || got[0].blockId != w.block || got[0].text != want {
+		t.Errorf("typed %+v, want %q into the agent's block", got, want)
+	}
+}
+
+// the forwarder types each turn the marker its kind needs: a board question and an answer on one board, one each
+func TestBoardForwardAnswerAndQuestionKeepTheirOwnMarkers(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	question := w.seedForward(info.ID, &wshrpc.BoardForward{State: boarddrawer.ForwardWaiting})
+	w.forwardNow(info, question.ID)
+	answer := w.sendAnswerNow(info, "How many stores?", "12")
+
+	want := []string{
+		boardforward.Marker("Auth flow", question.On, question.ID, question.Question),
+		boardforward.AnswerMarker("Auth flow", "How many stores?", answer.ID, "12"),
+	}
+	got := w.typedNow()
+	if len(got) != 2 || got[0].text != want[0] || got[1].text != want[1] {
+		t.Errorf("typed %+v, want %q", got, want)
+	}
+}
+
+// an agent with a question or permission prompt open would take the words as its answer to that: the answer waits for
+// the prompt to be answered, then goes, once
+func TestBoardForwardAnswerWaitsWhileAskingThenGoes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		asked func(tf *agentTabFacts)
+	}{
+		{"an open question", func(tf *agentTabFacts) { tf.OpenAsk = true }},
+		{"a permission prompt", func(tf *agentTabFacts) { tf.Status.State = baseds.AgentState_Waiting }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newBoardWorld(t)
+			tc.asked(w.agent())
+			info := w.makeBoard("Auth flow")
+			turn := w.sendAnswerNow(info, "How many stores?", "12")
+			if fw := w.forward(info.ID, turn.ID); fw.State != boarddrawer.ForwardWaiting || len(w.typedNow()) != 0 {
+				t.Fatalf("an asking agent: forward %+v, typed %+v, want it waiting and nothing typed", fw, w.typedNow())
+			}
+
+			// an event while it still asks changes nothing
+			w.agentReports(baseds.AgentState_Waiting)
+			if len(w.typedNow()) != 0 {
+				t.Fatal("typed an answer into an agent that still has a prompt open")
+			}
+
+			// answered: its next report finds it free
+			w.agent().OpenAsk = false
+			w.agentReports(baseds.AgentState_Working)
+			want := boardforward.AnswerMarker("Auth flow", "How many stores?", turn.ID, "12")
+			if fw := w.forward(info.ID, turn.ID); fw.State != boarddrawer.ForwardSent || len(w.typedNow()) != 1 || w.typedNow()[0].text != want {
+				t.Errorf("once the prompt was answered: forward %+v, typed %+v, want %q", fw, w.typedNow(), want)
+			}
+			w.agentReports(baseds.AgentState_Working)
+			if len(w.typedNow()) != 1 {
+				t.Errorf("typed %d times", len(w.typedNow()))
+			}
+		})
+	}
+}
+
+// a board with no agent, and one whose agent's tab is closed, end the answer agentgone with the reason, and keep the
+// answer on the turn: the words are on the board either way
+func TestBoardForwardAnswerWithNoAgentOrAGoneTabIsAgentGone(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		strand func(w *boardWorld, info wshrpc.BoardInfo)
+		reason string
+	}{
+		{"no agent", func(w *boardWorld, info wshrpc.BoardInfo) {
+			if err := w.ws.BoardUntieCommand(w.ctx, wshrpc.CommandBoardTakeOverData{Project: w.project, BoardId: info.ID, TabId: w.tab}); err != nil {
+				w.t.Fatal(err)
+			}
+		}, "this board has no agent"},
+		{"a gone tab", func(w *boardWorld, _ wshrpc.BoardInfo) { w.facts.Tabs = nil }, "lead is no longer a live agent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newBoardWorld(t)
+			info := w.makeBoard("Auth flow")
+			tc.strand(w, info)
+			turn := w.sendAnswerNow(info, "How many stores?", "12")
+
+			fw := w.forward(info.ID, turn.ID)
+			if fw.State != boarddrawer.ForwardAgentGone || !strings.Contains(fw.Reason, tc.reason) {
+				t.Errorf("forward: %+v, want agentgone for %q", fw, tc.reason)
+			}
+			if len(w.typedNow()) != 0 {
+				t.Errorf("typed %+v", w.typedNow())
+			}
+			if got := w.talk(info.ID).Turns; len(got) != 1 || got[0].Kind != boarddrawer.KindAnswer || got[0].Question != "12" ||
+				got[0].AnswerTo != "How many stores?" || got[0].State != boarddrawer.StateForwarded {
+				t.Errorf("the answer turn was not kept: %+v", got)
+			}
+		})
+	}
+}
+
+// the agent's reply to an answer is copied at its turn end, found by the answer marker's turn id, not while it works and
+// not from another turn's reply
+func TestBoardForwardAnswerCopiesTheReplyAtTurnEnd(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	turn := w.sendAnswerNow(info, "How many stores?", "12")
+	if w.forward(info.ID, turn.ID).State != boarddrawer.ForwardSent {
+		t.Fatal("not sent")
+	}
+
+	// the forward is typed after its turn was made, so its transcript lines are stamped after the turn
+	marker := boardforward.AnswerMarker("Auth flow", "How many stores?", turn.ID, "12")
+	w.writeTranscript(
+		claudeLine(t, "agent", "an earlier answer", turn.Ts+500),
+		claudeLine(t, "user", marker, turn.Ts+1000),
+		claudeLine(t, "agent", "Twelve it is: I will size the pool to that.", turn.Ts+2000),
+	)
+	w.agentReports(baseds.AgentState_Working)
+	if fw := w.forward(info.ID, turn.ID); fw.State != boarddrawer.ForwardSent || fw.Reply != "" {
+		t.Fatalf("the reply was copied mid-turn: %+v", fw)
+	}
+
+	w.agentReports(baseds.AgentState_Idle)
+	fw := w.forward(info.ID, turn.ID)
+	if fw.State != boarddrawer.ForwardReplied || fw.Reply != "Twelve it is: I will size the pool to that." || fw.ReplyTs != turn.Ts+2000 {
+		t.Fatalf("at the turn's end: %+v", fw)
+	}
+	if got := w.talk(info.ID).Turns[0]; got.Kind != boarddrawer.KindAnswer || got.Question != "12" || got.State != boarddrawer.StateForwarded {
+		t.Errorf("the reply changed the answer turn: %+v", got)
+	}
+}
+
 // the whole path: the drawer flags the person's ask, the forwarder sends it, the agent replies, the reply is copied
 func TestBoardAskFlaggedIsForwardedAndAnswered(t *testing.T) {
 	w := newBoardWorld(t)

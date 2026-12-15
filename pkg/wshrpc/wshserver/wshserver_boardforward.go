@@ -158,9 +158,9 @@ func (f *boardForwarder) release(p pendingForward) {
 	delete(f.sending, p)
 }
 
-// forward sends a turn the drawer flagged, or a reroute made, to the board's agent: typed in when the agent is free
-// (a sleeping one is woken, one mid-turn takes it after that turn), held while the agent has a question or permission
-// prompt open, and agentgone when its tab is closed. A turn already on its way is left alone.
+// forward sends a turn the drawer flagged, a reroute made, or an answer typed into an answer box to the board's agent:
+// typed in when the agent is free (a sleeping one is woken, one mid-turn takes it after that turn), held while the agent
+// has a question or permission prompt open, and agentgone when its tab is closed. A turn already on its way is left alone.
 func (f *boardForwarder) forward(ctx context.Context, b boarddrawer.Board, turnId string) {
 	f.ensureLoaded()
 	talk, t, ok := readBoardTalkTurn(b, turnId)
@@ -202,13 +202,24 @@ func (f *boardForwarder) send(ctx context.Context, b boarddrawer.Board, rows []a
 	if !ok || t.Forward == nil || t.Forward.State != boarddrawer.ForwardWaiting {
 		return
 	}
-	if err := deliverToAgent(ctx, rows, row, boardforward.Marker(b.Name, t.On, t.ID, t.Question), nil); err != nil {
+	if err := deliverToAgent(ctx, rows, row, forwardText(b.Name, t), nil); err != nil {
 		f.gone(b, turnId, err.Error())
 		return
 	}
 	f.update(b, turnId, boarddrawer.ForwardWaiting, func(fw *wshrpc.BoardForward) {
 		fw.State, fw.SentTs, fw.Reason = boarddrawer.ForwardSent, time.Now().UnixMilli(), ""
 	})
+}
+
+// forwardText is what is typed into the agent for the forwarded turn t of the board called board: an answer typed into an
+// answer box goes under the answer marker, which names the question its box asked, and every other turn (the person's
+// question, forwarded or sent the other way) under the board-question marker. boardforward.ReplyAfter finds the reply to
+// either by the turn id both heads end on.
+func forwardText(board string, t wshrpc.BoardTurn) string {
+	if t.Kind == boarddrawer.KindAnswer {
+		return boardforward.AnswerMarker(board, t.AnswerTo, t.ID, t.Question)
+	}
+	return boardforward.Marker(board, t.On, t.ID, t.Question)
 }
 
 // gone ends a waiting forward agentgone.
