@@ -139,6 +139,14 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                             key: "agent.rail.visible",
                             scope: "local",
                         },
+                        {
+                            id: "general.usagewarm",
+                            title: "Get Usage ready at startup",
+                            desc: "Reads your last 28 days of sessions 2 minutes after launch, so Usage opens in about a second instead of 15–25 s. It keeps about 90 MB in memory until arcterm quits. Off saves that memory until you open Usage.",
+                            key: "usage:warmcache",
+                            scope: "synced",
+                            config: true,
+                        },
                     ],
                 },
                 {

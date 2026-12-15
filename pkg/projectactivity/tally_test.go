@@ -71,3 +71,16 @@ func TestScanWorkersIsHalfTheCores(t *testing.T) {
 		}
 	}
 }
+
+func TestWarmUsageOnOnlyWhenSetOn(t *testing.T) {
+	on, off := true, false
+	if WarmUsageOn(nil) {
+		t.Error("WarmUsageOn(unset) = true, want false: the warm-up is off by default")
+	}
+	if WarmUsageOn(&off) {
+		t.Error("WarmUsageOn(false) = true, want false")
+	}
+	if !WarmUsageOn(&on) {
+		t.Error("WarmUsageOn(true) = false, want true")
+	}
+}
