@@ -685,18 +685,20 @@ type CommandAgentControlData struct {
 
 // AgentControlMsg is one thing for the session to do. Text is a prompt as it would be typed: a leading
 // slash is a command. Compact asks for a compaction instead, with these instructions, and wins over Text.
+// CompactNow asks for it now or not at all: a session that refuses it gets no /compact queued behind its turn.
 // MidTurn asks for Text to join the turn the session is running instead of waiting for it to end. Btw is a
 // side question, which wins over both: answered from the session's context, never part of the conversation.
 // Measure asks the mod to publish a session snapshot at once, sending nothing into the session. McpServer asks the
 // mod to run /mcp enable (McpEnable) or disable on that server at once, never as a prompt.
 type AgentControlMsg struct {
-	Text      string `json:"text,omitempty"`
-	Compact   string `json:"compact,omitempty"`
-	MidTurn   bool   `json:"midturn,omitempty"`
-	Btw       string `json:"btw,omitempty"`
-	Measure   bool   `json:"measure,omitempty"`
-	McpServer string `json:"mcpserver,omitempty"`
-	McpEnable bool   `json:"mcpenable,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Compact    string `json:"compact,omitempty"`
+	CompactNow bool   `json:"compactnow,omitempty"`
+	MidTurn    bool   `json:"midturn,omitempty"`
+	Btw        string `json:"btw,omitempty"`
+	Measure    bool   `json:"measure,omitempty"`
+	McpServer  string `json:"mcpserver,omitempty"`
+	McpEnable  bool   `json:"mcpenable,omitempty"`
 }
 
 // CommandAgentBtwData is a side question (Chat's /btw) for a block's Claude session.

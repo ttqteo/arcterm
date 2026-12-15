@@ -65,6 +65,13 @@ describe("controlMsg", () => {
         expect(controlMsg('{"compact":"Keep: the reasons."}')).toEqual({ compact: "Keep: the reasons." });
     });
 
+    it("reads a compaction asked for now or not at all", () => {
+        expect(controlMsg('{"text":"/compact Keep: x.","compact":"Keep: x.","compactnow":true}')).toEqual({
+            compact: "Keep: x.",
+            now: true,
+        });
+    });
+
     it("takes the compaction from a line that also carries its typed text", () => {
         expect(controlMsg('{"text":"/compact Keep: the reasons.","compact":"Keep: the reasons."}')).toEqual({
             compact: "Keep: the reasons.",
@@ -146,6 +153,16 @@ describe("deliver", () => {
     it("compacts through the session when asked for a compaction", async () => {
         const { calls, session } = recorder();
         await deliver(session, { compact: "Keep: the reasons." }, idle());
+        expect(calls).toEqual([["compact", "Keep: the reasons."]]);
+    });
+
+    // 2026-12-15: the sleep's compaction, refused while a turn ran, went in as a queued /compact; it ran 8 minutes later
+    // ahead of the person's answer, and Claude Code dropped the answer
+    it("queues no compact command when a compaction asked for now is refused", async () => {
+        const { calls, session } = recorder(new Error("a turn is running"));
+        await expect(deliver(session, { compact: "Keep: the reasons.", now: true }, idle())).rejects.toThrow(
+            "a turn is running"
+        );
         expect(calls).toEqual([["compact", "Keep: the reasons."]]);
     });
 
