@@ -25,6 +25,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **Diff says a slow read failed, never "This folder isn't a Git repository"** (`gitinfo.HistoryLog`
+  `faultFailure`, `diffBody`'s `listFailed`, `GitChangesCommand` at 15 s in `filesstore.ts`; unit tests only, a slow
+  disk was not staged). While D: is busy (a big `git log` or a build), open Diff on an agent in a large repo: you should
+  see the loading state, then the list, or "Couldn't read this repository" with a Retry. Never the not-a-repo panel.
 - [ ] (arcterm) **The marks on new shapes wait until the view is still for about 0.4 s** (`boardcanvas.tsx`
   `MARKS_STILL_MS`; the `board-new-shapes` scenario presses chips and History rows, but no step pans by hand, and nobody
   watched the wait). Let the drawer add a shape to a drawing you are not looking at, then pan or zoom by hand onto that

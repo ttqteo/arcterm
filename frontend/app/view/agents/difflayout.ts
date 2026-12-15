@@ -138,15 +138,18 @@ export type DiffBody = "history-failure-in-panel" | "whole-body-failure" | "not-
 // What the surface's body draws. A history failure takes over the whole body only when the change list has no good
 // read to keep: then the read that failed is also the one that would say whether this is a repo. With a good change
 // list the failure stays in the panel's Log tab and the working tree, its change list and the diff stay usable.
+// listFailed: the change-list read itself failed. It then stores isRepo:false too, which says nothing about the folder,
+// so it never reads as "not a repository"; the surface's banner says the read failed.
 export function diffBody(
     historyFailed: boolean,
-    changeList: { cwd: string | null; isRepo: boolean; changes: unknown } | null
+    changeList: { cwd: string | null; isRepo: boolean; changes: unknown } | null,
+    listFailed = false
 ): DiffBody {
     if (historyFailed) {
         const good = changeList?.isRepo === true && changeList.changes != null;
         return good ? "history-failure-in-panel" : "whole-body-failure";
     }
-    if (changeList?.isRepo === false && changeList.cwd) {
+    if (changeList?.isRepo === false && changeList.cwd && !listFailed) {
         return "not-a-repo";
     }
     return "body";
