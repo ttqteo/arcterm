@@ -75,6 +75,10 @@ const AGENT_TITLE = `claude · ${PROJECT}`;
 const WAIT_MS = 15000;
 const TOAST = "[data-notification-toast]";
 const TOAST_ACTION = "[data-notification-action]";
+// the day the storage nudge last toasted (frontend/app/view/agents/storagenudge.tsx NUDGE_DAY_KEY): a scan that finishes
+// on a machine with more than storage:nudgegb to clean toasts once a day, at any point of the run, so arrange marks today as
+// shown and teardown puts the key back
+const NUDGE_DAY_KEY = "storage.nudge.lastday";
 const AFTER_DRAW = "Added the auth key step to the picture.";
 // what the agent says after a later turn that draws on the same board (step 6c appends it live)
 const LATER_DRAW = "The token store is on the picture too.";
@@ -162,6 +166,18 @@ export default function (kit) {
             try {
                 for (const k of LS_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${JSON.stringify(k)})`);
 
+                // today's storage nudge counts as shown, before the reload below brings the page (and its scan) back: the toast
+                // is not the board's, and step 3 fails on any toast. The day is written the way the nudge reads it (dayKey, from
+                // the page's own storagemodel), and what the key held goes back in teardown
+                at = "marking the storage nudge as shown";
+                ctx.nudge = { prev: await h.ev(`localStorage.getItem(${JSON.stringify(NUDGE_DAY_KEY)})`) };
+                await AC.agentPage(
+                    h,
+                    `const { dayKey } = await mod("app/view/agents/storagemodel.ts");
+                    localStorage.setItem(${JSON.stringify(NUDGE_DAY_KEY)}, dayKey(Date.now()));
+                    return true;`
+                );
+
                 at = "writing the transcript";
                 // turn 1 draws twice on one board (one card), turn 2 on a board nobody has made (no card); both calls print
                 // what `wsh board draw` prints
@@ -234,6 +250,17 @@ export default function (kit) {
                     // Nunito: a family Excalidraw fetches rather than carries, so the canvas step can see where fonts come from
                     elements: boxElements("user-box", 0, 200, "my note", 6),
                 });
+
+                // a toast already up (a scan that finished before the mark, or while the tabs were made) is taken down, so
+                // step 1 starts with none and step 2's first Open button is the drawer's
+                at = "taking down the toasts on screen";
+                await AC.agentPage(
+                    h,
+                    `const N = await mod("app/cockpit/notificationstore.ts");
+                    for (const t of globalStore.get(N.toastsAtom)) N.dismissToast(t.id);
+                    await until(() => document.querySelectorAll(${JSON.stringify(TOAST)}).length === 0);
+                    return true;`
+                );
             } catch (e) {
                 ctx.arrangeError = `${at}: ${String(e?.message ?? e)}`;
             }
@@ -2261,6 +2288,18 @@ export default function (kit) {
                     }
                     return true;
                 })()`)
+            );
+            // the storage nudge's day, as it was before the scenario marked today (arrange keeps it in ctx.nudge; it is absent when
+            // arrange stopped before reading it)
+            await step("restore the storage nudge day", () =>
+                ctx.nudge == null
+                    ? undefined
+                    : h.ev(`(() => {
+                        const prev = ${JSON.stringify(ctx.nudge.prev ?? null)};
+                        if (prev == null) localStorage.removeItem(${JSON.stringify(NUDGE_DAY_KEY)});
+                        else localStorage.setItem(${JSON.stringify(NUDGE_DAY_KEY)}, prev);
+                        return true;
+                    })()`)
             );
             await step("reload onto the live roster", () => ahReload(h));
             await step("go home", () => h.goto("cockpit"));
