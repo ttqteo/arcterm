@@ -94,8 +94,12 @@ const ELEMENTS = [
         elbowed: false,
     },
     frame(D1, 0, 0, 520, 300, 1, "Pipeline"),
-    ...inFrame(boxElements(BOX_X, 740, 40, "Box X"), D2),
-    frame(D2, 700, 0, 260, 160, 2, "Cache"),
+    // Drawing 2 stands well right of drawing 1 (which ends at x 520). The drawing in view is the one covering most of the view
+    // (drawingInView), and a fit shows the drawing at zoom 1 at most, with the canvas's whole width around it: at x 700 the
+    // fit of drawing 2 still had most of drawing 1 in sight and drawing 1 was the one in view. At x 1600 neither drawing's fit
+    // shows any of the other, at any canvas width up to 2000 px.
+    ...inFrame(boxElements(BOX_X, 1640, 40, "Box X"), D2),
+    frame(D2, 1600, 0, 260, 160, 2, "Cache"),
 ];
 
 // the drawer's edit answer as Go sends it: N and an arrow into it added in drawing 1 (scene coordinates, below B and right of
