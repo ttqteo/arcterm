@@ -33,14 +33,17 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A pinned app on the rail can now have its own icon, so two pins no longer look the same. Right-click it and choose
+  **Change icon…**, then pick one of 18 icons, the page's own favicon, or the first letter of its name.
+
 ## 1.18.28 — 2026-12-15
 
 ### Added
 
 - In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
   that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
-- A pinned app on the rail can now have its own icon, so two pins no longer look the same. Right-click it and choose
-  **Change icon…**, then pick one of 18 icons, the page's own favicon, or the first letter of its name.
 
 ### Changed
 
