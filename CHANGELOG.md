@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.30 — 2026-12-15
+
 ### Changed
 
 - A long agent reply now splits into sections you can see, as Claude Desktop draws one: each heading and each line
