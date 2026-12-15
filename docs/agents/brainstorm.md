@@ -150,7 +150,10 @@ design's own column sits beside the design (`RailRow`, with no `BrainstormRailSl
 `designOpen`. Every entry to the brainstorm (`b`, `Ctrl+Shift+B`, the header's Brainstorm option, the tree's chip, Chat's
 Open in Brainstorm, the board dialog's `b`, Jarvis's `brainstorm:` addresses) goes through `showBrainstorm`
 (`brainstormroute.ts`): during the talk phase it opens the tab with the focus in it, otherwise it puts the brainstorm in
-the center. `Alt+C` skips Brainstorm during the talk phase. The first question of a brainstorm opens the rail on the tab
+the center. `Alt+C` skips Brainstorm during the talk phase, and the header's switch does not list it then
+(`switchListsBrainstorm`, `brainstormmodel.ts`): it lists it once the file is out of the talk phase (the review, the
+check, the run, an exited agent, an unreadable or gone file) and while the design is open in the center over Chat, and
+not before the poller's first read. The first question of a brainstorm opens the rail on the tab
 once (`maybeOpenRailFirst`, per brainstorm path, in memory), for the focused agent only.
 
 With the focus in the tab: `a`–`d` focus that answer (the center's letters do nothing in the design phase, since

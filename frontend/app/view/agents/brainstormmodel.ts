@@ -2476,6 +2476,33 @@ export function talkInRail(
     return view === "design" && mainView(f, false, s.sent != null) !== "design";
 }
 
+/** Pure: whether the agent header's view switch lists Brainstorm. Not while the agent asks its design questions
+ *  (talkInRail): the rail's Brainstorm tab holds the brainstorm then, with its own dot. Listed once the design is done and
+ *  its review takes the center, for the center's other views (the check, the run, an exited agent, an unreadable or gone
+ *  file), and whenever the center shows the brainstorm (`centerOn`: the design opened over Chat from a link in the tab), so
+ *  the switch says what the center shows. Before the poller's first read (`s.file`, `s.error` and `s.removed` all unset)
+ *  the phase is unknown and nothing is listed, so the option never shows for a moment and goes. `f` is the file as the
+ *  views draw it (shownBrainstormFile). */
+export function switchListsBrainstorm(
+    f: BrainstormFile | null,
+    s: {
+        file: unknown;
+        error: string | null;
+        removed: boolean;
+        showDesign: boolean;
+        board: string | null;
+        sent: SentLine | null;
+    },
+    exited: boolean,
+    centerOn: boolean
+): boolean {
+    if (centerOn) {
+        return true;
+    }
+    const read = s.file != null || s.error != null || s.removed;
+    return read && !talkInRail(f, s, exited);
+}
+
 /** Pure: how many answers the rail's question offers to the letter keys: the question's options, or the judge's approaches
  *  during its wait, up to the keys there are. None with a check in the file (the center owns that phase), while a line
  *  Arc sent is pending, and for a removed file. Unlike pickableOptions it asks nothing of the center's design. */
