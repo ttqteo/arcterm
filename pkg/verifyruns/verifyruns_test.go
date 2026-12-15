@@ -344,6 +344,30 @@ func TestStoreStateIsEmptyWithoutAConfig(t *testing.T) {
 	}
 }
 
+// A folder that is gone (a removed worktree) has no Verify either: git answers that it is not a repo.
+func TestStoreStateIsEmptyInAFolderThatIsGone(t *testing.T) {
+	s, _ := newTestStore(t)
+	st, err := s.State(context.Background(), "b1", filepath.Join(t.TempDir(), "gone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Rows) != 0 || st.Verdict != "" || st.NotRun {
+		t.Errorf("state = %+v, want empty", st)
+	}
+}
+
+// A git read that does not finish (the 20 s budget run out under load) is not "no Verify": the read fails, so the
+// cockpit keeps the tile, chip and strip it has (run de501e59 t-9, where they vanished for a whole step).
+func TestStoreStateFailsWhenGitDoesNotAnswer(t *testing.T) {
+	s, _ := newTestStore(t)
+	repo := newRepo(t, `{ "watch": ["ui/**/*.tsx"] }`)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if st, err := s.State(ctx, "b1", repo); err == nil {
+		t.Errorf("State past the git deadline = %+v, nil error; want an error", st)
+	}
+}
+
 func TestStoreStateReadsTheRunsOfARepoWithAConfig(t *testing.T) {
 	s, clock := newTestStore(t)
 	repo := newRepo(t, `{ "watch": ["ui/**/*.tsx"], "rerun": "task verify:ui -- <name>" }`)

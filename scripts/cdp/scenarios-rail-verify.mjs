@@ -12,7 +12,8 @@
 // roster row's state going working then idle, which is the read the store makes by itself (useVerify's agent state). The page's
 // reads (`getverifystate`) are counted in window.__rvReads, so the edit can wait for the turn start's read to land first.
 // A line Ask the agent to rerun sends is recorded in the page and never forwarded, so no terminal receives it; the one
-// forwarded, for the failed send, is sent to a block that does not exist and fails at the server as it should.
+// forwarded, for the failed send, is sent to a block that does not exist and fails at the server as it should. A skip for a
+// block that is gone is dropped without an error, so step 5's refused skip is refused in the page (window.__rvRefuseSkip).
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap, ahReload).
 //
 // Steps (each with a shot):
@@ -21,7 +22,8 @@
 //   2. a row opens and closes on a click; the out-of-date row's note
 //   3. the chip and the strip count open the rail on Overview with the tile in view (from another tab; from a closed rail)
 //   4. Ask the agent to rerun sends the failed row's line; a send that fails shows its error under the row's buttons
-//   5. Skip sets the no-result row aside (Skipped, Undo, the head drops it); Undo brings it back
+//   5. a Skip the server refuses says so in the row, which stays as it was; Skip sets the no-result row aside (Skipped,
+//      Undo, the head drops it); Undo brings it back
 //   6. running: `1 of 2`, a pulsing dot, no chip
 //   7. a run whose process is gone with no end: No result, chip and strip amber
 //   8. out of date alone: chip `Verify: out of date`, strip `!`, shown when the agent's turn ends with no read by hand
@@ -264,6 +266,11 @@ export default function (kit) {
                                 }
                                 return p;
                             }
+                            // with __rvRefuseSkip set, the next skip is refused here, as a server that could not store it
+                            if (command === "verifyskip" && window.__rvRefuseSkip) {
+                                window.__rvRefuseSkip = false;
+                                return Promise.reject(new Error("the skip was refused"));
+                            }
                             if (command !== "agentprompt") return call(command, data, opts);
                             window.__rvPrompts.push(data);
                             return window.__rvForward ? call(command, { ...data, blockid: ${JSON.stringify(GONE_BLOCK)} }, opts) : Promise.resolve(null);
@@ -271,6 +278,7 @@ export default function (kit) {
                     }
                     window.__rvPrompts = [];
                     window.__rvForward = false;
+                    window.__rvRefuseSkip = false;
                     window.__rvReads = { started: 0, done: 0 };
                     return true;
                 })()`);
@@ -560,7 +568,23 @@ export default function (kit) {
                 const t0 = await readTile();
                 if (row(t0, NORES)?.expanded !== true) await toggleRow(NORES);
                 await untilTile((t) => row(t, NORES)?.skip === true);
-                const skipped = await clickTile(`[data-verify-row="${NORES}"] [data-verify-skip="${NORES}"]`);
+                const skipSel = `[data-verify-row="${NORES}"] [data-verify-skip="${NORES}"]`;
+                // a skip the server refuses: the row stays as it was and says so under its buttons
+                await h.ev(`(window.__rvRefuseSkip = true, true)`);
+                const refused = await clickTile(skipSel);
+                const failedSkip = await untilTile((t) => row(t, NORES)?.error != null);
+                await polishNap(300);
+                await shot("5-skip-failed");
+                const f = row(failedSkip.tile, NORES);
+                const refusedOk =
+                    refused === "clicked" &&
+                    failedSkip.ok &&
+                    f.state === "noresult" &&
+                    f.skip &&
+                    f.error === "Couldn't skip: the skip was refused" &&
+                    failedSkip.tile.verdicts.join(" · ") === "1 failed · 1 no result · 1 out of date";
+                // the same Skip again goes through, and its message goes with the try
+                const skipped = await clickTile(skipSel);
                 const up = await untilTile((t) => row(t, NORES)?.state === "skipped" && t.verdicts.join(" · ") === "1 failed · 1 out of date");
                 await polishNap(400);
                 await shot("5-skipped");
@@ -570,16 +594,27 @@ export default function (kit) {
                 await polishNap(400);
                 await shot("5-undone");
                 rec(
-                    `${name}: Skip on the no-result row makes it read "Skipped" with Undo and no more buttons, and the head drops "1 no result"; Undo brings the row and the head part back`,
-                    skipped === "clicked" &&
+                    `${name}: a Skip the server refuses leaves the no-result row as it was and says "Couldn't skip: …" in it; Skip again makes it read "Skipped" with Undo, no more buttons and no message, and the head drops "1 no result"; Undo brings the row and the head part back`,
+                    refusedOk &&
+                        skipped === "clicked" &&
                         up.ok &&
                         s.text.includes("Skipped") &&
                         s.undo &&
                         !s.skip &&
                         s.expanded === null &&
+                        s.error === null &&
                         undone === "clicked" &&
                         down.ok,
-                    { skipped, up: up.ok, skippedRow: s && { state: s.state, text: s.text, undo: s.undo }, verdicts: up.tile.verdicts, undone, down: down.ok, verdictsAfter: down.tile.verdicts }
+                    {
+                        refused: { clicked: refused, ok: failedSkip.ok, state: f?.state, error: f?.error ?? null, verdicts: failedSkip.tile?.verdicts },
+                        skipped,
+                        up: up.ok,
+                        skippedRow: s && { state: s.state, text: s.text, undo: s.undo, error: s.error },
+                        verdicts: up.tile.verdicts,
+                        undone,
+                        down: down.ok,
+                        verdictsAfter: down.tile.verdicts,
+                    }
                 );
             });
 

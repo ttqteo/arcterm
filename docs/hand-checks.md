@@ -24,6 +24,13 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-15
+- [ ] (arcterm) **Verify's failed Skip and Undo say so in the row** (`railverify.tsx` `skip`, `verifystore.ts` `skipVerify`;
+  scenario `rail-verify` step 5 refuses one skip in the page and reads the message, but the run that wrote it starts no CDP,
+  so the step has not run yet). Run `task verify:ui -- rail-verify`: step 5's `5-skip-failed` shot shows the no-result row
+  still open with `Couldn't skip: the skip was refused` under its buttons in red, and `5-skipped` shows it gone once the
+  second Skip went through. Nothing in the tile moves for the message: it appears and goes with no motion.
+
 ## 2026-12-14
 - [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`
   `canMoveInto`; scenario `sub-blocks` steps 10 and 11 drive the hit test with synthetic drag events and read the end

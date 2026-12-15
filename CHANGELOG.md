@@ -38,6 +38,12 @@ and a picture given to a line that is not big.
 - In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
   that block. The header lights up while you hold it there. Before, only Move into… in the right-click menu could do this.
 
+### Fixed
+
+- The agent panel's Verify tile, the header's Verify chip and the strip's Verify count no longer vanish when git is
+  slow to answer on a busy machine: they keep what they showed until the next read goes through.
+- A Verify Skip or Undo that fails now says so in its row, as Ask the agent to rerun does, instead of doing nothing.
+
 ## 1.18.24 — 2026-12-14
 
 ### Changed

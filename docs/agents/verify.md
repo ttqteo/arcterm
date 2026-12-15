@@ -70,6 +70,9 @@ one-line message elsewhere or when wavesrv cannot be reached.
   - a passed run that ended before the newest watched change: **out of date**;
   - a skip newer than both the run and the newest change sets a failed, no-result or out-of-date row aside
     (**skipped**); a newer change or a new run brings it back.
+- A `cwd` git finds no repo in (git's own fatal exit, 128: outside a repo, a folder that is gone) has no Verify: an
+  empty state. Any other failed git read (the 20 s budget run out under load, a git killed or that did not start) is an
+  error, never an empty state, so the cockpit keeps the tile, chip and strip it has until a read goes through.
 - Watched changes are the files matching `watch` that `git status` lists (staged, unstaged, untracked), plus, off the
   default branch, the files the branch changed since it left it (`git diff --name-only <merge-base>..HEAD`); a change's
   time is its file's mtime. On the default branch itself only uncommitted files count.
@@ -78,7 +81,8 @@ one-line message elsewhere or when wavesrv cannot be reached.
 - `verify:changed` (the block id) is published after every stored report and every skip or undo that changed a file. It is
   not published for a file that changed on its own, and an agent edits during its turns: the cockpit reads the state when
   a view mounts, when the agent's cwd changes, on that event, and each time the agent's state changes (a turn starting
-  or ending, `verifystore.ts` `useVerify`), so an edit after a passed run shows as out of date when that turn ends. An
+  or ending, `verifystore.ts` `useVerify`: one read per change, however many views show the agent), so an edit after a
+  passed run shows as out of date when that turn ends. A read that fails keeps the state the cockpit has. An
   edit made by someone else (the person in their editor) shows at the next of those reads (switching the rail's tab
   or the agent, the next report, the agent's next turn). There is no timer on either side, and the merge gate always
   reads fresh.
@@ -86,13 +90,14 @@ one-line message elsewhere or when wavesrv cannot be reached.
 ## What the cockpit draws
 
 `verifymodel.ts` (pure: rows, head verdict, warning line, chip, strip count, rerun line; `verifymodel.test.ts`),
-`verifystore.ts` (one state atom per agent), `railverify.tsx` (the tile and the header's chip), the strip count in
+`verifystore.ts` (one state atom per agent; `verifystore.test.ts`), `railverify.tsx` (the tile and the header's chip), the strip count in
 `agentrailpanel.tsx`. Hooks for tests: `[data-verify-tile]`, `[data-verify-head]` (`data-verify-folded` while folded),
 `[data-verify-warning]` (`data-verify-kind`), `[data-verify-row=<scenario>][data-verify-state]` with `[data-verify-open]`,
 `[data-verify-result]`, `[data-verify-note]`, `[data-verify-step]`, `[data-verify-shots]`, `[data-verify-rerun]`,
 `[data-verify-skip]`, `[data-verify-undo]` and `[data-verify-error]`; the header's `[data-verify-chip]`
 (`data-verify-tone`); the strip's `[data-rail-stat="verify"]` (`data-count`, `data-verify-tone`, `data-verify-pulsing`).
-Ask the agent to rerun sends one line as a prompt (a sleeping agent is woken with it) and keeps no Chat record.
+Ask the agent to rerun sends one line as a prompt (a sleeping agent is woken with it) and keeps no Chat record. A send,
+a Skip or an Undo that fails says so in its row (`[data-verify-error]`), under the warning line for the not-run one.
 
 ## The ask before a merge
 
