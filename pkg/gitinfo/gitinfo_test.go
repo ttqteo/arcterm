@@ -1371,6 +1371,33 @@ func TestHistoryLogNotARepo(t *testing.T) {
 	}
 }
 
+// A repo check that ran out of time is no answer. On 2026-12-15 a busy hard disk made the Diff surface's history read
+// of a worktree time out at its repo check, and the surface said "This folder isn't a Git repository" of it.
+func TestHistoryLogOutOfTimeIsAFailureNotNoRepo(t *testing.T) {
+	dir := repoBranchMerge(t)
+	done, cancel := context.WithCancel(context.Background())
+	cancel()
+	h, err := HistoryLog(done, dir, HistoryOpts{})
+	if err != nil {
+		t.Fatalf("HistoryLog should describe the failure, not return an error: %v", err)
+	}
+	if !h.IsRepo {
+		t.Fatal("IsRepo = false for a repo whose read ran out of time, want the failure screen, not \"not a repo\"")
+	}
+	if h.Failure == nil {
+		t.Fatal("Failure = nil, want the repo check that did not answer")
+	}
+	if h.Failure.ExitCode != -1 {
+		t.Errorf("ExitCode = %d, want -1: a deadline kill is not git's own exit status", h.Failure.ExitCode)
+	}
+	if !strings.Contains(h.Failure.Command, "rev-parse") {
+		t.Errorf("Command = %q, want the repo check named", h.Failure.Command)
+	}
+	if !strings.Contains(h.Failure.Stderr, "in time") {
+		t.Errorf("Stderr = %q, want it to say git did not answer in time", h.Failure.Stderr)
+	}
+}
+
 // repoDiverged builds root -> shared, then main gains one commit and feature gains two, so the two
 // branches have genuinely divergent commits and a merge base that is neither tip.
 func repoDiverged(t *testing.T) string {

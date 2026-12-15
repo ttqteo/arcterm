@@ -1164,7 +1164,13 @@ type History struct {
 func HistoryLog(ctx context.Context, cwd string, opts HistoryOpts) (*History, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	inside, err := run(ctx, cwd, "rev-parse", "--is-inside-work-tree")
+	insideArgs := []string{"rev-parse", "--is-inside-work-tree"}
+	inside, err := run(ctx, cwd, insideArgs...)
+	if err != nil && gitFault(ctx, err) {
+		// a check git never answered says nothing about the folder: report the read as failed (IsRepo stays true so
+		// the surface shows the failure and its Retry) rather than as "not a repository", a busy disk's usual lie
+		return &History{IsRepo: true, Failure: faultFailure(ctx, insideArgs, err)}, nil
+	}
 	if err != nil || strings.TrimSpace(inside) != "true" {
 		return &History{IsRepo: false}, nil
 	}
@@ -1968,6 +1974,17 @@ func failureOf(args []string, err error) *GitFailure {
 	}
 	if f.Stderr == "" && err != nil {
 		f.Stderr = err.Error() // no stderr to show (git absent, deadline): the Go error is the evidence
+	}
+	return f
+}
+
+// faultFailure is failureOf for a git that did not answer (gitFault). A deadline kill exits 1 on Windows, which the
+// panel would show as git's own exit status, so it reads as no exit code and says the time ran out.
+func faultFailure(ctx context.Context, args []string, err error) *GitFailure {
+	f := failureOf(args, err)
+	if ctx.Err() != nil {
+		f.ExitCode = -1
+		f.Stderr = fmt.Sprintf("git did not answer in time (%v)", ctx.Err())
 	}
 	return f
 }
