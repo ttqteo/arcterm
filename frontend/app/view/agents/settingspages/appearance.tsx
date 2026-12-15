@@ -3,9 +3,10 @@
 //
 // Settings > Appearance: the palette every surface derives from, its role colors, the interface and code
 // faces, whether the nav rail shows its labels, what an agent row in the sidebar shows, which buttons the agent
-// header keeps out of More, and whether Chat folds a long reply. The terminal's own face is a Terminal setting; Jarvis
-// and the office are Jarvis & Office.
+// header keeps out of More, and whether Chat folds a long reply and draws Listen under a study reply. The terminal's
+// own face is a Terminal setting; Jarvis and the office are Jarvis & Office.
 
+import { chatListenOnAtom } from "@/app/view/study/studylistenstore";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { Check } from "lucide-react";
@@ -52,6 +53,7 @@ export function AppearancePage() {
             </SettingCard>
             <SettingCard id="chat" label="Chat">
                 <ChatFoldRow />
+                <ChatListenRow />
             </SettingCard>
         </>
     );
@@ -72,6 +74,15 @@ function ChatFoldRow() {
     return (
         <SettingRow id="chat.fold">
             <Toggle on={fold} onToggle={() => setFold(!fold)} label="Fold long replies" />
+        </SettingRow>
+    );
+}
+
+function ChatListenRow() {
+    const [on, setOn] = useAtom(chatListenOnAtom);
+    return (
+        <SettingRow id="chat.listen">
+            <Toggle on={on} onToggle={() => setOn(!on)} label="Listen under replies" />
         </SettingRow>
     );
 }

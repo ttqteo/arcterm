@@ -28,8 +28,13 @@ export type McpToggle = { mcpServer: string; mcpEnable: boolean };
 export type SessionMsg = { measure: true } | McpToggle;
 
 // one thing the cockpit asked for: a prompt, which midTurn asks to join the running turn instead of
-// waiting for it to end, a compaction with these instructions, a side question, or a SessionMsg
-export type ControlMsg = { text: string; midTurn?: boolean } | { compact: string } | { btw: string } | SessionMsg;
+// waiting for it to end, a compaction with these instructions (now: run it now or not at all), a side
+// question, or a SessionMsg
+export type ControlMsg =
+    | { text: string; midTurn?: boolean }
+    | { compact: string; now?: boolean }
+    | { btw: string }
+    | SessionMsg;
 
 // the session's own turn as the mod has seen it: whether one is running, and the texts joined to it
 // that no model request has carried yet
@@ -51,7 +56,7 @@ export function controlMsg(line: string): ControlMsg | null {
             return { btw: msg.btw };
         }
         if (filled(msg?.compact)) {
-            return { compact: msg.compact };
+            return msg.compactnow === true ? { compact: msg.compact, now: true } : { compact: msg.compact };
         }
         if (!filled(msg?.text)) {
             return null;
@@ -72,14 +77,17 @@ const COMPACT = "compact";
 // anything else a prompt. a side question is
 // answered beside the turn, whether one runs or not, and never joins it. a compaction is
 // the session's own call, which echoes no command into the transcript; a session that refuses it (a
-// headless one) runs the command. a mid-turn text joins the running turn, and is a prompt when no turn
-// runs or the session refuses the row
+// headless one, or one whose turn runs) runs the command, which the engine queues behind the turn. a
+// compaction asked for now (a sleep's) is dropped instead: queued, it ran ahead of the next prompt typed,
+// minutes later, and Claude Code dropped that prompt (2026-12-15). a mid-turn text joins the running turn,
+// and is a prompt when no turn runs or the session refuses the row
 export function deliver(session: Session, msg: Exclude<ControlMsg, SessionMsg>, turn: Turn): Promise<unknown> {
     if ("btw" in msg) {
         return session.btw(msg.btw);
     }
     if ("compact" in msg) {
-        return session.compact(msg.compact).catch(() => session.command(COMPACT, msg.compact));
+        const compacted = session.compact(msg.compact);
+        return msg.now ? compacted : compacted.catch(() => session.command(COMPACT, msg.compact));
     }
     const { text } = msg;
     const [, name, args = ""] = SLASH.exec(text) ?? [];

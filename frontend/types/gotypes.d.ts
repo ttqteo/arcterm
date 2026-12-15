@@ -55,6 +55,7 @@ declare global {
     type AgentControlMsg = {
         text?: string;
         compact?: string;
+        compactnow?: boolean;
         midturn?: boolean;
         btw?: string;
         measure?: boolean;
@@ -3657,7 +3658,6 @@ declare global {
     // wshrpc.CommandStudyCountData
     type CommandStudyCountData = {
         event: string;
-        session?: string;
         key?: string;
     };
 
@@ -7151,7 +7151,6 @@ declare global {
         englishpctlast: number;
         mistakespermsg: number;
         mistakespermsglast: number;
-        viopened: number;
         replies: number;
         practicedays: number;
         weeks: StudyWeekPoint[];

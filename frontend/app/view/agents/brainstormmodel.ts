@@ -2453,13 +2453,16 @@ export function paneBack(
  *  question, the judge's wait or the agent writing (`mainView` is not "design"). `f` is the file as the views draw it
  *  (shownBrainstormFile), and `s.sent` a line Arc sent that the agent has not taken yet, which reads as the agent writing.
  *  An exited agent talks no more, even with the design opened over its exit card (`showDesign`): nothing answers there.
+ *  A done design with no question open is the review, which is the center's (decision 2): the agent writing up a press
+ *  in it (That's right, Keep the change) leaves it there, rather than sending the layout back to the talk phase for the
+ *  turn. A question the agent opens from the review sets `done: false`, and talks again.
  *  The rail, the center, the keys, the doors and the first open all ask this one question. */
 export function talkInRail(
     f: BrainstormFile | null,
     s: { error: string | null; removed: boolean; showDesign: boolean; board: string | null; sent: SentLine | null },
     exited: boolean
 ): boolean {
-    if (f == null || exited) {
+    if (f == null || exited || (f.done && f.question == null)) {
         return false;
     }
     const view = paneView({
@@ -2471,6 +2474,33 @@ export function talkInRail(
         board: s.board,
     });
     return view === "design" && mainView(f, false, s.sent != null) !== "design";
+}
+
+/** Pure: whether the agent header's view switch lists Brainstorm. Not while the agent asks its design questions
+ *  (talkInRail): the rail's Brainstorm tab holds the brainstorm then, with its own dot. Listed once the design is done and
+ *  its review takes the center, for the center's other views (the check, the run, an exited agent, an unreadable or gone
+ *  file), and whenever the center shows the brainstorm (`centerOn`: the design opened over Chat from a link in the tab), so
+ *  the switch says what the center shows. Before the poller's first read (`s.file`, `s.error` and `s.removed` all unset)
+ *  the phase is unknown and nothing is listed, so the option never shows for a moment and goes. `f` is the file as the
+ *  views draw it (shownBrainstormFile). */
+export function switchListsBrainstorm(
+    f: BrainstormFile | null,
+    s: {
+        file: unknown;
+        error: string | null;
+        removed: boolean;
+        showDesign: boolean;
+        board: string | null;
+        sent: SentLine | null;
+    },
+    exited: boolean,
+    centerOn: boolean
+): boolean {
+    if (centerOn) {
+        return true;
+    }
+    const read = s.file != null || s.error != null || s.removed;
+    return read && !talkInRail(f, s, exited);
 }
 
 /** Pure: how many answers the rail's question offers to the letter keys: the question's options, or the judge's approaches

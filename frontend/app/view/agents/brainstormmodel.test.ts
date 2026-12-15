@@ -115,6 +115,7 @@ import {
     spikeUrl,
     stopsJudge,
     suggestedShape,
+    switchListsBrainstorm,
     talkInRail,
     talkOptions,
     terminalAnswer,
@@ -2878,6 +2879,19 @@ describe("talkInRail", () => {
         expect(talkInRail(file({ done: true }), s, false)).toBe(false);
     });
 
+    it("is false while the agent writes up a press in the review: the review stays in the center", () => {
+        // That's right or Keep the change sends a line; the file as the views draw it reads as the agent writing
+        const review = file({ done: true, parts: [part("a", "guess")] });
+        expect(talkInRail(shownFile(review, sent), { ...s, sent }, false)).toBe(false);
+        expect(talkInRail(file({ done: true, working: "Rewriting a part." }), s, false)).toBe(false);
+    });
+
+    it("talks again once the agent opens a question from the review (done goes false)", () => {
+        expect(talkInRail(file({ done: false, question: q }), s, false)).toBe(true);
+        // a question open in a file still marked done is the talk's too: it is drawn only in the rail
+        expect(talkInRail(file({ done: true, question: q }), s, false)).toBe(true);
+    });
+
     it("is false once a check or a run is in the file: the center owns that phase", () => {
         expect(talkInRail(file({ question: q, check }), s, false)).toBe(false);
         expect(talkInRail(file({ working: "w", check }), s, false)).toBe(false);
@@ -2895,6 +2909,47 @@ describe("talkInRail", () => {
         expect(talkInRail(file({ question: q }), { ...s, removed: true }, false)).toBe(false);
         expect(talkInRail(null, s, false)).toBe(false);
         expect(talkInRail(null, { ...s, error: "bad" }, false)).toBe(false);
+    });
+});
+
+describe("switchListsBrainstorm", () => {
+    const q = { n: 1, text: "Q", part: "a" };
+    const check = { yours: [], calls: [], answered: [] };
+    const s0 = { error: null, removed: false, showDesign: false, board: null, sent: null };
+    // the store's state with the file the poller read, which the views draw as it is here
+    const st = (f: ReturnType<typeof file> | null) => ({ ...s0, file: f });
+
+    it("lists nothing while the agent asks: the rail's Brainstorm tab holds the question", () => {
+        const f = file({ question: q });
+        expect(switchListsBrainstorm(f, st(f), false, false)).toBe(false);
+        expect(switchListsBrainstorm(waitFile(), st(waitFile()), false, false)).toBe(false);
+        expect(switchListsBrainstorm(file({ working: "w" }), st(file({ working: "w" })), false, false)).toBe(false);
+    });
+
+    it("lists it while the center shows the design, opened over Chat from a link in the tab", () => {
+        const f = file({ question: q });
+        expect(switchListsBrainstorm(f, st(f), false, true)).toBe(true);
+    });
+
+    it("lists it once the design is done, and for the check and the run", () => {
+        const done = file({ done: true });
+        expect(switchListsBrainstorm(done, st(done), false, false)).toBe(true);
+        expect(switchListsBrainstorm(file(), st(file()), false, false)).toBe(true);
+        const checking = file({ question: q, check });
+        expect(switchListsBrainstorm(checking, st(checking), false, false)).toBe(true);
+        const running = file({ run: "r1" });
+        expect(switchListsBrainstorm(running, st(running), false, false)).toBe(true);
+    });
+
+    it("lists it for an exited agent, and for an unreadable or a gone file: those views are the center's", () => {
+        const f = file({ question: q });
+        expect(switchListsBrainstorm(f, st(f), true, false)).toBe(true);
+        expect(switchListsBrainstorm(null, { ...st(null), error: "bad" }, false, false)).toBe(true);
+        expect(switchListsBrainstorm(f, { ...st(f), removed: true }, false, false)).toBe(true);
+    });
+
+    it("lists nothing before the first read, so the option does not show for a moment and go", () => {
+        expect(switchListsBrainstorm(null, st(null), false, false)).toBe(false);
     });
 });
 

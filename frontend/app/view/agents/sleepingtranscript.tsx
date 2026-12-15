@@ -74,7 +74,7 @@ export function SleepingTranscript({
                 itself when a tall card would take the transcript's room */}
             {asking || held != null ? (
                 <div data-sleeping-ask={agent.id} className="max-h-[50%] flex-none overflow-y-auto px-[22px] pb-2">
-                    <div className="mx-auto w-full max-w-[760px]">
+                    <div className="mx-auto w-full max-w-read">
                         {asking ? <AskRow model={model} agent={agent} alert /> : null}
                         <AnimatePresence initial={false}>
                             {held != null ? <ChatHeldAnswer key="held" agent={agent} held={held} /> : null}
@@ -90,7 +90,7 @@ export function SleepingTranscript({
                     blockId={agent.blockId}
                     agent={agent}
                     placeholder={`message ${agent.name} to wake it… (Enter)`}
-                    className="mx-auto w-full max-w-[760px] px-0"
+                    className="mx-auto w-full max-w-read px-0"
                 />
             </div>
         </div>

@@ -57,7 +57,7 @@ func (r *svcRunner) run(ctx context.Context, system, prompt string) (string, err
 		return r.user, nil
 	case strings.Contains(system, "long English text pasted"):
 		return r.reading, nil
-	case strings.Contains(system, "read a coding agent's reply"):
+	case strings.Contains(system, "words in a coding agent's reply"):
 		return r.reply, nil
 	case strings.Contains(system, "interview practice questions"):
 		return r.questions, nil
@@ -127,9 +127,8 @@ const (
 		"FIX: can you check => could you check | Lịch sự hơn một chút. | modal verbs\n" +
 		"ALSO: Why is the build red?"
 	svcUserGood = "GOOD: \"heads-up\" is the right word here. Dùng rất tự nhiên.\nALSO: FYI, the build is red."
-	svcReply    = "SHORT: The build failed. One test is flaky.\nVI: Build bị lỗi. Có một test không ổn định.\n" +
-		"WORD: flaky | không ổn định | adj | /ˈfleɪki/ | One test is flaky and fails at random."
-	svcReading = "OWN: Please explain this article to me.\nWORD: rollback | hoàn tác | noun | /ˈroʊlbæk/ | We did a rollback after the outage.\n" +
+	svcReply    = "WORD: flaky | không ổn định | adj | /ˈfleɪki/ | One test is flaky and fails at random."
+	svcReading  = "OWN: Please explain this article to me.\nWORD: rollback | hoàn tác | noun | /ˈroʊlbæk/ | We did a rollback after the outage.\n" +
 		"SHORT: The text is about an outage.\nVI: Bài nói về một sự cố."
 )
 
@@ -573,7 +572,7 @@ func TestServiceAReplyIsBegunOnlyAfterAStudyMessage(t *testing.T) {
 	}
 	e.end(t, call.Key, svcReply)
 	note := e.note(t, wshrpc.StudyKind_Reply, reply)
-	if note.State != wshrpc.StudyNoteState_Done || note.Short == "" || note.Vi == "" || len(note.Words) != 1 || note.Mark != "" {
+	if note.State != wshrpc.StudyNoteState_Done || len(note.Words) != 1 || note.Mark != "" {
 		t.Errorf("the reply note = %+v", note)
 	}
 	if got := e.day().Replies; got != 1 {
@@ -597,18 +596,33 @@ func TestServiceAReplyIsBegunOnlyAfterAStudyMessage(t *testing.T) {
 	}
 }
 
-func TestServiceAReplyWithNothingToDrawStoresNoWordsAndNoCount(t *testing.T) {
+func TestServiceAReplyWithNoWordIsDoneAndCounted(t *testing.T) {
 	e := newSvcEnv(t)
 	e.on(t)
 	e.prompt(t, svcMsg)
 	reply := "Done. The tests pass now."
 	call := e.begin(t, wshrpc.StudyKind_Reply, reply)
-	e.end(t, call.Key, "WORD: flaky | không ổn định | adj | /x/ | One test is flaky.")
-	if n := e.note(t, wshrpc.StudyKind_Reply, reply); n.State != wshrpc.StudyNoteState_Failed {
-		t.Errorf("a reply answer with words and no summary = %+v, want failed", n)
+	e.end(t, call.Key, "NONE")
+	if n := e.note(t, wshrpc.StudyKind_Reply, reply); n.State != wshrpc.StudyNoteState_Done || len(n.Words) != 0 {
+		t.Errorf("a reply answer with no word = %+v, want done with none", n)
 	}
-	if got := e.day().Replies; got != 0 || len(e.vault.Words()) != 0 {
-		t.Errorf("a failed reply counted: %d replies, %+v", got, e.vault.Words())
+	if got := e.day().Replies; got != 1 || len(e.vault.Words()) != 0 {
+		t.Errorf("a reply with no word: %d replies, %+v; want it counted and nothing in the notebook", got, e.vault.Words())
+	}
+}
+
+func TestServiceAReplyWithABlankAnswerFailsAndIsNotCounted(t *testing.T) {
+	e := newSvcEnv(t)
+	e.on(t)
+	e.prompt(t, svcMsg)
+	reply := "Done. The tests pass now."
+	call := e.begin(t, wshrpc.StudyKind_Reply, reply)
+	e.end(t, call.Key, "  ")
+	if n := e.note(t, wshrpc.StudyKind_Reply, reply); n.State != wshrpc.StudyNoteState_Failed {
+		t.Errorf("a blank reply answer = %+v, want failed", n)
+	}
+	if got := e.day().Replies; got != 0 {
+		t.Errorf("a failed reply counted: %d replies", got)
 	}
 }
 
@@ -827,7 +841,7 @@ func TestServiceAskForAReplyAfterANonStudyMessageMakesNoCall(t *testing.T) {
 	}
 	e.prompt(t, svcMsg)
 	note, err = e.svc.NoteAsk(context.Background(), wshrpc.CommandStudyNoteAskData{Session: svcSession, Kind: wshrpc.StudyKind_Reply, Text: reply})
-	if err != nil || note.State != wshrpc.StudyNoteState_Done || note.Short == "" || e.run.calls() != 1 {
+	if err != nil || note.State != wshrpc.StudyNoteState_Done || len(note.Words) == 0 || e.run.calls() != 1 {
 		t.Errorf("the ask after a study message = %+v, %v, %d calls", note, err, e.run.calls())
 	}
 	if got := e.day().Replies; got != 1 {
@@ -838,63 +852,23 @@ func TestServiceAskForAReplyAfterANonStudyMessageMakesNoCall(t *testing.T) {
 func TestServiceCount(t *testing.T) {
 	e := newSvcEnv(t)
 	ctx := context.Background()
-	count := func(svc *Service, event, session, key string) {
-		t.Helper()
-		if err := svc.Count(ctx, wshrpc.CommandStudyCountData{Event: event, Session: session, Key: key}); err != nil {
+	count := func(event, key string) error {
+		return e.svc.Count(ctx, wshrpc.CommandStudyCountData{Event: event, Key: key})
+	}
+
+	for range 2 {
+		if err := count(wshrpc.StudyEvent_Lookup, "k1"); err != nil {
 			t.Fatal(err)
 		}
 	}
-
-	count(e.svc, wshrpc.StudyEvent_ViOpened, "s1", "k1")
-	count(e.svc, wshrpc.StudyEvent_ViOpened, "s1", "k1")
-	if got := e.day().ViOpened; got != 1 {
-		t.Errorf("vi-opened twice for one key = %d, want 1", got)
-	}
-	count(e.svc, wshrpc.StudyEvent_ViOpened, "s1", "k2")
-	count(e.svc, wshrpc.StudyEvent_ViOpened, "s2", "k1")
-	if got := e.day().ViOpened; got != 3 {
-		t.Errorf("vi-opened for three (session, key) pairs = %d, want 3", got)
-	}
-	count(e.svc, wshrpc.StudyEvent_ShortOpened, "s1", "k1")
-	count(e.svc, wshrpc.StudyEvent_ShortOpened, "s1", "k1")
-	if d := e.day(); d.ShortOpened != 1 || d.ViOpened != 3 {
-		t.Errorf("short-opened is counted apart from vi-opened: %+v", d)
-	}
-
-	count(e.svc, wshrpc.StudyEvent_Lookup, "", "")
-	count(e.svc, wshrpc.StudyEvent_Lookup, "", "")
 	if got := e.day().Lookups; got != 2 {
 		t.Errorf("lookup twice = %d, want 2", got)
 	}
 
-	// a restart keeps the seen set
-	restarted := e.service()
-	count(restarted, wshrpc.StudyEvent_ViOpened, "s1", "k1")
-	count(restarted, wshrpc.StudyEvent_Lookup, "", "")
-	if d := e.day(); d.ViOpened != 3 || d.Lookups != 3 {
-		t.Errorf("after a restart: %+v, want the seen vi-opened not counted again and the lookup counted", d)
-	}
-	if _, err := os.Stat(filepath.Join(e.machineDir, "counted.json")); err != nil {
-		t.Errorf("the seen set is not a machine file: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(e.vaultDir, "counted.json")); err == nil {
-		t.Error("the seen set was written to the vault")
-	}
-
-	// a row opened again a long time after is a new count
-	e.clock.t = e.clock.t.Add(61 * 24 * time.Hour)
-	count(restarted, wshrpc.StudyEvent_ViOpened, "s1", "k1")
-	if got := e.day().ViOpened; got != 1 {
-		t.Errorf("vi-opened on the day 61 days later = %d, want 1", got)
-	}
-
-	for _, bad := range []wshrpc.CommandStudyCountData{
-		{Event: "clicked", Session: "s", Key: "k"},
-		{Event: wshrpc.StudyEvent_ViOpened, Key: "k"},
-		{Event: wshrpc.StudyEvent_ShortOpened, Session: "s"},
-	} {
-		if err := e.svc.Count(ctx, bad); err == nil {
-			t.Errorf("Count(%+v) did not fail", bad)
+	// the summary opens Chat counted before it stopped drawing the summaries are no event any more
+	for _, bad := range []string{"clicked", "vi-opened", "short-opened"} {
+		if err := count(bad, "k"); err == nil {
+			t.Errorf("Count(%q) did not fail", bad)
 		}
 	}
 }

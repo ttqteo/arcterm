@@ -781,8 +781,9 @@ function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMe
 }
 
 // An open agent's way out, last in its menus: Archive (a plain row: the conversation stays in History and the reopen chord
-// brings it back), then a red Delete for a Claude agent outside a run (canDeleteAgent). A run's worker passes noDelete: it
-// shares its run with the others. `from` names the menu in the [close] lines.
+// brings it back; it closes with no dialog unless the agent is working or leads a run), then a red Delete for a Claude
+// agent outside a run (canDeleteAgent). A run's worker passes noDelete: it shares its run with the others. `from` names
+// the menu in the [close] lines.
 function archiveMenuItems(model: AgentsViewModel | undefined, agent: AgentVM, from: string): ContextMenuItem[] {
     return [
         {

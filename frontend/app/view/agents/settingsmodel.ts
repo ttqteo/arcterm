@@ -425,6 +425,13 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                             key: "chat.fold",
                             scope: "local",
                         },
+                        {
+                            id: "chat.listen",
+                            title: "Listen under replies",
+                            desc: "In English study mode, a Listen button under each reply reads it aloud. Off hides it.",
+                            key: "chat.listen",
+                            scope: "local",
+                        },
                     ],
                 },
             ],

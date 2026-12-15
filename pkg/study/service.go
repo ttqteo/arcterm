@@ -36,8 +36,6 @@ import (
 var isSystem = sysmsg.Is
 
 const (
-	// the counts a (session, key, event) made once are remembered this long; a summary opened again after that counts again
-	countedKeep = 60 * 24 * time.Hour
 	// what the day's practice build may take in all: the tag calls and the question call, each of which has its own cut
 	todayBuildTimeout = 150 * time.Second
 	// the tables of in-memory facts are cleared past this many entries, so a long-lived wavesrv does not grow them for ever
@@ -130,8 +128,6 @@ type Service struct {
 	lastStudy map[string]bool // session -> whether its last prompt was a study message
 	calls     map[string]callInfo
 	asking    map[noteSlot]chan struct{}
-	countMu   sync.Mutex
-	counted   map[string]int64 // session|key|event -> when, the counts made once
 	todayMu   sync.Mutex
 	weeklyMu  sync.Mutex
 	// the day's report (report.go): held while one is made or its note saved; reportDay is the day this wavesrv made or
@@ -301,7 +297,7 @@ func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (
 	}
 	kind, own, _, ok := Classify(d.Prompt)
 	// a message arcterm sent (a restart's nudge, a run's outcome) is no English of the person's: it keeps the line, so the
-	// reply is still in the level's English, but gets no correction, and its reply no summary
+	// reply is still in the level's English, but gets no correction, and its reply no note
 	ok = ok && !isSystem(d.BlockId, d.Prompt)
 	s.setLastStudy(d.Session, ok)
 	if ok {
@@ -674,59 +670,12 @@ func (s *Service) NoteAsk(ctx context.Context, d wshrpc.CommandStudyNoteAskData)
 	return note, nil
 }
 
-// Count counts one event of the cockpit's: vi-opened and short-opened once per (session, key, event), however often the
-// row is opened, lookup every time. The set of counts made is a machine file, so a restart does not count a row again.
+// Count counts one event of the cockpit's: a lookup, every time.
 func (s *Service) Count(ctx context.Context, d wshrpc.CommandStudyCountData) error {
-	var field string
-	switch d.Event {
-	case wshrpc.StudyEvent_ViOpened:
-		field = FieldViOpened
-	case wshrpc.StudyEvent_ShortOpened:
-		field = FieldShortOpened
-	case wshrpc.StudyEvent_Lookup:
-		field = FieldLookups
-	default:
+	if d.Event != wshrpc.StudyEvent_Lookup {
 		return fmt.Errorf("study: %q is not an event to count", d.Event)
 	}
-	if d.Event != wshrpc.StudyEvent_Lookup {
-		if d.Session == "" || d.Key == "" {
-			return fmt.Errorf("study: counting %q needs the session and the key of the reply", d.Event)
-		}
-		first, err := s.firstCount(d.Session + "|" + d.Key + "|" + d.Event)
-		if err != nil || !first {
-			return err
-		}
-	}
-	return s.vault.Count(s.now(), field, 1)
-}
-
-// firstCount says whether this is the first time key was counted, remembering it in counted.json.
-func (s *Service) firstCount(key string) (bool, error) {
-	s.countMu.Lock()
-	defer s.countMu.Unlock()
-	path := filepath.Join(s.machineDir, "counted.json")
-	if s.counted == nil {
-		seen, _ := readStore[map[string]int64](path)
-		if seen == nil {
-			seen = map[string]int64{}
-		}
-		s.counted = seen
-	}
-	nowMs := s.now().UnixMilli()
-	for k, at := range s.counted {
-		if nowMs-at > countedKeep.Milliseconds() {
-			delete(s.counted, k)
-		}
-	}
-	if _, done := s.counted[key]; done {
-		return false, nil
-	}
-	s.counted[key] = nowMs
-	if err := writeJSON(path, s.counted); err != nil {
-		delete(s.counted, key)
-		return false, err
-	}
-	return true, nil
+	return s.vault.Count(s.now(), FieldLookups, 1)
 }
 
 // State is the toggle and where the person stands. It first runs the Monday re-evaluation, at most once a calendar day

@@ -161,7 +161,7 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                 }}
                 className="min-h-0 flex-1 overflow-y-auto px-[22px] [overflow-anchor:none]"
             >
-                <div className="mx-auto flex w-full max-w-[760px] flex-col gap-[14px] pt-[24px] pb-4">
+                <div className="mx-auto flex w-full max-w-read flex-col gap-[14px] pt-[24px] pb-4">
                     {reading && !(answer?.answer ?? "") ? (
                         <div className="flex flex-col gap-[10px]">
                             <div role="status" className="text-[12px] text-muted">
@@ -214,13 +214,18 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                                                     <MarkdownMessage
                                                         text={m.text}
                                                         className="text-[14px] text-primary"
+                                                        sections
                                                     />
                                                 </div>
                                             )
                                         )}
                                     </div>
                                 ) : (answer?.answer ?? "") !== "" ? (
-                                    <MarkdownMessage text={answer?.answer ?? ""} className="text-[14px] text-primary" />
+                                    <MarkdownMessage
+                                        text={answer?.answer ?? ""}
+                                        className="text-[14px] text-primary"
+                                        sections
+                                    />
                                 ) : (
                                     <div className="text-[13px] text-muted">It has not answered yet.</div>
                                 )}
@@ -278,7 +283,7 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
             </div>
 
             <div className="flex-none px-[20px] pb-[18px]">
-                <div className="mx-auto w-full max-w-[760px]">
+                <div className="mx-auto w-full max-w-read">
                     <AnimatePresence initial={false}>
                         {sendErr !== "" ? (
                             <motion.div key="send-err" {...errMotion}>

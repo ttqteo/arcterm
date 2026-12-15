@@ -19,6 +19,7 @@
 // reopens it on the last pick; Mod+N and Mod+Shift+R, and the Brief's `r`, open it at the agent or the run door.
 
 import { launchAgent } from "@/app/cockpit/cockpit-actions";
+import { pushToast } from "@/app/cockpit/notificationstore";
 import { viewFade } from "@/app/element/motiontokens";
 import { DialogButton } from "@/app/modals/dialogbutton";
 import { focusTrapTarget } from "@/app/modals/modalfocus";
@@ -27,6 +28,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { resolveChannelTarget, type NewRunPrefill, type RunConfig } from "@/app/view/jarvis/newrun";
+import { openTarget } from "@/app/view/jarvis/openref";
 import { homeFromInfo } from "@/app/view/jarvis/projectpicker";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
@@ -185,6 +187,7 @@ import {
 } from "./launcherstore";
 import { ToolFields, ToolList } from "./launchertoolfields";
 import { startBlocker, startLabel, waitingOn } from "./launcherwhen";
+import { opensNewAgent, startedInBackgroundToast } from "./launchfocus";
 import { naFlagsAtom, naRememberFlagsAtom } from "./naflagsstore";
 import { busyLine } from "./parkedmodel";
 import { parkLaunch, settleParkedLaunch, showHeld, useMachine } from "./parkedstore";
@@ -985,8 +988,11 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                   ),
               };
         const spec = { ...base, startupCommand: withModel(base.startupCommand, resume != null) };
+        // with a task the agent works in the background and you stay on the agent in view; with none it opens
+        // (launchfocus.ts)
+        const opens = opensNewAgent(fullTask, globalStore.get(model.focusIdAtom));
         try {
-            await launchAgent(model, {
+            const tabId = await launchAgent(model, {
                 runtime,
                 task: fullTask,
                 extraArgs,
@@ -996,6 +1002,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 ...spec,
                 ...(resume ? { resumeOf: resume.transcriptpath } : {}),
                 ...(claudeLaunch ? { accountMeta: accountLaunchMeta(launchAccount, usualAccount) } : {}),
+                focus: opens,
             });
             // Remember off: flags are single-use, cleared for the next agent
             if (!globalStore.get(naRememberFlagsAtom)) {
@@ -1012,6 +1019,20 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             }
             endLauncherDraft();
             close();
+            // a resume of a conversation an agent already holds goes to that agent, focus or not (launchAgent's
+            // goToHolder), and its own toast says so: only a new agent left in the background gets this one
+            if (!opens && globalStore.get(model.focusIdAtom) !== tabId) {
+                const name = globalStore.get(model.agentsAtom).find((a) => a.id === tabId)?.name ?? "";
+                pushToast({
+                    ...startedInBackgroundToast(name),
+                    level: "info",
+                    check: true,
+                    action: {
+                        label: "Open",
+                        run: () => fireAndForget(() => openTarget(model, { kind: "agent", tabId })),
+                    },
+                });
+            }
         } catch (e) {
             setError(String(e));
         } finally {

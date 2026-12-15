@@ -56,16 +56,16 @@ func ContextLine(level string) string {
 // The Monday rule's bounds (spec "Levels and the Monday rule"), as integer cross-multiplications so a week that sits
 // exactly on a bound is decided without float rounding:
 //
-//	up when M/E <= 0.5 and V/R <= 0.2 and L/R <= 0.2; down when M/E >= 1.5 or V/R >= 0.6; else keep
+//	up when M/E <= 0.5 and L/R <= 0.2; down when M/E >= 1.5; else keep
 //
-// where E = study messages in English, M = mistakes in them, R = study replies, V = Vietnamese summaries opened, L =
-// lookups, all over last week.
+// where E = study messages in English, M = mistakes in them, R = study replies and L = lookups, all over last week. The
+// rule once also read the Vietnamese summaries opened under replies; Chat no longer draws them.
 const minMessagesForRule = 10
 
 // MoveLevel decides, from one week's counters, the level for the week after and a Vietnamese sentence naming the numbers
 // that decided it. It does not call a model: a rule is cheaper, testable and explains itself. A week of fewer than 10
-// study messages keeps the level; so does a move past either end of Levels. A week with no message in English has no
-// M/E, so it never moves up and only the V/R clause can move it down; otherwise it keeps the level.
+// study messages keeps the level; so does a move past either end of Levels, and a week with no message in English, which
+// has no M/E to judge.
 func MoveLevel(level string, c Day) (string, string) {
 	idx := LevelIndex(level)
 	if idx < 0 {
@@ -76,35 +76,21 @@ func MoveLevel(level string, c Day) (string, string) {
 		return level, fmt.Sprintf("Tuần trước chỉ có %d tin study (cần ít nhất %d tin mới đánh giá được), nên giữ mức %s.",
 			c.Messages, minMessagesForRule, level)
 	}
-	downSummaries := c.Replies > 0 && 5*c.ViOpened >= 3*c.Replies
-	// With no English message M/E is undefined: the M/E clause of "down" and the whole "up" rule have nothing to judge,
-	// but V/R does not need an English message, so a week of only Vietnamese still goes down on summaries.
-	if c.English == 0 && !downSummaries {
+	if c.English == 0 {
 		return level, fmt.Sprintf("Tuần trước bạn không viết tin nào bằng tiếng Anh nên chưa có gì để đánh giá, giữ mức %s.", level)
 	}
-	var mPerE float64
-	var up, downMistakes bool
-	numbers := fmt.Sprintf("không có tin tiếng Anh nào, mở Tóm tắt tiếng Việt %d/%d reply, tra %d từ", c.ViOpened, c.Replies, c.Lookups)
-	if c.English > 0 {
-		mPerE = float64(c.Mistakes) / float64(c.English)
-		numbers = fmt.Sprintf("%s lỗi mỗi tin tiếng Anh, mở Tóm tắt tiếng Việt %d/%d reply, tra %d từ",
-			decimal(mPerE), c.ViOpened, c.Replies, c.Lookups)
-		up = 2*c.Mistakes <= c.English && 5*c.ViOpened <= c.Replies && 5*c.Lookups <= c.Replies
-		downMistakes = 2*c.Mistakes >= 3*c.English
-	}
+	mPerE := float64(c.Mistakes) / float64(c.English)
+	numbers := fmt.Sprintf("%s lỗi mỗi tin tiếng Anh, tra %d từ trên %d reply", decimal(mPerE), c.Lookups, c.Replies)
+	up := 2*c.Mistakes <= c.English && 5*c.Lookups <= c.Replies
+	down := 2*c.Mistakes >= 3*c.English
 	switch {
 	case up && idx == len(Levels)-1:
 		return level, fmt.Sprintf("Tuần trước bạn có %s, đủ tốt để lên mức, nhưng %s đã là mức cao nhất nên giữ %s.", numbers, level, level)
 	case up:
 		next := Levels[idx+1]
 		return next, fmt.Sprintf("Tuần trước bạn có %s, nên lên mức %s (từ %s).", numbers, next, level)
-	case downMistakes || downSummaries:
-		var why string
-		if downMistakes {
-			why = "lỗi nhiều (" + decimal(mPerE) + " mỗi tin tiếng Anh)"
-		} else {
-			why = "mở Tóm tắt tiếng Việt nhiều (" + decimal(float64(c.ViOpened)/float64(c.Replies)) + " mỗi reply)"
-		}
+	case down:
+		why := "lỗi nhiều (" + decimal(mPerE) + " mỗi tin tiếng Anh)"
 		if idx == 0 {
 			return level, fmt.Sprintf("Tuần trước bạn %s, cần hạ mức nhưng %s đã là mức thấp nhất nên giữ %s. (%s)", why, level, level, numbers)
 		}
