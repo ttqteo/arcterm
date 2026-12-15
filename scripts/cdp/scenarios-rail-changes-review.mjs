@@ -1,8 +1,7 @@
 // rail-changes-review: the Agent panel's Changes tab, reviewed and commented on in place (docs/superpowers/specs/
-// 2026-12-15-rail-changes-enhance-design.md, plan docs/superpowers/plans/2026-12-15-rail-changes-enhance.md). This file
-// holds the fixture and its first two steps (Task 2), the Reviewed steps 1-5 (Task 4), and the comment and one-commit
-// steps 6-13 (Task 6, which also registers the module in scenarios.mjs as RCR_KIT). No step ever presses Send: with no
-// live agent it would start a new one.
+// 2026-12-15-rail-changes-enhance-design.md). This file holds the fixture and its first two steps, the Reviewed steps
+// 1-5, and the comment and one-commit steps 6-13; scenarios.mjs registers it with RCR_KIT. No step ever presses Send:
+// with no live agent it would start a new one.
 //
 // The fixture is a temp repo (`main`, one seed commit) with a linked worktree on `feat/review`, the agent's checkout. One
 // pi agent works there (a Claude agent with no edits of its own lists no session files; a pi agent's list is its checkout
