@@ -166,7 +166,8 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                     onClick={toggleFold}
                     className={cn(
                         HALF,
-                        "pl-2 pr-[3px]",
+                        // a fixed width with the icon centered, so its focus ring and hover sit evenly around it
+                        "w-[26px] flex-none justify-center",
                         folded ? "bg-surface-selected text-primary" : "text-secondary"
                     )}
                 >
@@ -181,7 +182,7 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                     aria-haspopup="menu"
                     aria-expanded={open}
                     onClick={() => setOpen((v) => !v)}
-                    className={cn(HALF, "gap-[5px] pl-[3px] pr-2 text-secondary")}
+                    className={cn(HALF, "gap-[5px] pl-[2px] pr-2 text-secondary")}
                 >
                     {/* below 1200px the words go and the chevron stays, the title and aria-label still naming the mode:
                         at a 1000px window the bar pushed the window's Close past its edge (app-bar-narrow) */}
