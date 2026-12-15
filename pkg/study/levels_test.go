@@ -85,10 +85,10 @@ func TestLevelIndex(t *testing.T) {
 	}
 }
 
-// week builds one week's counters: M/E is the mistakes-per-English-message ratio, V/R the summaries opened per reply and
-// L/R the lookups per reply, so a case reads as the spec's rule does.
-func week(messages, english, mistakes, replies, vi, lookups int) Day {
-	return Day{Messages: messages, English: english, Mistakes: mistakes, Replies: replies, ViOpened: vi, Lookups: lookups}
+// week builds one week's counters: M/E is the mistakes-per-English-message ratio and L/R the lookups per reply, so a
+// case reads as the spec's rule does.
+func week(messages, english, mistakes, replies, lookups int) Day {
+	return Day{Messages: messages, English: english, Mistakes: mistakes, Replies: replies, Lookups: lookups}
 }
 
 func TestLevelMoveUp(t *testing.T) {
@@ -96,9 +96,9 @@ func TestLevelMoveUp(t *testing.T) {
 		name string
 		c    Day
 	}{
-		{"well under every bound", week(20, 20, 8, 10, 1, 1)},
-		{"exactly on the bounds (0.5, 0.2, 0.2)", week(20, 20, 10, 10, 2, 2)},
-		{"no replies at all", week(12, 12, 2, 0, 0, 0)},
+		{"well under every bound", week(20, 20, 8, 10, 1)},
+		{"exactly on the bounds (0.5, 0.2)", week(20, 20, 10, 10, 2)},
+		{"no replies at all", week(12, 12, 2, 0, 0)},
 	}
 	for _, c := range cases {
 		got, reason := MoveLevel(wshrpc.StudyLevel_Easy, c.c)
@@ -109,7 +109,7 @@ func TestLevelMoveUp(t *testing.T) {
 			t.Errorf("%s: reason %q should name both levels", c.name, reason)
 		}
 	}
-	if got, _ := MoveLevel(wshrpc.StudyLevel_Hard, week(20, 20, 8, 10, 1, 1)); got != wshrpc.StudyLevel_Native {
+	if got, _ := MoveLevel(wshrpc.StudyLevel_Hard, week(20, 20, 8, 10, 1)); got != wshrpc.StudyLevel_Native {
 		t.Errorf("Hard moved to %s, want Native", got)
 	}
 }
@@ -119,9 +119,8 @@ func TestLevelMoveUpNeedsEveryBound(t *testing.T) {
 		name string
 		c    Day
 	}{
-		{"mistakes just over 0.5 per message", week(20, 20, 11, 10, 1, 1)},
-		{"summaries just over 0.2 per reply", week(20, 20, 4, 10, 3, 1)},
-		{"lookups just over 0.2 per reply", week(20, 20, 4, 10, 1, 3)},
+		{"mistakes just over 0.5 per message", week(20, 20, 11, 10, 1)},
+		{"lookups just over 0.2 per reply", week(20, 20, 4, 10, 3)},
 	}
 	for _, c := range cases {
 		if got, _ := MoveLevel(wshrpc.StudyLevel_Easy, c.c); got != wshrpc.StudyLevel_Easy {
@@ -136,9 +135,8 @@ func TestLevelMoveDown(t *testing.T) {
 		c      Day
 		number string // the figure the reason must name
 	}{
-		{"mistakes exactly 1.5 per message", week(20, 20, 30, 10, 0, 0), "1,5"},
-		{"mistakes well over 1.5 per message", week(20, 20, 50, 10, 0, 0), "2,5"},
-		{"summaries exactly 0.6 per reply", week(20, 20, 4, 10, 6, 0), "6"},
+		{"mistakes exactly 1.5 per message", week(20, 20, 30, 10, 0), "1,5"},
+		{"mistakes well over 1.5 per message", week(20, 20, 50, 10, 0), "2,5"},
 	}
 	for _, c := range cases {
 		got, reason := MoveLevel(wshrpc.StudyLevel_Medium, c.c)
@@ -149,13 +147,13 @@ func TestLevelMoveDown(t *testing.T) {
 			t.Errorf("%s: reason %q should name %s", c.name, reason, c.number)
 		}
 	}
-	if got, _ := MoveLevel(wshrpc.StudyLevel_Native, week(20, 20, 30, 10, 0, 0)); got != wshrpc.StudyLevel_Hard {
+	if got, _ := MoveLevel(wshrpc.StudyLevel_Native, week(20, 20, 30, 10, 0)); got != wshrpc.StudyLevel_Hard {
 		t.Errorf("Native moved to %s, want Hard", got)
 	}
 }
 
 func TestLevelMoveKeepsInTheMiddle(t *testing.T) {
-	got, reason := MoveLevel(wshrpc.StudyLevel_Medium, week(20, 20, 18, 10, 3, 2))
+	got, reason := MoveLevel(wshrpc.StudyLevel_Medium, week(20, 20, 18, 10, 2))
 	if got != wshrpc.StudyLevel_Medium {
 		t.Errorf("moved to %s, want Medium kept", got)
 	}
@@ -165,66 +163,45 @@ func TestLevelMoveKeepsInTheMiddle(t *testing.T) {
 }
 
 func TestLevelMoveStopsAtTheEnds(t *testing.T) {
-	if got, reason := MoveLevel(wshrpc.StudyLevel_Easy, week(20, 20, 40, 10, 0, 0)); got != wshrpc.StudyLevel_Easy || reason == "" {
+	if got, reason := MoveLevel(wshrpc.StudyLevel_Easy, week(20, 20, 40, 10, 0)); got != wshrpc.StudyLevel_Easy || reason == "" {
 		t.Errorf("Easy asked to go down = %s, %q; want Easy kept with a reason", got, reason)
 	}
-	if got, reason := MoveLevel(wshrpc.StudyLevel_Native, week(20, 20, 0, 10, 0, 0)); got != wshrpc.StudyLevel_Native || reason == "" {
+	if got, reason := MoveLevel(wshrpc.StudyLevel_Native, week(20, 20, 0, 10, 0)); got != wshrpc.StudyLevel_Native || reason == "" {
 		t.Errorf("Native asked to go up = %s, %q; want Native kept with a reason", got, reason)
 	}
 }
 
 func TestLevelMoveTooFewMessagesKeeps(t *testing.T) {
-	got, reason := MoveLevel(wshrpc.StudyLevel_Medium, week(9, 9, 0, 9, 0, 0))
+	got, reason := MoveLevel(wshrpc.StudyLevel_Medium, week(9, 9, 0, 9, 0))
 	if got != wshrpc.StudyLevel_Medium {
 		t.Errorf("nine messages moved to %s, want the level kept", got)
 	}
 	if !strings.Contains(reason, "9") || !strings.Contains(reason, "10") {
 		t.Errorf("reason %q should name the 9 messages and the 10 needed", reason)
 	}
-	if got, _ := MoveLevel(wshrpc.StudyLevel_Medium, week(10, 10, 0, 10, 0, 0)); got != wshrpc.StudyLevel_Hard {
+	if got, _ := MoveLevel(wshrpc.StudyLevel_Medium, week(10, 10, 0, 10, 0)); got != wshrpc.StudyLevel_Hard {
 		t.Errorf("ten messages moved to %s, want the rule to apply (Hard)", got)
 	}
 }
 
 func TestLevelMoveWithNoEnglishMessagesKeeps(t *testing.T) {
-	got, reason := MoveLevel(wshrpc.StudyLevel_Easy, week(14, 0, 0, 12, 0, 0))
+	got, reason := MoveLevel(wshrpc.StudyLevel_Easy, week(14, 0, 0, 12, 0))
 	if got != wshrpc.StudyLevel_Easy || reason == "" {
 		t.Errorf("a week of only Vietnamese = %s, %q; want Easy kept with a reason", got, reason)
 	}
-}
-
-// With no English message M/E is undefined, so neither the M/E clause of "down" nor the "up" rule can fire; the V/R
-// clause does not need an English message and still moves the level down (spec "Levels and the Monday rule").
-func TestLevelMoveNoEnglishStillMovesDownOnSummaries(t *testing.T) {
-	got, reason := MoveLevel(wshrpc.StudyLevel_Medium, week(12, 0, 0, 10, 7, 0))
-	if got != wshrpc.StudyLevel_Easy {
-		t.Errorf("Medium with E=0 and V/R=0.7 moved to %s, want Easy", got)
-	}
-	if !strings.Contains(reason, "0,7") || !strings.Contains(reason, "Medium") || !strings.Contains(reason, "Easy") {
-		t.Errorf("reason %q should name V/R (0,7) and both levels", reason)
-	}
-	if got, _ := MoveLevel(wshrpc.StudyLevel_Medium, week(12, 0, 0, 10, 6, 0)); got != wshrpc.StudyLevel_Easy {
-		t.Errorf("Medium with E=0 and V/R exactly 0.6 moved to %s, want Easy", got)
-	}
-	if got, reason := MoveLevel(wshrpc.StudyLevel_Easy, week(12, 0, 0, 10, 7, 0)); got != wshrpc.StudyLevel_Easy || reason == "" {
-		t.Errorf("Easy with E=0 and V/R=0.7 = %s, %q; want Easy kept with a reason", got, reason)
-	}
-	// Just under the bound, and with no replies at all, the week has nothing to judge: keep.
-	if got, _ := MoveLevel(wshrpc.StudyLevel_Medium, week(12, 0, 0, 10, 5, 0)); got != wshrpc.StudyLevel_Medium {
-		t.Errorf("Medium with E=0 and V/R=0.5 moved to %s, want kept", got)
-	}
-	if got, _ := MoveLevel(wshrpc.StudyLevel_Medium, week(12, 0, 0, 0, 3, 0)); got != wshrpc.StudyLevel_Medium {
-		t.Errorf("Medium with E=0 and no replies moved to %s, want kept", got)
-	}
-	// No English message never moves the level up, however few lookups and summaries there are.
-	if got, _ := MoveLevel(wshrpc.StudyLevel_Easy, week(12, 0, 0, 10, 0, 0)); got != wshrpc.StudyLevel_Easy {
-		t.Errorf("Easy with E=0 moved to %s, want kept", got)
+	// With no English message M/E is undefined: the level moves neither down nor up, however many lookups there are
+	if got, _ := MoveLevel(wshrpc.StudyLevel_Medium, week(12, 0, 0, 10, 9)); got != wshrpc.StudyLevel_Medium {
+		t.Errorf("Medium with E=0 moved to %s, want kept", got)
 	}
 }
 
+// The reason names the week's numbers in Vietnamese, and no longer the summaries Chat stopped drawing.
 func TestLevelMoveReasonIsVietnamese(t *testing.T) {
-	_, reason := MoveLevel(wshrpc.StudyLevel_Easy, week(20, 20, 8, 10, 1, 1))
+	_, reason := MoveLevel(wshrpc.StudyLevel_Easy, week(20, 20, 8, 10, 1))
 	if !strings.Contains(reason, "tuần") && !strings.Contains(reason, "Tuần") {
 		t.Errorf("reason %q is not the Vietnamese template", reason)
+	}
+	if strings.Contains(reason, "Tóm tắt") {
+		t.Errorf("reason %q still names the Vietnamese summaries", reason)
 	}
 }

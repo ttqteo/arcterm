@@ -204,7 +204,6 @@ func (v Vault) Overview(weeks int) wshrpc.StudyOverview {
 	ov.EnglishPctLast = percent(last.English, last.Messages)
 	ov.MistakesPerMsg = ratio(this.Mistakes, this.English)
 	ov.MistakesPerMsgLast = ratio(last.Mistakes, last.English)
-	ov.ViOpened = this.ViOpened
 	ov.Replies = this.Replies
 	for d := range 7 {
 		day := v.Day(addDays(thisStart, d))
