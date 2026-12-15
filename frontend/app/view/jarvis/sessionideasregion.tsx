@@ -3,7 +3,9 @@
 //
 // The Brief's From your sessions region (docs/superpowers/specs/2026-11-26-session-ideas-design.md, board Brief-Region):
 // what a scan found in past sessions and nobody decided, a row per idea with what was said, Discuss, Keep and Drop, under a
-// header that says when it last scanned and starts the next. Before the first scan the region is not drawn: the offer card
+// header that says when it last scanned and starts the next. The rows sit in one folded group per project, an open group
+// drawing 20 at a time (docs/superpowers/specs/2026-12-15-session-ideas-list-design.md): thousands of ideas drawn at once
+// froze Jarvis for seconds each time it opened. Before the first scan the region is not drawn: the offer card
 // (Scan-States board 1) sits under the Ideas column instead, since nothing scans before the person asks. A scan that runs, one
 // that stopped part way and sessions about to be deleted unscanned are told inside the region, and the sessions a scan has read
 // fold at its end.
@@ -21,6 +23,7 @@ import { ChevronRight, CircleAlert, Lightbulb, LoaderCircle, TriangleAlert } fro
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
+    ideaGroupHead,
     ideaKeepTip,
     ideaKeepToast,
     ideaMeta,
@@ -46,7 +49,15 @@ import { CURSOR_RING, cursorAttrs, FAINT_TEXT, REGION_LABEL, ROW_BORDER, SMALL_B
 import { briefUndo } from "./briefundo";
 import { FilterMenu } from "./filtermenu";
 import { discussIdea, goThroughIdeas, ideaLaunchesAtom, launchedFor, openTabIds } from "./sessionideaslaunch";
-import { coverage, reviewRows } from "./sessionideasmodel";
+import {
+    coverage,
+    GROUP_PAGE,
+    groupName,
+    groupPage,
+    projectGroups,
+    reviewRows,
+    type ProjectGroup,
+} from "./sessionideasmodel";
 import {
     dropIdea,
     keepIdea,
@@ -66,6 +77,14 @@ const offerDismissedAtom = atom(false);
 
 // the project the offer's next scan reads (its Claude Code folder), null for every project: for this session of the app
 const offerProjectAtom = atom<string | null>(null);
+
+// the projects whose group the person opened: Jarvis unmounts when they leave it, and the groups they had open are open again
+// when they come back, for this session of the app. Every group starts folded.
+const openGroupsAtom = atom<ReadonlySet<string>>(new Set<string>());
+
+// a chevron that turns a quarter when its fold opens, on the region's short ease
+const CHEVRON_TURN =
+    "transition-transform duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
 // A request to land on the region (openref.ts sets the flag before the surface switches, so a Brief that mounts later still
 // finds it): scroll to the element, clear the request, and count the ideas as looked at (the Waiting line's seven days start
@@ -144,16 +163,27 @@ export function SessionIdeasRegion({ model, only }: { model: AgentsViewModel; on
 }
 
 function RegionBody({ model, data, only }: { model: AgentsViewModel; data: SessionIdeasData; only: ReactNode }) {
-    const rows = reviewRows(data);
+    const rows = useMemo(() => reviewRows(data), [data]);
+    const groups = useMemo(() => projectGroups(rows), [rows]);
+    const [openGroups, setOpenGroups] = useAtom(openGroupsAtom);
     const running = scanRunning(data.scan);
     const stop = running ? null : scanStopLine(data.scan);
     const leaving = leavingLine(data, Date.now());
     const progress = running && data.scan != null ? scanProgress(data.scan) : null;
     const launches = useAtomValue(ideaLaunchesAtom);
     const open = openTabIds(useAtomValue(model.agentsAtom), useAtomValue(model.pendingLaunchesAtom));
-    const items = rows.map((idea) => ({ idea, tab: launchedFor(idea.id, launches, open) }));
+    const tabOf = (id: string) => launchedFor(id, launches, open);
     // one agent has every idea here (a Go through, or a Discuss on the only one left): the header goes to it
-    const goTab = items.length > 0 && items.every((i) => i.tab === items[0].tab) ? items[0].tab : undefined;
+    const firstTab = rows.length > 0 ? tabOf(rows[0].id) : undefined;
+    const goTab = rows.every((i) => tabOf(i.id) === firstTab) ? firstTab : undefined;
+    const toggleGroup = (project: string) =>
+        setOpenGroups((was) => {
+            const next = new Set(was);
+            if (!next.delete(project)) {
+                next.add(project);
+            }
+            return next;
+        });
     const [starting, start] = useStarting(running);
     // until every project is scanned, Scan now and Retry read only the projects scanned one by one
     const scope = scopeNames(data);
@@ -292,13 +322,118 @@ function RegionBody({ model, data, only }: { model: AgentsViewModel; data: Sessi
                     </p>
                 ) : null}
                 <RevealRows
-                    rows={items}
-                    rowKey={(i) => i.idea.id}
-                    render={(i) => <IdeaRow model={model} idea={i.idea} tab={i.tab} />}
+                    rows={groups}
+                    rowKey={(g) => g.project}
+                    render={(g) => (
+                        <IdeaGroup
+                            model={model}
+                            group={g}
+                            open={openGroups.has(g.project)}
+                            onToggle={() => toggleGroup(g.project)}
+                            tabOf={tabOf}
+                        />
+                    )}
                 />
                 <ScannedFold data={data} />
             </div>
         </>
+    );
+}
+
+// One project's ideas: a head with the project, its count and the day of its newest idea, which opens and folds the group,
+// and under it, while it is open, the group's rows.
+function IdeaGroup({
+    model,
+    group,
+    open,
+    onToggle,
+    tabOf,
+}: {
+    model: AgentsViewModel;
+    group: ProjectGroup;
+    open: boolean;
+    onToggle: () => void;
+    tabOf: (ideaId: string) => string | undefined;
+}) {
+    const part = usePartMotion(rowReveal);
+    const head = ideaGroupHead(group);
+    return (
+        <div data-jarvis-sessionideas-group={group.project} className="flex flex-col">
+            <button
+                type="button"
+                data-jarvis-sessionideas-group-head
+                aria-expanded={open}
+                onClick={onToggle}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] border-b border-edge-faint px-2.5 py-[9px] text-left hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            >
+                <ChevronRight
+                    size={10}
+                    aria-hidden
+                    className={cn("flex-none text-muted", CHEVRON_TURN, open && "rotate-90")}
+                />
+                <span
+                    data-jarvis-sessionideas-group-name
+                    title={groupName(group.project)}
+                    className="min-w-0 truncate text-[12.5px] font-semibold text-primary"
+                >
+                    {groupName(group.project)}
+                </span>
+                <span data-jarvis-sessionideas-group-count className="flex-none text-[11px] tabular-nums text-ink-mid">
+                    {head.count}
+                </span>
+                <span className="flex-1" />
+                <span data-jarvis-sessionideas-group-newest className="flex-none text-[11px] text-muted">
+                    {head.newest}
+                </span>
+            </button>
+            <AnimatePresence initial={false}>
+                {open ? (
+                    <motion.div key="rows" {...part}>
+                        <GroupRows model={model} group={group} tabOf={tabOf} />
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
+        </div>
+    );
+}
+
+// An open group's rows, GROUP_PAGE at a time. How many it shows lives here, mounted only while the group is open: each visit
+// to Jarvis, and each time the group opens, starts again at GROUP_PAGE. `keys` are all the group's rows, so the rows Show more
+// adds are a disclosure that springs open (RevealRows), not a batch shown at once, as is the row that moves up when a Keep or
+// a Drop takes one out.
+function GroupRows({
+    model,
+    group,
+    tabOf,
+}: {
+    model: AgentsViewModel;
+    group: ProjectGroup;
+    tabOf: (ideaId: string) => string | undefined;
+}) {
+    const [shown, setShown] = useState(GROUP_PAGE);
+    const page = groupPage(group, shown);
+    const keys = useMemo(() => group.rows.map((i) => i.id), [group.rows]);
+    return (
+        <div className="flex flex-col pl-5">
+            <RevealRows
+                rows={page.rows}
+                rowKey={(i) => i.id}
+                keys={keys}
+                render={(i) => <IdeaRow model={model} idea={i} tab={tabOf(i.id)} />}
+            />
+            <Panel show={page.more != null}>
+                <div className="flex px-2.5 py-2">
+                    <button
+                        type="button"
+                        data-jarvis-sessionideas-more
+                        onClick={() => setShown((n) => n + GROUP_PAGE)}
+                        className={SMALL_BTN}
+                    >
+                        {page.more}
+                    </button>
+                </div>
+            </Panel>
+        </div>
     );
 }
 
@@ -341,14 +476,7 @@ function IdeaRow({ model, idea, tab }: { model: AgentsViewModel; idea: SessionId
                         onClick={() => setSaid(!said)}
                         className="flex flex-none cursor-pointer items-center gap-[3px] text-[11px] font-semibold text-accent-soft hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                        <ChevronRight
-                            size={9}
-                            aria-hidden
-                            className={cn(
-                                "transition-transform duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-                                said && "rotate-90"
-                            )}
-                        />
+                        <ChevronRight size={9} aria-hidden className={cn(CHEVRON_TURN, said && "rotate-90")} />
                         What was said
                     </button>
                 </span>
@@ -472,10 +600,7 @@ function ScannedFold({ data }: { data: SessionIdeasData }) {
                 <ChevronRight
                     size={10}
                     aria-hidden
-                    className={cn(
-                        "flex-none text-muted transition-transform duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-                        open && "rotate-90"
-                    )}
+                    className={cn("flex-none text-muted", CHEVRON_TURN, open && "rotate-90")}
                 />
                 <span className="text-[12px] font-semibold text-secondary">Sessions scanned</span>
                 <CoverageBar parts={legend} />

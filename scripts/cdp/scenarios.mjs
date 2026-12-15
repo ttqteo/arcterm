@@ -52162,18 +52162,25 @@ const chatFork = {
                 const el = ${you(1)};
                 const copy = el?.querySelector("[data-chat-copy]") ?? null;
                 const fork = el?.querySelector("[data-chat-fork]") ?? null;
+                // the time it was sent leads the strip under your bubble and ends the one under a reply, the full time on hover
+                const ago = copy?.firstElementChild;
+                const replyAgo = (${prose(1)})?.querySelector("[data-chat-copy]")?.lastElementChild;
                 return {
                     copy: !!copy,
                     fork: !!fork,
                     together: !!copy && !!fork && copy.contains(fork),
                     opacity: copy ? Number(getComputedStyle(copy).opacity) : null,
                     text: (el?.textContent ?? "").trim(),
+                    ago: ago?.hasAttribute("data-chat-sent-ago") ? ago.textContent : null,
+                    agoTitle: ago?.getAttribute("title") ?? "",
+                    replyAgo: replyAgo?.hasAttribute("data-chat-sent-ago") ? replyAgo.textContent : null,
                 };
             })()`);
             await h.shot("cdp-shots/chat-fork-1-hover.png");
             rec(
-                "1. hovering your second message shows Copy and the fork button in one strip",
-                loaded && hovered && strip.copy && strip.fork && strip.together && strip.opacity > 0.9 && strip.text.includes(CF_QUESTIONS[1]),
+                "1. hovering your second message shows Copy and the fork button in one strip, led by \"1 hour ago\" (its full time on hover); a reply's strip ends with its own",
+                loaded && hovered && strip.copy && strip.fork && strip.together && strip.opacity > 0.9 && strip.text.includes(CF_QUESTIONS[1]) &&
+                    strip.ago === "1 hour ago" && /\d{4}/.test(strip.agoTitle) && strip.replyAgo === "1 hour ago",
                 { loaded, asleep, hovered, ...strip }
             );
 

@@ -47,7 +47,13 @@ import { getApi } from "@/app/store/global";
 import { parseBoardForward } from "@/app/view/boards/boardforwardmarker";
 import { openOrPeek } from "@/app/view/jarvis/openref";
 import { useChatStudy } from "@/app/view/study/chatstudystore";
-import { chatStudyAfter, chatStudyBefore } from "@/app/view/study/chatstudyview";
+import {
+    ChatListenContext,
+    ListenSlot,
+    chatStudyAfter,
+    chatStudyBefore,
+    useChatListen,
+} from "@/app/view/study/chatstudyview";
 import { isWindows } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type Atom } from "jotai";
@@ -76,6 +82,7 @@ import {
     useMemo,
     useRef,
     useState,
+    useSyncExternalStore,
     type ReactNode,
 } from "react";
 import { parseMarks } from "../../../../claude/skim-mod/hooks/highlight-core";
@@ -174,6 +181,7 @@ import {
     type RunCardSlot,
     type RunEnded,
 } from "./chatruncards";
+import { minuteNow, sentAgo, sentAtTitle, subscribeMinute } from "./chatsentago";
 import { withMarks } from "./chatskim";
 import { useSkimFold } from "./chatskimstore";
 import { placeStepLists, stepsPartKey, type AgentNow } from "./chatsteplist";
@@ -281,32 +289,40 @@ function Caret({ open }: { open: boolean }) {
 // Beside it, Add to initiative… (`onAddInitiative`, given only in a live Claude agent's Chat: opens an initiative card
 // from this message, chatinitiativecard.tsx) and Fork from here (`onFork`, given only where the item points at a
 // transcript record of a forkable session), and under a reply ⚖ Judge this reply (`judgeFrom`: the record uuid the pair
-// starts from, "" for the agent's latest; given only on the parts chatjudgereply.ts names). The row stays drawn while the
-// menu of its ⚖ is open.
+// starts from, "" for the agent's latest; given only on the parts chatjudgereply.ts names), and last, under the last text of
+// an English study reply, Listen (`listenFrom`, chatstudyview.tsx ListenSlot). The row stays drawn while the menu of its ⚖ is
+// open and while its Listen reads. When the message has a time (`at`), the row says how long ago it was sent (SentAgo): at
+// its start under your bubble, at its end under a reply, so it sits on the outer side of the buttons either way.
 function BubbleCopy({
     text,
     align,
+    at,
     onFork,
     onAddInitiative,
     judgeFrom,
     unreadFrom,
+    listenFrom,
 }: {
     text: string;
     align: "left" | "right";
+    at?: number;
     onFork?: () => void;
     onAddInitiative?: () => void;
     judgeFrom?: string;
     // the item key of an agent reply: Mark unread from here (MarkUnreadContext) on its turn
     unreadFrom?: string;
+    // the item key of an agent reply, on its last text: Listen when study keeps it (ChatListenContext)
+    listenFrom?: string;
 }) {
     return (
         <div
             data-chat-copy
             className={cn(
-                "absolute top-full z-10 mt-0 flex items-center rounded-md bg-surface opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-chat-judge-reply][aria-expanded=true]]:opacity-100 motion-reduce:transition-none",
+                "absolute top-full z-10 mt-0 flex items-center rounded-md bg-surface opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-chat-judge-reply][aria-expanded=true]]:opacity-100 has-[[data-chat-study-listen][aria-pressed=true]]:opacity-100 motion-reduce:transition-none",
                 align === "left" ? "left-1" : "right-1"
             )}
         >
+            {at != null && align === "right" ? <SentAgo at={at} /> : null}
             <CopyButton title="Copy" content={text} className="p-1 text-[12px]" />
             {onAddInitiative ? (
                 <button
@@ -348,7 +364,24 @@ function BubbleCopy({
             ) : null}
             {unreadFrom !== undefined ? <MarkUnreadButton itemKey={unreadFrom} /> : null}
             {judgeFrom !== undefined ? <JudgeReplyButton from={judgeFrom} /> : null}
+            {listenFrom !== undefined ? <ListenSlot itemKey={listenFrom} /> : null}
+            {at != null && align === "left" ? <SentAgo at={at} /> : null}
         </div>
+    );
+}
+
+// "3 minutes ago" in the row under a message, the full date and time on hover. It reads the shared minute clock
+// (chatsentago.ts), not the item: an item's element is kept while the item is unchanged, and the label must still move on.
+function SentAgo({ at }: { at: number }) {
+    const now = useSyncExternalStore(subscribeMinute, minuteNow);
+    return (
+        <span
+            data-chat-sent-ago
+            title={sentAtTitle(at)}
+            className="select-none whitespace-nowrap px-1.5 text-[11px] text-muted tabular-nums"
+        >
+            {sentAgo(at, now)}
+        </span>
     );
 }
 
@@ -866,6 +899,7 @@ function YouBubble({
                         <BubbleCopy
                             text={words}
                             align="right"
+                            at={item.at}
                             onFork={fork != null ? () => onFork?.(fork) : undefined}
                             onAddInitiative={initiative != null ? () => onAddInitiative?.(initiative) : undefined}
                         />
@@ -1392,9 +1426,11 @@ export function ChatConversation({
         () => (agentId != null ? judgeKeysByItem(agentId, items, judges) : NO_JUDGE_KEYS),
         [agentId, items, judges]
     );
-    // English study mode (chatstudy.ts): the toggle line over a message, the correction under one of yours and the summaries
-    // under a reply, as rows of their own beside the item's row, never inside its cached element (chatstudyview.tsx)
+    // English study mode (chatstudy.ts): the toggle line over a message and the correction under one of yours, as rows of
+    // their own beside the item's row, never inside its cached element (chatstudyview.tsx); a reply's Listen is in the row
+    // of buttons under it, reached through ChatListenContext
     const study = useChatStudy(agent, items);
+    const listen = useChatListen(study);
     // The judge rounds this agent started (pairmark.ts): a ⚖ line under the reply each began from, as rows of their own
     // after the item's row (like the judge line above, never inside the item's cached element), and the bar on the left of
     // the rows each round covers. The pairs are the agent's own, live ones and the project's ended ones; the words are
@@ -2510,10 +2546,12 @@ export function ChatConversation({
                         <BubbleCopy
                             text={copyText}
                             align="left"
+                            at={part.at}
                             onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
                             onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
                             judgeFrom={judgeParts.get(key)}
                             unreadFrom={item.key}
+                            listenFrom={p === item.parts.map((q) => q.kind).lastIndexOf("prose") ? item.key : undefined}
                         />
                     </div>
                 );
@@ -3166,19 +3204,21 @@ export function ChatConversation({
     // own beside it, in the same Chats (a live agent's: the buttons are drawn only where judgeParts names a reply)
     return (
         <MarkUnreadContext.Provider value={unreadAgentId != null ? markUnread : null}>
-            <ChatStepsHost placed={stepLists}>
-                <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
-                    {canAddInitiative ? (
-                        <JudgeReplyHost model={model!} agent={agent!}>
-                            <ChatInitiativeHost agent={agent!} model={model!}>
-                                {body}
-                            </ChatInitiativeHost>
-                        </JudgeReplyHost>
-                    ) : (
-                        body
-                    )}
-                </ChatPairHost>
-            </ChatStepsHost>
+            <ChatListenContext.Provider value={listen}>
+                <ChatStepsHost placed={stepLists}>
+                    <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
+                        {canAddInitiative ? (
+                            <JudgeReplyHost model={model!} agent={agent!}>
+                                <ChatInitiativeHost agent={agent!} model={model!}>
+                                    {body}
+                                </ChatInitiativeHost>
+                            </JudgeReplyHost>
+                        ) : (
+                            body
+                        )}
+                    </ChatPairHost>
+                </ChatStepsHost>
+            </ChatListenContext.Provider>
         </MarkUnreadContext.Provider>
     );
 }

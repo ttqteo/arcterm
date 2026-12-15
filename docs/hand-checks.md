@@ -53,6 +53,18 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   stays staged when a link in Chat is pressed. When a fork cannot answer and sonnet takes over, or a follow-up is answered by another engine, the head's
   label changes in place (from "session fork" to "sonnet") with no jump in the feed; an earlier answer gains its small
   engine label, and "Ask the whole session" opens under a sleeping agent's sonnet answer and closes when the chat goes on.
+- [ ] (arcterm) **From your sessions: groups open and fold on the spring, and Jarvis opens without a freeze**
+  (`IdeaGroup`, `GroupRows` in `sessionideasregion.tsx`; unit tests and the typecheck only, scenario
+  `sessionideas-brief` steps 1 and 15 were written but not run, and no motion was watched). With your real ideas in
+  review, leave Jarvis and open it: no long pause, and the region shows one folded row per project, newest first. Click
+  a project: its chevron turns and its first 20 ideas open on the spring; Show 20 more springs the next 20 in one by
+  one. Keep or Drop one: its row folds away and the next idea opens at the bottom. Leave Jarvis and come back: the
+  project is open again, at 20. Click its head: the group folds on the spring.
+- [ ] (arcterm) **Listen is an icon in the row of buttons under a study reply** (`ListenSlot` in `chatstudyview.tsx`,
+  `BubbleCopy` in `chatconversation.tsx`; not run in the app, and `study-chat` steps 6, 7 and 17 not run). With English
+  study on, point at a reply: a speaker icon ends the row after ⚖, and no Listen line sits under the reply. Click it:
+  the icon turns to a square and the row stays shown when the pointer leaves; click again to stop. A reply with text
+  in several parts has one icon, under its last part. Run `task verify:ui -- study-chat` for the What's new shot too.
 - [ ] (arcterm) **An Agent list row's checkbox shows only on the row's left end** (`PickSlot` in `agenttree.tsx`;
   not run in the app). Point at an agent row's name: the status mark stays and no checkbox shows. Point at the row's
   left end: the checkbox shows on a tinted square, and a click there picks the row. In select mode every row shows it.
