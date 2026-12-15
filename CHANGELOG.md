@@ -44,6 +44,9 @@ and a picture given to a line that is not big.
 - Jarvis's From your sessions groups its ideas by project, the project with the newest idea first. Click a project to
   see its ideas, 20 at a time, with Show 20 more under them. The projects you opened stay open when you come back to
   Jarvis.
+- In English study mode, Listen is now a speaker icon in the row of buttons under a reply, next to Copy and ⚖. It no
+  longer takes a line of its own under every reply. The row stays shown while the reply is read, so Stop is easy to
+  reach.
 
 ### Fixed
 

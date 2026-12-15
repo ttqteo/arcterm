@@ -199,11 +199,8 @@ const rowOfExpr = (agentId, needle) => `((layer) => {
     return rows.find((el) => el.textContent.includes(${JSON.stringify(needle)})) ?? null;
 })(${layerOf(agentId)})`;
 
-// the row under a reply drawn right after the row of `needle`, or null
-const replyRowOfExpr = (agentId, needle) => `((row) => {
-    const next = row?.nextElementSibling;
-    return next?.hasAttribute("data-chat-study-reply") ? next : null;
-})(${rowOfExpr(agentId, needle)})`;
+// the Listen button in the row of buttons under the reply whose text holds `needle`, or null
+const listenButtonOfExpr = (agentId, needle) => `(${rowOfExpr(agentId, needle)})?.querySelector("[data-chat-copy] [data-chat-study-listen]") ?? null`;
 
 // the row of the item whose text holds `needle`, and what is drawn right before and after it, as one object (null when the
 // item is not drawn).
@@ -214,7 +211,8 @@ const readExpr = (agentId, needle) => `(() => {
     const next = row.nextElementSibling;
     const prev = row.previousElementSibling;
     const you = next?.hasAttribute("data-chat-study-you") ? next : null;
-    const reply = next?.hasAttribute("data-chat-study-reply") ? next : null;
+    // Listen is in the reply's own row of buttons (the last one, [data-chat-copy]), not in a row after it
+    const listenBtn = row.querySelector("[data-chat-copy] [data-chat-study-listen]");
     const mark = prev?.hasAttribute("data-chat-study-mark") ? prev : null;
     const folds = (el) => [...(el?.querySelectorAll("[data-chat-study-fold]") ?? [])].map((b) => ({
         id: b.getAttribute("data-chat-study-fold"),
@@ -267,12 +265,14 @@ const readExpr = (agentId, needle) => `(() => {
                 more: t.querySelector("[data-chat-study-more]")?.getAttribute("data-tip") ?? null,
             };
         })(),
-        reply: reply
+        reply: listenBtn
             ? {
-                  text: flat(reply),
-                  folds: folds(reply).length,
-                  listen: flat(reply.querySelector("[data-chat-study-listen]")),
-                  height: Math.round(reply.getBoundingClientRect().height),
+                  listen: listenBtn.getAttribute("aria-label"),
+                  // how many buttons carry Listen in this reply: one, on its last text
+                  count: row.querySelectorAll("[data-chat-study-listen]").length,
+                  // Listen is the last button of its row
+                  last: listenBtn.parentElement?.lastElementChild === listenBtn,
+                  width: Math.round(listenBtn.getBoundingClientRect().width),
               }
             : null,
         mark: mark ? flat(mark) : null,
@@ -285,9 +285,7 @@ const readExpr = (agentId, needle) => `(() => {
 const listenExpr = (agentId) => `(() => {
     const flat = ${FLAT};
     const row = ${rowOfExpr(agentId, L_P1)};
-    const next = row?.nextElementSibling;
-    const under = next?.hasAttribute("data-chat-study-reply") ? next : null;
-    const btn = under?.querySelector("[data-chat-study-listen]") ?? null;
+    const btn = row?.querySelector("[data-chat-copy] [data-chat-study-listen]") ?? null;
     const fx = window.${SPEECH_KEY};
     // the token's own colour as the page resolves it, so a theme that moves --color-accentbg moves both sides
     const probe = document.createElement("div");
@@ -300,7 +298,9 @@ const listenExpr = (agentId) => `(() => {
         button: btn
             ? {
                   state: btn.getAttribute("data-state"),
-                  label: flat(btn),
+                  label: btn.getAttribute("aria-label"),
+                  // the row of buttons is shown (opacity 1) without a hover while the reply is read
+                  shown: getComputedStyle(btn.closest("[data-chat-copy]")).opacity === "1",
                   pressed: btn.getAttribute("aria-pressed"),
                   disabled: btn.getAttribute("aria-disabled"),
               }
@@ -662,23 +662,25 @@ export default function (kit) {
                 );
             });
 
-            // 6. under a reply, only Listen: the reply's note is an old one that still holds its two summaries
+            // 6. Listen is an icon in the reply's own row of buttons, and nothing of study's is drawn under the reply: the
+            // reply's note is an old one that still holds its two summaries
             await run("6. reply listen", async (name) => {
                 const got = await read(REPLY);
                 await shot(h, "6-reply-listen");
                 rec(
-                    `${name}: under the reply, [data-chat-study-reply] holds the Listen button alone: no [data-chat-study-fold], and none of the old note's In short or Tóm tắt tiếng Việt text`,
+                    `${name}: the reply's row of buttons ([data-chat-copy]) ends with one [data-chat-study-listen] labelled Listen, an icon (under 30 px wide); no study row follows the reply, so none of the old note's In short or Tóm tắt tiếng Việt is drawn`,
                     got?.reply != null &&
                         got.reply.listen === "Listen" &&
-                        got.reply.text === "Listen" &&
-                        got.reply.folds === 0 &&
-                        !got.reply.text.includes(SHORT.slice(0, 16)) &&
-                        !got.reply.text.includes(VI.slice(0, 16)),
+                        got.reply.count === 1 &&
+                        got.reply.last === true &&
+                        got.reply.width > 0 &&
+                        got.reply.width < 30 &&
+                        got.studyAfter === false,
                     got
                 );
             });
 
-            // 7. Settings → Appearance → Chat's Listen switch: off closes the row under the reply, on brings it back
+            // 7. Settings → Appearance → Chat's Listen switch: off takes Listen out of the reply's row, on brings it back
             await run("7. listen off", async (name) => {
                 const set = (on) =>
                     AC.agentPage(
@@ -697,8 +699,13 @@ export default function (kit) {
                 await polishNap(500);
                 const on = await read(REPLY);
                 rec(
-                    `${name}: chatListenOnAtom off writes chat.listen=false and the row under the reply closes; on brings Listen back at its full height`,
-                    stored === "false" && gone && off?.studyAfter === false && back && (on?.reply?.height ?? 0) >= 20,
+                    `${name}: chatListenOnAtom off writes chat.listen=false and Listen leaves the reply's row of buttons; on brings it back as the row's last button`,
+                    stored === "false" &&
+                        gone &&
+                        off?.reply == null &&
+                        off?.studyAfter === false &&
+                        back &&
+                        on?.reply?.last === true,
                     { stored, gone, off, back, on }
                 );
             });
@@ -887,10 +894,10 @@ export default function (kit) {
                 );
             });
 
-            // 17. Listen under a reply: the reply's text blocks read aloud in order, the block being read tinted, the code
+            // 17. Listen in the row under a reply: the reply's text blocks read aloud in order, the block being read tinted, the code
             // block between the two paragraphs passed over without a word, and Stop. Step 16 left the agent's Chat on screen.
             await run("17. listen", async (name) => {
-                const BUTTON = `${replyRowOfExpr(A, L_P1)}?.querySelector("[data-chat-study-listen]")`;
+                const BUTTON = listenButtonOfExpr(A, L_P1);
                 const listen = () => h.ev(listenExpr(A));
                 const spoke = await installSpeech(h);
                 const ready = await polishWaitFor(h, `${listenExpr(A)}.button != null`, WAIT_MS);
@@ -902,14 +909,15 @@ export default function (kit) {
                 await polishNap(300);
                 const first = await listen();
                 await shot(h, "17-listen-playing");
-                // What's new's picture of this feature (CHANGELOG's big line): the reply, its tinted paragraph and its Listen row
+                // What's new's picture of this feature (CHANGELOG's big line): the reply, its tinted paragraph and its row of
+                // buttons with Stop, shown while the reply is read
                 const area = await h.ev(`(() => {
                     const row = ${rowOfExpr(A, L_P1)};
-                    const next = row?.nextElementSibling;
-                    if (!row || !next) return null;
+                    const bar = row?.querySelector("[data-chat-copy]:has([data-chat-study-listen])");
+                    if (!row || !bar) return null;
                     const a = row.getBoundingClientRect();
-                    const b = next.getBoundingClientRect();
-                    return { key: row.getAttribute("data-chat-item"), width: Math.round(Math.max(a.width, b.width)), height: Math.round(b.bottom - a.top) };
+                    const b = bar.getBoundingClientRect();
+                    return { key: row.getAttribute("data-chat-item"), width: Math.round(a.width), height: Math.round(Math.max(a.bottom, b.bottom) - a.top) };
                 })()`);
                 if (area != null) {
                     // the shot's area runs from the reply's corner, 24 px up and left of it: size adds the same 24 px at the far sides
@@ -941,7 +949,7 @@ export default function (kit) {
                     s.speaking[0].bg === s.tint &&
                     s.speaking[0].radius === "4px";
                 rec(
-                    `${name}: the reply's row has [data-chat-study-listen] reading Listen; a click makes it data-state=playing, aria-pressed and reading Stop; the first utterance is the first paragraph at rate 0.9 and that paragraph wears data-study-speaking (tinted, 4px radius); firing its onend moves the tint to the second paragraph and speaks it, with no utterance for the code block; Stop clears every data-study-speaking, records one cancel and reads Listen again`,
+                    `${name}: the reply's row of buttons has [data-chat-study-listen] labelled Listen; a click makes it data-state=playing, aria-pressed and labelled Stop; the first utterance is the first paragraph at rate 0.9 and that paragraph wears data-study-speaking (tinted, 4px radius); firing its onend moves the tint to the second paragraph and speaks it, with no utterance for the code block; Stop clears every data-study-speaking, records one cancel and reads Listen again`,
                     spoke === true &&
                         ready &&
                         idle.button?.state === "idle" &&
