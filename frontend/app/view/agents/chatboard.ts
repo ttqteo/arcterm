@@ -231,13 +231,19 @@ export function boardCardView(
 // ---- the chip ----
 
 /** Pure: the chip over a question forwarded from a board: `from Auth flow · on Login box, Token store`, with no
- *  `· on …` when nothing was selected. */
+ *  `· on …` when nothing was selected. Over an answer typed into an answer box it reads `answer on Survey · to How many
+ *  runs a day?` (`answer on Survey` for a box that asked nothing). */
 export function forwardChip(forward: BoardForward): string {
+    if (forward.answerTo !== undefined) {
+        return forward.answerTo === ""
+            ? `answer on ${forward.board}`
+            : `answer on ${forward.board} · to ${forward.answerTo}`;
+    }
     return forward.on === "" ? `from ${forward.board}` : `from ${forward.board} · on ${forward.on}`;
 }
 
-/** Pure: your words in a message that may be a question forwarded from a board: the message without its marker line.
- *  Any other message is its own words. */
+/** Pure: your words in a message that may be a question or an answer forwarded from a board: the message without its
+ *  marker line. Any other message is its own words. */
 export function wordsOf(text: string): string {
     return parseBoardForward(text)?.question ?? text;
 }
