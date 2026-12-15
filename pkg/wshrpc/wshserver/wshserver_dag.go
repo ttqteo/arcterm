@@ -253,6 +253,10 @@ func postLeadHandoff(ctx context.Context, channelId string, owner *waveobj.Run) 
 
 func (ws *WshServer) DagSubmitCommand(ctx context.Context, data wshrpc.CommandDagSubmitData) (*waveobj.TaskGroup, error) {
 	var plan jarvis.Plan
+	// a grant lifts the round cap and nothing else: sent with no round it would be ignored without a word
+	if strings.TrimSpace(data.Granted) != "" && !data.Round {
+		return nil, fmt.Errorf("granted goes with round: a grant is only for a fix round past the last")
+	}
 	if data.Round {
 		// a fix round implements the run's spec; its plan brings no spec of its own
 		data.SpecPath = ""
@@ -399,7 +403,7 @@ func (ws *WshServer) DagSubmitCommand(ctx context.Context, data wshrpc.CommandDa
 	if run.LandPath != "" && run.DagORef == "" {
 		ctx = context.WithoutCancel(ctx)
 		setupCtx := jobobject.WithOwner(ctx, jobobject.Owner{Kind: jobobject.OwnerKind_RunCmd, Id: run.ID, Cmd: orchestrate.PlanCmd_Setup})
-		if tail, _, err := orchestrate.PrepareTree(setupCtx, run.LandPath, plan.Setup); err != nil {
+		if tail, _, err := orchestrate.PrepareLandingTree(setupCtx, run.LandPath, plan.Setup); err != nil {
 			return nil, &setupFailedError{landPath: run.LandPath, command: plan.Setup, tail: tail, err: err}
 		}
 	}
@@ -493,7 +497,7 @@ func submitFixRound(ctx context.Context, run *waveobj.Run, data wshrpc.CommandDa
 	}
 	// checked before the snapshot too: a refused round must not commit its plan into a landing tree the final
 	// stage may be running in
-	if err := orchestrate.CheckFixRound(g); err != nil {
+	if err := orchestrate.CheckFixRound(g, data.Granted); err != nil {
 		return nil, err
 	}
 	if err := orchestrate.CheckFixPlanCommands(g, plan.Verify, plan.Setup, plan.Check, plan.Final); err != nil {
@@ -505,13 +509,17 @@ func submitFixRound(ctx context.Context, run *waveobj.Run, data wshrpc.CommandDa
 	planPath := data.PlanPath
 	// committed like the run's plan, so each fix task reads the version it was submitted with
 	if run.LandPath != "" {
-		rels, err := orchestrate.SnapshotDocs(ctx, run.LandPath, run.ID, data.Title, data.PlanPath)
+		inTree, err := orchestrate.FixPlanInTree(ctx, run.LandPath, g.PlanPath, g.Final.Round, data.PlanPath)
+		if err != nil {
+			return nil, fmt.Errorf("copying the fix plan %s into wave/%s: %w", data.PlanPath, run.ID, err)
+		}
+		rels, err := orchestrate.SnapshotDocs(ctx, run.LandPath, run.ID, data.Title, inTree)
 		if err != nil {
 			return nil, fmt.Errorf("committing the fix plan to wave/%s: %w", run.ID, err)
 		}
 		planPath = rels[0]
 	}
-	stored, err := orchestrate.AppendRound(ctx, g.OID, planPath, data.Tasks)
+	stored, err := orchestrate.AppendRound(ctx, g.OID, planPath, data.Tasks, data.Granted)
 	if err != nil {
 		return nil, err
 	}

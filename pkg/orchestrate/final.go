@@ -64,8 +64,9 @@ func couldNotVerifyItem(label, cmd, out string) string {
 	return fmt.Sprintf("%s `%s` could not verify: %s", label, cmd, reason)
 }
 
-// MaxFinalRounds is how many times the final stage runs on one dag: the first, and one fix round.
-const MaxFinalRounds = 2
+// MaxFinalRounds is how many times the final stage runs on one dag without the human: the first, and two fix rounds.
+// The human can grant one more round after each failed last round (CheckFixRound).
+const MaxFinalRounds = 3
 
 // FinalTimeout bounds the Final command. A dev-app check boots the app first (up to 10 minutes) and then
 // runs its scenarios, so it is longer than Verify's.
@@ -429,10 +430,17 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	step(FinalStep_Final, func(progress planProgress) (bool, string) {
 		finalCtx := jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Final", Always: true, Peak: memgate.DevBytes})
 		exit, tail, err = runFinalCommand(withRunCmdOwner(finalCtx, owner.ID, PlanCmd_Final, ""), tree, g.FinalCmd, g.Final.OutDir, finalCommandTimeout, progress)
+		// whatever the exit: a failing scenario's screenshots are the ones worth seeing
+		res.shots, res.shotsManifest = readFinalShots(dagID, g.Final.OutDir)
+		// a failure leads with the steps the manifest marks failed, which the tail may have lost: the kept output and
+		// the stage's detail, which the lead's wake carries, both name them. The last line stays the command's own.
+		if exit != 0 && exit != FinalExitUnverified {
+			if failing := failingFinalSteps(res.shots); failing != "" {
+				tail = failing + "\n…\n" + tail
+			}
+		}
 		return err == nil && exit == 0, tail
 	})
-	// whatever the exit: a failing scenario's screenshots are the ones worth seeing
-	res.shots, res.shotsManifest = readFinalShots(dagID, g.Final.OutDir)
 	switch {
 	case err != nil:
 		res.detail = fmt.Sprintf("Final `%s` failed (%s):\n%s", g.FinalCmd, commandReason(err), tail)
@@ -932,7 +940,18 @@ func freeFinalTreeDir(held string) string {
 // cleanup removes a tree the stage made.
 func finalTree(ctx context.Context, g *waveobj.TaskGroup, owner *waveobj.Run) (string, func(), error) {
 	if owner.LandPath != "" {
-		if err := checkLandingTree(ctx, owner); err != nil {
+		if err := restoreLandingTree(ctx, owner, g.Setup); err != nil {
+			return "", nil, err
+		}
+		// the last merge skips its own Verify for this stage's, so a lane it landed that changed the dependency
+		// manifests is installed here
+		if err := finalSetup(ctx, g, owner, "landing tree", func(setupCtx context.Context) error {
+			why, _, err := refreshLandingDeps(setupCtx, owner.LandPath, g.Setup)
+			if why != "" {
+				log.Printf("dag %s: ran Setup again in the landing tree %s before the final stage: %s", g.OID, owner.LandPath, why)
+			}
+			return err
+		}); err != nil {
 			return "", nil, err
 		}
 		return owner.LandPath, func() {}, nil
@@ -970,24 +989,34 @@ func finalTree(ctx context.Context, g *waveobj.TaskGroup, owner *waveobj.Run) (s
 			log.Printf("dag %s: removing the final tree: %v", g.OID, err)
 		}
 	}
-	// advanceFinal runs this under the dag lock, so a pause cuts the Setup off like a task's, and it bounds the Setup's
-	// slot wait (withSlotWait); runFinalSteps runs it off the lock and lets it wait
-	setupCtx, endSetup := dagSetupCtx(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Setup · final tree"}), owner.ID, PlanCmd_Setup, ""), g.OID)
-	_, _, err = PrepareTree(setupCtx, wt, g.Setup)
-	pausedMidSetup := setupCut(setupCtx)
-	endSetup()
-	if err != nil {
+	if err := finalSetup(ctx, g, owner, "final tree", func(setupCtx context.Context) error {
+		_, _, err := PrepareTree(setupCtx, wt, g.Setup)
+		return err
+	}); err != nil {
 		cleanup()
-		if pausedMidSetup {
-			return "", nil, errSetupPaused
-		}
-		if errors.Is(err, errSlotWaitOver) {
-			// Setup never started (the caller bounded its slot wait, withSlotWait), which says nothing about the tree
-			return "", nil, errSlotWaitOver
-		}
-		return "", nil, fmt.Errorf("Setup failed in the final tree: %s", failureDetail(err))
+		return "", nil, err
 	}
 	return wt, cleanup, nil
+}
+
+// finalSetup runs setup, the Setup of the stage's tree, and words its failure as the stage reports it. advanceFinal
+// runs it under the dag lock, so a pause cuts the Setup off like a task's, and it bounds the Setup's slot wait
+// (withSlotWait); runFinalSteps runs it off the lock and lets it wait.
+func finalSetup(ctx context.Context, g *waveobj.TaskGroup, owner *waveobj.Run, tree string, setup func(context.Context) error) error {
+	setupCtx, endSetup := dagSetupCtx(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Setup · " + tree}), owner.ID, PlanCmd_Setup, ""), g.OID)
+	err := setup(setupCtx)
+	pausedMidSetup := setupCut(setupCtx)
+	endSetup()
+	switch {
+	case err == nil:
+		return nil
+	case pausedMidSetup:
+		return errSetupPaused
+	case errors.Is(err, errSlotWaitOver):
+		// Setup never started (the caller bounded its slot wait, withSlotWait), which says nothing about the tree
+		return errSlotWaitOver
+	}
+	return fmt.Errorf("Setup failed in the %s: %s", tree, failureDetail(err))
 }
 
 // runFinalCommand runs the plan's Final command in tree with ARC_FINAL_OUT set to a fresh outDir, and returns

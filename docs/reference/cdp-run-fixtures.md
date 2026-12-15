@@ -70,11 +70,21 @@ Add the scenario to `SCENARIOS`, or `verify.mjs` and a plan's Final never run it
 So there are two fixtures, and `final-stage` uses both on one run.
 
 - **A state the engine has not reached** (`fstShow`): seed `final`, `pastfinals` and the plan's commands with
-  `seedDag` on a dag that still has a task at work, as `final-shots` does. That dag is never finalizing, so the
-  engine never touches its `final`, and the cockpit draws the stage from its state alone. Publish the round's step
+  `seedDag` on a dag that still has a task at work, as `final-shots` does. That dag is never finalizing, so a tick
+  never changes its `final`, and the cockpit draws the stage from its state alone. Publish the round's step
   events for the times. A verifier's session is a deferred quick run with `stagerole` and `dagoref` written through
   `object.UpdateObject` (`fstWriteRun`, which also sends the stored run to the page), and a roster agent whose
   `runId` is that run's id.
+  - **A tick can still erase the seed.** `seedDag` writes outside the dag lock, and a tick commits a snapshot of the
+    whole dag that it loaded under that lock. A tick that loaded the dag before the seed writes its copy over it: the
+    one a rerun schedules, or the watchdog's every 30 seconds. `seedDag`'s read-back can pass before that commit
+    lands, so a step that reads the seed later can find it gone. Settle a seed that a later step depends on with a
+    resubmit of the same dag (`frSeedFailed` in `final-rerun`): send `dagsubmit` again with exactly the data the
+    arrange sent. A resubmit of the same proposal is taken as a retry and runs one tick before it answers, which
+    queues on the dag lock behind any tick still holding it. Once it returns, a seed that reads back is the one every
+    later tick loads; one that does not is written again, a bounded number of times.
+    `TestASameDagResubmitSettlesASeedWrittenOutsideTheDagLock` (`pkg/wshrpc/wshserver`) replays the loss and pins the
+    barrier. A nudge that only reseeds until the row shows does not settle it.
 - **A stage the engine really runs** (`fstStartLive`): the temp dir is a git repository with one commit before the
   run is created, since the stage needs a tree. Seed every task `done` and `merged` with its `runid` removed (a
   tick derives a task's state from its child run), `status: "finalizing"`, a `verify` that keeps writing, a

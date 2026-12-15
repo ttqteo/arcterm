@@ -64,6 +64,9 @@ type Candidate struct {
 	// ByPerson is a run the person paused (Pause.By manual): it stays paused until they resume it, and it does not
 	// hold the line for the runs the regulator paused itself
 	ByPerson bool
+	// NoAutoPauseUntil is Run.NoAutoPauseUntil (Unix ms): the person resumed the run by hand, and until then it is
+	// not paused again
+	NoAutoPauseUntil int64
 }
 
 // Input is everything Decide reads: no clock, no store.
@@ -155,7 +158,7 @@ func decidePause(st *State, in Input) Action {
 	var pick *Candidate
 	for i := range in.Candidates {
 		c := &in.Candidates[i]
-		if c.Paused || c.Finalizing || c.MidMerge || c.HeldBytes < MinHeldBytes {
+		if c.Paused || c.Finalizing || c.MidMerge || c.HeldBytes < MinHeldBytes || c.NoAutoPauseUntil > in.Now.UnixMilli() {
 			continue
 		}
 		if pick == nil || pausesBefore(c, pick) {

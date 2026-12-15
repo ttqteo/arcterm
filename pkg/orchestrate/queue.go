@@ -73,7 +73,7 @@ func RunFinishedWake(f *waveobj.FinalStage) string {
 // roundLeftLine and noRoundLeftLine end a passed or unverified run-finished wake: the engine counts the rounds,
 // so the lead only judges which open issues are round work.
 const (
-	roundLeftLine   = "One round is left for the open issues that are round work: `wsh jarvis dag submit --round --plan <fix plan>`."
+	roundLeftLine   = "A round is left for the open issues that are round work: `wsh jarvis dag submit --round --plan <fix plan>`."
 	noRoundLeftLine = "No round is left: every open issue is an effort chunk."
 )
 
@@ -102,9 +102,12 @@ func landBlockerLines(ctx context.Context, run *waveobj.Run) string {
 	if len(changed) > 0 {
 		lines = append(lines, fmt.Sprintf("The land will hold: this tree has uncommitted changes to %s, and the land removes the tree. They are this run's: commit them, or drop them, before you complete.", strings.Join(changed, ", ")))
 	}
-	files, err := LandConflicts(ctx, run)
+	files, hold, err := landConflicts(ctx, run)
 	if err != nil {
 		log.Printf("run %s: %v", run.ID, err)
+	}
+	if hold != "" {
+		lines = append(lines, fmt.Sprintf("The land will hold: %s. That is the human's to clear, not yours: leave the branch's history as it is and say it in your report.", hold))
 	}
 	if len(files) > 0 {
 		lines = append(lines, fmt.Sprintf("The land into %s will conflict in %s: merge %s into this tree, resolve, commit, then complete.", run.BaseBranch, strings.Join(files, ", "), run.BaseBranch))
@@ -119,6 +122,10 @@ func landBlockerLines(ctx context.Context, run *waveobj.Run) string {
 // already failed on the base holds the land as much as one the run broke (run 72262859 held on four).
 const fixEveryFailure = "Fix every failing step, one already on the base or outside the goal included, since any of them holds the land."
 
+// grantedRoundOption is the extra answer the lead offers after a failed last round: the human, not the engine, judges
+// whether one more round would fix what is left.
+const grantedRoundOption = "Offer `One more round` too: on that answer, write a fix plan and run `wsh jarvis dag submit --round --granted \"<the human's words>\" --plan <fix plan>`"
+
 // finalFailedWake carries the final stage's failure whole: the lead writes its fix plan from it. After the
 // last round the call is the human's, and the lead must say the land will hold: the land runs after complete
 // closes the lead's tab, so nobody else can warn the human first (run dc7d6de0 completed held and unannounced).
@@ -130,7 +137,7 @@ func finalFailedWake(round int, runID, detail string, last, autonomous bool) str
 	case autonomous:
 		return fmt.Sprintf("wake: the final stage failed on the merged result in round %d. Write a fix plan and run `wsh jarvis dag submit --round --plan <fix plan>`. %s If the fix is a product call, make the call you would recommend and record it and why in your report:\n%s", round, fixEveryFailure, detail)
 	case last:
-		return fmt.Sprintf("wake: the final stage failed on the merged result in round %d, the last. Put it to the human, and say that completing will not merge the branch: a failed final stage holds the land, and only `wsh runs land %s --force`, the human's call once the run is done, lands it:\n%s", round, runID, detail)
+		return fmt.Sprintf("wake: the final stage failed on the merged result in round %d, the last. Put it to the human, and say that completing will not merge the branch: a failed final stage holds the land, and only `wsh runs land %s --force`, the human's call once the run is done, lands it. %s:\n%s", round, runID, grantedRoundOption, detail)
 	}
 	return fmt.Sprintf("wake: the final stage failed on the merged result in round %d. Write a fix plan and run `wsh jarvis dag submit --round --plan <fix plan>`. %s Put it to the human if the fix is a product call:\n%s", round, fixEveryFailure, detail)
 }
@@ -154,7 +161,8 @@ func taskStatusCmd(taskID string) string {
 func wakeFact(s string) string {
 	for _, line := range strings.Split(s, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
-			return truncateText(line, MaxFailureDetailLen)
+			// a byte cut can split a rune, and a worker's terminal tail is full of them (⎿, …, spinners)
+			return strings.ToValidUTF8(truncateText(line, MaxFailureDetailLen), "")
 		}
 	}
 	return ""

@@ -171,6 +171,8 @@ func continueBlockedMerge(ctx context.Context, channelID string, owner *waveobj.
 	if task.RunID == "" {
 		return fmt.Errorf("task %s has no child run", task.ID)
 	}
+	// refused, never restored: the resolution lived in the tree that is gone, and a restored tree's clean index would
+	// commit as an empty merge, stamping the task merged with none of its content
 	if err := checkLandingTree(ctx, owner); err != nil {
 		return err
 	}
@@ -320,8 +322,9 @@ func mergeTaskLocked(ctx context.Context, channelID string, owner *waveobj.Run, 
 	if held := conflictAwaitingContinue(g, task.ID); held != "" {
 		return "", fmt.Errorf("%w: task %s's merge conflict is waiting for `wsh jarvis dag merge %s --continue`", errProjectBusy, held, held)
 	}
-	// recorded like git's own refusals: a scheduler-driven merge has no other place to say it
-	if err := checkLandingTree(ctx, owner); err != nil {
+	// a landing tree that is gone is checked out again; one that cannot be is recorded like git's own refusals: a
+	// scheduler-driven merge has no other place to say it
+	if err := restoreLandingTree(ctx, owner, g.Setup); err != nil {
 		if rerr := recordMergeFailureLocked(ctx, owner.DagORef, task.ID, err.Error(), mergeFailureLimit); rerr != nil {
 			return "", errors.Join(err, rerr)
 		}

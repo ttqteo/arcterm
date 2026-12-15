@@ -42,6 +42,50 @@ and a picture given to a line that is not big.
 
 - A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
   so it no longer looks like a file of the project; a file inside the project still shows only its name.
+- An orchestrator run now gets three Final rounds instead of two. When the last one fails, the lead's question to you
+  offers **One more round** next to Land anyway and Keep the land held: pick it and the lead submits one more fix plan
+  with your words, which the run posts to its channel. An autonomous run never gets that round, since nobody is there to
+  grant it.
+
+### Fixed
+
+- A run still going when you rewrite main's history (to scrub local paths, say) now lands by itself. Before, its land
+  met every commit it started from as a conflict, and the lead had to merge main by hand. The land puts the run's own
+  changes on main's copy of those commits, so files the run did not touch keep main's scrubbed version. When it cannot
+  find that copy, or the run changed a line the rewrite changed too, the land holds and says why.
+- A run whose own tree went missing mid-run no longer stops at every merge until you add the tree back by hand: the
+  engine checks it out again from the run's branch and runs the plan's Setup there before the next Verify.
+- When a merged task changes `package.json` or a lockfile, the run's Setup runs again in the run's tree before Verify,
+  so a package the task added (vitest, say) is installed instead of failing Verify as "not recognized".
+- Storage's auto-clean and Clean all no longer remove a run tree inside a project when this arcterm has no record of
+  its run: it may be a live run of another arcterm (the dev app, or a test's). Only that tree's own button removes it.
+- A run you resume after Arc paused it to free memory now keeps running for 30 minutes before Arc may pause it again.
+  Before, Arc paused it again about a minute later while memory stayed tight, and each pause stopped its workers'
+  background commands. A resumed agent is now told that the pause stopped its background commands, so it starts again
+  the ones it still needs.
+- When a run's task fails because its worker exited without reporting, `wsh jarvis dag status` and the lead's wake now
+  say why: the exit code and the last lines its terminal printed. The worker's time no longer reads 0 s. The lead is
+  also no longer told a worker "may be stuck" while it waits on its own background command or writes files outside
+  the repo.
+- When an orchestrator run's Final fails, its error and the lead's wake now start with every failing step from the
+  Final's `shots.json` and the checks that broke. Before, a long Final kept only the end of its output, so the lead had
+  to run it again to find which steps failed. `wsh jarvis dag submit --round` also accepts a fix plan written outside
+  the repository now: it is copied next to the run's plan.
+- A run's workers are no longer told to run the Final scenario they change. That contradicted AGENTS.md and the
+  ux-check skill, which say an agent a run started runs no app of its own, so workers kept asking which rule to follow.
+  The Final is the only live pass, and a worker lists the steps it could not run under Not verified.
+- After an app restart, a run's lead no longer reads a stalled task's "worker exited" wake after it has already retried
+  that task, where it read as if the new worker had died. A wake about a task's earlier attempt is dropped once the
+  task is retried, skipped or escalated, and a lead that was just resumed or relaunched gets its wakes after its first
+  turn.
+- Skipping a task the engine had just picked to start no longer leaves a work tree, with the plan's Setup run in it,
+  behind for the skipped task.
+- `wsh jarvis dag retry` of a task held back by the worker limit or by low memory now says why it waits and that
+  `wsh jarvis dag skip` drops it.
+### Changed
+
+- A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
+  so it no longer looks like a file of the project; a file inside the project still shows only its name.
 - A brainstorm's Decided so far column beside the agent now opens at about a third of the window instead of a narrow
   300px, so its answers and reasons wrap less. Drag its edge to change it; arcterm remembers the width you leave it at.
 

@@ -801,9 +801,19 @@ func TestDagSubmitRefusedLeavesTheLandingTreeAlone(t *testing.T) {
 	})
 }
 
-// a fix round's plan is committed on the run's branch like the run's own, but only once the round is accepted:
-// the landing tree may be running the final stage
-func TestDagSubmitRoundCommitsTheFixPlanOnTheRunsBranch(t *testing.T) {
+// roundLandingRun is a branch-landed run with its dag submitted from docs/plans/board.md in the run's tree, one task
+// not yet landed. submit sends a dag submit for the run; failFinal lands the task and fails the final stage's round 1,
+// and failFinalRound does the same for the given round.
+type roundLandingRun struct {
+	tree, branch   string
+	execGit        func(args ...string) string
+	submit         func(data wshrpc.CommandDagSubmitData) (*waveobj.TaskGroup, error)
+	failFinal      func()
+	failFinalRound func(round int)
+}
+
+func newRoundLandingRun(t *testing.T) roundLandingRun {
+	t.Helper()
 	ctx := context.Background()
 	projectDir, execGit := newLandingRepo(t)
 	ch, err := wstore.CreateChannel(ctx, "landing-round", projectDir)
@@ -820,15 +830,8 @@ func TestDagSubmitRoundCommitsTheFixPlanOnTheRunsBranch(t *testing.T) {
 	if err := wstore.AppendRun(ctx, ch.OID, run); err != nil {
 		t.Fatal(err)
 	}
-	plan, fix := filepath.Join(tree, "docs", "plans", "board.md"), filepath.Join(tree, "docs", "plans", "board-fix.md")
-	for path, text := range map[string]string{plan: "# Board\n\n### Task 1: layout\n", fix: "# Board fix\n\n### Task 1: widen\n"} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	plan := filepath.Join(tree, "docs", "plans", "board.md")
+	writeRoundDoc(t, plan, "# Board\n\n### Task 1: layout\n")
 	submit := func(data wshrpc.CommandDagSubmitData) (*waveobj.TaskGroup, error) {
 		data.ChannelId, data.RunId = ch.OID, run.ID
 		return (&WshServer{}).DagSubmitCommand(ctx, data)
@@ -837,33 +840,115 @@ func TestDagSubmitRoundCommitsTheFixPlanOnTheRunsBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	branch := "wave/" + run.ID
-	tip := execGit("rev-parse", branch)
-	if _, err := submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true}); err == nil || !strings.Contains(err.Error(), "the final stage has not finished") {
-		t.Fatalf("want the round refused, got %v", err)
+	failFinalRound := func(round int) {
+		if err := wstore.UpdateDag(ctx, g.OID, func(cur *waveobj.TaskGroup) error {
+			cur.Tasks[0].State, cur.Tasks[0].Merged = orchestrate.TaskState_Done, true
+			cur.PlanReview = &waveobj.PlanReviewStage{State: orchestrate.PlanReviewState_Passed, Round: 1}
+			cur.Final = &waveobj.FinalStage{State: orchestrate.FinalState_Failed, Round: round, Detail: "FAIL"}
+			orchestrate.RecomputeDagStatus(cur)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := execGit("rev-parse", branch); got != tip {
-		t.Fatalf("a refused round moved the branch from %s to %s", tip, got)
+	return roundLandingRun{
+		tree: tree, branch: "wave/" + run.ID, execGit: execGit, submit: submit,
+		failFinal: func() { failFinalRound(1) }, failFinalRound: failFinalRound,
 	}
-	if err := wstore.UpdateDag(ctx, g.OID, func(cur *waveobj.TaskGroup) error {
-		cur.Tasks[0].State, cur.Tasks[0].Merged = orchestrate.TaskState_Done, true
-		cur.PlanReview = &waveobj.PlanReviewStage{State: orchestrate.PlanReviewState_Passed, Round: 1}
-		cur.Final = &waveobj.FinalStage{State: orchestrate.FinalState_Failed, Round: 1, Detail: "FAIL"}
-		orchestrate.RecomputeDagStatus(cur)
-		return nil
-	}); err != nil {
+}
+
+func writeRoundDoc(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
-	got, err := submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true})
+// a fix round's plan is committed on the run's branch like the run's own, but only once the round is accepted:
+// the landing tree may be running the final stage
+func TestDagSubmitRoundCommitsTheFixPlanOnTheRunsBranch(t *testing.T) {
+	r := newRoundLandingRun(t)
+	fix := filepath.Join(r.tree, "docs", "plans", "board-fix.md")
+	writeRoundDoc(t, fix, "# Board fix\n\n### Task 1: widen\n")
+	tip := r.execGit("rev-parse", r.branch)
+	if _, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true}); err == nil || !strings.Contains(err.Error(), "the final stage has not finished") {
+		t.Fatalf("want the round refused, got %v", err)
+	}
+	if got := r.execGit("rev-parse", r.branch); got != tip {
+		t.Fatalf("a refused round moved the branch from %s to %s", tip, got)
+	}
+	r.failFinal()
+
+	got, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if msg := execGit("log", "-1", "--format=%B", branch); !strings.HasPrefix(msg, "docs: spec and plan for Board fix") || !strings.HasSuffix(msg, "Arc-Run: "+run.ID) {
+	if msg := r.execGit("log", "-1", "--format=%B", r.branch); !strings.HasPrefix(msg, "docs: spec and plan for Board fix") || !strings.HasSuffix(msg, "Arc-Run: "+strings.TrimPrefix(r.branch, "wave/")) {
 		t.Fatalf("branch tip message = %q", msg)
 	}
 	if !strings.HasPrefix(got.Tasks[1].Description, "Fix round 2: this is task 1 of the fix plan at docs/plans/board-fix.md;") || got.PlanPath != "docs/plans/board.md" {
 		t.Fatalf("the fix task names the repo-relative fix plan and the dag keeps its plan, got %q / %q", got.Tasks[1].Description, got.PlanPath)
+	}
+}
+
+// a fix plan written outside the repository was refused, so the lead wrote it again inside (run 69a69bfc): it is now
+// copied beside the run's plan under the failed round's name and committed like any other
+func TestDagSubmitRoundTakesAFixPlanWrittenOutsideTheRepository(t *testing.T) {
+	r := newRoundLandingRun(t)
+	r.failFinal()
+	outside := filepath.Join(t.TempDir(), "fix.md")
+	writeRoundDoc(t, outside, "# Board fix\n\n### Task 1: widen\n")
+
+	got, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: outside, Round: true})
+	if err != nil {
+		t.Fatalf("a fix plan outside the repository is taken, got %v", err)
+	}
+	if !strings.HasPrefix(got.Tasks[1].Description, "Fix round 2: this is task 1 of the fix plan at docs/plans/board-fix-1.md;") {
+		t.Fatalf("the fix task names the copy beside the run's plan, got %q", got.Tasks[1].Description)
+	}
+	if text := r.execGit("show", r.branch+":docs/plans/board-fix-1.md"); text != "# Board fix\n\n### Task 1: widen" {
+		t.Fatalf("the branch holds the fix plan's copy, got %q", text)
+	}
+	if text := r.execGit("show", r.branch+":docs/plans/board.md"); !strings.HasPrefix(text, "# Board\n") {
+		t.Fatalf("the run's own plan is untouched, got %q", text)
+	}
+}
+
+// after a failed last round the engine takes no fix plan unless the human granted one more: the grant rides with the
+// round, and a grant with no round is refused rather than dropped
+func TestDagSubmitRoundPastTheLastNeedsTheHumansGrant(t *testing.T) {
+	r := newRoundLandingRun(t)
+	r.failFinalRound(orchestrate.MaxFinalRounds)
+	fix := filepath.Join(r.tree, "docs", "plans", "board-fix.md")
+	writeRoundDoc(t, fix, "# Board fix\n\n### Task 1: widen\n")
+	tip := r.execGit("rev-parse", r.branch)
+
+	if _, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true}); err == nil || !strings.Contains(err.Error(), "put it to the human, who can grant one more") {
+		t.Fatalf("a fix plan past the last round with no grant: want it put to the human, got %v", err)
+	}
+	if _, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Granted: "one more, it is one step"}); err == nil || !strings.Contains(err.Error(), "granted goes with round") {
+		t.Fatalf("a grant with no round: want a refusal, got %v", err)
+	}
+	if _, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true, Granted: strings.Repeat("x", orchestrate.MaxReviewNoteLen+1)}); err == nil || !strings.Contains(err.Error(), "the limit is") {
+		t.Fatalf("a grant over the note limit: want a refusal, got %v", err)
+	}
+	if got := r.execGit("rev-parse", r.branch); got != tip {
+		t.Fatalf("a refused round moved the branch from %s to %s", tip, got)
+	}
+
+	got, err := r.submit(wshrpc.CommandDagSubmitData{PlanPath: fix, Round: true, Granted: "one more, it is one step"})
+	if err != nil {
+		t.Fatalf("the human's grant takes a round past the last, got %v", err)
+	}
+	if got.Final == nil || got.Final.Round != orchestrate.MaxFinalRounds+1 || len(got.PastFinals) != 1 || got.PastFinals[0].State != orchestrate.FinalState_Failed {
+		t.Fatalf("round %d is set up beside the failed last one, got %+v / %+v", orchestrate.MaxFinalRounds+1, got.Final, got.PastFinals)
+	}
+	want := fmt.Sprintf("Fix round %d: this is task 1 of the fix plan at docs/plans/board-fix.md;", orchestrate.MaxFinalRounds+1)
+	if !strings.HasPrefix(got.Tasks[1].Description, want) {
+		t.Fatalf("the fix task names the round past the last, got %q", got.Tasks[1].Description)
 	}
 }
 

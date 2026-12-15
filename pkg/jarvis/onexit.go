@@ -148,6 +148,12 @@ func OnWorkerExit(blockId string, exitCode int) {
 	if !ok {
 		return
 	}
+	// what it printed last says why a dag worker exited without reporting, a clean exit's too, and the tab takes its
+	// terminal with it two seconds after the exit
+	data.Output = exit.Output
+	if exitCode == 0 && ChildOutcomeHook != nil {
+		data.Output = workerOutputTail(ctx, blockId)
+	}
 	// resolved before the hook, which can wait on a dag lock past this context's deadline
 	ch := resolveDispatchChannelForWorker(ctx, workerORef)
 	notifyChildOutcome(ctx, workerORef, data)

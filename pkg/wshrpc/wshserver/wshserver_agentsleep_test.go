@@ -841,18 +841,111 @@ func TestWakeDeliversTheMessageOnceTheAgentReportsIn(t *testing.T) {
 	}
 }
 
+// The two settle tests below check where a wake's closing meta write takes its clock from, not how fast a machine gets
+// to the write. They once shortened wakeSettleTimeout to 20 ms and lost the write whenever the goroutine stalled past
+// it, on a machine busy with a merge Verify. So they keep the production timeout, and a settleProbe stands in for the
+// busy machine: it holds every meta write for settleStall and keeps the deadline of each write's context. A settle
+// clock started after the wake saw its agent exit or report in ends no earlier than that moment plus
+// wakeSettleTimeout; one started before the wait (51ea9beb1's bug) ends earlier, however fast the machine is.
+
+const (
+	// how long the probe holds a meta write before the store gets it
+	settleStall = 30 * time.Millisecond
+	// the wake's poll in these tests: wider than the clock's tick, so a settle context made before the wait has a
+	// deadline measurably earlier than one made after it
+	settleTestPoll = 40 * time.Millisecond
+)
+
+type probedWrite struct {
+	update      waveobj.MetaMapType
+	deadline    time.Time
+	hasDeadline bool
+	err         error // what the store answered
+}
+
+type settleProbe struct {
+	mu     sync.Mutex
+	polls  int
+	seenAt time.Time // tE: the pass of the wait loop that saw what ends it
+	writes []probedWrite
+}
+
+// probeMetaWrites wraps the sleep world's meta store, so it comes after newSleepWorld.
+func probeMetaWrites(t *testing.T) *settleProbe {
+	t.Helper()
+	p := &settleProbe{}
+	store := updateBlockMeta
+	swap(t, &updateBlockMeta, func(ctx context.Context, blockId string, update waveobj.MetaMapType) error {
+		deadline, hasDeadline := ctx.Deadline()
+		time.Sleep(settleStall)
+		err := store(ctx, blockId, update)
+		p.mu.Lock()
+		p.writes = append(p.writes, probedWrite{update: update, deadline: deadline, hasDeadline: hasDeadline, err: err})
+		p.mu.Unlock()
+		return err
+	})
+	swap(t, &wakePoll, settleTestPoll)
+	return p
+}
+
+// endsWait is called once per pass of the wake's wait loop. It is true from the second pass on, and the first true
+// stamps tE: what ends the wait is never seen on the first pass, so the wait has lasted a poll by then.
+func (p *settleProbe) endsWait() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.polls++
+	if p.polls < 2 {
+		return false
+	}
+	if p.seenAt.IsZero() {
+		p.seenAt = time.Now()
+	}
+	return true
+}
+
+// checkSettledAfterTheWait fails the test unless the write that sets key (or, with deleted, clears it) went through,
+// under a context whose deadline is no earlier than tE + wakeSettleTimeout.
+func (p *settleProbe) checkSettledAfterTheWait(t *testing.T, key string, deleted bool) {
+	t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.seenAt.IsZero() {
+		t.Fatal("the wake never reached a second pass of its wait loop: the test did not wait")
+	}
+	var got *probedWrite
+	for i := range p.writes {
+		if v, ok := p.writes[i].update[key]; ok && (v == nil) == deleted {
+			got = &p.writes[i]
+			break
+		}
+	}
+	if got == nil {
+		t.Fatalf("the wake never wrote %s (deleted: %v); its writes were %v", key, deleted, p.writes)
+	}
+	if got.err != nil {
+		t.Errorf("the write of %s failed: %v", key, got.err)
+	}
+	if !got.hasDeadline {
+		t.Fatalf("the write of %s ran under a context with no deadline", key)
+	}
+	if earliest := p.seenAt.Add(wakeSettleTimeout); got.deadline.Before(earliest) {
+		t.Errorf("the write of %s ran under a deadline %v before tE + wakeSettleTimeout: its clock started before the wait ended",
+			key, earliest.Sub(got.deadline))
+	}
+}
+
 // a resume that takes longer than a settle write may: the marks still go, or the row reads asleep over a running agent
 // and every later Wake or message from the cockpit is refused as "not asleep"
 func TestWakeSlowerThanTheSettleTimeoutStillClearsTheMarks(t *testing.T) {
 	w := newSleepWorld(t, sleepingMeta(time.Now()))
 	installSleeping(w)
-	swap(t, &wakeSettleTimeout, 20*time.Millisecond)
-	start := time.Now()
+	probe := probeMetaWrites(t)
+	// stale on the first pass, then the resumed agent reports in
 	w.status = func(int) baseds.AgentStatusData {
-		if time.Since(start) < 80*time.Millisecond {
-			return staleStatus()
+		if probe.endsWait() {
+			return readyStatus()
 		}
-		return readyStatus()
+		return staleStatus()
 	}
 
 	if err := (&WshServer{}).AgentsWakeCommand(context.Background(), wshrpc.CommandAgentsWakeData{Tab: agentsTabA, Message: "carry on"}); err != nil {
@@ -866,15 +959,16 @@ func TestWakeSlowerThanTheSettleTimeoutStillClearsTheMarks(t *testing.T) {
 	if len(w.deliveries()) != 1 {
 		t.Errorf("delivered %+v, want the message once", w.deliveries())
 	}
+	probe.checkSettledAfterTheWait(t, waveobj.MetaKey_AgentSleeping, true)
 }
 
 // the same for a resume that exits late: the card shows why
 func TestWakeThatExitsAfterTheSettleTimeoutKeepsTheReason(t *testing.T) {
 	w := newSleepWorld(t, sleepingMeta(time.Now()))
 	installSleeping(w)
-	swap(t, &wakeSettleTimeout, 20*time.Millisecond)
-	start := time.Now()
-	w.exited = func() (bool, int) { return time.Since(start) > 80*time.Millisecond, 1 }
+	probe := probeMetaWrites(t)
+	// still running on the first pass, then it exits
+	w.exited = func() (bool, int) { return probe.endsWait(), 1 }
 	w.status = func(int) baseds.AgentStatusData { return staleStatus() }
 
 	if err := (&WshServer{}).AgentsWakeCommand(context.Background(), wshrpc.CommandAgentsWakeData{Tab: agentsTabA}); err == nil {
@@ -883,6 +977,7 @@ func TestWakeThatExitsAfterTheSettleTimeoutKeepsTheReason(t *testing.T) {
 	if reason, _ := w.metaValue(waveobj.MetaKey_AgentWakeFailed).(string); !strings.Contains(reason, "exited (code 1)") {
 		t.Errorf("agent:wakefailed = %q, want the reason the card shows", reason)
 	}
+	probe.checkSettledAfterTheWait(t, waveobj.MetaKey_AgentWakeFailed, false)
 }
 
 // an agent whose process runs while its block still says asleep (marks a wake could not clear): Wake, or a message the
