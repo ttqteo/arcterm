@@ -879,6 +879,8 @@ export default function (kit) {
                         // the agent's cell: a box only while drawn (a cell folded to the bubble is display: none)
                         cell: drawn(cell) ? rect(cell) : null,
                         look: cell?.getAttribute("data-cell-look") ?? null,
+                        // a motion of the cell's own still running (the window's bubble-window-in, a pending one too)
+                        moving: cell != null && cell.getAnimations().length > 0,
                         bar: drawn(cell?.querySelector("[data-bubble-window-bar]")),
                         bubbles: bubbles.length,
                         bubblePressed: mine?.getAttribute("aria-pressed") ?? null,
@@ -935,13 +937,33 @@ export default function (kit) {
                 });
                 return there && (await showWindow("window"));
             };
-            // an agent's window open or folded, the way a person does it: a click on its bubble when it is not so already
+            // the layout once the open window's cell box holds still: two reads about 100 ms apart give the same box (rect rounds
+            // to 0.1 px) and no motion of the cell's own is running. A window opens with bubble-window-in (0.28 s, from scale
+            // 0.94), which can start well after its look turned "window", so a fixed nap raced it: 7e read the window at
+            // 381.2 x 571.8, 0.953 of 400 x 600, 300 ms after. A cell drawn at neither read is still too (a folded one). Past
+            // the deadline the last read comes back as it is, so the step's own check says what it saw
+            const settledLayout = async (id = A) => {
+                let last = null;
+                await until(async () => {
+                    const first = await layout(id);
+                    await polishNap(100);
+                    last = await layout(id);
+                    return !first.moving && !last.moving && ((first.cell == null && last.cell == null) || boxIs(first.cell, last.cell, 0));
+                });
+                return last;
+            };
+            // an agent's window open or folded, the way a person does it: a click on its bubble when it is not so already. An open
+            // window (or column) is read once its open motion has ended; a folded one has no box, so a nap does
             const showWindow = async (want, id = A) => {
                 if ((await layout(id)).look !== want) {
                     await click(BUBBLE_OF(id));
                 }
                 const there = await until(async () => (await layout(id)).look === want, 5000);
-                await polishNap(300);
+                if (want === "bubble") {
+                    await polishNap(300);
+                } else {
+                    await settledLayout(id);
+                }
                 return there;
             };
             // a drag of an agent's tree row onto an overlay, as scenarios.mjs gridDrag does it: dragstart on the row, then dragenter,
@@ -1177,8 +1199,7 @@ export default function (kit) {
                 const folded = await layout();
                 const clicked1 = await click(BUBBLE_OF(A));
                 const opened = await until(async () => (await layout()).look === "window");
-                await polishNap(300);
-                const win = await layout();
+                const win = await settledLayout();
                 const xtermWin = await sameXterm();
                 await shot("bubble-window");
                 // Fold in the bar: the window shrinks back into the bubble, which stays with its window closed
@@ -1190,8 +1211,7 @@ export default function (kit) {
                 // a click on the bubble opens it again; a second click on the open one folds it too
                 const clicked2 = await click(BUBBLE_OF(A));
                 const reopened = await until(async () => (await layout()).look === "window");
-                await polishNap(300);
-                const again = await layout();
+                const again = await settledLayout();
                 const clicked3 = await click(BUBBLE_OF(A));
                 const closed = await until(async () => (await layout()).look === "bubble");
                 const shut = await layout();
@@ -1393,8 +1413,7 @@ export default function (kit) {
                 // Float: back over the board
                 const floatClicked = await click('[data-bubble-window-bar] [data-bubble-split="column"]');
                 const floated = await until(async () => (await layout()).look === "window");
-                await polishNap(300);
-                const floatL = await layout();
+                const floatL = await settledLayout();
                 const xtermEnd = await sameXterm();
                 await tidy(false);
                 const cellOk = (l) => l.cell != null && open.cell != null && boxIs(l.cell, open.cell, 1);
@@ -1989,7 +2008,7 @@ export default function (kit) {
                     await until(async () => (await boardCalls(h, "BoardTakeOverCommand")).length > takeOvers);
                     await polishNap(300);
                     const after = await state();
-                    const win = await layout(FRESH);
+                    const win = await settledLayout(FRESH);
                     const stored = await attached();
                     const takeCalls = await boardCalls(h, "BoardTakeOverCommand");
                     const launched = await launchCalls();
