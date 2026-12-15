@@ -9,8 +9,9 @@ export type Session = {
     steer: (text: string) => Promise<unknown>;
     command: (name: string, args: string) => Promise<unknown>;
     compact: (instructions: string) => Promise<unknown>;
-    // answers a side question (Chat's /btw) off the conversation: the answer is a notice the model never reads
-    btw: (question: string) => Promise<unknown>;
+    // answers a side question (a /btw or a question in the Ask tab) off the conversation: `prompt` is the whole text
+    // the session's fork answers, and the answer goes back to wavesrv under `key`, never into the session
+    side: (key: string, prompt: string) => Promise<unknown>;
 };
 
 // the whole lines a chunk completed, and what is left of the last one
@@ -27,13 +28,16 @@ export type McpToggle = { mcpServer: string; mcpEnable: boolean };
 // servers for the Agent rail, or an MCP server turned on or off
 export type SessionMsg = { measure: true } | McpToggle;
 
+// a side question: wavesrv's key for the message it answers, and the whole prompt it wrote for the fork
+export type SideMsg = { key: string; prompt: string };
+
 // one thing the cockpit asked for: a prompt, which midTurn asks to join the running turn instead of
 // waiting for it to end, a compaction with these instructions (now: run it now or not at all), a side
 // question, or a SessionMsg
 export type ControlMsg =
     | { text: string; midTurn?: boolean }
     | { compact: string; now?: boolean }
-    | { btw: string }
+    | { side: SideMsg }
     | SessionMsg;
 
 // the session's own turn as the mod has seen it: whether one is running, and the texts joined to it
@@ -52,8 +56,12 @@ export function controlMsg(line: string): ControlMsg | null {
         if (filled(msg?.mcpserver)) {
             return { mcpServer: msg.mcpserver, mcpEnable: msg.mcpenable === true };
         }
-        if (filled(msg?.btw)) {
-            return { btw: msg.btw };
+        // a side question needs both its key (the answer comes back under it) and its prompt. a line with only one is
+        // half-built and dropped whole: its text, if it has one, must not run as the prompt it was not meant to be
+        if (msg?.sidekey != null || msg?.sideprompt != null) {
+            return filled(msg.sidekey) && filled(msg.sideprompt)
+                ? { side: { key: msg.sidekey, prompt: msg.sideprompt } }
+                : null;
         }
         if (filled(msg?.compact)) {
             return msg.compactnow === true ? { compact: msg.compact, now: true } : { compact: msg.compact };
@@ -74,16 +82,16 @@ const SLASH = /^\/([\w:-]+)(?:\s+([\s\S]*))?$/;
 const COMPACT = "compact";
 
 // runs a prompt as typing it would: a leading slash is a command (a prompt when the session refuses it),
-// anything else a prompt. a side question is
-// answered beside the turn, whether one runs or not, and never joins it. a compaction is
+// anything else a prompt. a side question is answered at once, beside the turn whether one runs or not: it is
+// never held behind the turn, and never joins it. a compaction is
 // the session's own call, which echoes no command into the transcript; a session that refuses it (a
 // headless one, or one whose turn runs) runs the command, which the engine queues behind the turn. a
 // compaction asked for now (a sleep's) is dropped instead: queued, it ran ahead of the next prompt typed,
 // minutes later, and Claude Code dropped that prompt (2026-12-15). a mid-turn text joins the running turn,
 // and is a prompt when no turn runs or the session refuses the row
 export function deliver(session: Session, msg: Exclude<ControlMsg, SessionMsg>, turn: Turn): Promise<unknown> {
-    if ("btw" in msg) {
-        return session.btw(msg.btw);
+    if ("side" in msg) {
+        return session.side(msg.side.key, msg.side.prompt);
     }
     if ("compact" in msg) {
         const compacted = session.compact(msg.compact);
