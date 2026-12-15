@@ -262,6 +262,10 @@ func publishEvent(ctx context.Context, data wps.WaveEvent) {
 		return
 	}
 	if data.Event == wps.Event_AgentStatus {
+		// a wait over a safeguards retry is the turn going on, and reads so before the log and the publish see it
+		safeguardsRetryAsWorking(&data)
+		// a compaction's size stays on the session's reports until a tool call or a turn's end measures again
+		carryCompactTokens(&data)
 		logWaitStatus(&data)
 		// before the publish: it reads the report this one replaces, and a pass that sees the idle sees its stamp
 		noteWorkerTurnEnd(ctx, &data)

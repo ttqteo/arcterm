@@ -168,6 +168,7 @@ declare global {
         ended?: boolean;
         notificationtype?: string;
         safeguard?: AgentSafeguardSwitch;
+        compacttokens?: number;
     };
 
     // wshrpc.AgentSyncAction
