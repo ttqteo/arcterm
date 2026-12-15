@@ -25,6 +25,12 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A message sent while the sleep loop compacts an agent is kept, and the agent stays awake**
+  (`wshserver_agentsleeploop.go`, `agentctl.NoteSubmit`, the arc mod's `compactnow`; Go and mod tests only, the
+  refusal that queued the compaction was not reproduced). After this build, watch waveapp.log for `agent sleep:
+  compacting "<name>" … before it sleeps` on an idle agent, then send it a message from Chat within the minute: the log
+  should say `took a prompt after its compaction was asked for; it stays awake`, the agent answers, and it does not
+  fall asleep. If Claude Code refuses the compaction, its transcript shows no `<command-name>/compact` row for it.
 - [ ] (arcterm) **A pinned app's Page favicon shows a real dev server's icon** (`pkg/pagefavicon`, `railiconpicker.tsx`;
   the `services-rail-icon` scenario uses a fixture page with one SVG `<link rel="icon">`, and Go tests cover
   `/favicon.ico` and an SPA that answers every path with its index page). Pin one of your own apps (a Vite app names

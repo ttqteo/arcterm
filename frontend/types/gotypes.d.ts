@@ -55,6 +55,7 @@ declare global {
     type AgentControlMsg = {
         text?: string;
         compact?: string;
+        compactnow?: boolean;
         midturn?: boolean;
         btw?: string;
         measure?: boolean;

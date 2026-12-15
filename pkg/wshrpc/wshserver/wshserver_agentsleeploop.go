@@ -118,14 +118,21 @@ func compactsWaiting() bool {
 
 // sendCompact asks a session's mod for a compaction that keeps what instructions say, over its control stream, which
 // leaves the composer and any draft in it alone; false when the session has no stream. The typed text is for a mod
-// older than the Compact field. The idle sleep and the person's Sleep pass agentsleep.CompactInstructions; a conductor's
-// compaction its own (conductor.CompactInstructions). A var so tests need no stream.
-var sendCompact = func(blockId, instructions string) bool {
+// older than the Compact field. The idle sleep and the person's Sleep pass agentsleep.CompactInstructions and now: a
+// session that refuses the compaction (Claude Code says a turn runs) drops it, and after agentsleep.CompactGiveUp the
+// loop sleeps the agent without one once it is due. Queued behind the turn instead, it ran 8 minutes later ahead of the
+// next prompt typed, and Claude Code dropped that prompt (2026-12-15). A conductor's compaction passes its own
+// (conductor.CompactInstructions), queued: the send it holds waits on it. A var so tests need no stream.
+var sendCompact = func(blockId, instructions string, now bool) bool {
 	return agentctl.Send(blockId, agentctl.Msg{
-		Text:    "/compact " + instructions,
-		Compact: instructions,
+		Text:       "/compact " + instructions,
+		Compact:    instructions,
+		CompactNow: now,
 	})
 }
+
+// lastSubmit is when a block's session last took a prompt (agentctl.LastSubmit). A var so tests script it.
+var lastSubmit = agentctl.LastSubmit
 
 // readTranscriptEnd is the lines in the last maxBytes of a transcript, the first one dropped when the read starts inside
 // it. A var so tests script it.
@@ -437,12 +444,19 @@ func (l *sleepLoop) tick(ctx context.Context) {
 		// report, and Claude's idle_prompt reports idle a minute into the open dialog. Slept, the card went and
 		// the question stood unanswerable in the terminal
 		idle := row.status.State == baseds.AgentState_Idle && row.State != wshrpc.AgentsState_Asking
+		idleSince := l.idle.Observe(row.blockId, idle, now)
+		submitted := lastSubmit(row.blockId)
+		if idle && submitted.After(idleSince) {
+			// a prompt it took starts its idle stretch over: one answered between two checks never showed it working,
+			// and one Claude Code dropped never moved its status off idle
+			idleSince = submitted
+		}
 		c := agentsleep.Candidate{
 			TabId:     row.TabId,
 			BlockId:   row.blockId,
 			Harness:   row.Harness,
 			Idle:      idle,
-			IdleSince: l.idle.Observe(row.blockId, idle, now),
+			IdleSince: idleSince,
 			RunOwned:  row.RunId != "" && owners.owned(row.RunId),
 			InPair:    pairRelaying(row.TabId),
 			Viewing:   viewing[row.TabId],
@@ -453,6 +467,13 @@ func (l *sleepLoop) tick(ctx context.Context) {
 			BrainstormReading: row.brainstormReading,
 		}
 		pc, pending := compactPending(row.blockId, now)
+		if pending && pc.then == agentsleep.SleepAfterLoop && submitted.After(pc.sent) {
+			// it took a prompt after the check asked for its compaction: it is in use, and the sleep waiting on the
+			// compaction is off. The person's own Sleep stands: Chat holds their messages while it compacts
+			pc.then = agentsleep.SleepAfterNone
+			setCompactPending(row.blockId, pc)
+			log.Printf("agent sleep: %q (block %s) took a prompt after its compaction was asked for; it stays awake\n", row.Name, row.blockId)
+		}
 		if pending {
 			c.CompactSent, c.AfterCompact = pc.sent, pc.then
 		}
@@ -488,6 +509,7 @@ func (l *sleepLoop) tick(ctx context.Context) {
 	l.idle.Forget(live)
 	l.cpu.Forget(sampled)
 	forgetCompacts(live)
+	agentctl.ForgetSubmits(live) // a plain shell's Enter is noted too; the record is only the loop's
 
 	free := uint64(math.MaxUint64) // free RAM that could not be read does not trigger the RAM path
 	if vm, err := virtualMemory(ctx); err != nil {
@@ -504,7 +526,7 @@ func (l *sleepLoop) tick(ctx context.Context) {
 	}
 	for _, cp := range plan.Compact {
 		row := rows[cp.TabId]
-		if !sendCompact(row.blockId, agentsleep.CompactInstructions) {
+		if !sendCompact(row.blockId, agentsleep.CompactInstructions, true) {
 			log.Printf("agent sleep: %q (block %s) took no compaction over its stream\n", row.Name, row.blockId)
 			continue
 		}

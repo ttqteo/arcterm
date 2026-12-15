@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wavetermdev/waveterm/pkg/agentctl"
 	"github.com/wavetermdev/waveterm/pkg/agentsleep"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/blocklogger"
@@ -425,6 +426,10 @@ var errNoShellInput = errors.New("no shell input chan")
 
 func SendInput(blockId string, inputUnion *BlockInputUnion) error {
 	err := sendInput(blockId, inputUnion)
+	if err == nil && strings.ContainsRune(string(inputUnion.InputData), '\r') {
+		// a prompt typed and submitted, or a dialog answered: the block's agent is in use (agentctl.NoteSubmit)
+		agentctl.NoteSubmit(blockId, time.Now())
+	}
 	if err != nil && inputUnion.TermSize != nil {
 		// no process took the resize: keep it, so the next one starts at the terminal's size
 		perr := persistTermSize(blockId, *inputUnion.TermSize)
