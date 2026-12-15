@@ -41,6 +41,9 @@ and a picture given to a line that is not big.
 - In English study mode, a reply no longer shows In short and Tóm tắt tiếng Việt under it: only Listen stays, and
   Settings → Appearance → Chat → Listen under replies hides that too. The Study Overview drops its "Vietnamese
   summaries opened" tile, and the Monday level check no longer counts them.
+- While an agent asks its design questions, its header's Chat · Terminal switch no longer shows Brainstorm: the
+  rail's Brainstorm tab holds the questions. Brainstorm comes back to the switch once the design is done, to open the
+  review in the center, and while the design is open there.
 
 ## 1.18.29 — 2026-12-15
 

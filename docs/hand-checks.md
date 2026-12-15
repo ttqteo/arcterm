@@ -263,3 +263,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
   with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
   their dialog.
+- [ ] (arcterm) **Brainstorm leaves the header switch while the agent asks** (`agentheader.tsx`,
+  `switchListsBrainstorm`; end state in CDP, motion not traced). Start a brainstorm: the switch stays Chat · Terminal
+  from the start, with no Brainstorm showing for a moment and going. A part link in the rail's Brainstorm tab opens the
+  design in the center: Brainstorm joins the switch, pressed, and the fill slides to it; Esc takes it away again, the
+  fill back on Chat. Once the design is done, Brainstorm is back, not pressed; a click puts the review in the center.
