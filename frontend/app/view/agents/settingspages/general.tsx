@@ -47,6 +47,7 @@ export function GeneralPage() {
 function StartupRows() {
     const [startup, setStartup] = useAtom(startupSurfaceAtom);
     const [railVisible, setRailVisible] = useAtom(railVisibleAtom);
+    const usageWarm = (useAtomValue(getSettingsKeyAtom("usage:warmcache")) as boolean | undefined) ?? false;
     const items: ContextMenuItem[] = startupMenuEntries(startup).map((e) =>
         "divider" in e
             ? { type: "separator" }
@@ -68,6 +69,13 @@ function StartupRows() {
                     on={railVisible}
                     onToggle={() => setRailVisible((v) => !v)}
                     label="Show details rail by default"
+                />
+            </SettingRow>
+            <SettingRow id="general.usagewarm">
+                <Toggle
+                    on={usageWarm}
+                    onToggle={() => writeConfig({ "usage:warmcache": !usageWarm })}
+                    label="Get Usage ready at startup"
                 />
             </SettingRow>
         </>

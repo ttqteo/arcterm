@@ -210,6 +210,9 @@
         "usage:insightslang": {
           "type": "string"
         },
+        "usage:warmcache": {
+          "type": "boolean"
+        },
         "tokengate:*": {
           "type": "boolean"
         },

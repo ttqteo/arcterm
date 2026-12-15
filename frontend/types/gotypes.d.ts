@@ -6842,6 +6842,7 @@ declare global {
         "agents:compactidle"?: boolean;
         "agents:compactatk"?: number;
         "usage:insightslang"?: string;
+        "usage:warmcache"?: boolean;
         "tokengate:*"?: boolean;
         "tokengate:enabled"?: boolean;
         "tokengate:sharepct"?: number;

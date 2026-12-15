@@ -13,6 +13,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/usagestats"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
+	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
@@ -127,7 +128,8 @@ func ScanWorkers(cores int) int {
 // warmUsageCache parses the last warmWindowDays of transcripts into usagestats' parse cache, which starts empty with
 // every wavesrv. Without it the first Usage visit after a start waited on a cold scan (13 s for 7 days, 24 s for 28,
 // on 8.7k transcripts / 9.3 GB); after it a visit's scans take about a second. It parses on ScanWorkers, so it leaves
-// the machine room, and the cache it fills (about 90 MB on that disk) is what the first visit would fill anyway.
+// the machine room, and the cache it fills (about 90 MB on that disk) is what the first visit would fill anyway. It
+// runs only when usage:warmcache is on (WarmUsageOn): a person who rarely opens Usage keeps those 90 MB.
 func warmUsageCache() {
 	start := time.Now()
 	if _, _, err := usagestats.ScanUsageWith(warmWindowDays, ScanWorkers(runtime.NumCPU())); err != nil {
@@ -137,8 +139,13 @@ func warmUsageCache() {
 	log.Printf("usage cache: warmed the last %d days in %s\n", warmWindowDays, time.Since(start).Round(time.Millisecond))
 }
 
+// WarmUsageOn says whether the usage:warmcache setting asks for the startup warm-up: unset is off.
+func WarmUsageOn(setting *bool) bool {
+	return setting != nil && *setting
+}
+
 // StartLoop keeps the daily tally current: a scan after startDelay, then one every scanInterval, until ctx
-// ends. The first scan is followed by warmUsageCache. A failed scan is logged and tried again at the next tick. A test app (ARC_DEV_NO_GLOBAL_INSTALL: Final's,
+// ends. The first scan is followed by warmUsageCache when usage:warmcache is on, read at that moment. A failed scan is logged and tried again at the next tick. A test app (ARC_DEV_NO_GLOBAL_INSTALL: Final's,
 // dev:browser's, a worktree's) runs none: its store starts empty, so each one would read every transcript on disk
 // while its scenarios run, and its CDP scenarios answer the Activity card with a mock.
 func StartLoop(ctx context.Context) {
@@ -164,7 +171,11 @@ func StartLoop(ctx context.Context) {
 			days, rows, err := scanOnce(ctx)
 			if warm {
 				warm = false
-				warmUsageCache()
+				if WarmUsageOn(wconfig.GetWatcher().GetFullConfig().Settings.UsageWarmCache) {
+					warmUsageCache()
+				} else {
+					log.Printf("usage cache: not warmed at startup (usage:warmcache is off)\n")
+				}
 			}
 			if err != nil {
 				log.Printf("error tallying daily usage: %v\n", err)

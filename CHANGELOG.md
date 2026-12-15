@@ -46,6 +46,9 @@ and a picture given to a line that is not big.
   offers **One more round** next to Land anyway and Keep the land held: pick it and the lead submits one more fix plan
   with your words, which the run posts to its channel. An autonomous run never gets that round, since nobody is there to
   grant it.
+- arcterm no longer reads your last 28 days of sessions in the background after launch, which kept about 90 MB in
+  memory. So the first Usage visit after a launch takes 15–25 s again. For the old speed, turn on **Get Usage ready at
+  startup** in Settings → General.
 
 ### Fixed
 
