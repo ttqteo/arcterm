@@ -25,6 +25,14 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **The marks on new shapes blink, then fade in an outline and tags, and fade out when you press or scroll**
+  (`boardpointerglow.tsx` mark layer; the `board-new-shapes` scenario finds the outlines, tags and blink in the DOM, but
+  nobody watched the motion, and a test app has no reduced-motion setting). Open a drawing with an unread dot after the
+  drawer added a shape and changed another: once the view is still, the marked shapes should blink twice in the
+  accent (the click flash's look), and as the blink ends a quieter outline should fade in around each, with a "New" or
+  "Changed" tag sitting on its top-left corner at any zoom (zoom out and in to see it stay the same size). A wheel, a
+  press or a key on the canvas should fade the outlines and tags out together, not pop them. With the system's reduced
+  motion on, the outlines and tags should show at once with no blink.
 - [ ] (arcterm) **A pinned app's Page favicon shows a real dev server's icon** (`pkg/pagefavicon`, `railiconpicker.tsx`;
   the `services-rail-icon` scenario uses a fixture page with one SVG `<link rel="icon">`, and Go tests cover
   `/favicon.ico` and an SPA that answers every path with its index page). Pin one of your own apps (a Vite app names
