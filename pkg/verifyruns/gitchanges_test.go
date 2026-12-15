@@ -6,6 +6,8 @@ package verifyruns
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -251,6 +253,53 @@ func TestWatchedChangesWithNoConfigOrWatchListIsEmpty(t *testing.T) {
 func TestWatchedChangesOutsideARepoIsAnError(t *testing.T) {
 	if _, _, _, err := WatchedChanges(context.Background(), t.TempDir(), uiConfig); err == nil {
 		t.Error("WatchedChanges outside a repo = nil error")
+	}
+}
+
+// Outside a repo, and in a folder that is gone, git answers for itself (its fatal exit, 128): not a repo.
+func TestRepoRootOutsideARepoIsErrNotRepo(t *testing.T) {
+	for _, cwd := range []string{t.TempDir(), filepath.Join(t.TempDir(), "gone")} {
+		if _, err := RepoRoot(context.Background(), cwd); !errors.Is(err, ErrNotRepo) {
+			t.Errorf("RepoRoot(%q) = %v, want ErrNotRepo", cwd, err)
+		}
+	}
+}
+
+// A read git did not answer, here because its deadline had passed, is a failure: never "not a repo".
+func TestRepoRootPastItsDeadlineIsNotErrNotRepo(t *testing.T) {
+	dir := newRepo(t, `{}`)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err := RepoRoot(ctx, dir); err == nil || errors.Is(err, ErrNotRepo) {
+		t.Errorf("RepoRoot past its deadline = %v, want a failure that is not ErrNotRepo", err)
+	}
+}
+
+// Only git's own fatal exit, under a context still live, says "not a repo". Exit 1 is what a git killed on Windows
+// leaves; a context that ended means the run was cut; an error with no exit status means git did not run.
+func TestGitSaysNotRepo(t *testing.T) {
+	exit1 := exec.Command("git", "-C", t.TempDir(), "config", "--get", "arc.no-such-key").Run()
+	exit128 := exec.Command("git", "-C", filepath.Join(t.TempDir(), "gone"), "rev-parse", "--show-toplevel").Run()
+	live := context.Background()
+	ended, cancel := context.WithCancel(live)
+	cancel()
+	cases := []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want bool
+	}{
+		{"git's fatal exit", live, exit128, true},
+		{"git's fatal exit, wrapped", live, fmt.Errorf("git rev-parse: %w", exit128), true},
+		{"exit 1", live, exit1, false},
+		{"git's fatal exit after the context ended", ended, exit128, false},
+		{"git did not run", live, errors.New(`exec: "git": executable file not found`), false},
+		{"no error", live, nil, false},
+	}
+	for _, c := range cases {
+		if got := gitSaysNotRepo(c.ctx, c.err); got != c.want {
+			t.Errorf("%s (%v): gitSaysNotRepo = %v, want %v", c.name, c.err, got, c.want)
+		}
 	}
 }
 

@@ -25,6 +25,11 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **Verify's failed Skip and Undo say so in the row** (`railverify.tsx` `skip`, `verifystore.ts` `skipVerify`;
+  scenario `rail-verify` step 5 refuses one skip in the page and reads the message, but the run that wrote it starts no CDP,
+  so the step has not run yet). Run `task verify:ui -- rail-verify`: step 5's `5-skip-failed` shot shows the no-result row
+  still open with `Couldn't skip: the skip was refused` under its buttons in red, and `5-skipped` shows it gone once the
+  second Skip went through. Nothing in the tile moves for the message: it appears and goes with no motion.
 - [ ] (arcterm) **Review the sidebar's motions, one list now** (`reviewpage.tsx` over `reviewItems`; written by an Arc run
   agent, so no CDP and no motion was watched: the `sidebar-review` scenario asserts each end state and that each row is
   drawn once, not the frames between). Press Review with a few agents: a summary that arrives fades in (about 140 ms, no
