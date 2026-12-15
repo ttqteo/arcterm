@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.31 — 2026-12-15
+
 ### Added
 
 - **Line comments in the agent panel's Changes tab.** Point at a line number in an open file and press its + to write a
