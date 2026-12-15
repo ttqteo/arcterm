@@ -68783,6 +68783,220 @@ const servicesRail = {
     },
 };
 
+// --- services-rail-icon: a pinned app's icon (railiconpicker.tsx; the person's ask, 2026-12-15: every pin drew the same
+// window icon). The rail item's menu has Change icon…, which opens a picker beside the item: eighteen glyphs, the page's
+// favicon (wavesrv reads it, pkg/pagefavicon, since the cockpit loads no image from 127.0.0.1), the name's first letter
+// and the default. Two services: svc-icon-page names an SVG favicon in its <link rel="icon">, svc-icon-plain answers
+// every path with the same page, so it has none. The choices and the favicons live in localStorage beside the pins.
+const RAIL_ICONS_KEY = "apps.rail.icons";
+const RAIL_FAVICONS_KEY = "apps.rail.favicons";
+const RI_KEYS = [RAIL_KEY, RAIL_ICONS_KEY, RAIL_FAVICONS_KEY];
+const RI_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#7a5cff"/></svg>`;
+const RI_ICON_SERVER_SOURCE = `const svg = ${JSON.stringify(RI_SVG)};
+require("http").createServer((q, r) => {
+    if (q.url === "/brand.svg") { r.setHeader("Content-Type", "image/svg+xml"); return r.end(svg); }
+    r.setHeader("Content-Type", "text/html");
+    r.end('<html><head><link rel="icon" href="/brand.svg"></head><body><h1>icon page</h1></body></html>');
+}).listen(+process.env.PORT, "127.0.0.1");
+`;
+const RI_PICKER = (id) => `[data-rail-icon-picker="${id}"]`;
+const RI_OPTION = (id, key) => `${RI_PICKER(id)} [data-rail-icon-option="${key}"]`;
+const riIcon = (id) => `document.querySelector(${JSON.stringify(RAIL_ITEM(id) + " [data-nav-app-icon]")})?.getAttribute("data-nav-app-icon") ?? null`;
+const riStored = (key) => `JSON.parse(localStorage.getItem(${JSON.stringify(key)}) ?? "{}")`;
+const riKey = async (h, key, code, vk, text) => {
+    for (const type of ["keyDown", "keyUp"]) {
+        await h.cdp("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, ...(type === "keyDown" && text ? { text } : {}) });
+    }
+};
+// opens the picker from the rail item's menu: true once it is on screen
+async function riOpen(h, id) {
+    if (!(await svcContextMenu(h, RAIL_ITEM(id)))) return false;
+    await ttClick(h, '[data-menu-item="Change icon…"]');
+    return polishWaitFor(h, `!!document.querySelector(${JSON.stringify(RI_PICKER(id))})`, 3000);
+}
+// the picker gone: its close fades, so wait until it has left the page
+const riClosed = (h) => polishWaitFor(h, `!document.querySelector("[data-rail-icon-picker]")`, 3000);
+
+const servicesRailIcon = {
+    name: "services-rail-icon",
+    surface: "agent",
+    async arrange(h) {
+        const ctx = { listeners: [], sockets: [] };
+        try {
+            ctx.prev = {};
+            for (const k of RI_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${JSON.stringify(k)})`);
+            await svcArrange(
+                h,
+                ctx,
+                {
+                    "svc-icon-page": { command: "node", args: "iconserver.js", port: "auto", autostart: true },
+                    "svc-icon-plain": { command: "node", args: "server.js 127.0.0.1 plain", port: "auto", autostart: true },
+                },
+                { terminals: [{ key: "shell", cwd: "root" }] }
+            );
+            writeFileSync(join(ctx.root, "iconserver.js"), RI_ICON_SERVER_SOURCE);
+            // the entry was written before its script: restart it so it serves the page
+            await h.rpc("servicerestart", { id: "svc-icon-page" }).catch(() => {});
+            ctx.settled = await svcWait(h, { "svc-icon-page": "running", "svc-icon-plain": "running" });
+        } catch (e) {
+            ctx.arrangeError = String(e?.message ?? e);
+        }
+        return ctx;
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const arranged = ctx.arrangeError == null && ctx.settled?.ok === true;
+        const pinnedPage = arranged && (await railPinFromTree(h, "svc-icon-page"));
+        const pinnedPlain = arranged && (await railPinFromTree(h, "svc-icon-plain"));
+        const start = { page: await h.ev(riIcon("svc-icon-page")), plain: await h.ev(riIcon("svc-icon-plain")) };
+        rec(
+            "0. both services pinned, each drawing the default window icon",
+            pinnedPage && pinnedPlain && start.page === "default" && start.plain === "default",
+            ctx.arrangeError ?? JSON.stringify({ pinnedPage, pinnedPlain, start }) + svcBrief(ctx.settled?.services ?? [])
+        );
+        if (!(pinnedPage && pinnedPlain)) return steps;
+
+        // 1. the menu's Change icon… opens the picker beside the item, focus on the current choice
+        const menu = (await railMenu(h, "svc-icon-plain")).map((m) => m.label);
+        await riKey(h, "Escape", "Escape", 27);
+        await polishWaitFor(h, `!document.querySelector("[data-menu-item]")`, 2000);
+        const opened = await riOpen(h, "svc-icon-plain");
+        await polishNap(350);
+        const look = await h.ev(`(() => {
+            const p = document.querySelector(${JSON.stringify(RI_PICKER("svc-icon-plain"))});
+            const rail = document.querySelector("[data-nav-rail]");
+            const pr = p?.parentElement?.getBoundingClientRect(), ir = rail?.getBoundingClientRect();
+            return {
+                label: p?.getAttribute("aria-label") ?? null,
+                glyphs: p?.querySelectorAll("[data-rail-icon-glyph]").length ?? 0,
+                rows: [...(p?.querySelectorAll("[data-rail-icon-option]:not([data-rail-icon-glyph])") ?? [])].map((b) => b.getAttribute("data-rail-icon-option")),
+                focused: document.activeElement?.getAttribute("data-rail-icon-option") ?? null,
+                besideRight: pr && ir ? Math.round(pr.left - ir.right) : null,
+                inWindow: pr ? pr.top >= 0 && pr.bottom <= innerHeight : false,
+            };
+        })()`);
+        await h.shot("cdp-shots/services-rail-icon-1-picker.png");
+        const changeAt = menu.indexOf("Change icon…");
+        rec(
+            "1. the item's menu has Change icon… after Unpin; it opens the picker 6px past the rail (18 glyphs, favicon, letter, default) with the focus on Default",
+            changeAt === menu.indexOf("Unpin from the rail") + 1 &&
+                opened &&
+                look.label === "Icon for svc-icon-plain" &&
+                look.glyphs === 18 &&
+                JSON.stringify(look.rows) === JSON.stringify(["favicon", "letter", "default"]) &&
+                look.focused === "default" &&
+                look.besideRight === 6 &&
+                look.inWindow,
+            JSON.stringify({ menu, opened, look })
+        );
+
+        // 2. a glyph: the picker closes, the item draws it, it is stored, the focus is back on the item
+        await ttClick(h, RI_OPTION("svc-icon-plain", "glyph:chart"));
+        const closed2 = await riClosed(h);
+        const drew2 = await polishWaitFor(h, `(${riIcon("svc-icon-plain")}) === "glyph:chart"`, 2000);
+        const stored2 = await h.ev(riStored(RAIL_ICONS_KEY));
+        const focus2 = await h.ev(`document.activeElement?.getAttribute("data-nav-app") ?? null`);
+        await h.shot("cdp-shots/services-rail-icon-2-chart.png");
+        rec(
+            "2. picking Chart closes the picker; the item draws the chart, apps.rail.icons holds glyph:chart, and the focus is on the item",
+            closed2 && drew2 && stored2["svc-icon-plain"] === "glyph:chart" && focus2 === "svc-icon-plain",
+            JSON.stringify({ closed2, drew2, stored2, focus2 })
+        );
+
+        // 3. a page with no favicon: its row says so and cannot be picked; First letter draws the name's first letter
+        await riOpen(h, "svc-icon-plain");
+        const noFav = await polishWaitFor(
+            h,
+            `(() => { const b = document.querySelector(${JSON.stringify(RI_OPTION("svc-icon-plain", "favicon"))}); return !!b && b.disabled && b.textContent.includes("This page has no favicon"); })()`,
+            6000
+        );
+        const chartPressed = await h.ev(`document.querySelector(${JSON.stringify(RI_OPTION("svc-icon-plain", "glyph:chart"))})?.getAttribute("aria-pressed")`);
+        await ttClick(h, RI_OPTION("svc-icon-plain", "letter"));
+        await riClosed(h);
+        const letter = await polishWaitFor(h, `(${riIcon("svc-icon-plain")}) === "letter"`, 2000);
+        const letterText = await h.ev(`document.querySelector(${JSON.stringify(RAIL_ITEM("svc-icon-plain") + " [data-nav-app-icon]")})?.textContent ?? ""`);
+        rec(
+            "3. on a page with no favicon the row reads 'This page has no favicon' and is off, Chart shows as the choice; First letter draws an S",
+            noFav && chartPressed === "true" && letter && letterText === "S",
+            JSON.stringify({ noFav, chartPressed, letter, letterText })
+        );
+
+        // 4. a page that names an SVG favicon: the row previews it, and picking it draws it on the rail
+        await riOpen(h, "svc-icon-page");
+        const favRow = await polishWaitFor(
+            h,
+            `(() => { const b = document.querySelector(${JSON.stringify(RI_OPTION("svc-icon-page", "favicon"))}); return !!b && !b.disabled && (b.querySelector("img")?.src ?? "").startsWith("data:image/svg+xml"); })()`,
+            8000
+        );
+        await h.shot("cdp-shots/services-rail-icon-4-favicon-row.png");
+        await ttClick(h, RI_OPTION("svc-icon-page", "favicon"));
+        await riClosed(h);
+        const img = await polishWaitFor(
+            h,
+            `(document.querySelector(${JSON.stringify(RAIL_ITEM("svc-icon-page") + " [data-nav-app-icon] img")})?.src ?? "").startsWith("data:image/svg+xml")`,
+            3000
+        );
+        const favStored = await h.ev(riStored(RAIL_FAVICONS_KEY));
+        const svgB64 = Buffer.from(RI_SVG).toString("base64");
+        await h.shot("cdp-shots/services-rail-icon-4-favicon.png");
+        rec(
+            "4. the page's SVG favicon previews on its row; picked, the item draws it and apps.rail.favicons keeps it",
+            favRow && img && favStored["svc-icon-page"] === `data:image/svg+xml;base64,${svgB64}`,
+            JSON.stringify({ favRow, img, favKept: (favStored["svc-icon-page"] ?? "").slice(0, 40) })
+        );
+
+        // 5. Escape and a press outside close it with nothing changed; Escape gives the focus back to the item
+        await riOpen(h, "svc-icon-page");
+        await polishNap(300);
+        await riKey(h, "Escape", "Escape", 27);
+        const escClosed = await riClosed(h);
+        const escFocus = await h.ev(`document.activeElement?.getAttribute("data-nav-app") ?? null`);
+        await riOpen(h, "svc-icon-page");
+        await polishNap(300);
+        for (const type of ["mousePressed", "mouseReleased"]) {
+            await h.cdp("Input.dispatchMouseEvent", { type, x: 700, y: 420, button: "left", clickCount: 1 });
+        }
+        const outClosed = await riClosed(h);
+        const kept = await h.ev(riIcon("svc-icon-page"));
+        rec(
+            "5. Escape closes the picker and puts the focus on the item; a press outside closes it too; the favicon stays",
+            escClosed && escFocus === "svc-icon-page" && outClosed && kept === "favicon",
+            JSON.stringify({ escClosed, escFocus, outClosed, kept })
+        );
+
+        // 6. keyboard: the focus starts on the choice (First letter), → reaches Default, Enter picks it
+        await riOpen(h, "svc-icon-plain");
+        await polishNap(300);
+        const startFocus = await h.ev(`document.activeElement?.getAttribute("data-rail-icon-option") ?? null`);
+        await riKey(h, "ArrowRight", "ArrowRight", 39);
+        const movedTo = await h.ev(`document.activeElement?.getAttribute("data-rail-icon-option") ?? null`);
+        await riKey(h, "Enter", "Enter", 13, "\r");
+        await riClosed(h);
+        const back = await polishWaitFor(h, `(${riIcon("svc-icon-plain")}) === "default"`, 2000);
+        const storedAfter = await h.ev(riStored(RAIL_ICONS_KEY));
+        rec(
+            "6. with the keyboard: the focus opens on First letter, → moves it to Default, Enter picks it; the item draws the window icon and its entry is gone",
+            startFocus === "letter" && movedTo === "default" && back && !("svc-icon-plain" in storedAfter),
+            JSON.stringify({ startFocus, movedTo, back, storedAfter })
+        );
+        return steps;
+    },
+    async teardown(h, ctx) {
+        try {
+            for (const k of RI_KEYS) {
+                const v = ctx.prev?.[k];
+                await h.ev(v == null ? `localStorage.removeItem(${JSON.stringify(k)})` : `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`);
+            }
+            await h.ev("location.reload()").catch(() => {});
+            await polishWaitFor(h, `!!document.querySelector("nav button")`, 30000);
+        } catch (e) {
+            console.error(`services-rail-icon teardown: restoring the rail's keys failed: ${e?.message ?? e}`);
+        }
+        await svcTeardown(h, ctx, "services-rail-icon");
+    },
+};
+
 // --- services-setup: Setup → Tools manages an app (a free port, Keep running, and a running tool's Status, Restart, Stop
 // and rail pin). A tool saved with Pick a free port is a service: no page of its own, a port arcterm picks, asleep until
 // its page shows unless Keep running is switched on. A tool with a page shows its state in words whatever its state, with
@@ -81730,6 +81944,7 @@ export const SCENARIOS = [
     servicesStates,
     servicesTree,
     servicesRail,
+    servicesRailIcon,
     servicesSetup,
     servicesBusy,
     toolsPicker,

@@ -15,6 +15,13 @@ type ServicesCommands interface {
 	ServiceRestartCommand(ctx context.Context, data CommandServiceData) error
 	// ServiceSeenCommand reports the whole set of services on screen; each report replaces the last.
 	ServiceSeenCommand(ctx context.Context, data CommandServiceSeenData) error
+	// ServiceFaviconCommand reads the favicon of the page the service serves, for its icon on the nav rail
+	// (pkg/pagefavicon). An empty data url is a page with no favicon, or a service that is not up.
+	ServiceFaviconCommand(ctx context.Context, data CommandServiceData) (*ServiceFaviconData, error)
+}
+
+type ServiceFaviconData struct {
+	DataUrl string `json:"dataurl,omitempty"`
 }
 
 // ServiceStatus is one service as the cockpit shows it. It lives here, not in pkg/services, because wshrpc may not
