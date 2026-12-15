@@ -23,7 +23,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import type { ShotRound } from "@/app/view/jarvis/finalshotsmodel";
 import { ShotsViewer } from "@/app/view/jarvis/finalshotsviewer";
 import { joinRepoPath } from "@/util/paths";
-import { cn, fireAndForget } from "@/util/util";
+import { cn } from "@/util/util";
 import { atom, useAtom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
 import {
@@ -161,6 +161,8 @@ export function VerifyTile({
     const [errors, setErrors] = useState<Record<string, string>>({});
     const sentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     useEffect(() => () => clearTimeout(sentTimer.current), []);
+    // each row's newest Skip or Undo (`notrun` for the warning line's), so only that try's failure shows
+    const skipTries = useRef<Record<string, number>>({});
     // the screenshot viewer, on the round the link was clicked for: a report that lands while it is open does not move it
     const [viewing, setViewing] = useState<{ round: ShotRound; scenario: string } | null>(null);
     // once something is red or amber the tile is open of itself; the person's opening is for a folded one, and it is
@@ -198,7 +200,20 @@ export function VerifyTile({
             }
         );
     };
-    const skip = (scenario: string, undo: boolean) => fireAndForget(() => skipVerify(blockId, cwd, scenario, undo));
+    // a Skip or Undo that fails says so where a send's failure would (`notrun` for the warning line's), and a new try
+    // takes the message away. Only the newest try of a row speaks: a first click failing after a second went through
+    // leaves no message on a row that is skipped
+    const skip = (scenario: string, undo: boolean) => {
+        const key = scenario === "" ? "notrun" : scenario;
+        const nth = (skipTries.current[key] ?? 0) + 1;
+        skipTries.current[key] = nth;
+        setErrors(({ [key]: _gone, ...rest }) => rest);
+        skipVerify(blockId, cwd, scenario, undo).catch((e: unknown) => {
+            if (skipTries.current[key] === nth) {
+                setErrors((prev) => ({ ...prev, [key]: e instanceof Error ? e.message : String(e) }));
+            }
+        });
+    };
     // the screenshot viewer on this row's scenario, its tabs the other rows' shots in the same folder. A row the state
     // names no shots for (a wavesrv from before rows carried them) opens the contact sheet the run wrote beside them,
     // in the rail's File tab like any file the agent made
@@ -369,23 +384,32 @@ export function VerifyTile({
                                             key={row.key}
                                             data-verify-row={row.key}
                                             data-verify-state={row.state}
-                                            className="flex items-center gap-[9px] rounded-[8px] bg-surface py-[5px] pl-[11px] pr-[6px]"
+                                            className="rounded-[8px] bg-surface"
                                         >
-                                            <span
-                                                className={cn("h-[6px] w-[6px] flex-none rounded-full", TONE_DOT.muted)}
-                                            />
-                                            <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">
-                                                {row.name}
-                                            </span>
-                                            <span className="flex-none text-[11px] text-muted">Skipped</span>
-                                            <button
-                                                type="button"
-                                                data-verify-undo={row.key}
-                                                onClick={() => skip(row.key, true)}
-                                                className={TEXT_BTN}
-                                            >
-                                                Undo
-                                            </button>
+                                            <div className="flex items-center gap-[9px] py-[5px] pl-[11px] pr-[6px]">
+                                                <span
+                                                    className={cn(
+                                                        "h-[6px] w-[6px] flex-none rounded-full",
+                                                        TONE_DOT.muted
+                                                    )}
+                                                />
+                                                <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">
+                                                    {row.name}
+                                                </span>
+                                                <span className="flex-none text-[11px] text-muted">Skipped</span>
+                                                <button
+                                                    type="button"
+                                                    data-verify-undo={row.key}
+                                                    onClick={() => skip(row.key, true)}
+                                                    className={TEXT_BTN}
+                                                >
+                                                    Undo
+                                                </button>
+                                            </div>
+                                            {/* under the name: the dot's 11px, its 6px and the 9px gap */}
+                                            {errors[row.key] != null ? (
+                                                <div className="pb-[7px] pl-[26px] pr-[11px]">{errorLine(row.key)}</div>
+                                            ) : null}
                                         </div>
                                     ) : (
                                         <div
