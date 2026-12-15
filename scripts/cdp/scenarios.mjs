@@ -34189,8 +34189,15 @@ const BS_SPEC = "docs/superpowers/specs/2026-10-18-consumer-lag-alerts-design.md
 const BS_BOARDS = ["Page.dc.html", "PageB.dc.html"];
 const BS_RUN = "7f3a21c0-4d1e-4b6a-9c2f-1e8d7a6b5c40";
 const BS_PANE = `document.querySelector("[data-brainstorm-pane]")`;
-// the terminal this scenario opens reports as a Claude agent, whose control leads with Chat
+// the terminal this scenario opens reports as a Claude agent, whose control leads with Chat. The header lists Brainstorm only
+// outside the talk phase, or while the design is open in the center: while the agent asks, the rail's Brainstorm tab holds
+// the brainstorm and this group is not drawn (BS_VIEWS is the switch whatever it lists, BS_CHIP the door that is always there)
 const BS_SWITCH = `document.querySelector('[role="group"][aria-label="Show chat, terminal or brainstorm"]')`;
+const BS_VIEWS = `document.querySelector('[data-agent-header] [role="group"][aria-label^="Show "]')`;
+// the brainstorm chip beside the agent's name in the tree, the first agent's with a brainstorm when no id is given: a door
+// through showBrainstorm (brainstormroute.ts), so the rail's Brainstorm tab while the agent asks and the center after
+const BS_CHIP = (id) =>
+    id != null ? `document.querySelector('[data-agent-brainstorm="${id}"]')` : `document.querySelector("[data-agent-brainstorm]")`;
 const BS_TREE_LINE = `document.querySelector("[data-brainstorm-tree-line]")`;
 const BS_EDIT = `document.querySelector("[data-brainstorm-pane] [data-brainstorm-edit]")`;
 // where a question is drawn: the rail tab's talk view while the talk phase is on (docs/superpowers/specs/2026-12-14-
@@ -34484,6 +34491,13 @@ const bsRead = (h, ctx) =>
         const talk = document.querySelector("[data-brainstorm-talk]");
         const q = talk ?? pane;
         const sw = ${BS_SWITCH};
+        const segs = (group) =>
+            group
+                ? [...group.querySelectorAll("button")].map((b) => ({
+                      label: flat(b) || (b.getAttribute("title") ?? "").replace(/ \\(.*$/, ""),
+                      pressed: b.getAttribute("aria-pressed"),
+                  }))
+                : null;
         const term = document.querySelector('[data-agent-terminal="${ctx.tabId}"]');
         const btn = (el) => (el ? { disabled: el.disabled, title: el.title } : null);
         const btns = (label, root = pane) =>
@@ -34571,13 +34585,10 @@ const bsRead = (h, ctx) =>
             confirm: btns("That’s right"),
             guessFor: btns("Guess for me", q).length,
             // a crowded header drops the words of its view switch and keeps the icons (headermodel.nextHeaderLabels, which
-            // brings them back only once the header is wider than it was), so a segment with no text is named by its title
-            switch: sw
-                ? [...sw.querySelectorAll("button")].map((b) => ({
-                      label: flat(b) || (b.getAttribute("title") ?? "").replace(/ \\(.*$/, ""),
-                      pressed: b.getAttribute("aria-pressed"),
-                  }))
-                : null,
+            // brings them back only once the header is wider than it was), so a segment with no text is named by its title.
+            // switch: the switch while it lists Brainstorm (BS_SWITCH); views: the header's switch whatever it lists
+            switch: segs(sw),
+            views: segs(${BS_VIEWS}),
             hint: flat(document.querySelector("[data-footer-chips]")),
             compacted: flat(document.querySelector("[data-brainstorm-compacted]")),
             terminal: term ? !term.classList.contains("hidden") : null,
@@ -35241,9 +35252,11 @@ const bsBox = (elExpr, withinExpr = BS_PANE) => `(() => {
     };
 })()`;
 
+// the pane through the tree's brainstorm chip (BS_CHIP), the door that is there in every phase (the header lists Brainstorm
+// only outside the talk phase); a folded tree draws no chip, and then the header's option
 async function bsShowPane(h) {
     if (await h.ev(`!!${BS_PANE}`)) return true;
-    await bsClick(h, BS_SWITCH, "Brainstorm");
+    if ((await bsMouseClick(h, BS_CHIP())) === false) await bsClick(h, BS_SWITCH, "Brainstorm");
     return polishWaitFor(h, `!!${BS_PANE}`, 3000);
 }
 
@@ -35381,25 +35394,34 @@ const brainstormMode = {
         })()`;
         let tagged = await h.ev(TAG_TERMINAL);
 
-        // 0b. the reveal attaches: the switcher appears and the tab meta names the file
+        // 0b. the reveal attaches: the tree's brainstorm chip appears and the tab meta names the file. The agent asks, so the
+        // header's switch lists no Brainstorm: the rail's Brainstorm tab holds the question (switchListsBrainstorm)
         let revealError = null;
         try {
             await bsReveal(h, ctx, BS_TOPIC);
         } catch (e) {
             revealError = String(e?.message ?? e);
         }
-        const switcher = await polishWaitFor(h, `!!${BS_SWITCH}`, 3000);
+        const switcher = await polishWaitFor(h, `!!${BS_CHIP(ctx.tabId)}`, 3000);
         const meta = await bsTabMeta(h, ctx).catch((e) => `error: ${e?.message ?? e}`);
+        // once the poller has read the file (the tree line names the question), so the read is not of the switch before it
+        await polishWaitFor(h, `(${BS_TREE_LINE}?.textContent ?? "").includes("asking question")`, BS_POLL_WAIT_MS);
+        const views0b = await h.ev(`[...(${BS_VIEWS}?.querySelectorAll("button") ?? [])].map((b) => (b.textContent || b.title).trim())`);
         rec(
-            "0b. uireveal brainstorm:<topic> from the agent's terminal attaches it: the header switcher, the tab meta",
-            revealError == null && switcher && meta === ctx.file && tagged.visible,
-            { revealError, switcher, meta, want: ctx.file, terminalVisible: tagged.visible }
+            "0b. uireveal brainstorm:<topic> from the agent's terminal attaches it: the tree's brainstorm chip, the tab meta; with the agent asking, the header's switch lists Chat and Terminal and no Brainstorm",
+            revealError == null &&
+                switcher &&
+                meta === ctx.file &&
+                tagged.visible &&
+                views0b.length === 2 &&
+                !views0b.some((v) => v.startsWith("Brainstorm")),
+            { revealError, switcher, meta, want: ctx.file, terminalVisible: tagged.visible, views: views0b }
         );
         if (!switcher) return steps;
 
-        // 0c. with the details rail open and the agent asking, the header's Brainstorm option shows the question in the rail's
-        // Brainstorm tab and leaves the center on the terminal (P3): no slot takes the rail's place, and the Chat · Terminal ·
-        // Brainstorm switch and the rail's edge stay where they were
+        // 0c. with the details rail open and the agent asking, the tree's brainstorm chip shows the question in the rail's
+        // Brainstorm tab and leaves the center on the terminal (P3): no slot takes the rail's place, and the header's
+        // Chat · Terminal switch and the rail's edge stay where they were
         const slotWas = await bsSetLayout(h, { rail: true, fullscreen: false });
         await polishNap(900);
         // the first open put the rail on Brainstorm already; where it did not, the tab is picked here, so both edge reads are
@@ -35408,7 +35430,7 @@ const brainstormMode = {
         await polishNap(600);
         const EDGES = `(() => {
             const r = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null);
-            const sw = ${BS_SWITCH};
+            const sw = ${BS_VIEWS};
             const term = ${TERM};
             return {
                 switchRight: sw ? Math.round(sw.getBoundingClientRect().right) : null,
@@ -35420,14 +35442,16 @@ const brainstormMode = {
             };
         })()`;
         const onTerminal = await h.ev(EDGES);
-        await bsClick(h, BS_SWITCH, "Brainstorm");
+        const chip0c = await bsMouseClick(h, BS_CHIP(ctx.tabId));
         await polishWaitFor(h, `!!${BS_TALK}`, 3000);
         await polishNap(900);
         const onBrainstorm = await h.ev(EDGES);
         await h.shot("cdp-shots/brainstorm-mode-0c-rail-tab.png");
         rec(
-            "0c. Brainstorm with the details rail open, the agent asking: the question is the rail's Brainstorm tab, the center stays on the terminal with no pane and no slot, and the Chat · Terminal · Brainstorm switch and the rail's edge do not move",
-            onTerminal.details != null &&
+            "0c. the tree's brainstorm chip with the details rail open, the agent asking: the question is the rail's Brainstorm tab, the center stays on the terminal with no pane and no slot, and the header's Chat · Terminal switch and the rail's edge do not move",
+            chip0c !== false &&
+                onTerminal.details != null &&
+                onTerminal.switchRight != null &&
                 onTerminal.talk &&
                 onBrainstorm.talk &&
                 !onBrainstorm.slot &&
@@ -35435,7 +35459,7 @@ const brainstormMode = {
                 onBrainstorm.terminal === true &&
                 onBrainstorm.details === onTerminal.details &&
                 onBrainstorm.switchRight === onTerminal.switchRight,
-            { onTerminal, onBrainstorm }
+            { chip: chip0c, onTerminal, onBrainstorm }
         );
         await bsSetLayout(h, slotWas);
         await polishNap(600);
@@ -36409,9 +36433,11 @@ const brainstormMode = {
                 s6.ok &&
                 same.sameNode &&
                 (tagged.xterm ? same.sameXterm === true : true) &&
-                s6.switch?.find((b) => b.label === "Terminal")?.pressed === "true" &&
+                // back in the talk phase's terminal the switch lists no Brainstorm (the rail's tab holds the question)
+                s6.views?.find((b) => b.label === "Terminal")?.pressed === "true" &&
+                !s6.views.some((b) => b.label === "Brainstorm") &&
                 s6.hint.includes("view"),
-            { ...bsBrief(s6), terminal: s6.terminal, ...same, switch: s6.switch, hint: s6.hint }
+            { ...bsBrief(s6), terminal: s6.terminal, ...same, views: s6.views, hint: s6.hint }
         );
         bsWrite(ctx, { ...BS_FILES.late, compacted: Date.now() });
         const banner =
@@ -36715,19 +36741,38 @@ async function bsShowFile(h, ctx) {
     } catch (e) {
         return `the reveal failed: ${e?.message ?? e}`;
     }
-    if (!(await polishWaitFor(h, `!!${BS_SWITCH}`, 3000))) return "the reveal drew no brainstorm switcher";
-    if (!(await bsShowBrainstorm(h))) return "the Brainstorm segment drew neither the pane nor the rail's question";
+    if (!(await bsAttached(h, ctx.tabId, 3000))) return "the reveal attached no brainstorm to the agent";
+    if (!(await bsShowBrainstorm(h, ctx))) return "no door drew the pane or the rail's question";
     return null;
 }
 
+// whether the agent has a brainstorm attached, read in the store: nothing on screen says it in every layout (a folded tree
+// draws no chip, and the header lists no Brainstorm while the agent asks). Polled until `ms` has passed
+async function bsAttached(h, id, ms) {
+    const end = Date.now() + ms;
+    for (;;) {
+        const on = await lookEval(
+            h,
+            `const { getBrainstorm } = await mod("app/view/agents/brainstormstore.ts"); return getBrainstorm(${JSON.stringify(id)}) != null;`
+        ).catch(() => false);
+        if (on === true) return true;
+        if (Date.now() > end) return false;
+        await polishNap(150);
+    }
+}
+
 // The brainstorm on screen wherever its phase draws it: the center's pane (the design, the check, the run, and the exited,
-// error and removed views), or, while the agent asks (the talk phase), the rail's Brainstorm tab, which the header's
-// Brainstorm segment then shows without changing the center (P3). True once either is drawn. A file that is not in the talk
-// phase gives the pane, as bsShowPane always did
-async function bsShowBrainstorm(h) {
+// error and removed views), or, while the agent asks (the talk phase), the rail's Brainstorm tab, without changing the
+// center (P3). True once either is drawn. The door is the tree's brainstorm chip; a folded tree draws none, and then the
+// header's Brainstorm (listed outside the talk phase) or, in the talk phase, the rail's tab itself. A file that is not in
+// the talk phase gives the pane, as bsShowPane always did
+async function bsShowBrainstorm(h, ctx) {
     const drawn = `!!${BS_PANE} || !!${BS_TALK}`;
     if (await h.ev(drawn)) return true;
-    await bsClick(h, BS_SWITCH, "Brainstorm");
+    if ((await bsMouseClick(h, BS_CHIP(ctx.tabId))) === false) {
+        if (await h.ev(`!!${BS_SWITCH}`)) await bsClick(h, BS_SWITCH, "Brainstorm");
+        else await bsShowTalk(h, ctx);
+    }
     return polishWaitFor(h, drawn, 3000);
 }
 
@@ -37434,7 +37479,8 @@ const brainstormHints = {
         const stored = await h.ev(`localStorage.getItem(${JSON.stringify(BS_HINTS_SEEN_KEY)})`);
         await polishReload(h);
         await h.goto("agent");
-        await polishWaitFor(h, `!!${BS_SWITCH}`, 15000);
+        // the brainstorm is back once the agent has it again (the header lists no Brainstorm while the agent asks)
+        await bsAttached(h, ctx.bs.tabId, 15000);
         // the reload shows the tab (the file is a question); the pane is the design opened from its link
         const again = (await bsShowTalk(h, ctx.bs)) && (await bsOpenDesignFromTab(h));
         await polishNap(500);
@@ -70305,6 +70351,8 @@ const BS_KIT = {
     UI_ROUTE,
     BS_PANE,
     BS_SWITCH,
+    BS_VIEWS,
+    BS_CHIP,
     BS_TREE_LINE,
     BS_ANSWER,
     BS_BUILDER_ANSWER,
