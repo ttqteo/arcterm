@@ -33,7 +33,6 @@ import {
     type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { RAIL_OVERVIEW_PX } from "./agentrailtabs";
 import type { AgentVM } from "./agentsviewmodel";
 import { useBoardDrawn } from "./boarddrawn";
 import {
@@ -105,9 +104,9 @@ export type BrainstormRailProps = {
 };
 
 // The agent details rail's place beside the agent (agentsurface.tsx) while the agent shows its brainstorm. The step's
-// rail is drawn there (RailRow portals it), so moving between Terminal, Chat and Brainstorm leaves the header and its
-// buttons where they were. Null where the details rail has no place (full screen, a maximized dock): the rail then
-// stays in the row beside the question.
+// rail is drawn there (RailRow portals it), so moving between Terminal, Chat and Brainstorm keeps the header and its
+// buttons in the agent's column (they move only by the difference between the two rails' widths). Null where the
+// details rail has no place (full screen, a maximized dock): the rail then stays in the row beside the question.
 export const brainstormRailSlotAtom = atomFamily(
     (_agentId: string) => atom<HTMLElement | null>(null) as PrimitiveAtom<HTMLElement | null>
 );
@@ -117,10 +116,13 @@ export const brainstormRailSlotAtom = atomFamily(
 type RailPlace = { slotted: boolean; row: HTMLElement | null };
 const RailPlaceContext = createContext<RailPlace>({ slotted: false, row: null });
 
-// one number for the design and the check. The rail in the slot stores none: it always opens at the details rail's
-// width, so that switching to Brainstorm moves nothing, and a drag there lasts until the rail closes. Every access can
-// throw (private window, blocked site data), and the rail then opens at its default width
+// one number for the design and the check, and one for the rail in the slot, whose pane (the agent's whole width) is
+// not the brainstorm pane's. The slot's rail opens at the same share of its pane as the rail beside the question, not
+// at the details rail's 300px: Decided so far read in a column too narrow for its reasons (the person's ask,
+// 2026-12-15), so switching to Brainstorm may move the header's buttons. Every access can throw (private window,
+// blocked site data), and the rail then opens at its default width
 const WIDTH_KEY = "brainstorm.railWidth";
+const SLOT_WIDTH_KEY = "brainstorm.slotRailWidth";
 
 function readStoredWidth(key: string): number | null {
     try {
@@ -219,15 +221,19 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
         return () => ro.disconnect();
     }, [place.slotted, place.row]);
 
-    const [stored, setStored] = useState<number | null>(() => (place.slotted ? null : readStoredWidth(WIDTH_KEY)));
+    const widthKey = place.slotted ? SLOT_WIDTH_KEY : WIDTH_KEY;
+    const [stored, setStored] = useState<number | null>(() => readStoredWidth(widthKey));
+    // the rail moving between the slot and the row (the details rail's place appearing or going) reads that place's own
+    // width
+    const [storedKey, setStoredKey] = useState(widthKey);
+    if (storedKey !== widthKey) {
+        setStoredKey(widthKey);
+        setStored(readStoredWidth(widthKey));
+    }
     const [live, setLive] = useState<number | null>(null);
     // the slot never stacks: it is there only beside a full-size agent view
     const stacked = !place.slotted && paneW > 0 && railStacks(paneW, minWidth);
-    const width = clampRailWidth(
-        live ?? stored ?? (place.slotted ? Math.max(minWidth, RAIL_OVERVIEW_PX) : null),
-        paneW,
-        minWidth
-    );
+    const width = clampRailWidth(live ?? stored, paneW, minWidth);
     const drag = useRef<{ x: number; start: number; last: number } | null>(null);
     const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
         e.preventDefault();
@@ -248,20 +254,16 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
             drag.current = null;
             setLive(null);
             setStored(d.last);
-            if (!place.slotted) {
-                writeStoredWidth(WIDTH_KEY, d.last);
-            }
+            writeStoredWidth(widthKey, d.last);
         }
     };
     // back to the width the rail takes before any drag
     const resetWidth = () => {
         setStored(null);
-        if (!place.slotted) {
-            try {
-                localStorage.removeItem(WIDTH_KEY);
-            } catch (e) {
-                console.warn("brainstorm rail: clearing the stored width failed", e);
-            }
+        try {
+            localStorage.removeItem(widthKey);
+        } catch (e) {
+            console.warn("brainstorm rail: clearing the stored width failed", e);
         }
     };
 

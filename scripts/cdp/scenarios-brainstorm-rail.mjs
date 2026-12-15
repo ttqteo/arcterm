@@ -58,7 +58,12 @@ const GRID_EMPTY = { project: null, grids: {} };
 const SENT_KEY = "chat.brainstorm.sent";
 const SEEN_KEY = "chat.brainstorm.seenBoards";
 const HINTS_KEY = "brainstorm.hintsSeen";
-const LS_KEYS = [RAIL_VISIBLE_KEY, RAIL_TAB_KEY, FILE_WIDTH_KEY, BRAINSTORM_WIDTH_KEY, SECTIONS_KEY, CHATMODE_KEY, GRID_KEY, SENT_KEY, SEEN_KEY, HINTS_KEY];
+// the brainstorm rail's dragged width in the details rail's place (brainstormrail.tsx SLOT_WIDTH_KEY)
+const SLOT_RAIL_WIDTH_KEY = "brainstorm.slotRailWidth";
+const LS_KEYS = [RAIL_VISIBLE_KEY, RAIL_TAB_KEY, FILE_WIDTH_KEY, BRAINSTORM_WIDTH_KEY, SECTIONS_KEY, CHATMODE_KEY, GRID_KEY, SENT_KEY, SEEN_KEY, HINTS_KEY, SLOT_RAIL_WIDTH_KEY];
+// the slot's rail opens at this share of its pane (the agent column and the rail), kept between its 280px and what leaves
+// the question 360px (brainstormmodel.ts RAIL_DEFAULT_FRAC, RAIL_MIN_W, QUESTION_MIN_W)
+const slotRailDefault = (pane) => Math.min(pane - 360, Math.max(280, pane * 0.32));
 // File's stored width, set apart from the 520 default and the Brainstorm tab's 600: a tab that used it is told from one that
 // did not, and a drag of the Brainstorm tab that moved it shows
 const FILE_WIDTH = 480;
@@ -485,7 +490,7 @@ export default function (kit) {
                 localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))});
                 localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, "false");
                 localStorage.setItem(${JSON.stringify(FILE_WIDTH_KEY)}, ${JSON.stringify(String(FILE_WIDTH))});
-                for (const k of [${JSON.stringify(RAIL_TAB_KEY)}, ${JSON.stringify(BRAINSTORM_WIDTH_KEY)}, ${JSON.stringify(SECTIONS_KEY)}, ${JSON.stringify(CHATMODE_KEY)}, ${JSON.stringify(SENT_KEY)}, ${JSON.stringify(SEEN_KEY)}]) localStorage.removeItem(k);
+                for (const k of [${JSON.stringify(RAIL_TAB_KEY)}, ${JSON.stringify(BRAINSTORM_WIDTH_KEY)}, ${JSON.stringify(SECTIONS_KEY)}, ${JSON.stringify(CHATMODE_KEY)}, ${JSON.stringify(SENT_KEY)}, ${JSON.stringify(SEEN_KEY)}, ${JSON.stringify(SLOT_RAIL_WIDTH_KEY)}]) localStorage.removeItem(k);
                 return true;
             })()`);
             // the Brainstorm pane's first-open hint card is not what these scenarios read
@@ -1030,7 +1035,7 @@ export default function (kit) {
             });
 
             // 4. the design done: the tab's Review the design, Chat's line in place of Confirm, Confirm on Overview
-            await run("4. a done design with guesses to confirm: the tab shows Review the design and Chat shows the line, not Confirm; on Overview Confirm shows; back on Brainstorm, Review the design puts the review in the center with the rail slot in the rail's place", async (name) => {
+            await run("4. a done design with guesses to confirm: the tab shows Review the design and Chat shows the line, not Confirm; on Overview Confirm shows; back on Brainstorm, Review the design puts the review in the center with the rail slot in the rail's place, its rail at a third of the pane rather than the details rail's 300px", async (name) => {
                 await write(DONE_FILE);
                 await bsShowTalk(h, ctx);
                 const review = await polishWaitFor(h, `!!${REVIEW_BTN}`, WAIT_MS);
@@ -1044,11 +1049,18 @@ export default function (kit) {
                 const inCenter = await polishWaitFor(h, `!!${PANE}?.querySelector("[data-brainstorm-review]")`, 5000);
                 const slot = await polishWaitFor(h, `!!document.querySelector("[data-brainstorm-rail-slot]")`, 3000);
                 const tabGone = await h.ev(`!${TAB}`);
+                // the rail in the slot and its pane: the row it was portaled from, plus the rail
+                const widths = await h.ev(`(() => {
+                    const rail = document.querySelector("[data-brainstorm-rail-slot] [data-brainstorm-board-rail]");
+                    const row = ${PANE}?.querySelector("[data-brainstorm-rail-row]");
+                    return { rail: rail?.offsetWidth ?? null, pane: rail != null && row != null ? row.clientWidth + rail.offsetWidth : null };
+                })()`);
+                const wide = widths.rail != null && widths.pane != null && Math.abs(widths.rail - slotRailDefault(widths.pane)) <= 2;
                 await shot("4-review-in-center");
                 rec(
                     name,
-                    review && onBrainstorm.ok && /review/i.test(onBrainstorm.lineText) && overview && confirm.ok && clicked !== false && inCenter && slot && tabGone,
-                    { review, onBrainstorm, overview, confirm, clicked, inCenter, slot, tabGone }
+                    review && onBrainstorm.ok && /review/i.test(onBrainstorm.lineText) && overview && confirm.ok && clicked !== false && inCenter && slot && tabGone && wide,
+                    { review, onBrainstorm, overview, confirm, clicked, inCenter, slot, tabGone, widths, want: widths.pane != null ? Math.round(slotRailDefault(widths.pane)) : null }
                 );
             });
 

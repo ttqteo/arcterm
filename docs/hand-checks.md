@@ -60,6 +60,13 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   on a scenario step: the run sheet's Final stage error and the lead's `the final stage failed` wake open with
   `N steps failed in shots.json:` and one `- <scenario>: <step>` line per failing step, its broken checks under it,
   before the output's tail. The pane should still read well with that block on top.
+- [ ] (arcterm) **Decided so far beside the agent opens wider and keeps a drag** (`brainstormrail.tsx`
+  `SLOT_WIDTH_KEY`; scenario `brainstorm-rail-chat` step 4 checks the opening width only, so no real drag, no reload
+  and no switch was watched). With the details rail open, show an agent's brainstorm past its talk (a kickoff, a
+  review): the right column should open at about a third of the agent's width, not 300px. Drag its left edge, switch
+  the agent to Chat and back, then restart arcterm: it should open at the width you dragged it to. Double-click the edge:
+  it goes back to a third. Switching Chat ↔ Brainstorm moves the header buttons by the width difference in one step,
+  with no slide.
 
 ## 2026-12-14
 - [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`
