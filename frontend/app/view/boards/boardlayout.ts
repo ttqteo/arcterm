@@ -170,13 +170,16 @@ function breakLine(line: string, measure: MeasureLabel, maxWidth: number): strin
     return [...lines, current];
 }
 
-interface Label {
+export interface Label {
     text: string;
     width: number;
     height: number;
 }
 
-function breakLabel(text: string, measure: MeasureLabel, maxWidth: number = LABEL_MAX_WIDTH): Label {
+/** Pure: `text` with its lines broken at `maxWidth` (a word wider than that between characters), newlines kept, and the
+ *  size it is when measured so. A graph lays out over it; boardgrid.ts breaks a card's, a cell's and a question's words
+ *  with it. */
+export function breakLabel(text: string, measure: MeasureLabel, maxWidth: number = LABEL_MAX_WIDTH): Label {
     const broken = text
         .split("\n")
         .flatMap((line) => breakLine(line, measure, maxWidth))
