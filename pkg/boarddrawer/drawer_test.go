@@ -5,6 +5,7 @@ package boarddrawer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -1395,6 +1396,7 @@ func TestRetryClearsWhatTheFailedRunLeft(t *testing.T) {
 	f.talks["b1"] = wshrpc.BoardTalk{Project: "waveterm", BoardId: "b1", SessionId: "s", Turns: []wshrpc.BoardTurn{{
 		ID: "t0", Ts: 1, Kind: KindAsk, Question: "q", State: StateFailed, Reason: "the board would not take it", Title: "old",
 		Added: 3, Changed: 1, Removed: 2, ShapeIds: []string{"x"}, StartedTs: 2, AnsweredTs: 3,
+		Marks: &wshrpc.BoardShapeMarks{Added: []string{"x"}, Changed: []string{"y"}},
 	}}}
 	d := New(f.deps())
 	if err := d.Retry(board, "t0"); err != nil {
@@ -1403,7 +1405,7 @@ func TestRetryClearsWhatTheFailedRunLeft(t *testing.T) {
 	// the run is held, so this is the turn as Retry left it
 	got := f.talk("b1").Turns[0]
 	if got.State != StateAnswering || got.Reason != "" || got.Title != "" || got.Added != 0 || got.Changed != 0 || got.Removed != 0 ||
-		got.ShapeIds != nil || got.AnsweredTs != 0 || got.Ts != 1000 || got.StartedTs != 1000 {
+		got.ShapeIds != nil || got.Marks != nil || got.AnsweredTs != 0 || got.Ts != 1000 || got.StartedTs != 1000 {
 		t.Errorf("retried turn: %+v", got)
 	}
 	close(release)
@@ -1490,6 +1492,64 @@ func TestAnsweredStoresTheLatestTurnsUndo(t *testing.T) {
 	ackWith("three", "")
 	if got := f.talk("b1").Undo; got != nil {
 		t.Errorf("an ack with no undo must clear the snapshot: %+v", got)
+	}
+}
+
+// what a landing marks rides on the turn beside its shape ids, as a copy: {added, changed} when it marked shapes, an empty
+// non-nil marks (`"marks":{}`) when it marked nothing, and none at all when the ack carried none
+func TestAnsweredKeepsMarks(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	d := New(f.deps())
+	ackWith := func(q string, marks *wshrpc.BoardShapeMarks) wshrpc.BoardTurn {
+		t.Helper()
+		turn, err := d.Ask(board, asks(q))
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the answer", func() bool { return f.hasPublished(UpdateAnswer, turn.ID) })
+		if err := d.Answered(board, turn.ID, Landing{ShapeIds: []string{"n1"}, Marks: marks}); err != nil {
+			t.Fatal(err)
+		}
+		for _, got := range settled(t, f, d).Turns {
+			if got.ID == turn.ID {
+				return got
+			}
+		}
+		t.Fatalf("turn %s is gone from the talk", turn.ID)
+		return wshrpc.BoardTurn{}
+	}
+
+	// marked shapes are kept, and the slices the ack passed in are not the turn's: changing them later changes nothing
+	passed := &wshrpc.BoardShapeMarks{Added: []string{"n1"}, Changed: []string{"b"}}
+	first := ackWith("one", passed)
+	if first.Marks == nil || !slices.Equal(first.Marks.Added, []string{"n1"}) || !slices.Equal(first.Marks.Changed, []string{"b"}) {
+		t.Fatalf("the turn's marks after the ack: %+v, want added [n1] changed [b]", first.Marks)
+	}
+	if first.Marks == passed {
+		t.Errorf("the turn keeps the very marks the ack passed in, not a copy of them")
+	}
+	passed.Added[0], passed.Changed[0] = "zzz", "zzz"
+	passed.Added = append(passed.Added, "more")
+	if got := f.talk("b1").Turns[0]; got.Marks == nil || !slices.Equal(got.Marks.Added, []string{"n1"}) || !slices.Equal(got.Marks.Changed, []string{"b"}) {
+		t.Errorf("the turn's marks after the slices passed in changed: %+v, want added [n1] changed [b]", got.Marks)
+	}
+
+	// a landing that marks nothing keeps an empty marks that is still there on the wire
+	empty := ackWith("two", &wshrpc.BoardShapeMarks{})
+	if empty.Marks == nil {
+		t.Fatalf("an ack with empty marks left the turn with none: %+v", empty)
+	}
+	if blob, err := json.Marshal(empty); err != nil || !strings.Contains(string(blob), `"marks":{}`) {
+		t.Errorf("an empty marks marshals as %s (%v), want it to carry \"marks\":{}", blob, err)
+	}
+
+	// an ack without marks leaves a turn without them, so a turn from before this change is told from one that marked nothing
+	none := ackWith("three", nil)
+	if none.Marks != nil {
+		t.Errorf("an ack with no marks left the turn with %+v", none.Marks)
+	}
+	if blob, err := json.Marshal(none); err != nil || strings.Contains(string(blob), `"marks"`) {
+		t.Errorf("a turn with no marks marshals as %s (%v), want no marks key", blob, err)
 	}
 }
 
