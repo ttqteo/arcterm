@@ -2238,6 +2238,12 @@ export class RpcApiType {
         return client.wshRpcCall("searchsessions", data, opts);
     }
 
+    // command "servicefavicon" [call]
+    ServiceFaviconCommand(client: WshClient, data: CommandServiceData, opts?: RpcOpts): Promise<ServiceFaviconData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "servicefavicon", data, opts);
+        return client.wshRpcCall("servicefavicon", data, opts);
+    }
+
     // command "serviceopen" [call]
     ServiceOpenCommand(client: WshClient, data: CommandServiceData, opts?: RpcOpts): Promise<ServiceStatus> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "serviceopen", data, opts);

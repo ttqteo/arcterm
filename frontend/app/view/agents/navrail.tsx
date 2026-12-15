@@ -26,6 +26,7 @@ import {
     type LucideIcon,
 } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { showTerminal } from "./agentcenter";
 import type { AgentsViewModel, SurfaceKey } from "./agents";
 import { workingCount } from "./agentsviewmodel";
@@ -41,6 +42,7 @@ import { navRailLabelsAtom } from "./navrailstore";
 import { navRailNarrow } from "./navrailwidth";
 import { railDot, railItemTitle, railPins } from "./railapps";
 import { appSurfaceIdAtom, moveRailPin, railPinsAtom, setRailPinned } from "./railappsstore";
+import { openRailIconPicker, RailAppIcon, RailIconPicker } from "./railiconpicker";
 import { serviceMenuItems } from "./servicemenu";
 import { ensureServicesFeed, servicesAtom, setServiceHidden } from "./servicesstore";
 import { focusSubagentAtom } from "./subagentsstore";
@@ -78,7 +80,8 @@ const BADGE_FILL: Partial<Record<SurfaceKey, string>> = { agent: "bg-unread" };
 
 // One pinned app. It reads the 1s clock itself (the title says how long a crash has lasted), so the tick re-renders the
 // three pins, not the whole rail. A click opens it on the app surface, which counts as opening it again: a service the
-// person hid from the Agent tree comes back there. Its menu is Unpin and Move, then the service's own (servicemenu.tsx).
+// person hid from the Agent tree comes back there. Its menu is Unpin, Change icon… and Move, then the service's own
+// (servicemenu.tsx). Its icon is the one the person picked (railiconpicker.tsx), the window icon by default.
 function RailAppItem({
     model,
     s,
@@ -102,6 +105,7 @@ function RailAppItem({
         ContextMenuModel.getInstance().showContextMenu(
             [
                 { label: "Unpin from the rail", click: () => setRailPinned(s.id, false) },
+                { label: "Change icon…", click: () => openRailIconPicker(s.id) },
                 { label: "Move up", enabled: at > 0, click: () => moveRailPin(s.id, -1) },
                 {
                     label: "Move down",
@@ -138,7 +142,7 @@ function RailAppItem({
                 </>
             ) : null}
             <span className="relative z-[1]">
-                <AppWindow size={16} strokeWidth={1.8} />
+                <RailAppIcon s={s} />
                 <RailSantaHat iconSize={16} />
                 {dot ? (
                     <span
@@ -361,6 +365,8 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
             </button>
             {renderItem("setup", "Setup", memoryToReview)}
             {renderItem("settings", "Settings")}
+            {/* in body: the rail is its own stacking context (isolate), which would put the picker under the surface */}
+            {createPortal(<RailIconPicker services={services} />, document.body)}
         </nav>
     );
 }

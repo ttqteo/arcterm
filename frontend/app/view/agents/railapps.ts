@@ -171,3 +171,209 @@ export function appCard(s: ServiceStatus, nowMs: number): AppCard {
             return { title: `${s.name} is ${s.state}`, line: serviceHeaderLine(s, nowMs), action };
     }
 }
+
+// --- A pinned app's icon on the rail (the person's ask, 2026-12-15). Every pin drew the same window icon, so two pins
+// looked alike. The person picks one from the item's menu (Change icon…): a glyph from the set below, the page's own
+// favicon (wavesrv reads it, pkg/pagefavicon), or the name's first letter. railappsstore.ts keeps the choices and the
+// favicons read in localStorage, beside the pins; railiconpicker.tsx draws the picker and the icon.
+
+/** The glyphs the picker offers, in its order. The default window icon is its own row, not one of these. */
+export const RAIL_GLYPHS = [
+    "chart",
+    "book",
+    "database",
+    "globe",
+    "terminal",
+    "bot",
+    "dashboard",
+    "flask",
+    "mail",
+    "music",
+    "cart",
+    "calendar",
+    "image",
+    "game",
+    "code",
+    "server",
+    "sparkles",
+    "wallet",
+] as const;
+export type RailGlyph = (typeof RAIL_GLYPHS)[number];
+
+/** Each glyph's name, for its tooltip and its button's label. */
+export const RAIL_GLYPH_LABELS: Record<RailGlyph, string> = {
+    chart: "Chart",
+    book: "Book",
+    database: "Database",
+    globe: "Globe",
+    terminal: "Terminal",
+    bot: "Bot",
+    dashboard: "Dashboard",
+    flask: "Flask",
+    mail: "Mail",
+    music: "Music",
+    cart: "Cart",
+    calendar: "Calendar",
+    image: "Image",
+    game: "Game",
+    code: "Code",
+    server: "Server",
+    sparkles: "Sparkles",
+    wallet: "Wallet",
+};
+
+export type RailIcon =
+    | { kind: "default" }
+    | { kind: "glyph"; glyph: RailGlyph }
+    | { kind: "favicon" }
+    | { kind: "letter" };
+
+const isGlyph = (g: string): g is RailGlyph => (RAIL_GLYPHS as readonly string[]).includes(g);
+
+/** The stored form of a choice: "default", "glyph:<name>", "favicon" or "letter". */
+export function railIconKey(icon: RailIcon): string {
+    return icon.kind === "glyph" ? `glyph:${icon.glyph}` : icon.kind;
+}
+
+/** A stored choice back; anything it does not know (a glyph a later build dropped, say) is the default. */
+export function parseRailIconKey(key: string | null | undefined): RailIcon {
+    if (key === "favicon" || key === "letter") {
+        return { kind: key };
+    }
+    if (key?.startsWith("glyph:")) {
+        const glyph = key.slice("glyph:".length);
+        if (isGlyph(glyph)) {
+            return { kind: "glyph", glyph };
+        }
+    }
+    return { kind: "default" };
+}
+
+function parseStringMap(raw: string | null, keep: (v: string) => boolean): Record<string, string> {
+    if (!raw) {
+        return {};
+    }
+    try {
+        const v = JSON.parse(raw);
+        if (v == null || typeof v !== "object" || Array.isArray(v)) {
+            return {};
+        }
+        const out: Record<string, string> = {};
+        for (const [k, val] of Object.entries(v)) {
+            if (typeof val === "string" && keep(val)) {
+                out[k] = val;
+            }
+        }
+        return out;
+    } catch {
+        return {};
+    }
+}
+
+/** The icon choices out of localStorage, by service id. A default or unknown choice holds no entry. */
+export function parseRailIcons(raw: string | null): Record<string, string> {
+    return parseStringMap(raw, (v) => parseRailIconKey(v).kind !== "default");
+}
+
+/** The choices after `id` takes `icon`; the default removes its entry, so the map holds only real choices. */
+export function withRailIcon(icons: Record<string, string>, id: string, icon: RailIcon): Record<string, string> {
+    const next = { ...icons };
+    if (icon.kind === "default") {
+        delete next[id];
+    } else {
+        next[id] = railIconKey(icon);
+    }
+    return next;
+}
+
+/** The favicons read, by service id: only data: URLs of an image, the one form the page's policy lets it draw. */
+export function parseRailFavicons(raw: string | null): Record<string, string> {
+    return parseStringMap(raw, (v) => v.startsWith("data:image/"));
+}
+
+/** The favicons after a read of `id`: its icon, or none (null) when the page no longer names one. */
+export function withRailFavicon(
+    favicons: Record<string, string>,
+    id: string,
+    dataUrl: string | null
+): Record<string, string> {
+    const next = { ...favicons };
+    if (dataUrl && dataUrl.startsWith("data:image/")) {
+        next[id] = dataUrl;
+    } else {
+        delete next[id];
+    }
+    return next;
+}
+
+/** The letter the "First letter" icon shows: the name's first letter or digit, upper-cased; "?" for a name with none. */
+export function railLetter(name: string): string {
+    const m = name.match(/[\p{L}\p{N}]/u);
+    return m ? m[0].toLocaleUpperCase() : "?";
+}
+
+export type RailIconDrawn =
+    | { kind: "default" }
+    | { kind: "glyph"; glyph: RailGlyph }
+    | { kind: "favicon"; src: string }
+    | { kind: "letter"; letter: string };
+
+/** What the rail item draws: the choice, with the favicon's image or the letter filled in. A favicon not read yet (the
+ *  app has not run since it was picked, or its page names none) draws the window icon until it is. */
+export function railIconDrawn(icon: RailIcon, name: string, favicon: string | undefined): RailIconDrawn {
+    switch (icon.kind) {
+        case "glyph":
+            return icon;
+        case "letter":
+            return { kind: "letter", letter: railLetter(name) };
+        case "favicon":
+            return favicon ? { kind: "favicon", src: favicon } : { kind: "default" };
+        default:
+            return { kind: "default" };
+    }
+}
+
+/** A service whose page answers: the only state in which wavesrv can read its favicon. */
+export function railPageUp(s: Pick<ServiceStatus, "state">): boolean {
+    return s.state === "running" || s.state === "elsewhere";
+}
+
+export type RailFaviconRead = "reading" | "none" | "failed";
+
+/** The picker's Page favicon row: the icon to preview and the line under it. `read` is this session's last read. */
+export function railFaviconRow(
+    s: Pick<ServiceStatus, "state">,
+    favicon: string | undefined,
+    read: RailFaviconRead | undefined
+): { src: string | null; line: string; pickable: boolean } {
+    if (read === "reading" && !favicon) {
+        return { src: null, line: "Reading the page…", pickable: false };
+    }
+    if (favicon) {
+        return { src: favicon, line: "The icon the page names", pickable: true };
+    }
+    if (read === "none") {
+        return { src: null, line: "This page has no favicon", pickable: false };
+    }
+    if (!railPageUp(s)) {
+        return { src: null, line: "Start the app to read its favicon", pickable: false };
+    }
+    return { src: null, line: "Couldn't read the page", pickable: false };
+}
+
+export const RAIL_PICKER_W = 236;
+// the picker's height: its title, three rows of six glyphs and three option rows
+export const RAIL_PICKER_H = 300;
+
+/** Where the picker opens: just past the rail's right edge (`railRight`), level with the item, moved up to stay inside
+ *  the window. */
+export function railPickerPlace(
+    item: { top: number },
+    railRight: number,
+    viewportH: number
+): { left: number; top: number; origin: string } {
+    const margin = 8;
+    const left = railRight + 6;
+    const top = Math.max(margin, Math.min(item.top - 6, viewportH - RAIL_PICKER_H - margin));
+    return { left, top, origin: top < item.top - 6 ? "bottom left" : "top left" };
+}

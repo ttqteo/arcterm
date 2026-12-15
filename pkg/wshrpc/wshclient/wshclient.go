@@ -2231,6 +2231,12 @@ func SearchSessionsCommand(w *wshutil.WshRpc, data wshrpc.CommandSearchSessionsD
 	return resp, err
 }
 
+// command "servicefavicon", wshserver.ServiceFaviconCommand
+func ServiceFaviconCommand(w *wshutil.WshRpc, data wshrpc.CommandServiceData, opts *wshrpc.RpcOpts) (*wshrpc.ServiceFaviconData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.ServiceFaviconData](w, "servicefavicon", data, opts)
+	return resp, err
+}
+
 // command "serviceopen", wshserver.ServiceOpenCommand
 func ServiceOpenCommand(w *wshutil.WshRpc, data wshrpc.CommandServiceData, opts *wshrpc.RpcOpts) (*wshrpc.ServiceStatus, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.ServiceStatus](w, "serviceopen", data, opts)

@@ -6590,6 +6590,11 @@ declare global {
         detached?: boolean;
     };
 
+    // wshrpc.ServiceFaviconData
+    type ServiceFaviconData = {
+        dataurl?: string;
+    };
+
     // wshrpc.ServiceStatus
     type ServiceStatus = {
         id: string;
