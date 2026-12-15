@@ -1,6 +1,6 @@
 // Scenario `board-clean-look`: the clean look of a board (docs/superpowers/specs/2026-12-15-board-clean-look-design.md).
 // A drawing can be clean (no roughness, rounded boxes, stroke 1, a real
-// sans with Vietnamese: Excalidraw's family 9, which the app serves as Arimo), and the drawer adds three entries Arc lays
+// sans with Vietnamese: Excalidraw's family 9, which the app serves as Be Vietnam Pro), and the drawer adds three entries Arc lays
 // out itself: lane boards of status cards, tables and answer boxes. An answer typed into an answer box reaches the
 // board's agent as a board turn.
 //
@@ -11,7 +11,7 @@
 //      each card's fill is its kind's hex (§1 of the spec, written out here) and its customData.kind the kind; each grid
 //      is one group whose parts carry their roles; the gaps are 24, 64 and 144; no text lies on another; the face is
 //      served (the page's fetch of /excalidraw/fonts/Liberation/LiberationSans-Regular.woff2 is as many bytes as the
-//      committed Arimo file) and drawn. Shot in the light theme, and the What's new picture of the lane board
+//      committed Be Vietnam Pro file) and drawn. Shot in the light theme, and the What's new picture of the lane board
 //   2. the same drawing in the board's dark theme: the board's colours are hex in the file, so the file is unchanged. Shot
 //   3. an edit with style "clean" on a hand-drawn drawing (a box, a caption and an icon): the box and caption are
 //      restyled, the icon's strokes and label keep theirs, the frame is marked clean; a graph redraw of that drawing with
@@ -67,7 +67,7 @@ const WAIT_MS = 15000;
 const q = JSON.stringify;
 
 // the kinds' fills (spec §1, pinned by pkg/boardkind's test), the table header's, the ink, the grey of outlines, hints and
-// detail lines, and Excalidraw's two faces: 9 (Liberation Sans, served as Arimo) and 5 (Excalifont, the hand-drawn one)
+// detail lines, and Excalidraw's two faces: 9 (Liberation Sans, served as Be Vietnam Pro) and 5 (Excalifont, the hand-drawn one)
 const FILL = { done: "#8ce99a", bad: "#ffa8a8", active: "#74c0fc", waiting: "#fcc419" };
 const HEADER_FILL = "#dee2e6";
 const INK = "#1e1e1e";
@@ -370,10 +370,10 @@ export function landedChecks(drawing, c) {
 }
 const near = (a, b, tol = 1) => typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= tol;
 
-// the Arimo file the app serves as Liberation Sans: the committed file's size, which the page's fetch must equal
-const arimoBytes = () => {
+// the Be Vietnam Pro file the app serves as Liberation Sans: the committed file's size, which the page's fetch must equal
+const cleanFaceBytes = () => {
     try {
-        return statSync(new URL("../../frontend/tauri/excalidraw-fonts/Arimo/arimo-400-normal.woff2", import.meta.url)).size;
+        return statSync(new URL("../../frontend/tauri/excalidraw-fonts/BeVietnamPro/be-vietnam-pro-400-normal.woff2", import.meta.url)).size;
     } catch {
         return null;
     }
@@ -679,7 +679,7 @@ export default function (kit) {
                 ids.answer = byRole(drawing, "answer")[0]?.id ?? null;
                 ids.card = byRole(drawing, "card").find((e) => e.customData.lane === 1 && e.customData.card === 3)?.id ?? null;
                 const overlaps = await overlapsOf(drawing);
-                // the face: what the page's fetch of the file Excalidraw asks for returns, against the committed Arimo file, and
+                // the face: what the page's fetch of the file Excalidraw asks for returns, against the committed Be Vietnam Pro file, and
                 // whether the canvas fetched it and has it loaded. `requested` is read before the fetch below adds its own entry
                 const face = await boardPage(
                     h,
@@ -698,7 +698,7 @@ export default function (kit) {
                 c.eq("the frame is marked clean", frame?.customData?.arcStyle, "clean");
                 const read = landedChecks(drawing, c);
                 c.eq("no text on another text or across an outline", overlaps, []);
-                c.eq("the face is served: the file Excalidraw asks for is the committed Arimo file, byte for byte in size", [face.ok, face.type, face.bytes], [true, "font/woff2", arimoBytes()]);
+                c.eq("the face is served: the file Excalidraw asks for is the committed Be Vietnam Pro file, byte for byte in size", [face.ok, face.type, face.bytes], [true, "font/woff2", cleanFaceBytes()]);
                 c.is("the canvas fetched the face and has it loaded", face.requested > 0 && face.loaded > 0, face);
 
                 // the picture: the whole drawing in view, then the lane board alone for What's new

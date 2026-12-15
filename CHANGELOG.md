@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A clean board's text is in Be Vietnam Pro, which no longer looks like Arial.
+- A hand-drawn board's text is always in the same hand-written font, whether it is in English or Vietnamese. Boards
+  you drew before change to it when you open them, and so does text you type on a board.
+
 ## 1.18.32 — 2026-12-15
 
 ### Added
