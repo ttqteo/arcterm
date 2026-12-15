@@ -13,8 +13,11 @@ import {
     engineLabel,
     escTakesQuoteBack,
     fallbackText,
+    isBeyond,
+    isOlderNews,
     quoteText,
     stateLine,
+    takesForkFallback,
     turnLines,
 } from "./sidechatmodel";
 
@@ -364,6 +367,146 @@ describe("applyUpdate", () => {
         expect(applyUpdate(msg({ state: "done", answer: "a" }), upd({ state: "done", answer: "ab" })).answer).toBe(
             "ab"
         );
+    });
+
+    describe("a fork that falls back to sonnet", () => {
+        const WHY = "fork: the API answered an error (529)";
+        const forking = () => msg({ state: "answering", model: "session", startts: 5_000, answer: "" });
+
+        it("takes the fallback as the one step back a message takes: queued, by sonnet, with no start, so it waits for a slot", () => {
+            const m = applyUpdate(forking(), upd({ state: "queued", model: "sonnet", fallback: WHY }));
+            expect(m).toMatchObject({ state: "queued", model: "sonnet", fallback: WHY, question: "why?" });
+            expect(m.startts).toBeUndefined();
+            expect(m.answer).toBeUndefined();
+            expect(m.error).toBeUndefined();
+            expect(stateLine(m, 9_000)).toEqual({ dot: false, text: "Waiting for a slot" });
+        });
+
+        it("goes on as before once sonnet starts and ends, taking the start it carries", () => {
+            const waiting = applyUpdate(forking(), upd({ state: "queued", model: "sonnet", fallback: WHY }));
+            const answering = applyUpdate(
+                waiting,
+                upd({ model: "sonnet", fallback: WHY, startts: 8_000, answer: "Be" })
+            );
+            expect(answering).toMatchObject({ state: "answering", model: "sonnet", fallback: WHY, startts: 8_000 });
+            expect(stateLine(answering, 10_000)).toEqual({ dot: true, text: "Answering · 2 s" });
+            const done = applyUpdate(
+                answering,
+                upd({ state: "done", model: "sonnet", fallback: WHY, answer: "Be", tokens: 90 })
+            );
+            expect(done).toMatchObject({ state: "done", model: "sonnet", fallback: WHY, startts: 8_000, tokens: 90 });
+        });
+
+        it("ignores a fork's update that comes after the fallback, whatever its state", () => {
+            const waiting = applyUpdate(forking(), upd({ state: "queued", model: "sonnet", fallback: WHY }));
+            for (const state of ["queued", "answering", "done", "failed"]) {
+                expect(applyUpdate(waiting, upd({ state, model: "session", answer: "x", startts: 6_000 }))).toBe(
+                    waiting
+                );
+            }
+            const answering = applyUpdate(waiting, upd({ model: "sonnet", startts: 8_000 }));
+            expect(applyUpdate(answering, upd({ model: "session", startts: 6_000 }))).toBe(answering);
+        });
+
+        it("takes the fallback when it arrives with the fork's own state or later", () => {
+            const m = applyUpdate(forking(), upd({ state: "answering", model: "sonnet", fallback: WHY }));
+            expect(m).toMatchObject({ state: "answering", model: "sonnet", fallback: WHY });
+            expect(m.startts).toBeUndefined();
+            expect(stateLine(m, 9_000)).toEqual({ dot: true, text: "Answering" });
+        });
+
+        it("keeps the start of an update that names no fork fallback, as before", () => {
+            const held = forking();
+            expect(applyUpdate(held, upd({ model: "session", answer: "" })).startts).toBe(5_000);
+            // sonnet for another reason is not the fork's fallback: it is behind the answering message and changes nothing
+            expect(applyUpdate(held, upd({ state: "queued", model: "sonnet", fallback: "asleep" }))).toBe(held);
+        });
+    });
+});
+
+describe("isBeyond", () => {
+    it("is true only for a message further along than the state: both ends are the same step", () => {
+        expect(isBeyond(msg({ state: "answering" }), "queued")).toBe(true);
+        expect(isBeyond(msg({ state: "done" }), "answering")).toBe(true);
+        expect(isBeyond(msg({ state: "failed" }), "answering")).toBe(true);
+        expect(isBeyond(msg({ state: "queued" }), "answering")).toBe(false);
+        expect(isBeyond(msg({ state: "answering" }), "answering")).toBe(false);
+        expect(isBeyond(msg({ state: "done" }), "failed")).toBe(false);
+        expect(isBeyond(msg({ state: "failed" }), "done")).toBe(false);
+    });
+});
+
+describe("takesForkFallback and isOlderNews", () => {
+    const STATES = ["queued", "answering", "done", "failed"];
+    const WHY = "fork: nothing-to-fork";
+    const held = (over: Partial<SideChatMessage>) => msg(over);
+
+    it("takesForkFallback: a session message and news of sonnet whose fallback starts with fork", () => {
+        const session = held({ model: "session" });
+        expect(takesForkFallback(session, { state: "queued", model: "sonnet", fallback: WHY })).toBe(true);
+        expect(takesForkFallback(session, { state: "queued", model: "sonnet", fallback: "fork" })).toBe(true);
+        expect(takesForkFallback(session, { state: "queued", model: "sonnet", fallback: "asleep" })).toBe(false);
+        expect(takesForkFallback(session, { state: "queued", model: "sonnet", fallback: "forked" })).toBe(false);
+        expect(takesForkFallback(session, { state: "queued", model: "sonnet" })).toBe(false);
+        expect(takesForkFallback(session, { state: "queued", model: "session", fallback: WHY })).toBe(false);
+        expect(takesForkFallback(held({ model: "sonnet" }), { state: "queued", model: "sonnet", fallback: WHY })).toBe(
+            false
+        );
+        expect(takesForkFallback(held({}), { state: "queued", model: "sonnet", fallback: WHY })).toBe(false);
+    });
+
+    it("the fallback is newer than the fork's message whatever the two states are", () => {
+        for (const from of STATES) {
+            for (const to of STATES) {
+                const news = { state: to, model: "sonnet", fallback: WHY };
+                expect(isOlderNews(held({ model: "session", state: from }), news)).toBe(false);
+            }
+        }
+    });
+
+    it("once the message is the sonnet fallback, news naming the session is older, whatever its state", () => {
+        for (const from of STATES) {
+            for (const to of STATES) {
+                const fallback = held({ model: "sonnet", fallback: WHY, state: from });
+                expect(isOlderNews(fallback, { state: to, model: "session" })).toBe(true);
+                expect(isOlderNews(fallback, { state: to, model: "session", fallback: undefined })).toBe(true);
+            }
+        }
+    });
+
+    it("anything else follows the step rule (news with no model, the same engine, an engine that is no fork fallback)", () => {
+        const engines: Array<Partial<SideChatMessage>> = [
+            {},
+            { model: "session" },
+            { model: "sonnet" },
+            { model: "sonnet", fallback: "asleep" },
+            { model: "resumed" },
+        ];
+        for (const from of STATES) {
+            for (const to of STATES) {
+                for (const m of engines) {
+                    const h = held({ ...m, state: from });
+                    // news that names no model, and news that names the held message's own engine and fallback
+                    expect(isOlderNews(h, { state: to })).toBe(isBeyond(h, to));
+                    expect(isOlderNews(h, { state: to, model: h.model, fallback: h.fallback })).toBe(isBeyond(h, to));
+                }
+            }
+        }
+    });
+
+    it("on the sonnet fallback, news of sonnet or of no engine is judged by the step rule", () => {
+        const fallback = held({ model: "sonnet", fallback: WHY, state: "answering" });
+        expect(isOlderNews(fallback, { state: "queued" })).toBe(true);
+        expect(isOlderNews(fallback, { state: "answering" })).toBe(false);
+        expect(isOlderNews(fallback, { state: "done", model: "sonnet", fallback: WHY })).toBe(false);
+        expect(isOlderNews(fallback, { state: "queued", model: "sonnet", fallback: WHY })).toBe(true);
+    });
+
+    it("sonnet's fallback for another reason is not the fork's: a session message is not taken back by it", () => {
+        const asleep = held({ model: "sonnet", fallback: "asleep", state: "queued" });
+        expect(isOlderNews(asleep, { state: "answering", model: "session" })).toBe(false);
+        const session = held({ model: "session", state: "answering" });
+        expect(isOlderNews(session, { state: "queued", model: "sonnet", fallback: "asleep" })).toBe(true);
     });
 });
 

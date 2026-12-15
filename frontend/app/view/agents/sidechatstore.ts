@@ -9,9 +9,9 @@
 //
 // A block holds several chats, newest first by when each started (so a chip never moves because its chat was answered),
 // and has one open: the one the person (or a link in Chat) opened, else the newest. The passage the person selected is
-// staged here (pendingQuotesAtom) until the question that carries it is sent, and while it waits the pane is in
-// "new chat" mode: no chat is open, and the question starts one. It is never written to a chat, so pressing `a` and
-// changing your mind leaves nothing behind.
+// staged here (pendingQuotesAtom) until the ask that carries it returns, and while it waits the pane is in "new chat"
+// mode: no chat is open, and the question starts one. It is never written to a chat, so pressing `a` and changing your
+// mind leaves nothing behind.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
@@ -20,7 +20,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
 import { atomFamily, selectAtom } from "jotai/utils";
 import { openRailAsk } from "./agentrailstore";
-import { applyUpdate, isBeyond } from "./sidechatmodel";
+import { applyUpdate, isOlderNews } from "./sidechatmodel";
 
 // the updates kept for a message the window does not hold yet (see holdLate): past this the oldest go
 const LATE_KEEP = 50;
@@ -232,12 +232,13 @@ function newestFirst(chats: SideChatThread[]): SideChatThread[] {
 }
 
 /** One chat wavesrv answered with, joined with the copy this window holds: a message that is further along here than in
- *  the answer stays as it is (an event the answer was made before), a message only the window holds stays (a read made
+ *  the answer stays as it is (an event the answer was made before; the same rule as an update's, isOlderNews, so a fork
+ *  that fell back to sonnet is further along than its own fork copy), a message only the window holds stays (a read made
  *  before a follow-up landed), and an update that was waiting for a message of the answer is applied to it. */
 function mergeChat(held: SideChatThread | undefined, incoming: SideChatThread): SideChatThread {
     const merged = incoming.messages.map((m) => {
         const mine = held?.messages.find((h) => h.id === m.id);
-        let out = mine != null && isBeyond(mine, m.state) ? mine : m;
+        let out = mine != null && isOlderNews(mine, m) ? mine : m;
         const key = lateKey(incoming.id, m.id);
         const waiting = late.get(key);
         if (waiting != null) {
@@ -300,11 +301,14 @@ export async function loadSideChats(blockId: string): Promise<void> {
  *  and becomes the block's open one. The answer then arrives as sidechat:update events. `turns` are the agent's recent
  *  turns as they are now (sidechatmodel.turnLines).
  *
- *  The block's staged passage goes with a question that is not a /btw, and is taken back at once (the pill is gone when
- *  the question is sent, and a second press cannot send it twice); the question is then a new chat, whatever chat it
- *  named. A /btw never takes the staged passage: it starts its own chat and the passage stays for its own question. A
- *  blank question, or no block, is no ask and rejects. A call that fails puts a taken passage back (unless another was
- *  staged meanwhile) and rejects with its error, for the caller to show. */
+ *  The block's staged passage goes with a question that is not a /btw; the question is then a new chat, whatever chat it
+ *  named. The passage stays staged while the ask is out, so the pane stays in new-chat mode and does not show the chat
+ *  opened before; it is taken back when the ask returns, in the step that keeps the answered chat and opens it, so the pane
+ *  goes from new-chat mode straight to the new chat. (A second press cannot send it twice: the pane locks its box while an
+ *  ask is out.) A passage staged meanwhile is another one and stays. A call that fails leaves the passage staged, there
+ *  is nothing to put back, and rejects with its error, for the caller to show. A /btw never takes the staged passage: it
+ *  starts its own chat and the passage stays for its own question. A blank question, or no block, is no ask and
+ *  rejects. */
 export async function askSideChat(blockId: string, ask: SideChatAsk): Promise<SideChatThread> {
     const text = ask.question.trim();
     if (blockId === "" || text === "") {
@@ -312,9 +316,6 @@ export async function askSideChat(blockId: string, ask: SideChatAsk): Promise<Si
     }
     setupSideChatSubscription();
     const quote = ask.btw === true ? undefined : globalStore.get(pendingQuotesAtom)[blockId];
-    if (quote != null) {
-        clearPendingQuote(blockId);
-    }
     const data: CommandSideChatAskData = { blockid: blockId, question: text, turns: ask.turns };
     if (quote != null) {
         data.quote = quote;
@@ -331,20 +332,18 @@ export async function askSideChat(blockId: string, ask: SideChatAsk): Promise<Si
         data.engine = ask.engine;
     }
     const fake = sideChatFake();
-    try {
-        const rtn = await (fake != null ? fake("ask", data) : RpcApi.SideChatAskCommand(TabRpcClient, data));
-        const kept = putChats(blockId, [Array.isArray(rtn) ? undefined : rtn]);
-        if (kept.length === 0) {
-            throw new Error("side chat: wavesrv answered no chat");
-        }
-        globalStore.set(openChatIdsAtom, { ...globalStore.get(openChatIdsAtom), [blockId]: kept[0].id });
-        return kept[0];
-    } catch (e) {
-        if (quote != null && globalStore.get(pendingQuotesAtom)[blockId] == null) {
-            setPendingQuote(blockId, quote);
-        }
-        throw e;
+    const rtn = await (fake != null ? fake("ask", data) : RpcApi.SideChatAskCommand(TabRpcClient, data));
+    const kept = putChats(blockId, [Array.isArray(rtn) ? undefined : rtn]);
+    if (kept.length === 0) {
+        throw new Error("side chat: wavesrv answered no chat");
     }
+    // the chat is kept and opened while the passage still holds the pane in new-chat mode, and the passage goes last: that
+    // is the one change the pane sees, from no chat to the new one, never the chat that was open before it
+    globalStore.set(openChatIdsAtom, { ...globalStore.get(openChatIdsAtom), [blockId]: kept[0].id });
+    if (quote != null && globalStore.get(pendingQuotesAtom)[blockId] === quote) {
+        clearPendingQuote(blockId);
+    }
+    return kept[0];
 }
 
 /** Forgets every chat, open chat, staged passage and waiting update, and which blocks were read: what an app restart
