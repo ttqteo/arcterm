@@ -41,6 +41,9 @@ and a picture given to a line that is not big.
   row keeps the agent's status mark in view.
 - arcterm's backend holds much less memory while Usage is open: about 190 MB for the all-time view, down from about
   610 MB, and its 60-second refresh makes far less work for the garbage collector.
+- In English study mode, Listen is now a speaker icon in the row of buttons under a reply, next to Copy and ⚖. It no
+  longer takes a line of its own under every reply. The row stays shown while the reply is read, so Stop is easy to
+  reach.
 
 ### Fixed
 
