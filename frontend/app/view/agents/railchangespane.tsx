@@ -44,6 +44,7 @@ import {
     toggleChangesFolder,
     type ChangesSource,
 } from "./railchangesstore";
+import type { RailChangesView } from "./railchangesview";
 
 const LOADING_ROWS = 3;
 
@@ -91,6 +92,9 @@ export function RailChangesHunks({
     // changes when the rail's list was read again (a turn's end, the window back), so the patch is read again too
     reloadKey: unknown;
     onViewDiff: () => void;
+    // what the live tab reads (railchangesview.ts), of which `source` is viewSource. A finished row passes none and draws
+    // no ticks or comments. Accepted here and not used yet: the Reviewed ticks and the comment layer read it.
+    view?: RailChangesView;
     // the rail's Commit… button, while there is something to commit
     commit?: ReactNode;
     // the button's name: a finished row's list opens the Diff surface on its range

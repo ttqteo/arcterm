@@ -209,10 +209,17 @@ function withSubject(store: ReviewStore, subject: ReviewSubject, files: Record<s
     return pruneSubjects(next, MAX_REVIEW_SUBJECTS);
 }
 
-export function setReviewed(subject: ReviewSubject, changes: GitChange[], on: boolean): void {
+export interface SetReviewedOpts {
+    // false writes no hash. The hash is taken from diffPairAtom, the Diff surface's last loaded pair, which can be another
+    // subject's file: a caller that is not the Diff surface (the agent rail) must not stamp it, or the tick would read as
+    // stale the next time the Diff surface opens that file. Its fingerprint still flags a file changed after the tick.
+    stamp?: boolean;
+}
+
+export function setReviewed(subject: ReviewSubject, changes: GitChange[], on: boolean, opts?: SetReviewedOpts): void {
     const store = globalStore.get(reviewMarksAtom);
     const files = { ...store[subject]?.files };
-    const pair = globalStore.get(diffPairAtom);
+    const pair = opts?.stamp === false ? null : globalStore.get(diffPairAtom);
     for (const c of changes) {
         if (!on) {
             delete files[c.path];
@@ -228,9 +235,9 @@ export function setReviewed(subject: ReviewSubject, changes: GitChange[], on: bo
     commit(withSubject(store, subject, files));
 }
 
-export function toggleReviewed(subject: ReviewSubject, change: GitChange): void {
+export function toggleReviewed(subject: ReviewSubject, change: GitChange, opts?: SetReviewedOpts): void {
     const on = markState(globalStore.get(reviewMarksAtom)[subject], change) !== "ok";
-    setReviewed(subject, [change], on);
+    setReviewed(subject, [change], on, opts);
     const active = globalStore.get(activeReviewAtom);
     // marking the open file moves on to the next one; unmarking, or marking another row, stays put
     if (!on || active == null || active.subject !== subject || active.open !== change.path) {
