@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **Jarvis's panel opens at the top right from the corner hologram** (`petview.tsx` `topPeek`,
+  `hologrammodel.ts` `peekFromTop`; no scenario ran it and nobody watched it open). With Jarvis as the hologram and no
+  board on screen, click the hologram: the panel should drop down from the window's top right, just under the app
+  bar, growing from its top right corner, and be whole on screen. Hide Jarvis and open the panel with its chord: same
+  place. Open a board: Jarvis moves to the rail or app bar, and the panel opens from that button as before. In Float
+  the panel still opens by the ledge.
 - [ ] (arcterm) **The marks on new shapes wait until the view is still for about 0.4 s** (`boardcanvas.tsx`
   `MARKS_STILL_MS`; the `board-new-shapes` scenario presses chips and History rows, but no step pans by hand, and nobody
   watched the wait). Let the drawer add a shape to a drawing you are not looking at, then pan or zoom by hand onto that
