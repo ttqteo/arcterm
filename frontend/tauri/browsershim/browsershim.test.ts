@@ -143,6 +143,11 @@ describe("core stand-in", () => {
         );
         expect(await invoke("file_window_pids")).toEqual([]);
     });
+
+    it("reads no drag pasteboard: a page's drop holds no paths, so it is copied", async () => {
+        const { invoke } = await import("./core");
+        expect(await invoke("drag_pasteboard_paths")).toEqual([]);
+    });
 });
 
 describe("window stand-in", () => {
