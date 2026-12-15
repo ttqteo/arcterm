@@ -1,12 +1,17 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The store half of the side chat on the right rail (Ask privately; sidechatmodel.ts has the pure part, pkg/sidechat the
-// calls). wavesrv owns the threads and the calls: a question is one SideChatAskCommand that answers at once with the
-// question queued, and the answer then arrives as sidechat:update events carrying the whole answer so far. The events
-// are folded in here, in one subscription that no pane owns: the rail's panes unmount when the person switches tabs and
-// the answer must keep arriving. The passage the person selected is staged here (pendingQuoteAtom) until the question
-// that carries it is sent; it is never written to a thread, so pressing `a` and changing your mind leaves nothing behind.
+// The store half of the side chats on the right rail (Ask privately, and a /btw; sidechatmodel.ts has the pure part,
+// pkg/sidechat the calls). wavesrv owns the chats and the calls: a question is one SideChatAskCommand that answers at
+// once with its chat, the question queued, and the answer then arrives as sidechat:update events carrying the whole
+// answer so far. The events are folded in here, in one subscription that no pane owns: the rail's panes unmount when the
+// person switches tabs and the answer must keep arriving.
+//
+// A block holds several chats, newest first by when each started (so a chip never moves because its chat was answered),
+// and has one open: the one the person (or a link in Chat) opened, else the newest. The passage the person selected is
+// staged here (pendingQuotesAtom) until the question that carries it is sent, and while it waits the pane is in
+// "new chat" mode: no chat is open, and the question starts one. It is never written to a chat, so pressing `a` and
+// changing your mind leaves nothing behind.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
@@ -14,45 +19,88 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
 import { atomFamily, selectAtom } from "jotai/utils";
+import { openRailAsk } from "./agentrailstore";
 import { applyUpdate, isBeyond } from "./sidechatmodel";
 
 // the updates kept for a message the window does not hold yet (see holdLate): past this the oldest go
 const LATE_KEEP = 50;
 
-// the fake's "get" is the read of a block's chats, which answers one thread: the newest, as loadSideChat takes it from
-// the list (the name goes when the store holds several chats)
-type SideChatFakeCmd = "ask" | "get";
+/** One question to put in a block's chats. `chatId` names the chat it goes into (a follow-up); without it the question
+ *  starts a chat. A staged passage makes any non-/btw question a new chat. `btw` and `anchor` are a /btw's (the chat is
+ *  linked from Chat at the entry `anchor`); `engine` "resumed" is "Ask the whole session"'s. */
+export interface SideChatAsk {
+    question: string;
+    turns: string[];
+    chatId?: string;
+    btw?: boolean;
+    anchor?: string;
+    engine?: string;
+}
+
+type SideChatFakeCmd = "ask" | "list";
 type SideChatFakeData = CommandSideChatAskData | CommandSideChatListData;
+type SideChatFakeResult = SideChatThread | SideChatThread[] | null | undefined;
 
 declare global {
     interface Window {
-        // DEV: a CDP scenario answers the two commands itself (no sonnet call), and reads what was asked
+        // DEV: a CDP scenario answers the two commands itself (no model call), and reads what was asked: a chat for
+        // "ask", the block's chats (newest first) for "list"
         __sideChatFake?: (
             cmd: SideChatFakeCmd,
             data: SideChatFakeData
-        ) => SideChatThread | null | undefined | Promise<SideChatThread | null | undefined>;
+        ) => SideChatFakeResult | Promise<SideChatFakeResult>;
         // DEV: a scenario's stand-in for a sidechat:update event, to drive the states of a turn with no call
         __sideChatPush?: (update: SideChatUpdateData) => void;
-        // DEV: forgets every thread and staged passage, as an app restart does
+        // DEV: forgets every chat and staged passage, as an app restart does
         __sideChatReset?: () => void;
     }
 }
 
-/** each agent block's side chat thread by block id */
-export const sideChatAtom = atom<Record<string, SideChatThread>>({}) as PrimitiveAtom<Record<string, SideChatThread>>;
+// what a block with no chat reads: one array, so a pane reading it is not redrawn by every step of another block's stream
+const NO_CHATS: SideChatThread[] = [];
 
-const threadFamily = atomFamily((blockId: string) => selectAtom(sideChatAtom, (m) => m[blockId]));
+/** each agent block's side chats by block id, newest first by when each started */
+export const sideChatAtom = atom<Record<string, SideChatThread[]>>({}) as PrimitiveAtom<
+    Record<string, SideChatThread[]>
+>;
 
-/** One block's thread, or undefined while it has none: a pane reads only its own, so a stream step for another agent
- *  redraws nothing here. */
-export const sideChatThreadAtom = (blockId: string): Atom<SideChatThread | undefined> => threadFamily(blockId);
-
-export function useSideChatThread(blockId: string | null | undefined): SideChatThread | undefined {
-    return useAtomValue(sideChatThreadAtom(blockId ?? ""));
-}
+/** the chat each block has open, by chat id: what the person (or a link in Chat) opened last. A block with none chosen,
+ *  or whose chosen one is gone, shows its newest. */
+export const openChatIdsAtom = atom<Record<string, string>>({}) as PrimitiveAtom<Record<string, string>>;
 
 /** the passage each block is about to ask about, by block id: one at a time */
 export const pendingQuotesAtom = atom<Record<string, string>>({}) as PrimitiveAtom<Record<string, string>>;
+
+const chatsFamily = atomFamily((blockId: string) => selectAtom(sideChatAtom, (m) => m[blockId] ?? NO_CHATS));
+
+/** One block's chats, newest first, or [] while it has none: a pane reads only its own block's, so a stream step for
+ *  another agent redraws nothing here. */
+export const sideChatsAtom = (blockId: string): Atom<SideChatThread[]> => chatsFamily(blockId);
+
+const openFamily = atomFamily((blockId: string) =>
+    atom((get): SideChatThread | undefined => {
+        if (get(pendingQuotesAtom)[blockId] != null) {
+            return undefined;
+        }
+        const chats = get(sideChatAtom)[blockId] ?? NO_CHATS;
+        const id = get(openChatIdsAtom)[blockId];
+        return chats.find((c) => c.id === id) ?? chats[0];
+    })
+);
+
+/** The chat a block's pane shows: none while a passage is staged (the pane is in new-chat mode), else the chat opened,
+ *  else the newest, or undefined for a block with no chat. The same object until that chat itself changes. */
+export const openSideChatAtom = (blockId: string): Atom<SideChatThread | undefined> => openFamily(blockId);
+
+/** A block's chats, newest first; [] for none. */
+export function useSideChats(blockId: string | null | undefined): SideChatThread[] {
+    return useAtomValue(sideChatsAtom(blockId ?? ""));
+}
+
+/** The chat a block's pane shows (openSideChatAtom). */
+export function useOpenSideChat(blockId: string | null | undefined): SideChatThread | undefined {
+    return useAtomValue(openSideChatAtom(blockId ?? ""));
+}
 
 const pendingFamily = atomFamily((blockId: string) => selectAtom(pendingQuotesAtom, (m) => m[blockId]));
 
@@ -64,7 +112,7 @@ export function usePendingQuote(blockId: string | null | undefined): string | un
 }
 
 /** Stages `text` as the passage the block's next question is about. A second call replaces the first, so there is never
- *  more than one waiting; a blank one takes the staged passage back. Nothing is written to the thread. */
+ *  more than one waiting; a blank one takes the staged passage back. Nothing is written to a chat. */
 export function setPendingQuote(blockId: string, text: string): void {
     if (text.trim() === "") {
         clearPendingQuote(blockId);
@@ -87,16 +135,41 @@ export function clearPendingQuote(blockId: string): void {
     globalStore.set(pendingQuotesAtom, next);
 }
 
+/** Opens one of the block's chats (a chip, a link in Chat) and takes a staged passage back: the box means one thing at
+ *  a time, a question on the passage or a follow-up in this chat. */
+export function openSideChat(blockId: string, chatId: string): void {
+    const cur = globalStore.get(openChatIdsAtom);
+    if (cur[blockId] !== chatId) {
+        globalStore.set(openChatIdsAtom, { ...cur, [blockId]: chatId });
+    }
+    clearPendingQuote(blockId);
+}
+
+/** Shows a chat to the person: opens it, opens the agent's Ask tab (showing the rail when it is hidden), and puts the
+ *  caret in the Ask box on the next frame, as Chat's `a` does (chatquotemenu.tsx). The pane takes the caret itself when
+ *  it mounts, so the frame is for a pane that is already open on the same chat, which that does not move. */
+export function showSideChat(agentId: string, blockId: string, chatId: string): void {
+    openSideChat(blockId, chatId);
+    openRailAsk(agentId);
+    requestAnimationFrame(() =>
+        document
+            .querySelector<HTMLTextAreaElement>(`[data-rail-ask="${blockId}"] [data-rail-ask-input]`)
+            ?.focus({ preventScroll: true })
+    );
+}
+
 // ---- the events ----
 
 // An update for a message the window does not hold yet: the turn's events and the ask's own answer travel apart, so
 // the first of them (or all, for a turn that fails at once) can reach the window before the answer that names the
-// message. They wait here, newest per message, and are applied when the thread lands (putThread). They add nothing to
-// the thread atom meanwhile.
+// message. They wait here, newest per message, and are applied when the chat lands (mergeChat). They add nothing to
+// the chat atom meanwhile.
 const late = new Map<string, SideChatUpdateData>();
 
+const lateKey = (chatId: string, msgId: string): string => `${chatId}/${msgId}`;
+
 function holdLate(data: SideChatUpdateData): void {
-    const key = `${data.blockid}/${data.msgid}`;
+    const key = lateKey(data.chatid, data.msgid);
     late.delete(key);
     late.set(key, data);
     if (late.size > LATE_KEEP) {
@@ -105,23 +178,27 @@ function holdLate(data: SideChatUpdateData): void {
 }
 
 function foldUpdate(data: SideChatUpdateData | null | undefined): void {
-    if (data?.blockid == null || data.msgid == null) {
+    if (data?.blockid == null || data.chatid == null || data.msgid == null) {
         return;
     }
     const cur = globalStore.get(sideChatAtom);
-    const held = cur[data.blockid];
-    const i = held?.messages.findIndex((m) => m.id === data.msgid) ?? -1;
-    if (held == null || i < 0) {
+    const chats = cur[data.blockid] ?? NO_CHATS;
+    const ci = chats.findIndex((c) => c.id === data.chatid);
+    const held = ci >= 0 ? chats[ci] : undefined;
+    const mi = held?.messages.findIndex((m) => m.id === data.msgid) ?? -1;
+    if (held == null || mi < 0) {
         holdLate(data);
         return;
     }
-    const next = applyUpdate(held.messages[i], data);
-    if (next === held.messages[i]) {
+    const next = applyUpdate(held.messages[mi], data);
+    if (next === held.messages[mi]) {
         return;
     }
     const messages = held.messages.slice();
-    messages[i] = next;
-    globalStore.set(sideChatAtom, { ...cur, [data.blockid]: { ...held, messages } });
+    messages[mi] = next;
+    const list = chats.slice();
+    list[ci] = { ...held, messages };
+    globalStore.set(sideChatAtom, { ...cur, [data.blockid]: list });
 }
 
 let subscribed = false;
@@ -138,26 +215,30 @@ export function setupSideChatSubscription(): void {
 
 // ---- the commands ----
 
-// the blocks whose thread was read (or asked about): once each per app life
+// the blocks whose chats were read: once each per app life. An ask does not count: its answer holds the one chat.
 const loaded = new Set<string>();
 
 function sideChatFake(): Window["__sideChatFake"] {
     return import.meta.env.DEV && typeof window !== "undefined" ? window.__sideChatFake : undefined;
 }
 
-/** Keeps the thread a command answered with. An empty answer (the block has no side chat) leaves none. A message that is
- *  further along here than in the answer stays as it is (an event the answer was made before), and an update that was
- *  waiting for a message of the answer is applied to it. */
-function putThread(blockId: string, incoming: SideChatThread | null | undefined): void {
-    if (incoming == null || (incoming.messages ?? []).length === 0) {
-        return;
-    }
-    const cur = globalStore.get(sideChatAtom);
-    const held = cur[blockId]?.messages ?? [];
-    const messages = incoming.messages.map((m) => {
-        const mine = held.find((h) => h.id === m.id);
+/** when a chat started: its first question (a chat's own ts is its last activity, which moves as it is answered, and
+ *  its chip must not) */
+const startedAt = (c: SideChatThread): number => c.messages[0]?.ts ?? c.ts;
+
+/** the chats newest first by when each started; chats that started together keep the order they came in */
+function newestFirst(chats: SideChatThread[]): SideChatThread[] {
+    return chats.slice().sort((a, b) => startedAt(b) - startedAt(a));
+}
+
+/** One chat wavesrv answered with, joined with the copy this window holds: a message that is further along here than in
+ *  the answer stays as it is (an event the answer was made before), a message only the window holds stays (a read made
+ *  before a follow-up landed), and an update that was waiting for a message of the answer is applied to it. */
+function mergeChat(held: SideChatThread | undefined, incoming: SideChatThread): SideChatThread {
+    const merged = incoming.messages.map((m) => {
+        const mine = held?.messages.find((h) => h.id === m.id);
         let out = mine != null && isBeyond(mine, m.state) ? mine : m;
-        const key = `${blockId}/${m.id}`;
+        const key = lateKey(incoming.id, m.id);
         const waiting = late.get(key);
         if (waiting != null) {
             late.delete(key);
@@ -165,58 +246,99 @@ function putThread(blockId: string, incoming: SideChatThread | null | undefined)
         }
         return out;
     });
-    globalStore.set(sideChatAtom, { ...cur, [blockId]: { ...incoming, blockid: blockId, messages } });
+    const only = (held?.messages ?? []).filter((h) => !incoming.messages.some((m) => m.id === h.id));
+    const messages = only.length === 0 ? merged : [...merged, ...only].sort((a, b) => a.ts - b.ts);
+    return { ...incoming, messages };
 }
 
-/** The block's newest chat: wavesrv lists a block's chats newest first, and the newest stands as the block's thread. */
-async function readNewestChat(data: CommandSideChatListData): Promise<SideChatThread | null | undefined> {
-    const fake = sideChatFake();
-    if (fake != null) {
-        return await fake("get", data);
+/** Keeps the chats a command answered with, in the block's list. A chat with no message or no id is none (a block with
+ *  no side chat answers an empty list). Returns what was kept, in the order given. */
+function putChats(blockId: string, incoming: readonly (SideChatThread | null | undefined)[]): SideChatThread[] {
+    const usable = incoming.filter(
+        (c): c is SideChatThread => c != null && c.id !== "" && (c.messages ?? []).length > 0
+    );
+    if (usable.length === 0) {
+        return [];
     }
-    const chats = await RpcApi.SideChatListCommand(TabRpcClient, data);
-    return chats?.[0];
+    const cur = globalStore.get(sideChatAtom);
+    const held = cur[blockId] ?? NO_CHATS;
+    const kept = usable.map((c) =>
+        mergeChat(
+            held.find((h) => h.id === c.id),
+            { ...c, blockid: blockId }
+        )
+    );
+    // the new and the read first, so chats that started together keep the order they came in, then the ones only held
+    const rest = held.filter((h) => !kept.some((k) => k.id === h.id));
+    globalStore.set(sideChatAtom, { ...cur, [blockId]: newestFirst([...kept, ...rest]) });
+    return kept;
 }
 
-/** Reads a block's chats from wavesrv, once per block per app life, so a thread kept over a restart brings its tab
- *  back. Never rejects: a read that failed is logged and asked again the next time. */
-export async function loadSideChat(blockId: string): Promise<void> {
+async function readChats(data: CommandSideChatListData): Promise<SideChatThread[]> {
+    const fake = sideChatFake();
+    const rtn = fake != null ? await fake("list", data) : await RpcApi.SideChatListCommand(TabRpcClient, data);
+    return Array.isArray(rtn) ? rtn : [];
+}
+
+/** Reads a block's chats from wavesrv, once per block per app life, so chats kept over a restart bring the tab back.
+ *  Never rejects: a read that failed is logged and asked again the next time. */
+export async function loadSideChats(blockId: string): Promise<void> {
     if (blockId === "" || loaded.has(blockId)) {
         return;
     }
     loaded.add(blockId);
     setupSideChatSubscription();
     try {
-        const rtn = await readNewestChat({ blockid: blockId });
-        putThread(blockId, rtn);
+        putChats(blockId, await readChats({ blockid: blockId }));
     } catch (e) {
         loaded.delete(blockId);
-        console.warn("sidechat: could not read the thread of", blockId, e);
+        console.warn("sidechat: could not read the chats of", blockId, e);
     }
 }
 
-/** Asks one question on a block's thread: the block's staged passage goes with it and is taken back at once (the pill
- *  is gone when the question is sent, and a second press cannot send it twice), the `turns` are the agent's recent turns
- *  as they are now (sidechatmodel.turnLines), and the thread wavesrv answers with, the question queued in it, is kept.
- *  The answer then arrives as sidechat:update events. A blank question sends nothing. A call that fails puts the
- *  passage back (unless another was staged meanwhile) and rejects with its error, for the pane to show. */
-export async function askSideChat(blockId: string, question: string, turns: string[]): Promise<void> {
-    const text = question.trim();
+/** Asks one question on a block's chats and answers the chat it went into, the question queued in it; that chat is kept
+ *  and becomes the block's open one. The answer then arrives as sidechat:update events. `turns` are the agent's recent
+ *  turns as they are now (sidechatmodel.turnLines).
+ *
+ *  The block's staged passage goes with a question that is not a /btw, and is taken back at once (the pill is gone when
+ *  the question is sent, and a second press cannot send it twice); the question is then a new chat, whatever chat it
+ *  named. A /btw never takes the staged passage: it starts its own chat and the passage stays for its own question. A
+ *  blank question, or no block, is no ask and rejects. A call that fails puts a taken passage back (unless another was
+ *  staged meanwhile) and rejects with its error, for the caller to show. */
+export async function askSideChat(blockId: string, ask: SideChatAsk): Promise<SideChatThread> {
+    const text = ask.question.trim();
     if (blockId === "" || text === "") {
-        return;
+        throw new Error("side chat: nothing to ask");
     }
     setupSideChatSubscription();
-    const quote = globalStore.get(pendingQuotesAtom)[blockId];
-    clearPendingQuote(blockId);
-    const data: CommandSideChatAskData = { blockid: blockId, question: text, turns };
+    const quote = ask.btw === true ? undefined : globalStore.get(pendingQuotesAtom)[blockId];
+    if (quote != null) {
+        clearPendingQuote(blockId);
+    }
+    const data: CommandSideChatAskData = { blockid: blockId, question: text, turns: ask.turns };
     if (quote != null) {
         data.quote = quote;
+    } else if (ask.chatId != null && ask.chatId !== "") {
+        data.chatid = ask.chatId;
+    }
+    if (ask.btw === true) {
+        data.btw = true;
+    }
+    if (ask.anchor != null && ask.anchor !== "") {
+        data.anchor = ask.anchor;
+    }
+    if (ask.engine != null && ask.engine !== "") {
+        data.engine = ask.engine;
     }
     const fake = sideChatFake();
     try {
         const rtn = await (fake != null ? fake("ask", data) : RpcApi.SideChatAskCommand(TabRpcClient, data));
-        putThread(blockId, rtn);
-        loaded.add(blockId);
+        const kept = putChats(blockId, [Array.isArray(rtn) ? undefined : rtn]);
+        if (kept.length === 0) {
+            throw new Error("side chat: wavesrv answered no chat");
+        }
+        globalStore.set(openChatIdsAtom, { ...globalStore.get(openChatIdsAtom), [blockId]: kept[0].id });
+        return kept[0];
     } catch (e) {
         if (quote != null && globalStore.get(pendingQuotesAtom)[blockId] == null) {
             setPendingQuote(blockId, quote);
@@ -225,10 +347,11 @@ export async function askSideChat(blockId: string, question: string, turns: stri
     }
 }
 
-/** Forgets every thread, staged passage and waiting update, and which blocks were read: what an app restart does (DEV:
- *  window.__sideChatReset). The subscription stays. */
+/** Forgets every chat, open chat, staged passage and waiting update, and which blocks were read: what an app restart
+ *  does (DEV: window.__sideChatReset). The subscription stays. */
 export function resetSideChat(): void {
     globalStore.set(sideChatAtom, {});
+    globalStore.set(openChatIdsAtom, {});
     globalStore.set(pendingQuotesAtom, {});
     loaded.clear();
     late.clear();

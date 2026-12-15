@@ -3,7 +3,20 @@
 
 import { describe, expect, it } from "vitest";
 import type { AgentEntry } from "./agentsviewmodel";
-import { applyUpdate, escTakesQuoteBack, quoteText, stateLine, threadBusy, turnLines } from "./sidechatmodel";
+import {
+    anyBusy,
+    applyUpdate,
+    btwAnchor,
+    canAskWholeSession,
+    chatBusy,
+    chipTitle,
+    engineLabel,
+    escTakesQuoteBack,
+    fallbackText,
+    quoteText,
+    stateLine,
+    turnLines,
+} from "./sidechatmodel";
 
 const msg = (over: Partial<SideChatMessage>): SideChatMessage => ({
     id: "m1",
@@ -117,27 +130,186 @@ describe("stateLine", () => {
     });
 });
 
-describe("threadBusy", () => {
-    const thread = (...states: string[]): SideChatThread => ({
-        id: "b1",
-        blockid: "b1",
-        ts: 1,
-        messages: states.map((state, i) => msg({ id: `m${i}`, state })),
-    });
+const chatOf = (...states: string[]): SideChatThread => ({
+    id: "c1",
+    blockid: "b1",
+    ts: 1,
+    messages: states.map((state, i) => msg({ id: `m${i}`, state })),
+});
 
+describe("chatBusy", () => {
     it("is true while a turn is queued or answering", () => {
-        expect(threadBusy(thread("done", "queued"))).toBe(true);
-        expect(threadBusy(thread("done", "answering"))).toBe(true);
+        expect(chatBusy(chatOf("done", "queued"))).toBe(true);
+        expect(chatBusy(chatOf("done", "answering"))).toBe(true);
     });
 
     it("is false once every turn is done or failed", () => {
-        expect(threadBusy(thread("done", "failed", "done"))).toBe(false);
+        expect(chatBusy(chatOf("done", "failed", "done"))).toBe(false);
     });
 
-    it("is false for an empty thread and for none", () => {
-        expect(threadBusy(thread())).toBe(false);
-        expect(threadBusy(undefined)).toBe(false);
-        expect(threadBusy(null)).toBe(false);
+    it("is false for an empty chat and for none", () => {
+        expect(chatBusy(chatOf())).toBe(false);
+        expect(chatBusy(undefined)).toBe(false);
+        expect(chatBusy(null)).toBe(false);
+    });
+});
+
+describe("anyBusy", () => {
+    it("is true when any one of the chats runs a turn, whichever it is", () => {
+        expect(anyBusy([chatOf("done"), chatOf("done", "answering"), chatOf("failed")])).toBe(true);
+        expect(anyBusy([chatOf("queued"), chatOf("done")])).toBe(true);
+    });
+
+    it("is false when every chat's turns are over", () => {
+        expect(anyBusy([chatOf("done"), chatOf("failed", "done")])).toBe(false);
+    });
+
+    it("is false for no chats", () => {
+        expect(anyBusy([])).toBe(false);
+        expect(anyBusy(undefined)).toBe(false);
+        expect(anyBusy(null)).toBe(false);
+    });
+});
+
+describe("engineLabel", () => {
+    it("names each engine as the pane's head and a turn's label say it", () => {
+        expect(engineLabel("session")).toBe("session fork");
+        expect(engineLabel("sonnet")).toBe("sonnet");
+        expect(engineLabel("resumed")).toBe("resumed session");
+    });
+
+    it("is empty for a message with no engine yet, and says an unknown one as it came", () => {
+        expect(engineLabel(undefined)).toBe("");
+        expect(engineLabel("")).toBe("");
+        expect(engineLabel("haiku")).toBe("haiku");
+    });
+});
+
+describe("fallbackText", () => {
+    it("says why sonnet answered for a sleeping agent", () => {
+        expect(fallbackText("asleep")).toMatch(/asleep/i);
+        expect(fallbackText("asleep")).toMatch(/sonnet/i);
+    });
+
+    it("says why sonnet answered for an agent with no session mod", () => {
+        expect(fallbackText("nomod")).toMatch(/session mod/i);
+        expect(fallbackText("nomod")).toMatch(/sonnet/i);
+    });
+
+    it("carries the fork's own reason when the fork failed", () => {
+        const t = fallbackText("fork: this session has not finished a turn since it started");
+        expect(t).toMatch(/fork/i);
+        expect(t).toContain("this session has not finished a turn since it started");
+        expect(t).toMatch(/sonnet/i);
+    });
+
+    it("words a fork failure that gave no reason", () => {
+        expect(fallbackText("fork")).toMatch(/fork/i);
+        expect(fallbackText("fork:  ")).toBe(fallbackText("fork"));
+    });
+
+    it("is empty for no fallback, and says an unknown one as it came", () => {
+        expect(fallbackText(undefined)).toBe("");
+        expect(fallbackText("")).toBe("");
+        expect(fallbackText("quota")).toBe("quota");
+    });
+});
+
+describe("chipTitle", () => {
+    it("is the chat's first question on one line", () => {
+        const c: SideChatThread = {
+            ...chatOf(),
+            messages: [
+                msg({ id: "m1", question: "  Which tests\n cover   the TTL\tchange? " }),
+                msg({ id: "m2", question: "and then?" }),
+            ],
+        };
+        expect(chipTitle(c)).toBe("Which tests cover the TTL change?");
+    });
+
+    it("is empty for a chat with no message and for none", () => {
+        expect(chipTitle(chatOf())).toBe("");
+        expect(chipTitle(undefined)).toBe("");
+    });
+});
+
+describe("canAskWholeSession", () => {
+    const asleep = (over: Partial<SideChatMessage> = {}) =>
+        msg({ id: "m2", state: "done", model: "sonnet", fallback: "asleep", answer: "a", ...over });
+    const chatWith = (...messages: SideChatMessage[]): SideChatThread => ({ ...chatOf(), messages });
+
+    it("is on for a done sonnet answer given because the agent sleeps, a Claude agent's, last in its chat", () => {
+        const m = asleep();
+        expect(canAskWholeSession(chatWith(msg({ id: "m1", state: "done" }), m), m, "claude")).toBe(true);
+    });
+
+    it("counts an agent whose runtime is not named as Claude, as the rail does", () => {
+        const m = asleep();
+        expect(canAskWholeSession(chatWith(m), m, "")).toBe(true);
+        expect(canAskWholeSession(chatWith(m), m, undefined)).toBe(true);
+    });
+
+    it("is off for a pi or codex agent, which has no session file to resume", () => {
+        const m = asleep();
+        expect(canAskWholeSession(chatWith(m), m, "pi")).toBe(false);
+        expect(canAskWholeSession(chatWith(m), m, "codex")).toBe(false);
+    });
+
+    it("is off once the chat has a later message, whatever it is (the button has been used, or the person went on)", () => {
+        const m = asleep({ id: "m1" });
+        const later = msg({ id: "m2", state: "queued" });
+        expect(canAskWholeSession(chatWith(m, later), m, "claude")).toBe(false);
+    });
+
+    it("is off while the answer is not done, and for a failed one", () => {
+        for (const state of ["queued", "answering", "failed"]) {
+            const m = asleep({ state });
+            expect(canAskWholeSession(chatWith(m), m, "claude")).toBe(false);
+        }
+    });
+
+    it("is off for any answer that is not sonnet's, or that sonnet gave for another reason", () => {
+        for (const over of [
+            { model: "session", fallback: undefined },
+            { model: "resumed", fallback: undefined },
+            { fallback: "nomod" },
+            { fallback: "fork: boom" },
+            { fallback: undefined },
+        ]) {
+            const m = asleep(over);
+            expect(canAskWholeSession(chatWith(m), m, "claude")).toBe(false);
+        }
+    });
+
+    it("is off for no chat", () => {
+        expect(canAskWholeSession(undefined, asleep(), "claude")).toBe(false);
+    });
+});
+
+describe("btwAnchor", () => {
+    it("is the uuid of the last entry that has one", () => {
+        const entries: AgentEntry[] = [
+            { kind: "user", text: "go", uuid: "u1" },
+            { kind: "message", text: "ok", uuid: "u2" },
+            { kind: "action", verb: "read", target: "a.ts" },
+            { kind: "message", text: "done", uuid: "u3" },
+            { kind: "action", verb: "edited", target: "a.ts" },
+        ];
+        expect(btwAnchor(entries)).toBe("u3");
+    });
+
+    it("skips an entry whose uuid is missing or empty, to the one before it", () => {
+        const entries: AgentEntry[] = [
+            { kind: "user", text: "go", uuid: "u1" },
+            { kind: "message", text: "ok", uuid: "" },
+            { kind: "message", text: "still working" },
+        ];
+        expect(btwAnchor(entries)).toBe("u1");
+    });
+
+    it("is empty when no entry has one, and for no entries", () => {
+        expect(btwAnchor([{ kind: "user", text: "go" }])).toBe("");
+        expect(btwAnchor([])).toBe("");
     });
 });
 
@@ -176,6 +348,15 @@ describe("applyUpdate", () => {
         expect(applyUpdate(done, upd({ state: "answering", answer: "fin" }))).toBe(done);
         const answering = msg({ state: "answering", answer: "Be" });
         expect(applyUpdate(answering, upd({ state: "queued" }))).toBe(answering);
+    });
+
+    it("takes the engine, the fallback and the tokens an update carries, and keeps them when it carries none", () => {
+        const m = msg({ state: "answering", model: "session", answer: "" });
+        // a fork that failed becomes a sonnet call on the same message
+        const sonnet = applyUpdate(m, upd({ model: "sonnet", fallback: "fork: boom", answer: "Be" }));
+        expect(sonnet).toMatchObject({ model: "sonnet", fallback: "fork: boom", answer: "Be" });
+        const done = applyUpdate(sonnet, upd({ state: "done", answer: "Be done", tokens: 812 }));
+        expect(done).toMatchObject({ model: "sonnet", fallback: "fork: boom", tokens: 812, state: "done" });
     });
 
     it("lets an end replace an end, and an answering one replace an answering one", () => {

@@ -34,8 +34,8 @@ import { withChatQuote } from "./chatquote";
 import { QuoteMenu, type QuoteTarget } from "./chatquotemenu";
 import { entriesAtomFor } from "./livetranscriptatoms";
 import { MarkdownMessage } from "./markdownmessage";
-import { escTakesQuoteBack, quoteText, stateLine, threadBusy, turnLines } from "./sidechatmodel";
-import { askSideChat, clearPendingQuote, usePendingQuote, useSideChatThread } from "./sidechatstore";
+import { chatBusy, escTakesQuoteBack, quoteText, stateLine, turnLines } from "./sidechatmodel";
+import { askSideChat, clearPendingQuote, useOpenSideChat, usePendingQuote } from "./sidechatstore";
 
 // how close to the end the list counts as read to the end, so new text scrolls it on (RailCouncilPane's)
 const NEAR_END_PX = 48;
@@ -68,10 +68,11 @@ export function useAskSending(blockId: string | null | undefined): boolean {
 
 export function RailAskPane({ agent }: { agent: AgentVM }) {
     const blockId = agent.blockId ?? "";
-    const thread = useSideChatThread(blockId);
+    // the open chat: none while a passage is staged (the question then starts a chat), else the chat opened or the newest
+    const chat = useOpenSideChat(blockId);
     const quote = usePendingQuote(blockId);
-    const messages = thread?.messages ?? [];
-    const busy = threadBusy(thread);
+    const messages = chat?.messages ?? [];
+    const busy = chatBusy(chat);
     const [draft, setDraft] = useAtom(draftFamily(blockId));
     const [sending, setSending] = useAtom(sendingFamily(blockId));
     // the ask itself failed (wavesrv unreachable, no block): no message was made for it, so this is the line for it
@@ -119,7 +120,12 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
         setAskError(null);
         try {
             // the agent's turns as they are now: it may have worked since the last question
-            await askSideChat(blockId, text, turnLines(globalStore.get(entriesAtomFor(agent.id))));
+            await askSideChat(blockId, {
+                question: text,
+                turns: turnLines(globalStore.get(entriesAtomFor(agent.id))),
+                // a follow-up goes into the open chat; with a passage staged there is none, and the question starts one
+                chatId: chat?.id,
+            });
             setDraft("");
             atEnd.current = true;
         } catch (e) {
