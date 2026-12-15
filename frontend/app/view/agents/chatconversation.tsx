@@ -81,6 +81,7 @@ import {
     useMemo,
     useRef,
     useState,
+    useSyncExternalStore,
     type ReactNode,
 } from "react";
 import { parseMarks } from "../../../../claude/skim-mod/hooks/highlight-core";
@@ -178,6 +179,7 @@ import {
     type RunCardSlot,
     type RunEnded,
 } from "./chatruncards";
+import { minuteNow, sentAgo, sentAtTitle, subscribeMinute } from "./chatsentago";
 import { withMarks } from "./chatskim";
 import { useSkimFold } from "./chatskimstore";
 import { placeStepLists, stepsPartKey, type AgentNow } from "./chatsteplist";
@@ -267,10 +269,12 @@ function Caret({ open }: { open: boolean }) {
 // transcript record of a forkable session), and under a reply ⚖ Judge this reply (`judgeFrom`: the record uuid the pair
 // starts from, "" for the agent's latest; given only on the parts chatjudgereply.ts names), and last, under the last text of
 // an English study reply, Listen (`listenFrom`, chatstudyview.tsx ListenSlot). The row stays drawn while the menu of its ⚖ is
-// open and while its Listen reads.
+// open and while its Listen reads. When the message has a time (`at`), the row says how long ago it was sent (SentAgo): at
+// its start under your bubble, at its end under a reply, so it sits on the outer side of the buttons either way.
 function BubbleCopy({
     text,
     align,
+    at,
     onFork,
     onAddInitiative,
     judgeFrom,
@@ -279,6 +283,7 @@ function BubbleCopy({
 }: {
     text: string;
     align: "left" | "right";
+    at?: number;
     onFork?: () => void;
     onAddInitiative?: () => void;
     judgeFrom?: string;
@@ -295,6 +300,7 @@ function BubbleCopy({
                 align === "left" ? "left-1" : "right-1"
             )}
         >
+            {at != null && align === "right" ? <SentAgo at={at} /> : null}
             <CopyButton title="Copy" content={text} className="p-1 text-[12px]" />
             {onAddInitiative ? (
                 <button
@@ -337,7 +343,23 @@ function BubbleCopy({
             {unreadFrom !== undefined ? <MarkUnreadButton itemKey={unreadFrom} /> : null}
             {judgeFrom !== undefined ? <JudgeReplyButton from={judgeFrom} /> : null}
             {listenFrom !== undefined ? <ListenSlot itemKey={listenFrom} /> : null}
+            {at != null && align === "left" ? <SentAgo at={at} /> : null}
         </div>
+    );
+}
+
+// "3 minutes ago" in the row under a message, the full date and time on hover. It reads the shared minute clock
+// (chatsentago.ts), not the item: an item's element is kept while the item is unchanged, and the label must still move on.
+function SentAgo({ at }: { at: number }) {
+    const now = useSyncExternalStore(subscribeMinute, minuteNow);
+    return (
+        <span
+            data-chat-sent-ago
+            title={sentAtTitle(at)}
+            className="select-none whitespace-nowrap px-1.5 text-[11px] text-muted tabular-nums"
+        >
+            {sentAgo(at, now)}
+        </span>
     );
 }
 
@@ -816,6 +838,7 @@ function YouBubble({
                         <BubbleCopy
                             text={words}
                             align="right"
+                            at={item.at}
                             onFork={fork != null ? () => onFork?.(fork) : undefined}
                             onAddInitiative={initiative != null ? () => onAddInitiative?.(initiative) : undefined}
                         />
@@ -2441,6 +2464,7 @@ export function ChatConversation({
                         <BubbleCopy
                             text={copyText}
                             align="left"
+                            at={part.at}
                             onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
                             onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
                             judgeFrom={judgeParts.get(key)}

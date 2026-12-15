@@ -59,7 +59,8 @@ import type { TurnStats } from "./transcriptprojection";
 export type AgentPart =
     // `uuid`: the transcript record the prose came from, which Fork from here cuts at. `live`: a reply still being
     // written, which the transcript does not hold yet (chatlive.ts)
-    | { kind: "prose"; text: string; uuid?: string; live?: true }
+    // `at`: UnixMilli of the record, when it carried a timestamp (the row under the text says how long ago)
+    | { kind: "prose"; text: string; uuid?: string; at?: number; live?: true }
     | { kind: "work"; work: WorkItem }
     // Five moments Chat draws as cards of their own (chatverdict.ts, chathandoff.ts, chatruncards.ts, chatcouncil.ts,
     // chatdocreview.ts); each `key` is `<kind>:<entry index>` of the message or call it came from, so it holds as entries
@@ -106,6 +107,8 @@ export type ChatItem =
           text: string;
           images?: string[];
           uuid?: string;
+          // when it was sent (UnixMilli), when its record carried a timestamp
+          at?: number;
           chunk?: { n: number; label: string };
           // the message is arcterm's SWITCH_NOTE behind a switched line: the band sent it, not you
           switchNote?: true;
@@ -298,6 +301,12 @@ function recordUuid(entry: AgentEntry | undefined): string | undefined {
     return entry != null && (entry.kind === "user" || entry.kind === "message") ? entry.uuid : undefined;
 }
 
+// when that record was written, as `{ at }` to spread into the item, or nothing when it carried no timestamp
+function recordAt(entry: AgentEntry | undefined): { at?: number } {
+    const at = entry != null && (entry.kind === "user" || entry.kind === "message") ? entry.at : undefined;
+    return at != null ? { at } : {};
+}
+
 // What a tool call is to Chat when it is more than a tool line: the review a `ReportFindings` call reports, the plan
 // handoff, a Doc review ask, any other ask, a run `wsh runs start` began, a council `wsh council start` began, or a board
 // a `wsh board draw` call drew on.
@@ -456,6 +465,7 @@ export function chatItems(entries: AgentEntry[]): ChatItem[] {
                         text: item.text,
                         ...(item.images != null ? { images: item.images } : {}),
                         ...(uuid != null ? { uuid } : {}),
+                        ...recordAt(entry),
                         ...(chunk != null ? { chunk } : {}),
                         ...(chunk != null && item.text.trim() === SWITCH_NOTE ? { switchNote: true as const } : {}),
                     });
@@ -468,18 +478,19 @@ export function chatItems(entries: AgentEntry[]): ChatItem[] {
                 break;
             case "message": {
                 const uuid = recordUuid(entries[item.index]);
+                const at = recordAt(entries[item.index]);
                 const parts = agentParts(item.index);
                 // a reply with no review block is kept as it was written (the split trims the prose around a block)
                 const pieces = item.text.includes(REVIEW_LANG) ? splitReviewBlocks(item.text) : [];
                 const blocks = pieces.filter((p) => p.kind === "verdict").length;
                 if (blocks === 0) {
-                    parts.push({ kind: "prose", text: item.text, ...(uuid != null ? { uuid } : {}) });
+                    parts.push({ kind: "prose", text: item.text, ...(uuid != null ? { uuid } : {}), ...at });
                     break;
                 }
                 let n = 0;
                 for (const piece of pieces) {
                     if (piece.kind === "prose") {
-                        parts.push({ kind: "prose", text: piece.text, ...(uuid != null ? { uuid } : {}) });
+                        parts.push({ kind: "prose", text: piece.text, ...(uuid != null ? { uuid } : {}), ...at });
                         continue;
                     }
                     const key = blocks > 1 ? `verdict:${item.index}.${n}` : `verdict:${item.index}`;
