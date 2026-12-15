@@ -18,8 +18,16 @@ import (
 // while the account is added anyway
 const checkTimeout = 4 * time.Second
 
-// swapped by tests
+// swapped by tests, and by SetCheckEndpoint
 var checkEndpoint = "https://api.anthropic.com/v1/messages"
+
+// SetCheckEndpoint points CheckToken at url instead of the Messages API. Only the test harness's dev app calls it
+// (wavesrv does, once at startup, for ARC_CLAUDE_TOKEN_CHECK_URL, which it reads only under
+// ARC_DEV_NO_GLOBAL_INSTALL): the check sends the person's token to this address, so a packaged build must never
+// reach it.
+func SetCheckEndpoint(url string) {
+	checkEndpoint = url
+}
 
 var tokenRe = regexp.MustCompile(`sk-ant-oat[0-9]+-[A-Za-z0-9_-]+`)
 

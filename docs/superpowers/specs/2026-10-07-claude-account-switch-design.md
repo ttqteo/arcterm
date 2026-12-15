@@ -121,7 +121,10 @@ A "Claude account" section in `settingssurface.tsx`:
   `POST /v1/messages` (`claudeaccount.CheckToken`, added 2026-10-08): a 401 refuses the token, a 400 (the
   body) means it was accepted, and nothing is generated. A check that cannot decide (offline, 429, 5xx)
   lets the token through. The usage endpoint can't serve here: it answered 429, not 401, for a cut-off
-  token.
+  token. The check's address can be overridden by `ARC_CLAUDE_TOKEN_CHECK_URL` (`claudeaccount.SetCheckEndpoint`),
+  read only in the test harnesses' dev app (`ARC_DEV_NO_GLOBAL_INSTALL`) so the CDP scenario can answer the check
+  with a fake; a packaged build must never read it, since the check sends the person's token to that address, and a
+  stray variable would send it to another host.
 - Removing the active account switches to Default first.
 
 A token works for model calls and is refused by the usage endpoint: checked 2026-10-07, `claude -p` ran
