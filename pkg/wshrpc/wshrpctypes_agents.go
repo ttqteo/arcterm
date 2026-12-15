@@ -186,6 +186,17 @@ type CommandAgentsReadRtnData struct {
 	// the session's transcript and harness, "" while nothing says yet: `wsh read` reads its last turns from it
 	TranscriptPath string `json:"transcriptpath,omitempty"`
 	Harness        string `json:"harness,omitempty"`
+	// a page of the session's prompts and answers, when the read asked for one (AgentsMessagesQuery) and the session is a
+	// Claude one with a transcript; nil otherwise, and from a machine whose build predates it
+	Messages *CommandGetSessionPeekRtnData `json:"messages,omitempty"`
+}
+
+// AgentsMessagesQuery asks a read for a page of the session's messages: the last Count, or with Before and Answered
+// the page before the one that returned them, as CommandGetSessionPeekData pages.
+type AgentsMessagesQuery struct {
+	Count    int   `json:"count"`
+	Before   int64 `json:"before,omitempty"`
+	Answered bool  `json:"answered,omitempty"`
 }
 
 type CommandGetSessionGroupData struct {

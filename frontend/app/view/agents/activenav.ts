@@ -121,5 +121,5 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
     }
     const kept = boardsKept(globalStore.get(stageShownAtom(model)), globalStore.get(boardUnreadAtom));
     const keptAgents = agentsKept(focusId, globalStore.get(unreadAgentsAtom));
-    return foldBlocks(rows, globalStore.get(collapsedBlocksAtom), keptAgents, kept);
+    return foldBlocks(rows, globalStore.get(collapsedBlocksAtom), keptAgents, kept, focusId);
 }

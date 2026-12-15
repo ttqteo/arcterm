@@ -327,6 +327,7 @@ import {
     laneLabel,
     runAgentsOf,
     runFocusAgent,
+    runPausedFor,
     runProgress,
     runTitle,
     stageLabel,
@@ -1990,17 +1991,26 @@ function ParentRow({
     // since closing the agent would end them, and once its turn ends its glyph reads working, or waiting when they only
     // watch (bgactivity.ts); Servers and the rail's Background tasks list them
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id));
-    const background = runningBackgroundTasks(bgTasks);
+    // a pause ended its run's processes, its background commands with them, while its transcript still names them as
+    // running: none of them is work, a reason to hold Close, or a row under it until the run resumes
+    const pausedRun = runPausedFor(lineage, agent);
+    const liveTasks = pausedRun ? undefined : bgTasks;
+    const background = runningBackgroundTasks(liveTasks);
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     // a controller that refused to start started nothing: no background work can make its row read as working
     const startError = agent.startError;
-    const shown = startError != null ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));
+    const shown = startError != null ? "idle" : shownState(agent.state, backgroundActivity(liveTasks, machineServers));
     // the dev servers it left listening: not work, so a green server glyph beside the state instead of a working dot
     // and what it started with `wsh detach`, which Servers names it the owner of (treeservers.ts)
     const servers = rowServers(machineServers, agent.id, launchedServers(bgTasks, machineServers));
-    // its running ones as rows under it: only while its process lives, since a sleeping or terminal-less agent's
+    // its running ones as rows under it: only while its process lives, since a sleeping, terminal-less or paused agent's
     // transcript still reads them as running
-    const taskRows = backgroundTaskRows(bgTasks, agent.blockId != null && !agent.sleeping, now, machineServers);
+    const taskRows = backgroundTaskRows(
+        bgTasks,
+        agent.blockId != null && !agent.sleeping && !pausedRun,
+        now,
+        machineServers
+    );
     // what it started with `wsh detach`, running or stopped, as rows after those: they outlive its turn and an arcterm
     // restart, so they show while it sleeps, and they are not its work, so `shown` above does not read them
     const detachedRows = rowDetached(useAtomValue(detachedReadingAtom).launches, agent.id, now);
@@ -5413,6 +5423,7 @@ export function BlockDivider({
 }) {
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
+    const paused = block.paused ?? 0;
     const identity = {
         [block.source === "boards"
             ? "data-boards-divider"
@@ -5498,6 +5509,20 @@ export function BlockDivider({
                         className="flex-none text-[11px] text-ink-faint"
                     >
                         {asleep} asleep
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+                {!open && paused > 0 ? (
+                    <motion.span
+                        key="paused"
+                        data-block-paused={paused}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        exit={{ opacity: 0, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        className="flex-none text-[11px] text-ink-faint"
+                    >
+                        {paused} paused
                     </motion.span>
                 ) : null}
             </AnimatePresence>
@@ -5881,7 +5906,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
     // `levels[i]` is how many blocks deep row `i` is drawn: its own `blockDepth`, or the folded divider's for a row kept under
     // a fold (the rows keep their own `blockDepth`, so a kept agent's drag still knows its real block)
-    const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards);
+    const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards, focusId);
     // By work and No grouping keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
