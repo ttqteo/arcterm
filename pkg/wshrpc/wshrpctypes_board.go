@@ -128,9 +128,11 @@ type CommandBoardAnswerAckData struct {
 	Marks *BoardShapeMarks `json:"marks,omitempty"`
 }
 
-// BoardShapeMarks is what a drawing's landing marks on the board, by shape id: Added the shapes it added (bound text
-// left out), Changed the shapes it changed or redrew and kept. A landing that marks nothing carries an empty one
-// (`"marks":{}`), which a turn from before this field existed does not have.
+// BoardShapeMarks is what a drawing's landing marks on the board, by shape id: Added the shapes it added that are still
+// on the board (bound text left out), less the redrawn shapes that matched a shape the redraw replaced; Changed the
+// shapes it updated that are still on the board and not added. A redrawn shape that matched a replaced one is in
+// neither. A move and a new drawing mark nothing. A landing that marks nothing carries an empty one (`"marks":{}`),
+// which a turn from before this field existed does not have.
 type BoardShapeMarks struct {
 	Added   []string `json:"added,omitempty"`
 	Changed []string `json:"changed,omitempty"`

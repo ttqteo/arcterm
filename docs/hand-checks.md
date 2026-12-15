@@ -25,6 +25,11 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **The marks on new shapes wait until the view is still for about 0.4 s** (`boardcanvas.tsx`
+  `MARKS_STILL_MS`; the `board-new-shapes` scenario presses chips and History rows, but no step pans by hand, and nobody
+  watched the wait). Let the drawer add a shape to a drawing you are not looking at, then pan or zoom by hand onto that
+  drawing and stop: the blink should start about 0.4 s after the view comes to rest, not during the pan. Keep panning
+  across it without stopping: nothing should blink until you stop.
 - [ ] (arcterm) **The marks on new shapes blink, then fade in an outline and tags, and fade out when you press or scroll**
   (`boardpointerglow.tsx` mark layer; the `board-new-shapes` scenario finds the outlines, tags and blink in the DOM, but
   nobody watched the motion, and a test app has no reduced-motion setting). Open a drawing with an unread dot after the
