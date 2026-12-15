@@ -18,7 +18,6 @@ import {
     canMoveInto,
     effortTitleMap,
     foldBlocks,
-    foldedUnread,
     foldMarks,
     groupingSessions,
     handBlockAgents,
@@ -401,7 +400,7 @@ describe("itemDropPlan", () => {
         expect(itemDropPlan(pinned, gap(), "work", blockDropTarget(rows, 7))).toEqual({ ok: false });
     });
 
-    it("reads no work blocks in Flat and By project, only canDrop", () => {
+    it("reads no work blocks in No grouping and By project, only canDrop", () => {
         expect(itemDropPlan(member(), gap(), "flat")).toEqual({ ok: true });
         expect(itemDropPlan(member(), gap({ project: "q" }), "project")).toEqual({ ok: false });
         expect(itemDropPlan(member(), gap({ project: "p" }), "project")).toEqual({ ok: true });
@@ -445,7 +444,7 @@ describe("itemDropPlan", () => {
             });
         });
 
-        it("keeps to its Boards divider in Flat and By project too", () => {
+        it("keeps to its Boards divider in No grouping and By project too", () => {
             const flatRows = [{ kind: "parent" }, { kind: "divider", block: { key: BOARDS_BLOCK } }, { kind: "board" }];
             expect(itemDropPlan(board, gap(), "flat", blockDropTarget(flatRows, 3))).toEqual({ ok: true });
             expect(itemDropPlan(board, gap(), "flat", blockDropTarget(flatRows, 1))).toEqual({ ok: false });
@@ -543,37 +542,6 @@ describe("foldMarks in Other", () => {
     });
 });
 
-describe("foldedUnread", () => {
-    it("sums the unread turns of a folded block's shut agents, each agent once, and nothing past the block", () => {
-        const rows = [
-            { kind: "divider", block: { key: "label:A" } },
-            { kind: "parent", agent: { id: "a1" } },
-            { kind: "split", agent: { id: "a1" } },
-            { kind: "parent", agent: { id: "a2" } },
-            { kind: "divider", block: { key: OTHER_BLOCK } },
-            { kind: "parent", agent: { id: "o1" } },
-            { kind: "parent", agent: { id: "o2" } },
-            { kind: "divider" },
-            { kind: "terminal", agent: { id: "t" } },
-        ];
-        // a2 and o2 are drawn (an awake agent in Other stays open); the terminal is past every block
-        const shut = [false, true, true, false, false, true, false, false, true];
-        const unread = new Map([
-            ["a1", 2],
-            ["a2", 5],
-            ["o1", 1],
-            ["o2", 3],
-            ["t", 4],
-        ]);
-        expect(foldedUnread(rows, shut, unread)).toEqual(
-            new Map([
-                ["label:A", 2],
-                [OTHER_BLOCK, 1],
-            ])
-        );
-    });
-});
-
 describe("foldMarks keeps the agent open, the ones asking, working or unread", () => {
     const rows = [
         { kind: "divider", block: { key: "label:A" } },
@@ -659,7 +627,7 @@ describe("foldMarks with a paused run", () => {
         const { rows: out } = foldMarks(rows, [OTHER_BLOCK]);
         expect(out[0].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 1, paused: 2 });
     });
-    it("shuts a paused run with turns you have not read, which the folded divider still counts", () => {
+    it("shuts a paused run with turns you have not read", () => {
         const label = [{ kind: "divider", block: { key: "label:A" } }, ...rows.slice(1)];
         const unread = new Map([["lead", 2]]);
         // an idle agent goes in a label block anyway; the paused lead goes even though it has unread turns
@@ -671,8 +639,6 @@ describe("foldMarks with a paused run", () => {
             "live",
             "asleep",
         ]);
-        const { rows: out, shut } = foldMarks(label, ["label:A"], agentsKept(undefined, unread));
-        expect(foldedUnread(out, shut, unread)).toEqual(new Map([["label:A", 2]]));
     });
     it("leaves a paused run drawn while an agent in it waits on you, or is the one open", () => {
         expect(closed(rows, [OTHER_BLOCK], agentsKept("lead", new Map()), "lead")).toEqual(["run", "w2", "asleep"]);
@@ -980,38 +946,35 @@ describe("nested blocks", () => {
         });
     });
 
-    describe("foldedUnread", () => {
+    // The folded divider carries no unread count (run 935e30b1, chunk 42): a fold keeps every agent with an unread turn
+    // drawn, at any depth, so no shut row ever holds one and a count over the shut rows would always be 0.
+    describe("unread agents under a fold", () => {
         const unread = new Map([
             ["read1", 2],
             ["pov1", 3],
             ["th1", 4],
             ["s1", 1],
         ]);
-        const count = (collapsed: string[]) => {
-            const { rows: out, shut } = foldMarks(rows, collapsed);
-            return foldedUnread(out, shut, unread);
-        };
 
-        it("sums a child block's shut unread turns into the folded parent", () => {
-            expect(count([THESIS])).toEqual(new Map([[THESIS, 9]]));
+        it("never shuts a row of an agent with an unread turn, whatever is folded", () => {
+            for (const collapsed of [[THESIS], [POV], [READ], [THESIS, POV, READ], [POV, SIEM], [READ, THESIS]]) {
+                const { rows: out, shut } = foldMarks(rows, collapsed, agentsKept(undefined, unread));
+                const hidden = out.filter((r, i) => shut[i] && r.agent != null && unread.has(r.agent.id));
+                expect(hidden.map((r) => r.id)).toEqual([]);
+            }
         });
 
-        it("counts a shut row toward the outermost folded divider whose run holds it", () => {
-            expect(count([THESIS, POV, READ])).toEqual(new Map([[THESIS, 9]]));
-            expect(count([POV])).toEqual(new Map([[POV, 5]]));
-            expect(count([READ])).toEqual(new Map([[READ, 2]]));
-            expect(count([READ, THESIS])).toEqual(new Map([[THESIS, 9]]));
-        });
-
-        it("keeps two folded blocks apart, and counts nothing for a row that is drawn", () => {
-            expect(count([POV, SIEM])).toEqual(
-                new Map([
-                    [POV, 5],
-                    [SIEM, 1],
-                ])
-            );
-            // th1 is thesis's own agent: folding pov leaves it drawn, so it counts nowhere
-            expect(count([POV]).has(THESIS)).toBe(false);
+        it("draws them under the outermost folded divider, at its level", () => {
+            expect(drawn(rows, [THESIS], agentsKept(undefined, unread))).toEqual([
+                "thesis:0",
+                "read1:0",
+                "pov1:0",
+                "th1:0",
+                "siem:0",
+                "s1:0",
+                "plain:0",
+                "t1:0",
+            ]);
         });
     });
 

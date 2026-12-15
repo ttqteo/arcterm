@@ -6,8 +6,10 @@ package verifyruns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -30,11 +32,30 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 	return out, nil
 }
 
-// RepoRoot is the top of the checkout holding cwd. It errors outside a repo.
+// ErrNotRepo is RepoRoot's answer for a cwd git finds no repo in: nothing there opted in to Verify.
+var ErrNotRepo = errors.New("not a git repository")
+
+// gitExitFatal is the status git exits with when it dies on a fatal error: outside a repo, in a folder that is gone,
+// in a repo it will not trust. Unlike its message, the status does not change with the locale.
+const gitExitFatal = 128
+
+// gitSaysNotRepo says whether err is git's own answer that it found no repo: its fatal exit, under a context still
+// live. A run cut by the deadline (a timeout under load), a kill (exit 1 on Windows) or a git that did not start is
+// no answer.
+func gitSaysNotRepo(ctx context.Context, err error) bool {
+	var ee *exec.ExitError
+	return err != nil && ctx.Err() == nil && errors.As(err, &ee) && ee.ExitCode() == gitExitFatal
+}
+
+// RepoRoot is the top of the checkout holding cwd. Outside a repo it errors with ErrNotRepo; any other error is a
+// read that failed, and says nothing about cwd.
 func RepoRoot(ctx context.Context, cwd string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitBudget)
 	defer cancel()
 	out, err := gitOut(ctx, cwd, "rev-parse", "--show-toplevel")
+	if gitSaysNotRepo(ctx, err) {
+		return "", fmt.Errorf("%w: %s (%w)", ErrNotRepo, cwd, err)
+	}
 	if err != nil {
 		return "", err
 	}

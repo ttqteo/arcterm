@@ -646,6 +646,47 @@ func lastSafeguardSwitch(lines []string) *baseds.AgentSafeguardSwitch {
 	return nil
 }
 
+// compactTailBytes is how far back the SessionStart of a compaction reads for the compaction's boundary record. The
+// compaction writes its summary and the files it keeps right after the boundary: 143 KB at the median over 411
+// compactions, 386 KB at most, so the usual transcriptTailBytes (64 KB) would miss the boundary most of the time.
+const compactTailBytes = 1 << 20
+
+// compactTokensFor is what the SessionStart of a compaction reports a compaction left in the context window, in
+// tokens: the postTokens of its boundary record, which Claude Code's own measure reads from before the compaction
+// until the next reply. 0 for any other report, a transcript that is not there, or a boundary that names none.
+func compactTokensFor(ev ccHookEvent, agent, shadow, transcriptPath string) int {
+	if ev.HookEventName != "SessionStart" || ev.Source != "compact" || transcriptPath == "" || !claudeHookReport(agent, shadow) {
+		return 0
+	}
+	lines, err := readTailLines(transcriptPath, compactTailBytes)
+	if err != nil {
+		return 0
+	}
+	return lastCompactTokens(lines)
+}
+
+// lastCompactTokens is the postTokens of the newest compact_boundary record among lines: what the compaction left in
+// the context window. 0 when there is no such record, or the newest names none (an older one is another compaction's).
+func lastCompactTokens(lines []string) int {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if !strings.Contains(lines[i], `"compact_boundary"`) {
+			continue
+		}
+		var rec struct {
+			Type            string `json:"type"`
+			Subtype         string `json:"subtype"`
+			CompactMetadata struct {
+				PostTokens int `json:"postTokens"`
+			} `json:"compactMetadata"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(lines[i])), &rec) != nil || rec.Type != "system" || rec.Subtype != "compact_boundary" {
+			continue
+		}
+		return max(0, rec.CompactMetadata.PostTokens)
+	}
+	return 0
+}
+
 // readLastTitle returns the last ai-title in the transcript. Claude Code rewrites it every few turns, but one
 // big turn (a skill body, an image) can push it past the tail, so a miss there reads the whole file.
 func readLastTitle(path string) string {
@@ -1074,6 +1115,8 @@ func agentHookRun(cmd *cobra.Command, args []string) error {
 		NotificationType: em.NotificationType,
 		ToolKey:          toolKeyFor(ev, agentHookAgent, agentHookShadow),
 		Effort:           effortOf(ev),
+		// a compaction's size rides the status of the SessionStart that reports it; wavesrv carries it from there
+		CompactTokens: compactTokensFor(ev, agentHookAgent, agentHookShadow, transcriptPath),
 	}
 	if em.AttachModelTitle && transcriptPath != "" {
 		if agentHookShadow != "" {

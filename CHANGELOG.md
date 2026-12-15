@@ -54,6 +54,23 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The agent panel's Verify tile, the header's Verify chip and the strip's Verify count no longer vanish when git is
+  slow to answer on a busy machine: they keep what they showed until the next read goes through.
+- A Verify Skip or Undo that fails now says so in its row, as Ask the agent to rerun does, instead of doing nothing.
+- Review no longer draws an agent twice. After reopening the page or pressing Read again, a stray copy of a row could
+  stay under the list reading "Reading…", overlapping the rows. A group's heading now also folds in and out instead of
+  appearing at once.
+- With Auto sort on in By work, an agent the model keeps leaving out of every block is now asked about at most six
+  times, then stays in Other until arcterm restarts. Before, it cost a model call every half hour for as long as the
+  agent was on screen. A missing Background AI key does not count toward the six.
+- On Windows, a Claude session an agent opens inside its own terminal, through a pipe or `timeout`, no longer takes over
+  that agent's row and Chat. Before, the agent could read idle under the other session's title, and Chat showed the
+  other conversation in place of the agent's own.
+- An agent whose reply Claude's safeguards stopped now reads working while Claude retries it or moves to the fallback
+  model, not asking. Before, a judge's row said it was asking you, the header said asking, and Chat showed "Waiting on
+  you in the terminal" until the fallback model's reply came.
+- The agent header's context and the details rail's Context now drop to what a compaction left right after it, as Chat's
+  input ring already did. Before, they kept the old count until the agent's next reply.
 - A run still going when you rewrite main's history (to scrub local paths, say) now lands by itself. Before, its land
   met every commit it started from as a conflict, and the lead had to merge main by hand. The land puts the run's own
   changes on main's copy of those commits, so files the run did not touch keep main's scrubbed version. When it cannot

@@ -64,13 +64,18 @@ parent (evo-pov and evo-read under thesis), so they sit together and fold togeth
 
 ## Counts, folds, asking
 
-- A parent's count includes the agents of all its child blocks (thesis 4 on the board). **Agent's call:** a folded
-  divider's unread badge adds up its child blocks too, as its count does.
+- A parent's count includes the agents of all its child blocks (thesis 4 on the board). A folded divider carries no
+  unread badge: a fold keeps every agent with an unread turn drawn under it, at any depth, with its own count on its row,
+  so a badge over the shut rows would always read 0 (run 935e30b1 dropped `foldedUnread`, chunk 42; the 1.18.x change
+  that keeps unread agents in view said so: "Unread turns now show on those rows instead of a count on the folded
+  divider"). One exception, since c8127d586: a paused run folds with its block even when it holds an unread turn
+  (unless one of its agents asks you or is the one open); Other's folded divider says how many paused runs it shut
+  ("N paused"), and no divider counts the turns that wait.
 - Folding a parent hides its child blocks too. As today, the focused agent and the agents asking you stay drawn
   under a folded divider, at any depth. Such an agent shows alone, right under the folded divider at that block's
   level, not stepped in: no child divider is drawn for it. So a child divider row is never shut or kept on its own; a
   fold shuts the whole run of rows below its divider (child dividers included) up to the next divider at its own
-  level or above, and keeps only the kept agents' rows, flattened. `foldMarks`, `foldedUnread` and the j/k and digit
+  level or above, and keeps only the kept agents' rows, flattened. `foldMarks` and the j/k and digit
   navigation (`foldBlocks`, `activenav.ts`) follow that.
 - A block with an asking agent rises to the top today. With nesting, the top-level block that holds it rises among
   the top-level blocks, and inside each parent the child that holds it rises above its siblings.
@@ -160,7 +165,6 @@ tasks share.
   `blockDepth`, so a kept agent's drag still knows its real block.
 - A folded divider's run is shut whole (child dividers too), save the kept items. A fold inside a folded run changes
   nothing more.
-- `foldedUnread` adds a shut row's unread turns to the outermost folded divider whose run holds it.
 - Why `levels` and not rewriting `blockDepth`: rewriting would make a kept agent look like the parent's own, and a
   drop in place would refile it into the parent.
 
