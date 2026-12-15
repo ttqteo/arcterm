@@ -1,15 +1,18 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// An `@path` you mentioned, drawn as a pill: the file type's icon and the file's short name, the whole path on hover. It opens the
+// An `@path` you mentioned, drawn as a pill: the file type's icon and the file's short name (its whole path, `~/…`, when
+// it is outside the agent's folders: mentionlabel.tsx), the whole path on hover. It opens the
 // file in the File tab as a path link does (a relative path resolves against the agent's folder); with no agent around
 // it, the pill is the same, only not a link.
 
 import { FileIcon } from "@/app/element/fileicon";
-import { mentionBaseName } from "./filementiontokens";
+import { useMentionLabel } from "./mentionlabel";
+import { PathLabel } from "./pathlabel";
 import { PathLink } from "./pathlinkcontext";
 
 export function FilePill({ path }: { path: string }) {
+    const label = useMentionLabel(path);
     return (
         // The link is inline-flex, not its own inline-block: a block's line box carries the text's strut, taller than the
         // pill, which pulls the pill ~0.6px below where align-middle puts it. align-middle puts the pill's centre half an
@@ -25,7 +28,7 @@ export function FilePill({ path }: { path: string }) {
                 className="inline-flex h-5 max-w-full items-center gap-1 rounded-[6px] border border-edge-mid bg-surface px-1.5 align-middle text-[12.5px] leading-none text-ink-hi hover:bg-surface-hover"
             >
                 <FileIcon path={path.replace(/[\\/]+$/, "")} dir={/[\\/]$/.test(path)} size={13} />
-                <span className="max-w-[220px] truncate">{mentionBaseName(path)}</span>
+                <PathLabel label={label} className="max-w-[220px]" />
             </span>
         </PathLink>
     );

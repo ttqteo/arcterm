@@ -68,7 +68,9 @@ parent (evo-pov and evo-read under thesis), so they sit together and fold togeth
   unread badge: a fold keeps every agent with an unread turn drawn under it, at any depth, with its own count on its row,
   so a badge over the shut rows would always read 0 (run 935e30b1 dropped `foldedUnread`, chunk 42; the 1.18.x change
   that keeps unread agents in view said so: "Unread turns now show on those rows instead of a count on the folded
-  divider").
+  divider"). One exception, since c8127d586: a paused run folds with its block even when it holds an unread turn
+  (unless one of its agents asks you or is the one open); Other's folded divider says how many paused runs it shut
+  ("N paused"), and no divider counts the turns that wait.
 - Folding a parent hides its child blocks too. As today, the focused agent and the agents asking you stay drawn
   under a folded divider, at any depth. Such an agent shows alone, right under the folded divider at that block's
   level, not stepped in: no child divider is drawn for it. So a child divider row is never shut or kept on its own; a

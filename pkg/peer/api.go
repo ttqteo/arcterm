@@ -35,8 +35,11 @@ type SendRequest struct {
 	From Sender `json:"from"`
 }
 
+// ReadRequest's Messages asks for a page of the agent's prompts and answers too; a build that predates it ignores it and
+// answers without them.
 type ReadRequest struct {
-	Tab string `json:"tab"`
+	Tab      string                      `json:"tab"`
+	Messages *wshrpc.AgentsMessagesQuery `json:"messages,omitempty"`
 }
 
 // ListResponse is this machine's live agents, each row carrying its project's Origin.
@@ -49,8 +52,8 @@ type ListResponse struct {
 var (
 	// ListHook returns this machine's live agent roster.
 	ListHook func(ctx context.Context) ([]wshrpc.AgentInfo, error)
-	// ReadHook reads one live agent by tab id or unique prefix.
-	ReadHook func(ctx context.Context, tab string) (*wshrpc.CommandAgentsReadRtnData, error)
+	// ReadHook reads one live agent by tab id or unique prefix, with a page of its messages when msgs asks for one.
+	ReadHook func(ctx context.Context, tab string, msgs *wshrpc.AgentsMessagesQuery) (*wshrpc.CommandAgentsReadRtnData, error)
 	// ReceiveHook hands a prompt that arrived from another machine to the target agent.
 	ReceiveHook func(ctx context.Context, req SendRequest) (*wshrpc.CommandAgentsSendRtnData, error)
 )
