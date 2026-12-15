@@ -4,7 +4,7 @@
 //
 //   study-surface-overview: the Overview with a Monday recap. 1 recap: Easy → Medium with its reason, the top mistakes and
 //   the ten words, Keep Easy and Change level; Keep Easy reaches StudySet{level: Easy} and the card says the level is the
-//   person's own; Change level opens the four levels. 2 tiles and charts: the five tiles with the week's numbers (the last,
+//   person's own; Change level opens the four levels. 2 tiles and charts: the four tiles with the week's numbers (the last,
 //   Slow reads, `2 of 7 days this week`) and the two
 //   single-series charts drawn from the stubbed weeks, the latest week ringed, a hover naming the week. 3 range: 4 weeks, 12
 //   weeks and All each ask StudyOverview for that many weeks (12, 4 and 0) and redraw. 4 mistakes and words: the table's rows
@@ -64,7 +64,7 @@ const RECAP_WORDS = [
     "trade-off",
 ];
 const REASON =
-    "Bạn mở Tóm tắt tiếng Việt ít hẳn và lỗi mỗi tin giảm, nên agent sẽ viết câu dài hơn và dùng thêm cụm từ văn phòng.";
+    "Bạn tra từ ít hẳn và lỗi mỗi tin giảm, nên agent sẽ viết câu dài hơn và dùng thêm cụm từ văn phòng.";
 const RECAP = {
     week: "2026-W49",
     from: "2026-12-01",
@@ -92,7 +92,6 @@ const OVERVIEW = {
     englishpctlast: 48,
     mistakespermsg: 0.6,
     mistakespermsglast: 0.7,
-    viopened: 3,
     replies: 21,
     practicedays: 4,
     readdays: 2,
@@ -115,7 +114,6 @@ const EMPTY_OVERVIEW = {
     englishpctlast: 0,
     mistakespermsg: 0,
     mistakespermsglast: 0,
-    viopened: 0,
     replies: 0,
     practicedays: 0,
     weeks: [],
@@ -879,7 +877,7 @@ export default function (kit) {
                 );
             });
 
-            // 2. the five tiles and the two charts
+            // 2. the four tiles and the two charts
             await run("2. tiles and charts", async (name) => {
                 await resetSurface(h, "overview");
                 await setData(h, { state: { englishonly: true, level: "Medium", levelsince: LEVEL_SINCE, offdays: 0, nudge: false, todaydone: 0, due: 0, words: 0, notesdir: "" } });
@@ -893,14 +891,12 @@ export default function (kit) {
                 await shot(h, "study-surface-overview", "2-tiles-and-charts");
                 const tiles = Object.fromEntries((got?.tiles ?? []).map((t) => [t.key, t]));
                 rec(
-                    `${name}: five tiles show the week (62% of messages in English, 48% last week; 0.6 mistakes per message, 0.7 last week; 3 / 21 Vietnamese summaries opened; 4 of 7 practice days; 2 of 7 days with a slow read, under "Slow reads"); the mistakes chart draws one line of 12 weeks (W38…W49 on the x axis, 0 to 2.0 on the y), the level chart one step line (Easy, then Medium from W46: four vertices) over the four levels, each with its latest week ringed and a table for a screen reader; hovering the chart names a week and its value`,
-                    got?.tiles?.length === 5 &&
+                    `${name}: four tiles show the week (62% of messages in English, 48% last week; 0.6 mistakes per message, 0.7 last week; 4 of 7 practice days; 2 of 7 days with a slow read, under "Slow reads"); the mistakes chart draws one line of 12 weeks (W38…W49 on the x axis, 0 to 2.0 on the y), the level chart one step line (Easy, then Medium from W46: four vertices) over the four levels, each with its latest week ringed and a table for a screen reader; hovering the chart names a week and its value`,
+                    got?.tiles?.length === 4 &&
                         tiles.english?.value === "62%" &&
                         tiles.english.sub === "this week · 48% last week" &&
                         tiles.mistakes?.value === "0.6" &&
                         tiles.mistakes.sub === "this week · 0.7 last week" &&
-                        tiles.vi?.value === "3 / 21" &&
-                        tiles.vi.sub === "replies this week" &&
                         tiles.practice?.value === "4 of 7" &&
                         tiles.practice.sub === "days this week" &&
                         tiles.reads?.label === "Slow reads" &&

@@ -1,12 +1,13 @@
 // English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md): Chat's correction box under a
-// message, the Reading card, the folded In short / Tóm tắt tiếng Việt rows under a reply and the toggle lines. The
+// message, the Reading card, Listen under a reply and the toggle lines. The
 // scenario study-chat shows the board Chat.dc.html (items 1-7) and the thin line of Toggle.dc.html, in these steps:
 //
 //   fix, good, vietnamese  the box under a message of yours: Better / Fix / Also, Good / Also, In EN / Also
 //   checking               a pending note draws the muted `Checking your English`; the note landing takes the line away
 //   reading                a message holding a long paste: the Reading card with its words and its two folded rows
-//   reply folded           the two rows under a reply, closed
-//   vi open, short open    pressing a row opens its text, and StudyCount reaches wavesrv with the session and the key
+//   reply listen           under a reply only Listen: an old reply note's In short / Tóm tắt tiếng Việt are not drawn
+//   listen off             Settings' Listen switch off closes the row under every reply; on brings it back
+//   no listen              a reply to a message sent with the toggle off has no row under it
 //   mark, off mark         the toggle lines over the first study message and over the first message sent with it off
 //   failed                 a note that failed draws nothing under its message, and no muted line
 //   remount                the conversation mounted anew draws the notes again, read from StudyNotesCommand
@@ -20,7 +21,7 @@
 //                          cancels the voice and takes the tint away
 //
 // A fixture Claude agent over a real tab and a written transcript, as scenarios-chat-suggest-card.mjs makes them; no real
-// agent is launched and no model is called. The study RPCs (StudyNotes, StudyNoteAsk, StudyCount) are stubbed in the page
+// agent is launched and no model is called. The study RPCs (StudyNotes, StudyNoteAsk) are stubbed in the page
 // through the RPC mock client, which records what it was given and passes every other call on. A note's key is the app's
 // own studyKey of its message, so the step also shows that Chat finds a note by the key it makes itself. Clicks are real
 // CDP input events. The listen step stubs window.speechSynthesis (speak and cancel record, getVoices lists none), so
@@ -60,16 +61,16 @@ const A6 = "Understood.";
 const U7 = "ok ship it, i stop the english check for now";
 const A7 = "Shipped.";
 // the reply Listen reads: two paragraphs with a fenced code block between them (read aloud: the two paragraphs, in order,
-// and not the code), and the summaries that give it its row. No path or link in the paragraphs, so what is spoken is what is written.
+// and not the code), and the reply note that gives it its row. No path or link in the paragraphs, so what is spoken is
+// what is written.
 const U10 = "how long does the cache keep an answer, and how do I refresh it?";
 const L_P1 = "The cache keeps the last answer for one minute, so a second request returns at once.";
 const L_CODE = "curl -X POST localhost:8080/refresh";
 const L_P2 = "If the answer changes sooner, send the refresh call and the next request reads fresh data.";
 const A10 = `${L_P1}\n\n\`\`\`sh\n${L_CODE}\n\`\`\`\n\n${L_P2}`;
-const L_SHORT = "The cache holds an answer for a minute. Refresh it to read new data sooner.";
-const L_VI = "Cache giữ câu trả lời một phút; gọi refresh để đọc dữ liệu mới sớm hơn.";
 const SPEECH_KEY = "__studyChatSpeech";
 
+// the summaries an old reply note holds, from before Chat stopped drawing them: none of it may show
 const SHORT = "Zig was missing. Now the build works. The installer is 3 MB bigger. Keep the extra files or remove them?";
 const VI =
     "Build Windows lỗi vì shell mới không thấy zig; agent đã thêm zig vào Taskfile và build chạy được. Installer nặng thêm khoảng 3 MB vì có debug symbols: agent hỏi bạn giữ hay bỏ.";
@@ -169,7 +170,7 @@ const DEFS = [
     { text: U6, note: { kind: "user", state: "failed" } },
     { text: U7, note: { kind: "mark", state: "done", mark: "off" } },
     // the reply of the listen step: a note of its own, and none for the message before it
-    { text: A10, note: { kind: "reply", state: "done", short: L_SHORT, vi: L_VI } },
+    { text: A10, note: { kind: "reply", state: "done" } },
 ];
 
 // the note of U4, which the checking step adds pending and then lands
@@ -188,7 +189,7 @@ const U4_DONE = {
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const FLAT = `((el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim())`;
 
-// the reply the summary steps read and press under
+// the reply the Listen row steps read
 const REPLY = "The Windows build fails because zig";
 
 // the row of the item whose text holds `needle`, or null when it is not drawn. Rows are direct children of the
@@ -198,10 +199,10 @@ const rowOfExpr = (agentId, needle) => `((layer) => {
     return rows.find((el) => el.textContent.includes(${JSON.stringify(needle)})) ?? null;
 })(${layerOf(agentId)})`;
 
-// the summary row drawn right after the row of `needle`, or null
-const summaryOfExpr = (agentId, needle) => `((row) => {
+// the row under a reply drawn right after the row of `needle`, or null
+const replyRowOfExpr = (agentId, needle) => `((row) => {
     const next = row?.nextElementSibling;
-    return next?.hasAttribute("data-chat-study-summary") ? next : null;
+    return next?.hasAttribute("data-chat-study-reply") ? next : null;
 })(${rowOfExpr(agentId, needle)})`;
 
 // the row of the item whose text holds `needle`, and what is drawn right before and after it, as one object (null when the
@@ -213,7 +214,7 @@ const readExpr = (agentId, needle) => `(() => {
     const next = row.nextElementSibling;
     const prev = row.previousElementSibling;
     const you = next?.hasAttribute("data-chat-study-you") ? next : null;
-    const summary = next?.hasAttribute("data-chat-study-summary") ? next : null;
+    const reply = next?.hasAttribute("data-chat-study-reply") ? next : null;
     const mark = prev?.hasAttribute("data-chat-study-mark") ? prev : null;
     const folds = (el) => [...(el?.querySelectorAll("[data-chat-study-fold]") ?? [])].map((b) => ({
         id: b.getAttribute("data-chat-study-fold"),
@@ -266,10 +267,12 @@ const readExpr = (agentId, needle) => `(() => {
                 more: t.querySelector("[data-chat-study-more]")?.getAttribute("data-tip") ?? null,
             };
         })(),
-        summary: summary
+        reply: reply
             ? {
-                  folds: folds(summary),
-                  texts: Object.fromEntries([...summary.querySelectorAll("[data-chat-study-fold-text]")].map((t) => [t.getAttribute("data-chat-study-fold-text"), flat(t)])),
+                  text: flat(reply),
+                  folds: folds(reply).length,
+                  listen: flat(reply.querySelector("[data-chat-study-listen]")),
+                  height: Math.round(reply.getBoundingClientRect().height),
               }
             : null,
         mark: mark ? flat(mark) : null,
@@ -283,8 +286,8 @@ const listenExpr = (agentId) => `(() => {
     const flat = ${FLAT};
     const row = ${rowOfExpr(agentId, L_P1)};
     const next = row?.nextElementSibling;
-    const summary = next?.hasAttribute("data-chat-study-summary") ? next : null;
-    const btn = summary?.querySelector("[data-chat-study-listen]") ?? null;
+    const under = next?.hasAttribute("data-chat-study-reply") ? next : null;
+    const btn = under?.querySelector("[data-chat-study-listen]") ?? null;
     const fx = window.${SPEECH_KEY};
     // the token's own colour as the page resolves it, so a theme that moves --color-accentbg moves both sides
     const probe = document.createElement("div");
@@ -435,10 +438,6 @@ export default function (kit) {
                         }
                         return null;
                     }
-                    if (command === "studycount") {
-                        fx.calls.push({ command, data });
-                        return null;
-                    }
                     return prev ? prev.mockWshRpcCall(client, command, data, opts) : client.wshRpcCall(command, data, opts);
                 },
                 mockWshRpcStream(client, command, data, opts) {
@@ -457,8 +456,6 @@ export default function (kit) {
             if (fx) { fx.api.setMockRpcClient(fx.prev); delete window.${MOCK_KEY}; }
             return true;`
         );
-    const stubCalls = (h, command) =>
-        h.ev(`(window.${MOCK_KEY}?.calls ?? []).filter((c) => c.command === ${JSON.stringify(command)}).map((c) => c.data)`);
     // changes the notes the stub answers with and tells Chat, as wavesrv's study:changed does
     const setDefs = (h, edit) =>
         h.ev(`(() => {
@@ -665,37 +662,44 @@ export default function (kit) {
                 );
             });
 
-            // 6. a reply with its summaries: two rows, closed
-            await run("6. reply folded", async (name) => {
+            // 6. under a reply, only Listen: the reply's note is an old one that still holds its two summaries
+            await run("6. reply listen", async (name) => {
                 const got = await read(REPLY);
-                await shot(h, "6-reply-folded");
+                await shot(h, "6-reply-listen");
                 rec(
-                    `${name}: under the reply, [data-chat-study-summary] has the rows In short and Tóm tắt tiếng Việt, both aria-expanded=false, and no text of either is drawn`,
-                    got?.summary != null &&
-                        got.summary.folds.map((f) => `${f.label}:${f.open}`).join("|") === "In short:false|Tóm tắt tiếng Việt:false" &&
-                        Object.keys(got.summary.texts).length === 0,
+                    `${name}: under the reply, [data-chat-study-reply] holds the Listen button alone: no [data-chat-study-fold], and none of the old note's In short or Tóm tắt tiếng Việt text`,
+                    got?.reply != null &&
+                        got.reply.listen === "Listen" &&
+                        got.reply.text === "Listen" &&
+                        got.reply.folds === 0 &&
+                        !got.reply.text.includes(SHORT.slice(0, 16)) &&
+                        !got.reply.text.includes(VI.slice(0, 16)),
                     got
                 );
             });
 
-            // 7. Tóm tắt tiếng Việt opened: its text, and the open is counted
-            await run("7. vi open", async (name) => {
-                const clicked = await click(h, `${summaryOfExpr(A, REPLY)}?.querySelector('[data-chat-study-fold="vi"]')`);
+            // 7. Settings → Appearance → Chat's Listen switch: off closes the row under the reply, on brings it back
+            await run("7. listen off", async (name) => {
+                const set = (on) =>
+                    AC.agentPage(
+                        h,
+                        `const L = await mod("app/view/study/studylistenstore.ts");
+                        globalStore.set(L.chatListenOnAtom, ${on});
+                        return localStorage.getItem("chat.listen");`
+                    );
+                const stored = await set(false);
+                const gone = await polishWaitFor(h, `${readExpr(A, REPLY)}?.reply == null`, WAIT_MS);
+                await polishNap(400);
+                const off = await read(REPLY);
+                await shot(h, "7-listen-off");
+                await set(true);
+                const back = await polishWaitFor(h, `${readExpr(A, REPLY)}?.reply?.listen === "Listen"`, WAIT_MS);
                 await polishNap(500);
-                const got = await read(REPLY);
-                await shot(h, "7-vi-open");
-                const key = await AC.agentPage(h, `const fx = window.${MOCK_KEY}; return await fx.studyKey(${JSON.stringify(A1)});`);
-                const counts = await stubCalls(h, "studycount");
+                const on = await read(REPLY);
                 rec(
-                    `${name}: pressing Tóm tắt tiếng Việt opens its text (${VI.slice(0, 24)}…) and StudyCount {event: vi-opened, session: ${SESSION}, key} reaches wavesrv once`,
-                    clicked &&
-                        got?.summary?.folds.find((f) => f.id === "vi")?.open === "true" &&
-                        got.summary.texts.vi === VI &&
-                        counts.length === 1 &&
-                        counts[0].event === "vi-opened" &&
-                        counts[0].session === SESSION &&
-                        counts[0].key === key,
-                    { clicked, got, key, counts }
+                    `${name}: chatListenOnAtom off writes chat.listen=false and the row under the reply closes; on brings Listen back at its full height`,
+                    stored === "false" && gone && off?.studyAfter === false && back && (on?.reply?.height ?? 0) >= 20,
+                    { stored, gone, off, back, on }
                 );
             });
 
@@ -720,23 +724,13 @@ export default function (kit) {
                 );
             });
 
-            // 10. In short opened: its English text, and the open is counted
-            await run("10. short open", async (name) => {
-                const clicked = await click(h, `${summaryOfExpr(A, REPLY)}?.querySelector('[data-chat-study-fold="short"]')`);
-                await polishNap(500);
-                const got = await read(REPLY);
-                await shot(h, "10-short-open");
-                const key = await AC.agentPage(h, `const fx = window.${MOCK_KEY}; return await fx.studyKey(${JSON.stringify(A1)});`);
-                const counts = (await stubCalls(h, "studycount")).filter((c) => c.event === "short-opened");
+            // 10. a reply to a message sent with the toggle off: no Listen under it
+            await run("10. no listen", async (name) => {
+                const got = await read(A7);
                 rec(
-                    `${name}: pressing In short opens its English text (${SHORT.slice(0, 24)}…) and StudyCount {event: short-opened, session: ${SESSION}, key} reaches wavesrv once`,
-                    clicked &&
-                        got?.summary?.folds.find((f) => f.id === "short")?.open === "true" &&
-                        got.summary.texts.short === SHORT &&
-                        counts.length === 1 &&
-                        counts[0].session === SESSION &&
-                        counts[0].key === key,
-                    { clicked, got, key, counts }
+                    `${name}: the reply "${A7}", to the message sent after turning English only off, has no study row after it`,
+                    got != null && got.studyAfter === false && got.reply === null,
+                    got
                 );
             });
 
@@ -896,7 +890,7 @@ export default function (kit) {
             // 17. Listen under a reply: the reply's text blocks read aloud in order, the block being read tinted, the code
             // block between the two paragraphs passed over without a word, and Stop. Step 16 left the agent's Chat on screen.
             await run("17. listen", async (name) => {
-                const BUTTON = `${summaryOfExpr(A, L_P1)}?.querySelector("[data-chat-study-listen]")`;
+                const BUTTON = `${replyRowOfExpr(A, L_P1)}?.querySelector("[data-chat-study-listen]")`;
                 const listen = () => h.ev(listenExpr(A));
                 const spoke = await installSpeech(h);
                 const ready = await polishWaitFor(h, `${listenExpr(A)}.button != null`, WAIT_MS);

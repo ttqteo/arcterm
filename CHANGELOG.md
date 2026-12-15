@@ -41,6 +41,9 @@ and a picture given to a line that is not big.
 - Archiving an agent no longer asks first: its right-click menu, Ctrl+Shift+W and the × buttons close it at once. A
   toast names the agent and the keys that reopen it. It still asks when the agent is working or leads a run, and
   before closing a terminal.
+- In English study mode, a reply no longer shows In short and Tóm tắt tiếng Việt under it: only Listen stays, and
+  Settings → Appearance → Chat → Listen under replies hides that too. The Study Overview drops its "Vietnamese
+  summaries opened" tile, and the Monday level check no longer counts them.
 
 ## 1.18.29 — 2026-12-15
 

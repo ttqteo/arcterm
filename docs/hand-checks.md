@@ -31,6 +31,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   rail's side chat answer, the compact transcript, an agent card's feed and the Jarvis lead's transcript. Each title has
   clear space above it (20px), the first line of a reply none; a memory card or a plan preview keeps its tight gaps.
   While a reply streams in, a bold line drops into place once its closing `**` arrives (no motion, by design).
+- [ ] (arcterm) **Listen alone under a study reply, and its switch** (`StudyReply` in `chatstudyview.tsx`,
+  `chatListenOnAtom` in `studylistenstore.ts`, `markArrivals` in `chatstudy.ts`, branch `feat/study-listen-only`; end
+  state seen in the study-chat scenario, motion not traced). With English only on, send a message and wait for a reply
+  that took over 15 s: Listen should open under it on the spring, not snap in, and no In short / Tóm tắt tiếng Việt
+  rows show. Then Settings → Appearance → Chat → Listen under replies off: every Listen row closes on the spring; on
+  again: they open the same way. Press the switch twice fast: the rows end open, at full height.
 - [ ] (arcterm) **A message sent while the sleep loop compacts an agent is kept, and the agent stays awake**
   (`wshserver_agentsleeploop.go`, `agentctl.NoteSubmit`, the arc mod's `compactnow`; Go and mod tests only, the
   refusal that queued the compaction was not reproduced). After this build, watch waveapp.log for `agent sleep:
