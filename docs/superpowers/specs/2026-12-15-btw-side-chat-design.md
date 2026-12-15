@@ -3,7 +3,7 @@
 **Date:** 2026-12-15
 **Brainstorm:** `.superpowers/brainstorm/btw-side-chat/brainstorm.json`
 **Prototype:** `.superpowers/design/btw-side-chat/project/AskThreads.dc.html` (static board: the Ask tab with a side
-chat opened by /btw, its chips, and the one-line link in Chat)
+side chats in one scroll, and the one-line link in Chat)
 
 ## Intent
 
@@ -52,10 +52,16 @@ there is no fork.
 
 This overrides the Ask spec's choice of a cut transcript (2026-12-08, "Side chat chạy bằng gì").
 
-### One side chat per question *(answer 4; board)*
+### One side chat per question, drawn as one scroll *(answer 4; changed after the run)*
 
-Each /btw starts its own side chat, named by its question. Chips in the Ask tab's head switch between them, and a
-follow-up stays in the open one.
+Each /btw starts its own side chat, named by its question. Answer 4 had chips in the Ask tab's head switch between
+them. After the run, the person asked for no parts: "just a scroll chat is ok". So the Ask tab draws every chat of the
+agent in one scroll, oldest first, with a faint rule where a chat starts after another, and no chips. The box
+("Follow up…") adds to the newest chat, the one at the end of the scroll. A link in Chat opens the tab scrolled to
+where its chat starts.
+
+*Agent's call:* the chats stay apart underneath, so each fork's prompt still carries only its own chat's questions and
+answers: a /btw or a passage starts a new topic, and its follow-ups continue it.
 
 This overrides the Ask spec's one thread per agent.
 
@@ -82,8 +88,8 @@ for new /btw questions.
    through a `wsh` subcommand, as the mod already hands chat suggestions back with `wsh chatsuggest`), not into the
    session as a notice. `$.model.fork` returns the whole answer at once, so a fork answer does not stream: the message
    stays "answering" until it lands.
-4. **The Ask tab.** Its head shows one chip per chat, newest first, the open one marked. The feed shows the open chat;
-   the box at the bottom ("Follow up…") adds to it.
+4. **The Ask tab.** One scroll of every chat, oldest first. The box at the bottom ("Follow up…") adds to the newest
+   chat; with a passage staged it starts a new one.
 
 ## Left to the builder *(confirmed)*
 
@@ -91,13 +97,14 @@ for new /btw questions.
   Ask does when it opens (`railaskpane.tsx:97`). Esc goes back to Chat.
 - **Storage:** the sidechat store keeps several chats per agent block, not one (`store.Get(blockID)` today). A chat is
   named by its first question, kept across restarts, and pruned with its block; `MaxThreads` counts chats.
-- **Chips:** newest first; when they overflow the tab's head, they scroll sideways. Closing a chat is the builder's
-  call.
+- **One scroll** (changed after the run): no chips; every chat in one feed, oldest first. Closing a chat is the
+  builder's call.
 - **The fork:** its prompt carries only that chat's earlier questions and answers (and the passage, for a passage
   chat). How many forks may run at once is the builder's call; sonnet keeps its limit of 2.
 - **Fallback to sonnet:** a pi agent, a mod that is not running, a session with no finished turn, or a fork that cannot
   answer while the agent works (below). Each answer's label says which one answered.
-- **A sleeping agent** *(builder question 1, your answer):* sonnet answers at once, and the agent stays asleep. A
+- **A sleeping agent** *(builder question 1, your answer; its button's wake is replaced: see "Builder decisions",
+  "Ask the whole session" reads the session file)*: sonnet answers at once, and the agent stays asleep. A
   sonnet answer for a sleeping Claude agent has an "Ask the whole session" button: it wakes the agent, waits for its
   mod's control stream, and asks the fork again in the same chat, so the chat then holds both answers. Today's /btw
   wakes the agent first (`agentcomposer.tsx:200` runs before the /btw branch at `:250`); the new /btw is caught ahead
@@ -108,7 +115,7 @@ for new /btw questions.
 - **Claude Code's own /btw**, typed in the terminal, does not change.
 - This changes two decisions of the Ask spec (2026-12-08): the cut transcript becomes the fork, and one thread per
   agent becomes one chat per question.
-- A CDP scenario shows a /btw opening its side chat, the chips, and the one-line link in Chat.
+- A CDP scenario shows a /btw opening its side chat in the scroll, and the one-line link in Chat.
 
 ## Risk: the mod path while the agent works
 
@@ -123,3 +130,98 @@ control stream. Where it does not, the question falls back to sonnet, and the la
 - Copy and pin buttons under a side answer.
 - The brainstorm pane sending an option label that starts with `/` as a slash command (found during this brainstorm;
   a separate bug).
+
+## Builder decisions (2026-12-15, autonomous run)
+
+The run that builds this had nobody at the cockpit, so the builder made the calls left to it, and one the code forced.
+Each is here with why.
+
+### "Ask the whole session" reads the session file; it does not wake the agent *(changes builder answer 1)*
+
+The answer to builder question 1 asks the button to wake the agent, wait for its mod's control stream, and ask the
+fork again. That cannot answer: `$.model.fork` replays the main thread's last request, and returns `nothing-to-fork`
+"before the first request" (the engine's `ModelForkResult`; `btw-core.ts` `forkFailure` already words it "this session
+has not finished a turn since it started"). A woken agent resumes with no request made, and an agent slept idle is woken
+with no nudge (`wakeText`, `wshserver_agentsleep.go`), so the fork would fail every time and fall back to sonnet again.
+
+So the button runs one headless fork of the sleeping agent's own session file instead: `claude -p --resume <session>
+--fork-session --no-session-persistence` in the agent's folder, on the agent's account and model, with no tools, no MCP
+servers, no settings and no slash commands (the flag set `pkg/boarddrawer` and `pkg/memhygiene` already use), and the
+same /btw rules and prompt as the mod's fork. It answers from the whole session, as the person asked, and the agent
+stays asleep, which their answer also asked for (no relaunch, no RAM back). It costs what the wake would have: a
+resumed session's first request writes the whole conversation to the cache either way. Its answer is labelled
+"resumed session". Its calls share sonnet's two slots, since each is a claude process too.
+
+### The /btw rules move to wavesrv
+
+wavesrv builds the whole fork prompt (`pkg/sidechat`: the /btw rules of `btwPrompt`, adapted to a passage and a chat's
+earlier exchanges, then `BuildPrompt` with no turns) and sends it to the mod, which forks it verbatim and hands the
+answer back. Why: the resumed fork needs the same rules, and one copy in Go is the single source; the mod becomes a pipe
+with no prompt of its own.
+
+### The wire
+
+- The control stream carries a side question as `{"sidekey": <message id>, "sideprompt": <the prompt>}`, new fields
+  rather than `btw`: a session still running an older mod ignores a line it does not know, and its question falls back
+  to sonnet when the fork's wait runs out, where reusing `btw` would have written a stray notice into that session.
+- The mod hands the answer back with `wsh sidechat end --key <id>` (the answer on stdin; `--error <why>` when the fork
+  gave none; `--tokens <n>`, the fork's input + cache read + cache write + output, as the 2026-11-19 council counts), the
+  way chat suggestions come back through `wsh chatsuggest end`.
+- `AgentBtwCommand`, `agentctl.Msg.Btw` and the mod's notice-writing `answerBtw` go. `parseBtwNotice` and `BtwCard`
+  stay, for the notices old transcripts hold.
+
+### Picking who answers, and falling back
+
+- No mod control stream for the block (`agentctl.Has`): sonnet at once. Its reason is "asleep" when the block sleeps
+  (`blockAsleep`), else "no session mod" (a pi or codex agent, a mod that is not running).
+- A stream: the fork. The message is "answering" from the send. A fork that fails for any reason (`nothing-to-fork`
+  for a session with no finished turn, an API error) or does not answer within `sidechat.Timeout` (120 s, the same
+  ceiling for a hang that sonnet's call has) becomes a sonnet call on the same message, its reason the fork's.
+- A message records the engine that answered (`model`: `session`, `sonnet` or `resumed`) and, for sonnet in place of
+  the fork, why (`fallback`). The pane shows the open chat's engine in its head, as the board does ("session fork"),
+  and a small label under any answer whose engine differs from the head's, so every answer says who answered.
+- No ack from the mod before the fork runs. The spec's risk (does the fork answer mid-turn?) is retired by evidence: a
+  /btw asked mid-turn was answered by the fork, and its answer once also drafted the running request, which commit
+  24ece2d5b fixed (CHANGELOG "A /btw asked while the agent is still working answers only your side question"). The mod
+  runs a side question without holding it behind the turn, as it ran /btw. The only case an ack would speed up is a
+  session on an older mod, which waits out the 120 s once per question until it restarts.
+- How many forks at once: no cap beyond one running turn per chat (its box locks). Each fork is asked by hand and reads
+  the session's own cache; sonnet keeps its 2 slots.
+
+### Chats
+
+- The store keeps chats, each with its own id, its block, whether /btw started it, and for a /btw chat its anchor (the
+  uuid of the last Chat entry that has one when the /btw was sent). A thread kept from before becomes one chat with the
+  block id as its id. `MaxThreads` (200) counts chats, the oldest by last activity going first; a block's chats go with
+  the block.
+- A chat's name is its first question: no title field, nothing to keep in step.
+- The store keeps chats newest first, by when the chat started; the pane draws them reversed, oldest first, so they do
+  not reorder as chats get answers.
+- No closing a chat: the scroll holds them all, and a close would also take its link out of Chat.
+- A staged passage (`a`) puts the box in "new chat" mode: the box says "Ask about this passage…", and the question starts
+  a new chat at the end of the scroll. A link in Chat scrolls to its chat and leaves the staged passage staged.
+- The open chat is per agent block and survives tab switches: it is where the scroll goes (a link in Chat, the last ask),
+  never where the box adds. With none chosen it is the newest chat.
+- A follow-up in a passage chat carries the passage through the chat's earlier exchanges (`BuildPrompt` writes each
+  exchange's own passage), not again at the top.
+
+### Chat
+
+- A /btw is caught ahead of the composer's wake branch, so a sleeping agent is not woken; it starts a new chat (no
+  passage, with Chat's recent turns for sonnet). No pending bubble: the ask returns at once with the chat queued, and
+  the link draws from the store.
+- A /btw never takes a passage staged with `a`: a /btw chat has no passage, and the staged one stays for its own
+  question.
+- Where the chat shows: the catch is in `useAgentSend`, which every agent composer shares. The Agent surface's two
+  (Chat's box, and a sleeping agent's transcript box) open the rail on the Ask tab with the new chat open and the caret
+  in its box. The Cockpit's composers (an agent row, the idle section, a lead card), which have no rail beside them,
+  start the chat and say so in a toast naming the agent; the chat waits in that agent's Ask tab. Why: one place handles
+  /btw for every box, and no box opens a panel the person cannot see.
+- The one-line link is drawn after the top-level Chat item holding the chat's anchor, at the head of the conversation
+  when the anchor is empty (the /btw was the first thing typed), and not at all when the anchor is gone (a /clear, a
+  compaction that cut it). An anchor inside an agent group (a reply's uuid sits on its prose part) puts the link after
+  the whole group, so a /btw asked mid-turn sits at the end of that turn while it runs; splitting a group around a link
+  would reflow the turn under the reader. The link is a `you` command item carrying the chat, so every place that
+  already passes over a /btw's card (turn boundaries, unread turns) passes over it too.
+- Esc in the Ask box with nothing typed and no passage staged puts the caret back in Chat's box.
+- A failed ask (wavesrv unreachable) puts the /btw back in Chat's box with a toast; it is never typed into the terminal.

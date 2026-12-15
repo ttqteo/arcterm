@@ -25,6 +25,34 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A real `/btw` asked mid-turn is answered by the session fork in the Ask tab** (the arc mod's
+  `answerSide` + `wsh sidechat end`, wavesrv's `pkg/sidechat`; Go and mod tests only, the whole path never ran end to
+  end; the `btw-side-chat` scenario uses a fake). In Chat, give a Claude agent a request that takes a while, and while
+  it works send `/btw <an unrelated question>`: the rail opens on Ask with the question at the end of the scroll, wearing `/btw`, then the
+  answer, and the head reads "session fork". The answer is about the question alone, with no draft of the running
+  request and no "two questions" opening (the check that `btwPrompt` used to carry, commit 24ece2d5b). Nothing is typed
+  into the agent's terminal and the agent's turn goes on. Ask a follow-up in the box: it answers in the same chat from
+  the fork too. A `/btw` on an agent that has not finished a turn yet falls back to sonnet, and the head's tooltip says why.
+- [ ] (arcterm) **A `/btw` to a sleeping agent is answered by sonnet and does not wake it** (`useAgentSend`'s /btw
+  branch runs before the sleeping branches; `btw-side-chat` step 7 uses a fake). Let an idle Claude agent fall asleep
+  (it sleeps after your idle time), send `/btw <question>` from its Chat: the Ask tab opens with the answer, the head reads "sonnet",
+  hovering it says the agent is asleep and was not woken, and the agent's row still shows its moon (no process starts,
+  RAM does not come back).
+- [ ] (arcterm) **"Ask the whole session" on a real sleeping Claude agent** (`pkg/sidechat/resumed.go`, a headless
+  `claude -p --resume <session> --fork-session`; unit tests with a stub only). Under the sonnet answer of a sleeping
+  agent, press **Ask the whole session**: the same question is asked again in the same chat, answered as "resumed
+  session" from the agent's whole conversation (name something only an old turn said), the agent stays asleep, and no
+  new session file appears beside its own in `~/.claude/projects`.
+- [ ] (arcterm) **The link in Chat, the one scroll and the head's label, in motion** (`BtwLink` in `chatconversation.tsx`,
+  `railaskpane.tsx`; the `btw-side-chat` and `rail-ask-side-chat` scenarios check end states only). Send a `/btw` in
+  Chat: the one-line link opens under the last message on the spring (it does not jump the conversation) and keeps the
+  live turn open while the agent works. Press it from another rail tab: the rail goes to Ask on that chat, the caret
+  in the box once the answer is in, the scroll at the start of that chat (press the same link again after scrolling
+  away: it scrolls back). In the Ask tab: every chat is in one scroll, oldest first, a faint rule where each starts; a
+  new /btw lands at the end and the scroll follows it; a follow-up goes into the last chat; a passage staged with `a`
+  stays staged when a link in Chat is pressed. When a fork cannot answer and sonnet takes over, or a follow-up is answered by another engine, the head's
+  label changes in place (from "session fork" to "sonnet") with no jump in the feed; an earlier answer gains its small
+  engine label, and "Ask the whole session" opens under a sleeping agent's sonnet answer and closes when the chat goes on.
 - [ ] (arcterm) **From your sessions: groups open and fold on the spring, and Jarvis opens without a freeze**
   (`IdeaGroup`, `GroupRows` in `sessionideasregion.tsx`; unit tests and the typecheck only, scenario
   `sessionideas-brief` steps 1 and 15 were written but not run, and no motion was watched). With your real ideas in

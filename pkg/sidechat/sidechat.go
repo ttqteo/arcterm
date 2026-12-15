@@ -1,15 +1,21 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package sidechat is the side chat on Chat's right rail: the person selects a passage in an agent's Chat, presses `a`
-// and asks about it, and the main agent is sent nothing. Each question is one fresh `claude -p` call on sonnet with no
-// tools, no MCP servers, no settings and no session, in an empty working folder, carrying the passage, the thread so far
-// and a capped tail of the agent's own turns. The answer streams (consult reads claude's partial-message deltas), and the
-// thread is kept per agent block in one JSON file.
+// Package sidechat is the side chat on Chat's right rail: a /btw typed in Chat, or a question about a passage the person
+// selected (`a`), starts a chat of its own in the rail's Ask tab, and a follow-up adds to it. The main agent is sent
+// nothing. A block keeps several chats, in one JSON file.
 //
-// The package owns no rpc and no events: wshserver gives it a publish callback and the call's env, so the question's
-// cost lands on the agent's own Claude account (the call runs outside the agent's cwd, so the account cannot come from
-// the cwd). wshrpctypes_sidechat.go has the wire types.
+// Who answers a question is picked per ask. The block's live session answers through its arc mod's fork, which reads the
+// whole session from the cache: wavesrv sends the mod the prompt (ForkPrompt) over the control stream and the mod hands
+// the answer back (Chats.End, `wsh sidechat end`); the fork's answer lands whole. Where the block has no mod stream, or
+// the fork fails or does not answer in time, one fresh `claude -p` call on sonnet answers instead, with no tools, no MCP
+// servers, no settings and no session, in an empty working folder, carrying the passage, the chat so far and a capped
+// tail of the agent's own turns; that answer streams (consult reads claude's partial-message deltas). A third engine,
+// a headless fork of a sleeping agent's session file, is the "Ask the whole session" button's.
+//
+// The package owns no rpc and no events: wshserver gives it a publish callback, the fork's stream and the call's env, so
+// the question's cost lands on the agent's own Claude account (the call runs outside the agent's cwd, so the account
+// cannot come from the cwd). wshrpctypes_sidechat.go has the wire types.
 package sidechat
 
 import (
@@ -37,8 +43,8 @@ const (
 	// the calls let run at once, shared by every side chat: a claude holds ~470 MB while it runs (chatsuggest, measured
 	// 2026-11-18), and a third question waits as "queued" rather than adding another
 	Parallel = 2
-	// the threads kept, the oldest by last activity first to go, as chatjudge keeps MaxRecords. A thread whose block is
-	// gone is dropped sooner, by the server's prune
+	// the chats kept (all blocks together), the oldest by last activity first to go, as chatjudge keeps MaxRecords. A
+	// block's chats are dropped sooner, with the block, by the server's prune
 	MaxThreads = 200
 	// a streaming answer is published at most this often, whole each time: claude sends a few words per delta, and a
 	// publish per delta would flood the event bus for a pane that cannot draw faster than this

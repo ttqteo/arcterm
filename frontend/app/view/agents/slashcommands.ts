@@ -71,8 +71,10 @@ const b = (name: string, description: string): SlashCommand => ({
     source: "builtin",
 });
 
-/** `/btw`: Chat answers it itself (agentsubmit.ts sendBtw, a side answer card), so the menu always offers it, though the
- *  live list Claude Code's typeahead gives the mod leaves it out. It takes its question after it: a pick inserts it. */
+/** `/btw`: arcterm answers it itself, as a side chat in the rail's Ask tab (agentsubmit.ts useAgentSend asks it with
+ *  sidechatstore.ts askSideChat; Chat keeps a one-line link where it was typed, chatbtwlink.ts), so the menu always offers
+ *  it, though the live list Claude Code's typeahead gives the mod leaves it out. It takes its question after it: a pick
+ *  inserts it. */
 export const BTW_COMMAND: SlashCommand = b(
     "btw",
     "Ask a quick side question without interrupting the main conversation"
@@ -237,7 +239,7 @@ export function fromLive(
     });
 }
 
-/** Pure: `commands` with `/btw` first when they lack it: the live list leaves it out, and Chat answers it itself. */
+/** Pure: `commands` with `/btw` first when they lack it: the live list leaves it out, and arcterm answers it itself. */
 export function withBtw(commands: SlashCommand[]): SlashCommand[] {
     return commands.some((c) => c.name === BTW_COMMAND.name) ? commands : [BTW_COMMAND, ...commands];
 }

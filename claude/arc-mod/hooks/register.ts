@@ -5,7 +5,7 @@ import type { EngineInterface, Register, Timer } from "claude-code";
 import { atom, read, update } from "claude-code";
 import type { AskQuestion } from "./ask-core";
 import { askPayload, cardAnswer, cardCanAsk, parseAskReply, settleAsk } from "./ask-core";
-import { btwNotice, btwPrompt, forkFailure, type BtwReply } from "./btw-core";
+import { forkFailure, forkTokens, sideEndArgs, type SideOutcome } from "./btw-core";
 import { drawCacheMiss } from "./cache-band";
 import { cacheMissNotice, transcriptEntries } from "./cache-core";
 import { MATH_SECTION, MATH_SECTION_ID, mathContext } from "./chatmath-core";
@@ -264,7 +264,7 @@ async function listenToCockpit($: EngineInterface) {
         steer: (text: string) => steerTurn($, text),
         command: (name: string, args: string) => $.command.run({ command: name, args }),
         compact: (instructions: string) => $.session.compact({ instructions }),
-        btw: (question: string) => answerBtw($, question),
+        side: (key: string, prompt: string) => answerSide($, key, prompt),
     };
     let buffered = "";
     try {
@@ -434,22 +434,35 @@ async function answerSession($: EngineInterface, session: Session, msg: SessionM
     }
 }
 
-// answers Chat's /btw as Claude Code's own /btw does: one tool-less fork of the session's own conversation, which reads
-// it from the cache, and the main turn runs on unaware. the answer, or why there is none, is written as a notice the
-// model never reads, which the TUI draws as a dim line and Chat as a card under your /btw (btw-core.ts)
-async function answerBtw($: EngineInterface, question: string) {
-    let reply: BtwReply;
+// answers a side question the cockpit sent (Chat's /btw, a question in the Ask tab): one tool-less fork of the session's
+// own conversation, which reads it from the cache while the main turn runs on unaware. `prompt` is the whole text, which
+// wavesrv wrote (the /btw rules, the passage, the side chat so far, the question), forked verbatim. the answer, or why
+// there is none, goes back to wavesrv under `key` (`wsh sidechat end`, btw-core.ts); nothing is written into the session.
+// never throws: a hand-back that did not land leaves wavesrv's own wait to run out into its sonnet call
+async function answerSide($: EngineInterface, key: string, prompt: string): Promise<void> {
+    let outcome: SideOutcome;
     try {
-        const r = await $.model.fork({ prompt: btwPrompt(question) });
-        reply = r.isAnswered ? { answer: r.text } : { failure: forkFailure(r) };
+        const r = await $.model.fork({ prompt });
+        // the one arm with no usage is nothing-to-fork, where no request was made
+        const tokens = "usage" in r ? forkTokens(r.usage) : 0;
+        outcome =
+            r.isAnswered && r.text.trim() !== ""
+                ? { answer: r.text, tokens }
+                : { failure: forkFailure(r.isAnswered ? { reason: "empty-reply" } : r), tokens };
     } catch (err) {
-        reply = { failure: String(err) };
+        outcome = { failure: err instanceof Error ? err.message : String(err) };
     }
-    const kept = await $.session.append({
-        message: { type: "system", content: [{ type: "text", text: btwNotice(question, reply) }] },
-    });
-    if (kept.deny !== undefined) {
-        throw new Error(kept.deny);
+    try {
+        // an answer goes on stdin; `--error` is not read from it
+        const ran = await $.process.run([WSH, ...sideEndArgs(key, outcome)], {
+            stdin: "answer" in outcome ? outcome.answer : "",
+            timeoutMs: 10_000,
+        });
+        if (ran.exitCode !== 0) {
+            $.ui.log(`arc: wsh sidechat end exited ${ran.exitCode}: ${ran.stderr.trim()}`, { to: "debug" });
+        }
+    } catch (err) {
+        $.ui.log(`arc: handing a side answer back failed: ${String(err)}`, { to: "debug" });
     }
 }
 

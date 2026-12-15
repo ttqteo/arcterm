@@ -38,7 +38,7 @@ describe("takeBackPlan", () => {
         expect(takeBackPlan("Escape", pending, [you("go")], "working")).toEqual({ kind: "interrupt", ...taken });
     });
     it("leaves commands out: Claude Code does not take them back", () => {
-        const pending = [pend("a", "/btw why", true, "btw"), pend("b", "and this", true)];
+        const pending = [pend("a", "/config", true, "panel"), pend("b", "and this", true)];
         expect(takeBackPlan("ArrowUp", pending, [], "working")).toEqual({
             kind: "queued",
             ids: ["b"],

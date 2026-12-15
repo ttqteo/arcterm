@@ -100,6 +100,7 @@ import { setChatMode } from "./chatmodestore";
 import { PasteChips } from "./chatpastechips";
 import { expandPastes, joinPastes, splitPastes, unfoldPaste, withoutPaste, withPaste } from "./chatpastes";
 import {
+    btwQuestion,
     holdLine,
     isSendNowKey,
     pendingKind,
@@ -161,6 +162,7 @@ import { permissionCardKey, usePermission } from "./permissionstore";
 import { projectsAtom } from "./projectsstore";
 import { useDropArea, usePromptBox } from "./promptbox";
 import { useScreenDialogUp } from "./screendialogstore";
+import { showSideChat } from "./sidechatstore";
 import { liveSkillVerdict, opensTui } from "./slashcommands";
 import { bumpAgentInTree } from "./treeviewstore";
 
@@ -344,11 +346,9 @@ function ComposerBox({
             putBackSleepRuns(agent.id, w.runs);
         },
         keepDraft: true,
-        // a /btw no mod took was typed into the terminal, where Claude Code answers it on its own screen: show that
-        onBtwTyped: (sent) => {
-            dropPending(agent.id, sent);
-            showTerminal();
-        },
+        // a /btw reads the conversation as drawn, and its side chat opens in the rail's Ask tab beside it
+        entries,
+        onBtwAsked: (chat) => showSideChat(agent.id, chat.blockid, chat.id),
     });
     // A long paste folds out of the text into a chip over the editor (chatpastes.ts): it stays in the draft after the
     // typed text, `text` is what the editor shows and edits, the rest of the box works on it, and `message` (what goes)
@@ -728,9 +728,9 @@ function ComposerBox({
             clearLocalCards(agent.id);
             if (!asleep) {
                 // a /command is no bubble of yours: the transcript draws it as a command row, which would leave the
-                // pending bubble up beside it for minutes. A /btw, a bare panel command and a `! cmd` are: nothing of
-                // them lands until the side answer comes, the panel closes or the command finishes (chatpending.ts
-                // pendingKind)
+                // pending bubble up beside it for minutes. A bare panel command and a `! cmd` are: nothing of them
+                // lands until the panel closes or the command finishes (chatpending.ts pendingKind). A /btw has none:
+                // it went to the side chat and Chat draws its link once the chat is kept
                 // the Initiative tab's own switch message draws as arcterm's row once it lands, never as a bubble of yours
                 const switchNote = sent === SWITCH_NOTE && lines.length > 0;
                 if (entries != null && pendsAsBubble(sent) && !switchNote) {
@@ -744,10 +744,14 @@ function ComposerBox({
                 }
             } else {
                 // the wake carries it, and a plain message's bubble shows from the press; a command draws none (its
-                // row lands once the agent runs it)
-                const plain = pendsAsBubble(sent) && pendingKind(sent) == null;
-                const pendingId = entries != null && plain ? addPending(agent.id, sent, entries, false, true) : null;
-                wake.current = { pendingId, paths: ridingPaths, runs };
+                // row lands once the agent runs it). A /btw to a sleeping agent starts no wake (the side chat answers
+                // it, the agent stays asleep), so there is no wake for the box to keep what rode along for
+                if (btwQuestion(sent) == null) {
+                    const plain = pendsAsBubble(sent) && pendingKind(sent) == null;
+                    const pendingId =
+                        entries != null && plain ? addPending(agent.id, sent, entries, false, true) : null;
+                    wake.current = { pendingId, paths: ridingPaths, runs };
+                }
                 for (const a of att.attachments) {
                     att.remove(a.id);
                 }

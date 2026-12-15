@@ -150,6 +150,7 @@ import chatContextPopoverScenarios from "./scenarios-chat-context-popover.mjs";
 import gitAccountsScenarios from "./scenarios-git-accounts.mjs";
 import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
 import railAskScenarios from "./scenarios-rail-ask.mjs";
+import btwSideChatScenarios from "./scenarios-btw-side-chat.mjs";
 import boardsChatScenarios from "./scenarios-boards-chat.mjs";
 import chatBoardRefScenarios from "./scenarios-chat-board-ref.mjs";
 import boardsLibraryScenarios from "./scenarios-boards-library.mjs";
@@ -46908,22 +46909,8 @@ const acCell = (id) => `document.querySelector('[data-agent-terminal="${id}"]')`
 const acLayer = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 // the message box: a contenteditable div (the Lexical editor, chateditor.tsx), not a textarea
 const acBox = (id) => `document.querySelector('[data-agent-chat="${id}"] [data-agent-chat-composer] [data-chat-input]')`;
-// What the box holds, read from an expression that finds it: its innerText, null when the box is not there. A contenteditable
-// has no .value, and an empty one reads "\n" (its <br>), so one trailing newline is dropped. A pill reads its short name
-// here, so a step that holds a pill asserts on [data-chat-pill] and on what the mock recorded. A bash command's `!` is drawn
-// beside the editor ([data-chat-bang]), not in it, so it is put back in front. A known command at the box's start is a
-// badge (chateditorcmdpill.tsx, 35324c3d3) that draws its name without the `/` and breaks the line after it in innerText;
-// its text, and what the agent gets, is still `/name`, so it reads back as that.
-const acVal = (boxExpr) =>
-    `((e) => {
-        if (!e) return null;
-        let text = e.innerText.replace(/\\n$/, "");
-        const cmd = e.querySelector("[data-chat-command]");
-        if (cmd && text.startsWith(cmd.innerText)) {
-            text = "/" + cmd.getAttribute("data-chat-command") + text.slice(cmd.innerText.length).replace(/^\\n/, "");
-        }
-        return (e.closest("[data-agent-chat-composer]")?.querySelector("[data-chat-bang]")?.textContent ?? "") + text;
-    })(${boxExpr})`;
+// What the box holds, read from an expression that finds it (the one reader, with its notes, is agent-page-fixtures.mjs's acVal)
+const acVal = agentPageFixtures.acVal;
 // the box's placeholder: the sibling the editor draws while the box is empty
 const acPlaceholder = (wrapExpr) =>
     `((w) => w?.querySelector("[data-chat-input]")?.parentElement?.querySelector(":scope > [aria-hidden]")?.textContent ?? null)(${wrapExpr})`;
@@ -82011,6 +81998,7 @@ export const SCENARIOS = [
     ...gitAccountsScenarios(CR_KIT),
     ...chatJudgeScenarios(CR_KIT),
     ...railAskScenarios(CR_KIT),
+    ...btwSideChatScenarios(CR_KIT),
     ...boardsSplitScenarios(CR_KIT),
     ...boardPanelScenarios(CR_KIT),
     ...boardGroupsScenarios(CR_KIT),

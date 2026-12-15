@@ -11,10 +11,11 @@ import { unwrapWholePaste } from "./chattagblocks";
 import type { TypedEcho } from "./chattakeback";
 import { opensPanel } from "./slashcommands";
 
-/** What a pending command stands for until its row lands: a side question the arc mod is answering (`btw`), a panel
- *  open on Claude Code's own screen (`panel`), which writes its row only once it closes, or a bash-mode `! cmd` running
- *  (`bash`), whose row Claude Code writes only once it finishes or goes to the background at 120 s. */
-export type PendingKind = "btw" | "panel" | "bash";
+/** What a pending command stands for until its row lands: a panel open on Claude Code's own screen (`panel`), which
+ *  writes its row only once it closes, or a bash-mode `! cmd` running (`bash`), whose row Claude Code writes only once it
+ *  finishes or goes to the background at 120 s. A /btw has no kind: it is asked of the side chat (agentcomposer.tsx) and
+ *  nothing stands in Chat for it until its link is drawn. */
+export type PendingKind = "panel" | "bash";
 
 /** A message sent and not yet in the transcript. `seen` is how many of the agent's user entries already held its text
  *  when it was sent, so an earlier identical message is not taken for this one. */
@@ -92,7 +93,7 @@ export function wakingBubbleUp(pending: PendingMessage[]): boolean {
  *  Waking… while a wake brings a sleeping agent back for one of them, else, while messages sent as the agent worked
  *  wait, "2 queued" for more than one and "" (a line of Send now alone) for one. Messages sent to an idle agent have none:
  *  the transcript takes them in a moment, and a Sending… line there only blinked as the transcript's copy replaced the
- *  bubble. A command's card (a /btw, a panel, a `! cmd`) says what it waits on itself. */
+ *  bubble. A command's card (a panel, a `! cmd`) says what it waits on itself. */
 export function pendingLine(pending: PendingMessage[], starting?: string): string | null {
     const messages = pending.filter((p) => p.kind == null);
     if (messages.length === 0) {
@@ -114,7 +115,7 @@ export function queuedBubbleUp(pending: PendingMessage[]): boolean {
     return pending.some((p) => p.kind == null && p.queued === true);
 }
 
-/** A side question's or a panel's pending card goes after this long even when the transcript never showed its row. */
+/** A panel's or a running command's pending card goes after this long even when the transcript never showed its row. */
 export const PENDING_MAX_MS = 120_000;
 
 /** A message's Queued bubble goes after this long even when the transcript never showed it (Claude Code dropped it, or
@@ -231,12 +232,10 @@ export function btwQuestion(text: string): string | null {
     return BTW.exec(text.trim())?.[1].trim() ?? null;
 }
 
-/** Pure: what a send stands for until its row lands, when it is a command with a pending bubble of its own: a side
- *  question, a bare built-in whose panel shows on Claude Code's own screen, or a bash-mode `! cmd` running. */
+/** Pure: what a send stands for until its row lands, when it is a command with a pending bubble of its own: a bare
+ *  built-in whose panel shows on Claude Code's own screen, or a bash-mode `! cmd` running. A /btw has none: it never
+ *  reaches the terminal (useAgentSend asks the side chat). */
 export function pendingKind(text: string): PendingKind | undefined {
-    if (btwQuestion(text) != null) {
-        return "btw";
-    }
     if (bashCommand(text) != null) {
         return "bash";
     }
@@ -250,10 +249,10 @@ export function pendingKind(text: string): PendingKind | undefined {
 export const PENDING_IDLE_MS = 5_000;
 
 /** The pending messages still to draw: the transcript holds the text no more often than when it was sent, it is not
- *  older than PENDING_QUEUED_MAX_MS (a side question or a panel: PENDING_MAX_MS), and the agent has not sat idle on it
+ *  older than PENDING_QUEUED_MAX_MS (a panel or a running command: PENDING_MAX_MS), and the agent has not sat idle on it
  *  for PENDING_IDLE_MS, counted once it is delivered (a waking or sending one waits on its way). `idleSince` is when the
- *  agent last went idle, null while it works. A side question or a panel
- *  waits on the agent while it sits idle (the answer comes from a fork, the panel's row once it closes), so only
+ *  agent last went idle, null while it works. A panel or a running command
+ *  waits on the agent while it sits idle (the panel's row once it closes, the command's once it finishes), so only
  *  PENDING_MAX_MS ends those. `sent` is the box's history (sentHistory), for a short message that landed behind one. */
 export function pendingStill(
     pending: PendingMessage[],
@@ -286,7 +285,7 @@ export function droppedCount(entries: AgentEntry[]): number {
     return entries.reduce((n, e) => (e.kind === "interrupted" && e.dropped != null ? n + 1 : n), 0);
 }
 
-/** Pure: the pending messages (a message, not a /btw, panel or `! cmd`) a hook dropped: the transcript holds more
+/** Pure: the pending messages (a message, not a panel or `! cmd`) a hook dropped: the transcript holds more
  *  "Not sent" markers than when each was sent, handed out oldest message first, one marker each. Claude Code writes no
  *  user record for a dropped prompt, so the bubble would otherwise stand as sent; the pane takes them back into the box. */
 export function droppedIds(pending: PendingMessage[], entries: AgentEntry[]): string[] {
@@ -307,9 +306,10 @@ export function droppedIds(pending: PendingMessage[], entries: AgentEntry[]): st
     return out;
 }
 
-/** Whether a send gets a pending bubble. A message does, and so does a command with a pending kind (a /btw, a bare
- *  panel command, a `! cmd`), which the chat would otherwise show nothing of for a while. Any other `/command` does
- *  not, nor a bare `!`: each lands as its command row at once, and some (a /clear) never land in this transcript. */
+/** Whether a send gets a pending bubble. A message does, and so does a command with a pending kind (a bare panel
+ *  command, a `! cmd`), which the chat would otherwise show nothing of for a while. Any other `/command` does not, nor a
+ *  bare `!`: each lands as its command row at once, and some (a /clear) never land in this transcript. A /btw goes to the
+ *  side chat and is one of them: no bubble, no card, only the link Chat draws once the chat is kept. */
 export function pendsAsBubble(text: string): boolean {
     if (pendingKind(text) != null) {
         return true;
