@@ -21,7 +21,14 @@ import {
     tauriCommentSendIO,
     type Recipient,
 } from "./commentsend";
-import { activeCommentSourceAtom, batchSummary, commentStoreAtom, discardBatch, sentNoteAtom } from "./diffcomments";
+import {
+    activeCommentSourceAtom,
+    batchSummary,
+    commentStoreAtom,
+    discardBatch,
+    sentNoteAtom,
+    type BatchSource,
+} from "./diffcomments";
 import { projectListAtom } from "./projectsstore";
 import { StatusDot } from "./statusdot";
 
@@ -63,8 +70,14 @@ function SentNote({ count, to, at }: { count: number; to: string; at: number }) 
     );
 }
 
-export function CommentSendBar({ model }: { model: AgentsViewModel }) {
-    const source = useAtomValue(activeCommentSourceAtom);
+// source: the batch this bar sends, given by a caller that is not the Diff surface (the rail's Changes tab, which sets
+// activeCommentSourceAtom never). Without it the bar follows the surface's published source, as it always has. A
+// bar with its own source is the narrow one: no idle hint row, no Shift+Enter (the surface's bar owns that key, and
+// the rail stays mounted under the surface), and its text on two lines.
+export function CommentSendBar({ model, source: own }: { model: AgentsViewModel; source?: BatchSource }) {
+    const published = useAtomValue(activeCommentSourceAtom);
+    const source = own ?? published;
+    const narrow = own != null;
     const store = useAtomValue(commentStoreAtom);
     const notes = useAtomValue(sentNoteAtom);
     const agents = useAtomValue(model.agentsAtom);
@@ -120,7 +133,7 @@ export function CommentSendBar({ model }: { model: AgentsViewModel }) {
     useEffect(() => {
         sendRef.current = send;
     });
-    useEffect(() => registerCommentSend(() => sendRef.current()), []);
+    useEffect(() => (narrow ? undefined : registerCommentSend(() => sendRef.current())), [narrow]);
 
     if (source == null) {
         return null;
@@ -128,6 +141,9 @@ export function CommentSendBar({ model }: { model: AgentsViewModel }) {
     const shell = "flex-none border-t border-border bg-surface font-sans";
     if (batch == null || recipient == null) {
         const note = notes[source.key];
+        if (narrow && note == null) {
+            return null;
+        }
         return (
             <div data-comment-send-bar data-recipient-kind="none" className={shell}>
                 {note != null ? (
@@ -150,6 +166,55 @@ export function CommentSendBar({ model }: { model: AgentsViewModel }) {
     const comments = t.count.slice(0, cut);
     const before = lead(recipient, t.count.slice(cut + 1));
     const waiting = recipient.kind === "wait";
+    const icon = <MessageSquare size={14} className="flex-none text-accent-soft" />;
+    const countEl = (
+        <span data-comment-count className="flex-none text-[12.5px] font-semibold text-ink-hi">
+            {comments}
+        </span>
+    );
+    const leadEl = before != null ? <span className={cn(quiet, "flex-none")}>{before}</span> : null;
+    const recipientEl =
+        recipient.kind === "live" ? (
+            <span data-comment-recipient className="flex flex-none items-center gap-[6px] text-[12px] text-ink-hi">
+                {agent != null ? <StatusDot state={agent.state} className="!h-[7px] !w-[7px]" /> : null}
+                {recipient.name}
+            </span>
+        ) : recipient.kind === "new" ? (
+            <span data-comment-recipient className="flex flex-none items-center gap-[6px] text-[12px] text-ink-hi">
+                <Plus size={12} strokeWidth={2.2} className="text-ink-mid" />a new agent
+            </span>
+        ) : null;
+    const detailEl = (
+        <span data-comment-detail className={cn(quiet, "min-w-0 truncate")}>
+            {t.detail}
+        </span>
+    );
+    const discardBtn = (
+        <button
+            data-comment-discard
+            onClick={() => discardBatch(batch.source.key)}
+            disabled={sending}
+            className={cn(btn, "border border-edge-mid bg-surface-raised font-semibold text-ink-mid hover:text-ink-hi")}
+        >
+            Discard
+        </button>
+    );
+    const sendBtn = (
+        <button
+            data-comment-send
+            onClick={send}
+            disabled={waiting || sending}
+            title={waiting ? t.detail : undefined}
+            className={cn(
+                btn,
+                "font-bold",
+                waiting || sending ? "cursor-default bg-surface-selected text-ink-faint" : "bg-accent text-background"
+            )}
+        >
+            {error != null ? "Send again" : t.action}
+            {waiting || narrow ? null : <kbd className="font-mono text-[10.5px] font-normal">⇧↵</kbd>}
+        </button>
+    );
     return (
         <div data-comment-send-bar data-recipient-kind={recipient.kind} className={shell}>
             {error != null ? (
@@ -163,60 +228,34 @@ export function CommentSendBar({ model }: { model: AgentsViewModel }) {
                     </span>
                 </div>
             ) : null}
-            <div className={barRow}>
-                <MessageSquare size={14} className="flex-none text-accent-soft" />
-                <span data-comment-count className="flex-none text-[12.5px] font-semibold text-ink-hi">
-                    {comments}
-                </span>
-                {before != null ? <span className={cn(quiet, "flex-none")}>{before}</span> : null}
-                {recipient.kind === "live" ? (
-                    <span
-                        data-comment-recipient
-                        className="flex flex-none items-center gap-[6px] text-[12px] text-ink-hi"
-                    >
-                        {agent != null ? <StatusDot state={agent.state} className="!h-[7px] !w-[7px]" /> : null}
-                        {recipient.name}
-                    </span>
-                ) : recipient.kind === "new" ? (
-                    <span
-                        data-comment-recipient
-                        className="flex flex-none items-center gap-[6px] text-[12px] text-ink-hi"
-                    >
-                        <Plus size={12} strokeWidth={2.2} className="text-ink-mid" />a new agent
-                    </span>
-                ) : null}
-                <span data-comment-detail className={cn(quiet, "min-w-0 truncate")}>
-                    {t.detail}
-                </span>
-                <span className="flex-1" />
-                <button
-                    data-comment-discard
-                    onClick={() => discardBatch(batch.source.key)}
-                    disabled={sending}
-                    className={cn(
-                        btn,
-                        "border border-edge-mid bg-surface-raised font-semibold text-ink-mid hover:text-ink-hi"
-                    )}
-                >
-                    Discard
-                </button>
-                <button
-                    data-comment-send
-                    onClick={send}
-                    disabled={waiting || sending}
-                    title={waiting ? t.detail : undefined}
-                    className={cn(
-                        btn,
-                        "font-bold",
-                        waiting || sending
-                            ? "cursor-default bg-surface-selected text-ink-faint"
-                            : "bg-accent text-background"
-                    )}
-                >
-                    {error != null ? "Send again" : t.action}
-                    {waiting ? null : <kbd className="font-mono text-[10.5px] font-normal">⇧↵</kbd>}
-                </button>
-            </div>
+            {narrow ? (
+                // the count and the buttons on one line, who gets them under: the rail has no room for one row
+                <div className="flex flex-col gap-[6px] px-[12px] py-[8px]">
+                    <div className="flex items-center gap-[8px]">
+                        {icon}
+                        {countEl}
+                        <span className="flex-1" />
+                        {discardBtn}
+                        {sendBtn}
+                    </div>
+                    <div className="flex min-w-0 items-center gap-[6px]">
+                        {leadEl}
+                        {recipientEl}
+                        {detailEl}
+                    </div>
+                </div>
+            ) : (
+                <div className={barRow}>
+                    {icon}
+                    {countEl}
+                    {leadEl}
+                    {recipientEl}
+                    {detailEl}
+                    <span className="flex-1" />
+                    {discardBtn}
+                    {sendBtn}
+                </div>
+            )}
         </div>
     );
 }

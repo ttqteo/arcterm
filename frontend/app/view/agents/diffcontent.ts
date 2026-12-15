@@ -18,7 +18,9 @@ export type DiffSelection =
 
 // The right side of the working-tree diff is the file on disk, which is not a ref at all. A ref side
 // names its own path only when it differs from the pair's: a rename's left side, at the old name.
-export type DiffSide = { kind: "ref"; ref: string; path?: string } | { kind: "worktree" };
+// branchBase marks a ref that is a branch's merge base: only the agent rail's Branch view sets it (railchangesview.ts),
+// so samePair keeps its notes apart from a Session view's pair, whose original side is a session base.
+export type DiffSide = { kind: "ref"; ref: string; path?: string; branchBase?: true } | { kind: "worktree" };
 
 export interface DiffPairRefs {
     original: DiffSide;
