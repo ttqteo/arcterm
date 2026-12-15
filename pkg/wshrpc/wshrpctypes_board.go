@@ -123,6 +123,19 @@ type CommandBoardAnswerAckData struct {
 	// by label (`"A" on "B"`)
 	Spread   int      `json:"spread,omitempty"`
 	Overlaps []string `json:"overlaps,omitempty"`
+	// Marks is what the landing marks as new or changed on the board: always sent, `{}` when it marks nothing (a new
+	// drawing, a move, a redraw that changed nothing).
+	Marks *BoardShapeMarks `json:"marks,omitempty"`
+}
+
+// BoardShapeMarks is what a drawing's landing marks on the board, by shape id: Added the shapes it added that are still
+// on the board (bound text left out), less the redrawn shapes that matched a shape the redraw replaced; Changed the
+// shapes it updated that are still on the board and not added. A redrawn shape that matched a replaced one is in
+// neither. A move and a new drawing mark nothing. A landing that marks nothing carries an empty one (`"marks":{}`),
+// which a turn from before this field existed does not have.
+type BoardShapeMarks struct {
+	Added   []string `json:"added,omitempty"`
+	Changed []string `json:"changed,omitempty"`
 }
 
 // CommandBoardTakeOverData ties a board to a chat (BoardTakeOverCommand), or unties it from one (BoardUntieCommand): TabId, a live Claude agent of the board's project, takes the board
@@ -245,6 +258,10 @@ type BoardTurn struct {
 	UndoneTs    int64         `json:"undonets,omitempty"` // when the person took this turn's drawing back
 	Spread      int           `json:"spread,omitempty"`   // shapes the landing moved so none sits on another
 	Overlaps    []string      `json:"overlaps,omitempty"` // pairs still on one another after it, by label
+	// Marks is what the turn's landing marked as new or changed, kept apart from ShapeIds (which lists every shape the
+	// drawing added or changed). Present on every landed turn from now on, `{}` when it marked nothing; absent on a turn
+	// from before, and on one that has not landed or was retried.
+	Marks *BoardShapeMarks `json:"marks,omitempty"`
 }
 
 // BoardAnswer is one drawer answer waiting in a board's answers inbox until the frontend applies it.

@@ -343,7 +343,7 @@ func parseWords(lines []taggedLine, source string, max int) []wshrpc.StudyWord {
 }
 
 // ParseNote reads the model's answer to a call of this kind (StudyKind_User, _Reading or _Reply) as the note it makes,
-// in state done; the session, key and time are the caller's. ok is false when the answer holds nothing to draw (the
+// in state done; the session, key and time are the caller's. ok is false when the answer holds nothing to keep (the
 // model broke the format, or the kind is none of the three), so no note is stored.
 //
 //   - user: INEN is the Vietnamese shape (verdict vi, and no says). Else any FIX or SAY line makes verdict fix, with BETTER
@@ -354,8 +354,8 @@ func parseWords(lines []taggedLine, source string, max int) []wshrpc.StudyWord {
 //   - reading: Own is the OWN line, or the INEN line when they typed Vietnamese; Words (source paste, 10 at most), Short
 //     and Vi, and Tip, the reading tip the TIP line names (nil when it names none, which never fails the note). Ok when
 //     any of the four came.
-//   - reply: Short, Vi and Words (source reply, 5 at most; none is fine). Ok when Short or Vi came: the words of an
-//     answer with neither would fill the notebook with a summary nobody can open.
+//   - reply: Words (source reply, 5 at most). Always ok: a reply with no word worth learning is a done note with none
+//     (the model writes NONE for it), which still counts as a study reply.
 func ParseNote(kind, answer string) (wshrpc.StudyNote, bool) {
 	note := wshrpc.StudyNote{Kind: kind, State: wshrpc.StudyNoteState_Done}
 	switch kind {
@@ -393,12 +393,7 @@ func ParseNote(kind, answer string) (wshrpc.StudyNote, bool) {
 		note.Tip = parseReadTip(lines)
 		return note, true
 	case wshrpc.StudyKind_Reply:
-		lines := scanTagged(answer, tagSet("SHORT", "VI", "WORD"))
-		note.Short, note.Vi = firstTagged(lines, "SHORT"), firstTagged(lines, "VI")
-		note.Words = parseWords(lines, wshrpc.StudySource_Reply, noteMaxReplyWord)
-		if note.Short == "" && note.Vi == "" {
-			return wshrpc.StudyNote{}, false
-		}
+		note.Words = parseWords(scanTagged(answer, tagSet("WORD")), wshrpc.StudySource_Reply, noteMaxReplyWord)
 		return note, true
 	}
 	return wshrpc.StudyNote{}, false

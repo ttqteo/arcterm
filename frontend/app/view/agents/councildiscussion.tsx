@@ -581,6 +581,7 @@ function ProposalsSoFar({ c }: { c: Council }) {
                         <CouncilText
                             text={p.argument}
                             className="max-w-[75ch] text-[13px] leading-[1.5] text-secondary"
+                            sections
                         />
                         <EvidenceChips {...claimOf(c, p)} />
                     </div>

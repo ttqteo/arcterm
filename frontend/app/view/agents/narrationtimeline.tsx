@@ -914,6 +914,7 @@ export function NarrationTimeline({
     accentLatest,
     active,
     pinBg,
+    sections,
     className,
 }: {
     entries: AgentEntry[];
@@ -921,6 +922,9 @@ export function NarrationTimeline({
     active?: boolean;
     // the scroller's background: given, your prompt pins to the top once it scrolls away (pinnedpromptbar.tsx)
     pinBg?: string;
+    // an agent's reply sets its sections apart (MarkdownMessage `sections`): the agent card and the lead's transcript
+    // take it, the office dialog's step feed keeps its tight spacing
+    sections?: boolean;
     className?: string;
 }) {
     const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -978,7 +982,7 @@ export function NarrationTimeline({
                                     item.index === lastMessageIdx ? "text-primary" : "text-secondary"
                                 )}
                             >
-                                <MarkdownMessage text={item.text} />
+                                <MarkdownMessage text={item.text} sections={sections} />
                             </div>
                         </motion.div>
                     );

@@ -311,9 +311,15 @@ func TestBuildCallForAReadingAsksForOneTipLine(t *testing.T) {
 func TestBuildCallForAReply(t *testing.T) {
 	reply := "The build is flaky on Windows. Do you want me to roll back the change?"
 	system, prompt := BuildCall("reply", reply, "Hard")
-	for _, want := range []string{"SHORT:", "VI:", "WORD:", "0 to 5 WORD", "very simple English", "Vietnamese"} {
+	for _, want := range []string{"WORD:", "0 to 5 WORD", "NONE", "Vietnamese"} {
 		if !strings.Contains(system, want) {
 			t.Errorf("the reply system prompt lacks %q", want)
+		}
+	}
+	// the reply's summaries are gone from Chat, so the call no longer asks for them
+	for _, gone := range []string{"SHORT:", "VI:"} {
+		if strings.Contains(system, gone) {
+			t.Errorf("the reply system prompt still asks for %q", gone)
 		}
 	}
 	if !strings.Contains(prompt, "<reply>\n"+reply+"\n</reply>") {

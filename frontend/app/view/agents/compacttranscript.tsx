@@ -166,7 +166,7 @@ function AssistantMessage({
     return (
         <div data-compact-message onContextMenu={onContextMenu} className="group/msg mt-3">
             <div data-find-entry={entry} className="text-[13px] leading-[1.6] text-secondary">
-                <MarkdownMessage text={text} />
+                <MarkdownMessage text={text} sections />
             </div>
             <button
                 type="button"
@@ -621,7 +621,7 @@ export function CompactTranscript({
         <div
             ref={rootRef}
             data-compact-transcript
-            className={cn("relative mx-auto w-full max-w-[760px] pb-2 leading-relaxed", className)}
+            className={cn("relative mx-auto w-full max-w-read pb-2 leading-relaxed", className)}
         >
             <PinnedPromptBar
                 rootRef={rootRef}

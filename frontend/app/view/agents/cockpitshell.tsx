@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { FileWindowBridge } from "@/app/cockpit/filewindowbridge";
+import { startOpenProbe } from "@/app/cockpit/openprobe";
+import { OpenProbeFirst, OpenProbeLast } from "@/app/cockpit/openprobemarks";
 import { SidecarBridge } from "@/app/cockpit/sidecarbridge";
 import { TrayBridge } from "@/app/cockpit/traybridge";
 import { getSettingsKeyAtom } from "@/app/store/global";
@@ -228,8 +230,15 @@ export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: 
     // the Agent surface reads the roster and the clocks through a copy of the model that holds them while it is off screen
     // (offscreenmodel.ts): mounted under display:none, it otherwise rendered at every agent's every event
     const agentModel = useMemo(() => agentSurfaceModel(model), [model]);
+    // each switch is timed into waveapp.log (openprobe.ts): started here, as the shell renders the new surface
+    const shownSurface = useRef(surface);
+    if (shownSurface.current !== surface) {
+        startOpenProbe(surface, shownSurface.current);
+        shownSurface.current = surface;
+    }
     return (
         <div className="flex h-full w-full">
+            <OpenProbeFirst surface={surface} />
             <AgentStreams model={model} />
             {floating ? null : <NavRail model={model} />}
             <div className="relative min-w-0 flex-1 bg-background">
@@ -294,6 +303,7 @@ export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: 
             <FileWindowBridge model={model} />
             {/* last, so its effects run after every surface's (see ShellSync) */}
             <ShellSync model={model} />
+            <OpenProbeLast surface={surface} />
         </div>
     );
 }

@@ -93,6 +93,7 @@ import chatUnreadUnfocusedScenarios from "./scenarios-chat-unread-unfocused.mjs"
 import chatSwitchBackScenarios from "./scenarios-chat-switch-back.mjs";
 import chatStepsScenarios from "./scenarios-chat-steps.mjs";
 import chatPairBlocksScenarios from "./scenarios-chat-pair-blocks.mjs";
+import chatSectionsScenarios from "./scenarios-chat-sections.mjs";
 import chatPairRelayScenarios from "./scenarios-chat-pair-relay.mjs";
 import chatPairWorkerScenarios from "./scenarios-chat-pair-worker.mjs";
 import chatJudgeReplyScenarios from "./scenarios-chat-judge-reply.mjs";
@@ -158,6 +159,7 @@ import boardsModelScenarios from "./scenarios-boards-model.mjs";
 import boardsSplitScenarios from "./scenarios-boards-split.mjs";
 import boardPanelScenarios from "./scenarios-board-panel.mjs";
 import boardGroupsScenarios from "./scenarios-board-groups.mjs";
+import boardNewShapesScenarios from "./scenarios-board-new-shapes.mjs";
 import agentReadingsScenarios from "./scenarios-agent-readings.mjs";
 import askingJumpScenarios from "./scenarios-asking-jump.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
@@ -192,6 +194,7 @@ import kael1125LabelScenarios from "./scenarios-kael1125-label.mjs";
 import kael1125ViewsScenarios from "./scenarios-kael1125-views.mjs";
 import modalFocusHomeScenarios from "./scenarios-modal-focus-home.mjs";
 import parkedLaunchScenarios from "./scenarios-parked-launch.mjs";
+import newAgentBackgroundScenarios from "./scenarios-new-agent-background.mjs";
 import detachedTreeScenarios from "./scenarios-detached-tree.mjs";
 import monitorTasksScenarios from "./scenarios-monitor-tasks.mjs";
 import runNestingScenarios from "./scenarios-run-nesting.mjs";
@@ -34188,8 +34191,15 @@ const BS_SPEC = "docs/superpowers/specs/2026-10-18-consumer-lag-alerts-design.md
 const BS_BOARDS = ["Page.dc.html", "PageB.dc.html"];
 const BS_RUN = "7f3a21c0-4d1e-4b6a-9c2f-1e8d7a6b5c40";
 const BS_PANE = `document.querySelector("[data-brainstorm-pane]")`;
-// the terminal this scenario opens reports as a Claude agent, whose control leads with Chat
+// the terminal this scenario opens reports as a Claude agent, whose control leads with Chat. The header lists Brainstorm only
+// outside the talk phase, or while the design is open in the center: while the agent asks, the rail's Brainstorm tab holds
+// the brainstorm and this group is not drawn (BS_VIEWS is the switch whatever it lists, BS_CHIP the door that is always there)
 const BS_SWITCH = `document.querySelector('[role="group"][aria-label="Show chat, terminal or brainstorm"]')`;
+const BS_VIEWS = `document.querySelector('[data-agent-header] [role="group"][aria-label^="Show "]')`;
+// the brainstorm chip beside the agent's name in the tree, the first agent's with a brainstorm when no id is given: a door
+// through showBrainstorm (brainstormroute.ts), so the rail's Brainstorm tab while the agent asks and the center after
+const BS_CHIP = (id) =>
+    id != null ? `document.querySelector('[data-agent-brainstorm="${id}"]')` : `document.querySelector("[data-agent-brainstorm]")`;
 const BS_TREE_LINE = `document.querySelector("[data-brainstorm-tree-line]")`;
 const BS_EDIT = `document.querySelector("[data-brainstorm-pane] [data-brainstorm-edit]")`;
 // where a question is drawn: the rail tab's talk view while the talk phase is on (docs/superpowers/specs/2026-12-14-
@@ -34483,6 +34493,13 @@ const bsRead = (h, ctx) =>
         const talk = document.querySelector("[data-brainstorm-talk]");
         const q = talk ?? pane;
         const sw = ${BS_SWITCH};
+        const segs = (group) =>
+            group
+                ? [...group.querySelectorAll("button")].map((b) => ({
+                      label: flat(b) || (b.getAttribute("title") ?? "").replace(/ \\(.*$/, ""),
+                      pressed: b.getAttribute("aria-pressed"),
+                  }))
+                : null;
         const term = document.querySelector('[data-agent-terminal="${ctx.tabId}"]');
         const btn = (el) => (el ? { disabled: el.disabled, title: el.title } : null);
         const btns = (label, root = pane) =>
@@ -34570,13 +34587,10 @@ const bsRead = (h, ctx) =>
             confirm: btns("That’s right"),
             guessFor: btns("Guess for me", q).length,
             // a crowded header drops the words of its view switch and keeps the icons (headermodel.nextHeaderLabels, which
-            // brings them back only once the header is wider than it was), so a segment with no text is named by its title
-            switch: sw
-                ? [...sw.querySelectorAll("button")].map((b) => ({
-                      label: flat(b) || (b.getAttribute("title") ?? "").replace(/ \\(.*$/, ""),
-                      pressed: b.getAttribute("aria-pressed"),
-                  }))
-                : null,
+            // brings them back only once the header is wider than it was), so a segment with no text is named by its title.
+            // switch: the switch while it lists Brainstorm (BS_SWITCH); views: the header's switch whatever it lists
+            switch: segs(sw),
+            views: segs(${BS_VIEWS}),
             hint: flat(document.querySelector("[data-footer-chips]")),
             compacted: flat(document.querySelector("[data-brainstorm-compacted]")),
             terminal: term ? !term.classList.contains("hidden") : null,
@@ -35240,9 +35254,11 @@ const bsBox = (elExpr, withinExpr = BS_PANE) => `(() => {
     };
 })()`;
 
+// the pane through the tree's brainstorm chip (BS_CHIP), the door that is there in every phase (the header lists Brainstorm
+// only outside the talk phase); a folded tree draws no chip, and then the header's option
 async function bsShowPane(h) {
     if (await h.ev(`!!${BS_PANE}`)) return true;
-    await bsClick(h, BS_SWITCH, "Brainstorm");
+    if ((await bsMouseClick(h, BS_CHIP())) === false) await bsClick(h, BS_SWITCH, "Brainstorm");
     return polishWaitFor(h, `!!${BS_PANE}`, 3000);
 }
 
@@ -35380,25 +35396,34 @@ const brainstormMode = {
         })()`;
         let tagged = await h.ev(TAG_TERMINAL);
 
-        // 0b. the reveal attaches: the switcher appears and the tab meta names the file
+        // 0b. the reveal attaches: the tree's brainstorm chip appears and the tab meta names the file. The agent asks, so the
+        // header's switch lists no Brainstorm: the rail's Brainstorm tab holds the question (switchListsBrainstorm)
         let revealError = null;
         try {
             await bsReveal(h, ctx, BS_TOPIC);
         } catch (e) {
             revealError = String(e?.message ?? e);
         }
-        const switcher = await polishWaitFor(h, `!!${BS_SWITCH}`, 3000);
+        const switcher = await polishWaitFor(h, `!!${BS_CHIP(ctx.tabId)}`, 3000);
         const meta = await bsTabMeta(h, ctx).catch((e) => `error: ${e?.message ?? e}`);
+        // once the poller has read the file (the tree line names the question), so the read is not of the switch before it
+        await polishWaitFor(h, `(${BS_TREE_LINE}?.textContent ?? "").includes("asking question")`, BS_POLL_WAIT_MS);
+        const views0b = await h.ev(`[...(${BS_VIEWS}?.querySelectorAll("button") ?? [])].map((b) => (b.textContent || b.title).trim())`);
         rec(
-            "0b. uireveal brainstorm:<topic> from the agent's terminal attaches it: the header switcher, the tab meta",
-            revealError == null && switcher && meta === ctx.file && tagged.visible,
-            { revealError, switcher, meta, want: ctx.file, terminalVisible: tagged.visible }
+            "0b. uireveal brainstorm:<topic> from the agent's terminal attaches it: the tree's brainstorm chip, the tab meta; with the agent asking, the header's switch lists Chat and Terminal and no Brainstorm",
+            revealError == null &&
+                switcher &&
+                meta === ctx.file &&
+                tagged.visible &&
+                views0b.length === 2 &&
+                !views0b.some((v) => v.startsWith("Brainstorm")),
+            { revealError, switcher, meta, want: ctx.file, terminalVisible: tagged.visible, views: views0b }
         );
         if (!switcher) return steps;
 
-        // 0c. with the details rail open and the agent asking, the header's Brainstorm option shows the question in the rail's
-        // Brainstorm tab and leaves the center on the terminal (P3): no slot takes the rail's place, and the Chat · Terminal ·
-        // Brainstorm switch and the rail's edge stay where they were
+        // 0c. with the details rail open and the agent asking, the tree's brainstorm chip shows the question in the rail's
+        // Brainstorm tab and leaves the center on the terminal (P3): no slot takes the rail's place, and the header's
+        // Chat · Terminal switch and the rail's edge stay where they were
         const slotWas = await bsSetLayout(h, { rail: true, fullscreen: false });
         await polishNap(900);
         // the first open put the rail on Brainstorm already; where it did not, the tab is picked here, so both edge reads are
@@ -35407,7 +35432,7 @@ const brainstormMode = {
         await polishNap(600);
         const EDGES = `(() => {
             const r = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null);
-            const sw = ${BS_SWITCH};
+            const sw = ${BS_VIEWS};
             const term = ${TERM};
             return {
                 switchRight: sw ? Math.round(sw.getBoundingClientRect().right) : null,
@@ -35419,14 +35444,16 @@ const brainstormMode = {
             };
         })()`;
         const onTerminal = await h.ev(EDGES);
-        await bsClick(h, BS_SWITCH, "Brainstorm");
+        const chip0c = await bsMouseClick(h, BS_CHIP(ctx.tabId));
         await polishWaitFor(h, `!!${BS_TALK}`, 3000);
         await polishNap(900);
         const onBrainstorm = await h.ev(EDGES);
         await h.shot("cdp-shots/brainstorm-mode-0c-rail-tab.png");
         rec(
-            "0c. Brainstorm with the details rail open, the agent asking: the question is the rail's Brainstorm tab, the center stays on the terminal with no pane and no slot, and the Chat · Terminal · Brainstorm switch and the rail's edge do not move",
-            onTerminal.details != null &&
+            "0c. the tree's brainstorm chip with the details rail open, the agent asking: the question is the rail's Brainstorm tab, the center stays on the terminal with no pane and no slot, and the header's Chat · Terminal switch and the rail's edge do not move",
+            chip0c !== false &&
+                onTerminal.details != null &&
+                onTerminal.switchRight != null &&
                 onTerminal.talk &&
                 onBrainstorm.talk &&
                 !onBrainstorm.slot &&
@@ -35434,7 +35461,7 @@ const brainstormMode = {
                 onBrainstorm.terminal === true &&
                 onBrainstorm.details === onTerminal.details &&
                 onBrainstorm.switchRight === onTerminal.switchRight,
-            { onTerminal, onBrainstorm }
+            { chip: chip0c, onTerminal, onBrainstorm }
         );
         await bsSetLayout(h, slotWas);
         await polishNap(600);
@@ -36408,9 +36435,11 @@ const brainstormMode = {
                 s6.ok &&
                 same.sameNode &&
                 (tagged.xterm ? same.sameXterm === true : true) &&
-                s6.switch?.find((b) => b.label === "Terminal")?.pressed === "true" &&
+                // back in the talk phase's terminal the switch lists no Brainstorm (the rail's tab holds the question)
+                s6.views?.find((b) => b.label === "Terminal")?.pressed === "true" &&
+                !s6.views.some((b) => b.label === "Brainstorm") &&
                 s6.hint.includes("view"),
-            { ...bsBrief(s6), terminal: s6.terminal, ...same, switch: s6.switch, hint: s6.hint }
+            { ...bsBrief(s6), terminal: s6.terminal, ...same, views: s6.views, hint: s6.hint }
         );
         bsWrite(ctx, { ...BS_FILES.late, compacted: Date.now() });
         const banner =
@@ -36714,19 +36743,38 @@ async function bsShowFile(h, ctx) {
     } catch (e) {
         return `the reveal failed: ${e?.message ?? e}`;
     }
-    if (!(await polishWaitFor(h, `!!${BS_SWITCH}`, 3000))) return "the reveal drew no brainstorm switcher";
-    if (!(await bsShowBrainstorm(h))) return "the Brainstorm segment drew neither the pane nor the rail's question";
+    if (!(await bsAttached(h, ctx.tabId, 3000))) return "the reveal attached no brainstorm to the agent";
+    if (!(await bsShowBrainstorm(h, ctx))) return "no door drew the pane or the rail's question";
     return null;
 }
 
+// whether the agent has a brainstorm attached, read in the store: nothing on screen says it in every layout (a folded tree
+// draws no chip, and the header lists no Brainstorm while the agent asks). Polled until `ms` has passed
+async function bsAttached(h, id, ms) {
+    const end = Date.now() + ms;
+    for (;;) {
+        const on = await lookEval(
+            h,
+            `const { getBrainstorm } = await mod("app/view/agents/brainstormstore.ts"); return getBrainstorm(${JSON.stringify(id)}) != null;`
+        ).catch(() => false);
+        if (on === true) return true;
+        if (Date.now() > end) return false;
+        await polishNap(150);
+    }
+}
+
 // The brainstorm on screen wherever its phase draws it: the center's pane (the design, the check, the run, and the exited,
-// error and removed views), or, while the agent asks (the talk phase), the rail's Brainstorm tab, which the header's
-// Brainstorm segment then shows without changing the center (P3). True once either is drawn. A file that is not in the talk
-// phase gives the pane, as bsShowPane always did
-async function bsShowBrainstorm(h) {
+// error and removed views), or, while the agent asks (the talk phase), the rail's Brainstorm tab, without changing the
+// center (P3). True once either is drawn. The door is the tree's brainstorm chip; a folded tree draws none, and then the
+// header's Brainstorm (listed outside the talk phase) or, in the talk phase, the rail's tab itself. A file that is not in
+// the talk phase gives the pane, as bsShowPane always did
+async function bsShowBrainstorm(h, ctx) {
     const drawn = `!!${BS_PANE} || !!${BS_TALK}`;
     if (await h.ev(drawn)) return true;
-    await bsClick(h, BS_SWITCH, "Brainstorm");
+    if ((await bsMouseClick(h, BS_CHIP(ctx.tabId))) === false) {
+        if (await h.ev(`!!${BS_SWITCH}`)) await bsClick(h, BS_SWITCH, "Brainstorm");
+        else await bsShowTalk(h, ctx);
+    }
     return polishWaitFor(h, drawn, 3000);
 }
 
@@ -37433,7 +37481,8 @@ const brainstormHints = {
         const stored = await h.ev(`localStorage.getItem(${JSON.stringify(BS_HINTS_SEEN_KEY)})`);
         await polishReload(h);
         await h.goto("agent");
-        await polishWaitFor(h, `!!${BS_SWITCH}`, 15000);
+        // the brainstorm is back once the agent has it again (the header lists no Brainstorm while the agent asks)
+        await bsAttached(h, ctx.bs.tabId, 15000);
         // the reload shows the tab (the file is a question); the pane is the design opened from its link
         const again = (await bsShowTalk(h, ctx.bs)) && (await bsOpenDesignFromTab(h));
         await polishNap(500);
@@ -40876,6 +40925,26 @@ async function mdcSelect(h, words) {
     })()`);
 }
 
+// the document's selection, as MdDoc reads it: the lines its c, q or right-click would take (data-md-sel), else null
+const mdcSel = `(${MDC_DOC}?.querySelector("[data-md-sel]")?.dataset.mdSel ?? null)`;
+const MDC_MENU_ROWS = `[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((r) => r.dataset.menuItem)`;
+
+// right-clicks the middle of the selection's first line box (as a real press: mouse down, then up) and returns the
+// rows of the menu that opens, [] when none does
+async function mdcMenu(h) {
+    const at = await h.ev(`(() => {
+        const s = getSelection();
+        const r = s.rangeCount > 0 ? [...s.getRangeAt(0).getClientRects()].find((x) => x.width > 0) : null;
+        return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
+    })()`);
+    if (at == null) return [];
+    await railTabsMouse(h, "mouseMoved", at.x, at.y, { button: "none" });
+    await railTabsMouse(h, "mousePressed", at.x, at.y, { button: "right" });
+    await railTabsMouse(h, "mouseReleased", at.x, at.y, { button: "right" });
+    await polishWaitFor(h, `${MDC_MENU_ROWS}.length > 0`, 3000);
+    return h.ev(MDC_MENU_ROWS);
+}
+
 // types a note into the open box
 async function mdcType(h, note) {
     await h.ev(`${MDC_DOC}?.querySelector("[data-md-box] textarea")?.focus()`);
@@ -40975,12 +41044,17 @@ const mdComments = {
         await h.shot("cdp-shots/md-comments-open.png");
         rec("1. docs/guide.md:9 opens in Preview with line 9's block marked, the image rendered, and the tray's hint line", opened && hit === "9-9" && img && front && tray1.includes("Select text and press"), JSON.stringify({ opened, hit, img, front, tray1 }));
 
-        // 2. a selection, c, a note: while the first note is unsaved the tray reads No comments yet with Copy and Send
-        // disabled and the reason (board Compose); Ctrl+Enter adds it
+        // 2. a selection floats nothing; a right-click on it opens Comment, Quote in chat (the agent has a chat box) and
+        // Copy; the menu's Comment, then a note: while the first note is unsaved the tray reads No comments yet with Copy
+        // and Send disabled and the reason (board Compose); Ctrl+Enter adds it
         await mdcSelect(h, "the one the link names");
-        const floated = await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        const selected = await polishWaitFor(h, `${mdcSel} === "9-9"`, 5000);
+        // what floats in the content column is the gutter +, an image's Comment, and nothing for the selection
+        const floats = await h.ev(`[...(${MDC_DOC}?.firstElementChild?.children ?? [])].filter((e) => e.tagName === "BUTTON" || e.matches("div[data-md-overlay]:not([aria-hidden])")).map((e) => Object.keys(e.dataset).filter((k) => k !== "mdOverlay").join(","))`);
+        const menu2 = await mdcMenu(h);
         await h.shot("cdp-shots/md-comments-select.png");
-        await railTabsKey(h, "c", "KeyC", 67);
+        await h.ev(`document.querySelector("[data-context-menu] [data-md-menu-comment]")?.click()`);
+        await railTabsNap(300);
         const boxRef = await h.ev(`${MDC_DOC}?.querySelector("[data-md-box]")?.innerText ?? ""`);
         await mdcType(h, "Name the link's target.");
         const draft2 = await polishWaitFor(h, `${mdcTray}.includes("No comments yet") && ${mdcTray}.includes("Add or cancel the open comment first") && !!${MDC_ASIDE}?.querySelector("[data-md-send]")?.disabled && !!${MDC_ASIDE}?.querySelector("[data-md-copy]")?.disabled`, 3000);
@@ -40988,14 +41062,44 @@ const mdComments = {
         await railTabsKey(h, "Enter", "Enter", 13, 2);
         const card1 = await polishWaitFor(h, `${MDC_DOC}?.querySelectorAll("[data-md-card]").length === 1`, 5000);
         const bar1 = await h.ev(`[...(${MDC_DOC}?.querySelectorAll("[data-md-bar]") ?? [])].map((b) => b.dataset.lines)`);
-        rec("2. a selection floats Comment; c opens the box at :9; the unsaved note blocks the tray (No comments yet, Copy and Send disabled, the reason); Ctrl+Enter adds card 1 with a gutter bar", floated && boxRef.includes("docs/guide.md:9") && draft2 && card1 && JSON.stringify(bar1) === JSON.stringify(["9-9"]), JSON.stringify({ floated, boxRef, draft2, card1, bar1 }));
+        const floats2 = floats.every((k) => k === "mdImageComment" || k === "mdPlus");
+        rec("2. a selection floats no button; a right-click on it opens Comment, Quote in chat and Copy, and Comment opens the box at :9; the unsaved note blocks the tray (No comments yet, Copy and Send disabled, the reason); Ctrl+Enter adds card 1 with a gutter bar", selected && floats2 && JSON.stringify(menu2) === JSON.stringify(["Comment", "Quote in chat", "Copy"]) && boxRef.includes("docs/guide.md:9") && draft2 && card1 && JSON.stringify(bar1) === JSON.stringify(["9-9"]), JSON.stringify({ selected, floats, menu2, boxRef, draft2, card1, bar1 }));
 
-        // 3. a selection inside the card is not a comment target
+        // 3. a selection inside the card is not a comment target: no lines, and a right-click on it opens no menu
         await h.ev(`(() => { const n = ${MDC_DOC}.querySelector("[data-md-card] .whitespace-pre-wrap").firstChild; const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 4); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()`);
         await railTabsNap(300);
-        const noFloat = await h.ev(`!${MDC_DOC}?.querySelector("[data-md-comment]")`);
+        const noTarget = await h.ev(`${mdcSel} === null`);
+        const menu3 = await mdcMenu(h);
         await h.ev(`getSelection().removeAllRanges()`);
-        rec("3. selecting a card's own text floats no Comment button", noFloat, JSON.stringify({ noFloat }));
+        rec("3. selecting a card's own text is no comment target, and a right-click on it opens no menu", noTarget && menu3.length === 0, JSON.stringify({ noTarget, menu3 }));
+
+        // 3b. a click in the Preview focuses it, and Ctrl+A there selects the document alone (both ends inside its body);
+        // a copy of it holds the document and leaves card 1's note out. The copy is a constructed event on its own
+        // DataTransfer, so the machine's clipboard is not touched
+        const pc = await mdcCenter(h, `${MDC_DOC}?.querySelector('[data-src-start="9"]')`);
+        if (pc != null) {
+            await railTabsMouse(h, "mousePressed", pc.x, pc.y);
+            await railTabsMouse(h, "mouseReleased", pc.x, pc.y);
+            await railTabsNap(200);
+        }
+        const focused = await h.ev(`document.activeElement === ${MDC_DOC}`);
+        await railTabsKey(h, "a", "KeyA", 65, 2);
+        const all = await h.ev(`(() => {
+            const s = getSelection(), body = ${MDC_DOC}?.querySelector("[data-md-doc-body]");
+            const r = s.rangeCount > 0 ? s.getRangeAt(0) : null;
+            const t = s.toString();
+            return { inBody: r != null && body != null && body.contains(r.startContainer) && body.contains(r.endContainer), first: t.includes("First paragraph line one,"), last: t.includes("The notes close the guide.") };
+        })()`);
+        const copy3 = await h.ev(`(() => {
+            const dt = new DataTransfer();
+            const ev = new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true });
+            ${MDC_DOC}?.querySelector("[data-md-doc-body] p")?.dispatchEvent(ev);
+            const t = dt.getData("text/plain"), html = dt.getData("text/html");
+            return { taken: ev.defaultPrevented, doc: t.includes("Second paragraph, the one the link names.") && t.includes("The notes close the guide."), noCard: !t.includes("Name the link's target.") && !html.includes("Name the link's target.") };
+        })()`);
+        await h.shot("cdp-shots/md-comments-select-all.png");
+        await h.ev(`getSelection().removeAllRanges()`);
+        rec("3b. a click focuses the Preview; Ctrl+A selects the document alone, and its copy leaves card 1's note out", focused && all.inBody && all.first && all.last && copy3.taken && copy3.doc && copy3.noCard, JSON.stringify({ focused, all, copy3 }));
 
         // 4. + on the first body row, Shift+click on the last (downward): one box after the table; while it holds
         // text, Send is disabled with the reason
@@ -41038,7 +41142,7 @@ const mdComments = {
         await h.ev(`[...${MDC_DOC}.querySelectorAll("a")].find((a) => a.textContent === "the other doc").click()`);
         const other = await polishWaitFor(h, `(${MDC_DOC}?.innerText ?? "").includes("The other doc's only paragraph.")`, 8000);
         await mdcSelect(h, "only paragraph");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "Say more here.");
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-rail-file] button[aria-label="Back"]')?.click()`);
@@ -41091,7 +41195,7 @@ const mdComments = {
         await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${MDC_AGENT}"]')`, 15000);
         await mdcOpenGuide(h);
         await mdcSelect(h, "the one the link names");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "Again.");
         const disabled = await h.ev(`!!${MDC_ASIDE}?.querySelector("[data-md-send]")?.disabled`);
@@ -41114,7 +41218,7 @@ const mdComments = {
         await ahReload(h);
         const opened12 = await mdcOpenGuide(h);
         await mdcSelect(h, "the one the link names");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "Copy me.");
         const noSend = await polishWaitFor(h, `!!${MDC_ASIDE}?.querySelector("[data-md-copy]") && !${MDC_ASIDE}?.querySelector("[data-md-send]")`, 3000);
@@ -41150,7 +41254,7 @@ const mdComments = {
         await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${MDC_AGENT}"]')`, 15000);
         const opened14 = await mdcOpenGuide(h);
         await mdcSelect(h, "the one the link names");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "First note.");
         await mdcPlus(h, mdcRow("Quick"), false);
@@ -41175,7 +41279,7 @@ const mdComments = {
         await mdcPlus(h, mdcRow("Goal"), false);
         await mdcType(h, "Half a thought");
         await mdcSelect(h, "the one the link names");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         const mdcKeptBox = `(() => { const b = ${MDC_DOC}?.querySelectorAll("[data-md-box]") ?? []; const t = b[0]?.querySelector("textarea"); return b.length === 1 && b[0].innerText.includes("docs/guide.md:14") && t?.value === "Half a thought" && document.activeElement === t; })()`;
         const kept = await polishWaitFor(h, mdcKeptBox, 3000);
@@ -41193,7 +41297,7 @@ const mdComments = {
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-rail-file] button[aria-label="Back"]')?.click()`);
         await polishWaitFor(h, `(${MDC_DOC}?.innerText ?? "").includes("The other doc's only paragraph.")`, 8000);
         await mdcSelect(h, "only paragraph");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         const viaComment = await polishWaitFor(h, mdcKeptBox, 8000);
         await railTabsKey(h, "Escape", "Escape", 27);
@@ -41407,40 +41511,33 @@ const fileQuote = {
             rec("0. the fixture agent is in the roster", false, ctx.arrangeError ?? "not in the roster");
             return steps;
         }
-        const quoteBtn = `${MDC_DOC}?.querySelector("[data-md-quote]")`;
+        const quotable = `${MDC_DOC}?.querySelector("[data-md-sel]")?.hasAttribute("data-md-quotable") === true`;
 
-        // 1. a selection in Preview floats Quote beside Comment
+        // 1. a Preview selection floats nothing; its right-click menu holds Quote in chat, with its q key
         const opened = await mdcOpenGuide(h);
         const boxed = await fqRegisterBox(h);
         await mdcSelect(h, "the one the link names");
-        const floated = await polishWaitFor(h, `!!${quoteBtn} && !!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
-        const side = await h.ev(`(() => {
-            const q = ${quoteBtn}?.getBoundingClientRect(), c = ${MDC_DOC}?.querySelector("[data-md-comment]")?.getBoundingClientRect();
-            return q && c ? { beside: Math.abs(q.top - c.top) <= 1 && q.left >= c.right, kbd: ${quoteBtn}.innerText } : null;
-        })()`);
+        const selected = await polishWaitFor(h, `${mdcSel} === "9-9" && ${quotable}`, 5000);
+        const menu1 = await mdcMenu(h);
+        const qKey = await h.ev(`document.querySelector("[data-context-menu] [data-md-menu-quote]")?.innerText ?? ""`);
         await h.shot("cdp-shots/file-quote-preview.png");
-        rec("1. a Preview selection floats Quote (with its q key) beside Comment", opened && boxed && floated && side?.beside === true && /q/i.test(side?.kbd ?? ""), JSON.stringify({ opened, boxed, floated, side }));
+        rec("1. a right-click on a Preview selection offers Comment, Quote in chat (with its q key) and Copy", opened && boxed && selected && JSON.stringify(menu1) === JSON.stringify(["Comment", "Quote in chat", "Copy"]) && /q/i.test(qKey), JSON.stringify({ opened, boxed, selected, menu1, qKey }));
 
-        // 2. q puts the location line and the quote into the box, the caret line under it, and clears the selection
+        // 2. q in the open menu runs its Quote in chat: the location line and the quote go into the box, the caret line
+        // under it, and the selection is cleared
         await railTabsKey(h, "q", "KeyQ", 81);
         const box2 = await h.ev(FQ_BOX);
-        const cleared2 = await h.ev(`getSelection().isCollapsed && !${quoteBtn}`);
+        const cleared2 = await h.ev(`getSelection().isCollapsed && ${mdcSel} === null && ${MDC_MENU_ROWS}.length === 0`);
         const want2 = "docs/guide.md:9\n> the one the link names\n\n";
-        rec("2. q quotes it as docs/guide.md:9 then > lines, a blank line under it, the selection cleared", box2.text === want2 && box2.replaced === 1 && cleared2, JSON.stringify({ box2, cleared2 }));
+        rec("2. the menu's Quote in chat (its q) quotes it as docs/guide.md:9 then > lines, a blank line under it, the selection cleared and the menu closed", box2.text === want2 && box2.replaced === 1 && cleared2, JSON.stringify({ box2, cleared2 }));
 
-        // 3. the Quote button on a two-line paragraph names its lines, under the first quote
+        // 3. q on a selection, with no menu open, quotes a two-line paragraph under its lines, under the first quote
         await mdcSelect(h, "still the first paragraph.");
-        await polishWaitFor(h, `!!${quoteBtn}`, 5000);
-        const at = await mdcCenter(h, quoteBtn);
-        if (at != null) {
-            await railTabsMouse(h, "mouseMoved", at.x, at.y, { button: "none" });
-            await railTabsMouse(h, "mousePressed", at.x, at.y);
-            await railTabsMouse(h, "mouseReleased", at.x, at.y);
-            await railTabsNap(300);
-        }
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
+        await railTabsKey(h, "q", "KeyQ", 81);
         const box3 = await h.ev(FQ_BOX);
         const want3 = want2 + "docs/guide.md:6-7\n> still the first paragraph.\n\n";
-        rec("3. the Quote button quotes a paragraph's span (:6-7) under the first quote", box3.text === want3, JSON.stringify({ box3 }));
+        rec("3. q quotes a paragraph's span (:6-7) under the first quote", box3.text === want3, JSON.stringify({ box3 }));
 
         // 4. Source: Alt+Q on a selection quotes its lines and text; the action is in the editor's menu
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-md-mode="source"]')?.click()`);
@@ -41460,12 +41557,14 @@ const fileQuote = {
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-md-mode="preview"]')?.click()`);
         await polishWaitFor(h, `!!${MDC_DOC}`, 8000);
         await mdcSelect(h, "the one the link names");
-        const commentOnly = await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]") && !${quoteBtn}`, 5000);
+        const unquotable = await polishWaitFor(h, `${mdcSel} !== null && !${quotable}`, 5000);
         await railTabsKey(h, "q", "KeyQ", 81);
         const box5 = await h.ev(FQ_BOX);
+        const menu5 = await mdcMenu(h);
         await h.shot("cdp-shots/file-quote-no-box.png");
+        await railTabsKey(h, "Escape", "Escape", 27);
         await h.ev(`getSelection().removeAllRanges()`);
-        rec("5. with no chat box, a selection floats Comment only, and q / Alt+Q quote nothing", gone && commentOnly && box5.text === want4, JSON.stringify({ gone, commentOnly, box5 }));
+        rec("5. with no chat box, q / Alt+Q quote nothing, and the right-click menu has no Quote in chat", gone && unquotable && box5.text === want4 && JSON.stringify(menu5) === JSON.stringify(["Comment", "Copy"]), JSON.stringify({ gone, unquotable, box5, menu5 }));
         return steps;
     },
     async teardown(h, ctx) {
@@ -70240,6 +70339,8 @@ const BS_KIT = {
     UI_ROUTE,
     BS_PANE,
     BS_SWITCH,
+    BS_VIEWS,
+    BS_CHIP,
     BS_TREE_LINE,
     BS_ANSWER,
     BS_BUILDER_ANSWER,
@@ -81812,6 +81913,7 @@ export const SCENARIOS = [
     ...agentSubagentsTranscriptScenarios(RT_KIT),
     ...modalFocusHomeScenarios(RT_KIT),
     ...parkedLaunchScenarios(),
+    ...newAgentBackgroundScenarios(),
     ...sidecarScenarios(),
     // a file in a window of its own: Code's ⋯ menu to the Tauri host, the window driven over its own socket. The Code
     // project picker and tree come from CODE_KIT, the reveal route from RT_KIT
@@ -81853,6 +81955,7 @@ export const SCENARIOS = [
     chatBubbleFold,
     agentTreePinnedFolder,
     chatMath,
+    ...chatSectionsScenarios(RT_KIT),
     chatDiagram,
     chatRefBadges,
     chatReplyRefs,
@@ -81892,6 +81995,7 @@ export const SCENARIOS = [
     ...boardsSplitScenarios(CR_KIT),
     ...boardPanelScenarios(CR_KIT),
     ...boardGroupsScenarios(CR_KIT),
+    ...boardNewShapesScenarios(CR_KIT),
     ...askingJumpScenarios(CR_KIT),
     ...agentReadingsScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),

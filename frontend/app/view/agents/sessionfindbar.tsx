@@ -166,12 +166,12 @@ export function SessionFindBar({
     const none = !total;
     return (
         // a row of its own above the scroller (so it never covers the transcript's pinned prompt), in the transcript's
-        // own column: CompactTranscript is max 760px wide, centred
+        // own column: CompactTranscript is max-w-read wide, centred
         <div className="flex-none px-4 pb-2">
             <div
                 data-session-find
                 role="search"
-                className="mx-auto flex w-full max-w-[760px] items-center gap-0.5 rounded-[8px] border border-edge-mid bg-surface-raised py-[3px] pl-2.5 pr-[3px]"
+                className="mx-auto flex w-full max-w-read items-center gap-0.5 rounded-[8px] border border-edge-mid bg-surface-raised py-[3px] pl-2.5 pr-[3px]"
             >
                 <Search size={13} className="mr-1.5 flex-none text-muted" aria-hidden />
                 <input

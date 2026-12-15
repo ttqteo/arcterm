@@ -21,6 +21,12 @@
 // eases to the target's drawing and flashes the target, and Back (or Backspace) eases back to the view it left. A shape
 // linked to another board ("board:<project>/<boardId>") opens that board instead (onOpenBoard).
 //
+// The shapes the drawer added or changed in a drawing you had not seen are marked once it is in view (boardmarks.ts, drawn
+// by PointerGlow): on a drawing with new shapes waiting (boardnewshapes.ts), once the view has stood still on it for a
+// moment; on a History press (boardMarkAskAtom), once the view is at rest on the turn's drawing, with that turn's shapes.
+// A press, the wheel, a key or a pinch on the canvas, another drawing coming into view and the canvas closing end them;
+// the canvas's own eases (a fit, a pick, a part) never do.
+//
 // A dense drawing fitted to the canvas shows its text at 6 or 7px, so it reads one part at a time (boardparts.ts): while
 // the text is too small to read, the part under the pointer shows a Read label, and a click on it (or → and ←, or the
 // parts pager at the canvas's foot, boardpager.tsx) eases the view to that part at a size its text reads at; Esc goes
@@ -76,7 +82,16 @@ import { wrapEarlierIfDrawn } from "./boardearlier";
 import { boardKey } from "./boardentries";
 import { BoardBack } from "./boardhistory";
 import { goAt, linkDrawing, linkGo, linkHoverAt, sceneAt, type BackSpot, type LinkGo } from "./boardlinks";
+import { marksToShow, type ShapeMark } from "./boardmarks";
 import { facesToLoad, parseBoardFile, serializeBoard, withReadableFont, type BoardScene } from "./boardmodel";
+import {
+    clearNewShapes,
+    hasNewShapes,
+    keepLiveNewShapes,
+    landNewShapes,
+    readNewShapes,
+    takeNewShapes,
+} from "./boardnewshapes";
 import {
     boardParts,
     lerpViewport,
@@ -95,10 +110,13 @@ import { PointerGlow } from "./boardpointerglow";
 import { pointAwaits, pointerShapes, pointPlan, rectsBounds, shapeRects } from "./boardpointers";
 import {
     boardFlashAtom,
+    boardMarkAskAtom,
+    boardMarksAtom,
     boardPointAtom,
     boardPointerShapesAtom,
     glowBoard,
     unglowBoard,
+    type BoardMarkAsk,
     type BoardPoint,
 } from "./boardpointerstore";
 import { copyBoardView } from "./boardshot";
@@ -118,10 +136,12 @@ import {
 } from "./boardstore";
 import { undoTurn } from "./boardundo";
 import { addUnread, clearUnread, keepLive, turnDrawings } from "./boardunread";
-import { updateBoardUnread } from "./boardunreadstore";
+import { boardNewShapesAtom, updateBoardNewShapes, updateBoardUnread } from "./boardunreadstore";
 
 const AUTOSAVE_MS = 500;
 const SAVE_TRIES = 3;
+// how long the view stands still on a drawing with new shapes waiting before they are marked (decision 7)
+const MARKS_STILL_MS = 400;
 
 type ExcalidrawModule = typeof import("@excalidraw/excalidraw");
 
@@ -261,6 +281,14 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     const seenPointRef = useRef(pointAwaits(point, Date.now()) ? null : point);
     // the scene the pointers' shapes were last published from (boardPointerShapesAtom)
     const pointerSigRef = useRef("");
+    // The marks on new shapes. The timer starts a drawing's waiting shapes once the view has stood still on it
+    // (armMarks); the drawing and view it last stood at are marksViewRef, whose change starts the wait again. A History
+    // press's request is held until the view is at rest on its drawing. marksTsRef is the set this canvas started, so a
+    // canvas closing takes down only its own.
+    const marksTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const marksViewRef = useRef("");
+    const heldAskRef = useRef<BoardMarkAsk | null>(null);
+    const marksTsRef = useRef<number | null>(null);
     // the wrapper, which Copy view reads Excalidraw's canvas from
     const rootRef = useRef<HTMLDivElement>(null);
     // How the board opens, set as the file loads: fitted to one whole drawing (drawingToFit: the newest, or the earlier
@@ -622,6 +650,13 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             const live = keepLive(state, unreadKey, ids);
             return isSeen ? clearUnread(live, unreadKey, [inView]) : live;
         });
+        // and its new shapes: a drawing gone loses them, and the read of a drawing that was new drops its entry (it has
+        // nothing to mark); the shapes of an edited one wait for their marks
+        updateBoardNewShapes((state) => {
+            const live = keepLiveNewShapes(state, unreadKey, ids);
+            return isSeen ? readNewShapes(live, unreadKey, inView) : live;
+        });
+        syncMarks(inView, appState);
         const sized = partsSizeRef.current;
         if (drawingChanged) {
             // another drawing in view reads from its own parts; a part open in the one left is closed, the view stays
@@ -641,17 +676,120 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         return root != null && root.getClientRects().length > 0 && globalStore.get(atoms.documentHasFocus);
     }
 
-    // the drawing in view is read, when a person sees it
+    // the drawing in view is read, when a person sees it; its waiting shapes start their wait for the marks
     function readInView(): void {
         if (seen()) {
             updateBoardUnread((state) => clearUnread(state, unreadKey, [inViewRef.current]));
+            updateBoardNewShapes((state) => readNewShapes(state, unreadKey, inViewRef.current));
+            armMarks(true);
         }
+    }
+
+    // The set of marks on the board, shown by PointerGlow. A newer set replaces the one showing (a new ts blinks again).
+    function showMarks(drawingId: string, marks: ShapeMark[]): void {
+        const atom = boardMarksAtom(boardId);
+        const ts = Math.max(Date.now(), (globalStore.get(atom)?.ts ?? 0) + 1);
+        marksTsRef.current = ts;
+        globalStore.set(atom, { drawingId, marks, ts });
+    }
+
+    function clearMarks(): void {
+        const atom = boardMarksAtom(boardId);
+        if (globalStore.get(atom) != null) {
+            globalStore.set(atom, null);
+        }
+    }
+
+    // your press, wheel, key or pinch on the canvas: the marks showing go, and a History press's request still held is
+    // dropped (the view is yours now). Shapes waiting for a drawing's marks stay: they start once the view is still again.
+    function dropMarks(): void {
+        heldAskRef.current = null;
+        clearMarks();
+    }
+
+    // Starts the wait before a drawing's new shapes are marked: MARKS_STILL_MS with the canvas seen, nothing easing and
+    // the drawing still in view. `restart` is a change of view or of drawing (or the canvas seen again), which waits anew;
+    // without it a wait already running goes on, and one that fired while the view was easing is started again.
+    function armMarks(restart: boolean): void {
+        if (!restart && marksTimerRef.current != null) {
+            return;
+        }
+        if (marksTimerRef.current != null) {
+            clearTimeout(marksTimerRef.current);
+            marksTimerRef.current = null;
+        }
+        const drawingId = inViewRef.current;
+        // the lookup first: this runs on every change of the canvas, and seen() reads the layout
+        if (
+            drawingId == null ||
+            easingRef.current != null ||
+            !hasNewShapes(globalStore.get(boardNewShapesAtom), unreadKey, drawingId) ||
+            !seen()
+        ) {
+            return;
+        }
+        marksTimerRef.current = setTimeout(() => {
+            marksTimerRef.current = null;
+            startMarks(drawingId);
+        }, MARKS_STILL_MS);
+    }
+
+    // The wait is over: the drawing's waiting shapes are taken (they go whether or not any is left to show: a shape
+    // deleted since is skipped) and shown. Nothing happens when the view moved on, or the canvas is not seen.
+    function startMarks(drawingId: string): void {
+        const api = apiRef.current;
+        if (
+            api == null ||
+            inViewRef.current !== drawingId ||
+            easingRef.current != null ||
+            !seen() ||
+            !hasNewShapes(globalStore.get(boardNewShapesAtom), unreadKey, drawingId)
+        ) {
+            return;
+        }
+        const { shapes } = takeNewShapes(globalStore.get(boardNewShapesAtom), unreadKey, drawingId);
+        updateBoardNewShapes((state) => takeNewShapes(state, unreadKey, drawingId).state);
+        if (shapes == null) {
+            return;
+        }
+        const marks = marksToShow(api.getSceneElementsIncludingDeleted(), {
+            added: shapes.added,
+            changed: shapes.changed,
+            untagged: [],
+        });
+        if (marks.length > 0) {
+            showMarks(drawingId, marks);
+        }
+    }
+
+    // As of a change that was not mid-ease (syncView): the marks of a drawing no longer in view go, then a History
+    // press's request shows once its drawing is in view (so a pick to another drawing clears the old marks first), and a
+    // change of view or drawing starts the wait for the drawing's waiting shapes anew.
+    function syncMarks(inView: string | null, appState: AppState): void {
+        const shown = globalStore.get(boardMarksAtom(boardId));
+        if (shown != null && shown.drawingId !== inView) {
+            clearMarks();
+        }
+        const ask = heldAskRef.current;
+        const api = apiRef.current;
+        if (ask != null && api != null && ask.drawingId === inView) {
+            heldAskRef.current = null;
+            const marks = marksToShow(api.getSceneElementsIncludingDeleted(), ask.req);
+            if (marks.length > 0) {
+                showMarks(ask.drawingId, marks);
+            }
+        }
+        const at = `${inView ?? ""}|${appState.scrollX}|${appState.scrollY}|${appState.zoom.value}`;
+        const moved = at !== marksViewRef.current;
+        marksViewRef.current = at;
+        armMarks(moved);
     }
 
     // → and ← step through the parts of a dense drawing, else from drawing to drawing (stopping at either end, eased as a
     // pick in the row is); Esc goes back to the whole drawing. Only while nothing is selected or being written, with the
     // select or hand tool, so Excalidraw's own keys (nudging a selection, leaving a tool) stay its own
     function onKeyDownCapture(e: KeyboardEvent<HTMLDivElement>): void {
+        dropMarks();
         const api = apiRef.current;
         if (api == null || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
             return;
@@ -781,6 +919,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     // that did not move, so a drag that pans never does
     const pressRef = useRef<{ x: number; y: number } | null>(null);
     function onPointerDownCapture(e: ReactPointerEvent<HTMLDivElement>): void {
+        dropMarks();
         openFitRef.current = null;
         pressRef.current = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
     }
@@ -823,7 +962,11 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 const beforeIds = drawingsOf(before.elements).map((d) => d.id);
                 const following = followingRef.current;
                 const inView = inViewRef.current;
-                const { scene, shapeIds, undo, spread, overlaps } = landAnswer(before, answer, Date.now());
+                const { scene, shapeIds, marks, renamed, undo, spread, overlaps } = landAnswer(
+                    before,
+                    answer,
+                    Date.now()
+                );
                 api.updateScene({
                     elements: scene.elements,
                     captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY,
@@ -838,11 +981,14 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 const unread = landed.unread;
                 if (unread != null) {
                     updateBoardUnread((state) => addUnread(state, unreadKey, unread));
+                    // a drawing the board did not have is new: kept fresh, with no shape to mark
+                    const isNew = !beforeIds.includes(unread);
+                    updateBoardNewShapes((state) => landNewShapes(state, unreadKey, unread, isNew, marks, renamed));
                 }
                 updateParts();
                 await save();
                 refitText(false).catch((e) => console.warn("boards: refitting the text failed", boardId, e));
-                return { shapeIds, undo, spread, overlaps };
+                return { shapeIds, marks, undo, spread, overlaps };
             },
             // a drawn turn taken back (History's and the Chat card's Undo): one Excalidraw step, saved. A shape edited
             // since stays as it is, and the count of those comes back for the toast.
@@ -857,8 +1003,11 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 api.updateScene({ elements, captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY });
                 // the drawings it took back are as you last saw them, and the ones it removed are gone
                 const live = drawingsOf(elements).map((d) => d.id);
-                updateBoardUnread((state) =>
-                    clearUnread(keepLive(state, unreadKey, live), unreadKey, turnDrawings(before, turn))
+                const taken = turnDrawings(before, turn);
+                updateBoardUnread((state) => clearUnread(keepLive(state, unreadKey, live), unreadKey, taken));
+                // the new shapes follow the dots
+                updateBoardNewShapes((state) =>
+                    clearNewShapes(keepLiveNewShapes(state, unreadKey, live), unreadKey, taken)
                 );
                 updateParts();
                 await save();
@@ -915,7 +1064,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     // A trackpad pinch reaches WebKit (the Mac app) as gesture events, and Excalidraw's gesture path, unlike its wheel
     // and touch paths, never sets shouldCacheIgnoreZoom: every frame of the pinch drew each shape again at the new zoom,
     // so zooming stuttered. Held for the whole pinch, the cached shapes are scaled instead and drawn sharp once at its
-    // end. Capture on document runs before Excalidraw's own listener there.
+    // end. Capture on document runs before Excalidraw's own listener there. A pinch on the canvas also ends the marks:
+    // WebKit sends it as gesture events, never as a wheel.
     useEffect(() => {
         if (!ready) {
             return;
@@ -932,7 +1082,14 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 captureUpdate: excalidraw.CaptureUpdateAction.NEVER,
             });
         };
-        const start = () => hold(true);
+        const start = (e: Event) => {
+            // a pinch elsewhere in the window is none of this canvas's
+            const root = rootRef.current;
+            if (root != null && (!(e.target instanceof Node) || root.contains(e.target))) {
+                dropMarks();
+            }
+            hold(true);
+        };
         const end = () => hold(false);
         document.addEventListener("gesturestart", start, true);
         document.addEventListener("gestureend", end, true);
@@ -976,6 +1133,22 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
 
     useEffect(() => stopEasing, []);
 
+    // a canvas closed takes its wait and its held request down, and the marks it started (not another view's of the board)
+    useEffect(
+        () => () => {
+            if (marksTimerRef.current != null) {
+                clearTimeout(marksTimerRef.current);
+                marksTimerRef.current = null;
+            }
+            heldAskRef.current = null;
+            const atom = boardMarksAtom(boardId);
+            if (marksTsRef.current != null && globalStore.get(atom)?.ts === marksTsRef.current) {
+                globalStore.set(atom, null);
+            }
+        },
+        []
+    );
+
     // turning Edit off leaves nothing selected and no tool armed (Excalidraw drops the selection itself when its mode
     // flips, but not the tool)
     useEffect(() => {
@@ -1000,13 +1173,25 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             return;
         }
         seenPickRef.current = pick;
+        // A History press's request for its turn's marks came beside its pick (the same ts; one left by an earlier press
+        // has another and is never used). It is held, before the view moves, until the view is at rest with its drawing in
+        // view (syncMarks); a newer pick holds its own or none.
+        const ask = globalStore.get(boardMarkAskAtom(boardId));
+        const asked = ask != null && ask.ts === pick.ts;
+        if (asked) {
+            globalStore.set(boardMarkAskAtom(boardId), null);
+        }
+        heldAskRef.current = asked && pick.view == null ? ask : null;
         if (pick.view != null) {
             closePart();
             easeTo(pick.view);
             return;
         }
         const target = drawingsOf(api.getSceneElements()).find((d) => d.id === pick.drawingId);
-        fitDrawing(target, false);
+        if (!fitDrawing(target, false)) {
+            // the view goes nowhere, so there is no rest to show it at
+            heldAskRef.current = null;
+        }
     }, [ready, pick]);
 
     useEffect(() => {
@@ -1340,9 +1525,10 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             data-board-part={part ?? ""}
             onKeyDownCapture={onKeyDownCapture}
             onPointerDownCapture={onPointerDownCapture}
-            // the wheel moves the view: the opening's fit no longer follows the canvas's size
+            // the wheel moves the view: the opening's fit no longer follows the canvas's size, and the marks go
             onWheelCapture={() => {
                 openFitRef.current = null;
+                dropMarks();
             }}
             onPointerUpCapture={onPointerUpCapture}
             onPointerMove={onPointerMove}

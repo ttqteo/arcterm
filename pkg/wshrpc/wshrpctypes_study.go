@@ -112,9 +112,7 @@ const (
 
 // the events of CommandStudyCountData
 const (
-	StudyEvent_ViOpened    = "vi-opened"
-	StudyEvent_ShortOpened = "short-opened"
-	StudyEvent_Lookup      = "lookup"
+	StudyEvent_Lookup = "lookup"
 )
 
 // the CEFR levels of the monthly test (StudyTestResult.Writing, Reading, Listening, Overall), easiest first: A2 reads as
@@ -374,12 +372,11 @@ type CommandStudyNoteAskData struct {
 	Text    string `json:"text"`
 }
 
-// CommandStudyCountData counts one event. vi-opened and short-opened count once per (session, key, event); lookup counts
-// every call, the client sending one per Quick translate result.
+// CommandStudyCountData counts one event: a lookup counts every call, the client sending one per Quick translate result
+// with the key of the text it looked up.
 type CommandStudyCountData struct {
-	Event   string `json:"event"` // StudyEvent_*
-	Session string `json:"session,omitempty"`
-	Key     string `json:"key,omitempty"`
+	Event string `json:"event"` // StudyEvent_*
+	Key   string `json:"key,omitempty"`
 }
 
 // StudyWordEntry is a notebook word with its review state: when it was added, when it is next due (Unix ms), the interval
@@ -497,7 +494,6 @@ type StudyOverview struct {
 	EnglishPctLast     int                 `json:"englishpctlast"`
 	MistakesPerMsg     float64             `json:"mistakespermsg"`
 	MistakesPerMsgLast float64             `json:"mistakespermsglast"`
-	ViOpened           int                 `json:"viopened"`
 	Replies            int                 `json:"replies"`
 	PracticeDays       int                 `json:"practicedays"`
 	Weeks              []StudyWeekPoint    `json:"weeks"`

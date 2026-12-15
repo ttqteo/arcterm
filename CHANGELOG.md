@@ -33,10 +33,42 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A long agent reply now splits into sections you can see, as Claude Desktop draws one: each heading and each line
+  that is only bold text gets space above it, in Chat, the council, the pair view, the rail's side chat and the agent
+  feeds. Small cards keep their tight spacing.
+- A markdown file's Preview no longer floats Comment and Quote buttons over the text you select: right-click the
+  selection for Comment, Quote in chat and Copy (c and q still work). Click the Preview and press Ctrl+A to select the
+  whole document, and nothing else in the app.
+- Archiving an agent no longer asks first: its right-click menu, Ctrl+Shift+W and the × buttons close it at once. A
+  toast names the agent and the keys that reopen it. It still asks when the agent is working or leads a run, and
+  before closing a terminal.
+- In English study mode, a reply no longer shows In short and Tóm tắt tiếng Việt under it: only Listen stays, and
+  Settings → Appearance → Chat → Listen under replies hides that too. The Study Overview drops its "Vietnamese
+  summaries opened" tile, and the Monday level check no longer counts them.
+- Chat's reading column is wider: 880px instead of 760px, with the message box under it at 840px. A sleeping or
+  ended agent's transcript, Sessions, Pair, Peer and Held use the same width.
+- An agent you start from New agent with a task now works in the background: you stay on the agent you were on, and
+  a toast names the new one with an Open button. With no task, the new agent still opens for you to type in.
+- While an agent asks its design questions, its header's Chat · Terminal switch no longer shows Brainstorm: the
+  rail's Brainstorm tab holds the questions. Brainstorm comes back to the switch once the design is done, to open the
+  review in the center, and while the design is open there.
+
+## 1.18.29 — 2026-12-15
+
 ### Added
 
 - A pinned app on the rail can now have its own icon, so two pins no longer look the same. Right-click it and choose
   **Change icon…**, then pick one of 18 icons, the page's own favicon, or the first letter of its name.
+- When the drawer adds to a drawing you haven't looked at yet, opening that drawing now shows where: the new shapes
+  blink, then keep an outline tagged **New** (or **Changed** for ones it changed) until you click, scroll or leave.
+  Pressing a drawn turn in a board's History does the same for that turn's shapes.
+
+### Fixed
+
+- A double-click on the row of a board's bubble that is not the agent in focus now shows that agent alone with its Chat
+  at the end, as it does for the one in focus. Before, the board stayed in front and the Chat stayed folded.
 
 ### Changed
 

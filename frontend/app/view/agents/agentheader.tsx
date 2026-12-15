@@ -10,6 +10,7 @@ import { queuedJobFor } from "@/app/cockpit/jobqueue";
 import { QueuedJobTag } from "@/app/cockpit/jobqueuechip";
 import { jobQueueAtom } from "@/app/cockpit/jobqueuestore";
 import { pushToast } from "@/app/cockpit/notificationstore";
+import { noteOpenRead, openProbeActive } from "@/app/cockpit/openprobe";
 import { useSettle } from "@/app/element/motionhooks";
 import { MOTION } from "@/app/element/motiontokens";
 import { Segmented } from "@/app/element/segmented";
@@ -74,6 +75,7 @@ import {
     interruptAgent,
 } from "./agentactions";
 import { centerModeAtom, pairSelAtom, showTerminal } from "./agentcenter";
+import { getProcExitAtom } from "./agentcontrollerstore";
 import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
 import { pruneMissing } from "./agentgrid";
 import { contextLevel, contextTokens } from "./agentrailmodel";
@@ -83,7 +85,7 @@ import { askingLabel, askSentKey, formatTokens, projectOf, type AgentVM } from "
 import { setAgentView, type AgentView } from "./agentview";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
 import { brainstormTabDot } from "./brainstormband";
-import { waitsOnUser } from "./brainstormmodel";
+import { procExited, switchListsBrainstorm, waitsOnUser } from "./brainstormmodel";
 import { brainstormTalks, showBrainstorm } from "./brainstormroute";
 import { closeBrainstorm } from "./brainstormsend";
 import { brainstormAtom, brainstormBandAtom, shownBrainstormFile } from "./brainstormstore";
@@ -629,6 +631,12 @@ export function AgentHeader({
                 : "terminal";
     // the Brainstorm tab's dot: amber while the agent asks, else the accent while a board is new since the tab was last opened
     const brainstormDot = brainstormTabDot(brainstormBand?.newCount ?? 0, brainstormAsking, view === "brainstorm");
+    // no Brainstorm in the switch while the agent asks its design questions: the rail's Brainstorm tab holds them, with its
+    // own dot (switchListsBrainstorm)
+    const procExit = useAtomValue(getProcExitAtom(blockId ?? ""));
+    const brainstormOption =
+        brainstorm != null &&
+        switchListsBrainstorm(brainstormFile, brainstorm, procExited(procExit, agent.sleeping), view === "brainstorm");
     // the bare key that goes back to the terminal from the first view the agent has to swap to
     const swapKey = docReview != null ? "r" : brainstorm != null ? "b" : "c";
     // A Claude agent's control always shows, Chat first, awake or asleep: Chat and Terminal are the one "terminal" slot,
@@ -641,8 +649,8 @@ export function AgentHeader({
     const chatAsleep = chatShown && agent.sleeping != null;
     const shownView: CellView = chatShown ? cellView(view, chatAsleep ? "chat" : chatMode) : view;
     // No header shows an Alt+C keycap: the chord still switches the view (docs/keyboard-shortcuts.md)
-    const viewControl = chatShown || hasCanvas || docReview != null || brainstorm != null;
-    const viewOptions = cellViewOptions(chatShown, hasCanvas, docReview != null, brainstorm != null);
+    const viewControl = chatShown || hasCanvas || docReview != null || brainstormOption;
+    const viewOptions = cellViewOptions(chatShown, hasCanvas, docReview != null, brainstormOption);
 
     // The grid's cells, to tell the Split button whether a split is showing. Only agents and terminals with a terminal
     // can be cells (gridstore.eligibleIds).
@@ -682,11 +690,16 @@ export function AgentHeader({
         if (el == null) {
             return;
         }
+        // a surface switch re-renders this header off screen too: its reads are timed into the switch's line
+        const t0 = openProbeActive() ? performance.now() : null;
         const px = el.getBoundingClientRect().width;
         setWidth(headerWidth(px));
         const cut = (e: HTMLElement | null) => (e == null ? 0 : Math.max(0, e.scrollWidth - e.clientWidth));
         const overflow = cut(el) + cut(clustersRef.current) + cut(nameRef.current) + cut(projectRef.current);
         setLabels((prev) => nextHeaderLabels(prev, px, overflow));
+        if (t0 != null) {
+            noteOpenRead("header fit", performance.now() - t0);
+        }
     }, []);
     useLayoutEffect(() => {
         const el = rootRef.current;
@@ -1173,7 +1186,7 @@ export function AgentHeader({
                                     disabled: chatAsleep,
                                     dataAttrs: chatAsleep ? { "data-chat-view-asleep": "" } : undefined,
                                 },
-                                ...(brainstorm != null
+                                ...(brainstormOption
                                     ? [
                                           {
                                               key: "brainstorm" as const,
@@ -1247,8 +1260,8 @@ export function AgentHeader({
                                     showTerminal();
                                 }
                                 if (v === "brainstorm" && view !== "brainstorm") {
-                                    // through the one door: during the talk phase it is the rail's Brainstorm tab, and
-                                    // Chat or the terminal stays in the center
+                                    // through the one door; the option is listed only outside the talk phase here, so it
+                                    // puts the review in the center
                                     showBrainstorm(agent);
                                 } else if (chatAsleep && v === "chat") {
                                     // asleep, the slot shows Chat whatever the stored mode: keep the mode, so it wakes as it was

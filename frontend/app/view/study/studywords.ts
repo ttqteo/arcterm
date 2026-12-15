@@ -426,13 +426,13 @@ function rate(v: number): string {
 }
 
 export interface Tile {
-    key: "english" | "mistakes" | "vi" | "practice" | "reads";
+    key: "english" | "mistakes" | "practice" | "reads";
     label: string;
     value: string;
     sub: string;
 }
 
-/** The five tiles of the board, as the numbers wavesrv sent them. `readdays` is optional on the wire: an overview from
+/** The four tiles of the board, as the numbers wavesrv sent them. `readdays` is optional on the wire: an overview from
  *  a wavesrv that does not send it reads as no slow reads. */
 export function overviewTiles(ov: StudyOverview): Tile[] {
     return [
@@ -447,12 +447,6 @@ export function overviewTiles(ov: StudyOverview): Tile[] {
             label: "Mistakes per message",
             value: rate(ov.mistakespermsg),
             sub: `this week · ${rate(ov.mistakespermsglast)} last week`,
-        },
-        {
-            key: "vi",
-            label: "Vietnamese summaries opened",
-            value: `${ov.viopened} / ${ov.replies}`,
-            sub: "replies this week",
         },
         { key: "practice", label: "Daily practice", value: `${ov.practicedays} of 7`, sub: "days this week" },
         { key: "reads", label: "Slow reads", value: `${ov.readdays ?? 0} of 7`, sub: "days this week" },
