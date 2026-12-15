@@ -35,6 +35,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A markdown file's Preview no longer floats Comment and Quote buttons over the text you select: right-click the
+  selection for Comment, Quote in chat and Copy (c and q still work). Click the Preview and press Ctrl+A to select the
+  whole document, and nothing else in the app.
 - Archiving an agent no longer asks first: its right-click menu, Ctrl+Shift+W and the × buttons close it at once. A
   toast names the agent and the keys that reopen it. It still asks when the agent is working or leads a run, and
   before closing a terminal.
