@@ -77,7 +77,7 @@ import { bubbleOpenAtom, showBoardBesideChat } from "./chatbubblestore";
 import { canvasPick } from "./chatcanvaspick";
 import { ChatCanvasPickCard } from "./chatcanvaspickcard";
 import { ChatComposer } from "./chatcomposer";
-import { BtwCard, ChatConversation, SlashLine, youBubbleBox } from "./chatconversation";
+import { ChatConversation, SlashLine, youBubbleBox } from "./chatconversation";
 import { isDocReviewAsk } from "./chatdocreview";
 import { ChatDocReviewCard } from "./chatdocreviewcard";
 import { chatEmptyError, chatEmptyView, processEnded } from "./chatempty";
@@ -110,7 +110,6 @@ import { useLostBash } from "./chatlostbashstore";
 import { canSendNow, compactingNow, SEND_NOW_KEYS, slashParts, turnStatsLabel, workingLine } from "./chatmodel";
 import { setChatMode, useChatShown } from "./chatmodestore";
 import {
-    btwQuestion,
     droppedIds,
     landedIds,
     pendingLine,
@@ -269,13 +268,13 @@ function useRisesFromBox(sentAt: number): boolean {
     return rises;
 }
 
-// a /btw, a bare panel command or a `! cmd` sent and not in the transcript yet. A /btw is its card asking (BtwCard), the
-// side answer the arc mod is asking a fork of the session for still to come. The others are the command, dimmed, as its
-// card will draw it, and under it what it waits on: the panel open on Claude Code's own screen (its row lands only once
-// it closes), or the command running (its row and output land only once it finishes, or goes to the background at
-// 120 s), with a way to the terminal. A panel's copy stands where its card will: mt-2 over the conversation's pb-2 is the
-// conversation's gap-4 above a card (as PendingBubble's), so the pill does not drop 8 px when the row lands; `first` is
-// the conversation's first message, with no conversation above it to stand clear of
+// a bare panel command or a `! cmd` sent and not in the transcript yet (a /btw is asked of the side chat and pends
+// nothing here). It is the command, dimmed, as its card will draw it, and under it what it waits on: the panel open on
+// Claude Code's own screen (its row lands only once it closes), or the command running (its row and output land only
+// once it finishes, or goes to the background at 120 s), with a way to the terminal. A panel's copy stands where its card
+// will: mt-2 over the conversation's pb-2 is the conversation's gap-4 above a card (as PendingBubble's), so the pill does
+// not drop 8 px when the row lands; `first` is the conversation's first message, with no conversation above it to stand
+// clear of
 function PendingCommand({
     text,
     kind,
@@ -290,22 +289,6 @@ function PendingCommand({
     onOpenTerminal?: () => void;
 }) {
     const rises = useRisesFromBox(sentAt);
-    if (kind === "btw") {
-        // the card the transcript's copy will draw, asking: only its body changes when the answer lands
-        return (
-            <motion.div
-                data-chat-pending
-                data-chat-pending-kind={kind}
-                variants={sentRise}
-                initial={rises ? "initial" : false}
-                animate="animate"
-                style={{ transformOrigin: "bottom center" }}
-                className="flex flex-col"
-            >
-                <BtwCard question={btwQuestion(text) ?? text.trim()} btw={null} />
-            </motion.div>
-        );
-    }
     return (
         <motion.div
             data-chat-pending

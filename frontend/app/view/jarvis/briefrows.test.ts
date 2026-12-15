@@ -7,6 +7,7 @@ import {
     filterAsMenu,
     filterLines,
     foldOpen,
+    ideaGroupHead,
     ideaKeepToast,
     ideaMeta,
     ideaSource,
@@ -1563,6 +1564,16 @@ describe("From your sessions", () => {
             "scanning · 3k tokens so far"
         );
         expect(sessionScanMeta(data({ scan: scan() }))).toBe("scanning");
+    });
+
+    it("heads a project group with its count of ideas and the day of its newest", () => {
+        const group = (n: number) => ({
+            project: "arcterm",
+            newest: day(11, 14),
+            rows: Array.from({ length: n }, (_, i) => idea({ id: `i${i}` })),
+        });
+        expect(ideaGroupHead(group(1397))).toEqual({ count: "1397 ideas", newest: "newest Dec 14" });
+        expect(ideaGroupHead(group(1))).toEqual({ count: "1 idea", newest: "newest Dec 14" });
     });
 
     it("reads a running scan as the session being read, never past the total", () => {

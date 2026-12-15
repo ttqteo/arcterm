@@ -30,6 +30,50 @@ export function reviewRows(data: SessionIdeasData | null | undefined): SessionId
         });
 }
 
+/** How many ideas an open project group draws at first, and how many more each Show more press adds. */
+export const GROUP_PAGE = 20;
+
+/** One project's ideas in the region's list (docs/superpowers/specs/2026-12-15-session-ideas-list-design.md): `newest` is
+ *  the foundts of its newest idea, `rows` its ideas in reviewRows' order. */
+export type ProjectGroup = { project: string; newest: number; rows: SessionIdea[] };
+
+/** What a group is called: its project, or "no project" for ideas from a session with none. */
+export function groupName(project: string): string {
+    return project !== "" ? project : "no project";
+}
+
+/** The region's folded groups: `rows` (reviewRows' order) by project, the group with the newest idea first and a tie to the
+ *  project's name. Inside a group the rows keep the order they came in. */
+export function projectGroups(rows: readonly SessionIdea[]): ProjectGroup[] {
+    const byProject = new Map<string, ProjectGroup>();
+    for (const idea of rows) {
+        let group = byProject.get(idea.project);
+        if (group == null) {
+            group = { project: idea.project, newest: idea.foundts, rows: [] };
+            byProject.set(idea.project, group);
+        }
+        group.rows.push(idea);
+        group.newest = Math.max(group.newest, idea.foundts);
+    }
+    return [...byProject.values()].sort((a, b) => {
+        if (a.newest !== b.newest) {
+            return b.newest - a.newest;
+        }
+        return a.project < b.project ? -1 : a.project > b.project ? 1 : 0;
+    });
+}
+
+/** What an open group draws: its first `shown` rows, and the Show more button's words while rows are left past them (null
+ *  once none are). `shown` is how many the group showed before, so a Keep or a Drop that takes a row out moves the next one
+ *  up and the group still shows as many while it has that many. */
+export function groupPage(group: ProjectGroup, shown: number): { rows: SessionIdea[]; more: string | null } {
+    const left = group.rows.length - shown;
+    return {
+        rows: group.rows.slice(0, shown),
+        more: left > 0 ? `Show ${GROUP_PAGE} more · ${left} left in ${groupName(group.project)}` : null,
+    };
+}
+
 /** The review rows whose transcript is deleted within LEAVING_SOON_DAYS (one already past its day counts: its source may be
  *  gone any moment), in reviewRows' order. */
 export function leavingSoonRows(data: SessionIdeasData | null | undefined, now: number): SessionIdea[] {

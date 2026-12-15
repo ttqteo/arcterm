@@ -1,11 +1,13 @@
-// Chat's /btw, which the cockpit hands this mod as a side question (control-core.ts): the prompt the session's fork
-// answers, and the notice the answer is written as. The notice is a system row the model never reads, which the TUI
-// draws as a dim line and arcterm's Chat reads back with parseBtwNotice (frontend transcriptprojection.ts). Kept free of
-// the engine so vitest runs it and the frontend imports it.
+// Side questions (a /btw typed in Chat, a question asked in the Ask tab), which the cockpit hands this mod over the control
+// stream (control-core.ts): how the session's fork's answer goes back to wavesrv (`wsh sidechat end`), what it cost, and
+// why a fork gave none. wavesrv writes the whole prompt (pkg/sidechat), so the mod holds none of its own. Also the reader
+// of the notices an older mod wrote into sessions in place of a hand-back: a system row the model never reads, which
+// arcterm's Chat reads back with parseBtwNotice (frontend transcriptprojection.ts) and draws as a card. Kept free of the
+// engine so vitest runs it and the frontend imports it.
 
-// the notice's first line: the command as it was asked, its question on one line
+// an old notice's first line: the command as it was asked, its question on one line
 const HEAD = "/btw ";
-// the one line a notice holds in place of an answer, around why there is none
+// the one line an old notice holds in place of an answer, around why there is none
 const NONE = "(no side answer: ";
 
 export type BtwReply = { answer: string } | { failure: string };
@@ -13,28 +15,7 @@ export type BtwNotice = { question: string } & BtwReply;
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
-/** The text the fork answers: Claude Code's own /btw rules (one answer from the conversation, no tools, the main work
- *  goes on unaware), then the question. The fork copies the turn still running too, whose request has no answer yet:
- *  told nothing, the fork answered that request as well as the side question. */
-export function btwPrompt(question: string): string {
-    return [
-        "<system-reminder>This is a side question from the person, asked while the main work goes on. Answer it directly, in one response.",
-        "- You are a separate, one-off instance that shares the conversation's context. The main agent is not interrupted and never sees this question or your answer: do not speak of being interrupted or of what you were doing.",
-        "- Any request above this one that has no answer yet belongs to the main agent, which is still working on it: do not answer it, draft it or mention it. Answer only the question below.",
-        "- You have no tools: you cannot read files, run commands or search. Write no tool calls, and promise no action. If answering needs any of that, say it can't be checked from a side question and suggest asking in the main conversation.",
-        "- Answer only from what the conversation already holds. If you don't know, say so.</system-reminder>",
-        "",
-        question.trim(),
-    ].join("\n");
-}
-
-/** The notice for a side question: `/btw <question>` on its first line, then the answer, or why there is none. */
-export function btwNotice(question: string, reply: BtwReply): string {
-    const head = HEAD + oneLine(question);
-    return "answer" in reply ? `${head}\n${reply.answer.trim()}` : `${head}\n${NONE}${oneLine(reply.failure)})`;
-}
-
-/** The side question a notice's text holds, or null for any other notice. */
+/** The side question an old notice's text holds, or null for any other notice. */
 export function parseBtwNotice(text: string): BtwNotice | null {
     if (!text.startsWith(HEAD)) {
         return null;
@@ -65,4 +46,45 @@ export function forkFailure(r: { reason: string; status?: number | null }): stri
         default:
             return r.reason;
     }
+}
+
+/** What a fork came to: its answer, or why there is none, and what it spent. */
+export type SideOutcome = ({ answer: string } | { failure: string }) & { tokens?: number };
+
+/** The arguments of `wsh sidechat end` for a fork's outcome. An answer goes on stdin (the caller writes it there); a
+ *  failure is `--error`, on one line and never empty, since `--error ""` reads as no error and would end the message as an
+ *  empty answer. `--tokens` only when the fork spent any. */
+export function sideEndArgs(key: string, outcome: SideOutcome): string[] {
+    const args = ["sidechat", "end", "--key", key];
+    if ("failure" in outcome) {
+        args.push("--error", oneLine(outcome.failure) || "the fork gave no answer");
+    }
+    if (outcome.tokens != null && outcome.tokens > 0) {
+        args.push("--tokens", String(Math.round(outcome.tokens)));
+    }
+    return args;
+}
+
+/** What `$.model.fork` reports of a call's cost (the engine's ModelUsage), each part optional here. */
+export type ForkUsage = {
+    input_tokens?: number | null;
+    output_tokens?: number | null;
+    cache_read_input_tokens?: number | null;
+    cache_creation_input_tokens?: number | null;
+};
+
+const count = (n: number | null | undefined): number => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+
+/** The fork's tokens as the 2026-11-19 council counts a call: input + cache read + cache write + output. A fork pays for
+ *  the whole conversation it copies, almost all of it cache read, so the sum is what the 5-hour clock sees. */
+export function forkTokens(usage: ForkUsage | null | undefined): number {
+    if (usage == null) {
+        return 0;
+    }
+    return (
+        count(usage.input_tokens) +
+        count(usage.cache_read_input_tokens) +
+        count(usage.cache_creation_input_tokens) +
+        count(usage.output_tokens)
+    );
 }

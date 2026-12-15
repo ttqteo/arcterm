@@ -4,7 +4,8 @@
 // What English study mode draws in Chat (docs/superpowers/specs/2026-12-09-english-study-mode-design.md, board
 // Chat.dc.html items 1-7 and Toggle.dc.html's thin line). Each is a row of its own beside the item it belongs to, as the
 // judge's line is (chatjudgeline.tsx), never inside the item's cached element: the toggle line over a message, the
-// correction box or the Reading card under a message of yours (right-aligned to its bubble), Listen under a reply. What
+// correction box or the Reading card under a message of yours (right-aligned to its bubble). Listen is the exception: it
+// is an icon in the row of buttons under a reply (chatconversation.tsx BubbleCopy, through ChatListenContext). What
 // each draws is chatstudy.ts's noteDraw; the notes and the asks are chatstudystore.ts's.
 //
 // Motion: a row that arrives while Chat is open opens its height on the spring and fades in on the micro ease; one read
@@ -21,7 +22,7 @@
 // tip id), [data-chat-study-tip-chip] (aria-expanded), [data-chat-study-tip-text] and [data-chat-study-more] (data-tip),
 // [data-chat-study-reading], [data-chat-study-word], [data-chat-study-read-tip] with [data-chat-study-read-sentence] and
 // [data-chat-study-bold] and the card's [data-chat-study-fold] (short or vi) with [data-chat-study-fold-text] once open,
-// and [data-chat-study-reply] (the reply it is under) holding [data-chat-study-listen] (data-state idle or playing):
+// and [data-chat-study-listen] (data-state idle or playing, aria-label Listen or Stop) in the reply's own row of buttons:
 // Listen reads the reply's text blocks aloud, and the block being read wears [data-study-speaking].
 
 import { MOTION, springReveal, turnTransition } from "@/app/element/motiontokens";
@@ -32,7 +33,17 @@ import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import { Check, ChevronRight, Loader2, Square, Volume2 } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
-import { memo, useMemo, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
+import {
+    createContext,
+    memo,
+    useContext,
+    useMemo,
+    useRef,
+    useState,
+    type MouseEvent,
+    type ReactNode,
+    type Ref,
+} from "react";
 import type { AgentsViewModel } from "../agents/agents";
 import { CardSlot, FOCUS_RING } from "../agents/chatbrainstormparts";
 import { replyBlocks } from "../agents/chatfocusreadview";
@@ -92,18 +103,30 @@ export function chatStudyAfter(
             />,
         ];
     }
-    const reply = study.reply.get(itemKey);
-    return reply != null
-        ? [
-              <StudyReply
-                  key={`study-reply:${itemKey}`}
-                  itemKey={itemKey}
-                  session={study.session}
-                  fresh={reply.fresh}
-                  gap={gap}
-              />,
-          ]
-        : [];
+    return [];
+}
+
+/** The replies that get Listen in the row of buttons under them, and the session a reading is kept by; null while the
+ *  Chat has no study replies or Settings → Appearance → Chat's Listen switch is off. It reaches the buttons through a
+ *  context because an item's element is kept while the item is unchanged. */
+export type ChatListen = { session: string; replies: ReadonlyMap<string, unknown> };
+export const ChatListenContext = createContext<ChatListen | null>(null);
+
+export function useChatListen(study: ChatStudyDraw | null): ChatListen | null {
+    const on = useAtomValue(chatListenOnAtom);
+    return useMemo(
+        () => (on && study != null && study.reply.size > 0 ? { session: study.session, replies: study.reply } : null),
+        [on, study]
+    );
+}
+
+/** Listen in the row under a reply, when that reply is one of study's */
+export function ListenSlot({ itemKey }: { itemKey: string }) {
+    const listen = useContext(ChatListenContext);
+    if (listen == null || !listen.replies.has(itemKey)) {
+        return null;
+    }
+    return <ListenButton owner={`${REPLY_OWNER}${listen.session}:${itemKey}`} itemKey={itemKey} />;
 }
 
 /** One row's shell: it opens under its message on the spring and closes the same way, clipped only while it moves, so a
@@ -494,52 +517,15 @@ function ReadingTip({ tip, onMore }: { tip: ReadTipDraw; onMore: ((tip: string) 
     );
 }
 
-// the row under a study reply: Listen, while Settings → Appearance → Chat's Listen switch is on
-const StudyReply = memo(function StudyReply({
-    itemKey,
-    session,
-    fresh,
-    gap,
-}: {
-    itemKey: string;
-    session: string;
-    fresh: boolean;
-    gap: number;
-}) {
-    const reduce = useReducedMotion() ?? false;
-    const on = useAtomValue(chatListenOnAtom);
-    // a row the switch brings back opens on the spring, as one that just arrived does
-    const wasOff = useRef(false);
-    if (!on) {
-        wasOff.current = true;
-    }
-    return (
-        <AnimatePresence>
-            {on ? (
-                <StudyShell
-                    key="row"
-                    opens={(fresh || wasOff.current) && !pageHidden()}
-                    gap={gap}
-                    margin={UNDER_MESSAGE - gap}
-                    reduce={reduce}
-                    attrs={{ "data-chat-study-reply": itemKey }}
-                >
-                    <ListenRow owner={`${REPLY_OWNER}${session}:${itemKey}`} itemKey={itemKey} />
-                </StudyShell>
-            ) : null}
-        </AnimatePresence>
-    );
-});
-
 // the attribute the block being read wears: tailwindsetup.css tints it
 const SPEAKING = "data-study-speaking";
 
-/** `Listen`, under a reply: reads its text blocks aloud one after another (studylistenstore.ts), the
- *  block being read tinted, and reads `Stop` while this reply is the one being read. One reply reads at a time in the
- *  whole app, so the state is the player's (`listeningAtom`), not this button's: another reply's Listen, or other speech,
- *  ends this reading and the button follows. Like Today's Listen it is aria-disabled rather than disabled when it cannot
- *  speak, so its title can say why. */
-function ListenRow({ owner, itemKey }: { owner: string; itemKey: string }) {
+/** Listen (a speaker icon) in the row under a reply: reads its text blocks aloud one after another (studylistenstore.ts),
+ *  the block being read tinted, and turns to Stop (a square) while this reply is the one being read; the row stays shown
+ *  while it reads. One reply reads at a time in the whole app, so the state is the player's (`listeningAtom`), not this
+ *  button's: another reply's Listen, or other speech, ends this reading and the button follows. Like Today's Listen it is
+ *  aria-disabled rather than disabled when it cannot speak, so its title can say why. */
+function ListenButton({ owner, itemKey }: { owner: string; itemKey: string }) {
     // a button re-renders only when its own reading starts or ends, not at every block of a reading
     const playingAtom = useMemo(() => atom((get) => get(listeningAtom)?.owner === owner), [owner]);
     const playing = useAtomValue(playingAtom);
@@ -552,7 +538,7 @@ function ListenRow({ owner, itemKey }: { owner: string; itemKey: string }) {
             stopListening(owner);
             return;
         }
-        // the blocks as the page draws them now: the reply's item is a row of the conversation this button's row is in
+        // the blocks as the page draws them now: the reply's item is the row of the conversation this button is in
         const item = e.currentTarget
             .closest("[data-chat-conversation]")
             ?.querySelector(`:scope > [data-chat-item="${CSS.escape(itemKey)}"]`);
@@ -570,23 +556,23 @@ function ListenRow({ owner, itemKey }: { owner: string; itemKey: string }) {
         });
     };
     const Icon = playing ? Square : Volume2;
+    const label = playing ? "Stop" : "Listen";
     return (
         <button
             type="button"
             data-chat-study-listen=""
             data-state={playing ? "playing" : "idle"}
+            aria-label={label}
             aria-pressed={playing}
             aria-disabled={reason != null}
-            title={reason ?? undefined}
+            title={reason ?? label}
             onClick={onPress}
             className={cn(
-                "flex h-[26px] w-fit cursor-pointer items-center gap-[6px] rounded-[4px] border-0 bg-transparent p-0 text-[12.5px] transition-colors duration-[140ms] hover:text-secondary motion-reduce:transition-none aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:text-muted",
-                playing ? "text-secondary" : "text-muted",
-                FOCUS_RING
+                "cursor-pointer rounded p-1 text-[12px] hover:bg-hover hover:text-ink-mid aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted",
+                playing ? "bg-hover text-ink-mid" : "text-muted"
             )}
         >
-            <Icon size={12} strokeWidth={2} aria-hidden className="flex-none" />
-            {playing ? "Stop" : "Listen"}
+            <Icon size={12} strokeWidth={2} aria-hidden />
         </button>
     );
 }

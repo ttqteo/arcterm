@@ -204,3 +204,72 @@ func TestSystemPromptIsEmbedded(t *testing.T) {
 		t.Error("SystemPrompt has whitespace at its ends: it is one command-line argument")
 	}
 }
+
+// a /btw chat has no passage, so sonnet's prompt must not tell it that one stands first in the message
+func TestSystemPromptDoesNotAssumeAPassage(t *testing.T) {
+	if strings.Contains(SystemPrompt, "They selected a passage") || strings.Contains(SystemPrompt, "Answer the question about the passage") {
+		t.Errorf("the system prompt assumes the person selected a passage:\n%s", SystemPrompt)
+	}
+	if !strings.Contains(SystemPrompt, "may have selected a passage") {
+		t.Errorf("the system prompt does not say a passage is optional:\n%s", SystemPrompt)
+	}
+}
+
+func TestForkRulesAreEmbedded(t *testing.T) {
+	if strings.TrimSpace(ForkRules) == "" || strings.TrimSpace(ForkRules) != ForkRules {
+		t.Fatalf("ForkRules = %q, want fork-prompt.md embedded and trimmed", ForkRules)
+	}
+	// the rules of Claude Code's own /btw that the mod's btwPrompt held: a separate one-off instance, the main agent
+	// unaware, an unanswered request is the main agent's, no tools, only what the conversation holds
+	for _, want := range []string{"side question", "one-off instance", "never sees", "no answer yet", "no tools", "only from what the conversation already holds"} {
+		if !strings.Contains(ForkRules, want) {
+			t.Errorf("the fork rules lack %q:\n%s", want, ForkRules)
+		}
+	}
+}
+
+func TestForkPrompt(t *testing.T) {
+	earlier := []wshrpc.SideChatMessage{
+		{Id: "m1", Question: "EARLIERASKED", Quote: "EARLIERQUOTE", Answer: "EARLIERREPLY", State: wshrpc.SideChatState_Done},
+		{Id: "m2", Question: "FAILEDASKED", State: wshrpc.SideChatState_Failed, Error: "x"},
+	}
+	prompt := ForkPrompt(earlier, "NEWPASSAGE", "NEWQUESTION")
+	if !strings.HasPrefix(prompt, "<system-reminder>") {
+		t.Errorf("the prompt does not open with the rules in a system-reminder:\n%s", prompt)
+	}
+	body := prompt[strings.Index(prompt, "</system-reminder>")+len("</system-reminder>"):]
+	if !strings.Contains(prompt, "</system-reminder>") || strings.Contains(body, "one-off instance") {
+		t.Errorf("the rules are not closed before the text:\n%s", prompt)
+	}
+	// the rules, the passage, the earlier exchange, the question last
+	last := -1
+	for _, s := range []string{ForkRules, "NEWPASSAGE", "EARLIERQUOTE", "EARLIERASKED", "EARLIERREPLY", "NEWQUESTION"} {
+		i := strings.Index(prompt, s)
+		if i <= last {
+			t.Fatalf("%q is missing or out of order in the fork's prompt:\n%s", s, prompt)
+		}
+		last = i
+	}
+	if !strings.HasSuffix(strings.TrimSpace(prompt), "NEWQUESTION") {
+		t.Errorf("the prompt does not end on the question:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "FAILEDASKED") {
+		t.Errorf("the prompt holds an exchange that was never answered:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "recent turns") {
+		t.Errorf("the prompt holds Chat's turns, which the session's fork already reads:\n%s", prompt)
+	}
+	if want := "<system-reminder>" + ForkRules + "</system-reminder>\n\n" + BuildPrompt(nil, earlier, "NEWPASSAGE", "NEWQUESTION"); prompt != want {
+		t.Errorf("ForkPrompt is not the rules and BuildPrompt with no turns:\n%s", prompt)
+	}
+}
+
+func TestForkPromptWithNothingBeforeTheQuestion(t *testing.T) {
+	prompt := ForkPrompt(nil, "", "  just this  ")
+	if strings.Contains(prompt, "passage at the top") || strings.Contains(prompt, "<earlier>") {
+		t.Errorf("the prompt names a passage or earlier exchanges that are not there:\n%s", prompt)
+	}
+	if !strings.HasSuffix(prompt, "just this") {
+		t.Errorf("the prompt does not end on the trimmed question:\n%s", prompt)
+	}
+}

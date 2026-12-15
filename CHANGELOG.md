@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
   above the list with Clear, and a tick that goes dashed when the agent changed the file after you ticked it.
 - A click on a commit row in the Changes tab shows only that commit's files and hunks, with a chip to go back (Show
   all). The row's small arrow still opens the commit in Diff, and ticks and comments made there belong to that commit.
+- In a Claude agent's Chat, the row of buttons under a message now says when it was sent, such as "3 minutes ago".
+  Point at it to see the full date and time.
 
 ### Changed
 
@@ -52,10 +54,18 @@ and a picture given to a line that is not big.
   row keeps the agent's status mark in view.
 - arcterm's backend holds much less memory while Usage is open: about 190 MB for the all-time view, down from about
   610 MB, and its 60-second refresh makes far less work for the garbage collector.
+- Jarvis's From your sessions groups its ideas by project, the project with the newest idea first. Click a project to
+  see its ideas, 20 at a time, with Show 20 more under them. The projects you opened stay open when you come back to
+  Jarvis.
+- In English study mode, Listen is now a speaker icon in the row of buttons under a reply, next to Copy and ⚖. It no
+  longer takes a line of its own under every reply. The row stays shown while the reply is read, so Stop is easy to
+  reach.
 
 ### Fixed
 
 - The panel icon of the Agent list button in the app bar sits centered in its focus ring and hover.
+- Jarvis opens fast with thousands of ideas from your sessions. Before, it froze for several seconds each time you
+  opened it, because it drew every idea.
 
 ## 1.18.30 — 2026-12-15
 
@@ -108,6 +118,9 @@ and a picture given to a line that is not big.
 
 - When a brainstorm's design is done, the Brainstorm tab now lists the decisions that still wait on you under
   **Review the design**: the agent's guesses and the ones it changed. Click one to open the review at that decision.
+- A `/btw` typed in Chat now opens a side chat of its own in the Ask tab on the right, answered from the whole session,
+  and you can follow up in it. Every side question reads as one scrolling chat, and Chat keeps a one-line link where
+  you typed each `/btw`. An agent that sleeps is not woken for it. <!-- big --> <!-- shot: 1.19.0-btw-side-chat.webp -->
 
 ### Fixed
 

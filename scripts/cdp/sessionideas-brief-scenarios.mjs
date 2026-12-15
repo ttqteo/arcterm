@@ -18,9 +18,13 @@ const LAST_SEEN_KEY = "jarvis.briefing.lastseen";
 
 const REGION = '[data-jarvis-brief-region="sessions"]';
 const row = (id) => `${REGION} [data-jarvis-sessionidea="${id}"]`;
+// a project's group in the region, and the head that opens and folds it
+const group = (project) => `${REGION} [data-jarvis-sessionideas-group="${project}"]`;
+const groupHead = (project) => `${group(project)} [data-jarvis-sessionideas-group-head]`;
 const q = (sel) => `document.querySelector(${JSON.stringify(sel)})`;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const today = () => `${MONTHS[new Date().getMonth()]} ${new Date().getDate()}`;
+const dayOf = (ts) => `${MONTHS[new Date(ts).getMonth()]} ${new Date(ts).getDate()}`;
+const today = () => dayOf(Date.now());
 
 // A fixture path written for windows, in the host's form. The server keys a session's project by its transcript's folder
 // (sessionideas.ProjectDir, filepath.Dir), which outside windows splits on "/" only: there a backslash path put every
@@ -129,6 +133,46 @@ function sessionIdeasBriefSeed(effortoid, now = Date.now()) {
     };
 }
 
+// The many-ideas fixture (docs/superpowers/specs/2026-12-15-session-ideas-list-design.md, Verify): 2400 ideas in review across
+// six projects, the person's own spread in small (2958 across 17). Each project's newest find is a day before the one above
+// it, so the groups' order is known, and inside a group every idea leaves the same day, so its rows run in find order:
+// sib-many-0-0, sib-many-0-1, ...
+const MANY = [
+    ["sib-big", 1200],
+    ["sib-mid", 600],
+    ["sib-small", 300],
+    ["sib-few", 200],
+    ["sib-tiny", 90],
+    ["sib-ten", 10],
+];
+function manyIdeas(now) {
+    return MANY.flatMap(([project, n], p) =>
+        Array.from({ length: n }, (_, k) => {
+            const folder = `C:\\arc-verify-sib\\${project}`;
+            const sessionid = `sib-many-${p}-s${Math.floor(k / 16)}`;
+            return {
+                id: `sib-many-${p}-${k}`,
+                gist: `Idea ${k + 1} of ${project}, said in passing and never picked up`,
+                project,
+                projectpath: folder,
+                effortoid: "",
+                efforttitle: "",
+                quotes: [{ who: "you", text: "maybe later" }],
+                why: "It came up and nobody picked it up.",
+                sessionid,
+                sessiontitle: `SIB many ${p}`,
+                transcriptpath: transcriptIn(folder, sessionid),
+                saidts: now - (p + 2) * DAY,
+                deletests: now + (60 + p) * DAY,
+                foundts: now - p * DAY - k * 1000,
+                state: "review",
+                resolvedts: 0,
+                keptas: "",
+            };
+        })
+    );
+}
+
 // the seed with `tweak` applied to it, written with fixture mode on
 const reseed = (h, ctx, tweak) => {
     const seed = sessionIdeasBriefSeed(ctx.effortoid);
@@ -176,6 +220,15 @@ export function sessionIdeasBriefScenarios(kit) {
                 meta: t(region, "[data-jarvis-sessionideas-meta]"),
                 head: [...region.firstElementChild.querySelectorAll("button")].map((b) => b.textContent.trim()).filter(Boolean),
                 only: region.querySelector("[data-jarvis-region-only]") != null,
+                groups: [...region.querySelectorAll("[data-jarvis-sessionideas-group]")].map((g) => ({
+                    project: g.dataset.jarvisSessionideasGroup,
+                    open: g.querySelector("[data-jarvis-sessionideas-group-head]")?.getAttribute("aria-expanded") === "true",
+                    name: t(g, "[data-jarvis-sessionideas-group-name]"),
+                    count: t(g, "[data-jarvis-sessionideas-group-count]"),
+                    newest: t(g, "[data-jarvis-sessionideas-group-newest]"),
+                    rows: [...g.querySelectorAll("[data-jarvis-sessionidea]")].map((r) => r.dataset.jarvisSessionidea),
+                    more: t(g, "[data-jarvis-sessionideas-more]"),
+                })),
                 rows: [...region.querySelectorAll("[data-jarvis-sessionidea]")].map((r) => ({
                     id: r.dataset.jarvisSessionidea,
                     gist: t(r, "[data-jarvis-sessionidea-gist]"),
@@ -191,6 +244,18 @@ export function sessionIdeasBriefScenarios(kit) {
             `(() => { const got = [...document.querySelectorAll(${JSON.stringify(REGION + " [data-jarvis-sessionidea]")})].map((r) => r.dataset.jarvisSessionidea); return got.join() === ${JSON.stringify(ids.join())}; })()`,
             ms
         );
+
+    // Opens a project's group (every group starts folded, and a reload forgets which were open): true once its head says open
+    const openGroup = async (h, project, ms = 20000) => {
+        if (!(await polishWaitFor(h, `!!${q(groupHead(project))}`, ms))) return false;
+        if ((await h.ev(`${q(groupHead(project))}?.getAttribute("aria-expanded")`)) !== "true") {
+            await click(h, groupHead(project));
+        }
+        return polishWaitFor(h, `${q(groupHead(project))}?.getAttribute("aria-expanded") === "true"`, 5000);
+    };
+    // how many idea rows a group draws, once it is `n` (exits and reveals settled)
+    const waitGroupRows = (h, project, n, ms = 10000) =>
+        polishWaitFor(h, `document.querySelectorAll(${JSON.stringify(`${group(project)} [data-jarvis-sessionidea]`)}).length === ${n}`, ms);
 
     // wavesrv's own view of the store: what a press changed, read without trusting the page
     const ideaStates = async (h) =>
@@ -238,12 +303,17 @@ export function sessionIdeasBriefScenarios(kit) {
             await h.goto("jarvis");
             await hook(h, true);
 
-            // 1. the region sits with its three ideas, each saying where it would go, and the header says when it scanned and
-            // what that cost; the picture the What's new page shows is made here
-            await stepOf(steps, "1. the region shows its three ideas with their initiatives, and the header says when it scanned", async () => {
+            // 1. the region sits with its project's group folded, which says how many ideas wait in it and the day of the newest;
+            // opened, it shows the three ideas, each saying where it would go, and the header says when it scanned and what
+            // that cost; the picture the What's new page shows is made here
+            await stepOf(steps, "1. the region shows its project folded; opened, its three ideas with their initiatives, and the header says when it scanned", async () => {
+                const headShown = await polishWaitFor(h, `!!${q(groupHead(PROJECT))}`, 30000);
+                const folded = (await readRegion(h))?.groups ?? [];
+                const opened = await openGroup(h, PROJECT);
                 const found = await waitRows(h, ["sib-idea-1", "sib-idea-2", "sib-idea-3"], 30000);
                 await briefNap(500);
                 const read = await readRegion(h);
+                const head = read?.groups.find((g) => g.project === PROJECT);
                 await h.shot("cdp-shots/sessionideas-brief-region.png");
                 let picture = null;
                 let pictureError = null;
@@ -256,6 +326,15 @@ export function sessionIdeasBriefScenarios(kit) {
                 const metas = (read?.rows ?? []).map((r) => r.meta);
                 return {
                     ok:
+                        headShown &&
+                        folded.length === 1 &&
+                        !folded[0].open &&
+                        folded[0].rows.length === 0 &&
+                        opened &&
+                        head?.name === PROJECT &&
+                        head?.count === "3 ideas" &&
+                        head?.newest === `newest ${dayOf(Date.now() - DAY)}` &&
+                        head?.more === "" &&
                         found &&
                         read != null &&
                         read.count === "3" &&
@@ -267,7 +346,7 @@ export function sessionIdeasBriefScenarios(kit) {
                         read.head.includes("Go through 3 with an agent") &&
                         read.only &&
                         picture != null,
-                    detail: { found, read, picture, pictureError },
+                    detail: { headShown, folded, opened, found, read, picture, pictureError },
                 };
             });
 
@@ -705,6 +784,9 @@ export function sessionIdeasBriefScenarios(kit) {
                     };
                 });
                 const shown = await polishWaitFor(h, `!!${q(`${REGION} [data-jarvis-sessionideas-scanning]`)}`, 15000);
+                // 10c's reload forgot the open group: open it again to see the rows stay
+                await openGroup(h, PROJECT);
+                await waitRows(h, ["sib-idea-1", "sib-idea-2", "sib-idea-3"]);
                 await briefNap(500);
                 const text = await textOf(h, `${REGION} [data-jarvis-sessionideas-scanning]`);
                 const valuenow = await h.ev(`${q(`${REGION} [role="progressbar"]`)}?.getAttribute("aria-valuenow")`);
@@ -842,6 +924,100 @@ export function sessionIdeasBriefScenarios(kit) {
                         )
                         .catch(() => {});
                 }
+            });
+
+            // 15. Thousands of ideas (docs/superpowers/specs/2026-12-15-session-ideas-list-design.md): 2400 across six projects
+            // draw six folded groups, newest first, and no idea row; Jarvis opens with them without a long frame (the time from
+            // the nav press to the groups on screen is logged). One group opened draws its first 20 and Show 20 more; a press
+            // draws 40. Leaving Jarvis and coming back keeps the group open, at 20 again; its head folds it.
+            await stepOf(steps, "15. 2400 ideas draw six folded groups; one opened shows 20 and Show 20 more, then 40, and stays open across a visit", async () => {
+                const now = Date.now();
+                const total = MANY.reduce((n, [, k]) => n + k, 0);
+                await reseed(h, ctx, (seed) => {
+                    seed.data.ideas = manyIdeas(now);
+                });
+                const groupCount = `document.querySelectorAll(${JSON.stringify(`${REGION} [data-jarvis-sessionideas-group]`)}).length`;
+                const loaded = await polishWaitFor(h, `${groupCount} === ${MANY.length}`, 30000);
+                // leave Jarvis, then time its next open: the nav press to the groups painted, read in the page
+                await h.goto("agent");
+                const openMs = await h.ev(`(async () => {
+                    const b = [...document.querySelectorAll('nav button')].find((x) => x.getAttribute('aria-label') === 'Jarvis' || (x.textContent || '').trim() === 'Jarvis');
+                    if (b == null) return -1;
+                    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+                    const t0 = performance.now();
+                    b.click();
+                    while (${groupCount} !== ${MANY.length}) {
+                        if (performance.now() - t0 > 30000) return -1;
+                        await frame();
+                    }
+                    await frame();
+                    return Math.round(performance.now() - t0);
+                })()`);
+                console.log(`sessionideas-brief: Jarvis opened with ${total} ideas in ${openMs} ms`);
+                await h.ev(`(() => { ${q(REGION)}?.scrollIntoView({ block: "start" }); return true; })()`);
+                await briefNap(500);
+                const folded = await readRegion(h);
+                await h.shot("cdp-shots/sessionideas-brief-groups.png");
+                const first = MANY[0][0];
+                const ids = (from, to) => Array.from({ length: to - from }, (_, k) => `sib-many-0-${from + k}`);
+                const opened = await openGroup(h, first);
+                const twenty = await waitGroupRows(h, first, 20);
+                await briefNap(500);
+                const page1 = (await readRegion(h))?.groups.find((g) => g.project === first);
+                await h.shot("cdp-shots/sessionideas-brief-group-open.png");
+                await click(h, `${group(first)} [data-jarvis-sessionideas-more]`);
+                const forty = await waitGroupRows(h, first, 40);
+                await briefNap(800);
+                const page2 = (await readRegion(h))?.groups.find((g) => g.project === first);
+                await h.shot("cdp-shots/sessionideas-brief-group-more.png");
+                // a visit away and back: the group is open again, at 20
+                await h.goto("agent");
+                await h.goto("jarvis");
+                const back = await waitGroupRows(h, first, 20, 30000);
+                const again = await readRegion(h);
+                await click(h, groupHead(first));
+                const shut = await waitGroupRows(h, first, 0);
+                const expanded = await h.ev(`${q(groupHead(first))}?.getAttribute("aria-expanded")`);
+                const bigHead = folded?.groups[0];
+                return {
+                    ok:
+                        loaded &&
+                        typeof openMs === "number" &&
+                        openMs > 0 &&
+                        folded != null &&
+                        folded.count === String(total) &&
+                        JSON.stringify(folded.groups.map((g) => g.project)) === JSON.stringify(MANY.map(([p]) => p)) &&
+                        folded.groups.every((g) => !g.open && g.rows.length === 0) &&
+                        folded.rows.length === 0 &&
+                        bigHead?.count === "1200 ideas" &&
+                        bigHead?.newest === `newest ${dayOf(now)}` &&
+                        folded.head.includes(`Go through ${total} with an agent`) &&
+                        opened &&
+                        twenty &&
+                        JSON.stringify(page1?.rows) === JSON.stringify(ids(0, 20)) &&
+                        page1?.more === "Show 20 more · 1180 left in sib-big" &&
+                        forty &&
+                        JSON.stringify(page2?.rows) === JSON.stringify(ids(0, 40)) &&
+                        page2?.more === "Show 20 more · 1160 left in sib-big" &&
+                        back &&
+                        again?.groups.filter((g) => g.open).map((g) => g.project).join() === first &&
+                        again?.rows.length === 20 &&
+                        shut &&
+                        expanded === "false",
+                    detail: {
+                        loaded,
+                        openMs,
+                        count: folded?.count,
+                        groups: folded?.groups.map((g) => ({ project: g.project, open: g.open, count: g.count, newest: g.newest, rows: g.rows.length })),
+                        page1: { rows: page1?.rows.length, more: page1?.more },
+                        page2: { rows: page2?.rows.length, more: page2?.more },
+                        back,
+                        againOpen: again?.groups.filter((g) => g.open).map((g) => g.project),
+                        againRows: again?.rows.length,
+                        shut,
+                        expanded,
+                    },
+                };
             });
 
             return steps;

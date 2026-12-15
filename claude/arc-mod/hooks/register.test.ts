@@ -557,3 +557,128 @@ describe("the live reply (turn.step)", () => {
         expect(writes).toEqual([]);
     });
 });
+
+describe("a side question from the cockpit", () => {
+    // an interactive arcterm session whose control stream carries `lines`, whose fork is `fork`, and which records each
+    // `wsh sidechat` call; `exitCode` is what that call answers
+    function sideEngine(lines: string[], fork: () => Promise<unknown>, exitCode = 0) {
+        const base = arcEngine([]);
+        const handedBack: { argv: string[]; stdin?: string }[] = [];
+        const logged: string[] = [];
+        const append = vi.fn(async () => ({}));
+        const model = { fork: vi.fn(fork) };
+        const $ = {
+            ...base,
+            session: { ...base.session, append },
+            ui: { log: (message: string) => void logged.push(message), toast: () => undefined },
+            model,
+            process: {
+                spawn: ({ argv }: { argv: string[] }) =>
+                    (async function* () {
+                        if (argv[1] === "agentctl") {
+                            for (const text of lines) {
+                                yield { stream: "stdout", text };
+                            }
+                        }
+                    })(),
+                run: async (argv: string[], opts?: { stdin?: string }) => {
+                    if (argv[1] === "sidechat") {
+                        handedBack.push({ argv, stdin: opts?.stdin });
+                    }
+                    return { exitCode, stdout: "", stderr: "refused" };
+                },
+            },
+        };
+        return { $, handedBack, logged, append, model };
+    }
+
+    const SIDE = (key: string, prompt: string) => JSON.stringify({ sidekey: key, sideprompt: prompt }) + "\n";
+
+    async function ask(engine: ReturnType<typeof sideEngine>) {
+        const handlers = registered();
+        await handlers.get("session.start")!(engine.$, { cwd: "/repo", isInteractive: true }, async () => undefined);
+        await vi.waitFor(() => expect(engine.handedBack).toHaveLength(1));
+        return engine.handedBack[0]!;
+    }
+
+    it("forks the prompt as it came and hands the answer back on stdin, with the fork's tokens", async () => {
+        const engine = sideEngine(
+            [SIDE("m1", "<system-reminder>rules</system-reminder>\n\nwhich file?")],
+            async () => ({
+                isAnswered: true,
+                text: "It is goal-band.tsx.",
+                usage: {
+                    input_tokens: 10,
+                    output_tokens: 20,
+                    cache_read_input_tokens: 1000,
+                    cache_creation_input_tokens: 5,
+                },
+            })
+        );
+        const back = await ask(engine);
+        expect(engine.model.fork).toHaveBeenCalledWith({
+            prompt: "<system-reminder>rules</system-reminder>\n\nwhich file?",
+        });
+        expect(back.argv).toEqual(["__WSH_PATH__", "sidechat", "end", "--key", "m1", "--tokens", "1035"]);
+        expect(back.stdin).toBe("It is goal-band.tsx.");
+        // the answer is wavesrv's: nothing is written into the session
+        expect(engine.append).not.toHaveBeenCalled();
+    });
+
+    it("hands back why a fork gave no answer, with what it still spent", async () => {
+        const usage = {
+            input_tokens: 1,
+            output_tokens: 0,
+            cache_read_input_tokens: 99,
+            cache_creation_input_tokens: 0,
+        };
+        const back = await ask(
+            sideEngine([SIDE("m2", "q")], async () => ({ isAnswered: false, reason: "api-error", status: 529, usage }))
+        );
+        expect(back.argv).toEqual([
+            "__WSH_PATH__",
+            "sidechat",
+            "end",
+            "--key",
+            "m2",
+            "--error",
+            "the API answered an error (529)",
+            "--tokens",
+            "100",
+        ]);
+    });
+
+    it("hands back nothing-to-fork in words, with no tokens", async () => {
+        const back = await ask(
+            sideEngine([SIDE("m3", "q")], async () => ({ isAnswered: false, reason: "nothing-to-fork" }))
+        );
+        expect(back.argv.slice(0, 6)).toEqual(["__WSH_PATH__", "sidechat", "end", "--key", "m3", "--error"]);
+        expect(back.argv[6]).toMatch(/not finished a turn/);
+        expect(back.argv).not.toContain("--tokens");
+    });
+
+    it("takes an answer with no text as the empty reply it is, never as an empty answer", async () => {
+        const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+        const back = await ask(sideEngine([SIDE("m4", "q")], async () => ({ isAnswered: true, text: "  \n", usage })));
+        expect(back.argv).toEqual(["__WSH_PATH__", "sidechat", "end", "--key", "m4", "--error", "the reply was empty"]);
+    });
+
+    it("hands back a throwing fork's message", async () => {
+        const back = await ask(
+            sideEngine([SIDE("m5", "q")], async () => {
+                throw new Error("fork exploded");
+            })
+        );
+        expect(back.argv).toEqual(["__WSH_PATH__", "sidechat", "end", "--key", "m5", "--error", "fork exploded"]);
+    });
+
+    it("logs a hand-back wsh refused to the debug log and goes on", async () => {
+        const engine = sideEngine(
+            [SIDE("m6", "q")],
+            async () => ({ isAnswered: false, reason: "aborted", usage: {} }),
+            1
+        );
+        await ask(engine);
+        await vi.waitFor(() => expect(engine.logged).toContain("arc: wsh sidechat end exited 1: refused"));
+    });
+});
