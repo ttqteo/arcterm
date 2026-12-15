@@ -621,7 +621,7 @@ export function CompactTranscript({
         <div
             ref={rootRef}
             data-compact-transcript
-            className={cn("relative mx-auto w-full max-w-[760px] pb-2 leading-relaxed", className)}
+            className={cn("relative mx-auto w-full max-w-read pb-2 leading-relaxed", className)}
         >
             <PinnedPromptBar
                 rootRef={rootRef}

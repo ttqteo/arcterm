@@ -269,6 +269,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
   with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
   their dialog.
+- [ ] (arcterm) **Chat reads in a wider column** (`--container-read` 880px, `--container-readbox` 840px in
+  `tailwindsetup.css`; not tried in the app). In a wide Chat the text and the message box are wider, the box 20px in
+  from the text on each side. Skim and Focus read sit side by side from a 1032px pane and stack below it, and the text
+  never runs under the stacked pill as the pane narrows. A sleeping agent, Sessions, Pair, Peer and Held match Chat.
 - [ ] (arcterm) **New agent with a task starts in the background** (`launchfocus.ts`, `launchermodal.tsx`; the CDP
   scenario `new-agent-background` drives it with a node stand-in, not a real harness). With an agent in view, start
   Claude Code from New agent with a task: you stay on that agent, a toast reads `Started "<task's first line>"` with

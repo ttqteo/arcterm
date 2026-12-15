@@ -294,9 +294,9 @@ export function PairConversation({
                 onScroll={onScroll}
                 className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-[18px]"
             >
-                {/* the column Chat reads in (chatconversation.tsx, 760px), so switching from Chat to Pair keeps the
+                {/* the column Chat reads in (chatconversation.tsx, max-w-read), so switching from Chat to Pair keeps the
                     text where the eye was instead of spreading it over a wide centre */}
-                <div ref={content} data-pair-column className="mx-auto flex w-full max-w-[760px] flex-col gap-3">
+                <div ref={content} data-pair-column className="mx-auto flex w-full max-w-read flex-col gap-3">
                     {/* a zero-height sticky row in a gap-3 column: -mb-3 cancels the gap it would add */}
                     <PinnedPromptBar
                         rootRef={content}
@@ -348,7 +348,7 @@ export function PairConversation({
                         <div
                             role="alert"
                             data-pair-error
-                            className="mx-auto w-full max-w-[760px] px-5 pb-1 text-[12.5px] text-error-soft"
+                            className="mx-auto w-full max-w-read px-5 pb-1 text-[12.5px] text-error-soft"
                         >
                             {error}
                         </div>
@@ -357,7 +357,7 @@ export function PairConversation({
             </AnimatePresence>
             {controls.endedFooter ? (
                 <div data-pair-ended className="flex-none border-t border-border px-5 py-3 text-[13px] text-muted">
-                    <div className="mx-auto w-full max-w-[760px]">This pair has ended.</div>
+                    <div className="mx-auto w-full max-w-read">This pair has ended.</div>
                 </div>
             ) : null}
             {controls.composer ? (
@@ -717,10 +717,10 @@ function PairComposer({ view, reply, inputRef, onClearReply, onError }: Composer
 
     return (
         <div className="flex-none border-t border-border px-4 py-3">
-            {/* as wide as Chat's box (chatpane.tsx, 720px), centred under the column */}
+            {/* as wide as Chat's box (chatpane.tsx, max-w-readbox), centred under the column */}
             <div
                 data-pair-composer-box
-                className="mx-auto flex w-full max-w-[720px] flex-col rounded-[18px] border border-edge-mid bg-surface-raised py-[9px] pl-4 pr-[9px] focus-within:border-edge-strong"
+                className="mx-auto flex w-full max-w-readbox flex-col rounded-[18px] border border-edge-mid bg-surface-raised py-[9px] pl-4 pr-[9px] focus-within:border-edge-strong"
             >
                 {/* the chip opens and folds on springReveal, so the box grows by it instead of jumping; its gap to the field is
                     inside it, or it would be left behind when it folds */}
