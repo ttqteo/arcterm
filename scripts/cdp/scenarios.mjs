@@ -60097,6 +60097,66 @@ const settingsKeepAwake = {
     },
 };
 
+// --- settings-usagewarm: Settings > General > Startup's Get Usage ready at startup (usage:warmcache) --------------------
+// The switch wavesrv reads once, after the daily tally's first scan, to decide whether to warm Usage's parse cache
+// (pkg/projectactivity WarmUsageOn). Unset reads off; a click stores true, a second click false. Arrange keeps the
+// person's value and teardown writes it back, since the vault's settings.json is shared with the packaged app.
+const UW_KEY = "usage:warmcache";
+const UW_SWITCH = `document.querySelector('[data-setting-card="startup"] [data-setting-row="general.usagewarm"] [role="switch"]')`;
+const uwStoredIs = async (h, want) => {
+    let stored = {};
+    for (let waited = 0; waited < 5000; waited += 250) {
+        stored = (await h.rpc("getfullconfig", null))?.settings ?? {};
+        if (stored[UW_KEY] === want) return { ok: true, value: stored[UW_KEY] };
+        await polishNap(250);
+    }
+    return { ok: false, value: stored[UW_KEY] };
+};
+
+const settingsUsageWarm = {
+    name: "settings-usagewarm",
+    surface: "settings",
+    async arrange(h) {
+        const settings = (await h.rpc("getfullconfig", null))?.settings ?? {};
+        const prev = { [UW_KEY]: settings[UW_KEY] ?? null };
+        await h.rpc("setconfig", { [UW_KEY]: null });
+        return { prev };
+    },
+    async assert(h) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+
+        await h.goto("settings");
+        const pageOpen = await spOpen(h, "general");
+        const row = await polishWaitFor(h, `${UW_SWITCH} != null`, 5000);
+        const unset = await h.ev(`({ label: ${UW_SWITCH}?.getAttribute("aria-label") ?? null, checked: ${UW_SWITCH}?.getAttribute("aria-checked") ?? null })`);
+        await h.ev(`document.querySelector('[data-setting-card="startup"]')?.scrollIntoView({ block: "center" })`);
+        await polishNap(200);
+        await h.shot("cdp-shots/settings-usagewarm.png");
+        rec(
+            "1. Settings > General's Startup card has Get Usage ready at startup, off while the key is unset",
+            pageOpen && row && unset.label === "Get Usage ready at startup" && unset.checked === "false",
+            JSON.stringify({ pageOpen, row, ...unset })
+        );
+
+        await h.ev(`${UW_SWITCH}?.click()`);
+        const on = await uwStoredIs(h, true);
+        const reads = await polishWaitFor(h, `${UW_SWITCH}?.getAttribute("aria-checked") === "true"`, 3000);
+        await h.shot("cdp-shots/settings-usagewarm-on.png");
+        rec("2. turning it on stores usage:warmcache true and the switch reads on", on.ok && reads, `stored=${on.value} on=${reads}`);
+
+        await h.ev(`${UW_SWITCH}?.click()`);
+        const off = await uwStoredIs(h, false);
+        const readsOff = await polishWaitFor(h, `${UW_SWITCH}?.getAttribute("aria-checked") === "false"`, 3000);
+        rec("3. turning it off again stores false and the switch reads off", off.ok && readsOff, `stored=${off.value} off=${readsOff}`);
+        return steps;
+    },
+    async teardown(h, ctx) {
+        await h.rpc("setconfig", ctx.prev);
+        await h.goto("cockpit");
+    },
+};
+
 // --- settings-runs: Settings > Runs & limits' nine new rows, against the shipped defaults ----------------------------
 // docs/superpowers/specs/2026-10-18-settings-reorg-design.md. Arrange unsets the ten keys the page writes (the nine rows'
 // keys plus jobs:slots, which Heavy jobs writes beside jobs:mode), keeping the person's value only where it differs from
@@ -81240,6 +81300,7 @@ export const SCENARIOS = [
     routePickerRefused,
     settingsHeadless,
     settingsKeepAwake,
+    settingsUsageWarm,
     settingsRuns,
     settingsDumeToggle,
     settingsTelegram,

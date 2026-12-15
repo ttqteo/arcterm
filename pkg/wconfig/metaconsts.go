@@ -87,6 +87,7 @@ const (
 	ConfigKey_AgentsCompactAtK    = "agents:compactatk"
 
 	ConfigKey_UsageInsightsLang = "usage:insightslang"
+	ConfigKey_UsageWarmCache    = "usage:warmcache"
 
 	ConfigKey_TokenGateClear      = "tokengate:*"
 	ConfigKey_TokenGateEnabled    = "tokengate:enabled"

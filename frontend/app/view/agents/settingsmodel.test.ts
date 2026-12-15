@@ -212,6 +212,7 @@ describe("settingsSections", () => {
         const rows = sections().flatMap(sectionRows);
         const config = rows.filter((r) => r.config).flatMap(rowKeys);
         expect(config).toEqual([
+            "usage:warmcache",
             "app:tray",
             "app:traymemory",
             "notify:os",
@@ -296,7 +297,7 @@ describe("settings pages", () => {
             "storage/packagecaches", "storage/canvases", "storage/autoclean",
             "about/versions", "about/agents",
         ]);
-        expect(cards["general/startup"]).toEqual(["general.startup", "general.rail"]);
+        expect(cards["general/startup"]).toEqual(["general.startup", "general.rail", "general.usagewarm"]);
         expect(cards["general/menubar"]).toEqual(["app.tray", "app.traymemory"]);
         expect(cards["general/notifications"]).toEqual([
             "notifications.os", "notifications.toast", "notifications.reply", "notifications.telegram",
@@ -372,8 +373,8 @@ describe("settings pages", () => {
         // today's 60, the nine rows the reorganization added, the two compaction rows, the pet's stay row, Chat's fold
         // , the agent row's RAM, the pet's form and hologram size, and About's build commit, less the two Radar rows
         // that went with Radar, plus DUM-E's toggle, the agent header's three buttons, Remote's eight rows
-        // , the Agent list row and the nav rail's Show labels
-        expect(ids).toHaveLength(92 + RUNTIME_FLAGS.claude.length);
+        // , the Agent list row and the nav rail's Show labels, and Startup's Get Usage ready
+        expect(ids).toHaveLength(93 + RUNTIME_FLAGS.claude.length);
     });
 
     it("finds moved rows by search", () => {
