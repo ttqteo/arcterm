@@ -8,12 +8,26 @@ import {
     appSurfaceService,
     appWaitTitle,
     movedRailPin,
+    parseRailFavicons,
+    parseRailIconKey,
+    parseRailIcons,
     parseRailPins,
+    RAIL_GLYPH_LABELS,
+    RAIL_GLYPHS,
+    RAIL_PICKER_H,
     railDot,
+    railFaviconRow,
     railFull,
+    railIconDrawn,
+    railIconKey,
     railItemTitle,
+    railLetter,
+    railPickerPlace,
     railPins,
+    withRailFavicon,
+    withRailIcon,
     withRailPin,
+    type RailIcon,
 } from "./railapps";
 
 const NOW = 1_800_000_000_000;
@@ -277,5 +291,100 @@ describe("appCard", () => {
             line: "It is running, but nothing answered after 30 s.",
             action: "restart",
         });
+    });
+});
+
+describe("a pinned app's icon", () => {
+    const svgIcon = "data:image/svg+xml;base64,PHN2Zy8+";
+
+    it("stores a choice as a key and reads it back; an unknown key is the default", () => {
+        const choices: RailIcon[] = [
+            { kind: "default" },
+            { kind: "glyph", glyph: "chart" },
+            { kind: "favicon" },
+            { kind: "letter" },
+        ];
+        for (const c of choices) {
+            expect(parseRailIconKey(railIconKey(c))).toEqual(c);
+        }
+        expect(parseRailIconKey("glyph:unicorn")).toEqual({ kind: "default" });
+        expect(parseRailIconKey(undefined)).toEqual({ kind: "default" });
+        expect(parseRailIconKey("emoji")).toEqual({ kind: "default" });
+    });
+
+    it("offers eighteen glyphs, each with a label", () => {
+        expect(RAIL_GLYPHS).toHaveLength(18);
+        expect(new Set(RAIL_GLYPHS).size).toBe(18);
+        expect(RAIL_GLYPHS.every((g) => RAIL_GLYPH_LABELS[g]?.length > 0)).toBe(true);
+    });
+
+    it("keeps only real choices in storage, and the default removes an entry", () => {
+        expect(parseRailIcons('{"a":"glyph:book","b":"letter","c":"default","d":"glyph:nope","e":3}')).toEqual({
+            a: "glyph:book",
+            b: "letter",
+        });
+        expect(parseRailIcons("[1]")).toEqual({});
+        expect(parseRailIcons("not json")).toEqual({});
+        expect(parseRailIcons(null)).toEqual({});
+        const one = withRailIcon({}, "a", { kind: "favicon" });
+        expect(one).toEqual({ a: "favicon" });
+        expect(withRailIcon(one, "a", { kind: "default" })).toEqual({});
+    });
+
+    it("keeps only image data urls as favicons, and a read with none drops the old one", () => {
+        expect(parseRailFavicons(JSON.stringify({ a: svgIcon, b: "http://127.0.0.1:5173/favicon.ico" }))).toEqual({
+            a: svgIcon,
+        });
+        expect(withRailFavicon({}, "a", svgIcon)).toEqual({ a: svgIcon });
+        expect(withRailFavicon({ a: svgIcon }, "a", null)).toEqual({});
+        expect(withRailFavicon({ a: svgIcon }, "a", "javascript:alert(1)")).toEqual({});
+    });
+
+    it("takes the name's first letter or digit", () => {
+        expect(railLetter("storybook")).toBe("S");
+        expect(railLetter("  -my-app")).toBe("M");
+        expect(railLetter("3d-viewer")).toBe("3");
+        expect(railLetter("đồ án")).toBe("Đ");
+        expect(railLetter("--")).toBe("?");
+    });
+
+    it("draws the choice, and the window icon for a favicon not read yet", () => {
+        expect(railIconDrawn({ kind: "glyph", glyph: "music" }, "x", undefined)).toEqual({
+            kind: "glyph",
+            glyph: "music",
+        });
+        expect(railIconDrawn({ kind: "letter" }, "docs", undefined)).toEqual({ kind: "letter", letter: "D" });
+        expect(railIconDrawn({ kind: "favicon" }, "x", svgIcon)).toEqual({ kind: "favicon", src: svgIcon });
+        expect(railIconDrawn({ kind: "favicon" }, "x", undefined)).toEqual({ kind: "default" });
+        expect(railIconDrawn({ kind: "default" }, "x", svgIcon)).toEqual({ kind: "default" });
+    });
+
+    it("says on the favicon row what can be picked", () => {
+        const up = { state: "running" };
+        const asleep = { state: "sleeping" };
+        expect(railFaviconRow(up, svgIcon, undefined)).toEqual({
+            src: svgIcon,
+            line: "The icon the page names",
+            pickable: true,
+        });
+        // a fresh read in flight keeps the icon already read pickable
+        expect(railFaviconRow(up, svgIcon, "reading").pickable).toBe(true);
+        expect(railFaviconRow(up, undefined, "reading")).toEqual({
+            src: null,
+            line: "Reading the page…",
+            pickable: false,
+        });
+        expect(railFaviconRow(up, undefined, "none").line).toBe("This page has no favicon");
+        expect(railFaviconRow(up, undefined, "failed").line).toBe("Couldn't read the page");
+        expect(railFaviconRow(asleep, undefined, undefined).line).toBe("Start the app to read its favicon");
+        expect(railFaviconRow(asleep, svgIcon, undefined).pickable).toBe(true);
+    });
+
+    it("opens the picker just past the rail, level with the item, moved up near the window's foot", () => {
+        expect(railPickerPlace({ top: 200 }, 78, 900)).toEqual({ left: 84, top: 194, origin: "top left" });
+        const low = railPickerPlace({ top: 850 }, 78, 900);
+        expect(low.top).toBe(900 - RAIL_PICKER_H - 8);
+        expect(low.origin).toBe("bottom left");
+        expect(railPickerPlace({ top: 0 }, 78, 900).top).toBe(8);
     });
 });

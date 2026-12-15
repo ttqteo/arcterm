@@ -25,6 +25,12 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A pinned app's Page favicon shows a real dev server's icon** (`pkg/pagefavicon`, `railiconpicker.tsx`;
+  the `services-rail-icon` scenario uses a fixture page with one SVG `<link rel="icon">`, and Go tests cover
+  `/favicon.ico` and an SPA that answers every path with its index page). Pin one of your own apps (a Vite app names
+  `/vite.svg`; others serve a multi-size `favicon.ico`), right-click it, Change icon…: the Page favicon row should
+  preview the icon the browser tab shows, and picking it should draw it on the rail, sharp at 16 px. Stop the app and
+  restart arcterm: the icon should still show while the app sleeps.
 - [ ] (arcterm) **A pinned agent keeps its place when you message it** (`treeorder.ts` `bumpKey`'s `held`,
   `treeviewstore.ts` `bumpAgentInTree`; a unit test checks the pure part, never tried in the app).
   Pin two agents in one folder, then send the lower one a message from the Agent composer and from Chat: it stays

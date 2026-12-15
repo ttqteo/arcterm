@@ -368,7 +368,8 @@ arcterm không thấy tab Chrome hay Safari, nên ứng dụng mở ở trình d
 - **Menu chuột phải trên rail** còn có các mục của hàng service trong cây: **Stop**, **Restart**, **Open in the browser**, **Keep running**, **Edit in Setup → Tools**, và **Show in the Agent tree** khi bạn đã ẩn nó.
 - **Ứng dụng đã ẩn:** **Hide** ở hàng service đưa nó ra khỏi cây Agent. Mở menu của danh sách (nút **By work ▾** trên thanh trên cùng): phần **Hidden apps** dưới các chế độ liệt kê từng ứng dụng đã ẩn, bấm **Show <tên>** để hiện lại, hoặc **Show all**. Phần này chỉ có khi đang ẩn ít nhất một ứng dụng. Mở ứng dụng từ rail, hay bấm **Show in the Agent tree** ở Setup → Tools, cũng đưa hàng trở lại.
 - **Chấm trên biểu tượng:** đỏ khi service crash hoặc đang thử lại, vàng khi cổng bị chiếm hoặc không có trang. Rê chuột để đọc trạng thái.
-- Ứng dụng ghim không có phím `Ctrl+số`. Danh sách ghim nằm trong trình duyệt của app (localStorage `apps.rail`), không phải trong `tools.json`. Service bị xoá khỏi `tools.json` sẽ biến khỏi rail.
+- **Đổi biểu tượng:** mục **Change icon…** trong menu chuột phải của mục trên rail mở một bảng chọn cạnh rail: 18 biểu tượng, **Page favicon** (biểu tượng chính trang đó khai báo trong `<link rel="icon">`, hoặc `/favicon.ico`), **First letter** (chữ cái đầu của tên) và **Default icon** (biểu tượng cửa sổ). Favicon chỉ đọc được khi ứng dụng đang chạy; trang không có favicon thì dòng đó bị mờ và ghi rõ lý do. Mũi tên di chuyển trong bảng, Enter chọn, Esc đóng.
+- Ứng dụng ghim không có phím `Ctrl+số`. Danh sách ghim nằm trong trình duyệt của app (localStorage `apps.rail`), không phải trong `tools.json`; biểu tượng đã chọn và favicon đã đọc cũng vậy (`apps.rail.icons`, `apps.rail.favicons`), nên favicon vẫn hiện khi ứng dụng đang ngủ. Service bị xoá khỏi `tools.json` sẽ biến khỏi rail.
 
 ## Footer
 
