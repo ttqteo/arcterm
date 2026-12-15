@@ -79,6 +79,18 @@ describe("chatItems", () => {
         expect(agentOf(items, 1).parts[0]).not.toHaveProperty("uuid");
     });
 
+    it("carries the record's time onto your bubble and the agent's prose, and leaves it off when there is none", () => {
+        const items = chatItems([
+            { kind: "user", text: "hello", at: 1000 },
+            { kind: "message", text: "hi", at: 2000 },
+        ]);
+        expect(items[0]).toMatchObject({ kind: "you", text: "hello", at: 1000 });
+        expect(agentOf(items, 1).parts[0]).toMatchObject({ kind: "prose", text: "hi", at: 2000 });
+        const bare = chatItems([you("hello"), says("hi")]);
+        expect(bare[0]).not.toHaveProperty("at");
+        expect(agentOf(bare, 1).parts[0]).not.toHaveProperty("at");
+    });
+
     it("turns an empty transcript into no items", () => {
         expect(chatItems([])).toEqual([]);
     });
