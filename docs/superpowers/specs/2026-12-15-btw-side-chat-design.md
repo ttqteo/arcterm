@@ -3,7 +3,7 @@
 **Date:** 2026-12-15
 **Brainstorm:** `.superpowers/brainstorm/btw-side-chat/brainstorm.json`
 **Prototype:** `.superpowers/design/btw-side-chat/project/AskThreads.dc.html` (static board: the Ask tab with a side
-chat opened by /btw, its chips, and the one-line link in Chat)
+side chats in one scroll, and the one-line link in Chat)
 
 ## Intent
 
@@ -52,10 +52,16 @@ there is no fork.
 
 This overrides the Ask spec's choice of a cut transcript (2026-12-08, "Side chat chạy bằng gì").
 
-### One side chat per question *(answer 4; board)*
+### One side chat per question, drawn as one scroll *(answer 4; changed after the run)*
 
-Each /btw starts its own side chat, named by its question. Chips in the Ask tab's head switch between them, and a
-follow-up stays in the open one.
+Each /btw starts its own side chat, named by its question. Answer 4 had chips in the Ask tab's head switch between
+them. After the run, the person asked for no parts: "just a scroll chat is ok". So the Ask tab draws every chat of the
+agent in one scroll, oldest first, with a faint rule where a chat starts after another, and no chips. The box
+("Follow up…") adds to the newest chat, the one at the end of the scroll. A link in Chat opens the tab scrolled to
+where its chat starts.
+
+*Agent's call:* the chats stay apart underneath, so each fork's prompt still carries only its own chat's questions and
+answers: a /btw or a passage starts a new topic, and its follow-ups continue it.
 
 This overrides the Ask spec's one thread per agent.
 
@@ -82,8 +88,8 @@ for new /btw questions.
    through a `wsh` subcommand, as the mod already hands chat suggestions back with `wsh chatsuggest`), not into the
    session as a notice. `$.model.fork` returns the whole answer at once, so a fork answer does not stream: the message
    stays "answering" until it lands.
-4. **The Ask tab.** Its head shows one chip per chat, newest first, the open one marked. The feed shows the open chat;
-   the box at the bottom ("Follow up…") adds to it.
+4. **The Ask tab.** One scroll of every chat, oldest first. The box at the bottom ("Follow up…") adds to the newest
+   chat; with a passage staged it starts a new one.
 
 ## Left to the builder *(confirmed)*
 
@@ -91,8 +97,8 @@ for new /btw questions.
   Ask does when it opens (`railaskpane.tsx:97`). Esc goes back to Chat.
 - **Storage:** the sidechat store keeps several chats per agent block, not one (`store.Get(blockID)` today). A chat is
   named by its first question, kept across restarts, and pruned with its block; `MaxThreads` counts chats.
-- **Chips:** newest first; when they overflow the tab's head, they scroll sideways. Closing a chat is the builder's
-  call.
+- **One scroll** (changed after the run): no chips; every chat in one feed, oldest first. Closing a chat is the
+  builder's call.
 - **The fork:** its prompt carries only that chat's earlier questions and answers (and the passage, for a passage
   chat). How many forks may run at once is the builder's call; sonnet keeps its limit of 2.
 - **Fallback to sonnet:** a pi agent, a mod that is not running, a session with no finished turn, or a fork that cannot
@@ -109,7 +115,7 @@ for new /btw questions.
 - **Claude Code's own /btw**, typed in the terminal, does not change.
 - This changes two decisions of the Ask spec (2026-12-08): the cut transcript becomes the fork, and one thread per
   agent becomes one chat per question.
-- A CDP scenario shows a /btw opening its side chat, the chips, and the one-line link in Chat.
+- A CDP scenario shows a /btw opening its side chat in the scroll, and the one-line link in Chat.
 
 ## Risk: the mod path while the agent works
 
@@ -189,13 +195,13 @@ with no prompt of its own.
   block id as its id. `MaxThreads` (200) counts chats, the oldest by last activity going first; a block's chats go with
   the block.
 - A chat's name is its first question: no title field, nothing to keep in step.
-- Chips are newest first, by when the chat started, so they do not reorder as chats get answers.
-- No closing a chat. The chips scroll sideways, and the newest are at hand; a close would also take its link out of
-  Chat. Revisit if the row grows long in real use.
-- A staged passage (`a`) puts the pane in "new chat" mode: no chip is marked, the feed shows the start line, and the box
-  says "Ask about this passage…". The question starts a new chat. Pressing a chip, or a link in Chat, opens that chat and
-  takes the staged passage back (as Esc does): the box means one thing at a time.
-- The open chat is per agent block and survives tab switches. With none chosen it is the newest chat.
+- The store keeps chats newest first, by when the chat started; the pane draws them reversed, oldest first, so they do
+  not reorder as chats get answers.
+- No closing a chat: the scroll holds them all, and a close would also take its link out of Chat.
+- A staged passage (`a`) puts the box in "new chat" mode: the box says "Ask about this passage…", and the question starts
+  a new chat at the end of the scroll. A link in Chat scrolls to its chat and leaves the staged passage staged.
+- The open chat is per agent block and survives tab switches: it is where the scroll goes (a link in Chat, the last ask),
+  never where the box adds. With none chosen it is the newest chat.
 - A follow-up in a passage chat carries the passage through the chat's earlier exchanges (`BuildPrompt` writes each
   exchange's own passage), not again at the top.
 

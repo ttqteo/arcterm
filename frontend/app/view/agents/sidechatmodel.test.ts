@@ -9,7 +9,7 @@ import {
     btwAnchor,
     canAskWholeSession,
     chatBusy,
-    chipTitle,
+    chatTitle,
     engineLabel,
     escTakesQuoteBack,
     fallbackText,
@@ -218,7 +218,7 @@ describe("fallbackText", () => {
     });
 });
 
-describe("chipTitle", () => {
+describe("chatTitle", () => {
     it("is the chat's first question on one line", () => {
         const c: SideChatThread = {
             ...chatOf(),
@@ -227,12 +227,12 @@ describe("chipTitle", () => {
                 msg({ id: "m2", question: "and then?" }),
             ],
         };
-        expect(chipTitle(c)).toBe("Which tests cover the TTL change?");
+        expect(chatTitle(c)).toBe("Which tests cover the TTL change?");
     });
 
     it("is empty for a chat with no message and for none", () => {
-        expect(chipTitle(chatOf())).toBe("");
-        expect(chipTitle(undefined)).toBe("");
+        expect(chatTitle(chatOf())).toBe("");
+        expect(chatTitle(undefined)).toBe("");
     });
 });
 

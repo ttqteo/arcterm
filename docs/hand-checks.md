@@ -28,7 +28,7 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 - [ ] (arcterm) **A real `/btw` asked mid-turn is answered by the session fork in the Ask tab** (the arc mod's
   `answerSide` + `wsh sidechat end`, wavesrv's `pkg/sidechat`; Go and mod tests only, the whole path never ran end to
   end; the `btw-side-chat` scenario uses a fake). In Chat, give a Claude agent a request that takes a while, and while
-  it works send `/btw <an unrelated question>`: the rail opens on Ask with a chip, the question wearing `/btw`, then the
+  it works send `/btw <an unrelated question>`: the rail opens on Ask with the question at the end of the scroll, wearing `/btw`, then the
   answer, and the head reads "session fork". The answer is about the question alone, with no draft of the running
   request and no "two questions" opening (the check that `btwPrompt` used to carry, commit 24ece2d5b). Nothing is typed
   into the agent's terminal and the agent's turn goes on. Ask a follow-up in the box: it answers in the same chat from
@@ -43,14 +43,14 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   agent, press **Ask the whole session**: the same question is asked again in the same chat, answered as "resumed
   session" from the agent's whole conversation (name something only an old turn said), the agent stays asleep, and no
   new session file appears beside its own in `~/.claude/projects`.
-- [ ] (arcterm) **The link in Chat, the chips and the head's label, in motion** (`BtwLink` in `chatconversation.tsx`,
+- [ ] (arcterm) **The link in Chat, the one scroll and the head's label, in motion** (`BtwLink` in `chatconversation.tsx`,
   `railaskpane.tsx`; the `btw-side-chat` and `rail-ask-side-chat` scenarios check end states only). Send a `/btw` in
   Chat: the one-line link opens under the last message on the spring (it does not jump the conversation) and keeps the
   live turn open while the agent works. Press it from another rail tab: the rail goes to Ask on that chat, the caret
-  in the box once the answer is in. In the Ask tab: the chip row opens on the first chat and a later chip folds open
-  with the older ones sliding across; pressing chips back and forth moves the open mark and swaps the feed at once,
-  without a flash, and two chips pressed quickly end on the second; a chat whose chip is off the row's end slides it
-  into view. When a fork cannot answer and sonnet takes over, or a follow-up is answered by another engine, the head's
+  in the box once the answer is in, the scroll at the start of that chat (press the same link again after scrolling
+  away: it scrolls back). In the Ask tab: every chat is in one scroll, oldest first, a faint rule where each starts; a
+  new /btw lands at the end and the scroll follows it; a follow-up goes into the last chat; a passage staged with `a`
+  stays staged when a link in Chat is pressed. When a fork cannot answer and sonnet takes over, or a follow-up is answered by another engine, the head's
   label changes in place (from "session fork" to "sonnet") with no jump in the feed; an earlier answer gains its small
   engine label, and "Ask the whole session" opens under a sleeping agent's sonnet answer and closes when the chat goes on.
 - [ ] (arcterm) **An Agent list row's checkbox shows only on the row's left end** (`PickSlot` in `agenttree.tsx`;

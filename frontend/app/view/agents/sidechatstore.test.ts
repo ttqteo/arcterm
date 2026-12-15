@@ -580,15 +580,27 @@ describe("askSideChat", () => {
         expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
     });
 
-    it("keeps a /btw's chat even while a passage is staged, but the pane stays in new-chat mode until the chat is shown", async () => {
+    it("keeps a /btw's chat even while a passage is staged, and the passage stays staged when the chat is shown", async () => {
         setPendingQuote("b1", "the passage");
         rpc.SideChatAskCommand.mockResolvedValue(chat("c1", "b1", msg({})));
         await askSideChat("b1", { question: "by the way?", turns: [], btw: true });
         expect(ids("b1")).toEqual(["c1"]);
         expect(openOf("b1")).toBeUndefined();
-        // showing it (a link in Chat, the toast's chat) takes the passage back
+        // showing it (a link in Chat, the toast's chat) leaves the passage for the box's next question
         openSideChat("b1", "c1");
+        expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
+        clearPendingQuote("b1");
         expect(openOf("b1")?.id).toBe("c1");
+    });
+
+    it("never takes the staged passage for Ask the whole session (engine resumed): it asks in the chat it names", async () => {
+        rpc.SideChatAskCommand.mockResolvedValue(chat("c1", "b1", msg({})));
+        setPendingQuote("b1", "the passage");
+        await askSideChat("b1", { question: "q", turns: [], chatId: "c1", engine: "resumed" });
+        const sent = rpc.SideChatAskCommand.mock.calls.at(-1)?.[1];
+        expect(sent?.quote).toBeUndefined();
+        expect(sent?.chatid).toBe("c1");
+        expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
     });
 
     it("makes the chat it answered the open one, and puts a new chat first", async () => {
@@ -730,10 +742,12 @@ describe("the open chat", () => {
         expect(openOf("b1")?.id).toBe("c2");
     });
 
-    it("openSideChat takes a staged passage back, as Esc does", () => {
+    it("openSideChat leaves a staged passage staged: the box still asks about it", () => {
         setPendingQuote("b1", "the passage");
         openSideChat("b1", "c1");
-        expect(globalStore.get(pendingQuoteAtom("b1"))).toBeUndefined();
+        expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
+        expect(openOf("b1")).toBeUndefined();
+        clearPendingQuote("b1");
         expect(openOf("b1")?.id).toBe("c1");
     });
 
@@ -749,9 +763,21 @@ describe("the open chat", () => {
 });
 
 describe("showSideChat", () => {
-    it("opens the chat, then the agent's Ask tab, and puts the caret in the box on the next frame", () => {
+    it("opens the chat, then the agent's Ask tab, and on the next frame scrolls to the chat and puts the caret in the box", () => {
         const focus = vi.fn();
-        const doc = { querySelector: vi.fn(() => ({ focus })) };
+        const other = { dataset: { railAskChat: "c2" }, getBoundingClientRect: () => ({ top: 900 }) };
+        const start = { dataset: { railAskChat: "c1" }, getBoundingClientRect: () => ({ top: 340 }) };
+        const feed = {
+            scrollTop: 50,
+            getBoundingClientRect: () => ({ top: 100 }),
+            querySelectorAll: vi.fn(() => [start, other]),
+        };
+        const pane = {
+            querySelector: vi.fn((sel: string) =>
+                sel === "[data-rail-ask-feed]" ? feed : sel === "[data-rail-ask-input]" ? { focus } : null
+            ),
+        };
+        const doc = { querySelector: vi.fn(() => pane) };
         let frame: (() => void) | undefined;
         vi.stubGlobal("document", doc);
         vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
@@ -761,7 +787,6 @@ describe("showSideChat", () => {
         globalStore.set(sideChatAtom, {
             b1: [chat("c2", "b1", msg({ id: "m2", ts: 2_000 })), chat("c1", "b1", msg({ id: "m1", ts: 1_000 }))],
         });
-        setPendingQuote("b1", "the passage");
         // what the rail's tab sees at the moment it is told to open: the chat is already the open one
         let seenOpen: string | undefined;
         rail.openRailAsk.mockImplementation(() => {
@@ -773,11 +798,12 @@ describe("showSideChat", () => {
         expect(rail.openRailAsk).toHaveBeenCalledTimes(1);
         expect(rail.openRailAsk).toHaveBeenCalledWith("a1");
         expect(seenOpen).toBe("c1");
-        expect(globalStore.get(pendingQuoteAtom("b1"))).toBeUndefined();
         expect(focus).not.toHaveBeenCalled();
         expect(frame).toBeDefined();
         frame!();
-        expect(doc.querySelector).toHaveBeenCalledWith('[data-rail-ask="b1"] [data-rail-ask-input]');
+        expect(doc.querySelector).toHaveBeenCalledWith('[data-rail-ask="b1"]');
+        // the feed scrolls by how far the chat's start sits below the feed's top
+        expect(feed.scrollTop).toBe(50 + 340 - 100);
         expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     });
 

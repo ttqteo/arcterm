@@ -1,18 +1,21 @@
 // A /btw as a side chat (docs/superpowers/specs/2026-12-15-btw-side-chat-design.md, board AskThreads.dc.html), one scenario:
 //
 //   btw-side-chat: a /btw typed in Chat starts a side chat of its own in the rail's Ask tab and Chat keeps a one-line link
-//   where it was typed. Three fixture Claude agents: A (awake, steps 1-6), S (asleep, step 7) and C (idle on the Cockpit,
-//   step 8). Steps: 1 `/btw Which tests cover the TTL change?` opens the rail on Ask (folded away until then) with one chip,
-//   marked, the `/btw` tag on its question and the caret in the Ask box, and nothing typed into the agent's block, no wake
-//   and no pending bubble in Chat; 2 the link `[data-chat-btw-link]` drawn after the last message, on the right, naming the
-//   side chat; 3 a second /btw makes a second chip, newest first and open, and a second link under the first; 4 the board's
-//   state (two chats, the open one answered by the session fork and followed up, the head reading "session fork", the
+//   where it was typed. The Ask tab draws every chat of an agent in one scroll, oldest first, a faint rule between chats,
+//   and its box adds to the newest. Three fixture Claude agents: A (awake, steps 1-6), S (asleep, step 7) and C (idle on the
+//   Cockpit, step 8). Steps: 1 `/btw Which tests cover the TTL change?` opens the rail on Ask (folded away until then) with
+//   one chat in the scroll, the `/btw` tag on its question and the caret in the Ask box, and nothing typed into the agent's
+//   block, no wake and no pending bubble in Chat; 2 the link `[data-chat-btw-link]` drawn after the last message, on the
+//   right, naming the side chat; 3 a second /btw adds a second chat at the end of the scroll (a rule above it, the scroll at
+//   its end, the first chat still drawn above) and a second link under the first; 4 the board's state (two chats in one
+//   scroll, the newest answered by the session fork and followed up in the same chat, the head reading "session fork", the
 //   links in Chat), shot for the Prototype and for What's new's retake; 5 pressing the first link in Chat from another rail
-//   tab opens the first chat on Ask with the caret in its box; 6 a failed ask (the fake rejects) raises the error toast,
-//   puts the /btw back in Chat's box and adds no chip and no link; 7 a /btw to the sleeping agent sends no wake, opens the
-//   rail on Ask with the new chat open, and shows sonnet's answer with its "asleep" fallback and the agent still asleep;
-//   8 a /btw typed in an agent row's composer on the Cockpit raises the info toast, opens no rail there, and the agent's Ask
-//   tab holds the chat once the agent is opened.
+//   tab opens the Ask tab scrolled so that the first chat starts at the top of the scroll, with the caret in its box and the
+//   second chat still drawn below it; 6 a failed ask (the fake rejects) raises the error toast, puts the /btw back in Chat's
+//   box and adds no chat and no link; 7 a /btw to the sleeping agent sends no wake, opens the rail on Ask with the new chat
+//   in the scroll, and shows sonnet's answer with its "asleep" fallback and the agent still asleep; 8 a /btw typed in an
+//   agent row's composer on the Cockpit raises the info toast, opens no rail there, and the agent's Ask tab holds the chat
+//   once the agent is opened.
 //
 // No model runs: the side chat's two commands are answered by the DEV-only window.__sideChatFake (sidechatstore.ts), which
 // keeps the chats as wavesrv would store them, and the states of an answer are driven by window.__sideChatPush, the
@@ -63,6 +66,16 @@ const TOAST_FAILED = "Couldn't ask on the side";
 const FAIL_WORDS = "wavesrv is unreachable";
 // the head's label for the session's own fork (sidechatmodel.ts engineLabel)
 const HEAD_FORK = "session fork";
+// a long answer, so the scroll of step 5 has somewhere to go: sixteen short paragraphs, far taller than the pane's feed
+const LONG_ANSWER = Array.from(
+    { length: 16 },
+    (_, i) => `Paragraph ${i + 1}: a pause shorter than the TTL leaves the cache warm after a resume, and a longer one does not.`
+).join("\n\n");
+// "at the end of the scroll": within the pane's own NEAR_END_PX (railaskpane.tsx), since a label or button opening under the
+// last answer grows the feed after it was scrolled
+const END_PX = 48;
+// "starts at the top of the scroll": a chat's wrapper within this many px of the feed's top edge
+const TOP_PX = 3;
 
 // --- page expressions -------------------------------------------------------------------------------------------------
 
@@ -70,7 +83,7 @@ const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const ASIDE = `document.querySelector('aside[aria-label="Agent details"]')`;
 const TAB = `${ASIDE}?.querySelector('[data-rail-tab="ask"]')`;
 const PANE = `${ASIDE}?.querySelector("[data-rail-ask]")`;
-// the rail strip's own tab: the chips of the Ask head are role=tab too, so the strip's tabs are told by data-rail-tab
+// the rail strip's own selected tab, told by data-rail-tab
 const SELECTED_TAB = `${ASIDE}?.querySelector('[role="tab"][data-rail-tab][aria-selected="true"]')?.dataset.railTab ?? null`;
 const RAIL_OPEN = `(async () => {
     ${AC.PAGE_LIB}
@@ -88,16 +101,36 @@ const chatBox = (id) => `document.querySelector('[data-agent-chat="${id}"] [data
 const boxText = (id) => `((v) => (v == null ? null : v.replace(/\\s+/g, " ").trim()))(${AC.acVal(chatBox(id))})`;
 const pendingBubbles = (id) => `(${layerOf(id)})?.querySelectorAll("[data-chat-pending]").length ?? -1`;
 
-// the chips of the Ask tab's head, in the order drawn
-const CHIPS = `(() => {
+// The Ask tab's scroll as drawn: every chat of the agent in one feed, oldest first. Each chat's wrapper: its id, how many
+// turns it holds, its first question (what Chat's link names it by), whether the /btw tag is over that question, whether a
+// rule is drawn above it (every wrapper but the first), where its top stands against the feed's own top edge, and whether its
+// first question is wholly in the feed's view. And how far the feed is scrolled, and whether it scrolls at all.
+const FEED = `(() => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
-    return [...(${PANE}?.querySelectorAll("[data-rail-ask-chip]") ?? [])].map((c) => ({
-        id: c.getAttribute("data-rail-ask-chip"),
-        text: flat(c),
-        selected: c.getAttribute("aria-selected") === "true",
-    }));
+    const feed = ${PANE}?.querySelector("[data-rail-ask-feed]");
+    if (!feed) return null;
+    const f = feed.getBoundingClientRect();
+    return {
+        scrollTop: Math.round(feed.scrollTop),
+        fromEnd: Math.round(feed.scrollHeight - feed.scrollTop - feed.clientHeight),
+        overflows: feed.scrollHeight > feed.clientHeight + 1,
+        chats: [...feed.querySelectorAll("[data-rail-ask-chat]")].map((w) => {
+            const q = w.querySelector("[data-rail-ask-question]");
+            const qr = q?.getBoundingClientRect();
+            return {
+                id: w.getAttribute("data-rail-ask-chat"),
+                turns: w.querySelectorAll("[data-rail-ask-turn]").length,
+                first: flat(q),
+                btw: !!w.querySelector("[data-rail-ask-btw]"),
+                rule: parseFloat(getComputedStyle(w).borderTopWidth) > 0,
+                top: Math.round(w.getBoundingClientRect().top - f.top),
+                shown: !!qr && qr.top >= f.top - 1 && qr.bottom <= f.bottom + 1,
+            };
+        }),
+    };
 })()`;
-// the open chat's turns as drawn, oldest first, with the /btw tag over the first question, the state line and the caret
+// every turn of the pane as drawn, oldest chat first and each chat's turns oldest first (`chat` is the wrapper's chat id),
+// with the /btw tag over the first question of a /btw chat, the state line and the caret
 const TURNS = `(() => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
     return [...(${PANE}?.querySelectorAll("[data-rail-ask-turn]") ?? [])].map((t) => {
@@ -105,6 +138,7 @@ const TURNS = `(() => {
         const text = t.querySelector("[data-rail-ask-text]");
         return {
             id: t.getAttribute("data-rail-ask-turn"),
+            chat: t.closest("[data-rail-ask-chat]")?.getAttribute("data-rail-ask-chat") ?? null,
             state: t.getAttribute("data-state"),
             question: flat(t.querySelector("[data-rail-ask-question]")),
             text: text ? flat(text) : null,
@@ -114,7 +148,9 @@ const TURNS = `(() => {
         };
     });
 })()`;
-// the /btw tag: a mono word of its own on the first question of a /btw chat, before its bubble
+// the turns of one chat of the scroll
+const turnsOf = (chatId) => `(${TURNS}).filter((t) => t.chat === ${JSON.stringify(chatId)})`;
+// the /btw tag: a mono word of its own on the first question of a /btw chat, before its bubble (the first one of the pane)
 const BTW_TAG = `(() => {
     const tag = ${PANE}?.querySelector("[data-rail-ask-btw]");
     const q = ${PANE}?.querySelector("[data-rail-ask-question]");
@@ -475,7 +511,7 @@ export default function (kit) {
                 const read = {
                     railOpen: await h.ev(RAIL_OPEN),
                     tab: await h.ev(SELECTED_TAB),
-                    chips: await h.ev(CHIPS),
+                    feed: await h.ev(FEED),
                     turns: await h.ev(TURNS),
                     tag: await h.ev(BTW_TAG),
                     lockedBox: await h.ev(ASK_BOX),
@@ -486,13 +522,13 @@ export default function (kit) {
                     store: await h.ev(STORE),
                 };
                 await shot(h, "1-opened");
-                // The box is locked while the open chat's turn runs, and a locked box holds no caret: the pane puts it there
+                // The box is locked while the newest chat's turn runs, and a locked box holds no caret: the pane puts it there
                 // when the answer lands and the box unlocks. The fork answers the first chat here, so the caret has a place.
                 await push(chat1, await lastMsgId(chat1), "done", { answer: A1, model: "session" });
                 const caret = await polishWaitFor(h, `(${ASK_BOX})?.focused === true`, SHORT_MS);
                 read.askBox = await h.ev(ASK_BOX);
                 rec(
-                    `${name}: typing \`/btw ${Q1}\` and Enter folds the rail back out on Ask with one chip, marked, named by the question, the /btw tag over the question and the box locked ("Waiting for the answer…") while the fork answers; the caret is in the box once the answer lands; the Chat box is empty, no bubble is pending, and nothing is typed into the agent or woken`,
+                    `${name}: typing \`/btw ${Q1}\` and Enter folds the rail back out on Ask with one chat in the scroll (no rule above it), its first question the one typed, the /btw tag over the question and the box locked ("Waiting for the answer…") while the fork answers; the caret is in the box once the answer lands; the Chat box is empty, no bubble is pending, and nothing is typed into the agent or woken`,
                     ready &&
                         folded &&
                         sent.typed === `/btw ${Q1}` &&
@@ -506,10 +542,12 @@ export default function (kit) {
                         opened &&
                         read.railOpen === true &&
                         read.tab === "ask" &&
-                        read.chips.length === 1 &&
-                        read.chips[0].id === chat1 &&
-                        read.chips[0].selected === true &&
-                        read.chips[0].text.includes("Which tests cover") &&
+                        read.feed?.chats.length === 1 &&
+                        read.feed.chats[0].id === chat1 &&
+                        read.feed.chats[0].rule === false &&
+                        read.feed.chats[0].btw === true &&
+                        read.feed.chats[0].turns === 1 &&
+                        read.feed.chats[0].first.includes("Which tests cover") &&
                         read.turns.length === 1 &&
                         read.turns[0].question === Q1 &&
                         read.turns[0].state === "answering" &&
@@ -552,42 +590,48 @@ export default function (kit) {
                 );
             });
 
-            // 3. A second /btw starts a second chat: two chips, newest first with the new one open, and a second link under
-            // the first (links stand in the order the chats started)
-            await run("3. A second /btw makes a second chip, newest first, and a second link", async (name) => {
+            // 3. A second /btw starts a second chat, and it joins the scroll at its end: the older chat stays drawn above it,
+            // a faint rule between the two, the feed sits at its end with the new question in view; and a second link under
+            // the first in Chat (links stand in the order the chats started)
+            await run("3. A second /btw adds a second chat at the end of the scroll, and a second link", async (name) => {
                 await h.ev(`document.activeElement?.blur()`);
                 const before = await askedCount();
                 const sent = await sendFromChat(A.tabId, `/btw ${Q2}`, before + 1);
                 chat2 = (await chatIds(A.blockId)).find((id) => id !== chat1) ?? null;
-                const two = await polishWaitFor(h, `${PANE}?.querySelectorAll("[data-rail-ask-chip]").length === 2`, SHORT_MS);
+                const two = await polishWaitFor(h, `(${FEED})?.chats.length === 2`, SHORT_MS);
                 await polishNap(500);
                 const asked = (await askedAll()).slice(before);
-                const chips = await h.ev(CHIPS);
+                const feed = await h.ev(FEED);
                 const links = await h.ev(LINKS(A.tabId));
                 await shot(h, "3-two-chats");
                 rec(
-                    `${name}: the new chat is the first chip and the marked one, the older chip follows unmarked, and Chat draws the older link above the newer, both after the last message`,
+                    `${name}: the new chat is the last of the scroll (the first chat above it, oldest first, a rule drawn above the new one and none above the first, each with its /btw question and one turn), the scroll sits at its end with the new question in view, and Chat draws the older link above the newer, both after the last message`,
                     sent.went &&
                         asked.length === 1 &&
                         asked[0].btw === true &&
                         asked[0].chatid == null &&
                         asked[0].question === Q2 &&
                         two &&
-                        chips.map((c) => c.id).join() === [chat2, chat1].join() &&
-                        chips[0].selected === true &&
-                        chips[1].selected === false &&
+                        feed?.chats.map((c) => c.id).join() === [chat1, chat2].join() &&
+                        feed.chats.map((c) => c.first).join("|") === [Q1, Q2].join("|") &&
+                        feed.chats[0].rule === false &&
+                        feed.chats[1].rule === true &&
+                        feed.chats.every((c) => c.btw === true && c.turns === 1) &&
+                        feed.fromEnd <= END_PX &&
+                        feed.chats[1].shown === true &&
                         links?.map((l) => l.chatId).join() === [chat1, chat2].join() &&
                         links.every((l) => l.onlyLinksAfter === true && l.before.length > 0),
-                    { sent, asked, chips, links, chat1, chat2 }
+                    { sent, asked, feed, links, chat1, chat2 }
                 );
             });
 
-            // 4. The board's state: the open chat answered by the session fork (a fork does not stream: its turn says
-            // Answering and holds no text until the answer lands whole), a follow-up in the same chat answered too, the head
-            // reading "session fork", the chips and the links in Chat. Shot for the Prototype and for What's new's retake.
-            await run("4. The board's state: two chats, the open one answered by the session fork and followed up", async (name) => {
+            // 4. The board's state: the newest chat answered by the session fork (a fork does not stream: its turn says
+            // Answering and holds no text until the answer lands whole), a follow-up in the same chat answered too (the box
+            // adds to the newest chat), the head reading "session fork", the two chats in one scroll and the links in Chat.
+            // Shot for the Prototype and for What's new's retake.
+            await run("4. The board's state: two chats in one scroll, the newest answered by the session fork and followed up", async (name) => {
                 const m1 = await lastMsgId(chat2);
-                const answering = await h.ev(TURNS);
+                const answering = await h.ev(turnsOf(chat2));
                 await push(chat2, m1, "done", { answer: A2, model: "session" });
                 await polishWaitFor(h, `(${TURNS}).some((t) => t.text != null && t.text.includes(${JSON.stringify(A2.slice(0, 20))}))`, SHORT_MS);
                 const before = await askedCount();
@@ -598,9 +642,10 @@ export default function (kit) {
                 await push(chat2, m2, "done", { answer: FOLLOW_ANSWER, model: "session" });
                 await polishWaitFor(h, `(${TURNS}).some((t) => t.text != null && t.text.includes(${JSON.stringify(FOLLOW_ANSWER.slice(0, 20))}))`, SHORT_MS);
                 await polishNap(600);
-                const turns = await h.ev(TURNS);
+                const turns = await h.ev(turnsOf(chat2));
+                const firstTurns = await h.ev(turnsOf(chat1));
                 const model = await h.ev(MODEL);
-                const chips = await h.ev(CHIPS);
+                const feed = await h.ev(FEED);
                 const links = await h.ev(LINKS(A.tabId));
                 const askBox = await h.ev(ASK_BOX);
                 await shot(h, "4-board");
@@ -608,7 +653,7 @@ export default function (kit) {
                     error: String(e?.message ?? e),
                 }));
                 rec(
-                    `${name}: while the fork works the turn says Answering and draws no text and no caret; then the chat holds both turns answered, the follow-up asked in the same chat (chatid), the head reads "${HEAD_FORK}", the chips are the same two, and Chat still holds both links`,
+                    `${name}: while the fork works the turn says Answering and draws no text and no caret; then the newest chat holds both turns answered, the follow-up asked in it (chatid: the box adds to the newest chat), the first chat above it keeps its one answered turn, the scroll holds the same two chats oldest first and sits at its end, the head reads "${HEAD_FORK}", and Chat still holds both links`,
                     answering.length === 1 &&
                         answering[0].state === "answering" &&
                         (answering[0].line ?? "").startsWith("Answering") &&
@@ -624,53 +669,71 @@ export default function (kit) {
                         turns[1].question === FOLLOW &&
                         (turns[1].text ?? "").includes(FOLLOW_ANSWER.slice(0, 20)) &&
                         turns.every((t) => t.state === "done" && t.caret === false) &&
+                        firstTurns.length === 1 &&
+                        firstTurns[0].question === Q1 &&
+                        (firstTurns[0].text ?? "").includes(A1.slice(0, 16)) &&
                         model?.text === HEAD_FORK &&
-                        chips.map((c) => c.id).join() === [chat2, chat1].join() &&
-                        chips[0].selected === true &&
+                        feed?.chats.map((c) => c.id).join() === [chat1, chat2].join() &&
+                        feed.chats[0].turns === 1 &&
+                        feed.chats[1].turns === 2 &&
+                        feed.fromEnd <= END_PX &&
                         links?.map((l) => l.chatId).join() === [chat1, chat2].join() &&
                         askBox?.placeholder === "Follow up…",
-                    { answering, followAsk, turns, model: model?.text, chips, links, askBox, picture }
+                    { answering, followAsk, turns, firstTurns, model: model?.text, feed, links, askBox, picture }
                 );
             });
 
-            // 5. Pressing the first link in Chat opens the first chat: from another rail tab the rail goes to Ask on that chat
-            // (the older chip marked, its turn drawn) with the caret in the Ask box
-            await run("5. Pressing the first link in Chat opens the first chat in the Ask tab", async (name) => {
+            // 5. Pressing the first link in Chat opens the first chat: from another rail tab the rail goes to Ask, and the
+            // scroll is at the start of that chat (its wrapper at the feed's top edge, the second chat drawn below it) with the
+            // caret in the Ask box. The second chat's last answer is made long first, so that the scroll has somewhere to go:
+            // before the press the feed sits at its end, the first chat out of view above it.
+            await run("5. Pressing the first link in Chat scrolls the Ask tab to the first chat", async (name) => {
+                await push(chat2, await lastMsgId(chat2), "done", { answer: LONG_ANSWER, model: "session" });
+                await polishWaitFor(h, `(${FEED})?.overflows === true && (${FEED})?.fromEnd <= ${END_PX}`, SHORT_MS);
+                await polishNap(300);
+                const atEnd = await h.ev(FEED);
                 const overview = await mouse(h, await h.ev(centerOf(`${ASIDE}?.querySelector('[data-rail-tab="overview"]')`)));
                 const away = await polishWaitFor(h, `(${SELECTED_TAB}) === "overview"`, SHORT_MS);
                 await h.ev(`document.activeElement?.blur()`);
                 const pressed = await mouse(h, await h.ev(centerOf(`${layerOf(A.tabId)}?.querySelector('[data-chat-btw-link="${chat1}"]')`)));
                 const back = await polishWaitFor(h, `!!${PANE} && (${SELECTED_TAB}) === "ask"`, SHORT_MS);
+                // the pane mounts at the first chat: its wrapper at the feed's top edge
+                const atTop = await polishWaitFor(h, `Math.abs((${FEED})?.chats[0]?.top ?? 9999) <= ${TOP_PX}`, SHORT_MS);
                 await polishNap(600);
-                const chips = await h.ev(CHIPS);
+                const feed = await h.ev(FEED);
                 const turns = await h.ev(TURNS);
                 const store = await h.ev(STORE);
                 const askBox = await h.ev(ASK_BOX);
                 await shot(h, "5-first-link");
                 rec(
-                    `${name}: from Overview, the press puts the rail on Ask with the first chat open (its chip marked, the other not, its question drawn) and the caret in the Ask box`,
-                    overview &&
+                    `${name}: before the press the scroll holds both chats, overflows and sits at its end with the first chat above the feed's top edge; from Overview, the press puts the rail on Ask with the first chat open and the scroll at its start (its wrapper within ${TOP_PX}px of the feed's top edge, the feed no longer at its end), the second chat still drawn below it (all three turns), and the caret in the Ask box`,
+                    atEnd?.overflows === true &&
+                        atEnd.fromEnd <= END_PX &&
+                        atEnd.chats[0].top < 0 &&
+                        overview &&
                         away &&
                         pressed &&
                         back &&
-                        chips.find((c) => c.id === chat1)?.selected === true &&
-                        chips.find((c) => c.id === chat2)?.selected === false &&
-                        turns.length === 1 &&
-                        turns[0].question === Q1 &&
+                        atTop &&
+                        feed?.chats.map((c) => c.id).join() === [chat1, chat2].join() &&
+                        Math.abs(feed.chats[0].top) <= TOP_PX &&
+                        feed.chats[0].shown === true &&
+                        feed.fromEnd > END_PX &&
+                        turns.map((t) => t.question).join("|") === [Q1, Q2, FOLLOW].join("|") &&
                         (turns[0].text ?? "").includes(A1.slice(0, 16)) &&
                         store.open?.[A.blockId] === chat1 &&
                         askBox?.focused === true,
-                    { overview, away, pressed, back, chips, turns, open: store.open, askBox }
+                    { atEnd, overview, away, pressed, back, atTop, feed, turns: turns.map((t) => ({ id: t.id, chat: t.chat, question: t.question })), open: store.open, askBox }
                 );
             });
 
             // 6. A failed ask (wavesrv unreachable: the fake rejects): the error toast, the /btw back in Chat's box exactly as
-            // typed, and no chip and no link added; nothing is typed into the agent
+            // typed, and no chat and no link added; nothing is typed into the agent
             await run("6. A failed /btw raises the error toast and comes back to Chat's box", async (name) => {
                 await h.ev(`window.${FAKE_KEY}.fail = ${JSON.stringify(FAIL_WORDS)}`);
                 await h.ev(`document.activeElement?.blur()`);
                 const before = await askedCount();
-                const chipsBefore = (await h.ev(CHIPS)).length;
+                const chatsBefore = (await h.ev(FEED))?.chats.length ?? -1;
                 const linksBefore = (await h.ev(LINKS(A.tabId))).length;
                 const text = `/btw ${Q_FAIL}`;
                 const sent = await sendFromChat(A.tabId, text, before + 1);
@@ -678,7 +741,7 @@ export default function (kit) {
                 const back = await polishWaitFor(h, `(${boxText(A.tabId)}) === ${JSON.stringify(text)}`, SHORT_MS);
                 await polishNap(400);
                 const toasts = await h.ev(toastsTitled(TOAST_FAILED));
-                const chips = await h.ev(CHIPS);
+                const feed = await h.ev(FEED);
                 const links = await h.ev(LINKS(A.tabId));
                 const store = await h.ev(STORE);
                 const typedToAgent = await typedTo(A.blockId);
@@ -691,22 +754,23 @@ export default function (kit) {
                 for (const type of ["keyDown", "keyUp"]) await h.cdp("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: ctrlOrMeta, commands: ["selectAll"] });
                 await pressKey(h, { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
                 rec(
-                    `${name}: the toast "${TOAST_FAILED}" comes with the failure's own words, the Chat box holds \`${text}\` again, the chips and the links are as many as before, the store holds the same two chats, and nothing is typed into the agent or left pending`,
+                    `${name}: the toast "${TOAST_FAILED}" comes with the failure's own words, the Chat box holds \`${text}\` again, the scroll holds as many chats as before (no third chat) and so do the links, the store holds the same two chats, and nothing is typed into the agent or left pending`,
                     sent.went &&
                         toast &&
                         toasts?.length === 1 &&
                         (toasts[0].message ?? "").includes(FAIL_WORDS) &&
                         back &&
-                        chips.length === chipsBefore &&
+                        chatsBefore === 2 &&
+                        feed?.chats.length === chatsBefore &&
                         links?.length === linksBefore &&
                         store.chats?.[A.blockId]?.length === 2 &&
                         typedToAgent.length === 0 &&
                         pending === 0,
-                    { sent, toasts, chipsBefore, chips: chips.length, linksBefore, links: links?.length, store: store.chats, typedToAgent, pending }
+                    { sent, toasts, chatsBefore, chats: feed?.chats.length ?? null, linksBefore, links: links?.length, store: store.chats, typedToAgent, pending }
                 );
             });
 
-            // 7. A /btw to the sleeping agent: no wake, the rail on Ask with the new chat open, sonnet's answer with its
+            // 7. A /btw to the sleeping agent: no wake, the rail on Ask with the new chat in the scroll, sonnet's answer with its
             // "asleep" fallback (the fake answers as wavesrv does for a sleeping block), the agent still asleep. "Ask the whole
             // session" is under the answer of a Claude agent.
             await run("7. A /btw to a sleeping agent is answered by sonnet and wakes nothing", async (name) => {
@@ -730,7 +794,7 @@ export default function (kit) {
                 await polishWaitFor(h, `(${TURNS}).some((t) => t.text != null && t.text.includes(${JSON.stringify(A_SLEEP.slice(0, 16))}))`, SHORT_MS);
                 await polishNap(500);
                 const read = {
-                    chips: await h.ev(CHIPS),
+                    feed: await h.ev(FEED),
                     turns: await h.ev(TURNS),
                     tag: await h.ev(BTW_TAG),
                     model: await h.ev(MODEL),
@@ -750,7 +814,7 @@ export default function (kit) {
                 await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
                 await shot(h, "7-asleep");
                 rec(
-                    `${name}: no wake and nothing typed into the agent; the rail is on Ask with the new chat as the one marked chip; the head reads "sonnet" and says the agent is asleep; "Ask the whole session" is under the answer; Chat still says Asleep`,
+                    `${name}: no wake and nothing typed into the agent; the rail is on Ask with the new chat as the one chat of the scroll, its /btw question the first; the head reads "sonnet" and says the agent is asleep; "Ask the whole session" is under the answer; Chat still says Asleep`,
                     up &&
                         sent.went &&
                         asked.length === 1 &&
@@ -760,9 +824,10 @@ export default function (kit) {
                         opened &&
                         queued.length === 1 &&
                         queued[0].state === "queued" &&
-                        read.chips.length === 1 &&
-                        read.chips[0].id === chatS &&
-                        read.chips[0].selected === true &&
+                        read.feed?.chats.length === 1 &&
+                        read.feed.chats[0].id === chatS &&
+                        read.feed.chats[0].first === Q_SLEEP &&
+                        read.feed.chats[0].rule === false &&
                         read.tag === true &&
                         read.turns.length === 1 &&
                         (read.turns[0].text ?? "").includes(A_SLEEP.slice(0, 16)) &&
@@ -823,12 +888,12 @@ export default function (kit) {
                 await h.ev(`${TAB}?.click()`);
                 const askUp = await polishWaitFor(h, `!!${PANE} && (${SELECTED_TAB}) === "ask"`, SHORT_MS);
                 await polishNap(400);
-                const chips = await h.ev(CHIPS);
+                const feed = await h.ev(FEED);
                 const turns = await h.ev(TURNS);
                 const chatC = (await chatIds(C.blockId))[0] ?? null;
                 await shot(h, "8-agent-ask");
                 rec(
-                    `${name}: the toast "${TOAST_ASKED}" says "${NAME_C}'s Ask tab has the answer", the box lets go of the text, no rail opens on the Cockpit, nothing is typed into the agent or woken; opening the agent shows its Ask tab with the one chat, named by the question`,
+                    `${name}: the toast "${TOAST_ASKED}" says "${NAME_C}'s Ask tab has the answer", the box lets go of the text, no rail opens on the Cockpit, nothing is typed into the agent or woken; opening the agent shows its Ask tab with the one chat in the scroll, its first question the one typed`,
                     idleUp &&
                         composer &&
                         typedIn === `/btw ${Q_COCKPIT}` &&
@@ -846,13 +911,13 @@ export default function (kit) {
                         (await wakes()).length === 0 &&
                         tabUp &&
                         askUp &&
-                        chips.length === 1 &&
-                        chips[0].id === chatC &&
-                        chips[0].selected === true &&
-                        chips[0].text.includes("Is the cache still warm") &&
+                        feed?.chats.length === 1 &&
+                        feed.chats[0].id === chatC &&
+                        feed.chats[0].first.includes("Is the cache still warm") &&
+                        feed.chats[0].btw === true &&
                         turns.length === 1 &&
                         turns[0].question === Q_COCKPIT,
-                    { idleUp, composer, typedIn, asked, toasts, boxAfter, railAfter, tabUp, askUp, chips, turns, chatC }
+                    { idleUp, composer, typedIn, asked, toasts, boxAfter, railAfter, tabUp, askUp, feed, turns, chatC }
                 );
             });
 

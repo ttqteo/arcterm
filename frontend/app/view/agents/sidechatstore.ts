@@ -7,9 +7,10 @@
 // answer so far. The events are folded in here, in one subscription that no pane owns: the rail's panes unmount when the
 // person switches tabs and the answer must keep arriving.
 //
-// A block holds several chats, newest first by when each started (so a chip never moves because its chat was answered),
-// and has one open: the one the person (or a link in Chat) opened, else the newest. The passage the person selected is
-// staged here (pendingQuotesAtom) until the ask that carries it returns, and while it waits the pane is in "new chat"
+// A block holds several chats, newest first by when each started (so the pane's order never moves because a chat was answered),
+// and has one open: the one a link in Chat (or the last ask) opened, else the newest; the pane scrolls to it, and draws
+// every chat in one scroll. The passage the person selected is
+// staged here (pendingQuotesAtom) until the ask that carries it returns, and while it waits the box is in "new chat"
 // mode: no chat is open, and the question starts one. It is never written to a chat, so pressing `a` and changing your
 // mind leaves nothing behind.
 
@@ -135,27 +136,33 @@ export function clearPendingQuote(blockId: string): void {
     globalStore.set(pendingQuotesAtom, next);
 }
 
-/** Opens one of the block's chats (a chip, a link in Chat) and takes a staged passage back: the box means one thing at
- *  a time, a question on the passage or a follow-up in this chat. */
+/** Opens one of the block's chats (a link in Chat): the pane scrolls to where it starts. A staged passage stays staged:
+ *  the pane draws every chat in one scroll, and the box keeps meaning what it meant (a question on the passage). */
 export function openSideChat(blockId: string, chatId: string): void {
     const cur = globalStore.get(openChatIdsAtom);
     if (cur[blockId] !== chatId) {
         globalStore.set(openChatIdsAtom, { ...cur, [blockId]: chatId });
     }
-    clearPendingQuote(blockId);
 }
 
-/** Shows a chat to the person: opens it, opens the agent's Ask tab (showing the rail when it is hidden), and puts the
- *  caret in the Ask box on the next frame, as Chat's `a` does (chatquotemenu.tsx). The pane takes the caret itself when
- *  it mounts, so the frame is for a pane that is already open on the same chat, which that does not move. */
+/** Shows a chat to the person: opens it, opens the agent's Ask tab (showing the rail when it is hidden), and on the next
+ *  frame scrolls the pane to where that chat starts and puts the caret in the Ask box, as Chat's `a` does
+ *  (chatquotemenu.tsx). The pane does both itself when it mounts or the open chat changes, so the frame is for a pane
+ *  already open on the same chat (the same link pressed again), which that does not move. */
 export function showSideChat(agentId: string, blockId: string, chatId: string): void {
     openSideChat(blockId, chatId);
     openRailAsk(agentId);
-    requestAnimationFrame(() =>
-        document
-            .querySelector<HTMLTextAreaElement>(`[data-rail-ask="${blockId}"] [data-rail-ask-input]`)
-            ?.focus({ preventScroll: true })
-    );
+    requestAnimationFrame(() => {
+        const pane = document.querySelector<HTMLElement>(`[data-rail-ask="${blockId}"]`);
+        const feed = pane?.querySelector<HTMLElement>("[data-rail-ask-feed]");
+        const start = Array.from(feed?.querySelectorAll<HTMLElement>("[data-rail-ask-chat]") ?? []).find(
+            (el) => el.dataset.railAskChat === chatId
+        );
+        if (feed != null && start != null) {
+            feed.scrollTop += start.getBoundingClientRect().top - feed.getBoundingClientRect().top;
+        }
+        pane?.querySelector<HTMLTextAreaElement>("[data-rail-ask-input]")?.focus({ preventScroll: true });
+    });
 }
 
 // ---- the events ----
@@ -223,7 +230,7 @@ function sideChatFake(): Window["__sideChatFake"] {
 }
 
 /** when a chat started: its first question (a chat's own ts is its last activity, which moves as it is answered, and
- *  its chip must not) */
+ *  the pane's order must not) */
 const startedAt = (c: SideChatThread): number => c.messages[0]?.ts ?? c.ts;
 
 /** the chats newest first by when each started; chats that started together keep the order they came in */
@@ -307,7 +314,7 @@ export async function loadSideChats(blockId: string): Promise<void> {
  *  goes from new-chat mode straight to the new chat. (A second press cannot send it twice: the pane locks its box while an
  *  ask is out.) A passage staged meanwhile is another one and stays. A call that fails leaves the passage staged, there
  *  is nothing to put back, and rejects with its error, for the caller to show. A /btw never takes the staged passage: it
- *  starts its own chat and the passage stays for its own question. A blank question, or no block, is no ask and
+ *  starts its own chat and the passage stays for its own question. Nor does "Ask the whole session" (engine resumed). A blank question, or no block, is no ask and
  *  rejects. */
 export async function askSideChat(blockId: string, ask: SideChatAsk): Promise<SideChatThread> {
     const text = ask.question.trim();
@@ -315,7 +322,10 @@ export async function askSideChat(blockId: string, ask: SideChatAsk): Promise<Si
         throw new Error("side chat: nothing to ask");
     }
     setupSideChatSubscription();
-    const quote = ask.btw === true ? undefined : globalStore.get(pendingQuotesAtom)[blockId];
+    // a /btw never takes the staged passage, and neither does "Ask the whole session" (engine resumed), which asks an
+    // answered question again in its own chat
+    const quote =
+        ask.btw === true || ask.engine === "resumed" ? undefined : globalStore.get(pendingQuotesAtom)[blockId];
     const data: CommandSideChatAskData = { blockid: blockId, question: text, turns: ask.turns };
     if (quote != null) {
         data.quote = quote;
