@@ -37,6 +37,9 @@ and a picture given to a line that is not big.
 
 - In a Claude agent's Chat, the row of buttons under a message now says when it was sent, such as "3 minutes ago".
   Point at it to see the full date and time.
+- A board can show a clean status board: lanes of status cards in four colors, tables and answer boxes, drawn with no
+  rough lines, in a plain font that reads Vietnamese. Double-click an answer box to type your answer in it, and the
+  answer goes to the board's agent in Chat. <!-- big --> <!-- shot: none -->
 
 ### Changed
 
