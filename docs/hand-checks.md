@@ -53,6 +53,25 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   into view. When a fork cannot answer and sonnet takes over, or a follow-up is answered by another engine, the head's
   label changes in place (from "session fork" to "sonnet") with no jump in the feed; an earlier answer gains its small
   engine label, and "Ask the whole session" opens under a sleeping agent's sonnet answer and closes when the chat goes on.
+- [ ] (arcterm) **An Agent list row's checkbox shows only on the row's left end** (`PickSlot` in `agenttree.tsx`;
+  not run in the app). Point at an agent row's name: the status mark stays and no checkbox shows. Point at the row's
+  left end: the checkbox shows on a tinted square, and a click there picks the row. In select mode every row shows it.
+- [ ] (arcterm) **The Agent list button's panel icon sits centered** (`railmodebutton.tsx`; not run in the app). On
+  Agent, Tab to the panel icon right of the project filter: the focus ring and hover sit evenly around the icon.
+- [ ] (arcterm) **Chat keeps the Confirm the design card with the rail on Brainstorm** (`railPointerLine` in
+  `chatbrainstorm.ts`; unit tests only, scenarios `chat-brainstorm-review` 1c and `brainstorm-rail-chat` 4 were updated
+  but not run). Finish a brainstorm's design with the rail on its Brainstorm tab: Chat should show the Confirm card, not
+  "The design is done: review it from the Brainstorm tab". An open question still shows only the pointer line.
+- [ ] (arcterm) **Diff says a slow read failed, never "This folder isn't a Git repository"** (`gitinfo.HistoryLog`
+  `faultFailure`, `diffBody`'s `listFailed`, `GitChangesCommand` at 15 s in `filesstore.ts`; unit tests only, a slow
+  disk was not staged). While D: is busy (a big `git log` or a build), open Diff on an agent in a large repo: you should
+  see the loading state, then the list, or "Couldn't read this repository" with a Retry. Never the not-a-repo panel.
+- [ ] (arcterm) **Jarvis's panel opens at the top right from the corner hologram** (`petview.tsx` `topPeek`,
+  `hologrammodel.ts` `peekFromTop`; no scenario ran it and nobody watched it open). With Jarvis as the hologram and no
+  board on screen, click the hologram: the panel should drop down from the window's top right, just under the app
+  bar, growing from its top right corner, and be whole on screen. Hide Jarvis and open the panel with its chord: same
+  place. Open a board: Jarvis moves to the rail or app bar, and the panel opens from that button as before. In Float
+  the panel still opens by the ledge.
 - [ ] (arcterm) **The marks on new shapes wait until the view is still for about 0.4 s** (`boardcanvas.tsx`
   `MARKS_STILL_MS`; the `board-new-shapes` scenario presses chips and History rows, but no step pans by hand, and nobody
   watched the wait). Let the drawer add a shape to a drawing you are not looking at, then pan or zoom by hand onto that

@@ -1454,17 +1454,17 @@ describe("railPointerLine", () => {
         expect(railPointerLine(c!, true)).toBeNull();
     });
 
-    it("points the Confirm card to the tab, whether or not the talk phase holds", () => {
+    it("leaves the Confirm card a card, whether or not the talk phase holds", () => {
         const c = brainstormCard(inp({ file: review() }));
         expect(pick(c, "confirm").state).toBe("waiting");
-        expect(railPointerLine(c!, true)).toBe("The design is done: review it from the Brainstorm tab");
-        expect(railPointerLine(c!, false)).toBe("The design is done: review it from the Brainstorm tab");
+        expect(railPointerLine(c!, true)).toBeNull();
+        expect(railPointerLine(c!, false)).toBeNull();
     });
 
-    it("points the Confirm card to the tab while the agent writes up a click on it", () => {
+    it("leaves the Confirm card a card while the agent writes up a click on it", () => {
         const c = brainstormCard(inp({ file: review({ working: "Taking in your change." }) }));
         expect(pick(c, "confirm").state).toBe("working");
-        expect(railPointerLine(c!, false)).toBe("The design is done: review it from the Brainstorm tab");
+        expect(railPointerLine(c!, false)).toBeNull();
     });
 
     it("leaves a static Confirm card a card", () => {

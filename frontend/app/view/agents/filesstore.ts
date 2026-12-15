@@ -160,12 +160,18 @@ async function loadChangesForCwd(token: string, cwd: string | null, opts: LoadOp
             opts = resolved.opts;
             edits = resolved.edits;
         }
-        const ch = await RpcApi.GitChangesCommand(TabRpcClient, {
-            cwd,
-            ...(opts.ref ? { ref: opts.ref } : {}),
-            ...(opts.sessionStartTs ? { sessionstartts: opts.sessionStartTs } : {}),
-            ...(opts.end ? { end: opts.end } : {}),
-        });
+        // the history's budget, above gitinfo's own 10 s: on the RPC's 5 s default a busy disk failed this read while
+        // git still had time to answer it
+        const ch = await RpcApi.GitChangesCommand(
+            TabRpcClient,
+            {
+                cwd,
+                ...(opts.ref ? { ref: opts.ref } : {}),
+                ...(opts.sessionStartTs ? { sessionstartts: opts.sessionStartTs } : {}),
+                ...(opts.end ? { end: opts.end } : {}),
+            },
+            { timeout: HISTORY_RPC_TIMEOUT_MS }
+        );
         if (current.token !== token) {
             return;
         }
