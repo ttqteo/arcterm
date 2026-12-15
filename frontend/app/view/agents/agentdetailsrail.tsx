@@ -913,7 +913,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const council = useAgentCouncil(agent);
     // The agent's side chats (the Ask tab): there once its block has a chat, or while a passage waits to be asked about
     // (Chat's `a`, which stages it without writing a chat, so changing your mind leaves no tab after a restart), or while
-    // a question is on its way (the passage is gone by then and the chat not there yet). The
+    // a question is on its way (the passage stays staged until the answer, which brings the chat). The
     // chats are read from wavesrv once per block, so ones kept over a restart bring the tab back. An agent with no block
     // (an ended session) has none. The tab wears the working dot while a turn of any of its chats runs, for the person
     // on another tab
