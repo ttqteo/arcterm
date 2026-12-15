@@ -9,13 +9,14 @@ import {
     FRESH_MS,
     isFresh,
     LONG_REPLY_WORDS,
+    markArrivals,
     markLabel,
     markSentence,
     matchStudy,
     noteDraw,
     OWED_REPLY_MS,
     PENDING_LIFE_MS,
-    replyWorthSummary,
+    replyWorthStudy,
     sameTargets,
     studyTargets,
     turnToolSteps,
@@ -115,12 +116,12 @@ describe("studyTargets", () => {
     });
 });
 
-describe("replyWorthSummary", () => {
+describe("replyWorthStudy", () => {
     it("counts words as runs of non-space, across lines", () => {
         const words = (n: number) => Array(n).fill("w").join("\n ");
-        expect(replyWorthSummary(WORK_TURN_TOOLS, words(LONG_REPLY_WORDS))).toBe(false);
-        expect(replyWorthSummary(WORK_TURN_TOOLS, words(LONG_REPLY_WORDS + 1))).toBe(true);
-        expect(replyWorthSummary(0, "")).toBe(true);
+        expect(replyWorthStudy(WORK_TURN_TOOLS, words(LONG_REPLY_WORDS))).toBe(false);
+        expect(replyWorthStudy(WORK_TURN_TOOLS, words(LONG_REPLY_WORDS + 1))).toBe(true);
+        expect(replyWorthStudy(0, "")).toBe(true);
     });
 });
 
@@ -130,6 +131,36 @@ describe("isFresh", () => {
         expect(isFresh(100_000, 100_000 + FRESH_MS)).toBe(false);
         // a clock a little behind the note's own is fresh as well
         expect(isFresh(100_000, 99_000)).toBe(true);
+    });
+});
+
+describe("markArrivals", () => {
+    it("calls every reply of the first match history, and only a new last reply after it an arrival", () => {
+        const seen = new Map<string, boolean>();
+        markArrivals(seen, true, ["agent:1", "agent:3"], "agent:3");
+        expect([...seen]).toEqual([
+            ["agent:1", false],
+            ["agent:3", false],
+        ]);
+        // a reply that ends while Chat is open is the new last one
+        markArrivals(seen, false, ["agent:1", "agent:3", "agent:5"], "agent:5");
+        expect(seen.get("agent:5")).toBe(true);
+        // history read in later is not an arrival, and a reply keeps the verdict it got first
+        markArrivals(seen, false, ["agent:0", "agent:1", "agent:3", "agent:5", "agent:7"], "agent:7");
+        expect(seen.get("agent:0")).toBe(false);
+        expect(seen.get("agent:5")).toBe(true);
+        expect(seen.get("agent:7")).toBe(true);
+    });
+
+    it("reads the same when run twice over one match, as a render run twice does", () => {
+        const seen = new Map<string, boolean>();
+        markArrivals(seen, true, ["agent:1"], "agent:1");
+        markArrivals(seen, false, ["agent:1", "agent:3"], "agent:3");
+        markArrivals(seen, false, ["agent:1", "agent:3"], "agent:3");
+        expect([...seen]).toEqual([
+            ["agent:1", false],
+            ["agent:3", true],
+        ]);
     });
 });
 
@@ -152,15 +183,30 @@ describe("matchStudy", () => {
     ];
     const match = (notes: StudyNote[], list: ChatItem[] = items) => matchStudy(studyTargets(list), keyOf, notes);
 
-    it("matches your messages and the replies to notes by key and kind", () => {
+    it("matches your messages to notes by key and kind, and gives Listen to a reply that has a note", () => {
         const a = note({ key: "k:ok merge vào main đi", kind: "user", verdict: "vi" });
-        const b = note({ key: "k:Nothing breaks.", kind: "reply", short: "ok" });
+        const b = note({ key: "k:Nothing breaks.", kind: "reply", ts: 3_000 });
         const m = match([a, b]);
         expect(m.you.get("you:0")).toBe(a);
-        expect(m.reply.get("agent:3")).toBe(b);
-        // a reply's note is not drawn under a message that happens to share its key, nor the other way round
+        // agent:1 follows the study message you:0, agent:3 has a reply note of its own
+        expect([...m.replies]).toEqual([
+            ["agent:1", 1_000_000],
+            ["agent:3", 3_000],
+        ]);
+        // a reply's note is not drawn under a message that happens to share its key
         expect(m.you.has("you:2")).toBe(false);
-        expect(m.reply.has("agent:1")).toBe(false);
+    });
+
+    it("gives Listen to a reply that follows a study message, whatever state its note is in", () => {
+        const mine = note({ key: "k:what happen if we keep it", kind: "user", state: "pending", ts: 5_000 });
+        const failed = note({ key: "k:Nothing breaks.", kind: "reply", state: "failed", ts: 6_000 });
+        expect([...match([mine]).replies]).toEqual([["agent:3", 5_000]]);
+        expect([...match([mine, failed]).replies]).toEqual([["agent:3", 6_000]]);
+    });
+
+    it("gives no Listen to a reply after a message sent with the toggle off", () => {
+        const off = note({ key: "k:what happen if we keep it", kind: "mark", mark: "off" });
+        expect(match([off]).replies.size).toBe(0);
     });
 
     it("matches a Reading note to your message like any other note of it", () => {
@@ -195,7 +241,7 @@ describe("matchStudy", () => {
     it("lets a note for a message that is not among the items draw nothing", () => {
         const gone = note({ key: "k:something older", kind: "user", mark: "on:Easy", verdict: "good" });
         const m = match([gone]);
-        expect(m.you.size + m.reply.size + m.marks.size).toBe(0);
+        expect(m.you.size + m.replies.size + m.marks.size).toBe(0);
     });
 
     it("keeps the newest note when two share a key and a slot", () => {
@@ -242,7 +288,7 @@ describe("matchStudy", () => {
             ]);
         });
 
-        it("wants no summary of a reply that follows a message sent with the toggle off", () => {
+        it("wants no note of a reply that follows a message sent with the toggle off", () => {
             const off = note({ key: "k:what happen if we keep it", kind: "mark", mark: "off" });
             expect(match([off]).wants).toEqual([]);
             expect(match([]).wants).toEqual([]);
@@ -259,7 +305,7 @@ describe("matchStudy", () => {
 
         it("wants nothing of a reply that has its note", () => {
             const mine = note({ key: "k:what happen if we keep it", kind: "user", verdict: "good" });
-            const done = note({ key: "k:Nothing breaks.", kind: "reply", short: "ok", vi: "ok" });
+            const done = note({ key: "k:Nothing breaks.", kind: "reply" });
             expect(match([mine, done]).wants).toEqual([]);
         });
     });
@@ -348,7 +394,6 @@ describe("noteDraw", () => {
             noteDraw(note({ key: "a", kind: "user", state: "failed", verdict: "fix", better: "x" }), NOW)
         ).toBeNull();
         expect(noteDraw(note({ key: "a", kind: "reading", state: "failed" }), NOW)).toBeNull();
-        expect(noteDraw(note({ key: "a", kind: "reply", state: "failed", short: "x" }), NOW)).toBeNull();
     });
 
     it("gives English with mistakes Better, Fix and Also, in that order", () => {
@@ -645,19 +690,12 @@ describe("noteDraw", () => {
         });
     });
 
-    it("gives a reply the In short and Tóm tắt tiếng Việt rows, closed", () => {
-        const n = note({ key: "a", kind: "reply", short: "Zig was missing.", vi: "Thiếu zig." });
-        expect(noteDraw(n, NOW)).toEqual({ kind: "summary", short: "Zig was missing.", vi: "Thiếu zig." });
-        expect(noteDraw(note({ key: "a", kind: "reply", short: "Only short." }), NOW)).toEqual({
-            kind: "summary",
-            short: "Only short.",
-            vi: null,
-        });
-    });
-
-    it("draws nothing for a reply that is pending or says nothing", () => {
+    it("draws nothing for a reply's note, in any state, even an old one that holds a summary", () => {
+        expect(
+            noteDraw(note({ key: "a", kind: "reply", short: "Zig was missing.", vi: "Thiếu zig." }), NOW)
+        ).toBeNull();
         expect(noteDraw(note({ key: "a", kind: "reply", state: "pending" }), NOW)).toBeNull();
-        expect(noteDraw(note({ key: "a", kind: "reply" }), NOW)).toBeNull();
+        expect(noteDraw(note({ key: "a", kind: "reply", state: "failed" }), NOW)).toBeNull();
     });
 });
 

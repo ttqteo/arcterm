@@ -168,7 +168,7 @@ reads a study file but wavesrv.
    A reply's call is begun for every answer and wavesrv answers it with nothing unless the session's last prompt was a
    study message. What the mod makes never enters the agent's context.
 3. **The note is stored** by `StudyHookEnd`: `parse.go` reads haiku's tagged lines (`BETTER/FIX/ALSO`, `GOOD`, `INEN`,
-   `SHORT/VI/WORD`, and the tips spec's `SAY` and `TIP`, never JSON), the note goes to the machine, words go to the
+   `SHORT/VI/WORD` of a reading, a reply's `WORD` lines (or `NONE`), and the tips spec's `SAY` and `TIP`, never JSON), the note goes to the machine, words go to the
    notebook, `FIX` lines to the mistake log and the counters to the vault, and `study:changed notes` goes out. An empty or
    failed answer stores `state: failed`. A `SAY: <Vietnamese phrase> => <English>` line (a mostly-English message with a
    Vietnamese phrase inside) makes the verdict `fix`, puts the English in the notebook (source `say`) and stays out of the
@@ -176,7 +176,9 @@ reads a study file but wavesrv.
    `read-long-sentence`) and a bad one is dropped without failing the note. `settle` sets each fix's `Tip` (`full`, or
    `chip` from the fourth time) from the tip counter before the note is stored, so a note redrawn later keeps its look.
 4. **Chat draws it** (`frontend/app/view/study/chatstudy*.ts(x)`): the correction box under the bubble, the Reading card
-   for a long paste, the In short / Tóm tắt tiếng Việt rows under a reply, and the toggle lines. It reads
+   for a long paste, Listen under a reply to a study message (hidden by Settings → Appearance → Chat's switch,
+   localStorage `chat.listen`; a reply's note draws nothing, it only adds the reply's words to the notebook), and the
+   toggle lines. It reads
    `StudyNotes{session}` on mount, on reconnect and on `study:changed notes`. A note still pending 6 s after Chat drew
    its message is asked for with `StudyNoteAsk`: wavesrv waits for the mod (2 s to begin, 10 s to end), else runs a
    **headless claude** (`headless.go`: haiku, no tools, MCP servers or settings, an empty working folder; ~470 MB and 3-5 s

@@ -13,28 +13,24 @@ import (
 
 // Day is one day's counters.
 type Day struct {
-	Messages    int `json:"messages"`    // study messages sent
-	English     int `json:"english"`     // of those, the ones written in English
-	Mistakes    int `json:"mistakes"`    // FIX lines found in them
-	Replies     int `json:"replies"`     // study replies the agent wrote
-	ViOpened    int `json:"viOpened"`    // Tóm tắt tiếng Việt rows opened
-	ShortOpened int `json:"shortOpened"` // In short rows opened
-	Lookups     int `json:"lookups"`     // Quick translate lookups of an English word or phrase
-	Practice    int `json:"practice"`    // daily practice items done
-	Reads       int `json:"reads"`       // slow reads checked (the first check of a day's read counts)
+	Messages int `json:"messages"` // study messages sent
+	English  int `json:"english"`  // of those, the ones written in English
+	Mistakes int `json:"mistakes"` // FIX lines found in them
+	Replies  int `json:"replies"`  // study replies the agent wrote
+	Lookups  int `json:"lookups"`  // Quick translate lookups of an English word or phrase
+	Practice int `json:"practice"` // daily practice items done
+	Reads    int `json:"reads"`    // slow reads checked (the first check of a day's read counts)
 }
 
 // the names Count takes
 const (
-	FieldMessages    = "messages"
-	FieldEnglish     = "english"
-	FieldMistakes    = "mistakes"
-	FieldReplies     = "replies"
-	FieldViOpened    = "viOpened"
-	FieldShortOpened = "shortOpened"
-	FieldLookups     = "lookups"
-	FieldPractice    = "practice"
-	FieldReads       = "reads"
+	FieldMessages = "messages"
+	FieldEnglish  = "english"
+	FieldMistakes = "mistakes"
+	FieldReplies  = "replies"
+	FieldLookups  = "lookups"
+	FieldPractice = "practice"
+	FieldReads    = "reads"
 )
 
 func (d *Day) field(name string) *int {
@@ -47,10 +43,6 @@ func (d *Day) field(name string) *int {
 		return &d.Mistakes
 	case FieldReplies:
 		return &d.Replies
-	case FieldViOpened:
-		return &d.ViOpened
-	case FieldShortOpened:
-		return &d.ShortOpened
 	case FieldLookups:
 		return &d.Lookups
 	case FieldPractice:
@@ -66,8 +58,6 @@ func (d *Day) add(o Day) {
 	d.English += o.English
 	d.Mistakes += o.Mistakes
 	d.Replies += o.Replies
-	d.ViOpened += o.ViOpened
-	d.ShortOpened += o.ShortOpened
 	d.Lookups += o.Lookups
 	d.Practice += o.Practice
 	d.Reads += o.Reads

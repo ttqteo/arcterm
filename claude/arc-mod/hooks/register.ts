@@ -244,7 +244,8 @@ function publishCommandsAtStart($: EngineInterface): void {
 const turn: Turn = { isOpen: false, unread: [] };
 
 // the main loop's tool steps since its last turn ended (each tool-result append is one; a batch of parallel calls may be
-// one), so a turn's end knows whether it was work, which gets no reply summary (study-core.ts replyWorthSummary)
+// one), so a turn's end knows whether it was work, which gets no study call for its reply (study-core.ts
+// replyWorthStudy)
 let mainToolSteps = 0;
 
 // true while the cockpit's prompt stream is held, so a second session.start (a /clear) opens no second one
@@ -1330,8 +1331,8 @@ export const register: Register = (on) => {
         }
         // Chat's replies for this turn, worked out here. not awaited: the completion takes seconds and must not hold the
         // turn's end; its begin can reach wavesrv after Chat's ask, which waits a moment for it (pkg/chatsuggest Hooks)
-        // English study mode's summary of this reply is begun beside them, when the prompt it answers was a study message
-        // (wavesrv says) and the turn was an answer, not work with a short reply; not awaited either
+        // English study mode's call for this reply's words is begun beside them, when the prompt it answers was a study
+        // message (wavesrv says) and the turn was an answer, not work with a short reply; not awaited either
         if (active && !e.agentId) {
             const engineTree = isEngineTree(await $.session.cwd());
             if (wantsSuggest(e, active, engineTree)) {

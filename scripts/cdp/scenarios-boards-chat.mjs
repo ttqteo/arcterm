@@ -1676,6 +1676,139 @@ export default function (kit) {
                 await until(async () => (await layout(ctx.other.tabId)).look === "window");
             });
 
+            // --- a window the person folded stays folded when they pick another agent and open the board again ---
+            await run("7i2. a folded window stays folded after another agent is picked and the board's row opens the board again", async (name) => {
+                const id = ctx.other.tabId;
+                await until(async () => (await layout(id)).look === "window");
+                const folded = await click(FOLD);
+                await until(async () => (await layout(id)).look === "bubble");
+                const atFold = await layout(id);
+                const toFirst = await click(`[data-agent-row="${A}"]`);
+                await until(async () => (await state()).stage == null);
+                const away = await state();
+                const rowAgain = await click(BOARD_ROW);
+                await until(async () => (await state()).stage === STAGE_KEY);
+                await polishNap(600);
+                const back = await state();
+                const winBack = await layout(id);
+                const store = await AC.agentPage(
+                    h,
+                    `const C = await mod("app/view/agents/chatbubblestore.ts");
+                    return { open: [...globalStore.get(C.bubbleOpenAtom)], folded: [...globalStore.get(C.bubbleFoldedAtom)] };`
+                );
+                await shot("folded-window-after-return");
+                rec(
+                    name,
+                    folded &&
+                        atFold.look === "bubble" &&
+                        toFirst &&
+                        away.stage == null &&
+                        rowAgain &&
+                        back.stage === STAGE_KEY &&
+                        winBack.look === "bubble",
+                    { atFold, away, back, winBack, store }
+                );
+                // the next step starts from an open window
+                await click(BUBBLE_OF(id));
+                await until(async () => (await layout(id)).look === "window");
+            });
+
+            await run("7i3. the same in split mode: a folded column stays folded after another agent and the board's row", async (name) => {
+                const id = ctx.other.tabId;
+                const setSplit = (on) =>
+                    AC.agentPage(
+                        h,
+                        `const C = await mod("app/view/agents/chatbubblestore.ts");
+                        globalStore.set(C.bubbleSplitAtom, ${on});
+                        return true;`
+                    );
+                await setSplit(true);
+                await until(async () => (await layout(id)).look === "column");
+                const atOpen = await layout(id);
+                const folded = await click(FOLD);
+                await until(async () => (await layout(id)).look === "bubble");
+                const atFold = await layout(id);
+                const toFirst = await click(`[data-agent-row="${A}"]`);
+                await until(async () => (await state()).stage == null);
+                await polishNap(600);
+                const rowAgain = await click(BOARD_ROW);
+                await until(async () => (await state()).stage === STAGE_KEY);
+                await polishNap(800);
+                const back = await state();
+                const winBack = await layout(id);
+                const store = await AC.agentPage(
+                    h,
+                    `const C = await mod("app/view/agents/chatbubblestore.ts");
+                    return { open: [...globalStore.get(C.bubbleOpenAtom)], folded: [...globalStore.get(C.bubbleFoldedAtom)] };`
+                );
+                await shot("folded-column-after-return");
+                await setSplit(false);
+                rec(
+                    name,
+                    atOpen.look === "column" &&
+                        folded &&
+                        atFold.look === "bubble" &&
+                        toFirst &&
+                        rowAgain &&
+                        back.stage === STAGE_KEY &&
+                        winBack.look === "bubble",
+                    { atOpen: atOpen.look, atFold: atFold.look, back, winBack: winBack.look, store }
+                );
+                await click(BUBBLE_OF(id));
+                await until(async () => (await layout(id)).look === "window");
+            });
+
+            await run("7i4. the same with the bubble's agent asleep, in split mode", async (name) => {
+                const id = ctx.other.tabId;
+                const asleepRows = rosterRows(ctx).map((r) =>
+                    r.id === id ? { ...r, state: "idle", sleeping: { since: Date.now() - 3_600_000, freedBytes: 0 } } : r
+                );
+                await AC.setRoster(h, asleepRows);
+                const setSplit = (on) =>
+                    AC.agentPage(
+                        h,
+                        `const C = await mod("app/view/agents/chatbubblestore.ts");
+                        globalStore.set(C.bubbleSplitAtom, ${on});
+                        return true;`
+                    );
+                await setSplit(true);
+                await until(async () => (await layout(id)).look === "column");
+                const atOpen = await layout(id);
+                const folded = await click(FOLD);
+                await until(async () => (await layout(id)).look === "bubble");
+                const atFold = await layout(id);
+                const toFirst = await click(`[data-agent-row="${A}"]`);
+                await until(async () => (await state()).stage == null);
+                await polishNap(600);
+                const away = await state();
+                const rowAgain = await click(BOARD_ROW);
+                await until(async () => (await state()).stage === STAGE_KEY);
+                await polishNap(800);
+                const back = await state();
+                const winBack = await layout(id);
+                const store = await AC.agentPage(
+                    h,
+                    `const C = await mod("app/view/agents/chatbubblestore.ts");
+                    return { open: [...globalStore.get(C.bubbleOpenAtom)], folded: [...globalStore.get(C.bubbleFoldedAtom)] };`
+                );
+                await shot("folded-asleep-column-after-return");
+                await setSplit(false);
+                await AC.setRoster(h, rosterRows(ctx));
+                rec(
+                    name,
+                    atOpen.look === "column" &&
+                        folded &&
+                        atFold.look === "bubble" &&
+                        toFirst &&
+                        rowAgain &&
+                        back.stage === STAGE_KEY &&
+                        winBack.look === "bubble",
+                    { atOpen: atOpen.look, atFold: atFold.look, away, back, winBack: winBack.look, store }
+                );
+                await click(BUBBLE_OF(id));
+                await until(async () => (await layout(id)).look === "window");
+            });
+
             // --- a board with no bubble (spec point 7, D10): shown alone with the + and no agent header over it ---
             await run("7j. a board with no bubble shows alone with the + button, no bubble and no agent header over it", async (name) => {
                 // the last bubble's window is open from the step before: Dock takes it, so the board holds none, then the board is

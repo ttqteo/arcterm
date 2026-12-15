@@ -42,7 +42,11 @@ func newConductorCompactWorld(t *testing.T) *conductorCompactWorld {
 		pct, ok := w.pct[blockORef]
 		return pct, ok
 	})
-	swap(t, &sendCompact, func(blockId, instructions string) bool {
+	swap(t, &sendCompact, func(blockId, instructions string, now bool) bool {
+		if now {
+			// a conductor's held send waits on it: refused mid-turn, it runs once the turn ends rather than not at all
+			t.Errorf("the conductor's compaction asked now or not at all, want it queued behind a running turn")
+		}
 		w.sent = append(w.sent, compactSend{blockId, instructions})
 		return w.sendOK
 	})

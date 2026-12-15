@@ -55,7 +55,7 @@ func compactConductorFirst(_ context.Context, row *agentRow, boundary bool) bool
 	if !conductor.CompactDue(pct, known, boundary) {
 		return false
 	}
-	if !sendCompact(row.blockId, conductor.CompactInstructions) {
+	if !sendCompact(row.blockId, conductor.CompactInstructions, false) {
 		log.Printf("conductor: %q (block %s) took no compaction over its stream at %.0f%% of its context; its send goes ahead\n", row.Name, row.blockId, pct)
 		return false
 	}

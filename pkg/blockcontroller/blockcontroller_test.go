@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wavetermdev/waveterm/pkg/agentctl"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
 	"github.com/wavetermdev/waveterm/pkg/shellexec"
@@ -671,6 +672,46 @@ func TestSendInputDataWithoutController(t *testing.T) {
 	err = SendInput("no-such-block", &BlockInputUnion{SigName: "SIGINT"})
 	if err == nil || !strings.Contains(err.Error(), "no controller found") {
 		t.Fatalf("signal err = %v, want the no controller found error", err)
+	}
+}
+
+// 2026-12-15: a brainstorm answer typed into an agent the sleep loop was compacting was dropped by Claude Code, and the
+// loop slept the agent 5 s after the compaction landed. A submit typed into a block is what tells the loop it is in use.
+func TestSendInputNotesASubmitThatAProcessTook(t *testing.T) {
+	const blockId = "submit-block"
+	t.Cleanup(func() { agentctl.ForgetSubmits(nil) })
+	sc := MakeShellController("tab-1", blockId, BlockController_Cmd, "").(*ShellController)
+	registryLock.Lock()
+	controllerRegistry[blockId] = sc
+	registryLock.Unlock()
+	t.Cleanup(func() {
+		registryLock.Lock()
+		delete(controllerRegistry, blockId)
+		registryLock.Unlock()
+	})
+	ch := make(chan *BlockInputUnion, 4)
+	sc.attachInputCh(ch, waveobj.TermSize{Rows: 24, Cols: 80})
+
+	if err := SendInput(blockId, &BlockInputUnion{InputData: []byte("option B")}); err != nil {
+		t.Fatal(err)
+	}
+	if at := agentctl.LastSubmit(blockId); !at.IsZero() {
+		t.Fatalf("typing without Enter noted a submit at %v", at)
+	}
+	before := time.Now()
+	if err := SendInput(blockId, &BlockInputUnion{InputData: []byte("\r")}); err != nil {
+		t.Fatal(err)
+	}
+	if at := agentctl.LastSubmit(blockId); at.Before(before) {
+		t.Fatalf("an Enter noted its submit at %v, want after %v", at, before)
+	}
+
+	// an Enter no process took is no submit
+	if err := SendInput("no-such-block", &BlockInputUnion{InputData: []byte("go on\r")}); err == nil {
+		t.Fatal("input for a block with no controller should report an error")
+	}
+	if at := agentctl.LastSubmit("no-such-block"); !at.IsZero() {
+		t.Errorf("a refused Enter noted a submit at %v", at)
 	}
 }
 

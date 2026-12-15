@@ -116,7 +116,7 @@ function HeldBody({ model, p }: { model: AgentsViewModel; p: ParkedLaunch }) {
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-[22px]">
-                <div className="mx-auto flex w-full max-w-[760px] flex-col gap-3 pt-[28px] pb-4">
+                <div className="mx-auto flex w-full max-w-read flex-col gap-3 pt-[28px] pb-4">
                     {/* when and why it was held, as a day break reads in a chat */}
                     <div data-held-line className="mb-[14px] flex items-center gap-3">
                         <span aria-hidden className="h-px flex-1 bg-border" />
@@ -154,7 +154,7 @@ function HeldBody({ model, p }: { model: AgentsViewModel; p: ParkedLaunch }) {
                 the row before it shrinks anything, so the Add pill's cap (240px) keeps the full-width bar on one row with
                 Windows' wider "Enter" label beside Start now */}
             <div className="flex-none px-[22px] pb-[22px]">
-                <div className="mx-auto flex w-full max-w-[760px] flex-wrap items-center gap-2 rounded-[22px] border border-edge-mid bg-surface-raised py-[10px] pl-[16px] pr-[10px] shadow-popover-soft">
+                <div className="mx-auto flex w-full max-w-read flex-wrap items-center gap-2 rounded-[22px] border border-edge-mid bg-surface-raised py-[10px] pl-[16px] pr-[10px] shadow-popover-soft">
                     <span
                         data-held-now={state?.tone ?? ""}
                         className={cn(

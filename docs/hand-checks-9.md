@@ -578,10 +578,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 - [ ] (arcterm) **Sidecar's band cards keep the agent's name.** In the wall's RAM band, a narrow heavy-agent card keeps
   the agent's name and command readable, its Stop and Sleep buttons wrapping under them; maximized or full screen, the
   alert frame is square (the rounded-corner case was seen holding on 2026-11-18). Commit 7cdcfa181.
-- [ ] (arcterm) **A markdown doc's Comment button floats above the selection, at its start.** Select a phrase mid-line
-  in a markdown file open in the Agent's doc view: the Comment button sits just above the first selected line, its left
-  edge at the selection's start, covering no selected text; select the doc's very first line and it drops under the
-  selection instead. `md-comments` scenario (`mddoc.tsx`).
 - [ ] (arcterm) **The phone's chat, Runs and Computer, on a real iPhone.** Only `cmd/remotepreview`'s fixture in
   headless Chrome has drawn them (`remote-phone` steps 1d, 13, 14): no real transcript or lock has run. Run
   `task verify:ui -- remote-phone` first. Take a live claude agent from its row, send a prompt, then Back: it stays

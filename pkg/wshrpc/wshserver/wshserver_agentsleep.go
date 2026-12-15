@@ -539,7 +539,7 @@ func sleepAfterCompaction(ctx context.Context, row *agentRow, force bool, now ti
 			return &wshrpc.CommandAgentsSleepRtnData{Background: work}
 		}
 	}
-	if !sendCompact(row.blockId, agentsleep.CompactInstructions) {
+	if !sendCompact(row.blockId, agentsleep.CompactInstructions, true) {
 		return nil
 	}
 	setCompactPending(row.blockId, pendingCompact{sent: now, then: agentsleep.SleepAfterPerson, force: force, turn: c.Cache.LastTurn})

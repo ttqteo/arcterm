@@ -417,6 +417,11 @@
        own colours don't change with the theme, so neither does the matte (not mirrored in themes.ts). */
     --color-imagematte: #e9ecef;
 
+    /* the column a conversation reads in (Chat, a sleeping or ended agent's transcript, Sessions, Pair, Peer, Held:
+       max-w-read), and the message box centred under it (max-w-readbox), 40px narrower. Chat's corner toggles are laid
+       out against read's width (chatpane.tsx): change the two together with them. */
+    --container-read: 880px;
+    --container-readbox: 840px;
     --container-w600: 600px;
     --container-w450: 450px;
     --container-w350: 350px;
@@ -1100,6 +1105,13 @@ html[data-md-selection]::selection {
 /* a list item's own line above its nested list (markdownmessage.tsx MdListItem) keeps the gap it had before the wrap */
 .agent-md [data-md-li-head] > p:last-child {
     margin-bottom: 0.4em;
+}
+/* a long reply's section title (MarkdownMessage `sections`, remarksectiontitle.ts): 20px above it, as Claude Desktop
+   sets a reply's sections apart; the gap under it stays. Fixed, not em: a heading carries its own size (Chat's 15px),
+   and an em gap would set a heading further apart than a bold line in the same reply. Only a block of the reply
+   itself, not one inside a quote or an Insight box */
+.agent-md > [data-md-section] {
+    margin-top: 20px;
 }
 
 /* Chat's focus read (chatfocusreadview.ts): the lit block at full strength, the block before and after it at 50%, every

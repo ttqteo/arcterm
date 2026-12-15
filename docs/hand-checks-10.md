@@ -211,12 +211,12 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   on the row opens the working agent; Pair, Chat, Terminal or Esc go back. On the judge, Pair has no count and the
   link icon opens the working agent.
 - [ ] (arcterm) **Quote from a file into the chat box.** On an agent showing Chat, open a markdown file in its panel's
-  File tab and select part of a paragraph: a Quote button (key `q`) floats beside Comment. `q` (or the button) puts
+  File tab and select part of a paragraph. `q` (or right-click → Quote in chat) puts
   `path:N-M` (the paragraph's lines, the path relative to the agent's folder) and the passage as `> ` lines into the
   chat box, the caret on the blank line under it, after what was typed and before any folded paste. In Source,
   select lines and press `Alt`+`Q` (or right-click → Quote in chat): the same, with the selection's lines. Switch the
-  agent to Terminal: no Quote button, `q` and `Alt`+`Q` do nothing, the right-click item is disabled. Scenario
-  `file-quote` covers it with a stub chat box; never run against a dev app.
+  agent to Terminal: the Preview's menu has no Quote in chat, `q` and `Alt`+`Q` do nothing, Source's right-click item
+  is disabled. Scenario `file-quote` covers it with a stub chat box; never run against a dev app.
 - [ ] (arcterm) **← opens a file pill in Chat's message box for editing.** In Chat, @-pick a file so it shows as a pill,
   then press ← until the caret is right after the pill and once more: the pill turns back into its text `@path`, the
   caret at its end. Backspace and type to change the path, then → past the space: it is a pill again, of the new path.

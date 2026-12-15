@@ -25,6 +25,7 @@ import { sessionIdFromTranscript } from "../agents/launch";
 import {
     askDecision,
     isFresh,
+    markArrivals,
     matchStudy,
     noteDraw,
     sameTargets,
@@ -47,9 +48,6 @@ const KEYS_MAX = 2000;
 // the asks made in this window, so a remount or a second Chat of the session asks nothing again
 const asked = new Set<string>();
 const ASKED_MAX = 500;
-
-// the opens counted, so folding and opening a row again says nothing more (wavesrv counts each once as well)
-const counted = new Set<string>();
 
 function logStudyError(what: string, e: unknown): void {
     console.warn(`[study] ${what}:`, e instanceof Error ? e.message : String(e));
@@ -157,19 +155,17 @@ async function askStudyNote(session: string, blockId: string, want: StudyWant): 
     await loadStudyNotes(session);
 }
 
-/** What Chat draws of study for one conversation, by item key: the toggle lines over messages, and the note under each of
- *  your messages and under a reply, already reduced to what it draws (chatstudy.ts noteDraw). An entry stays while its
- *  note draws nothing (`draw` null: failed, pending too long, nothing in it), so a line that was drawn can close on the
- *  spring instead of vanishing. `fresh`: it arrived while Chat was open, so it opens on the spring (chatstudy.ts isFresh). */
+/** What Chat draws of study for one conversation, by item key: the toggle lines over messages, the note under each of
+ *  your messages, already reduced to what it draws (chatstudy.ts noteDraw), and the replies that get Listen. An entry
+ *  stays while its note draws nothing (`draw` null: failed, pending too long, nothing in it), so a line that was drawn
+ *  can close on the spring instead of vanishing. `fresh`: it arrived while Chat was open, so it opens on the spring
+ *  (chatstudy.ts isFresh). */
 export interface ChatStudyDraw {
     session: string;
     marks: ReadonlyMap<string, { label: string; fresh: boolean }>;
     you: ReadonlyMap<string, { draw: StudyDraw | null; fresh: boolean }>;
-    /** `key` is the reply's key, which the opens of its rows are counted under */
-    reply: ReadonlyMap<string, { key: string; draw: SummaryDraw | null; fresh: boolean }>;
+    reply: ReadonlyMap<string, { fresh: boolean }>;
 }
-
-export type SummaryDraw = Extract<StudyDraw, { kind: "summary" }>;
 
 const NO_TARGETS: readonly StudyTarget[] = [];
 
@@ -195,6 +191,7 @@ export function useChatStudy(agent: StudyAgent | undefined, items: readonly Chat
     const targets = sameTargets(kept.current, found) ? kept.current : (kept.current = found);
     const keyOf = useKeys(targets, active);
     const match = useMemo(() => matchStudy(targets, keyOf, notes), [targets, keyOf, notes]);
+    const arrivals = useRef<{ session: string; seen: Map<string, boolean> } | null>(null);
 
     // when Chat first drew each want, and a count of the moments something changed by itself (an ask came due, a pending
     // note outlived any call): the timer below wakes for the next one
@@ -228,7 +225,7 @@ export function useChatStudy(agent: StudyAgent | undefined, items: readonly Chat
     }, [match.wants, wakes, session, blockId]);
 
     return useMemo(() => {
-        if (session == null || match.marks.size + match.you.size + match.reply.size === 0) {
+        if (session == null || match.marks.size + match.you.size + match.replies.size === 0) {
             return null;
         }
         // read when the notes or the match change, and at each wake: a pending note outliving a call is what the wake is for
@@ -241,30 +238,20 @@ export function useChatStudy(agent: StudyAgent | undefined, items: readonly Chat
         for (const [itemKey, note] of match.you) {
             you.set(itemKey, { draw: noteDraw(note, now), fresh: isFresh(note.ts, now) });
         }
-        const reply = new Map<string, { key: string; draw: SummaryDraw | null; fresh: boolean }>();
-        for (const [itemKey, note] of match.reply) {
-            const draw = noteDraw(note, now);
-            reply.set(itemKey, {
-                key: note.key,
-                draw: draw?.kind === "summary" ? draw : null,
-                fresh: isFresh(note.ts, now),
-            });
+        // the reply rows that turned up while this Chat was open: the record starts at the first match with every key made
+        let arrived = arrivals.current?.session === session ? arrivals.current.seen : null;
+        const lastReply = targets.filter((t) => t.role === "reply").at(-1)?.itemKey;
+        if (arrived != null) {
+            markArrivals(arrived, false, match.replies.keys(), lastReply);
+        } else if (targets.every((t) => keyOf(t.text) != null)) {
+            arrived = new Map();
+            arrivals.current = { session, seen: arrived };
+            markArrivals(arrived, true, match.replies.keys(), lastReply);
+        }
+        const reply = new Map<string, { fresh: boolean }>();
+        for (const [itemKey, since] of match.replies) {
+            reply.set(itemKey, { fresh: isFresh(since, now) || arrived?.get(itemKey) === true });
         }
         return { session, marks, you, reply };
-    }, [session, match, wakes]);
-}
-
-/** A row of a reply's summaries opened: counted once for its (session, key, event), whatever the person does with it
- *  after. Chat sends it; wavesrv adds it to the week's numbers the level rule reads. */
-export function countStudyOpen(session: string, key: string, event: "vi-opened" | "short-opened"): void {
-    const id = `${session}:${key}:${event}`;
-    if (counted.has(id)) {
-        return;
-    }
-    counted.add(id);
-    RpcApi.StudyCountCommand(TabRpcClient, { event, session, key }).catch((e) => {
-        // not counted: the next open says it again
-        counted.delete(id);
-        logStudyError("open not counted", e);
-    });
+    }, [session, match, targets, keyOf, wakes]);
 }

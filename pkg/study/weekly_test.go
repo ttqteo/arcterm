@@ -20,8 +20,7 @@ func seedDay(t *testing.T, v Vault, day time.Time, c Day) {
 	t.Helper()
 	for field, n := range map[string]int{
 		FieldMessages: c.Messages, FieldEnglish: c.English, FieldMistakes: c.Mistakes, FieldReplies: c.Replies,
-		FieldViOpened: c.ViOpened, FieldShortOpened: c.ShortOpened, FieldLookups: c.Lookups, FieldPractice: c.Practice,
-		FieldReads: c.Reads,
+		FieldLookups: c.Lookups, FieldPractice: c.Practice, FieldReads: c.Reads,
 	} {
 		if err := v.Count(day, field, n); err != nil {
 			t.Fatal(err)
@@ -64,7 +63,7 @@ var (
 func TestWeeklyMondayMovesTheLevelAndWritesTheRecap(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1)) // 0.4 mistakes per message, 0.1 and 0.1 per reply: up
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1)) // 0.4 mistakes per message, 0.1 lookups per reply: up
 
 	clock.t = monday14
 	recap, err := v.RunWeekly()
@@ -106,7 +105,7 @@ func TestWeeklyMovesDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.t = tue8
-	seedDay(t, v, tue8, week(20, 20, 40, 10, 0, 0)) // 2 mistakes per message
+	seedDay(t, v, tue8, week(20, 20, 40, 10, 0)) // 2 mistakes per message
 
 	clock.t = monday14
 	recap, err := v.RunWeekly()
@@ -124,7 +123,7 @@ func TestWeeklyMovesDown(t *testing.T) {
 func TestWeeklyKeepsOnTooFewMessagesAndStillMakesARecap(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(9, 9, 0, 9, 0, 0)) // perfect, but only nine messages
+	seedDay(t, v, tue8, week(9, 9, 0, 9, 0)) // perfect, but only nine messages
 
 	clock.t = monday14
 	recap, err := v.RunWeekly()
@@ -143,9 +142,9 @@ func TestWeeklyKeepsOnTooFewMessagesAndStillMakesARecap(t *testing.T) {
 func TestWeeklyOnlyReadsLastWeeksCounters(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(5, 5, 0, 5, 0, 0)) // last week: too few messages
-	seedDay(t, v, monday14, week(40, 40, 0, 20, 0, 0))
-	seedDay(t, v, at(2026, time.December, 6, 23, 0), week(40, 40, 0, 20, 0, 0)) // the Sunday before: also not last week
+	seedDay(t, v, tue8, week(5, 5, 0, 5, 0)) // last week: too few messages
+	seedDay(t, v, monday14, week(40, 40, 0, 20, 0))
+	seedDay(t, v, at(2026, time.December, 6, 23, 0), week(40, 40, 0, 20, 0)) // the Sunday before: also not last week
 
 	clock.t = monday14
 	recap, err := v.RunWeekly()
@@ -160,7 +159,7 @@ func TestWeeklyOnlyReadsLastWeeksCounters(t *testing.T) {
 func TestWeeklyRunsOncePerWeek(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1))
 
 	clock.t = monday14
 	if recap, err := v.RunWeekly(); err != nil || recap == nil {
@@ -183,7 +182,7 @@ func TestWeeklyRunsOncePerWeek(t *testing.T) {
 func TestWeeklyRunsOnALaterDayWhenMondayWasMissed(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1))
 
 	clock.t = at(2026, time.December, 17, 16, 30) // Thursday of W51, the first open that week
 	recap, err := v.RunWeekly()
@@ -198,7 +197,7 @@ func TestWeeklyRunsOnALaterDayWhenMondayWasMissed(t *testing.T) {
 func TestWeeklyTheNextWeekRunsAgain(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1))
 	clock.t = monday14
 	if recap, err := v.RunWeekly(); err != nil || recap == nil {
 		t.Fatalf("first run = %v, %v", recap, err)
@@ -206,7 +205,7 @@ func TestWeeklyTheNextWeekRunsAgain(t *testing.T) {
 
 	tue15 := at(2026, time.December, 15, 10, 0)
 	clock.t = tue15
-	seedDay(t, v, tue15, week(20, 20, 40, 10, 0, 0)) // a bad week
+	seedDay(t, v, tue15, week(20, 20, 40, 10, 0)) // a bad week
 
 	clock.t = at(2026, time.December, 21, 9, 0)
 	recap, err := v.RunWeekly()
@@ -224,7 +223,7 @@ func TestWeeklyTheNextWeekRunsAgain(t *testing.T) {
 func TestWeeklyDoesNothingWhenThatWeeksRecapFileExists(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1))
 
 	// another machine ran it and the vault synced the recap, but not yet state.json
 	theirs := wshrpc.StudyRecap{Week: "2026-W51", From: "2026-12-07", To: "2026-12-13", OldLevel: "Easy", NewLevel: "Medium", Reason: "theirs"}
@@ -245,7 +244,7 @@ func TestWeeklyDoesNothingWhenThatWeeksRecapFileExists(t *testing.T) {
 func TestWeeklyDoesNothingWhenLastRecapWeekNamesTheWeek(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1))
 	state := `{"englishOnly":true,"level":"Easy","lastRecapWeek":"2026-W51"}`
 	if err := os.WriteFile(filepath.Join(v.Dir, "state.json"), []byte(state), 0o644); err != nil {
 		t.Fatal(err)
@@ -282,7 +281,7 @@ func TestWeeklyAcrossTheNewYear(t *testing.T) {
 	v, clock := newTestVault(t)
 	dec31 := at(2026, time.December, 31, 10, 0)
 	clock.t = dec31
-	seedDay(t, v, dec31, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, dec31, week(20, 20, 8, 10, 1))
 	clock.t = at(2027, time.January, 4, 9, 0) // Monday of 2027-W01
 	recap, err := v.RunWeekly()
 	if err != nil || recap == nil {
@@ -315,7 +314,7 @@ func TestWeeklyRecapNamesTheTopMistakesOfThatWeek(t *testing.T) {
 	log(tue8, "plural", 1)
 	log(tue8, "tense", 1)
 	log(tue8, "preposition", 1)
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1))
 
 	clock.t = monday14
 	recap, err := v.RunWeekly()
@@ -356,7 +355,7 @@ func TestWeeklyRecapKeepsTenWordsAddedThatWeekLookedUpFirst(t *testing.T) {
 	if err := v.AddLookup(wshrpc.StudyWord{Word: "trade-off", Vi: "đánh đổi"}); err != nil {
 		t.Fatal(err)
 	}
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1))
 
 	clock.t = monday14
 	recap, err := v.RunWeekly()
@@ -412,14 +411,14 @@ func TestWeeklyOverviewNumbersAndCharts(t *testing.T) {
 	v, clock := newTestVault(t)
 	// last week (W50): 8 of 10 messages in English, 4 mistakes, 5 replies
 	clock.t = tue8
-	seedDay(t, v, tue8, Day{Messages: 10, English: 8, Mistakes: 4, Replies: 5, ViOpened: 1, Practice: 1})
-	// the Monday run: M/E 0.5 and V/R 0.2 sit on the bounds, so Easy moves up to Medium
+	seedDay(t, v, tue8, Day{Messages: 10, English: 8, Mistakes: 4, Replies: 5, Lookups: 1, Practice: 1})
+	// the Monday run: M/E 0.5 and L/R 0.2 sit on the bounds, so Easy moves up to Medium
 	clock.t = monday14
 	if recap, err := v.RunWeekly(); err != nil || recap == nil || recap.NewLevel != wshrpc.StudyLevel_Medium {
 		t.Fatalf("RunWeekly = %+v, %v", recap, err)
 	}
-	// this week (W51): 5 of 10 in English, 10 mistakes, 6 replies, 2 opened; practice on two days
-	seedDay(t, v, monday14, Day{Messages: 10, English: 5, Mistakes: 10, Replies: 6, ViOpened: 2, Practice: 3})
+	// this week (W51): 5 of 10 in English, 10 mistakes, 6 replies; practice on two days
+	seedDay(t, v, monday14, Day{Messages: 10, English: 5, Mistakes: 10, Replies: 6, Practice: 3})
 	tue15 := at(2026, time.December, 15, 9, 0)
 	seedDay(t, v, tue15, Day{Practice: 1})
 	clock.t = at(2026, time.December, 16, 10, 0)
@@ -441,8 +440,8 @@ func TestWeeklyOverviewNumbersAndCharts(t *testing.T) {
 	if !near(ov.MistakesPerMsg, 2) || !near(ov.MistakesPerMsgLast, 0.5) {
 		t.Errorf("MistakesPerMsg = %v (last %v), want 2 (last 0.5)", ov.MistakesPerMsg, ov.MistakesPerMsgLast)
 	}
-	if ov.ViOpened != 2 || ov.Replies != 6 {
-		t.Errorf("ViOpened %d of %d replies, want 2 of 6 (this week only)", ov.ViOpened, ov.Replies)
+	if ov.Replies != 6 {
+		t.Errorf("Replies = %d, want 6 (this week only)", ov.Replies)
 	}
 	if ov.PracticeDays != 2 {
 		t.Errorf("PracticeDays = %d, want the 2 days this week with practice", ov.PracticeDays)
@@ -506,14 +505,14 @@ func TestOverviewReadDays(t *testing.T) {
 func TestWeeklyOverviewListsOlderRecapsNewestFirst(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = tue8
-	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
+	seedDay(t, v, tue8, week(20, 20, 8, 10, 1))
 	clock.t = monday14
 	if r, err := v.RunWeekly(); err != nil || r == nil { // W51: Easy to Medium
 		t.Fatalf("W51 = %v, %v", r, err)
 	}
 	tue15 := at(2026, time.December, 15, 10, 0)
 	clock.t = tue15
-	seedDay(t, v, tue15, week(20, 20, 40, 10, 0, 0))
+	seedDay(t, v, tue15, week(20, 20, 40, 10, 0))
 	clock.t = at(2026, time.December, 21, 9, 0)
 	if r, err := v.RunWeekly(); err != nil || r == nil { // W52: Medium to Easy
 		t.Fatalf("W52 = %v, %v", r, err)

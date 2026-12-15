@@ -227,12 +227,10 @@ func TestParseNoteAReadingKeepsTenWordsAtMost(t *testing.T) {
 }
 
 func TestParseNoteAReply(t *testing.T) {
-	answer := `SHORT: The build fails because zig is not on PATH. I added it to the Taskfile. Do you want to keep the debug symbols?
-VI: Build lỗi vì zig không có trong PATH. Tôi đã thêm nó vào Taskfile. Bạn có muốn giữ debug symbols không?
-WORD: flaky | không ổn định | adjective | /ˈfleɪki/ | The test is flaky on Windows.
+	answer := `WORD: flaky | không ổn định | adjective | /ˈfleɪki/ | The test is flaky on Windows.
 WORD: heads-up | lời báo trước | noun | /ˈhedz ʌp/ | Just a heads-up: the installer is bigger now.`
 	note, ok := ParseNote("reply", answer)
-	if !ok || note.Kind != "reply" || note.State != "done" || !strings.HasPrefix(note.Short, "The build fails") || !strings.HasPrefix(note.Vi, "Build lỗi") {
+	if !ok || note.Kind != "reply" || note.State != "done" || note.Short != "" || note.Vi != "" {
 		t.Fatalf("note = %#v %v", note, ok)
 	}
 	if len(note.Words) != 2 || note.Words[0].Word != "flaky" || note.Words[0].Source != "reply" || note.Words[1].Sentence != "Just a heads-up: the installer is bigger now." {
@@ -240,28 +238,22 @@ WORD: heads-up | lời báo trước | noun | /ˈhedz ʌp/ | Just a heads-up: th
 	}
 }
 
-func TestParseNoteAReplyWithNoWordLines(t *testing.T) {
-	note, ok := ParseNote("reply", "SHORT: Done. The tests pass.\nVI: Xong. Test đã qua.")
-	if !ok || len(note.Words) != 0 || note.Short != "Done. The tests pass." || note.Vi != "Xong. Test đã qua." {
-		t.Fatalf("note = %#v %v", note, ok)
+func TestParseNoteAReplyWithNoWordIsDone(t *testing.T) {
+	for _, answer := range []string{"NONE", "SHORT: Done. The tests pass.\nVI: Xong. Test đã qua."} {
+		note, ok := ParseNote("reply", answer)
+		if !ok || note.State != "done" || len(note.Words) != 0 || note.Short != "" || note.Vi != "" {
+			t.Errorf("ParseNote(reply, %q) = %#v %v, want done with no word and no summary", answer, note, ok)
+		}
 	}
 }
 
-func TestParseNoteAReplyKeepsFiveWordsAtMostAndNeedsASummary(t *testing.T) {
+func TestParseNoteAReplyKeepsFiveWordsAtMost(t *testing.T) {
 	var b strings.Builder
-	b.WriteString("SHORT: s\nVI: v\n")
 	for i := 0; i < 8; i++ {
 		b.WriteString("WORD: word" + string(rune('a'+i)) + " | nghĩa | noun | /x/ | A sentence.\n")
 	}
 	if note, ok := ParseNote("reply", b.String()); !ok || len(note.Words) != 5 {
 		t.Errorf("words = %d, want 5", len(note.Words))
-	}
-	if note, ok := ParseNote("reply", "WORD: stale | cũ | adjective | /steɪl/ | Stale entries linger."); ok {
-		t.Errorf("words with no summary = %#v, want not ok", note)
-	}
-	// one of the two rows is enough to draw
-	if _, ok := ParseNote("reply", "VI: v"); !ok {
-		t.Error("a reply with only VI is not ok")
 	}
 }
 
@@ -402,7 +394,7 @@ VI: v`
 		t.Errorf("the old line = %#v, want no definition", w)
 	}
 
-	reply := "SHORT: s\nVI: v\nWORD: flaky | sometimes fails | unreliable | không ổn định | adjective | /ˈfleɪki/ | The test is flaky."
+	reply := "WORD: flaky | sometimes fails | unreliable | không ổn định | adjective | /ˈfleɪki/ | The test is flaky."
 	note, ok = ParseNote("reply", reply)
 	if !ok || len(note.Words) != 1 || note.Words[0].Def != "sometimes fails" || note.Words[0].Syn != "unreliable" || note.Words[0].Source != "reply" {
 		t.Errorf("a reply's words = %#v %v", note.Words, ok)
@@ -411,7 +403,7 @@ VI: v`
 
 func TestParseNoteCutsALongSentence(t *testing.T) {
 	long := strings.Repeat("word ", 100)
-	note, ok := ParseNote("reply", "SHORT: s\nWORD: stale | cũ | adjective | /x/ | "+long)
+	note, ok := ParseNote("reply", "WORD: stale | cũ | adjective | /x/ | "+long)
 	if !ok || len([]rune(note.Words[0].Sentence)) > noteSentenceRunes+1 {
 		t.Fatalf("sentence of %d runes", len([]rune(note.Words[0].Sentence)))
 	}
@@ -563,7 +555,7 @@ func TestParseNoteAReadingTip(t *testing.T) {
 		t.Errorf("a TIP alone = %#v, want not ok", note)
 	}
 	// the other kinds take no TIP
-	if note, _ := ParseNote("reply", "SHORT: s\nTIP: skim"); note.Tip != nil {
+	if note, _ := ParseNote("reply", "WORD: stale | cũ | adjective | /x/ | x\nTIP: skim"); note.Tip != nil {
 		t.Errorf("a reply with a TIP line = %#v", note.Tip)
 	}
 }

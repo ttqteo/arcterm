@@ -4,8 +4,8 @@
 // What English study mode draws in Chat (docs/superpowers/specs/2026-12-09-english-study-mode-design.md, board
 // Chat.dc.html items 1-7 and Toggle.dc.html's thin line). Each is a row of its own beside the item it belongs to, as the
 // judge's line is (chatjudgeline.tsx), never inside the item's cached element: the toggle line over a message, the
-// correction box or the Reading card under a message of yours (right-aligned to its bubble), the two folded summaries
-// under a reply. What each draws is chatstudy.ts's noteDraw; the notes and the asks are chatstudystore.ts's.
+// correction box or the Reading card under a message of yours (right-aligned to its bubble), Listen under a reply. What
+// each draws is chatstudy.ts's noteDraw; the notes and the asks are chatstudystore.ts's.
 //
 // Motion: a row that arrives while Chat is open opens its height on the spring and fades in on the micro ease; one read
 // back with the session (a remount, a reopened app) is drawn at once. `Checking your English` and the box that replaces
@@ -20,9 +20,9 @@
 // [data-chat-study-say] (one phrase), [data-chat-study-fix] with [data-chat-study-tip] (data-mode full or chip, data-tip the
 // tip id), [data-chat-study-tip-chip] (aria-expanded), [data-chat-study-tip-text] and [data-chat-study-more] (data-tip),
 // [data-chat-study-reading], [data-chat-study-word], [data-chat-study-read-tip] with [data-chat-study-read-sentence] and
-// [data-chat-study-bold], [data-chat-study-summary] (the item it is under) and [data-chat-study-fold] (short or vi) with
-// [data-chat-study-fold-text] once open, and [data-chat-study-listen] (data-state idle or playing) under a reply: Listen
-// reads the reply's text blocks aloud, and the block being read wears [data-study-speaking].
+// [data-chat-study-bold] and the card's [data-chat-study-fold] (short or vi) with [data-chat-study-fold-text] once open,
+// and [data-chat-study-reply] (the reply it is under) holding [data-chat-study-listen] (data-state idle or playing):
+// Listen reads the reply's text blocks aloud, and the block being read wears [data-study-speaking].
 
 import { MOTION, springReveal, turnTransition } from "@/app/element/motiontokens";
 import { pageHidden } from "@/app/element/pagehidden";
@@ -38,9 +38,9 @@ import { CardSlot, FOCUS_RING } from "../agents/chatbrainstormparts";
 import { replyBlocks } from "../agents/chatfocusreadview";
 import { cannotSpeak, useSpeechVoices } from "../agents/translatespeech";
 import type { BoxRow, FixTip, ReadTipDraw, StudyDraw } from "./chatstudy";
-import { countStudyOpen, type ChatStudyDraw, type SummaryDraw } from "./chatstudystore";
+import type { ChatStudyDraw } from "./chatstudystore";
 import { speechParts } from "./studylisten";
-import { listeningAtom, startListening, stopListening } from "./studylistenstore";
+import { chatListenOnAtom, listeningAtom, REPLY_OWNER, startListening, stopListening } from "./studylistenstore";
 
 // `More` on a tip: Tips, scrolled to and ringed at that tip, through the one router
 function openTip(model: AgentsViewModel, tip: string): void {
@@ -99,8 +99,6 @@ export function chatStudyAfter(
                   key={`study-reply:${itemKey}`}
                   itemKey={itemKey}
                   session={study.session}
-                  noteKey={reply.key}
-                  draw={reply.draw}
                   fresh={reply.fresh}
                   gap={gap}
               />,
@@ -203,7 +201,7 @@ const StudyYou = memo(function StudyYou({
     }
     return (
         <AnimatePresence>
-            {draw != null && draw.kind !== "summary" ? (
+            {draw != null ? (
                 <StudyShell
                     key="row"
                     opens={(fresh || wasAbsent.current) && !pageHidden()}
@@ -496,57 +494,37 @@ function ReadingTip({ tip, onMore }: { tip: ReadTipDraw; onMore: ((tip: string) 
     );
 }
 
-// the rows under a study reply: the two summaries, folded until pressed, and Listen
+// the row under a study reply: Listen, while Settings → Appearance → Chat's Listen switch is on
 const StudyReply = memo(function StudyReply({
     itemKey,
     session,
-    noteKey,
-    draw,
     fresh,
     gap,
 }: {
     itemKey: string;
     session: string;
-    noteKey: string;
-    draw: SummaryDraw | null;
     fresh: boolean;
     gap: number;
 }) {
     const reduce = useReducedMotion() ?? false;
-    const wasAbsent = useRef(false);
-    if (draw == null) {
-        wasAbsent.current = true;
+    const on = useAtomValue(chatListenOnAtom);
+    // a row the switch brings back opens on the spring, as one that just arrived does
+    const wasOff = useRef(false);
+    if (!on) {
+        wasOff.current = true;
     }
     return (
         <AnimatePresence>
-            {draw != null ? (
+            {on ? (
                 <StudyShell
                     key="row"
-                    opens={(fresh || wasAbsent.current) && !pageHidden()}
+                    opens={(fresh || wasOff.current) && !pageHidden()}
                     gap={gap}
                     margin={UNDER_MESSAGE - gap}
                     reduce={reduce}
-                    attrs={{ "data-chat-study-summary": itemKey }}
+                    attrs={{ "data-chat-study-reply": itemKey }}
                 >
-                    <div className="flex max-w-[640px] flex-col gap-[2px] border-t border-edge-faint pt-2">
-                        {draw.short != null ? (
-                            <SummaryFold
-                                id="short"
-                                label="In short"
-                                text={draw.short}
-                                onOpen={() => countStudyOpen(session, noteKey, "short-opened")}
-                            />
-                        ) : null}
-                        {draw.vi != null ? (
-                            <SummaryFold
-                                id="vi"
-                                label="Tóm tắt tiếng Việt"
-                                text={draw.vi}
-                                onOpen={() => countStudyOpen(session, noteKey, "vi-opened")}
-                            />
-                        ) : null}
-                        <ListenRow owner={`reply:${session}:${itemKey}`} itemKey={itemKey} />
-                    </div>
+                    <ListenRow owner={`${REPLY_OWNER}${session}:${itemKey}`} itemKey={itemKey} />
                 </StudyShell>
             ) : null}
         </AnimatePresence>
@@ -556,7 +534,7 @@ const StudyReply = memo(function StudyReply({
 // the attribute the block being read wears: tailwindsetup.css tints it
 const SPEAKING = "data-study-speaking";
 
-/** `Listen`, the third control under a reply: reads its text blocks aloud one after another (studylistenstore.ts), the
+/** `Listen`, under a reply: reads its text blocks aloud one after another (studylistenstore.ts), the
  *  block being read tinted, and reads `Stop` while this reply is the one being read. One reply reads at a time in the
  *  whole app, so the state is the player's (`listeningAtom`), not this button's: another reply's Listen, or other speech,
  *  ends this reading and the button follows. Like Today's Listen it is aria-disabled rather than disabled when it cannot
@@ -613,10 +591,10 @@ function ListenRow({ owner, itemKey }: { owner: string; itemKey: string }) {
     );
 }
 
-/** A `›` row that opens in place into its text on the spring; closed by default, and its open state local, since a fold is
- *  a glance. The brainstorm cards' Fold (chatbrainstormparts.tsx) draws a list of ✓ rows, so this is its twin for a
- *  paragraph. `onOpen` is called as it opens, not as it closes. */
-function SummaryFold({ id, label, text, onOpen }: { id: string; label: string; text: string; onOpen?: () => void }) {
+/** A `›` row of the Reading card that opens in place into its text on the spring; closed by default, and its open state
+ *  local, since a fold is a glance. The brainstorm cards' Fold (chatbrainstormparts.tsx) draws a list of ✓ rows, so this
+ *  is its twin for a paragraph. */
+function SummaryFold({ id, label, text }: { id: string; label: string; text: string }) {
     const [open, setOpen] = useState(false);
     // reduced motion skips the spring: the text is there or gone at once
     const part = usePartMotion(springReveal);
@@ -626,12 +604,7 @@ function SummaryFold({ id, label, text, onOpen }: { id: string; label: string; t
                 type="button"
                 data-chat-study-fold={id}
                 aria-expanded={open}
-                onClick={() => {
-                    if (!open) {
-                        onOpen?.();
-                    }
-                    setOpen(!open);
-                }}
+                onClick={() => setOpen(!open)}
                 className={cn(
                     "flex h-[26px] w-fit cursor-pointer items-center gap-[6px] rounded-[4px] border-0 bg-transparent p-0 text-[12.5px] transition-colors duration-[140ms] hover:text-secondary motion-reduce:transition-none",
                     open ? "text-secondary" : "text-muted",

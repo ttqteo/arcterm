@@ -564,13 +564,12 @@ describe("overview text", () => {
         expect(recapActions(up, null)).toEqual({ keep: "Easy", note: null });
     });
 
-    it("words the five tiles of the board", () => {
+    it("words the four tiles of the board", () => {
         const ov = {
             englishpct: 62,
             englishpctlast: 48,
             mistakespermsg: 0.8,
             mistakespermsglast: 1.16,
-            viopened: 3,
             replies: 21,
             practicedays: 4,
             readdays: 2,
@@ -578,7 +577,6 @@ describe("overview text", () => {
         expect(overviewTiles(ov)).toEqual([
             { key: "english", label: "Your messages in English", value: "62%", sub: "this week · 48% last week" },
             { key: "mistakes", label: "Mistakes per message", value: "0.8", sub: "this week · 1.2 last week" },
-            { key: "vi", label: "Vietnamese summaries opened", value: "3 / 21", sub: "replies this week" },
             { key: "practice", label: "Daily practice", value: "4 of 7", sub: "days this week" },
             { key: "reads", label: "Slow reads", value: "2 of 7", sub: "days this week" },
         ]);
@@ -590,11 +588,10 @@ describe("overview text", () => {
             englishpctlast: 48,
             mistakespermsg: 0.8,
             mistakespermsglast: 1.16,
-            viopened: 3,
             replies: 21,
             practicedays: 4,
         } as StudyOverview;
-        expect(overviewTiles(ov)[4]).toEqual({
+        expect(overviewTiles(ov)[3]).toEqual({
             key: "reads",
             label: "Slow reads",
             value: "0 of 7",
@@ -608,7 +605,6 @@ describe("overview text", () => {
             englishpctlast: 0,
             mistakespermsg: 0,
             mistakespermsglast: 0,
-            viopened: 0,
             replies: 0,
             practicedays: 0,
             weeks: [],

@@ -116,7 +116,7 @@ const norm = (p) => String(p ?? "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").
 const sameKeys = (got, want) => JSON.stringify(got.map(norm)) === JSON.stringify(want.map(norm));
 
 export default function (kit) {
-    const { bsFile, bsParts, bsShowTalk, bsTabMeta, bsPublishStatus, bsUntil, polishNap, polishReload, polishWaitFor, skipStep, waitForProjectInConfig, waveService, openPalette, BS_SWITCH } = kit;
+    const { bsFile, bsParts, bsShowTalk, bsTabMeta, bsPublishStatus, bsUntil, polishNap, polishReload, polishWaitFor, skipStep, waitForProjectInConfig, waveService, openPalette, BS_CHIP } = kit;
 
     const fileOf = (ctx, topic) => join(ctx.cwd, ".superpowers", "brainstorm", topic, "brainstorm.json");
     const keyOf = (ctx, topic) => `brainstorm:${fileOf(ctx, topic)}`;
@@ -314,7 +314,8 @@ export default function (kit) {
             // roster's re-attach then reads session:brainstorm off its tab
             await bsPublishStatus(h, ctx.resumed);
             await h.ev(`document.querySelector('[data-agent-row="${ctx.resumed.tabId}"]')?.click()`);
-            const switched = await polishWaitFor(h, `!!${BS_SWITCH}`, 10000);
+            // attached once the tree draws the agent's brainstorm chip: the header lists no Brainstorm while the agent asks
+            const switched = await polishWaitFor(h, `!!${BS_CHIP(ctx.resumed.tabId)}`, 10000);
             // The open question is the rail's Brainstorm tab's (the center holds no pane while the brainstorm talks). The agent's
             // first question opened that tab when the agent took the focus; bsShowTalk finds it shown, or opens and selects it
             const shown = switched && (await bsShowTalk(h, ctx.resumed));

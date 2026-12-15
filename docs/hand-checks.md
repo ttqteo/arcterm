@@ -18,7 +18,7 @@ highest-numbered `hand-checks-N.md` until this file is under 250 lines; when tha
 its lines. Lines in an older part are ticked and removed where they are; a part left empty is deleted and taken off the
 list (its number is not reused).
 
-Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) ·
+Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) ·
 [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
 [part 9](hand-checks-9.md) · [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) ·
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
@@ -38,6 +38,39 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   "Changed" tag sitting on its top-left corner at any zoom (zoom out and in to see it stay the same size). A wheel, a
   press or a key on the canvas should fade the outlines and tags out together, not pop them. With the system's reduced
   motion on, the outlines and tags should show at once with no blink.
+- [ ] (arcterm) **A long reply's sections stand apart outside Chat** (`remarksectiontitle.ts`, MarkdownMessage
+  `sections`; Chat is the `chat-sections` scenario, the other places were not opened). Find a reply with a `**Checks**`
+  line or a `##` heading in each: a council seat's message and the Summary's final proposal, a pair's relay row, the
+  rail's side chat answer, the compact transcript, an agent card's feed and the Jarvis lead's transcript. Each title has
+  clear space above it (20px), the first line of a reply none; a memory card or a plan preview keeps its tight gaps.
+  While a reply streams in, a bold line drops into place once its closing `**` arrives (no motion, by design).
+- [ ] (arcterm) **A markdown Preview's right-click menu and Ctrl+A** (`mddoc.tsx`, `mddoccore.tsx`, branch
+  `feat/md-select-menu`; typecheck and lint only, the `md-comments`, `file-quote`, `board-panel` and `file-window`
+  scenarios were updated but stopped before they ran). On an agent showing Chat, open a markdown file in its File tab
+  and select a phrase: nothing floats over it. Right-click the selection: a menu of Comment (c), Quote in chat (q) and
+  Copy; each does what it says. Right-click off the selection: no menu. Click the Preview, press Ctrl+A: only the
+  document is selected, not the tray or the rail; with a comment card in it, Ctrl+C pastes the document without the
+  card's note.
+- [ ] (arcterm) **Listen alone under a study reply, and its switch** (`StudyReply` in `chatstudyview.tsx`,
+  `chatListenOnAtom` in `studylistenstore.ts`, `markArrivals` in `chatstudy.ts`, branch `feat/study-listen-only`; end
+  state seen in the study-chat scenario, motion not traced). With English only on, send a message and wait for a reply
+  that took over 15 s: Listen should open under it on the spring, not snap in, and no In short / Tóm tắt tiếng Việt
+  rows show. Then Settings → Appearance → Chat → Listen under replies off: every Listen row closes on the spring; on
+  again: they open the same way. Press the switch twice fast: the rows end open, at full height.
+- [ ] (arcterm) **A message sent while the sleep loop compacts an agent is kept, and the agent stays awake**
+  (`wshserver_agentsleeploop.go`, `agentctl.NoteSubmit`, the arc mod's `compactnow`; Go and mod tests only, the
+  refusal that queued the compaction was not reproduced). After this build, watch waveapp.log for `agent sleep:
+  compacting "<name>" … before it sleeps` on an idle agent, then send it a message from Chat within the minute: the log
+  should say `took a prompt after its compaction was asked for; it stays awake`, the agent answers, and it does not
+  fall asleep. If Claude Code refuses the compaction, its transcript shows no `<command-name>/compact` row for it.
+- [ ] (arcterm) **A press in a brainstorm's review keeps the review, and the Brainstorm tab lists what waits on you**
+  (`talkInRail` in `brainstormmodel.ts`, `WaitingRows` in `railbrainstormpane.tsx`, branch `fix/rail-review-double`;
+  `brainstorm-rail-chat` steps 4b and 4c check the end states, not yet run). With a done design that has an agent's
+  guess and a changed decision, put Chat in the center and the rail on Brainstorm: under Review the design, "Waiting on
+  you · 2" lists both, newest first, as the review does. Hover a row: it fills. Click it: the review opens in the center
+  with that row open and in view. Press That's right there: the review stays as it was while the agent writes (its
+  working note shows; no Close the design chip; Decided so far and Boards show once). Back in Chat, the list shows only
+  what is left, and goes when nothing is.
 - [ ] (arcterm) **A pinned app's Page favicon shows a real dev server's icon** (`pkg/pagefavicon`, `railiconpicker.tsx`;
   the `services-rail-icon` scenario uses a fixture page with one SVG `<link rel="icon">`, and Go tests cover
   `/favicon.ico` and an SPA that answers every path with its index page). Pin one of your own apps (a Vite app names
@@ -251,222 +284,22 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   path), and a folder click shows it in Files. Open `⋯`: it grows from the button as other menus do, Wrap shows `Alt+Z`
   and a tick when on, Blame shows `B` (press `b` with the menu open), Pin ticks. In the agent panel's File tab at 300 px
   the name never cuts below a few letters; Esc in its menu closes only the menu, not the file.
-- [ ] (arcterm) **The Code view's sticky line is opaque** (`monacotheme.ts`, `editorStickyScroll.background`; unit
-  test only). With `editor:stickyscrollenabled` on, open a long file and scroll inside a function: the pinned `def` /
-  `function` line at the top has a solid ground, and the line under it no longer shows through its text. Switch theme:
-  the band follows the new background.
-- [ ] (arcterm) **Double-click a resize edge for the default size** (`agentrailpanel.tsx` RailResizeGrip,
-  `diffpanel.tsx`, `brainstormrail.tsx`, `codesurface.tsx`, `codeeditorarea.tsx`; typecheck only). Drag each edge to a
-  new size, then double-click it: the right panel's wide tabs go to their default width, the Diff panel to 340 px and its
-  log split back to its default, the brainstorm rail to its first width, the Code sidebar to 280 px, the Code side column
-  to half. Each stays after a reload. A double-click does not leave a half-drag behind.
-- [ ] (arcterm) **Archive and Delete for an open agent** (`agentactions.ts` confirmDeleteAgent, `sessiondelete.ts`
-  canDeleteAgent; `agent-sleep` and `tree-multi-close` passed, but no fixture agent has a transcript, so none shows
-  Delete). On a Claude agent with a few turns, open the header's More menu: Archive (plain, Ctrl+Shift+W), then a red
-  Delete with "to trash". Delete asks, then the agent's tab goes, its row leaves the sidebar, and the session is gone
-  from History and in `~/.arc/trash`. The same Delete is in its sidebar row menu and its board bubble menu. A run's lead
-  or worker, a Pi agent and a terminal show no Delete. Archive's dialog is blue; Ctrl+Shift+T brings the agent back.
-  Once a run lands, its ✓ row in Chat reads `✓ Archive run · N open` and asks a blue Archive run; a lead-less run row's
-  menu has Archive run (plain, not red). A committed agent's Chat chip reads "archive agent" ("lưu trữ agent" in VI).
-- [ ] (arcterm) **Drag Boards and Other in By work** (`agentblocks.ts` insertInOrder, `agenttree.tsx` BlockDivider;
-  `rail-blocks` passed but drags neither). Drag the Boards divider above a work block, then Other to the top: each lands
-  where the accent line showed and stays after a reload. Drag another block below Other: it lands there. A block that asks
-  still rises above an Other dragged to the top. In By project a folder's Boards divider does not drag.
-- [ ] (arcterm) **A board opening: panel closing and the fit** (`agentsurface.tsx` rail effect, `boardcanvas.tsx`
-  `keepOpeningFit`). With the right panel open, open a board from its tree row: the panel folds closed as it does on `d`,
-  and the drawing stays centred and whole while the canvas widens, with no jump at the end. Its chats stay bubbles. Close
-  the board: the panel comes back open.
-- [ ] (arcterm) **The drawings row's ‹ ›** (`boardstrip.tsx` StepButton). On a board with one drawing there are no
-  arrows; when a second drawing lands they fade in beside the row. ‹ is dim on the first drawing, › on the last; a press
-  eases the view to the next drawing and the keyboard stays on the canvas (← → still step).
-- [ ] (arcterm) **Chat's stop button as a plain square** (`chatcomposer.tsx` `[data-chat-stop]`, b73af3249). While an
-  agent works, the stop button is a 12px filled square with no white button around it; hover shows a light background
-  in the 28px area, and Tab shows the focus ring. Check it in a light theme too.
-- [ ] (arcterm) **The context popover's motions** (`chatfooter.tsx` ChipMenu/ContextChip, `chatcontextpopover.tsx`,
-  `ctxbreakdownview.tsx`; written by an Arc run agent, so no CDP and no motion was watched). In Chat, click the ring at the
-  footer's right: the panel fades and scales in from its bottom right corner (about 140 ms), the ring keeps its fill while
-  it is open, and Escape, a click outside or the ring again fades it out at once with the focus back on the ring. Open
-  Memory files: the rows slide open under it (about 360 ms) and the chevron turns 90° with it; fold it and they slide
-  shut; with reduced motion on both snap. On an agent whose folder nothing has read, open it: the head and the percent
-  show at once, a skeleton bar and three skeleton rows stand where the groups will be, and when the read lands (about
-  30 s) they crossfade to the bar and groups without the bar's segments growing in from zero. A group you had open stays
-  open through Refresh. With the popover open, a turn ending moves Messages and the head's figure in place.
-- [ ] (arcterm) **The footer's left part folds in and out** (`chatfooter.tsx` `data-chat-footer-left`, `foldX`; no motion
-  was watched). Open a Chat on an agent in a git folder: after the first token total arrives, "branch · 1.6M tokens" folds
-  in from the left (about 140 ms) without the model, mode and ring jumping. Press Sleep on the agent: the branch and total
-  fold away as the moon words fold in; wake it: they come back the same way. Narrow the Chat: the branch truncates with an
-  ellipsis before anything else moves, and the right group stays on the first row.
-- [ ] (arcterm) **A real /context read from the popover** (`chatcontextpopover.tsx`, `readCtxBreakdown`; the scenario seeds
-  the breakdown, so no headless claude ran). On a Claude agent whose folder has no read yet (a fresh app start), open the
-  ring's popover: the skeleton shows "Reading what fills the …k from Claude Code's /context… about 30 s", then, about 30 s
-  later, the groups: Messages first with "≈", System tools, Memory files, Skills and the rest, each percent of the window.
-  Open the Agent details rail's Context part on the same agent: it already holds the read (no second 30 s). Press
-  Refresh: "Reading…" replaces the read time and the groups stay; press Compact on an awake agent: the popover closes and
-  `/compact` is typed into the terminal.
-- [ ] (arcterm) **The nav rail's Show labels** (`navrail.tsx`, `navrailstore.ts`, `navrailwidth.ts` `navRailNarrow`;
-  unit tests and typecheck only, a run agent runs no CDP). On the Agent surface with a terminal up, right-click the
-  rail's empty space: one item, Show labels, checked. Click it: the rail snaps from 78px to 56px in one frame, the
-  labels go, the terminal grid widens once with no replay or flicker, and hovering an icon shows its name beside it.
-  Right-click Cockpit: the same menu, unchecked; right-click a pinned app: its own Unpin / Move menu. Shrink the window
-  under 900px and widen it again: icons only throughout. Settings → Appearance → Nav rail → Show labels is off with
-  the changed dot; turn it on and the rail snaps back to 78px with its labels. With the right panel dragged to its
-  widest, labels off lets it go 22px wider. Scenario `nav-rail-labels` checks the end states.
-- [ ] (arcterm) **The Agent sidebar is a fixed 320px** (`AGENT_TREE_PX` in `rowfields.ts`, `agenttree.tsx`; unit
-  tests and typecheck only). Turn Tokens or RAM off in Settings → Appearance → Agent sidebar: the sidebar stays 320px
-  and long titles show more words. The right panel's drag still stops with Chat at 420px or more. Scenario
-  `sidebar-columns` (steps 1 and 9) checks the width.
-- [ ] (arcterm) **Closing the last agent of a block drops the block** (`closetab.ts` `dropEmptyBlocks`,
-  `agentgroupstore.ts` `dropEmptyBlocksAfterClose`; unit tests only). By work: make a block with New block… on one
-  agent, then Close agent on it. The block's divider and its name in Move to block go. Close one agent of a block that
-  still holds another: the block stays. The first close also clears the old names: `wsh getmeta -b workspace
-  "session:*"` lists only blocks an open or asleep agent is in.
-- [ ] (arcterm) **Chat's Send is a filled accent square** (`chatcomposer.tsx` `data-chat-send`, `data-chat-stop`; no dev
-  app was up, so not seen). Empty box: the square is dimmed. Type: it turns full accent with the white return arrow.
-  While the agent works: one button only. Empty box: Stop, a white square. Type: Stop folds out and Send folds in
-  at the same spot, with no jump; clear the text and Stop comes back. Esc with text in the box still stops the agent. Asleep: the square widens to Wake and
-  Waking… without its corners jumping. Check a light theme too: the arrow stays readable on the accent.
-- [ ] (arcterm) **New agent's Model button names the model Default runs on** (`launchermodelpicker.tsx`,
-  `launchermodel.ts` launchModelLabel/defaultModelNote, `GetClaudeSettingsModelCommand`; written by an Arc run agent,
-  so no CDP and no motion was watched: the label swap is a text change with no motion of its own). With
-  `"model": "claude-opus-5-5"` in `~/.claude/settings.json`, open New agent on Claude Code: the title row reads
-  `Model: Default · Opus 5.5`, and the first open after an app start may swap from `Model: Default` to it without the row
-  jumping in a way that moves the Close button under the pointer. Open the menu: the Default row reads `Default` with
-  `Opus 5.5 · settings.json` at its right, the check still on Default. Alt+M steps Fable 5.2 → Opus 5.5 → Sonnet 5.5 →
-  Haiku 5.5 → `Default · Opus 5.5`. Launch on Default: the agent's command has no `--model`. Remove the `model` key (or
-  set it to `sonnet`, then to a made-up long id) and reopen the menu without restarting: it reads a bare `Default` and
-  `Claude Code decides` (`Default · Sonnet 5.5`; the long id truncates with its full text on hover). A board's draft
-  chat window's Model button shows the same words.
-- [ ] (arcterm) **Listen reads a study reply aloud, in the real app** (`studylisten.ts`, `studylistenstore.ts`,
-  `chatstudyview.tsx` ListenRow; spec `2026-12-13-study-listen-slow-read-design.md`; the player has only run against a
-  fake `speechSynthesis`, so a real voice was never heard). On a Mac build (WKWebView) and on Windows (WebView2), with
-  English only on and a real study reply of several paragraphs, a list and a code block: press Listen under it. A voice
-  reads the paragraphs in order at an easy pace, the block being read is tinted (it fades in over about 140 ms and snaps
-  out as the next one takes over), code, tables and cards are skipped without a word, a link is said as "link" and a path
-  as its file name, and no sentence is cut off early. The button reads Stop meanwhile; press it: the voice stops at once
-  and the tint goes. Press Listen on a second reply while the first reads: the first ends, the second starts, and the
-  first reply's button is back to Listen. At the end the tint goes by itself. Start Quick translate's Listen during a
-  reading: the reply's reading ends and its button goes back to Listen. On a machine with no English voice the button is
-  greyed and its title says why. Commit: feat(study): Listen under a study reply reads it aloud, block by block.
-- [ ] (arcterm) **The Read tab, with a real long reply** (`studyreadview.tsx`, `studyreadstore.ts`, `read.go`; the
-  scenarios stub every RPC, and no motion was traced). After a day of real study replies with at least one over 150 words
-  of prose, open Study → Read (`g e`, then the Read tab): the header names the project and the day ("A reply in <folder>,
-  from yesterday"), the first part shows and "<k> more parts" stands for the rest. Press Enter on a part: the next part
-  fades in (about 140 ms), the old one drops to the quieter tone at once and the page keeps the new part in view. Press
-  Listen (`l`) on a part, then Next: the voice cuts off and the button goes back to Listen; with the Read tab's Listen
-  playing, the part is tinted too. Select a word in the text and press `w`: a toast, and the word is in Words tagged "you
-  added". Press Next on the last part: the summary box fades in and takes the focus. Type 61 words: the refusal line
-  fades in and Check does not move. Commit: feat(study): the Read tab: one reply, one part at a time, then a
-  one-sentence check.
-- [ ] (arcterm) **A real haiku check of a summary** (`ReadCheck`, `BuildReadCheckCall` in `read.go`, `prompts.go`; the
-  tests stub the model). Write one or two sentences on a real read and press Check (`Ctrl`+`Enter`): the box says
-  "Checking…" for a few seconds, then the result fades in over the box: "You got the main point.", "You got part of it." or
-  "Not quite.", "The main point:" in one plain sentence, a line on what you left out for part and not quite, and up to 3
-  fixes of your English. Try a summary of something else on purpose: it should say "Not quite.". Press Read it again: the
-  whole text appears under the kept result. Check again: the result is replaced, and the Overview's Slow reads tile
-  does not count the day twice. Commit: feat(study): the slow read in wavesrv: keep long replies, pick the day's, check
-  the summary.
-- [ ] (arcterm) **A real long reply is kept, and the next day picks it** (`captureRead` at `StudyHookBegin`,
-  `pickRead`; the tests write the files themselves). Have an agent answer in English only mode with a reply of 150 words
-  or more of prose (not a diff or a log dump): at once the Today card on the Study rail goes from the "Slow read: a long
-  English reply …" line to "Slow read · about <n> min" and the Study tab's dot lights, with no reload; the file is in
-  `<data dir>/study/reads/<today>.json`, and nothing of it in the vault. A reply that is mostly code does not light them.
-  The next day, open Study → Read: the pick is the kept reply nearest 350 words, from yesterday, and it does not change on
-  a second open. Finish a read after midnight: the check is stored and counted in the read's own day. Commit: feat(study):
-  the slow read in wavesrv: keep long replies, pick the day's, check the summary.
-- [ ] (arcterm) **The Slow read card on Today swaps without a jolt** (`studytodayview.tsx` SlowReadCard; scenario
-  `study-rail` step 19, motion not traced). In the Agent rail's Study tab, with a read waiting, then after its check:
-  the card swaps nothing → ready → done on an opacity fade only, and the blocks below it jump by the height difference
-  without a spring. Check that it reads fine in the narrow rail and not janky, and that Read it / See it open the Read
-  tab. The Study tab's dot lights for a read alone and goes when it is checked. Commit: feat(study): the Slow read card on
-  Today, its dot and the Overview's Slow reads.
-- [ ] (arcterm) **A folded By work block keeps its working and unread agents** (`railblocks.ts` agentsKept/keepsOpen;
-  unit tests and rail-blocks step 21 updated, not run live). Fold a block holding a working agent, one with an unread
-  count and an idle read one: the first two stay drawn under the divider, the idle one closes on the spring. When the
-  working one ends, its unread count keeps it; once read and another agent is open, it closes. j/k steps only onto
-  the rows still drawn.
-
-## 2026-12-13
-- [ ] (arcterm) **Sticky heads and tables after the long-Chat restyle fix** (`pinnedpromptbar.tsx` bandRuleFor,
-  `chattable.tsx` measureSoon; measured on a test app only). In a Chat with code blocks, scroll until a code block's
-  head sticks: it sits right under the pinned prompt band, not behind it, and stays there as the band changes to the
-  next prompt. Open a tool step with long output and scroll it: its row sticks under the band too. Tables keep their
-  planned column widths (no column squeezed to a word a line), also in the first Chat opened after the app starts.
-  Commit: perf(chat): opening a long Chat restyles it less.
-- [ ] (arcterm) **Boards in one Boards block, in every mode** (`flatlist.ts` boardsBlock, `railblocks.ts` foldMarks,
-  `agenttree.tsx` BlockDivider and BoardRow; spec `2026-12-13-boards-in-rail-design.md`; scenario `board-groups`
-  rewritten but not run, and no motion traced: the run agent runs no CDP). With 3–4 real boards: By work shows a
-  "Boards" divider (left chevron, board mark, count, rule) after the work blocks and before Other; No grouping shows it
-  after the agent rows; By project shows one at the end of each folder's items, above the folder's terminals. Press its
-  chevron: the boards roll up under it on the spring, leaving the board on the stage and one with an unseen drawing;
-  press again, they open. Fold it in By work, switch to No grouping: still folded. Press twice fast: it ends as a slow
-  press would, no row stuck half-height or invisible. Reduced motion: it folds and opens at once. Each board's second
-  line names the agent that drew it; close that agent: it reads `<name> · closed`, fainter. Drag a board: it reorders
-  inside the Boards block and is refused in a work block; an agent is refused among the boards. With pinned agents, the
-  rule under the pinned block shows only while rows follow it.
-- [ ] (arcterm) **The sidebar's "↓ 1 asking" pill** (`askingjump.ts`, `agenttree.tsx` AskingJump, the Stop hook's
-  `question` flag; branch `feat/asking-below`; scenario `asking-jump` on a fixture roster, motion not traced). Needs the
-  new `wsh` (an installed build). Let a real Claude agent end its reply on a question ("…, A hay B?") and scroll it out
-  of the sidebar's view: the amber pill pops in at the bottom edge (on the spring, from its bottom), at the top edge
-  when the row is above. Click it: the list scrolls smoothly so the row sits in the middle and the agent opens; the pill
-  pops out. Reply to the agent: it no longer counts. An agent that ends on a question inside a folded By work block
-  stays drawn under the fold. Reduced motion: the pill appears at once and the jump does not animate.
-- [ ] (arcterm) **The [lag] line counts time away apart** (`stallwatch.ts` `inUseAt`, `IDLE_MS`; unit tests only).
-  Leave arcterm in front with agents working and lock the screen (Win+L) for 20 minutes: the `[lag]` lines of that time
-  put their slow frames under `idle (no input 2m+)`, and `in use` has few or none. Then read a reply for a minute
-  without touching anything: its frames still count as `in use`. Commit: feat(stallwatch): the [lag] line counts
-  frames with no input apart.
-- [ ] (arcterm) **A click beside a long Chat no longer stutters** (`tailwindsetup.css` `html[data-text-drag]`; measured
-  on a production-React dev app: 0.7 s of slow frames per click beside a 20k-element Chat, then none). Open an agent
-  with a long Chat (Show earlier a few times) and click around the Chat and the tree for a minute: no hitch at each
-  press, and the next `[lag]` lines show few long frames. Then drag a text selection from a reply upward onto the pinned
-  prompt band: the selection still ends on the reply under the band, not on every turn above it. Commit:
-  perf(chat): a press no longer restyles every element of the app.
-- [ ] (arcterm) **A folded By work block keeps the agent open and the ones asking** (`railblocks.ts` foldMarks; branch
-  `feat/fold-keep-focus`; unit tests only). Open an agent in a block, fold the block: its row (and its run's rows) stays
-  under the folded divider while the rest close on the spring. Click an agent in another block: the first one closes.
-  An agent that starts asking inside a folded block opens under it; j/k steps onto it. The folded divider shows no
-  asking badge any more.
-
-## 2026-12-12
-- [ ] (arcterm) **Subagents and background tasks still update in the list and Chat** (`subagentsAtomFor`,
-  `backgroundTasksAtomFor`, `compactionsAtomFor`, `samePlain` in `subagentsstore.ts`; `sameWaits` in the tree; branch
-  `perf/agent-maps`, no CDP run). With an agent that starts a subagent and a background shell task: its sidebar row
-  shows the subagent working and then done, the Chat background line counts the task and clears when it ends, a
-  `wsh agents wait <tab>` nests the waiter under its target and un-nests when the wait ends. After 30 minutes with
-  10+ agents, `[lag]` long frames stay well under the 1.18.8 numbers (233 per 10 min at the worst).
-- [ ] (arcterm) **A board on its own has its own panel** (`boardrail.tsx`, `railowner.ts`, `panelBoard` in
-  `boardbubbles.ts`; run be3a3b16, its `board-panel` scenario written but never run, no CDP in the run). Focus an agent
-  of project A, then open a board of project B that has no live bubble (its agent closed) from its row: the right
-  panel has only Files, listing B's root; double-click a file: it opens as a file tab, with no Comment or Quote on a
-  selection and no Open in Diff, and the focus stays on A. `d` folds and opens it. Close the board: A's panel is back
-  on the tab it was on. Watch the swap between the two panels frame by frame (motion-trace): the width may snap from
-  the agent's file width to Files' 300px, the same snap a tab change makes; any other jump is a bug.
-- [ ] (arcterm) **Opening a board attaches no agent; the account stays under a bubble's full Chat** (`openBoard`'s
-  `attach` in `boardsplitstore.ts`, `noAccount={inBubble}` in `chatcomposer.tsx`; branch fix/chat-account-board, scenarios
-  `boards-split` 1b and `boards-library` 8 updated but not run). With an agent that drew a board in focus, open the board
-  from its tree row, Library's Open on Agent and the header's switcher: the board shows, no bubble joins its corner, and
-  the agent stays in focus. Open on the card the agent's draw ended in: that agent becomes the board's bubble. Drag an
-  agent onto the board: it becomes a bubble. Then, with the board still open, look at that bubble's Chat wherever it
-  shows wide (not in the bubble's 400 px window; the board chip beside Send is there): the account name sits left of
-  the model under the box. In the bubble's window: no account.
-- [ ] (arcterm) **A woken agent keeps its /effort; a run takes `--reasoning`** (`WithSessionEffort` in
-  `pkg/blockcontroller/agenteffort.go`, `RunAgentOptions` in `pkg/jarvis/runexec.go`; c6d70f4d6, not tried in the app).
-  In a Claude agent type `/effort max`, Sleep it, Wake it: Chat's model chip reads max on its next turn and its
-  block's `cmd:args` end with `--effort max`. `/effort auto` then Sleep/Wake: no `--effort` is left. Then
-  `wsh runs start "say hi" --reasoning max`: the run's agent's `cmd:args` carry `--effort max` and its chip reads max.
-  Since 13eb55eae a restart pins it too: with an agent on `/effort max` still running, quit and reopen arcterm (or
-  install a build); the restored `claude.exe`'s command line ends with `--effort max`. Since the replies' level is
-  read too, set an agent's effort in Claude Code itself (its own effort control, no `/effort`), let it answer once,
-  Sleep and Wake it: it comes back on that level. From an agent, `wsh agents send <worker> "/effort max"` fails with
-  `EC-SLASH-COMMAND` and nothing reaches the worker.
-- [ ] (arcterm) **By work: boards and councils are loose rows again** (`flatlist.ts` blockRows; not seen in the app).
-  In the Agent list, By work: no "Boards" or "Councils" divider; each board and council is a row of its own under the
-  pinned agents and above the first block, a board's bubbles still under it. Drag a board among those rows: it moves;
-  drag it into a block: refused.
-- [ ] (arcterm) **Clicking the for-later ribbon clears the mark** (`LaterMark` in `agenttree.tsx`; not seen in the
-  app). Mark an agent for later, hover its ribbon: it drops a little longer and the pointer is a hand. Click it: the
-  mark goes, the row is not selected, a "Later mark cleared" toast's Undo brings it back with its old "marked … ago".
-  A sleeping agent with a mark: hover the row, the × sits left of the ribbon and each takes its own click.
-- [ ] (arcterm) **`c` copies a Chat selection** (`chatquotemenu.tsx`; not tried in the app). Select text in Chat: the
-  bar reads ↩ q, copy c, ask a. Press `c`: the copy button shows its check and the clipboard holds the text; Ctrl+C
-  does the same. In the chat box, `c` still types a c.
+- [ ] (arcterm) **Archive asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `archiveAsks`;
+  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Archive, press Ctrl+Shift+W on
+  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
+  with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
+  their dialog.
+- [ ] (arcterm) **Chat reads in a wider column** (`--container-read` 880px, `--container-readbox` 840px in
+  `tailwindsetup.css`; not tried in the app). In a wide Chat the text and the message box are wider, the box 20px in
+  from the text on each side. Skim and Focus read sit side by side from a 1032px pane and stack below it, and the text
+  never runs under the stacked pill as the pane narrows. A sleeping agent, Sessions, Pair, Peer and Held match Chat.
+- [ ] (arcterm) **New agent with a task starts in the background** (`launchfocus.ts`, `launchermodal.tsx`; the CDP
+  scenario `new-agent-background` drives it with a node stand-in, not a real harness). With an agent in view, start
+  Claude Code from New agent with a task: you stay on that agent, a toast reads `Started "<task's first line>"` with
+  Open, and the new row works on the task. Open it a minute later: its conversation shows the task taken and answered.
+  Start one with an empty Task: it opens at once, the cursor in its terminal.
+- [ ] (arcterm) **Brainstorm leaves the header switch while the agent asks** (`agentheader.tsx`,
+  `switchListsBrainstorm`; end state in CDP, motion not traced). Start a brainstorm: the switch stays Chat · Terminal
+  from the start, with no Brainstorm showing for a moment and going. A part link in the rail's Brainstorm tab opens the
+  design in the center: Brainstorm joins the switch, pressed, and the fill slides to it; Esc takes it away again, the
+  fill back on Chat. Once the design is done, Brainstorm is back, not pressed; a click puts the review in the center.
