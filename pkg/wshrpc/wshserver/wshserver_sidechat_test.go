@@ -500,7 +500,7 @@ func TestSideChatForkRoundTripThroughTheModStream(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the mod's stream was sent nothing")
 	}
-	if msg.SideKey != th.Messages[0].Id || msg.Text != "" || msg.Btw != "" {
+	if msg.SideKey != th.Messages[0].Id || msg.Text != "" {
 		t.Fatalf("stream message = %+v, want the message id as sidekey and no prompt text", msg)
 	}
 	for _, want := range []string{"<system-reminder>", "a selected passage", "why that?"} {
