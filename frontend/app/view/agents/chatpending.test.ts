@@ -80,8 +80,8 @@ describe("droppedIds", () => {
     });
 
     it("leaves a command's card and a message with no count to measure from", () => {
-        const btw: PendingMessage = { ...at("q", 1, 0), kind: "btw" };
-        expect(droppedIds([btw, at("l", 1, undefined)], [notSent])).toEqual([]);
+        const panel: PendingMessage = { ...at("q", 1, 0), kind: "panel" };
+        expect(droppedIds([panel, at("l", 1, undefined)], [notSent])).toEqual([]);
     });
 });
 
@@ -221,8 +221,10 @@ describe("btwQuestion and pendingKind", () => {
         expect(btwQuestion("btw q")).toBeNull();
     });
 
-    it("is btw for a side question and panel for a bare panel command; nothing for the rest", () => {
-        expect(pendingKind("/btw which file?")).toBe("btw");
+    // a /btw is asked of wavesrv's side chat and answered in the rail's Ask tab: Chat holds nothing for it
+    it("has no kind for a side question, and panel for a bare panel command; nothing for the rest", () => {
+        expect(pendingKind("/btw which file?")).toBeUndefined();
+        expect(pendingKind("/btw")).toBeUndefined();
         expect(pendingKind("/config")).toBe("panel");
         expect(pendingKind("/usage\n")).toBe("panel");
         expect(pendingKind("/model opus")).toBeUndefined();
@@ -271,8 +273,8 @@ describe("pendingStill", () => {
         expect(pendingStill([p()], [user("hello")], 1000 + 201_000, null)).toHaveLength(1);
         expect(pendingStill([p()], [user("hello")], 1000 + PENDING_MAX_MS, null)).toHaveLength(1);
     });
-    it("keeps a side question or an open panel while the agent sits idle, up to PENDING_MAX_MS", () => {
-        for (const kind of ["btw", "panel", "bash"] as const) {
+    it("keeps an open panel or a running command while the agent sits idle, up to PENDING_MAX_MS", () => {
+        for (const kind of ["panel", "bash"] as const) {
             const q = p({ kind, text: "/config", seen: 0 });
             expect(pendingStill([q], [], 3000 + PENDING_IDLE_MS + 1, 3000)).toHaveLength(1);
             expect(pendingStill([q], [], 1000 + PENDING_MAX_MS, 3000)).toEqual([]);
@@ -382,14 +384,17 @@ describe("pendingMessage and the line under it", () => {
     });
     it("has no line for commands alone, nor for nothing pending", () => {
         expect(
-            pendingLine([pendingMessage("p9", "/btw why", entries, 1_000, true)], "Starting Claude Code…")
+            pendingLine([pendingMessage("p9", "/config", entries, 1_000, true)], "Starting Claude Code…")
         ).toBeNull();
         expect(pendingLine([])).toBeNull();
     });
     it("counts no command card as a queued bubble", () => {
-        const p = pendingMessage("p4", "/btw why", entries, 1_000, true);
-        expect(p.kind).toBe("btw");
+        const p = pendingMessage("p4", "/config", entries, 1_000, true);
+        expect(p.kind).toBe("panel");
         expect(queuedBubbleUp([p])).toBe(false);
+    });
+    it("gives a /btw no kind: it is asked of the side chat and leaves no pending message", () => {
+        expect(pendingMessage("p10", "/btw why", entries, 1_000, true).kind).toBeUndefined();
     });
     it("records how often the transcript already held the text, and when it was sent", () => {
         const held: AgentEntry[] = [{ kind: "user", text: "again" } as AgentEntry];
@@ -549,9 +554,13 @@ describe("pendsAsBubble", () => {
         expect(pendsAsBubble("  /model opus\n")).toBe(false);
     });
 
-    it("is true for a side question and a bare panel command, which the chat shows until their row lands", () => {
-        expect(pendsAsBubble("/btw which file?")).toBe(true);
+    it("is true for a bare panel command, which the chat shows until its row lands", () => {
         expect(pendsAsBubble("/config")).toBe(true);
+    });
+
+    // a /btw goes to the side chat, where its answer is drawn: nothing of it stands in Chat
+    it("is false for a /btw, with its question or without", () => {
+        expect(pendsAsBubble("/btw which file?")).toBe(false);
         expect(pendsAsBubble("/btw")).toBe(false);
     });
 
