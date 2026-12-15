@@ -26,7 +26,9 @@ import {
 import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { fileTotals } from "./agentrailmodel";
 import type { AgentsViewModel } from "./agents";
-import { ReviewBox, reviewTitle } from "./changedfilelist";
+import { CommentCountBadge, ReviewBox, reviewTitle } from "./changedfilelist";
+import type { BatchSource } from "./diffcomments";
+import type { DiffPairRefs } from "./diffcontent";
 import { DIFF_NOTES, DiffHunks } from "./diffhunks";
 import { ignoreWsAtom } from "./diffoptions";
 import { statusColor, type GitChange } from "./gitstatus";
@@ -46,7 +48,8 @@ import {
     toggleChangesFolder,
     type ChangesSource,
 } from "./railchangesstore";
-import { viewReviewSubject, type RailChangesView } from "./railchangesview";
+import { viewPairRefs, viewReviewSubject, type RailChangesView } from "./railchangesview";
+import { RailCommentBody, useRailNoteCount } from "./railcommentlayer";
 import {
     clearReviewed,
     markState,
@@ -92,6 +95,7 @@ export function RailChangesHunks({
     reloadKey,
     onViewDiff,
     view,
+    commentSource,
     commit,
     viewDiffLabel = "View diff",
 }: {
@@ -107,6 +111,9 @@ export function RailChangesHunks({
     // what the live tab reads (railchangesview.ts), of which `source` is viewSource. A finished row passes none and draws
     // no ticks or comments. Its review subject is the one the Reviewed ticks and their count belong to.
     view?: RailChangesView;
+    // the agent's comment batch (the Diff surface's key for it): with it and a view, an open file's rows take line
+    // comments and its header counts them. A finished row passes none
+    commentSource?: BatchSource | null;
     // the rail's Commit… button, while there is something to commit
     commit?: ReactNode;
     // the button's name: a finished row's list opens the Diff surface on its range
@@ -158,6 +165,11 @@ export function RailChangesHunks({
     }, [scroll?.n]);
 
     const retry = () => fireAndForget(() => loadChangesPatch(agentId, source.cwd, source.ref, source.end));
+    // a file's line comments in this view: the agent's batch and the pair its lines are anchored on
+    const commentsFor = (f: ChangesFile): FileComments | undefined =>
+        view != null && commentSource != null
+            ? { source: commentSource, refs: viewPairRefs(view, f.change) }
+            : undefined;
     return (
         <div data-rail-changes-hunks className="flex flex-col">
             <div
@@ -278,6 +290,7 @@ export function RailChangesHunks({
                         open={open}
                         cwd={source.cwd}
                         review={subject != null ? { subject, state: markState(subjectMarks, f.change) } : undefined}
+                        comments={commentsFor(f)}
                     />
                 );
                 return (
@@ -342,7 +355,13 @@ export function RailChangesHunks({
                                     >
                                         {head(seg.file, true)}
                                     </div>
-                                    <FileBody f={seg.file} hunkMargin={fileMargin + 34} failed={failure != null} />
+                                    <FileBody
+                                        f={seg.file}
+                                        hunkMargin={fileMargin + 34}
+                                        failed={failure != null}
+                                        comments={commentsFor(seg.file)}
+                                        reading={reading}
+                                    />
                                 </div>
                             )
                         )}
@@ -386,8 +405,14 @@ function ReviewCount({ subject, done, total }: { subject: ReviewSubject; done: n
     );
 }
 
-// a file's header row: the toggle, the Reviewed tick (a live tab's only) and Open in Code, drawn in a list box row
-// (closed) and on a card (open)
+// what a live tab's file takes line comments by: the agent's batch and the pair the file's lines are anchored on
+interface FileComments {
+    source: BatchSource;
+    refs: DiffPairRefs;
+}
+
+// a file's header row: the toggle, the Reviewed tick and the comment count (a live tab's only) and Open in Code, drawn in
+// a list box row (closed) and on a card (open)
 function FileHeader({
     model,
     agentId,
@@ -395,6 +420,7 @@ function FileHeader({
     open,
     cwd,
     review,
+    comments,
 }: {
     model: AgentsViewModel;
     agentId: string;
@@ -403,8 +429,11 @@ function FileHeader({
     cwd: string;
     // the subject the tick belongs to and the file's mark in it; left out on a finished row, which draws no tick
     review?: { subject: ReviewSubject; state: ReviewState };
+    // the notes this view holds for the file are counted in the badge; left out on a finished row, which has none
+    comments?: FileComments;
 }) {
     const { adds, dels, status, path } = f.change;
+    const noteCount = useRailNoteCount(comments?.source, path, comments?.refs);
     // a deleted file has no file on disk to open
     const codable = status !== "D";
     return (
@@ -430,6 +459,7 @@ function FileHeader({
                     {f.letter}
                 </span>
                 <span className="min-w-0 truncate text-[12.5px] font-semibold text-ink-hi">{f.name}</span>
+                <CommentCountBadge count={noteCount} />
                 <span className="flex-1" />
                 {f.isNew && !open ? (
                     <span data-changes-new className="flex-none text-[11px] text-muted">
@@ -482,8 +512,22 @@ function FileHeader({
     );
 }
 
-// hunkMargin: what sticks over a hunk a step lands on (the bar, a folder's label, the file's header)
-function FileBody({ f, hunkMargin, failed }: { f: ChangesFile; hunkMargin: number; failed: boolean }) {
+// hunkMargin: what sticks over a hunk a step lands on (the bar, a folder's label, the file's header). comments: a live
+// tab's comment layer for the file, which draws its rows (with the notes and the + on each line number) in place of
+// the plain hunks; reading: the Agent surface is on screen, the only time the layer draws its draft
+function FileBody({
+    f,
+    hunkMargin,
+    failed,
+    comments,
+    reading,
+}: {
+    f: ChangesFile;
+    hunkMargin: number;
+    failed: boolean;
+    comments?: FileComments;
+    reading: boolean;
+}) {
     if (f.body === "loading") {
         // a failed read has no rows to wait for: the band above says so, and the header alone draws
         return failed ? null : (
@@ -516,7 +560,17 @@ function FileBody({ f, hunkMargin, failed }: { f: ChangesFile; hunkMargin: numbe
             className="border-t border-edge-faint bg-surface-code pb-[6px] pt-[4px]"
             style={{ ["--hunk-mt" as string]: `${hunkMargin}px` }}
         >
-            <DiffHunks hunks={f.hunks} hunkClassName="scroll-mt-[var(--hunk-mt)]" />
+            {comments != null ? (
+                <RailCommentBody
+                    file={f}
+                    refs={comments.refs}
+                    source={comments.source}
+                    reading={reading}
+                    hunkClassName="scroll-mt-[var(--hunk-mt)]"
+                />
+            ) : (
+                <DiffHunks hunks={f.hunks} hunkClassName="scroll-mt-[var(--hunk-mt)]" />
+            )}
         </div>
     );
 }

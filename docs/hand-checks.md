@@ -25,6 +25,36 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A commit row's selection and its chip in the Changes tab** (`railcommitssection.tsx`,
+  `CommitChip` in `agentdetailsrail.tsx`; the `rail-changes-commits` and `rail-changes-review` scenarios read the chip,
+  the selected row and the list in the DOM, but nobody watched the motion). On an agent's Changes tab with commits, click
+  a commit row: the row should take its fill and its sha the brighter ink, the chip "Only <sha> · N files · Show all M"
+  should appear over the list, and the list should swap to that commit's files with no jump of the rail's scroll box. A
+  second click on the row, or Show all, should drop the chip and bring the range's list back. Click another commit: the
+  chip and list change in place.
+- [ ] (arcterm) **The row's arrow shows on hover and focus, and on the selected row** (`data-rail-commit-diff` in
+  `railcommitssection.tsx`; no scenario hovers). Point at a commit row: a small arrow should take the place of its age at
+  the right end, and a click there should open the Diff surface on that commit. Tab onto the row: the arrow shows too.
+  Select the row and move the pointer away: the arrow stays.
+- [ ] (arcterm) **The Reviewed tick on a file's header** (`ReviewBox` in `changedfilelist.tsx`, `FileHeader` in
+  `railchangespane.tsx`; the `rail-changes-review` scenario clicks it and reads its state, nobody watched it). Tick a
+  file in the Changes tab: the box should fill with its check at once and the "N/M reviewed" count should step up; a click
+  again unticks it. Let the agent change the ticked file: the tick should go dashed (stale) with the title "Changed since
+  you reviewed it", and the count should drop. The tick should sit last in the header row, after Open in Code, in the
+  closed list and on an open file's sticky header alike.
+- [ ] (arcterm) **The + on a line number and the card opening under the line** (`diffrow.tsx`, `railcommentlayer.tsx`;
+  the `rail-changes-review` scenario hovers, clicks and drags with CDP input, but no step watched the motion or a real
+  pointer's hover). In an open file of the Changes tab, point at a line number: a + should show over it and go when the
+  pointer leaves. Click it: the draft card should open under that line with its field focused and the tab scrolled to
+  show it; Add comment (or Ctrl+Enter) should turn it into a pending card in place, Esc should close the draft. Drag from
+  one + over other numbers: the rows should wear the accent bar while the button is down. Select rows' text and press
+  `m`: the draft opens under the last row. The comment count should show on the file's header and the Send bar at the
+  tab's foot. Open Commit…: the Send bar should give the foot to the commit box and return on Cancel.
+- [ ] (arcterm) **What's new picture for "Line comments in the agent panel's Changes tab"** (`CHANGELOG.md`, Unreleased,
+  `<!-- shot: none -->`; `whatsnew.test.ts` fails a `shot:` naming a picture only the Final scenario would make, so the
+  line ships without one). With the dev app on the `rail-changes-review` fixture (a file with a card open and a pending
+  note under a line), run `node scripts/whatsnew-shot.mjs rail-changes-review`, then replace `shot: none` on that line
+  with the comment it prints.
 - [ ] (arcterm) **An Agent list row's checkbox shows only on the row's left end** (`PickSlot` in `agenttree.tsx`;
   not run in the app). Point at an agent row's name: the status mark stays and no checkbox shows. Point at the row's
   left end: the checkbox shows on a tinted square, and a click there picks the row. In select mode every row shows it.
