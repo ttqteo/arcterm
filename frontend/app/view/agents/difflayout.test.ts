@@ -261,6 +261,13 @@ describe("diffBody", () => {
         expect(diffBody(false, { cwd: null, isRepo: false, changes: null })).toBe("body");
     });
 
+    // a failed change-list read also stores isRepo:false; on 2026-12-15 a worktree's reads timed out on a busy disk and
+    // the surface said "This folder isn't a Git repository" under its own "Couldn't read this repository" banner
+    it("never says not a repository after the change-list read failed", () => {
+        expect(diffBody(false, { cwd: "/wt", isRepo: false, changes: null }, true)).toBe("body");
+        expect(diffBody(true, { cwd: "/wt", isRepo: false, changes: null }, true)).toBe("whole-body-failure");
+    });
+
     it("draws the body otherwise", () => {
         expect(diffBody(false, good)).toBe("body");
         expect(diffBody(false, null)).toBe("body");

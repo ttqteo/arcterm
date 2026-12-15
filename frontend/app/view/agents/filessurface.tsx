@@ -498,7 +498,7 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
     // would hide the reason behind a screen that reads like normality. A history failure over a good change list stays
     // in the panel's Log tab, so the working tree, its list and the diff stay usable; compare reads no history, so a
     // history failure has nothing to replace there.
-    const body = diffBody(historyFailure != null, state);
+    const body = diffBody(historyFailure != null, state, loadError);
     const historyFailedInPanel = body === "history-failure-in-panel" && !compareOn;
     const wholeBodyFailure = body === "whole-body-failure" && historyFailure != null;
     const notARepo = body === "not-a-repo";

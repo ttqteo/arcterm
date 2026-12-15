@@ -35,6 +35,19 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- When a brainstorm's design is done, Chat shows the Confirm the design card again, even with the right rail on the
+  Brainstorm tab. Before, Chat showed only a line that sent you to the tab.
+- In the Agent list, a row's checkbox shows only when you point at the row's left end. Pointing at the rest of the
+  row keeps the agent's status mark in view.
+
+### Fixed
+
+- The panel icon of the Agent list button in the app bar sits centered in its focus ring and hover.
+
+## 1.18.30 — 2026-12-15
+
+### Changed
+
 - A long agent reply now splits into sections you can see, as Claude Desktop draws one: each heading and each line
   that is only bold text gets space above it, in Chat, the council, the pair view, the rail's side chat and the agent
   feeds. Small cards keep their tight spacing.
@@ -54,6 +67,14 @@ and a picture given to a line that is not big.
 - While an agent asks its design questions, its header's Chat · Terminal switch no longer shows Brainstorm: the
   rail's Brainstorm tab holds the questions. Brainstorm comes back to the switch once the design is done, to open the
   review in the center, and while the design is open there.
+- A click on Jarvis's hologram in the window's corner opens its panel at the top right, under the app bar, as it
+  opens from Jarvis's button beside a board. It used to rise from the hologram at the bottom of the window.
+
+### Fixed
+
+- Diff no longer says "This folder isn't a Git repository" about a repository it could not read in time, as it did
+  when the disk was busy. It shows that the read failed, with a Retry, and the change list now waits 15 s instead of
+  5 s before it gives up.
 
 ## 1.18.29 — 2026-12-15
 

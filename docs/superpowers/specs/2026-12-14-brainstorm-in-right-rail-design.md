@@ -50,6 +50,8 @@ center for the long review at the end.
 6. **From rail to review.** When the design is done, the Brainstorm tab shows a Review the design button. Chat shows
    its Confirm the design card only when the rail is closed or on another tab (the same rule as 5). The center
    switches to the review only when the person clicks it (or presses `b`).
+   - *Changed 2026-12-15 (the person's call):* the Confirm the design card stays in Chat even while the rail shows
+     Brainstorm, beside the tab's Review the design. Only the question card gives way to a pointer line (P7).
    - *Agent's call (builder question 3):* while a question is open, `b` opens the rail if closed and moves focus to the
      Brainstorm tab. The option letters, Esc and `[` / `]` work only while focus is in the tab (its root owns the keys,
      as `railbrainstormpane.tsx` already does for `b`), so they never collide with typing in Chat or the terminal. The
@@ -123,7 +125,7 @@ P6. **How Chat learns what the rail shows.** `AgentDetailsRail` publishes the ta
 P7. **Chat's cards.** While the rail shows Brainstorm for the agent, two cards give way to one line that names the
     step and points to the tab:
     - a question card (waiting, the judge weighing, or working) while the brainstorm is in the talk phase;
-    - the Confirm the design card.
+    - the Confirm the design card (dropped 2026-12-15: it stays a card, see decision 6).
     A static card (the agent exited) stays a card. A talk question asked during the builder check stays a card too,
     since that phase belongs to the center. The line is a button that focuses the tab. It is keyed apart from the card
     in the conversation's card slot, so the two swap with the slot's motion. The check and run cards are unchanged.
