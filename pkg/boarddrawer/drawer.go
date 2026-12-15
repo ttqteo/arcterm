@@ -801,6 +801,7 @@ func (d *Drawer) deliver(ctx context.Context, b Board, turn wshrpc.BoardTurn, a 
 	// gets a frame of its own. A move names the first drawing it moves, for the board to show.
 	delivered.DrawingId = a.DrawingId
 	delivered.Model = a.Model
+	delivered.Style = a.Style
 	if err = d.d.Deliver(delivered); err != nil {
 		return fmt.Errorf("the drawer's answer could not be delivered: %w", err)
 	}

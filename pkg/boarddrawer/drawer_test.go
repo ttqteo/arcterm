@@ -327,6 +327,29 @@ func TestAskFirstTurnThenResume(t *testing.T) {
 	}
 }
 
+// the style the drawer picks travels with the delivered answer, for the board to draw in; no style is none
+func TestDrawerDeliversStyle(t *testing.T) {
+	for _, c := range []struct{ name, reply, want string }{
+		{"clean", `{"title":"wavesrv, opened up","style":"clean","add":[{"type":"text","id":"b","x":0,"y":340,"text":"x"}]}`, "clean"},
+		{"hand-drawn", `{"title":"wavesrv, opened up","style":"hand-drawn","add":[{"type":"text","id":"b","x":0,"y":340,"text":"x"}]}`, "hand-drawn"},
+		{"none", drawAnswer, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(reply(c.reply))
+			d := New(f.deps())
+			turn, err := d.Ask(board, requests("Draw the status.", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			land(t, f, d, board, turn.ID, "n1")
+			settled(t, f, d)
+			if len(f.delivered) != 1 || f.delivered[0].Style != c.want {
+				t.Errorf("delivered style: %+v, want %q", f.delivered, c.want)
+			}
+		})
+	}
+}
+
 func TestAskRejectsUnknownKind(t *testing.T) {
 	f := newFake(reply(drawAnswer))
 	d := New(f.deps())

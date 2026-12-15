@@ -44,6 +44,7 @@ What people put on boards, and the tool that fits each (the person's real use, m
 | reports results with numbers (a research question's scores, a dataset filtered down) | a bar chart of the numbers; a funnel of the counts at each filter; a few insight boxes, each with its number | a chart of numbers alone: a mermaid block in Chat |
 | lays out a roadmap (what to learn, do and read next) | a map of the topics and how they connect | the to-do and to-read items: chunks of an initiative (`arc:initiatives`), so they can be ticked off and given a due day |
 | explains an architecture, a flow or a choice | the boxes that matter and the direction of the flow | |
+| reports the state of work (experiments, tasks, the parts of a project) | a lane board: a lane per part, a card per item with its kind; a table for a point-by-point comparison | |
 
 When such a summary runs to several dated steps, several numbers or several next items and the person did not ask for
 a picture, end the reply by offering it in one line, in their language, that names what you would draw ("Vẽ timeline 1/4–4/4 lên board
@@ -91,6 +92,15 @@ row's drawings on one board named for the topic (`thesis-progress`, `rq4-results
   '21/10 Design' as a new drawing, and link that box in 'Timeline' to it"`. To link drawings already there:
   `--ask "in Timeline, link the box '21/10 Design' to the drawing 'Design 21/10'"`. No "back" box is needed, and don't
   ask for "(click)" in a label: a linked box shows a link mark.
+- A status or progress report is asked for as a lane board, with each card's kind: `--ask "draw the thesis experiments
+  as a lane board: a lane per research question, a card per run, with its kind (done, bad, active or waiting)"`. The
+  drawer lays out the lanes and draws each card in its kind's color, in a clean look (rounded, plain, no sketchy
+  strokes). A comparison is asked for as a table, and a question only the person can answer as an answer box. When a
+  card's status changes, skip the drawer: `wsh board shapes board:<id>` lists the card's texts, then
+  `wsh board set-text --board board:<id> --kind <kind> <text id> "<word>"` sets the word and recolors the card in one
+  call (`--kind` is `done`, `bad`, `active` or `waiting`, and applies to every pair of the call, so two cards of
+  different kinds are two calls; any one of a card's texts marks the card). An answer box's words are the person's:
+  `set-text` refuses them.
 - A board draws bar and line charts to scale, beside the boxes. For one, give the drawer the numbers themselves, with
   their labels and units, in the briefing or the `--ask` line ("add a bar chart of pass rate: baseline 0.42, LLM
   0.61, agent 0.70"); it never invents numbers. A chart of numbers on its own, with no drawing around it, reads better
@@ -110,3 +120,7 @@ row's drawings on one board named for the topic (`thesis-progress`, `rq4-results
 `wsh board draw --board board:<id> --ask "<what to draw>"`: it becomes a new drawing beside the others. An older
 message headed `[From board "<name>" · on <shapes> · turn <id>]` is a question the person asked on the board itself
 before that went away: treat it as their own message, the same way.
+
+A message headed `[Answer on board "<name>" · <question> · turn <id>]` is the person's answer, typed into an answer box
+on that board, to the question the head names; the words under the head are theirs. Treat it as their own message and
+reply in words, in your reply. The board already shows their words in the box.

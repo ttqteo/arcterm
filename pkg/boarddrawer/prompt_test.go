@@ -5,8 +5,11 @@ package boarddrawer
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/wavetermdev/waveterm/pkg/boardkind"
 )
 
 func mustScene(t *testing.T, file string, selected []string) Scene {
@@ -414,6 +417,146 @@ func TestPromptIconExamples(t *testing.T) {
 	}
 	if adds == 0 || graphs == 0 {
 		t.Errorf("the prompt needs an icon example in add and in a graph, found %d and %d", adds, graphs)
+	}
+}
+
+// isGridExample is whether a line of the prompt is an example reply that carries a lane board, a table, an answer box, a
+// style key, a card's kind or the remove of a table: the replies that exist for the three entries and the style key.
+func isGridExample(line string) bool {
+	if !strings.HasPrefix(line, `{"title":`) {
+		return false
+	}
+	for _, mark := range []string{`"type":"lanes"`, `"type":"table"`, `"type":"answer"`, `"style":"`, `"kind":"`, `"remove":["t"]`} {
+		if strings.Contains(line, mark) {
+			return true
+		}
+	}
+	return false
+}
+
+// promptBoard is the board the prompt's lines come from: scene_test.go's grid board (a lane board, a table and two answer
+// boxes) with every part in the clean drawing f1, where a replace or a remove of the table can reach it.
+func promptBoard() string {
+	frame := `{"id":"f1","type":"frame","x":-20,"y":-20,"width":600,"height":340,"name":"Status","customData":{"arcStyle":"clean"}}`
+	inFrame := func(els []string) []string {
+		out := make([]string, len(els))
+		for i, e := range els {
+			out[i] = strings.TrimSuffix(e, "}") + `,"frameId":"f1"}`
+		}
+		return out
+	}
+	return gridScene([]string{frame}, laneBoardEls(), inFrame(tableEls()),
+		inFrame(answerEls("a1", 0, 560, "How many runs a day?", "A number", "", "A number")))
+}
+
+// the example replies that carry a lane board, a table, an answer box or the style key are the format the checker parses:
+// each must be a usable answer on the board it is written for (a new drawing on any board; an edit on promptBoard, whose
+// lines the prompt shows), and the prompt shows each entry, a card's kind, a replace, a remove and the style key at least
+// once. The lines the prompt shows for a lane board, a table and an answer box are the ones SceneSummary writes.
+func TestPromptGridExamples(t *testing.T) {
+	prompt := firstPrompt(firstInput{BoardName: "b"}, turnInput{Question: "q"})
+	onBoard := mustScene(t, promptBoard(), nil)
+	done, _ := boardkind.Fill("done")
+
+	// the lines the prompt shows are the lines SceneSummary writes for this board
+	for _, id := range []string{"s", "t", "a1"} {
+		line := lineOf(onBoard, id)
+		if line == "" || !strings.Contains(prompt, line) {
+			t.Errorf("the prompt does not show the board's own line of %q:\n%s", id, line)
+		}
+	}
+
+	seen := map[string]int{}
+	for line := range strings.SplitSeq(prompt, "\n") {
+		if !isGridExample(line) {
+			continue
+		}
+		scene, drawing := checkScene, ""
+		if strings.Contains(line, `"edit":true`) {
+			scene, drawing = onBoard, "f1"
+		}
+		a, err := ParseAnswer(line, scene, drawing, false)
+		if err != nil {
+			t.Errorf("example reply is not a usable answer: %v\n%s", err, line)
+			continue
+		}
+		if strings.Contains(line, `"style":"clean"`) {
+			seen["style"]++
+			if a.Style != "clean" {
+				t.Errorf("an example that asks for a clean drawing carries style %q:\n%s", a.Style, line)
+			}
+		}
+		for _, typ := range []string{"lanes", "table", "answer"} {
+			if !strings.Contains(a.Add, `"type":"`+typ+`"`) {
+				continue
+			}
+			seen[typ]++
+			if !a.Edit && a.Style != "clean" {
+				t.Errorf("a new %s example must ask for the clean look:\n%s", typ, line)
+			}
+			if a.Edit { // an edit sends it again by its id: the old one's shapes go, none is counted as removed, and the place is the old one's
+				seen["replace"]++
+				old := onBoard.Grids["t"]
+				if a.Removed != 0 || len(a.Remove) != len(old.Members) || !strings.Contains(a.Add, fmt.Sprintf(`"x":%v,"y":%v`, old.X, old.Y)) {
+					t.Errorf("a replace example removes %d (counted %d) and must keep the old place %v,%v:\n%s", len(a.Remove), a.Removed, old.X, old.Y, line)
+				}
+			}
+		}
+		if strings.Contains(a.Add, `"fill":"`+done+`"`) {
+			seen["fill"]++ // Go gave a card or a table fill its kind's hex
+		}
+		if strings.Contains(a.Update, `"kind":"done","backgroundColor":"`+done+`"`) {
+			seen["kind"]++
+		}
+		if len(a.Remove) > 0 && a.Add == "" && a.Update == "" {
+			seen["remove"]++
+			if len(a.Remove) != len(onBoard.Grids["t"].Members) || a.Removed != 1 {
+				t.Errorf("removing a grid by its id removes every member (%d of %d):\n%s", len(a.Remove), len(onBoard.Grids["t"].Members), line)
+			}
+		}
+	}
+	for _, key := range []string{"lanes", "table", "answer", "style", "fill", "kind", "replace", "remove"} {
+		if seen[key] == 0 {
+			t.Errorf("the prompt needs an example reply for %q, found none", key)
+		}
+	}
+}
+
+// the first prompt states the style rules: the look is a key of the reply, a report starts with one line, at most four color
+// meanings are named in words, the gaps are 24, 64 and 144, a comparison is a table; the lane board, the table and the answer
+// box count as one entry each and lift the size rule, which the hand-drawn rules keep. A follow-up carries none of it.
+func TestPromptStyleRules(t *testing.T) {
+	first := strings.Join(strings.Fields(firstPrompt(firstInput{BoardName: "b"}, turnInput{Question: "q"})), " ")
+	for _, want := range []string{
+		"### Clean drawings", "### Lane boards, tables and answer boxes",
+		"- `style`: `\"clean\"` or `\"hand-drawn\"`", "any other value is refused", "carries `\"style\":\"clean\"`",
+		"It starts with one line: a `text` at the top of the drawing",
+		"At most four color meanings in one drawing, each named in words",
+		"24 between neighbours, 64 where an arrow runs between two shapes, 144 where that arrow carries a label",
+		"A point-by-point comparison is a table, never a grid of boxes.",
+		"One strong fill, on what matters most.",
+		"name a kind, never a color",
+		"a lane board, a table or an answer box counts as one",
+		"A lane board or a table is the one exception",
+		"`wsh board set-text`, which you never run",
+		// the hand-drawn rules stay as they were
+		"keep every drawing short: one idea, a handful of boxes, a few words per box",
+		"At most 200 entries across `add`, `update` and `remove`",
+	} {
+		if strings.Count(first, want) != 1 {
+			t.Errorf("the first prompt must carry %q once, found %d", want, strings.Count(first, want))
+		}
+	}
+	for _, typ := range []string{"lanes", "table", "answer"} {
+		if !strings.Contains(first, "`"+typ+"`") {
+			t.Errorf("the add vocabulary lacks the type %q", typ)
+		}
+	}
+	follow := strings.Join(strings.Fields(turnPrompt(turnInput{Scene: mustScene(t, gridBoard(), nil), Question: "q"})), " ")
+	for _, not := range []string{"Clean drawings", "At most four color meanings", "A point-by-point comparison"} {
+		if strings.Contains(follow, not) {
+			t.Errorf("a follow-up must carry the turn alone, found %q", not)
+		}
 	}
 }
 

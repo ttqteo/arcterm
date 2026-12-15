@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -778,5 +779,311 @@ func TestLinkTarget(t *testing.T) {
 		if got := LinkTarget(link); got != want {
 			t.Errorf("LinkTarget(%q) = %q, want %q", link, got, want)
 		}
+	}
+}
+
+// editScene is a board with, in the drawing f1: a lane board L (a lane, its title, a card and the card's title, an arrow),
+// a table T (a header text, a line, a cell), an answer box A (its question), a lane board LK whose card is locked, a plain
+// box and a plain note; and in the drawing f2 a lane board L2 with one card. The grids are built here by hand, the way
+// SceneSummary reads them, so these tests do not depend on it.
+func editScene() Scene {
+	s := Scene{
+		Types:  map[string]string{"f1": typeFrame, "f2": typeFrame, "box": "rectangle", "note": "text"},
+		Frames: map[string]string{"f1": "Status", "f2": "Other"}, FrameOf: map[string]string{"box": "f1", "note": "f1"},
+		Locked: map[string]bool{"LK-card": true}, Grids: map[string]Grid{}, GridOf: map[string]string{}, Cards: map[string]bool{},
+	}
+	grid := func(frame, typ, holder string, x, y float64, members map[string]string) {
+		g := Grid{Type: typ, X: x, Y: y, Members: []string{holder}}
+		s.Types[holder], s.FrameOf[holder], s.GridOf[holder] = typ, frame, holder
+		for _, id := range sortedKeys(members) {
+			s.Types[id], s.FrameOf[id], s.GridOf[id] = members[id], frame, holder
+			g.Members = append(g.Members, id)
+		}
+		s.Grids[holder] = g
+	}
+	grid("f1", "lanes", "L", 100, 200, map[string]string{"L-lane": "rectangle", "L-ltitle": "text", "L-card": "rectangle", "L-ctitle": "text", "L-arrow": "arrow"})
+	grid("f1", "table", "T", 400, 50, map[string]string{"T-head": "text", "T-line": "line", "T-cell": "text"})
+	grid("f1", "answer", "A", 0, 500, map[string]string{"A-q": "text"})
+	grid("f1", "lanes", "LK", 700, 700, map[string]string{"LK-card": "rectangle"})
+	grid("f2", "lanes", "L2", 0, 0, map[string]string{"L2-card": "rectangle"})
+	s.Cards["L-card"], s.Cards["LK-card"], s.Cards["L2-card"] = true, true, true
+	s.Shapes = len(s.Types) - 2
+	return s
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func TestParseAnswerStyle(t *testing.T) {
+	for _, c := range []struct{ name, fields, drawing, want string }{
+		{"clean on a new drawing", `,"style":"clean","add":` + goodAdd, "", "clean"},
+		{"hand-drawn on a new drawing", `,"style":"hand-drawn","add":` + goodAdd, "", "hand-drawn"},
+		{"clean on an edit", `,"style":"clean","edit":true,"add":` + goodAdd, "f1", "clean"},
+		{"no style", `,"add":` + goodAdd, "", ""},
+		{"a blank style is none", `,"style":"  ","add":` + goodAdd, "", ""},
+	} {
+		a, err := ParseAnswer(answerWith(c.fields), checkScene, c.drawing, false)
+		if err != nil || a.Style != c.want {
+			t.Errorf("%s: style %q, want %q (%v)", c.name, a.Style, c.want, err)
+		}
+	}
+	for _, c := range []struct{ name, reply, wantErr string }{
+		{"another style", answerWith(`,"style":"fancy","add":` + goodAdd), `"style" is "fancy", not "clean" or "hand-drawn"`},
+		{"the wrong case", answerWith(`,"style":"Clean","add":` + goodAdd), `"style" is "Clean"`},
+		{"not a string", answerWith(`,"style":1,"add":` + goodAdd), "wrong types"},
+	} {
+		if _, err := ParseAnswer(c.reply, checkScene, "", false); err == nil || !strings.Contains(err.Error(), c.wantErr) || !strings.HasPrefix(err.Error(), unusableHead) {
+			t.Errorf("%s: got %v, want %q", c.name, err, c.wantErr)
+		}
+	}
+	// ignored on a question and on a move: no drawing is drawn in it
+	if a, err := ParseAnswer(`{"question":true,"style":"clean"}`, checkScene, "", false); err != nil || a.Style != "" {
+		t.Errorf("a question carries no style: %+v %v", a, err)
+	}
+	if a, err := ParseAnswer(`{"style":"clean","move":[{"drawing":"f1","x":1,"y":2}]}`, checkScene, "", false); err != nil || a.Style != "" || a.Move == "" {
+		t.Errorf("a move carries no style: %+v %v", a, err)
+	}
+	if a, err := routeAnswer(Answer{Style: "clean"}, ""); err != nil || !a.Question || a.Style != "" {
+		t.Errorf("a words reply becomes a question with no style: %+v %v", a, err)
+	}
+}
+
+func gridEdit(fields string) string { return answerWith(`,"edit":true` + fields) }
+
+func TestParseAnswerGridReplace(t *testing.T) {
+	scene := editScene()
+	members := func(holder string) []string { return scene.Grids[holder].Members }
+
+	// a lane board sent again with no place keeps the old one, and every member goes
+	a, err := ParseAnswer(gridEdit(`,"add":[{"type":"lanes","id":"L","lanes":[{"title":"A","cards":[{"id":"c","title":"T"}]}]}]`), scene, "f1", false)
+	if err != nil {
+		t.Fatalf("a replace is refused: %v", err)
+	}
+	if !slices.Equal(a.Remove, members("L")) || a.Removed != 0 || a.Added != 1 || a.Changed != 0 || a.DrawingId != "f1" {
+		t.Errorf("replace: remove %v, added %d, removed %d, changed %d, drawing %q", a.Remove, a.Added, a.Removed, a.Changed, a.DrawingId)
+	}
+	var add []map[string]any
+	if err := json.Unmarshal([]byte(a.Add), &add); err != nil || len(add) != 1 || num(add[0], "x") != 100 || num(add[0], "y") != 200 {
+		t.Errorf("the old place is kept: %s", a.Add)
+	}
+
+	// a place the drawer gives wins, each coordinate on its own
+	a, err = ParseAnswer(gridEdit(`,"add":[{"type":"lanes","id":"L","x":5,"lanes":[{"title":"A"}]}]`), scene, "f1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(a.Add), &add); err != nil || num(add[0], "x") != 5 || num(add[0], "y") != 200 {
+		t.Errorf("x given, y kept: %s", a.Add)
+	}
+
+	// a table the same, and the answer's own removes still count
+	a, err = ParseAnswer(gridEdit(`,"add":[{"type":"table","id":"T","columns":["A"],"rows":[["x"]]}],"remove":["box"]`), scene, "f1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := append([]string{"box"}, members("T")...); !slices.Equal(a.Remove, want) || a.Removed != 1 {
+		t.Errorf("replace of a table with a remove: %v (removed %d), want %v", a.Remove, a.Removed, want)
+	}
+	if err := json.Unmarshal([]byte(a.Add), &add); err != nil || num(add[0], "x") != 400 || num(add[0], "y") != 50 {
+		t.Errorf("the table keeps its place: %s", a.Add)
+	}
+
+	// a replace the drawer also lists in remove is removed once
+	a, err = ParseAnswer(gridEdit(`,"add":[{"type":"lanes","id":"L","lanes":[{"title":"A"}]}],"remove":["L"]`), scene, "f1", false)
+	if err != nil || !slices.Equal(a.Remove, members("L")) || a.Removed != 1 {
+		t.Errorf("a grid removed and replaced goes once: %v %d %v", a.Remove, a.Removed, err)
+	}
+
+	// an edit that redraws the drawing from a graph removes everything itself, so the members are not listed twice
+	a, err = ParseAnswer(gridEdit(`,"graph":{"nodes":[{"id":"n","label":"N"}]},"add":[{"type":"lanes","id":"L2","lanes":[{"title":"A"}]}]`), scene, "f2", false)
+	if err != nil || len(a.Remove) != 0 || a.Removed != 2 {
+		t.Errorf("a graph redraw lists no members: %v removed %d %v", a.Remove, a.Removed, err)
+	}
+
+	// in a new drawing the id is the entry's own: nothing is replaced, and the place is required
+	a, err = ParseAnswer(answerWith(`,"add":[{"type":"lanes","id":"L","x":0,"y":0,"lanes":[{"title":"A"}]}]`), scene, "f1", false)
+	if err != nil || len(a.Remove) != 0 || a.Edit {
+		t.Errorf("a new drawing replaces nothing: %+v %v", a, err)
+	}
+	if _, err := ParseAnswer(answerWith(`,"add":[{"type":"lanes","id":"L","lanes":[{"title":"A"}]}]`), scene, "f1", false); err == nil || !strings.Contains(err.Error(), `the lane board "L" has no x and y`) {
+		t.Errorf("a new lane board with no place: %v", err)
+	}
+
+	for _, c := range []struct{ name, add, wantErr string }{
+		{"a lane board naming a table", `{"type":"lanes","id":"T","lanes":[{"title":"A"}]}`, `the lane board "T" has the id of the table on the board`},
+		{"a table naming a lane board", `{"type":"table","id":"L","columns":["A"],"rows":[["x"]]}`, `the table "L" has the id of the lane board on the board`},
+		{"a lane board naming an answer box", `{"type":"lanes","id":"A","lanes":[{"title":"A"}]}`, `the lane board "A" has the id of the answer box on the board`},
+		{"a lane board of another drawing", `{"type":"lanes","id":"L2","lanes":[{"title":"A"}]}`, `the lane board "L2" is outside the drawing it edits`},
+		{"a lane board with a locked card", `{"type":"lanes","id":"LK","lanes":[{"title":"A"}]}`, `holds "LK-card", a shape the person locked`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := ParseAnswer(gridEdit(`,"add":[`+c.add+`]`), scene, "f1", false)
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) || !strings.HasPrefix(err.Error(), unusableHead) {
+				t.Fatalf("want error containing %q, got %v", c.wantErr, err)
+			}
+		})
+	}
+
+	// the agent's request names the drawing with its key; the same rules hold
+	if a, err := ParseAnswer(gridEdit(`,"drawing":"f2","add":[{"type":"lanes","id":"L2","lanes":[{"title":"A"}]}]`), scene, "", true); err != nil || !slices.Equal(a.Remove, members("L2")) {
+		t.Errorf("a request's replace in the drawing it names: %v %v", a.Remove, err)
+	}
+	if _, err := ParseAnswer(gridEdit(`,"drawing":"f1","add":[{"type":"lanes","id":"L2","lanes":[{"title":"A"}]}]`), scene, "", true); err == nil || !strings.Contains(err.Error(), "outside the drawing it edits") {
+		t.Errorf("a request's replace outside its drawing: %v", err)
+	}
+}
+
+func TestParseAnswerGridRemove(t *testing.T) {
+	scene := editScene()
+
+	// removing a holder removes the grid, and counts as one
+	a, err := ParseAnswer(gridEdit(`,"remove":["L"]`), scene, "f1", false)
+	if err != nil || !slices.Equal(a.Remove, scene.Grids["L"].Members) || a.Removed != 1 {
+		t.Errorf("remove a holder: %v removed %d, %v", a.Remove, a.Removed, err)
+	}
+	// the holder and one of its members: the member is covered, and listed once
+	a, err = ParseAnswer(gridEdit(`,"remove":["L-card","box","L"]`), scene, "f1", false)
+	if err != nil || a.Removed != 3 || len(a.Remove) != len(scene.Grids["L"].Members)+1 {
+		t.Errorf("remove a member with its holder: %v %d %v", a.Remove, a.Removed, err)
+	}
+	seen := map[string]bool{}
+	{
+		for _, id := range a.Remove {
+			if seen[id] {
+				t.Errorf("%q is removed twice in %v", id, a.Remove)
+			}
+			seen[id] = true
+		}
+	}
+	// a table and an answer box go whole too
+	for holder, n := range map[string]int{"T": 4, "A": 2} {
+		a, err := ParseAnswer(gridEdit(`,"remove":["`+holder+`"]`), scene, "f1", false)
+		if err != nil || len(a.Remove) != n || a.Removed != 1 {
+			t.Errorf("remove %s: %v removed %d, %v", holder, a.Remove, a.Removed, err)
+		}
+	}
+
+	// one member alone is refused, with the way to change it
+	for _, c := range []struct{ name, id, wantErr string }{
+		{"a card", "L-card", `to remove it remove the lane board's id "L"; to change its cards send the lane board again`},
+		{"a lane title", "L-ltitle", `part of the lane board "L"`},
+		{"a table cell", "T-cell", `to remove it remove the table's id "T"; to change its rows send the table again`},
+		{"an answer's question", "A-q", `to remove it remove the answer box's id "A"`},
+	} {
+		t.Run("refuses "+c.name, func(t *testing.T) {
+			_, err := ParseAnswer(gridEdit(`,"remove":["`+c.id+`"]`), scene, "f1", false)
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) || !strings.HasPrefix(err.Error(), unusableHead) {
+				t.Fatalf("want error containing %q, got %v", c.wantErr, err)
+			}
+		})
+	}
+
+	// the expanded removes go through the locked and scope checks
+	if _, err := ParseAnswer(gridEdit(`,"remove":["LK"]`), scene, "f1", false); err == nil || !strings.Contains(err.Error(), `"LK-card", a shape the person locked`) {
+		t.Errorf("a grid with a locked member: %v", err)
+	}
+	if _, err := ParseAnswer(gridEdit(`,"remove":["L2"]`), scene, "f1", false); err == nil || !strings.Contains(err.Error(), "outside the drawing it edits") {
+		t.Errorf("a grid of another drawing: %v", err)
+	}
+	if _, err := ParseAnswer(answerWith(`,"remove":["L"]`), scene, "f1", false); err == nil || !strings.Contains(err.Error(), "a new drawing only adds") {
+		t.Errorf("a new drawing removes nothing: %v", err)
+	}
+
+	// deleting a drawing still removes everything in it, grids and all, and may name a grid's member with the frame
+	for _, remove := range []string{`["f2"]`, `["f2","L2-card"]`, `["f2","L2"]`} {
+		a, err := ParseAnswer(gridEdit(`,"drawing":"f2","remove":`+remove), scene, "", true)
+		if err != nil || a.Removed != 3 || len(a.Remove) != 3 || a.DrawingId != "f2" {
+			t.Errorf("delete the drawing with remove %s: %v removed %d, %v", remove, a.Remove, a.Removed, err)
+		}
+	}
+	// a locked member still keeps its drawing from being deleted
+	if _, err := ParseAnswer(gridEdit(`,"drawing":"f1","remove":["f1"]`), scene, "", true); err == nil || !strings.Contains(err.Error(), "a shape the person locked") {
+		t.Errorf("delete a drawing with a locked card: %v", err)
+	}
+}
+
+func TestParseAnswerGridUpdate(t *testing.T) {
+	scene := editScene()
+	updates := func(a Answer) []map[string]any {
+		var out []map[string]any
+		if err := json.Unmarshal([]byte(a.Update), &out); err != nil {
+			t.Fatalf("update %q: %v", a.Update, err)
+		}
+		return out
+	}
+
+	// words, and a link, on a grid's members; a plain shape still takes any update
+	a, err := ParseAnswer(gridEdit(`,"update":[{"id":"L-ctitle","text":"Xong rồi"},{"id":"L-card","link":"box"},{"id":"T-cell","text":"42%"},{"id":"L-ltitle","text":"RQ1"},{"id":"box","x":9}]`), scene, "f1", false)
+	if err != nil || a.Changed != 5 {
+		t.Fatalf("words and links on members: %+v %v", a, err)
+	}
+
+	// kind on a card becomes the kind and its hex
+	a, err = ParseAnswer(gridEdit(`,"update":[{"id":"L-card","kind":"done"}]`), scene, "f1", false)
+	if err != nil || a.Update != `[{"id":"L-card","kind":"done","backgroundColor":"#8ce99a"}]` {
+		t.Errorf("kind on a card: %q %v", a.Update, err)
+	}
+	for kind, hex := range map[string]string{"bad": "#ffa8a8", "active": "#74c0fc", "waiting": "#fcc419"} {
+		a, err := ParseAnswer(gridEdit(`,"update":[{"kind":"`+kind+`","id":"L-card"}]`), scene, "f1", false)
+		if u := updates(a); err != nil || len(u) != 1 || u[0]["backgroundColor"] != hex || u[0]["kind"] != kind {
+			t.Errorf("kind %s: %s %v", kind, a.Update, err)
+		}
+	}
+	// a link with it stays
+	a, err = ParseAnswer(gridEdit(`,"update":[{"id":"L-card","kind":"bad","link":"box"}]`), scene, "f1", false)
+	if err != nil || a.Update != `[{"id":"L-card","kind":"bad","backgroundColor":"#ffa8a8","link":"box"}]` {
+		t.Errorf("kind with a link: %q %v", a.Update, err)
+	}
+	// the other updates in the answer are left as they were
+	a, err = ParseAnswer(gridEdit(`,"update":[{"id":"box","x":9},{"id":"L-card","kind":"done"}]`), scene, "f1", false)
+	if u := updates(a); err != nil || len(u) != 2 || u[0]["x"] != float64(9) || u[1]["backgroundColor"] != "#8ce99a" {
+		t.Errorf("a kind next to a plain update: %q %v", a.Update, err)
+	}
+
+	for _, c := range []struct{ name, update, wantErr string }{
+		{"a kind on a plain box", `{"id":"box","kind":"done"}`, `gives a kind to "box", a rectangle, which is not a card of a lane board`},
+		{"a kind on a lane's title", `{"id":"L-ltitle","kind":"done"}`, `"L-ltitle", a text, which is not a card`},
+		{"a kind on a lane board", `{"id":"L","kind":"done"}`, `"L", a lanes, which is not a card`},
+		{"a kind on a table cell", `{"id":"T-cell","kind":"done"}`, `which is not a card`},
+		{"an unknown kind", `{"id":"L-card","kind":"green"}`, `"L-card" has kind "green", not one of done, bad, active, waiting`},
+		{"a kind with a color", `{"id":"L-card","kind":"done","backgroundColor":"#ff0000"}`, `give the kind, never a color`},
+		{"a kind that is not a string", `{"id":"L-card","kind":3}`, `"kind" is not a string`},
+		{"a color on a card", `{"id":"L-card","backgroundColor":"#ff0000"}`, `part of the lane board "L"`},
+		{"a move of a card", `{"id":"L-card","x":1}`, `send the lane board again`},
+		{"a size of a lane", `{"id":"L-lane","width":50}`, `send the lane board again`},
+		{"a move of the holder", `{"id":"L","y":1}`, `send the lane board again`},
+		{"a color on a lane's title", `{"id":"L-ltitle","strokeColor":"#ff0000"}`, `send the lane board again`},
+		{"a label on a card", `{"id":"L-card","label":"x"}`, `send the lane board again`},
+		{"a move of a table's cell", `{"id":"T-cell","x":1}`, `send the table again`},
+		{"a move of the table", `{"id":"T","x":1}`, `send the table again`},
+		{"a label on an answer box", `{"id":"A","label":"12"}`, `an answer box's words are the person's`},
+		{"a move of an answer box", `{"id":"A","x":1}`, `an answer box's words are the person's`},
+		{"words on an answer's question", `{"id":"A-q","text":"Why?"}`, `an answer box's words are the person's`},
+		{"words on a card's box", `{"id":"L-card","text":"x"}`, `not a text element`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := ParseAnswer(gridEdit(`,"update":[`+c.update+`]`), scene, "f1", false)
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) || !strings.HasPrefix(err.Error(), unusableHead) {
+				t.Fatalf("want error containing %q, got %v", c.wantErr, err)
+			}
+		})
+	}
+
+	// an answer box takes a link
+	if _, err := ParseAnswer(gridEdit(`,"update":[{"id":"A","link":"box"}]`), scene, "f1", false); err != nil {
+		t.Errorf("a link on an answer box: %v", err)
+	}
+	// the locked and scope checks hold for a kind too
+	if _, err := ParseAnswer(gridEdit(`,"update":[{"id":"LK-card","kind":"done"}]`), scene, "f1", false); err == nil || !strings.Contains(err.Error(), "a shape the person locked") {
+		t.Errorf("a kind on a locked card: %v", err)
+	}
+	if _, err := ParseAnswer(gridEdit(`,"update":[{"id":"L2-card","kind":"done"}]`), scene, "f1", false); err == nil || !strings.Contains(err.Error(), "outside the drawing it edits") {
+		t.Errorf("a kind on a card of another drawing: %v", err)
 	}
 }
