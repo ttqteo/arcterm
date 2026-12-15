@@ -298,6 +298,127 @@ describe("applyAnswer", () => {
     });
 });
 
+describe("applyAnswer: what it marks", () => {
+    // a three-node flow with two arrows, drawn under `tag` so a redraw's shapes have ids of their own
+    const flowOf = (tag = ""): ExcalidrawElement[] => [
+        ...labelled(`a${tag}`, 0, 0, "Client"),
+        ...labelled(`b${tag}`, 400, 0, "wavesrv"),
+        ...labelled(`c${tag}`, 800, 0, "SQLite"),
+        arrow(`ab${tag}`, 200, 40, `a${tag}`, `b${tag}`),
+        arrow(`bc${tag}`, 600, 40, `b${tag}`, `c${tag}`),
+    ];
+    const graph = '{"nodes":[]}';
+
+    it("marks an edit's added shape as added and its updated shape as changed, a bound text left out", () => {
+        const scene = inDrawing([rect("a", 0, 0, 100, 40), rect("b", 0, 100, 100, 40)]);
+        const update = JSON.stringify([{ id: "a", strokeColor: "#e03131" }]);
+        const { marks, renamed, shapeIds } = applyAnswer(
+            scene,
+            edit({ update }),
+            labelled("db", 0, 200, "SQLite"),
+            NOW
+        );
+        expect(marks).toEqual({ added: ["db"], changed: ["a"] });
+        expect(renamed).toEqual({});
+        // shapeIds keeps its meaning: added then changed
+        expect(shapeIds).toEqual(["db", "a"]);
+    });
+
+    it("marks an update of an id it also added as added only", () => {
+        const scene = inDrawing([rect("a", 0, 0, 100, 40)]);
+        const update = JSON.stringify([{ id: "n", strokeColor: "#e03131" }]);
+        const { marks } = applyAnswer(scene, edit({ update }), [rect("n", 0, 100, 100, 40)], NOW);
+        expect(marks).toEqual({ added: ["n"], changed: [] });
+    });
+
+    it("marks each updated shape once, and only the ones still on the board", () => {
+        const scene = inDrawing([rect("a", 0, 0, 100, 40), rect("b", 0, 100, 100, 40), rect("c", 0, 200, 100, 40)]);
+        const update = JSON.stringify([
+            { id: "a", x: 10 },
+            { id: "a", strokeColor: "#e03131" },
+            { id: "b", x: 10 },
+            { id: "missing", x: 10 },
+        ]);
+        // "b" is removed in the same answer, and so is the shape it added
+        const { marks } = applyAnswer(
+            scene,
+            edit({ update, remove: ["b", "n2"] }),
+            [rect("n1", 0, 300, 100, 40), rect("n2", 0, 400, 100, 40)],
+            NOW
+        );
+        expect(marks).toEqual({ added: ["n1"], changed: ["a"] });
+    });
+
+    it("marks nothing for a new drawing, whether it names no drawing or one that is not on the board", () => {
+        const scene = inDrawing([rect("a", 0, 0, 100, 40)]);
+        const update = JSON.stringify([{ id: "a", strokeColor: "#e03131" }]);
+        for (const own of [answer({ add: "[]", title: "Fresh", update }), edit({ drawingid: "missing", update })]) {
+            const { marks, renamed, drawingId } = applyAnswer(scene, own, [rect("n", 0, 0, 100, 40)], NOW);
+            expect(drawingId).not.toBe("d1");
+            expect(marks).toEqual({ added: [], changed: [] });
+            expect(renamed).toEqual({});
+        }
+    });
+
+    it("marks only what a redraw added, not the nodes it drew again unchanged, and says which drawn shape took each one's place", () => {
+        const scene = inDrawing(flowOf());
+        const added = [...flowOf("_2"), ...labelled("d_2", 1200, 0, "cache"), arrow("cd_2", 1000, 40, "c_2", "d_2")];
+        const { marks, renamed, shapeIds } = applyAnswer(scene, edit({ graph }), added, NOW);
+        expect(marks).toEqual({ added: ["d_2", "cd_2"], changed: [] });
+        expect(renamed).toEqual({ a: "a_2", b: "b_2", c: "c_2", ab: "ab_2", bc: "bc_2" });
+        // shapeIds still lists every shape of the redrawn drawing
+        expect(shapeIds).toEqual(["a_2", "b_2", "c_2", "ab_2", "bc_2", "d_2", "cd_2"]);
+    });
+
+    it("marks nothing for a redraw that drew the same graph again", () => {
+        const { marks, renamed } = applyAnswer(inDrawing(flowOf()), edit({ graph }), flowOf("_2"), NOW);
+        expect(marks).toEqual({ added: [], changed: [] });
+        expect(Object.keys(renamed)).toHaveLength(5);
+    });
+
+    it("marks a node a redraw reworded as added, with the arrows on it", () => {
+        const reworded = [
+            ...labelled("a_2", 0, 0, "Client"),
+            ...labelled("b_2", 400, 0, "the server"),
+            ...labelled("c_2", 800, 0, "SQLite"),
+            arrow("ab_2", 200, 40, "a_2", "b_2"),
+            arrow("bc_2", 600, 40, "b_2", "c_2"),
+        ];
+        const { marks, renamed } = applyAnswer(inDrawing(flowOf()), edit({ graph }), reworded, NOW);
+        expect(marks).toEqual({ added: ["b_2", "ab_2", "bc_2"], changed: [] });
+        expect(renamed).toEqual({ a: "a_2", c: "c_2" });
+    });
+
+    it("keeps a redraw's matching to the drawing it edits: another drawing's shapes are not replaced", () => {
+        const scene = emptyScene([
+            ...labelled("o", 0, 0, "Client").map((el) => ({ ...el, frameId: "d2" }) as ExcalidrawElement),
+            frameEl("d2", -40, -40, 400, 200, 2, "Second"),
+            ...labelled("x", 0, 400, "Client").map((el) => ({ ...el, frameId: "d1" }) as ExcalidrawElement),
+            frameEl("d1", -40, 360, 400, 200, 1, "First"),
+        ]);
+        const {
+            scene: landed,
+            marks,
+            renamed,
+        } = applyAnswer(scene, edit({ graph }), labelled("n", 0, 0, "Client"), NOW);
+        // matched to the Client it replaced in d1, not the one in d2, which stays
+        expect(renamed).toEqual({ x: "n" });
+        expect(marks).toEqual({ added: [], changed: [] });
+        expect(byId(landed, "o").isDeleted).toBe(false);
+        expect(byId(landed, "x").isDeleted).toBe(true);
+    });
+
+    it("marks every shape of a redraw of an emptied drawing as added", () => {
+        const emptied = emptyScene([
+            rect("gone", 0, 0, 100, 40, { frameId: "d1", isDeleted: true }),
+            frameEl("d1", 200, 100, 300, 300, 1, "First"),
+        ]);
+        const { marks, renamed } = applyAnswer(emptied, edit({ graph }), [rect("n", 7, 9, 100, 40)], NOW);
+        expect(marks).toEqual({ added: ["n"], changed: [] });
+        expect(renamed).toEqual({});
+    });
+});
+
 // an arrow as convertToExcalidrawElements leaves one bound to existing shapes: a 100px stub where its x, y put it
 function arrow(id: string, x: number, y: number, start: string | null, end: string | null, extra: object = {}) {
     return base(id, "arrow", x, y, 99, 0, {
@@ -705,9 +826,14 @@ describe("applyAnswer moves", () => {
             scene: next,
             shapeIds,
             drawingId,
+            marks,
+            renamed,
         } = applyAnswer(twoDrawings(), answer({ move, drawingid: "d1" }), [], NOW);
         expect(shapeIds).toEqual(["d1", "d2"]);
         expect(drawingId).toBe("d1");
+        // moving drawings marks no shape, and renames none
+        expect(marks).toEqual({ added: [], changed: [] });
+        expect(renamed).toEqual({});
         expect(byId(next, "d1")).toMatchObject({ x: 0, y: 400 });
         expect(byId(next, "box")).toMatchObject({ x: 40, y: 440 });
         expect(byId(next, "box-label")).toMatchObject({ x: 100, y: 470 });

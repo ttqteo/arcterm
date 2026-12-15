@@ -45,7 +45,28 @@ vi.mock("./boardconvert", async () => {
                 frameId: null,
                 version: 1,
             } as unknown as ExcalidrawElement;
-            return applyAnswer(scene, answer, [rectangle], now);
+            // an answer that names a label for its shape gets it as the shape's bound text, so a redraw can match it
+            const label = (JSON.parse(answer.add ?? "[]") as { label?: { text?: string } }[])[0]?.label?.text;
+            const text =
+                label == null
+                    ? []
+                    : [
+                          {
+                              id: `${answer.id}-r-t`,
+                              type: "text",
+                              x: 0,
+                              y: 0,
+                              width: 50,
+                              height: 20,
+                              text: label,
+                              originalText: label,
+                              containerId: rectangle.id,
+                              isDeleted: false,
+                              frameId: null,
+                              version: 1,
+                          } as unknown as ExcalidrawElement,
+                      ];
+            return applyAnswer(scene, answer, [rectangle, ...text], now);
         },
     };
 });
@@ -58,7 +79,7 @@ import { startBoardApplier, undoBoardTurn, type BoardApplierModel } from "./boar
 import { parseBoardFile, type BoardScene } from "./boardmodel";
 import { boardListAtom, boardTalkAtom, registerLiveBoard, type LiveBoard } from "./boardstore";
 import type { TurnUndo } from "./boardundo";
-import { boardUnreadAtom } from "./boardunreadstore";
+import { boardNewShapesAtom, boardUnreadAtom } from "./boardunreadstore";
 
 const BOARD = "0a1b2c3d";
 const OTHER_BOARD = "9f8e7d6c";
@@ -132,6 +153,7 @@ beforeEach(() => {
     globalStore.set(boardListAtom("arcterm"), null);
     globalStore.set(boardListAtom(""), null);
     globalStore.set(boardUnreadAtom, {});
+    globalStore.set(boardNewShapesAtom, {});
     showAgent("cockpit", undefined);
 });
 
@@ -166,6 +188,8 @@ describe("landing answers", () => {
             answerid: "a-1",
             turnid: "t-1",
             shapeids: ["a-1-r"],
+            // a new drawing marks nothing, but the ack still says so: a turn with no `marks` is one from before
+            marks: { added: [], changed: [] },
             undo: expect.any(String),
         });
         // what the landing did, as boardundo.ts's diff: the shape and the frame it came in, both added
@@ -184,42 +208,106 @@ describe("landing answers", () => {
             (el) => el.type === "frame"
         );
         expect(globalStore.get(boardUnreadAtom)).toEqual({ [UNREAD_KEY]: [frame?.id] });
+        // a new drawing is kept fresh: its dot says the whole drawing is new, and no shape is marked
+        expect(globalStore.get(boardNewShapesAtom)).toEqual({
+            [UNREAD_KEY]: { [frame?.id as string]: { fresh: true, added: [], changed: [] } },
+        });
 
         globalStore.set(boardUnreadAtom, {});
+        globalStore.set(boardNewShapesAtom, {});
         rpc.BoardAnswerInboxCommand.mockResolvedValue([answer({ id: "a-bad", add: "not json" })]);
         emit({ project: "arcterm", boardid: BOARD, what: "answer" });
         await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledTimes(2));
         expect(globalStore.get(boardUnreadAtom)).toEqual({});
+        expect(globalStore.get(boardNewShapesAtom)).toEqual({});
     });
 
-    it("marks the drawing an edit answer changes on a closed board unread", async () => {
-        const drawn = JSON.stringify({
-            arc: { name: "Startup", createdts: 1 },
-            elements: [
-                {
-                    id: "f1",
-                    type: "frame",
-                    name: "Request flow",
-                    customData: { arcDrawing: 1 },
-                    x: 0,
-                    y: 0,
-                    width: 400,
-                    height: 300,
-                    isDeleted: false,
-                    frameId: null,
-                    version: 1,
-                },
-            ],
-            appState: {},
-            files: {},
-        });
+    // a board with one drawing, f1, holding nothing
+    const drawn = JSON.stringify({
+        arc: { name: "Startup", createdts: 1 },
+        elements: [
+            {
+                id: "f1",
+                type: "frame",
+                name: "Request flow",
+                customData: { arcDrawing: 1 },
+                x: 0,
+                y: 0,
+                width: 400,
+                height: 300,
+                isDeleted: false,
+                frameId: null,
+                version: 1,
+            },
+        ],
+        appState: {},
+        files: {},
+    });
+
+    it("marks the drawing an edit answer changes on a closed board unread, and keeps the shapes it added", async () => {
         rpc.BoardReadCommand.mockResolvedValue({ ...readRtn("rev-1"), data: drawn });
         rpc.BoardAnswerInboxCommand.mockResolvedValue([answer({ drawingid: "f1" })]);
         stop = startBoardApplier(model);
         emit({ project: "arcterm", boardid: BOARD, what: "answer" });
         await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledOnce());
-        expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].error).toBeUndefined();
+        const ack = rpc.BoardAnswerAckCommand.mock.calls[0][1];
+        expect(ack.error).toBeUndefined();
         expect(globalStore.get(boardUnreadAtom)).toEqual({ [UNREAD_KEY]: ["f1"] });
+        // the turn is told what the landing marks, and the board keeps it with the unread drawing
+        expect(ack.marks).toEqual({ added: ["a-1-r"], changed: [] });
+        expect(globalStore.get(boardNewShapesAtom)).toEqual({
+            [UNREAD_KEY]: { f1: { added: ["a-1-r"], changed: [] } },
+        });
+    });
+
+    it("keeps what two edits add while nobody looks, and leaves a drawing that was new fresh", async () => {
+        // f1 stands unread and was new: a later edit adds nothing to mark
+        globalStore.set(boardNewShapesAtom, { [UNREAD_KEY]: { f1: { fresh: true, added: [], changed: [] } } });
+        rpc.BoardReadCommand.mockResolvedValue({ ...readRtn("rev-1"), data: drawn });
+        rpc.BoardAnswerInboxCommand.mockResolvedValue([answer({ drawingid: "f1" })]);
+        stop = startBoardApplier(model);
+        emit({ project: "arcterm", boardid: BOARD, what: "answer" });
+        await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledOnce());
+        // the ack still carries what the edit added: the turn keeps it for History
+        expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].marks).toEqual({ added: ["a-1-r"], changed: [] });
+        expect(globalStore.get(boardNewShapesAtom)).toEqual({
+            [UNREAD_KEY]: { f1: { fresh: true, added: [], changed: [] } },
+        });
+    });
+
+    it("moves a waiting tag onto the shape a later redraw drew in its place, when nobody looked between", async () => {
+        // the file as each landing saves it, which the next one reads
+        let file = drawn;
+        rpc.BoardReadCommand.mockImplementation(async () => ({ ...readRtn("rev-1"), data: file }));
+        rpc.BoardSaveCommand.mockImplementation(async (_c, data: CommandBoardSaveData) => {
+            file = data.data;
+            return { rev: "rev-2" };
+        });
+        const labelled = (text: string) => JSON.stringify([{ type: "rectangle", label: { text } }]);
+        stop = startBoardApplier(model);
+
+        // an edit adds the box "X"
+        rpc.BoardAnswerInboxCommand.mockResolvedValue([
+            answer({ id: "a-1", turnid: "t-1", drawingid: "f1", add: labelled("X") }),
+        ]);
+        emit({ project: "arcterm", boardid: BOARD, what: "answer" });
+        await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledTimes(1));
+        expect(globalStore.get(boardNewShapesAtom)).toEqual({
+            [UNREAD_KEY]: { f1: { added: ["a-1-r"], changed: [] } },
+        });
+
+        // then a redraw draws "X" again: the shape that took its place carries its tag, not the deleted one
+        rpc.BoardAnswerInboxCommand.mockResolvedValue([
+            answer({ id: "a-2", turnid: "t-2", ts: 2, drawingid: "f1", graph: '{"nodes":[]}', add: labelled("X") }),
+        ]);
+        emit({ project: "arcterm", boardid: BOARD, what: "answer" });
+        await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledTimes(2));
+        expect(rpc.BoardAnswerAckCommand.mock.calls[1][1].error).toBeUndefined();
+        // it matched the box it replaced, so the redraw marks nothing of its own
+        expect(rpc.BoardAnswerAckCommand.mock.calls[1][1].marks).toEqual({ added: [], changed: [] });
+        expect(globalStore.get(boardNewShapesAtom)).toEqual({
+            [UNREAD_KEY]: { f1: { added: ["a-2-r"], changed: [] } },
+        });
     });
 
     // a closed board's file holds a loose rectangle and no frame: yours, unless the drawer's drawings stand on the board
@@ -308,7 +396,14 @@ describe("landing answers", () => {
             ],
             changed: [],
         };
-        const apply = vi.fn(async () => ({ shapeIds: ["s1", "s2"], undo, spread: 1, overlaps: ['"a" on "b"'] }));
+        const marks = { added: ["s1"], changed: ["s2"] };
+        const apply = vi.fn(async () => ({
+            shapeIds: ["s1", "s2"],
+            marks,
+            undo,
+            spread: 1,
+            overlaps: ['"a" on "b"'],
+        }));
         const unregister = registerLiveBoard("arcterm", BOARD, live(apply));
         try {
             stop = startBoardApplier(model);
@@ -319,6 +414,10 @@ describe("landing answers", () => {
             expect(rpc.BoardReadCommand).not.toHaveBeenCalled();
             expect(rpc.BoardSaveCommand).not.toHaveBeenCalled();
             expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].shapeids).toEqual(["s1", "s2"]);
+            // the canvas decided what the landing marks, and the ack carries it as it is
+            expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].marks).toEqual(marks);
+            // the canvas records its own new shapes: the applier leaves the state to it
+            expect(globalStore.get(boardNewShapesAtom)).toEqual({});
             // sent as the text wavesrv keeps, which the frontend alone reads back
             expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].undo).toBe(JSON.stringify(undo));
             // and what the landing's last check did, for `wsh board draw` to tell the agent
@@ -334,6 +433,7 @@ describe("landing answers", () => {
         rpc.BoardAnswerInboxCommand.mockResolvedValue([answer()]);
         const apply = vi.fn(async () => ({
             shapeIds: ["s1"],
+            marks: { added: ["s1"], changed: [] },
             undo: { added: [], changed: [] },
             spread: 0,
             overlaps: [],
@@ -445,9 +545,19 @@ describe("undoing a turn", () => {
             ])
         );
         globalStore.set(boardUnreadAtom, { [UNREAD_KEY]: ["f1", "f2", "gone"], "arcterm/other": ["x"] });
+        // the new shapes follow the dots: f1's go with the turn, "gone" is off the board, f2's stay
+        const waiting = { added: ["w"], changed: [] };
+        globalStore.set(boardNewShapesAtom, {
+            [UNREAD_KEY]: { f1: { added: ["new"], changed: [] }, f2: waiting, gone: waiting },
+            "arcterm/other": { x: waiting },
+        });
         await undoBoardTurn("arcterm", BOARD);
         expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Undid the turn" });
         expect(globalStore.get(boardUnreadAtom)).toEqual({ [UNREAD_KEY]: ["f2"], "arcterm/other": ["x"] });
+        expect(globalStore.get(boardNewShapesAtom)).toEqual({
+            [UNREAD_KEY]: { f2: waiting },
+            "arcterm/other": { x: waiting },
+        });
     });
 
     it("leaves a shape edited since alone, and says how many it kept", async () => {
@@ -501,7 +611,16 @@ describe("undoing a turn", () => {
         const unregister = registerLiveBoard(
             "arcterm",
             BOARD,
-            live(async () => ({ shapeIds: [], undo: turnUndo(), spread: 0, overlaps: [] }), undo)
+            live(
+                async () => ({
+                    shapeIds: [],
+                    marks: { added: [], changed: [] },
+                    undo: turnUndo(),
+                    spread: 0,
+                    overlaps: [],
+                }),
+                undo
+            )
         );
         try {
             await undoBoardTurn("arcterm", BOARD);
@@ -533,7 +652,13 @@ describe("undoing a turn", () => {
             "arcterm",
             BOARD,
             live(
-                async () => ({ shapeIds: [], undo: turnUndo(), spread: 0, overlaps: [] }),
+                async () => ({
+                    shapeIds: [],
+                    marks: { added: [], changed: [] },
+                    undo: turnUndo(),
+                    spread: 0,
+                    overlaps: [],
+                }),
                 async () => {
                     throw new Error("the board is not open");
                 }
@@ -593,7 +718,13 @@ describe("undoing a turn", () => {
             "arcterm",
             BOARD,
             live(
-                async () => ({ shapeIds: [], undo: turnUndo(), spread: 0, overlaps: [] }),
+                async () => ({
+                    shapeIds: [],
+                    marks: { added: [], changed: [] },
+                    undo: turnUndo(),
+                    spread: 0,
+                    overlaps: [],
+                }),
                 async () => {
                     throw new Error("the canvas must not be touched");
                 }
@@ -751,6 +882,9 @@ describe("answers that cannot land", () => {
             const first = rpc.BoardAnswerAckCommand.mock.calls[0][1].undo;
             expect(typeof first).toBe("string");
             expect(rpc.BoardAnswerAckCommand.mock.calls[3][1].undo).toBe(first);
+            // and so does what it marks: a re-ack without `marks` would read as a turn from before
+            expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].marks).toEqual({ added: [], changed: [] });
+            expect(rpc.BoardAnswerAckCommand.mock.calls[3][1].marks).toEqual({ added: [], changed: [] });
             expect(rpc.BoardSaveCommand).toHaveBeenCalledOnce();
         });
     });
