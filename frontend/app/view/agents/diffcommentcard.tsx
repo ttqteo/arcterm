@@ -22,6 +22,7 @@ import {
     commentDraftAtom,
     commentStoreAtom,
     deleteComment,
+    type BatchSource,
     type CommentDraft,
     type PendingComment,
 } from "./diffcomments";
@@ -38,9 +39,8 @@ function closeDraft(): void {
     globalStore.set(commentDraftAtom, null);
 }
 
-function saveDraft(): void {
+function saveDraft(source: BatchSource | null): void {
     const draft = globalStore.get(commentDraftAtom);
-    const source = globalStore.get(activeCommentSourceAtom);
     if (draft == null || source == null || draft.note.trim() === "") {
         return;
     }
@@ -48,22 +48,49 @@ function saveDraft(): void {
     closeDraft();
 }
 
-function CommentEditor({ draft }: { draft: CommentDraft }) {
+// The draft that edits a pending comment in place, keeping its id and anchor.
+export function draftForComment(comment: PendingComment): CommentDraft {
+    return {
+        path: comment.path,
+        side: comment.side,
+        start: comment.start,
+        end: comment.end,
+        quote: comment.quote,
+        refs: comment.refs,
+        editingId: comment.id,
+        note: comment.note,
+    };
+}
+
+// source: the batch the comment is saved into, the Diff surface's published one or the rail's own. scrollIntoView:
+// whether focusing the field may scroll; the Diff surface holds it back (a native scroll inside Monaco's own
+// scrollable would shift its lines off its layout), the rail's scroll box wants its card in view.
+export function CommentEditor({
+    draft,
+    source,
+    scrollIntoView = false,
+}: {
+    draft: CommentDraft;
+    source: BatchSource | null;
+    scrollIntoView?: boolean;
+}) {
     const ref = useRef<HTMLTextAreaElement>(null);
     const editing = draft.editingId != null;
+    // the keys are native listeners, bound once: they save into the source of the latest render
+    const sourceRef = useRef(source);
+    sourceRef.current = source;
 
     useEffect(() => {
         const el = ref.current;
         if (el == null) {
             return;
         }
-        // preventScroll: a native scroll inside Monaco's own scrollable would shift its lines off its layout
-        el.focus({ preventScroll: true });
+        el.focus({ preventScroll: !scrollIntoView });
         el.setSelectionRange(el.value.length, el.value.length);
         const onKey = (e: KeyboardEvent) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
-                saveDraft();
+                saveDraft(sourceRef.current);
             } else if (e.key === "Escape") {
                 e.preventDefault();
                 closeDraft();
@@ -105,8 +132,8 @@ function CommentEditor({ draft }: { draft: CommentDraft }) {
                     Cancel <kbd className="font-mono text-[10.5px] text-ink-faint">Esc</kbd>
                 </button>
                 <button
-                    onClick={saveDraft}
-                    disabled={draft.note.trim() === ""}
+                    onClick={() => saveDraft(source)}
+                    disabled={draft.note.trim() === "" || source == null}
                     className={cn(footBtn, "bg-accent font-bold text-background disabled:opacity-50")}
                 >
                     {editing ? "Save" : "Add comment"}{" "}
@@ -117,18 +144,17 @@ function CommentEditor({ draft }: { draft: CommentDraft }) {
     );
 }
 
-function PendingCard({ comment, sourceKey }: { comment: PendingComment; sourceKey: string }) {
-    const edit = () =>
-        globalStore.set(commentDraftAtom, {
-            path: comment.path,
-            side: comment.side,
-            start: comment.start,
-            end: comment.end,
-            quote: comment.quote,
-            refs: comment.refs,
-            editingId: comment.id,
-            note: comment.note,
-        });
+// onEdit: opens the edit draft; the rail's own, which keeps the draft's key to draw it, in place of the default
+export function PendingCard({
+    comment,
+    sourceKey,
+    onEdit,
+}: {
+    comment: PendingComment;
+    sourceKey: string;
+    onEdit?: (comment: PendingComment) => void;
+}) {
+    const edit = () => (onEdit ?? ((c) => globalStore.set(commentDraftAtom, draftForComment(c))))(comment);
     const remove = () => {
         if (globalStore.get(commentDraftAtom)?.editingId === comment.id) {
             globalStore.set(commentDraftAtom, null);
@@ -196,28 +222,28 @@ function draftKey(d: CommentDraft): string {
 function ZoneBody({
     zone,
     comments,
-    sourceKey,
+    source,
     draft,
 }: {
     zone: CommentZone;
     comments: PendingComment[];
-    sourceKey: string | null;
+    source: BatchSource | null;
     draft: CommentDraft | null;
 }) {
     if (zone.kind === "hint") {
         return <SplitHint />;
     }
     if (zone.kind === "draft") {
-        return draft == null ? null : <CommentEditor key={draftKey(draft)} draft={draft} />;
+        return draft == null ? null : <CommentEditor key={draftKey(draft)} draft={draft} source={source} />;
     }
     const comment = comments.find((c) => c.id === zone.commentId);
-    if (comment == null || sourceKey == null) {
+    if (comment == null || source == null) {
         return null;
     }
     if (draft?.editingId === comment.id) {
-        return <CommentEditor key={draftKey(draft)} draft={draft} />;
+        return <CommentEditor key={draftKey(draft)} draft={draft} source={source} />;
     }
-    return <PendingCard comment={comment} sourceKey={sourceKey} />;
+    return <PendingCard comment={comment} sourceKey={source.key} />;
 }
 
 // Rendered beside the diff editor; draws nothing of its own, only into the zones the layer publishes.
@@ -232,7 +258,7 @@ export function DiffCommentZones() {
             {zones.map((zone) =>
                 createPortal(
                     <div className={cn("cursor-default pr-[24px]", zone.kind !== "hint" && "pb-[10px] pt-[6px]")}>
-                        <ZoneBody zone={zone} comments={comments} sourceKey={source?.key ?? null} draft={draft} />
+                        <ZoneBody zone={zone} comments={comments} source={source} draft={draft} />
                     </div>,
                     zone.node,
                     zone.key
