@@ -41,6 +41,11 @@ and a picture given to a line that is not big.
   blink, then keep an outline tagged **New** (or **Changed** for ones it changed) until you click, scroll or leave.
   Pressing a drawn turn in a board's History does the same for that turn's shapes.
 
+### Fixed
+
+- A double-click on the row of a board's bubble that is not the agent in focus now shows that agent alone with its Chat
+  at the end, as it does for the one in focus. Before, the board stayed in front and the Chat stayed folded.
+
 ## 1.18.28 — 2026-12-15
 
 ### Added
