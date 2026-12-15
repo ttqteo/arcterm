@@ -68,6 +68,7 @@ func newLoopWorld(t *testing.T, tabs ...agentTabFacts) *loopWorld {
 	}
 	scriptAgents(t, w.facts)
 	swap(t, &viewing, viewingPush{})
+	swap(t, &lastSubmit, func(string) time.Time { return time.Time{} }) // no prompt reached any agent
 	swap(t, &virtualMemory, func(context.Context) (*mem.VirtualMemoryStat, error) {
 		return &mem.VirtualMemoryStat{Total: 16 << 30, Available: w.freeBytes}, nil
 	})
@@ -406,14 +407,86 @@ func compactWorld(t *testing.T) (*loopWorld, *[]string) {
 	swap(t, &compacts, map[string]pendingCompact{})
 	swap(t, &compactsGaveUp, map[string]time.Time{})
 	sent := &[]string{}
-	swap(t, &sendCompact, func(blockId, instructions string) bool {
+	swap(t, &sendCompact, func(blockId, instructions string, now bool) bool {
 		if instructions != agentsleep.CompactInstructions {
 			t.Errorf("the idle sleep's compaction kept %q, want agentsleep.CompactInstructions", instructions)
+		}
+		if !now {
+			t.Errorf("the idle sleep's compaction may wait in the session's queue, want it now or not at all")
 		}
 		*sent = append(*sent, blockId)
 		return true
 	})
 	return w, sent
+}
+
+// scriptSubmits makes the loop read each block's last prompt from the map it returns.
+func scriptSubmits(t *testing.T) map[string]time.Time {
+	t.Helper()
+	submits := map[string]time.Time{}
+	swap(t, &lastSubmit, func(blockId string) time.Time { return submits[blockId] })
+	return submits
+}
+
+// 2026-12-15: the loop asked an idle brainstorm's compaction at 11:17. Claude Code held it in its queue until the
+// person's answer came at 11:25:49, ran it in the answer's place, and the loop slept the agent 5 s after it landed. A
+// prompt after the compaction was asked for calls that sleep off, and the agent's idle stretch starts over from it.
+func TestSleepTickStaysAwakeForAPromptAfterItsCompactionWasAsked(t *testing.T) {
+	w, sent := compactWorld(t)
+	submits := scriptSubmits(t)
+	w.tickTo(30)
+	if len(*sent) != 1 || len(w.slept) != 0 {
+		t.Fatalf("at 30 min sent %v, slept %v; want a compaction and no sleep yet", *sent, w.slept)
+	}
+	w.tickTo(38)
+	// the answer comes and the compaction lands in its place: the status never leaves idle
+	submits[agentsBlockA] = w.loop.now()
+	appendLine(t, w.facts.Tabs[0].Status.TranscriptPath, compactBoundaryLine)
+	w.tickAt(39)
+	if len(w.slept) != 0 {
+		t.Fatalf("slept %v the check after a prompt came, want the agent awake", w.slept)
+	}
+	if compactsWaiting() {
+		t.Errorf("the landed compaction still waits: %v", compacts)
+	}
+	w.tickTo(67)
+	if len(w.slept) != 0 || len(*sent) != 1 {
+		t.Fatalf("by minute 67 sent %v, slept %v; want no new compaction and no sleep before 30 minutes past the prompt", *sent, w.slept)
+	}
+	w.tickAt(68)
+	if !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("slept %v at 30 minutes past the prompt, want the agent asleep", w.slept)
+	}
+}
+
+// a prompt that came before the compaction was asked for changes nothing: the sleep follows it as before
+func TestSleepTickSleepsAfterACompactionAskedPastTheLastPrompt(t *testing.T) {
+	w, sent := compactWorld(t)
+	submits := scriptSubmits(t)
+	submits[agentsBlockA] = w.start.Add(-time.Minute)
+	w.tickTo(30)
+	appendLine(t, w.facts.Tabs[0].Status.TranscriptPath, compactBoundaryLine)
+	w.tickAt(31)
+	if len(*sent) != 1 || !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("sent %v, slept %v; want one compaction, then the agent asleep", *sent, w.slept)
+	}
+}
+
+// a prompt Claude Code dropped never moves the status off idle, and one answered between two checks never shows the
+// loop working: either way the agent was used then, and its idle stretch starts there
+func TestSleepTickStartsTheIdleStretchOverAtAPrompt(t *testing.T) {
+	w := newLoopWorld(t, claudeTab(t, agentsTabA, "design", agentsBlockA, baseds.AgentState_Idle))
+	submits := scriptSubmits(t)
+	w.tickTo(20)
+	submits[agentsBlockA] = w.loop.now()
+	w.tickTo(49)
+	if len(w.slept) != 0 {
+		t.Fatalf("slept %v by minute 49, want no sleep before 30 minutes past the prompt at 20", w.slept)
+	}
+	w.tickAt(50)
+	if !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("slept %v at minute 50, want the agent asleep", w.slept)
+	}
 }
 
 func appendLine(t *testing.T, path, line string) {
@@ -545,9 +618,12 @@ func TestPersonSleepCompactsFirst(t *testing.T) {
 	now := time.Now()
 	swap(t, &compacts, map[string]pendingCompact{})
 	sent := 0
-	swap(t, &sendCompact, func(_, instructions string) bool {
+	swap(t, &sendCompact, func(_, instructions string, now bool) bool {
 		if instructions != agentsleep.CompactInstructions {
 			t.Errorf("the person's Sleep compaction kept %q, want agentsleep.CompactInstructions", instructions)
+		}
+		if !now {
+			t.Errorf("the person's Sleep compaction may wait in the session's queue, want it now or not at all")
 		}
 		sent++
 		return true
@@ -579,7 +655,7 @@ func TestPersonSleepAsksAboutBackgroundWorkBeforeCompacting(t *testing.T) {
 	now := time.Now()
 	swap(t, &compacts, map[string]pendingCompact{})
 	sent := 0
-	swap(t, &sendCompact, func(string, string) bool { sent++; return true })
+	swap(t, &sendCompact, func(string, string, bool) bool { sent++; return true })
 	swap(t, &currentSleepSettings, func() agentsleep.Settings {
 		return agentsleep.Settings{Enabled: true, After: 30 * time.Minute, Compact: true, CompactAt: 100_000}
 	})
@@ -594,7 +670,7 @@ func TestPersonSleepAsksAboutBackgroundWorkBeforeCompacting(t *testing.T) {
 func TestPersonSleepGoesStraightToSleepWithoutAPayingCompaction(t *testing.T) {
 	now := time.Now()
 	swap(t, &compacts, map[string]pendingCompact{})
-	swap(t, &sendCompact, func(string, string) bool { t.Error("sent a compaction"); return true })
+	swap(t, &sendCompact, func(string, string, bool) bool { t.Error("sent a compaction"); return true })
 	swap(t, &currentSleepSettings, func() agentsleep.Settings {
 		return agentsleep.Settings{Enabled: true, After: 30 * time.Minute, Compact: true, CompactAt: 100_000}
 	})
