@@ -109,7 +109,7 @@ export function MdCommentTray({
                 <kbd className="rounded-[4px] border border-edge-mid px-[5px] font-mono text-[10.5px] text-secondary">
                     c
                 </kbd>
-                , or hover a block and click
+                or right-click it, or hover a block and click
                 <span className="inline-flex h-4 w-4 items-center justify-center rounded-[5px] bg-accent text-background">
                     <Plus size={10} strokeWidth={3} aria-hidden />
                 </span>
