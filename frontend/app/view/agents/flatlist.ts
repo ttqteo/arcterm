@@ -1,10 +1,10 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent sidebar's three layouts as pure functions over the rows projectTree builds. Flat drops the folders: every
+// The Agent sidebar's three layouts as pure functions over the rows projectTree builds. No grouping drops the folders: every
 // item (treeorder.ts: an agent, a run with its workers, a council …) in the order the person
 // set, a sleeping agent where it is like any other, then the boards under a Boards divider, then the terminals. By work
-// (the default) is Flat cut into labelled blocks (agentblocks.ts): the pinned agents, the items that are no agent and no
+// (the default) is No grouping's list cut into labelled blocks (agentblocks.ts): the pinned agents, the items that are no agent and no
 // board, then each block under its divider, the Boards block, Other last. By project keeps the folders and orders the
 // items inside each, its boards last under a Boards divider of the folder's own. sidebarRows is the one entry both the
 // tree and the nav order call, so the digits and j/k follow the list that is drawn.
@@ -47,8 +47,8 @@ export interface BlocksView {
     parents?: BlockParents;
 }
 
-/** What the Flat list reads besides the rows: the hand-set `order` (item keys), the pinned agents, and whether a project
- *  filter is on. `blocks` is By work's: with it the items are cut into blocks, without it the list is Flat. */
+/** What the No grouping list reads besides the rows: the hand-set `order` (item keys), the pinned agents, and whether a project
+ *  filter is on. `blocks` is By work's: with it the items are cut into blocks, without it the list is No grouping's. */
 export interface FlatView {
     order: readonly string[];
     pinnedAgents: ReadonlySet<string>;
@@ -224,7 +224,7 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
     return out;
 }
 
-/** Pure: projectTree's rows (built with `allOpen`) as the Flat list. The `group` rows go; the items come pinned agents
+/** Pure: projectTree's rows (built with `allOpen`) as the No grouping list. The `group` rows go; the items come pinned agents
  *  first and then the rest, each part in the hand-set order, and the boards after them under the Boards divider (the
  *  same block, and key, as By work's); the divider, services and terminals close the list, a terminal's `place` led by
  *  its project. Under a project filter there is no project to name, so a row's `where` holds at most its board and a
@@ -277,9 +277,10 @@ export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow
 const ENDS_ITEMS = new Set<ProjectTreeRow["kind"]>(["group", "divider", "service", "terminal"]);
 
 /** Pure: the items of `rows` (flatTree's output, or projectTree's) as the block model reads them, in row order, with
- *  none for an item that is no agent's (a council, a board, a queued plan …). A row that ends the items (a divider, a
- *  service, a terminal) belongs to none of them, so a list with blocks and its tail reads as it was drawn: this is
- *  exactly what blockRows cut into blocks. What a grouping turn asks about is `ungrouped` over this. */
+ *  none for an item that is no agent's (a council, a board, a queued plan …). A row that ends the items (a folder, a
+ *  divider, a service, a terminal) belongs to none of them, so a list with blocks and its tail reads as it was drawn:
+ *  this is exactly what blockRows cut into blocks. Nothing here is one layout's: a sleeper is an item in every layout,
+ *  so By project's rows read as By work's do. What a grouping turn asks about is `ungrouped` over this. */
 export function blockItems(rows: readonly ProjectTreeRow[], pinnedAgents: ReadonlySet<string>): BlockItem[] {
     const out: BlockItem[] = [];
     let run: ProjectTreeRow[] = [];
@@ -304,7 +305,7 @@ export function blockItems(rows: readonly ProjectTreeRow[], pinnedAgents: Readon
 }
 
 /** Pure: how many of flatTree's leading rows make up the pinned block: the pinned agent items with everything nested
- *  under them. 0 when nothing is pinned. The pinned agents come first in Flat and in By work, so the count is the
+ *  under them. 0 when nothing is pinned. The pinned agents come first in No grouping and in By work, so the count is the
  *  rows up to the first item that is not one. */
 export function pinnedRowCount(rows: readonly ProjectTreeRow[], pinnedAgents: ReadonlySet<string>): number {
     let inPinned = false;
@@ -380,9 +381,9 @@ export function orderFolders(
     return out;
 }
 
-/** Pure: the rows the Agent sidebar draws and the nav order reads. Flat is `flatTree` over projectTree with every folder
- *  open; By work is the same with `view.blocks` handed to it, so the items are cut into blocks (Flat is given none, even
- *  when the caller holds a block view, and By work with none is Flat); By project is projectTree with each folder's
+/** Pure: the rows the Agent sidebar draws and the nav order reads. No grouping is `flatTree` over projectTree with every folder
+ *  open; By work is the same with `view.blocks` handed to it, so the items are cut into blocks (No grouping is given none, even
+ *  when the caller holds a block view, and By work with none is No grouping's list); By project is projectTree with each folder's
  *  items in the hand-set order. */
 export function sidebarRows(
     input: ProjectTreeInput,

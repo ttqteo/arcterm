@@ -1,7 +1,7 @@
 import { createStore, type PrimitiveAtom } from "jotai";
 import { describe, expect, it, vi } from "vitest";
 import { liveAgentBaseAtom } from "./liveagents";
-import { getAgentStatusAtom } from "./session-models/agentstatusstore";
+import { getAgentStatusAtom, getAgentUsageAtom } from "./session-models/agentstatusstore";
 import { sessionSidebarViewModelAtom } from "./session-models/sessionsidebarmodel";
 import type { SessionRowVM, SidebarViewModel } from "./session-models/sessionviewmodel";
 
@@ -35,7 +35,8 @@ const row = (tabId: string, over: Partial<SessionRowVM> = {}): SessionRowVM => (
 });
 
 // the roster a store gives for a sidebar holding `rows`, each with the agent status that makes a roster row of it
-function rosterOf(rows: SessionRowVM[]) {
+// (`status` adds to it) and, when given, the usage snapshot the mod's usage event left
+function rosterOf(rows: SessionRowVM[], status: Partial<AgentStatusData> = {}, usage?: AgentUsage) {
     const store = createStore();
     store.set(sessionSidebarViewModelAtom as unknown as PrimitiveAtom<SidebarViewModel>, {
         pinned: [],
@@ -47,7 +48,11 @@ function rosterOf(rows: SessionRowVM[]) {
             state: "idle",
             agent: "claude",
             ts: 1,
+            ...status,
         });
+        if (usage != null) {
+            store.set(getAgentUsageAtom(r.termBlockOref!), usage);
+        }
     }
     return store.get(liveAgentBaseAtom);
 }
@@ -62,5 +67,20 @@ describe("liveAgentBaseAtom", () => {
             ["tab-c", true, "e1"],
             ["tab-w", undefined, "e1"],
         ]);
+    });
+
+    it("reads a compaction's size off the status, over the usage atom's stale measure", () => {
+        const usage = { contextpct: 45, contextmax: 1_000_000, costusd: 2.5 };
+        const [agent] = rosterOf([row("tab-a")], { compacttokens: 14_000 }, usage);
+        expect(agent.usage?.contextpct).toBeCloseTo(1.4);
+        // the rest of the usage rides along
+        expect(agent.usage?.contextmax).toBe(1_000_000);
+        expect(agent.usage?.costusd).toBe(2.5);
+    });
+
+    it("keeps the usage atom's reading when the status carries no compaction size", () => {
+        const usage = { contextpct: 45, contextmax: 1_000_000 };
+        const [agent] = rosterOf([row("tab-a")], {}, usage);
+        expect(agent.usage?.contextpct).toBe(45);
     });
 });

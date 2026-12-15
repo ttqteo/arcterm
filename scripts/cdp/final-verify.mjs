@@ -496,6 +496,8 @@ async function main() {
             ARC_SHELL_HISTORY: join(store, "shell-history.txt"),
             // the fake Bot API settings-telegram serves; the fresh store holds no bot token, so nothing else calls it
             ARC_TELEGRAM_API_BASE: process.env.ARC_TELEGRAM_API_BASE || "http://127.0.0.1:18765",
+            // the fake Messages API settings-claude-account serves for the token check, so its fixture tokens are not sent to Anthropic
+            ARC_CLAUDE_TOKEN_CHECK_URL: process.env.ARC_CLAUDE_TOKEN_CHECK_URL || "http://127.0.0.1:18766/v1/messages",
         },
     });
     // the slot's exe outlives a closed console, which takes every console process of the chain above it

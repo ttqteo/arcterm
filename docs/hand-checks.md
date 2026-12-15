@@ -79,6 +79,44 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   the agent to Chat and back, then restart arcterm: it should open at the width you dragged it to. Double-click the edge:
   it goes back to a third. Switching Chat ↔ Brainstorm moves the header buttons by the width difference in one step,
   with no slide.
+- [ ] (arcterm) **A real safeguards flag keeps a judge's or worker's row reading working** (`wshserver_safeguards.go`
+  `safeguardsRetryAsWorking`; the unit tests and the `agent-readings` scenario hand wavesrv a made-up transcript and a
+  published Notification, so no real Claude Code flag, no real Notification hook and no real fallback model was run).
+  The next time Claude's safeguards stop a reply in a judge or a worker (Chat shows "safeguards stopped the response
+  above · continuing once with that noted"), watch its row, the agent's header and Chat through the retry and the move to
+  the fallback model: all of them read working, never "judge is asking you", "asking" or "Waiting on you in the
+  terminal". If one reads asking, wavesrv's `waveapp.log` has a line `agent status: … now asking|waiting … from hook …`
+  naming the report that did it.
+- [ ] (arcterm) **A real /compact drops the header's context at once** (`wshcmd-agenthook.go` `lastCompactTokens`,
+  `wshserver_compacttokens.go`, `liveagents.ts` `usageAfterCompaction`; the unit tests and the `agent-readings` scenario
+  hand it a made-up transcript and a published SessionStart, so no real `compact_boundary` record was read, and a
+  SessionStart hook that runs before Claude Code has flushed the boundary to disk was not seen; it also covers the ring
+  under Chat's input, which parts 11 and 12 list as `contextPctNow`). In a Claude agent with a large context, type
+  `/compact`: when it finishes, the agent header's context, the details rail's context line and the ring under Chat's
+  input drop together to the size the Compacted divider says was kept ("N → M tokens"), before the next reply, and read
+  the measured size again after the agent's first tool call. If they stay at the old size until then, the hook read the
+  transcript before the boundary was written and reported no size.
+- [ ] (arcterm) **A nested interactive claude started through a pipe leaves the agent alone** (`pkg/agentobserve/nested.go`
+  `nestedSession`; Windows only; the unit tests hand it chains and the `CLAUDE_CODE_EXECPATH` value, so no real Git Bash
+  pipeline, no real hook environment and no real process walk was run). From a Claude agent's Git Bash in arcterm, have
+  the agent start an interactive claude the way its tool would, `timeout 120 claude … | cat` (no `-p`, a short prompt
+  into it or a `--resume` of any session) and let that session run a turn. The agent's row keeps its own state and title
+  (never idle under the nested session's title), Chat keeps the agent's own conversation with your message not stuck at
+  Sending…, and the agent's `wsh agentctl` stream is still there once the nested claude ends.
+- [ ] (arcterm) **Verify's failed Skip and Undo say so in the row** (`railverify.tsx` `skip`, `verifystore.ts` `skipVerify`;
+  scenario `rail-verify` step 5 refuses one skip in the page and reads the message, but the run that wrote it starts no CDP,
+  so the step has not run yet). Run `task verify:ui -- rail-verify`: step 5's `5-skip-failed` shot shows the no-result row
+  still open with `Couldn't skip: the skip was refused` under its buttons in red, and `5-skipped` shows it gone once the
+  second Skip went through. Nothing in the tile moves for the message: it appears and goes with no motion.
+- [ ] (arcterm) **Review the sidebar's motions, one list now** (`reviewpage.tsx` over `reviewItems`; written by an Arc run
+  agent, so no CDP and no motion was watched: the `sidebar-review` scenario asserts each end state and that each row is
+  drawn once, not the frames between). Press Review with a few agents: a summary that arrives fades in (about 140 ms, no
+  slide) and its row slides to its group on the layout spring, with no copy left behind; a group's heading folds in
+  with its first row and away with its last. Flipping an Archive / Keep switch moves no row. Press Archive N: the
+  archived rows fold to height 0 before the page leaves. Open and fold Kept earlier on its head: its rows fold open and
+  shut on the same spring, and pressing the head twice fast leaves them at a full height or gone, never half-way. Close
+  the page with Esc, reopen it and press Read again: no row reading "Reading…" stays under the list. With reduced
+  motion on, every one of these snaps to its end state.
 
 ## 2026-12-14
 - [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`
@@ -181,12 +219,6 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 - [ ] (arcterm) **Old agents keep their sidebar place when a new agent starts** (`treeorder.ts` capOrder, 864c1f241;
   unit tests only). With an old agent you have not written to near the bottom of its block, start a new agent: the old
   one stays where it was, and waveapp.log has no `[tree-move]` line for it at that moment.
-- [ ] (arcterm) **Review the sidebar's motions** (`reviewpage.tsx`; written by an Arc run agent, so no CDP and no motion
-  was watched: the `sidebar-review` scenario asserts each end state, not the frames between). Press Review with a few
-  agents: a summary that arrives fades in (about 140 ms, no slide) and its row slides to its group on the layout spring,
-  while flipping a Close / Keep switch moves no row. Press Close N: the closed rows fold to height 0 on the reveal
-  spring before the page leaves, and the sidebar rows leave as they do today. Open and fold Kept earlier on its head: it
-  slides open and shut on the same spring. With reduced motion on, every one of these snaps to its end state.
 - [ ] (arcterm) **Mark as unread / Mark as read in an agent's row menu** (`agenttree.tsx` unreadMenuItems,
   `unreadagentsstore.ts` markLastTurnUnread; unit test only). Right-click an idle agent with no count: Mark as unread
   puts a 1 on its row. On an agent you are not viewing it stays; open it in Chat and Chat goes to that last turn. On the

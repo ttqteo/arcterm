@@ -2,7 +2,10 @@
 // bar's Review button opens a page on the Agent surface that lists every agent in the sidebar, each with a summary and a
 // Close / Keep switch, and Close N closes the ones set to Close.
 // Written against the plan's DOM contract ([data-review-button], [data-review-page], [data-review-row], the switches, the
-// footer), so it runs without the page's code beside it; ten steps:
+// footer), so it runs without the page's code beside it. The page is one list: a group's head carries
+// [data-review-group] and its [data-review-group-count], each row names its group in [data-review-row-group]. Every step
+// that shows the page also checks, once the motion settles, that each row is drawn once under a head that counts it: a
+// list per group once left a moved row drawn in its old group, reading `Reading…` (steps 7, 9 and 10). Ten steps:
 //
 //    1  Review opens the page: the rows in their groups with the counts, no plain terminal or run session, the header line,
 //       Kept earlier folded, the held row on `Reading…`, the codex and no-transcript lines, the footer, the button pressed
@@ -30,6 +33,8 @@ import { checks } from "./checks.mjs";
 const NAME = "sidebar-review";
 const WAIT_MS = 15_000;
 const SHORT_MS = 5_000;
+// the layout spring (visualDuration 0.35s) and a fold have come to rest well within this
+const SETTLE_MS = 2_000;
 const PROJECT = "verify-sidebar-review";
 const EMPTY_PROJECT = "verify-sidebar-review-empty";
 const MOCK_KEY = "__sidebarReviewMock";
@@ -143,7 +148,7 @@ const SNAPSHOT = `(() => {
         const err = r.querySelector("[data-review-row-error]");
         return {
             id: r.getAttribute("data-review-row"),
-            group: r.closest("[data-review-group]")?.getAttribute("data-review-group") ?? null,
+            group: r.getAttribute("data-review-row-group"),
             pick: r.getAttribute("data-review-pick"),
             title: flat(title),
             color: title ? getComputedStyle(title).color : null,
@@ -174,6 +179,26 @@ const SNAPSHOT = `(() => {
         : null;
     return out;
 })()`;
+
+// What breaks "each row drawn once, under its group's head" in a snapshot, by fixture key: a row drawn twice, a row under
+// no head, a head whose count is not the rows drawn under it (folded Kept earlier draws none). A row folding away breaks
+// it for a moment, so a step reads it once the motion settles (`settled`).
+function drawnWrong(s, names) {
+    if (!s?.page) return [];
+    const rows = s.rows ?? [];
+    const name = (id) => names[id] ?? id;
+    const wrong = [];
+    const times = new Map();
+    for (const r of rows) times.set(r.id, (times.get(r.id) ?? 0) + 1);
+    for (const [id, n] of times) if (n > 1) wrong.push(`${name(id)} drawn ${n} times`);
+    for (const r of rows) if (r.group == null || s.groups?.[r.group] == null) wrong.push(`${name(r.id)} under no head (group ${r.group})`);
+    for (const [g, count] of Object.entries(s.groups ?? {})) {
+        const drawn = rows.filter((r) => r.group === g).length;
+        const want = g === "kept" && s.kept?.expanded !== "true" ? 0 : count;
+        if (drawn !== want) wrong.push(`${g}: ${drawn} rows drawn under a head counting ${count}`);
+    }
+    return wrong;
+}
 
 const rowSel = (id) => `[data-review-row="${id}"]`;
 const switchExpr = (id, which) => `document.querySelector('${rowSel(id)} [data-review-switch="${which}"]')`;
@@ -251,6 +276,12 @@ export default function (kit) {
             s = await snap(h);
         }
         return { held: ok(s), s };
+    }
+    // the page once each row is drawn once under its head (drawnWrong), or as it stood after SETTLE_MS; `wrong` lists what
+    // still breaks it, [] when it holds
+    async function settled(h, names) {
+        const got = await untilSnap(h, (s) => drawnWrong(s, names).length === 0, SETTLE_MS);
+        return { ...got, wrong: drawnWrong(got.s, names) };
     }
 
     // --- the RPC mock -----------------------------------------------------------------------------------------------
@@ -516,6 +547,8 @@ export default function (kit) {
             };
             await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
             const ID = (key) => idOf(ctx, key);
+            const NAMES = keyById(ctx);
+            const ONCE = "each row is drawn once, under its group's head, once the motion settles";
             const BUTTON = `document.querySelector("[data-review-button]")`;
             // a snapshot for a step's detail: the rows by fixture key, without the colour and height only a check reads
             const trim = (s) =>
@@ -548,6 +581,7 @@ export default function (kit) {
                 // the non-held answers all landed (ten of eleven), and the command's facts are there to read
                 await until(async () => ((await streamInfo(h))?.last?.sent.length ?? 0) >= AGENTS.length - 1, WAIT_MS);
                 const s = (await snap(h)) ?? ready.s;
+                const once = await settled(h, NAMES);
                 const facts = (await streamFacts(h, 0)) ?? [];
                 const fact = (key) => facts.find((a) => a.id === ID(key));
                 await shot(h, "1-opened");
@@ -588,6 +622,7 @@ export default function (kit) {
                 c.eq("the footer's button", s.footer?.close, "Archive 3 agents");
                 c.has("the footer's line", s.footer?.line ?? "", "3 agents will be archived. Their conversations stay in History.");
                 c.eq("no warning yet", s.footer?.warnings, []);
+                c.eq(ONCE, once.wrong, []);
                 rec(name, c, { clicked, ready: ready.held, info, s: trim(s) });
             });
 
@@ -603,6 +638,7 @@ export default function (kit) {
                 );
                 const s = after.s;
                 const row = rowOf(ctx, s, "working");
+                const once = await settled(h, NAMES);
                 await shot(h, "2-working-to-close");
                 let picture = null;
                 try {
@@ -621,6 +657,7 @@ export default function (kit) {
                 c.is("its title is dimmed: a colour of its own, the same as a Close row's", before != null && row != null && row.color !== before.color && row.color === rowOf(ctx, s, "rule")?.color, { before: before?.color, after: row?.color, rule: rowOf(ctx, s, "rule")?.color });
                 c.eq("the held row is still reading", rowOf(ctx, s, "held")?.summary, READING);
                 c.eq("the header line is unchanged", s.header, HEADER_6);
+                c.eq(ONCE, once.wrong, []);
                 rec(name, c, { clicked, picture: picture?.comment ?? picture, s: trim(s) });
             });
 
@@ -630,6 +667,7 @@ export default function (kit) {
                 const landed = await untilSnap(h, (s) => rowOf(ctx, s, "held")?.group === "keep" && rowOf(ctx, s, "held")?.summary === BY_KEY.held.answer.summary, SHORT_MS);
                 await polishNap(300);
                 const s = await snap(h);
+                const once = await settled(h, NAMES);
                 await shot(h, "3-held-answered");
 
                 const c = checks();
@@ -639,6 +677,7 @@ export default function (kit) {
                 c.eq("the header line", s.header, HEADER_7);
                 c.eq("the groups' counts", { close: s.groups?.close, keep: s.groups?.keep, reading: s.groups?.reading ?? 0, kept: s.groups?.kept }, { close: 3, keep: 6, reading: 0, kept: 2 });
                 c.eq("the step 2 flip is kept: Archive 4 agents", { close: s.footer?.close, working: rowOf(ctx, s, "working")?.pick }, { close: "Archive 4 agents", working: "close" });
+                c.eq(ONCE, once.wrong, []);
                 rec(name, c, { landed: landed.held, s: trim(s) });
             });
 
@@ -652,6 +691,7 @@ export default function (kit) {
                 );
                 await polishNap(500);
                 const s = await snap(h);
+                const once = await settled(h, NAMES);
                 await shot(h, "4-kept-earlier-open");
 
                 const a = rowOf(ctx, s, "keptA");
@@ -665,6 +705,7 @@ export default function (kit) {
                 c.eq("the row with none reads Kept earlier., faint", { summary: b?.summary, faint: b?.faint }, { summary: KEPT_LINE, faint: true });
                 c.eq("their switches start on Keep", { a: [a?.close, a?.keep], b: [b?.close, b?.keep] }, { a: ["false", "true"], b: ["false", "true"] });
                 c.eq("the footer is unchanged", s.footer?.close, "Archive 4 agents");
+                c.eq(ONCE, once.wrong, []);
                 rec(name, c, { open: open.held, s: trim(s) });
             });
 
@@ -682,6 +723,7 @@ export default function (kit) {
                 await polishNap(300);
                 const s = await snap(h);
                 const info = await streamInfo(h);
+                const once = await settled(h, NAMES);
                 await shot(h, "5-back-to-review");
 
                 const c = checks();
@@ -694,6 +736,7 @@ export default function (kit) {
                 c.eq("the button is pressed again", s.button?.pressed, "true");
                 c.eq("the step 2 flip is kept", { pick: rowOf(ctx, s, "working")?.pick, close: s.footer?.close }, { pick: "close", close: "Archive 4 agents" });
                 c.eq("the session was kept: no new stream", info?.streams, streamsBefore);
+                c.eq(ONCE, once.wrong, []);
                 rec(name, c, { streamsBefore, info, s: trim(s) });
             });
 
@@ -739,6 +782,8 @@ export default function (kit) {
                     const i = await streamInfo(h);
                     return i?.last != null && i.last.sent.length === i.last.agents.length;
                 }, WAIT_MS);
+                // every answer in: the rows read on reopening have moved to their groups
+                const once = await settled(h, NAMES);
                 await shot(h, "7-reopened");
                 await press(h, "Escape");
                 const left = await untilSnap(h, (s) => !s.page, SHORT_MS);
@@ -747,10 +792,11 @@ export default function (kit) {
                 const c = checks();
                 c.is("pressed Review", opened, opened);
                 c.is("the page opened", up.held, up.s.page);
+                c.eq(ONCE, once.wrong, []);
                 c.is("Esc closed the page", left.held, left.s);
                 c.eq("no keep command was sent", calls.length, 0);
                 c.eq("the button reads Review and is not pressed: the session ended", { text: left.s.button?.text, pressed: left.s.button?.pressed }, { text: "Review", pressed: "false" });
-                rec(name, c, { opened, calls, s: trim(up.s) });
+                rec(name, c, { opened, calls, s: trim(once.s) });
             });
 
             // 8. a project with no agents
@@ -784,7 +830,12 @@ export default function (kit) {
                 const midInfo = await streamInfo(h);
                 const again = await click(h, `document.querySelector("[data-review-read-again]")`);
                 const ok = await untilSnap(h, (s) => rowOf(ctx, s, "keeper")?.summary === BY_KEY.keeper.answer.summary, WAIT_MS);
+                await until(async () => {
+                    const i = await streamInfo(h);
+                    return i?.last != null && i.last.sent.length === i.last.agents.length;
+                }, WAIT_MS);
                 const info = await streamInfo(h);
+                const once = await settled(h, NAMES);
                 await shot(h, "9-read-again");
 
                 const c = checks();
@@ -795,7 +846,8 @@ export default function (kit) {
                 c.is("pressed Read again", again, again);
                 c.eq("the mock counts two streams for the step", (info?.streams ?? 0) - startN, 2);
                 c.eq("the row now reads", rowOf(ctx, ok.s, "keeper")?.summary, BY_KEY.keeper.answer.summary);
-                rec(name, c, { opened, startN, midInfo, info, s: trim(ok.s) });
+                c.eq(ONCE, once.wrong, []);
+                rec(name, c, { opened, startN, midInfo, info, s: trim(once.s) });
             });
 
             // 10. a close that fails
@@ -813,6 +865,7 @@ export default function (kit) {
                 const errored = await untilSnap(h, (s) => (s.rows ?? []).some((r) => r.id === GHOST_ID && r.error), WAIT_MS);
                 await polishNap(500);
                 const s = await snap(h);
+                const once = await settled(h, NAMES);
                 let tabs = await workspaceTabs(h, ctx);
                 await until(async () => {
                     tabs = await workspaceTabs(h, ctx);
@@ -835,6 +888,7 @@ export default function (kit) {
                 c.is("the ghost row stays with an error line", errored.held && ghost != null && !!ghost.error, ghost);
                 c.is("the real tab's row has no error", keeper == null || !keeper.error, keeper?.error ?? null);
                 c.is("the page stays", s.page, s.page);
+                c.eq(ONCE, once.wrong, []);
                 rec(name, c, { calls, ghost, tabs, s: trim(s) });
                 forget(ctx, ["keeper"]);
             });

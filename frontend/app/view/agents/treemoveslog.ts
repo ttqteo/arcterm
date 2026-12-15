@@ -21,7 +21,10 @@ export function useTreeMoveLog(
     agents: AgentVM[],
     order: string[],
     waits: ReadonlyMap<string, string>,
-    pinned: ReadonlySet<string> | readonly string[]
+    pinned: ReadonlySet<string> | readonly string[],
+    // the hand-set order the rows were drawn with (treeOrderAtom), and the item each agent moves with (agentItemKeys)
+    handOrder: readonly string[],
+    items: ReadonlyMap<string, string>
 ): void {
     const prev = useRef<TreeSnapshot | null>(null);
     const anchored = new Set(order);
@@ -35,14 +38,15 @@ export function useTreeMoveLog(
             rosterAt: i,
             waitsOn: waits.get(a.id),
             pinned: pins.has(a.id),
+            item: items.get(a.id),
         });
     });
-    const snap = treeSnapshot(rows, inputs, names, order.length);
+    const snap = treeSnapshot(rows, inputs, names, order.length, handOrder);
     // the layout as far as a move reads it: the order and each row's place
     const key = snap.order
         .map((id) => {
             const s = snap.spots.get(id)!;
-            return `${id}:${s.project}:${s.nested ? 1 : 0}:${s.depth}:${s.split ? 1 : 0}`;
+            return `${id}:${s.project}:${s.nested ? 1 : 0}:${s.depth}:${s.split ? 1 : 0}:${s.block}`;
         })
         .join(",");
     const snapRef = useRef(snap);

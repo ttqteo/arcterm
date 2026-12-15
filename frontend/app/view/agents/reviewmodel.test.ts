@@ -4,7 +4,15 @@
 import { describe, expect, it } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
 import { dismissKey } from "./cockpitsurfacemodel";
-import { buildReview, closeOutcome, reviewFacts, reviewHarness, reviewRoster, ruleSuggestion } from "./reviewmodel";
+import {
+    buildReview,
+    closeOutcome,
+    reviewFacts,
+    reviewHarness,
+    reviewItems,
+    reviewRoster,
+    ruleSuggestion,
+} from "./reviewmodel";
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -687,5 +695,72 @@ describe("closeOutcome", () => {
 
     it("an error for an id that was not closed does not hold the page", () => {
         expect(closeOutcome(["a1"], new Map([["zz", "x"]]))).toEqual({ closed: ["a1"], failed: {}, leave: true });
+    });
+});
+
+describe("reviewItems", () => {
+    // the list as [kind, group, id or count], so an assertion reads like the page top to bottom
+    const lines = (items: ReturnType<typeof reviewItems>) =>
+        items.map((it) => (it.kind === "head" ? ["head", it.group, it.count] : ["row", it.group, it.row.id]));
+    const rowIds = (items: ReturnType<typeof reviewItems>) =>
+        items.flatMap((it) => (it.kind === "row" ? [it.row.id] : []));
+
+    const roster = [agent("c1"), agent("k1"), agent("r1"), agent("e1"), agent("e2")];
+    const reads = {
+        c1: read("c1", { suggest: "close" }),
+        k1: read("k1", { suggest: "keep" }),
+        e1: { id: "e1", status: "kept" as const },
+        e2: { id: "e2", status: "kept" as const },
+    };
+
+    it("lists each group that holds rows as its head and then its rows, in the page's order", () => {
+        const view = build(roster, { reads });
+        expect(lines(reviewItems(view.groups, true))).toEqual([
+            ["head", "close", 1],
+            ["row", "close", "c1"],
+            ["head", "keep", 1],
+            ["row", "keep", "k1"],
+            ["head", "reading", 1],
+            ["row", "reading", "r1"],
+            ["head", "kept", 2],
+            ["row", "kept", "e1"],
+            ["row", "kept", "e2"],
+        ]);
+    });
+
+    it("folded Kept earlier keeps its head and count but lists no row", () => {
+        const view = build(roster, { reads });
+        expect(lines(reviewItems(view.groups, false)).slice(-1)).toEqual([["head", "kept", 2]]);
+        expect(rowIds(reviewItems(view.groups, false))).toEqual(["c1", "k1", "r1"]);
+    });
+
+    it("a group with no row has no head", () => {
+        const view = build([agent("k1")], { reads: { k1: read("k1") } });
+        expect(lines(reviewItems(view.groups, true))).toEqual([
+            ["head", "keep", 1],
+            ["row", "keep", "k1"],
+        ]);
+    });
+
+    it("a row whose answer arrives is listed once, in its new group, before and after", () => {
+        const before = reviewItems(build(roster, { reads }).groups, true);
+        const after = reviewItems(
+            build(roster, { reads: { ...reads, r1: read("r1", { suggest: "close" }) } }).groups,
+            true
+        );
+        for (const items of [before, after]) {
+            expect(new Set(rowIds(items)).size).toBe(rowIds(items).length);
+        }
+        expect(before.find((it) => it.kind === "row" && it.row.id === "r1")?.group).toBe("reading");
+        expect(after.find((it) => it.kind === "row" && it.row.id === "r1")?.group).toBe("close");
+        expect(lines(after).filter(([kind]) => kind === "head")).toEqual([
+            ["head", "close", 2],
+            ["head", "keep", 1],
+            ["head", "kept", 2],
+        ]);
+    });
+
+    it("an empty review lists nothing", () => {
+        expect(reviewItems(build([]).groups, true)).toEqual([]);
     });
 });

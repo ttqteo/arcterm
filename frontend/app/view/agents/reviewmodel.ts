@@ -26,8 +26,12 @@ export interface ReviewRow {
     error?: string; // why closing it failed
 }
 
+export type ReviewGroupKey = "close" | "keep" | "reading" | "kept";
+// the order the page lists the groups in, and the person reads the rows in
+const GROUP_ORDER: readonly ReviewGroupKey[] = ["close", "keep", "reading", "kept"];
+
 export interface ReviewView {
-    groups: { close: ReviewRow[]; keep: ReviewRow[]; reading: ReviewRow[]; kept: ReviewRow[] };
+    groups: Record<ReviewGroupKey, ReviewRow[]>;
     header: string;
     footer: { count: number; text: string; button: string };
     warnings: string[];
@@ -143,7 +147,7 @@ export interface ReviewInput {
     now: number;
 }
 
-type Placed = { group: keyof ReviewView["groups"]; row: ReviewRow; agent: AgentVM; status: string | undefined };
+type Placed = { group: ReviewGroupKey; row: ReviewRow; agent: AgentVM; status: string | undefined };
 
 function summaryOf(status: string | undefined, read: SidebarReviewResult | undefined, claude: boolean) {
     if (status === "kept") {
@@ -173,7 +177,7 @@ function place(agent: AgentVM, input: ReviewInput): Placed {
     const { text, faint } = summaryOf(status, read, claude);
 
     let suggestion: ReviewPick;
-    let group: keyof ReviewView["groups"];
+    let group: ReviewGroupKey;
     if (status === "kept") {
         suggestion = "keep";
         group = "kept";
@@ -244,7 +248,7 @@ export function buildReview(input: ReviewInput): ReviewView {
         groups[p.group].push(p.row);
     }
     // the order the person reads the rows in: group by group
-    const ordered = (["close", "keep", "reading", "kept"] as const).flatMap((g) => placed.filter((p) => p.group === g));
+    const ordered = GROUP_ORDER.flatMap((g) => placed.filter((p) => p.group === g));
 
     const closing = ordered.filter((p) => p.row.pick === "close");
 
@@ -282,6 +286,28 @@ export function buildReview(input: ReviewInput): ReviewView {
         closeIds: closing.map((p) => p.row.id),
         keepPaths,
     };
+}
+
+/** One line of the page's list: a group's head, or a row. */
+export type ReviewItem =
+    | { kind: "head"; group: ReviewGroupKey; count: number }
+    | { kind: "row"; group: ReviewGroupKey; row: ReviewRow };
+
+/** Pure: the page's list, top to bottom. Each group that holds rows is its head, then its rows; Kept earlier's rows only
+ *  while it is open, its head showing the count either way. The page draws this as one keyed list, so a row whose group
+ *  changes is the same item moving to its new place, never a copy left behind in the old group. */
+export function reviewItems(groups: ReviewView["groups"], keptOpen: boolean): ReviewItem[] {
+    return GROUP_ORDER.flatMap((group): ReviewItem[] => {
+        const rows = groups[group];
+        if (rows.length === 0) {
+            return [];
+        }
+        const shown = group === "kept" && !keptOpen ? [] : rows;
+        return [
+            { kind: "head", group, count: rows.length },
+            ...shown.map((row) => ({ kind: "row" as const, group, row })),
+        ];
+    });
 }
 
 /** Pure: what Close N did (D14): the ids closed, the ones that failed with their message, and whether the page leaves,
