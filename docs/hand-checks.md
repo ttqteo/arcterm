@@ -25,6 +25,20 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **Swap `shot: none` for the clean look's What's new picture** (the CHANGELOG line on clean status boards
+  ends `<!-- big --> <!-- shot: none -->` because the run's workers run no CDP, so no task could commit a picture; step 1
+  of the `board-clean-look` scenario takes it with `h.whatsnewShot("board-clean-look", { selector })` on the lane board,
+  in the light theme). After the Final run, find `public/whatsnew/<version>-board-clean-look.webp` it wrote in its tree,
+  open it (the lane board whole: five lanes in two rows, the cards' words readable), commit it, and replace `shot: none`
+  on that line with `shot: <version>-board-clean-look.webp`.
+- [ ] (arcterm) **Ask the `thesis-status` board again, as a lane board, and judge it against the claude.ai whiteboard**
+  (the build did not redraw it: that takes your board and a real drawer turn, and every check so far used a stubbed
+  drawer; spec §9). In an agent on that project, ask for the thesis experiments' status as a lane board with each
+  card's kind. It should come back as one clean drawing: a one-line summary over it, lanes in a grid, a bold status line
+  on each card, at most four colors that each mean something, and Vietnamese words whole in a plain font. Put it beside
+  the whiteboard you drew on claude.ai and say what still reads worse. Then ask for an answer box under a question, type
+  a number in it and press Enter: the agent's Chat shows the answer chip and the agent replies, and `wsh board set-text
+  --kind done <id> "Xong"` on a waiting card changes its word and its color.
 - [ ] (arcterm) **A real `/btw` asked mid-turn is answered by the session fork in the Ask tab** (the arc mod's
   `answerSide` + `wsh sidechat end`, wavesrv's `pkg/sidechat`; Go and mod tests only, the whole path never ran end to
   end; the `btw-side-chat` scenario uses a fake). In Chat, give a Claude agent a request that takes a while, and while
