@@ -82,9 +82,8 @@ const FAILED_LINE =
 const draftFamily = atomFamily((_blockId: string) => atom("") as PrimitiveAtom<string>);
 
 // From Enter until the ask's own answer: wavesrv has not put the question in the thread yet, and a second Enter would send
-// it twice. It is an atom, not the pane's state, because the rail reads it too (useAskSending): the staged passage is gone
-// from the moment Enter is pressed and the first thread arrives only with the answer, so for that gap nothing else says the
-// agent has a side chat, and the tab (and this pane) must not blink out.
+// it twice (a staged passage stays staged until the answer, so the box would still take it). It is an atom, not the pane's
+// state, because the rail reads it too (useAskSending) and keeps the Ask tab while an ask is out.
 const sendingFamily = atomFamily((_blockId: string) => atom(false) as PrimitiveAtom<boolean>);
 
 // Whether one quote is open, per quote (`<block>:staged`, `<block>:<message id>`). An atom for the draft's reason and
@@ -208,7 +207,7 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
             atEnd.current = true;
             return true;
         } catch (e) {
-            // the store has put the passage back; the typed words stay in the box
+            // a staged passage stays staged (the store clears it only when the ask returns); the typed words stay in the box
             setAskError(String((e as Error)?.message ?? e));
             return false;
         } finally {
