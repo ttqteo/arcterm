@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.29 — 2026-12-15
+
 ### Added
 
 - A pinned app on the rail can now have its own icon, so two pins no longer look the same. Right-click it and choose
