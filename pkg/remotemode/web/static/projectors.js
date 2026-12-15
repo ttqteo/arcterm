@@ -1710,7 +1710,13 @@ function chatItems(entries) {
         group = null;
         const sent = readSent(item.text);
         if (sent != null) {
-          out.push({ kind: "sent", key: keyOf("sent", item.index), ...sent });
+          const sentUuid = recordUuid(entries[item.index]);
+          out.push({
+            kind: "sent",
+            key: keyOf("sent", item.index),
+            ...sent,
+            ...sentUuid ? { uuid: sentUuid } : {}
+          });
         } else {
           const entry = entries[item.index];
           const uuid = recordUuid(entry);

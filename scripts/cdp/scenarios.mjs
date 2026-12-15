@@ -149,6 +149,7 @@ import chatContextPopoverScenarios from "./scenarios-chat-context-popover.mjs";
 import gitAccountsScenarios from "./scenarios-git-accounts.mjs";
 import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
 import railAskScenarios from "./scenarios-rail-ask.mjs";
+import btwSideChatScenarios from "./scenarios-btw-side-chat.mjs";
 import boardsChatScenarios from "./scenarios-boards-chat.mjs";
 import chatBoardRefScenarios from "./scenarios-chat-board-ref.mjs";
 import boardsLibraryScenarios from "./scenarios-boards-library.mjs";
@@ -81901,6 +81902,7 @@ export const SCENARIOS = [
     ...gitAccountsScenarios(CR_KIT),
     ...chatJudgeScenarios(CR_KIT),
     ...railAskScenarios(CR_KIT),
+    ...btwSideChatScenarios(CR_KIT),
     ...boardsSplitScenarios(CR_KIT),
     ...boardPanelScenarios(CR_KIT),
     ...boardGroupsScenarios(CR_KIT),

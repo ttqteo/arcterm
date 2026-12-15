@@ -393,9 +393,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   fast; do the same on a failed step's "State read" and "Raw JSON": each grows down and folds back up, never snapping
   or sticking half-open, and a long Raw JSON box scrolls inside itself. The `final-shots` scenario checks the end states
   only (4b, 4c).
-- [ ] (arcterm) **A `/btw` asked mid-turn answers only the side question** (`btw-core.ts` btwPrompt). In Chat, give
-  an agent a request that takes a while, and while it works send `/btw <an unrelated question>`: the btw card answers
-  that question alone, with no draft of the running request and no "two questions" opening. Commit 24ece2d5b.
 - [ ] (arcterm) **A send to an exited agent from its Cockpit card after a real reload, and to one still starting**
   (`agentcomposer.tsx` useAgentSend, `chatpending.ts` wakeFailure; run cdcbc119). The `agent-start-failed` scenario
   stands in for the reload by clearing the store and stages the wake's "not asleep" answer. Reload arcterm with an
