@@ -25,6 +25,13 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A nested interactive claude started through a pipe leaves the agent alone** (`pkg/agentobserve/nested.go`
+  `nestedSession`; Windows only; the unit tests hand it chains and the `CLAUDE_CODE_EXECPATH` value, so no real Git Bash
+  pipeline, no real hook environment and no real process walk was run). From a Claude agent's Git Bash in arcterm, have
+  the agent start an interactive claude the way its tool would, `timeout 120 claude … | cat` (no `-p`, a short prompt
+  into it or a `--resume` of any session) and let that session run a turn. The agent's row keeps its own state and title
+  (never idle under the nested session's title), Chat keeps the agent's own conversation with your message not stuck at
+  Sending…, and the agent's `wsh agentctl` stream is still there once the nested claude ends.
 - [ ] (arcterm) **Review the sidebar's motions, one list now** (`reviewpage.tsx` over `reviewItems`; written by an Arc run
   agent, so no CDP and no motion was watched: the `sidebar-review` scenario asserts each end state and that each row is
   drawn once, not the frames between). Press Review with a few agents: a summary that arrives fades in (about 140 ms, no
