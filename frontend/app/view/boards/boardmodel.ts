@@ -9,6 +9,18 @@ import { drawingData, drawingNumber, isFrame, markModelFrame } from "./boarddraw
 import { resolveLinks } from "./boardlinks";
 import { redrawMatches } from "./boardredraw";
 import { planSpread } from "./boardspread";
+import {
+    CLEAN_FACE,
+    CODE_FACE,
+    faceLineHeight,
+    gridEntryTexts,
+    landingOf,
+    markStyle,
+    restyle,
+    styleData,
+    type DrawStyle,
+    type Landing,
+} from "./boardstyle";
 import { turnUndo, type TurnUndo } from "./boardundo";
 
 const FULL_OPACITY = 100;
@@ -182,6 +194,9 @@ interface AnswerUpdate {
     label?: string;
     strokeColor?: string;
     backgroundColor?: string;
+    // a lane-board card's status kind: Go has set `backgroundColor` to the kind's fill (pkg/boardkind), so this only keeps
+    // the kind in the card's customData, where `wsh board` and the drawer read it back
+    kind?: string;
     link?: string; // the drawer's raw link: a target id, "@new", or "" to clear it (resolveLinks makes it a link)
 }
 
@@ -210,13 +225,21 @@ export function needsNunito(text: string): boolean {
 
 /** Pure: the board's text in one face that can show it: when any live text has a letter the hand-drawn fonts lack, every
  *  live text in a hand-drawn font turns to Nunito (all of it, so a board does not read in two faces). `changed` is the
- *  ids of the text it turned, whose boxes need measuring again. A board with no such letter is returned as it is. */
+ *  ids of the text it turned, whose boxes need measuring again. A board with no such letter is returned as it is. Text in
+ *  the clean face (a clean drawing, a lane board) holds those letters already: it neither asks for the change nor is
+ *  turned by it. */
 export function withReadableFont(
     elements: readonly ExcalidrawElement[],
     now: number
 ): { elements: ExcalidrawElement[]; changed: string[] } {
     const live = elements.filter((el) => !el.isDeleted && el.type === "text");
-    if (!live.some((el) => needsNunito((el as { text?: string }).text ?? ""))) {
+    if (
+        !live.some(
+            (el) =>
+                (el as { fontFamily?: number }).fontFamily !== CLEAN_FACE &&
+                needsNunito((el as { text?: string }).text ?? "")
+        )
+    ) {
         return { elements: [...elements], changed: [] };
     }
     const changed: string[] = [];
@@ -270,14 +293,34 @@ function skeletonText(node: unknown, texts: string[], families: Set<number>): vo
 /** Pure: the faces landing an answer measures in, to load before it does: the faces of the board's live text and of the
  *  answer's (`skeleton`, its `add`, and `graph`, when it has them; a text that names no face takes Excalidraw's default),
  *  Nunito too when any of that text needs it (withReadableFont turns the board to it), each with every letter of that
- *  text. A skeleton or graph that does not parse adds nothing: landing it throws, and the turn fails there. */
-export function facesToLoad(elements: readonly ExcalidrawElement[], skeleton?: string, graph?: string): FaceNeed {
-    const texts: string[] = [];
+ *  text. A skeleton or graph that does not parse adds nothing: landing it throws, and the turn fails there.
+ *
+ *  The clean face (family 9) joins them for every lanes, table or answer entry of the `add` (boardgrid.ts lays those out
+ *  clean in any drawing, so their words, found by gridEntryTexts, are in it), and for the whole landing when `landing`
+ *  says it is clean: the skeleton's and the graph's text are in it then, not in the face they name (a code face stays), and
+ *  so, once the drawing is restyled, is the text it already holds, whose letters are on the list. A switch back to
+ *  hand-drawn needs Excalifont for that text. Text in the clean face never asks for Nunito. */
+export function facesToLoad(
+    elements: readonly ExcalidrawElement[],
+    skeleton?: string,
+    graph?: string,
+    landing?: Landing
+): FaceNeed {
+    const clean = landing?.style === "clean";
+    const toHand = landing?.switches === true && !clean;
+    const texts: string[] = []; // every letter to load
+    const plain: string[] = []; // the text in a face the hand-drawn fonts lack letters of: what turns the board to Nunito
     const families = new Set<number>();
     for (const el of elements) {
         if (!el.isDeleted && el.type === "text") {
-            texts.push((el as { text?: string }).text ?? "");
-            families.add((el as { fontFamily?: number }).fontFamily ?? LABEL_FONT_FAMILY);
+            const words = (el as { text?: string }).text ?? "";
+            const family = (el as { fontFamily?: number }).fontFamily ?? LABEL_FONT_FAMILY;
+            texts.push(words);
+            families.add(family);
+            // a switch to hand-drawn turns the drawing's clean text to Excalifont, and so to Nunito where it has to
+            if (family !== CLEAN_FACE || toHand) {
+                plain.push(words);
+            }
         }
     }
     for (const json of [skeleton, graph]) {
@@ -285,20 +328,47 @@ export function facesToLoad(elements: readonly ExcalidrawElement[], skeleton?: s
             continue;
         }
         try {
-            const before = texts.length;
-            skeletonText(JSON.parse(json), texts, families);
-            if (texts.length > before) {
-                families.add(LABEL_FONT_FAMILY);
+            const parsed: unknown = JSON.parse(json);
+            const rest: unknown[] = [];
+            for (const entry of Array.isArray(parsed) ? parsed : [parsed]) {
+                const grid = gridEntryTexts(entry);
+                if (grid == null) {
+                    rest.push(entry);
+                } else {
+                    texts.push(...grid);
+                    families.add(CLEAN_FACE);
+                }
+            }
+            const found: string[] = [];
+            const named = new Set<number>();
+            skeletonText(rest, found, named);
+            texts.push(...found);
+            if (clean) {
+                named.forEach((f) => f === CODE_FACE && families.add(f));
+                if (found.length > 0) {
+                    families.add(CLEAN_FACE);
+                }
+            } else {
+                named.forEach((f) => families.add(f));
+                if (found.length > 0) {
+                    families.add(LABEL_FONT_FAMILY);
+                    plain.push(...found);
+                }
             }
         } catch {
             // left to landAnswer to throw
         }
     }
-    const all = texts.join("");
-    if (needsNunito(all)) {
+    if (clean) {
+        families.add(CLEAN_FACE);
+    }
+    if (toHand) {
+        families.add(LABEL_FONT_FAMILY);
+    }
+    if (needsNunito(plain.join(""))) {
         families.add(NUNITO);
     }
-    const chars = [...new Set(Array.from(all.replace(/\s/g, "")))].join("");
+    const chars = [...new Set(Array.from(texts.join("").replace(/\s/g, "")))].join("");
     return { families: [...families].sort((a, b) => a - b), chars };
 }
 
@@ -375,10 +445,19 @@ function boundTextAt(els: readonly ExcalidrawElement[], containerId: string): nu
     return els.findIndex((el) => !el.isDeleted && el.type === "text" && el.containerId === containerId);
 }
 
-// placed at the container's center; landAnswer measures it and centers it for real
-function newBoundText(container: ExcalidrawElement, label: string, now: number): ExcalidrawElement {
+// placed at the container's center; landAnswer measures it and centers it for real. In a clean drawing it is in the clean
+// face, with no roughness and a 1px stroke, as every other text of the drawing.
+function newBoundText(
+    container: ExcalidrawElement,
+    label: string,
+    now: number,
+    style: DrawStyle = "hand-drawn"
+): ExcalidrawElement {
     const b = elementBounds(container);
-    const h = LABEL_FONT_SIZE * LABEL_LINE_HEIGHT;
+    const clean = style === "clean";
+    const fontFamily = clean ? CLEAN_FACE : LABEL_FONT_FAMILY;
+    const lineHeight = clean ? faceLineHeight(fontFamily) : LABEL_LINE_HEIGHT;
+    const h = LABEL_FONT_SIZE * lineHeight;
     return newElement(`${container.id}-label-${now.toString(36)}`, now, {
         type: "text",
         x: (b.minX + b.maxX) / 2,
@@ -386,16 +465,17 @@ function newBoundText(container: ExcalidrawElement, label: string, now: number):
         width: 0,
         height: h,
         strokeColor: container.strokeColor,
+        ...(clean ? { roughness: 0, strokeWidth: 1 } : {}),
         text: label,
         originalText: label,
         fontSize: LABEL_FONT_SIZE,
-        fontFamily: LABEL_FONT_FAMILY,
+        fontFamily,
         textAlign: "center",
         verticalAlign: "middle",
         containerId: container.id,
         frameId: container.frameId,
         autoResize: true,
-        lineHeight: LABEL_LINE_HEIGHT,
+        lineHeight,
     });
 }
 
@@ -408,14 +488,25 @@ function scaledPoints(el: ExcalidrawElement, width: number, height: number): [nu
     return el.points.map((p) => [p[0] * sx, p[1] * sy]);
 }
 
-// patches els[i] in place (els is the caller's working copy); a moved container takes its bound text along.
-function applyUpdate(els: ExcalidrawElement[], i: number, u: AnswerUpdate, now: number, textIds: string[]): void {
+// patches els[i] in place (els is the caller's working copy); a moved container takes its bound text along. `style` is the
+// style the drawing lands in: a label the update adds takes its face.
+function applyUpdate(
+    els: ExcalidrawElement[],
+    i: number,
+    u: AnswerUpdate,
+    now: number,
+    textIds: string[],
+    style: DrawStyle
+): void {
     const el = els[i];
     const props: Record<string, unknown> = {};
     for (const key of PATCHED_PROPS) {
         if (u[key] != null) {
             props[key] = u[key];
         }
+    }
+    if (typeof u.kind === "string" && u.kind !== "") {
+        props.customData = { ...(el.customData ?? {}), kind: u.kind };
     }
     if (u.width != null || u.height != null) {
         const points = scaledPoints(el, u.width ?? el.width, u.height ?? el.height);
@@ -438,7 +529,7 @@ function applyUpdate(els: ExcalidrawElement[], i: number, u: AnswerUpdate, now: 
     const t = boundTextAt(els, el.id);
     if (t < 0) {
         if (u.label != null) {
-            const label = newBoundText(els[i], u.label, now);
+            const label = newBoundText(els[i], u.label, now, style);
             els[i] = patch(els[i], {
                 boundElements: [...(els[i].boundElements ?? []), { type: "text", id: label.id }],
             });
@@ -680,12 +771,18 @@ export function padded(b: Bounds): Record<string, number> {
     };
 }
 
-function newFrame(n: number, title: string | null, around: Bounds, now: number): ExcalidrawElement {
+function newFrame(
+    n: number,
+    title: string | null,
+    around: Bounds,
+    now: number,
+    style: DrawStyle = "hand-drawn"
+): ExcalidrawElement {
     return newElement(crypto.randomUUID(), now, {
         type: "frame",
         ...padded(around),
         name: title,
-        customData: drawingData(n),
+        customData: { ...drawingData(n), ...styleData(style) },
     });
 }
 
@@ -707,13 +804,14 @@ function liveFrameId(elements: readonly ExcalidrawElement[], id: string | undefi
 }
 
 // The answer's shapes are in the drawer's own coordinates: the drawing moves right of everything on the board, level
-// with its topmost shape (an empty board: the origin), and a frame is made around it.
+// with its topmost shape (an empty board: the origin), and a frame is made around it, marked with the drawing's style.
 function landNew(
     els: readonly ExcalidrawElement[],
     before: readonly ExcalidrawElement[],
     addedIds: ReadonlySet<string>,
     title: string | undefined,
-    now: number
+    now: number,
+    style: DrawStyle
 ): { elements: ExcalidrawElement[]; drawingId: string } {
     const board = unionBounds(live(before));
     const drawn = unionBounds(els.filter((el) => addedIds.has(el.id) && !el.isDeleted)) ?? {
@@ -728,7 +826,7 @@ function landNew(
     const dy = top + FRAME_PADDING - drawn.minY;
     const n = Math.max(0, ...live(before).map((el) => drawingNumber(el) ?? 0)) + 1;
     const placed = { minX: drawn.minX + dx, minY: drawn.minY + dy, maxX: drawn.maxX + dx, maxY: drawn.maxY + dy };
-    const frame = newFrame(n, title || null, placed, now);
+    const frame = newFrame(n, title || null, placed, now, style);
     const moved = els.map((el) =>
         addedIds.has(el.id) ? patch(el, { x: el.x + dx, y: el.y + dy, frameId: frame.id }) : el
     );
@@ -890,7 +988,9 @@ const unmeasured: MeasureText = (elements) => [...elements];
 // as measured; then the last check moves what the turn drew, changed or grew off any shape of the drawing it sits on
 // (spreadDrawing), and says how many it moved and what it could not. After an edit lands, the drawings its grown frame
 // overlaps are pushed right (pushNeighbours); an answer that says `model` marks the frame it landed in as the board's
-// model, and unmarks any other. `undo` is the diff of the scene before and after, whatever the answer did.
+// model, and unmarks any other. A drawing has a style, clean or hand-drawn, kept on its frame (boardstyle.ts): a new
+// drawing's frame is marked by the answer's, and an edit that names the other style restyles the drawing and marks its
+// frame again. `undo` is the diff of the scene before and after, whatever the answer did.
 export function applyAnswer(
     scene: BoardScene,
     answer: BoardAnswer,
@@ -919,8 +1019,13 @@ export function applyAnswer(
         };
     }
     const editing = liveFrameId(scene.elements, answer.drawingid);
+    // the style it lands in: the answer's, else the edited frame's, else hand-drawn. An edit that names the other style
+    // switches the drawing: what the drawing holds is restyled (the answer's own shapes came styled, boardconvert.ts), its
+    // text measured again with the answer's. A graph redraw replaces all of the drawing, so it has nothing to restyle.
+    const { style, switches } = landingOf(scene.elements, answer);
+    const restyled = editing != null && switches && !answer.graph ? restyle(scene.elements, editing, style, now) : null;
     const addedIds = new Set(added.map((el) => el.id));
-    const els = [...scene.elements, ...added];
+    const els = [...(restyled?.elements ?? scene.elements), ...added];
     // a redraw's shapes that stand for ones it replaces (redrawn id → replaced id), read from the drawing as it stood, with
     // its bound text, before clearDrawing deletes it
     const matches =
@@ -931,13 +1036,13 @@ export function applyAnswer(
     const liveAt = (id: string): number => els.findIndex((el) => el.id === id && !el.isDeleted);
     const addedShapeIds = added.filter((el) => !isBoundText(el)).map((el) => el.id);
     const shapeIds = [...addedShapeIds];
-    const textIds: string[] = [];
+    const textIds: string[] = restyled ? [...restyled.textIds] : [];
     const movedIds = new Set<string>();
     const updatedIds: string[] = [];
     for (const u of parseUpdates(answer.update)) {
         const i = liveAt(u.id);
         if (i >= 0) {
-            applyUpdate(els, i, u, now, textIds);
+            applyUpdate(els, i, u, now, textIds, style);
             shapeIds.push(u.id);
             updatedIds.push(u.id);
             if (u.x != null || u.y != null || u.width != null || u.height != null) {
@@ -967,15 +1072,16 @@ export function applyAnswer(
     const landed =
         editing != null
             ? landEdit(redrawAt ? moveAdded(measured, addedIds, redrawAt) : measured, editing, addedIds, now)
-            : landNew(measured, scene.elements, addedIds, answer.title, now);
+            : landNew(measured, scene.elements, addedIds, answer.title, now, style);
     // the drawer's links (bare ids, "@new" for the drawing just landed) made links, on what it added and updated
     const linked = resolveLinks(
         landed.elements,
         new Set([...addedIds, ...parseUpdates(answer.update).map((u) => u.id)]),
         editing == null ? landed.drawingId : null
     );
-    // only an edit grows a frame, so only an edit pushes
-    const room = [...linked];
+    // only an edit grows a frame, so only an edit pushes; a new drawing's frame was marked as it was made, and an edit's
+    // is marked now when it switched the drawing
+    const room = editing == null ? [...linked] : markStyle(linked, landed.drawingId, style, now);
     if (editing != null) {
         pushNeighbours(room, landed.drawingId, now);
     }

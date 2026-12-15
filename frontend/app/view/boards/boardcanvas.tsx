@@ -134,6 +134,7 @@ import {
     rememberBack,
     type BoardViewport,
 } from "./boardstore";
+import { landingOf } from "./boardstyle";
 import { undoTurn } from "./boardundo";
 import { addUnread, clearUnread, keepLive, turnDrawings } from "./boardunread";
 import { boardNewShapesAtom, updateBoardNewShapes, updateBoardUnread } from "./boardunreadstore";
@@ -951,9 +952,11 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                     throw new Error("the board is not open");
                 }
                 const { landAnswer, loadFaces } = await loadBoardConvert();
-                // the faces it is measured in loaded first, so it lands at the size its text shows at; the scene is read
-                // after, so an edit made meanwhile is landed on
-                await loadFaces(facesToLoad(current().elements, answer.add, answer.graph));
+                // the faces it is measured in loaded first, so it lands at the size its text shows at (the clean face when
+                // the drawing it draws or edits is clean); the scene is read after, so an edit made meanwhile is landed on
+                await loadFaces(
+                    facesToLoad(current().elements, answer.add, answer.graph, landingOf(current().elements, answer))
+                );
                 if (apiRef.current !== api) {
                     throw new Error("the board closed");
                 }
