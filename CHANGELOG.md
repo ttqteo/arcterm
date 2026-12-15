@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Archiving an agent no longer asks first: its right-click menu, Ctrl+Shift+W and the × buttons close it at once. A
+  toast names the agent and the keys that reopen it. It still asks when the agent is working or leads a run, and
+  before closing a terminal.
+
 ## 1.18.29 — 2026-12-15
 
 ### Added
