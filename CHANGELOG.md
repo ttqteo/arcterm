@@ -55,6 +55,12 @@ and a picture given to a line that is not big.
   rail's Brainstorm tab holds the questions. Brainstorm comes back to the switch once the design is done, to open the
   review in the center, and while the design is open there.
 
+### Fixed
+
+- Diff no longer says "This folder isn't a Git repository" about a repository it could not read in time, as it did
+  when the disk was busy. It shows that the read failed, with a Retry, and the change list now waits 15 s instead of
+  5 s before it gives up.
+
 ## 1.18.29 — 2026-12-15
 
 ### Added
