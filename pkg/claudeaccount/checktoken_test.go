@@ -54,6 +54,26 @@ func TestCheckTokenRejectsA401(t *testing.T) {
 	}
 }
 
+// the harness's dev app points the check at its stand-in through SetCheckEndpoint; the check itself is unchanged
+func TestSetCheckEndpointPointsTheCheckAtIt(t *testing.T) {
+	old := checkEndpoint
+	t.Cleanup(func() { checkEndpoint = old })
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+
+	SetCheckEndpoint(srv.URL)
+	if err := CheckToken(context.Background(), "sk-ant-oat01-refused"); err == nil {
+		t.Fatal("want an error for a token the endpoint set through SetCheckEndpoint answers 401")
+	}
+	if hits != 1 {
+		t.Fatalf("the endpoint saw %d checks, want 1", hits)
+	}
+}
+
 // the empty request is refused for its body (400) only once the token was accepted
 func TestCheckTokenAcceptsABadRequestAnswer(t *testing.T) {
 	useEndpoint(t, http.StatusBadRequest, nil)

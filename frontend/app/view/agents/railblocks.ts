@@ -62,7 +62,7 @@ export function movedByHand(places: BlockPlaces, transcriptPath: string | undefi
 }
 
 // How deep a row's block sits: flatlist.ts blockRows sets `blockDepth` on a nested block's divider and on every row of that
-// block's own items, and leaves it off at the top level, so absent is 0 (Flat and By project rows never carry it).
+// block's own items, and leaves it off at the top level, so absent is 0 (No grouping and By project rows never carry it).
 type Depth = { blockDepth?: number };
 
 function depthOf(r: Depth): number {
@@ -141,8 +141,8 @@ const ITEM_HEADS = new Set(["lead", "run", "board", "split", "council", "queuede
 
 /** What foldMarks reads of a row: its kind, the block a divider opens, how deep its block sits (`blockDepth`: absent at the
  *  top level), of an agent's row how deep it sits under another agent, its id and state, and whether it sleeps
- *  (`sleeping`, AgentVM's; one asleep while it waits on you, `asking`, still counts as awake), and of a board's row the
- *  board (`boardProject`, `boardId`). */
+ *  (`sleeping`, AgentVM's; one asleep while it waits on you, `asking`, still counts as awake), of a run's head row (a lead,
+ *  or a run with no lead in the roster) the run's status, and of a board's row the board (`boardProject`, `boardId`). */
 export type FoldRow = {
     kind: string;
     block?: { key: string };
@@ -150,9 +150,16 @@ export type FoldRow = {
     depth?: number;
     nested?: boolean;
     agent?: { id?: string; state?: string; question?: boolean; sleeping?: { asking?: boolean } };
+    run?: { status?: string };
     boardProject?: string;
     boardId?: string;
 };
+
+// a run's head row whose run is paused: the pause ended its processes, so its agents work on nothing whatever state they
+// last reported, and none of them sleeps either
+function headsPausedRun(r: FoldRow): boolean {
+    return (r.kind === "lead" || r.kind === "run") && r.run?.status === "paused";
+}
 
 /** Pure: the boards a folded Boards divider keeps drawn, by `<project>/<boardId>` key: the one on the stage
  *  (stageShownAtom) and those with a drawing you have not seen (boardUnreadAtom's keys). */
@@ -187,6 +194,13 @@ function keepsOpen(r: FoldRow, kept: ReadonlySet<string> | undefined): boolean {
     );
 }
 
+// an agent of a paused run a fold never hides: one waiting on you, and the one open (`open`). Its working state is
+// stale, and a turn it left unread does not keep it either (Other's folded divider counts the paused runs it shut).
+function keepsPausedOpen(r: FoldRow, open: string | null | undefined): boolean {
+    const a = r.agent;
+    return a != null && (waitsOnYou(a) || (open != null && a.id === open));
+}
+
 // a board a fold never hides: one of `boards` (boardsKept)
 function keepsBoard(r: FoldRow, boards: ReadonlySet<string> | undefined): boolean {
     return r.kind === "board" && boards != null && boards.has(`${r.boardProject}/${r.boardId}`);
@@ -203,13 +217,19 @@ function keepsBoard(r: FoldRow, boards: ReadonlySet<string> | undefined): boolea
  *  there is shut when it holds agents and every one of them is asleep, and its divider counts what it shut (`asleep`). A
  *  block not drawn is ignored.
  *
+ *  A paused run (its head row's run reads paused) folds as a sleeper does, in Other too, whatever state its agents last
+ *  reported and whether its lead is in the roster or not: only an agent of it waiting on you, or the one open (`open`, the
+ *  focus id agentsKept took), keeps it drawn. Other's divider counts the paused runs it shut apart (`paused`, left out at
+ *  none).
+ *
  *  `levels[i]` is the depth row `i` is drawn at: its own `blockDepth` (absent: 0), and for a row kept under a fold, the
  *  folded divider's. The rows themselves keep their `blockDepth`, so a kept agent's drag still knows its real block. */
 export function foldMarks<R extends FoldRow>(
     rows: readonly R[],
     collapsed: readonly string[],
     keptAgents?: ReadonlySet<string>,
-    boards?: ReadonlySet<string>
+    boards?: ReadonlySet<string>,
+    open?: string | null
 ): { rows: R[]; shut: boolean[]; levels: number[] } {
     const out: R[] = [];
     const shut: boolean[] = [];
@@ -220,18 +240,27 @@ export function foldMarks<R extends FoldRow>(
     let foldDepth = 0;
     let other = false;
     let asleep = 0;
-    // the item being read: its rows, how many agents it holds, whether one is awake and whether one keeps it open
+    let pausedRuns = 0;
+    // the item being read: its rows, how many agents it holds, whether one is awake, whether one keeps it open (`kept`
+    // for any item; `pausedKept`, the narrower rule, for a paused run's), and whether it is a paused run
     let item: number[] = [];
     let agents = 0;
     let awake = false;
     let kept = false;
+    let pausedKept = false;
+    let paused = false;
     const closeItem = () => {
         if (item.length > 0) {
-            if (!kept && (!other || (agents > 0 && !awake))) {
+            const close = paused ? !pausedKept : !kept && (!other || (agents > 0 && !awake));
+            if (close) {
                 for (const i of item) {
                     shut[i] = true;
                 }
-                asleep++;
+                if (paused) {
+                    pausedRuns++;
+                } else {
+                    asleep++;
+                }
             } else {
                 // an item the fold keeps is drawn right under the folded divider, at its level
                 for (const i of item) {
@@ -243,17 +272,20 @@ export function foldMarks<R extends FoldRow>(
         agents = 0;
         awake = false;
         kept = false;
+        pausedKept = false;
+        paused = false;
     };
     const closeFold = () => {
         closeItem();
         if (fold >= 0 && other) {
             const div = out[fold];
-            out[fold] = { ...div, block: { ...div.block, asleep } };
+            out[fold] = { ...div, block: { ...div.block, asleep, ...(pausedRuns > 0 ? { paused: pausedRuns } : {}) } };
         }
         fold = -1;
         foldDepth = 0;
         other = false;
         asleep = 0;
+        pausedRuns = 0;
     };
     for (const r of rows) {
         const depth = depthOf(r);
@@ -284,10 +316,12 @@ export function foldMarks<R extends FoldRow>(
             }
             item.push(out.length);
             kept ||= keepsBoard(r, boards);
+            paused ||= headsPausedRun(r);
             if (r.agent != null) {
                 agents++;
                 awake ||= !sleeps(r);
                 kept ||= keepsOpen(r, keptAgents);
+                pausedKept ||= keepsPausedOpen(r, open);
             }
         }
         out.push(r);
@@ -298,60 +332,15 @@ export function foldMarks<R extends FoldRow>(
     return { rows: out, shut, levels };
 }
 
-/** Pure: for each folded block, the finished turns not read yet (`unread`, by agent id: unreadagentsstore's map) of the
- *  agents in its shut rows, so a folded divider still says a turn waits to be read. A shut row counts toward the outermost
- *  folded divider whose run holds it (the dividers foldMarks marked `folded`; with none marked, the block the row sits in,
- *  as a list with no nesting reads), so a folded parent adds up its child blocks. An agent drawn on two rows counts once;
- *  a block with none is left out. */
-export function foldedUnread(
-    rows: readonly {
-        kind: string;
-        blockDepth?: number;
-        block?: { key: string; folded?: boolean };
-        agent?: { id: string };
-    }[],
-    shut: readonly boolean[],
-    unread: ReadonlyMap<string, number>
-): Map<string, number> {
-    const out = new Map<string, number>();
-    const seen = new Set<string>();
-    // the dividers above the row, one per depth: the blocks the row sits in, the outermost first
-    const chain: { key: string; folded: boolean }[] = [];
-    rows.forEach((r, i) => {
-        const d = depthOf(r);
-        if (r.kind === "divider" && r.block != null) {
-            chain.length = Math.min(chain.length, d);
-            chain.push({ key: r.block.key, folded: r.block.folded === true });
-            return;
-        }
-        if (ENDS_BLOCK.has(r.kind)) {
-            chain.length = 0;
-            return;
-        }
-        // a row closes the blocks deeper than its own: they ended before it
-        chain.length = Math.min(chain.length, d + 1);
-        const id = r.agent?.id;
-        if (chain.length === 0 || !shut[i] || id == null || seen.has(id)) {
-            return;
-        }
-        seen.add(id);
-        const n = unread.get(id) ?? 0;
-        if (n > 0) {
-            const block = (chain.find((b) => b.folded) ?? chain[chain.length - 1]).key;
-            out.set(block, (out.get(block) ?? 0) + n);
-        }
-    });
-    return out;
-}
-
 /** Pure: foldMarks's rows without the shut ones: what the keys (j/k, the digits) step through. */
 export function foldBlocks<R extends FoldRow>(
     rows: readonly R[],
     collapsed: readonly string[],
     keptAgents?: ReadonlySet<string>,
-    boards?: ReadonlySet<string>
+    boards?: ReadonlySet<string>,
+    open?: string | null
 ): R[] {
-    const { rows: marked, shut } = foldMarks(rows, collapsed, keptAgents, boards);
+    const { rows: marked, shut } = foldMarks(rows, collapsed, keptAgents, boards, open);
     return marked.filter((_, i) => !shut[i]);
 }
 

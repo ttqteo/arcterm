@@ -43,6 +43,35 @@ and a picture given to a line that is not big.
 - The agent panel's Verify tile, the header's Verify chip and the strip's Verify count no longer vanish when git is
   slow to answer on a busy machine: they keep what they showed until the next read goes through.
 - A Verify Skip or Undo that fails now says so in its row, as Ask the agent to rerun does, instead of doing nothing.
+- Review no longer draws an agent twice. After reopening the page or pressing Read again, a stray copy of a row could
+  stay under the list reading "Reading…", overlapping the rows. A group's heading now also folds in and out instead of
+  appearing at once.
+- With Auto sort on in By work, an agent the model keeps leaving out of every block is now asked about at most six
+  times, then stays in Other until arcterm restarts. Before, it cost a model call every half hour for as long as the
+  agent was on screen. A missing Background AI key does not count toward the six.
+### Changed
+
+- A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
+  so it no longer looks like a file of the project; a file inside the project still shows only its name.
+
+### Fixed
+
+- Folding a block in the Agent list now hides a paused run, in Other too, and Other's folded header says how many
+  ("2 paused"). A paused run's background commands no longer read running under it: the pause stopped them.
+
+## 1.18.25 — 2026-12-15
+
+### Changed
+
+- The page of an agent on your other machine now shows its last 5 messages, your prompts and its answers, instead of
+  only its last answer. Scroll up to the top, or press Earlier messages, and it reads the 5 before them. A Claude Code
+  agent only; the other machine needs this version too, and until it has it the page shows the last answer as before.
+- After you send a prompt from that page, it waits for the agent's answer and shows it when the turn ends, with its
+  state in the header following along, instead of asking you to press Read again. It stops waiting when you leave the
+  page, and after 10 minutes, saying so under your prompt.
+- On a Mac, a file or folder dropped from Finder on the New agent's Task box, the chat box or a terminal now goes in
+  by its own path, as on Windows, instead of being copied, so a file over 3.5 MB no longer fails. A file with no path
+  yet, such as a photo dragged from Photos, is still copied.
 
 ## 1.18.24 — 2026-12-14
 

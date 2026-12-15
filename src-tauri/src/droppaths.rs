@@ -4,7 +4,12 @@
 // `chrome.webview.postMessageWithAdditionalObjects`, and here they arrive as ICoreWebView2File / ICoreWebView2FileSystemHandle,
 // which know their path. The message is the object `{ "arcDropPaths": "<id>" }`; the answer is DROP_PATHS_EVENT with that
 // id (frontend/app/view/agents/droppaths.ts). wry's own message handler reads only string messages (Tauri's IPC), so an
-// object message passes it by. macOS has no such route: there a dropped file is still copied.
+// object message passes it by.
+//
+// WKWebView has no such route, but AppKit keeps the last drag's items on the drag pasteboard after the drop: on macOS
+// the page asks for them (`drag_pasteboard_paths`) while it handles the drop and checks they name the files it got.
+// Finder puts file reference URLs there (file:///.file/id=…), which `filePathURL` turns into the path. Reading the drag
+// pasteboard asks the person nothing, unlike the general one (clipboard.rs).
 #[cfg(windows)]
 use crate::applog::log_line;
 
@@ -28,13 +33,43 @@ fn drop_request_id(json: &str) -> Option<String> {
 }
 
 // a folder keeps a trailing separator, so the text it is typed into shows it is one
-#[cfg(any(windows, test))]
 fn dropped_path(path: String, dir: bool) -> String {
     if dir && !path.ends_with(['\\', '/']) {
-        path + "\\"
+        path + std::path::MAIN_SEPARATOR_STR
     } else {
         path
     }
+}
+
+// The paths of the files and folders on the drag pasteboard (the last drag's, macOS), in their order; empty elsewhere
+// and for a drag that held no file (promised files, such as Photos' or Mail's, are not on it as paths).
+#[tauri::command]
+pub fn drag_pasteboard_paths() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSPasteboard, NSPasteboardNameDrag, NSPasteboardTypeFileURL};
+        use objc2_foundation::NSURL;
+
+        let pb = NSPasteboard::pasteboardWithName(unsafe { NSPasteboardNameDrag });
+        let Some(items) = pb.pasteboardItems() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for item in items.iter() {
+            let Some(s) = item.stringForType(unsafe { NSPasteboardTypeFileURL }) else {
+                continue;
+            };
+            let Some(url) = NSURL::URLWithString(&s).and_then(|u| u.filePathURL()) else {
+                continue;
+            };
+            if let Some(path) = url.path() {
+                out.push(dropped_path(path.to_string(), url.hasDirectoryPath()));
+            }
+        }
+        out
+    }
+    #[cfg(not(target_os = "macos"))]
+    Vec::new()
 }
 
 #[cfg(windows)]
@@ -140,8 +175,10 @@ mod tests {
 
     #[test]
     fn marks_a_folder_with_a_trailing_separator() {
-        assert_eq!(dropped_path(r"D:\a\b".into(), true), r"D:\a\b\");
+        let sep = std::path::MAIN_SEPARATOR_STR;
+        assert_eq!(dropped_path(r"D:\a\b".into(), true), format!(r"D:\a\b{sep}"));
         assert_eq!(dropped_path(r"D:\a\b\".into(), true), r"D:\a\b\");
+        assert_eq!(dropped_path("/a/b/".into(), true), "/a/b/");
         assert_eq!(dropped_path(r"D:\a\b.pdf".into(), false), r"D:\a\b.pdf");
     }
 }

@@ -30,6 +30,15 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
   so the step has not run yet). Run `task verify:ui -- rail-verify`: step 5's `5-skip-failed` shot shows the no-result row
   still open with `Couldn't skip: the skip was refused` under its buttons in red, and `5-skipped` shows it gone once the
   second Skip went through. Nothing in the tile moves for the message: it appears and goes with no motion.
+- [ ] (arcterm) **Review the sidebar's motions, one list now** (`reviewpage.tsx` over `reviewItems`; written by an Arc run
+  agent, so no CDP and no motion was watched: the `sidebar-review` scenario asserts each end state and that each row is
+  drawn once, not the frames between). Press Review with a few agents: a summary that arrives fades in (about 140 ms, no
+  slide) and its row slides to its group on the layout spring, with no copy left behind; a group's heading folds in
+  with its first row and away with its last. Flipping an Archive / Keep switch moves no row. Press Archive N: the
+  archived rows fold to height 0 before the page leaves. Open and fold Kept earlier on its head: its rows fold open and
+  shut on the same spring, and pressing the head twice fast leaves them at a full height or gone, never half-way. Close
+  the page with Esc, reopen it and press Read again: no row reading "Reading…" stays under the list. With reduced
+  motion on, every one of these snaps to its end state.
 
 ## 2026-12-14
 - [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`
@@ -132,12 +141,6 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 - [ ] (arcterm) **Old agents keep their sidebar place when a new agent starts** (`treeorder.ts` capOrder, 864c1f241;
   unit tests only). With an old agent you have not written to near the bottom of its block, start a new agent: the old
   one stays where it was, and waveapp.log has no `[tree-move]` line for it at that moment.
-- [ ] (arcterm) **Review the sidebar's motions** (`reviewpage.tsx`; written by an Arc run agent, so no CDP and no motion
-  was watched: the `sidebar-review` scenario asserts each end state, not the frames between). Press Review with a few
-  agents: a summary that arrives fades in (about 140 ms, no slide) and its row slides to its group on the layout spring,
-  while flipping a Close / Keep switch moves no row. Press Close N: the closed rows fold to height 0 on the reveal
-  spring before the page leaves, and the sidebar rows leave as they do today. Open and fold Kept earlier on its head: it
-  slides open and shut on the same spring. With reduced motion on, every one of these snaps to its end state.
 - [ ] (arcterm) **Mark as unread / Mark as read in an agent's row menu** (`agenttree.tsx` unreadMenuItems,
   `unreadagentsstore.ts` markLastTurnUnread; unit test only). Right-click an idle agent with no count: Mark as unread
   puts a 1 on its row. On an agent you are not viewing it stays; open it in Chat and Chat goes to that last turn. On the

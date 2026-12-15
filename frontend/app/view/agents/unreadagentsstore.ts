@@ -2,24 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // How many turns each agent finished while you were not looking (unreadagents.ts), kept in a module-level atom so the
-// nav rail's Agent badge and the sidebar's rows read one map. useUnreadTracking runs in the always-mounted shell, since a
-// turn can end while any surface is showing. Kept in localStorage, so a restart or a reload after the Mac slept keeps the
-// counts; nothing is counted or dropped until the roster's first read (rosterSeededAtom), when the roster is still empty
-// and every agent would look gone. A turn that ends while
-// the window is not focused stays unread, even on the agent in view. An agent in view showing its terminal is read at
-// sight; one showing Chat is read turn by turn as its Chat sees them (chatunread.ts), which sets its count (readTurns).
+// nav rail's Agent badge and the sidebar's rows read one map. useUnreadTracking runs in the always-mounted shell, since
+// a turn can end while any surface is showing. Kept in localStorage, so a restart or a reload after the Mac slept keeps
+// the counts; nothing is counted or dropped until the roster is ready (unreadRosterAtom), before which every agent
+// would look gone. A turn that ends while the window is not focused stays unread, even on the agent in view. An agent
+// in view showing its terminal is read at sight; one showing Chat is read turn by turn as its Chat sees them
+// (chatunread.ts), which sets its count (readTurns).
 
 import { atoms } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
-import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
-import { useEffect, useRef } from "react";
+import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
+import { useEffect, useMemo, useRef } from "react";
 import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
-import type { AgentState } from "./agentsviewmodel";
+import type { AgentState, AgentVM } from "./agentsviewmodel";
 import { showsChat } from "./chatmode";
 import { chatModesAtom } from "./chatmodestore";
+import { devRosterReadyAtom } from "./devmock";
 import { agentGridAtom } from "./gridstore";
-import { rosterSeededAtom } from "./liveagents";
 import { sleepingRestingJudges } from "./pairmodel";
 import { usePairs, useRestingJudges } from "./pairstore";
 import type { PlaceAnchor } from "./transcriptplace";
@@ -78,8 +78,16 @@ export const unreadAgentsAtom = atom(
     }
 );
 
+/** The roster the counts are kept against (`model.agentsAtom`), or null until it is ready (devmock.ts
+ *  devRosterReadyAtom: the roster seeded and, in a dev build, the fixture fetch settled). Before the first read every
+ *  agent looks gone, and in a dev build with a fixture the live roster stands in until the fixture lands: counting
+ *  against either would drop the stored counts of agents that are there. */
+export function unreadRosterAtom(model: Pick<AgentsViewModel, "agentsAtom">): Atom<AgentVM[] | null> {
+    return atom((get) => (get(devRosterReadyAtom) ? get(model.agentsAtom) : null));
+}
+
 export function useUnreadTracking(model: AgentsViewModel): void {
-    const agents = useAtomValue(model.agentsAtom);
+    const roster = useAtomValue(useMemo(() => unreadRosterAtom(model), [model]));
     const focusId = useAtomValue(model.focusIdAtom);
     const surface = useAtomValue(model.surfaceAtom);
     const center = useAtomValue(centerModeAtom);
@@ -87,7 +95,6 @@ export function useUnreadTracking(model: AgentsViewModel): void {
     const lineage = useAtomValue(model.lineageAtom);
     const focused = useAtomValue(atoms.documentHasFocus);
     const modes = useAtomValue(chatModesAtom);
-    const seeded = useAtomValue(rosterSeededAtom);
     // a pair's judges have no count: their answers go to the working agent, and the tree draws no row of their own
     const pairs = usePairs();
     const resting = useRestingJudges();
@@ -97,10 +104,11 @@ export function useUnreadTracking(model: AgentsViewModel): void {
     // first woken turn after it counts again
     const wokeLast = useRef<ReadonlySet<string>>(new Set());
     useEffect(() => {
-        // before the roster's first read every agent looks gone, and dropping them would lose the stored counts
-        if (!seeded) {
+        // before the roster is ready every agent looks gone, and dropping them would lose the stored counts
+        if (roster == null) {
             return;
         }
+        const agents = roster;
         const prev = globalStore.get(unreadAgentsAtom);
         const chatShown = new Set(agents.filter((a) => showsChat(a, modes[a.id])).map((a) => a.id));
         const next = nextUnread(
@@ -140,7 +148,7 @@ export function useUnreadTracking(model: AgentsViewModel): void {
             globalStore.set(unreadAgentsAtom, next);
         }
         dropMarked((id) => next.has(id));
-    }, [agents, focusId, surface, center, grid, lineage, focused, modes, seeded, pairs, resting]);
+    }, [roster, focusId, surface, center, grid, lineage, focused, modes, pairs, resting]);
 }
 
 /** The agents whose Chat already went to their first unread turn this time they came on screen (ChatConversation's

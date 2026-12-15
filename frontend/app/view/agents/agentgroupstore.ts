@@ -17,8 +17,10 @@
 // render; they gather for GROUPING_WINDOW_MS, counted from the first one, so agents that open together land in one call,
 // and a lone agent waits no longer than that. A session the turn asked about is not asked again for GROUPING_RETRY_MS if
 // it is still unplaced (the call failed, the key is missing, the reply left it out), and twice as long after each further
-// miss, up to GROUPING_RETRY_MAX_MS, so a rail that re-renders all day cannot make the turn hammer the model, and a model
-// that never answers is asked rarely. A session that has a place, by the model or by hand, is never asked about.
+// miss, up to GROUPING_RETRY_MAX_MS, so a rail that re-renders all day cannot make the turn hammer the model. After
+// GROUPING_MAX_ASKS asks that reached the model and left it unplaced, the turn gives the session up until the app starts
+// again: it stays in Other for the person to file. A session that has a place, by the model or by hand, is never asked
+// about.
 
 import { atoms } from "@/app/store/global-atoms";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -62,9 +64,15 @@ export const GROUPING_WINDOW_MS = 3000;
 /** A session the turn asked about and that is still unplaced waits this long before it is asked about again; each
  *  further miss doubles it (`groupingRetryWait`). */
 export const GROUPING_RETRY_MS = 30000;
-/** The longest a still-unplaced session waits between asks: a model that never answers costs a headless process
- *  twice an hour, not 80 times. */
+/** The longest a still-unplaced session waits between asks. Only a reply that asks no model (no key) waits this long:
+ *  a session runs out of GROUPING_MAX_ASKS before its wait doubles that far. */
 export const GROUPING_RETRY_MAX_MS = 30 * 60 * 1000;
+/** How many asks that reached the model (a call that failed, or a reply that left the session out) a session gets
+ *  before the turn gives it up until the app starts again. With the back-off the last one comes about a quarter hour
+ *  after the first, so a short outage is ridden out, and a session the model keeps leaving out costs six calls, not one
+ *  every half hour for as long as it is on screen. A reply that says the turn cannot run (no key) asks no model, so it
+ *  does not count: once the person adds a key, the session is asked again. */
+export const GROUPING_MAX_ASKS = 6;
 /** The RPC timeout of the call. It must outlast the model call's own limit (agentgroup.CallTimeout, 30 s): with no
  *  timeout wavesrv gives the call 5 s, which a cold headless claude never meets, so every turn failed. */
 export const GROUPING_CALL_TIMEOUT_MS = 40000;
@@ -306,6 +314,8 @@ export async function placeBlockAt(
 // do when neither the places nor the links change (the same objects come back); a parent with no places of its own, only
 // child blocks, is written for its links. A rename also moves the made mark and the entry of `from` to `to`; a merge does
 // not, so the key of the block folded away leaves with its last place and link, and the target keeps the standing it had.
+// The pure functions refile any key, an initiative's hand places too: `from` is a label block here because its two callers
+// below refuse any other, the one place that rule is held.
 async function refileBlock(from: string, to: string, kind: "rename" | "merge"): Promise<void> {
     try {
         const rename = kind === "rename";
@@ -398,9 +408,14 @@ interface Pending {
 const pending = new Map<string, Pending>(); // session id -> the batch gathering for the next call
 const askedAt = new Map<string, number>(); // session id -> when the last call that asked about it started
 const misses = new Map<string, number>(); // session id -> asks in a row that left it unplaced
+const spent = new Map<string, number>(); // session id -> asks that reached the model and left it unplaced
 let knownNow: string[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 let inFlight = false;
+
+function givenUp(id: string): boolean {
+    return (spent.get(id) ?? 0) >= GROUPING_MAX_ASKS;
+}
 
 function recentlyAsked(id: string, now: number): boolean {
     const at = askedAt.get(id);
@@ -415,14 +430,22 @@ function recentlyAsked(id: string, now: number): boolean {
 }
 
 // after a call, counts a miss for each asked session still without a place (the call failed, it timed out, the key is
-// missing, or the reply left it out), and forgets the count of one that has a place now
-function countMisses(ids: readonly string[]): void {
+// missing, or the reply left it out), and forgets the counts of one that has a place now. `reachedModel` is false for a
+// reply that says the turn cannot run: that miss backs off but does not count toward GROUPING_MAX_ASKS.
+function countMisses(ids: readonly string[], reachedModel: boolean): void {
     const places = globalStore.get(blockPlacesAtom);
     for (const id of ids) {
-        if (places[id] == null) {
-            misses.set(id, (misses.get(id) ?? 0) + 1);
-        } else {
+        if (places[id] != null) {
             misses.delete(id);
+            spent.delete(id);
+            continue;
+        }
+        misses.set(id, (misses.get(id) ?? 0) + 1);
+        if (reachedModel) {
+            spent.set(id, (spent.get(id) ?? 0) + 1);
+            if (givenUp(id)) {
+                console.log(`agent grouping gave up on ${id} after ${GROUPING_MAX_ASKS} asks left it unplaced`);
+            }
         }
     }
 }
@@ -485,18 +508,21 @@ async function fire(): Promise<void> {
         askedAt.set(id, now);
     }
     inFlight = true;
+    // a reply that says the turn cannot run (no key) asked no model; a call that failed may have
+    let reachedModel = true;
     try {
         const rtn = await RpcApi.AgentGroupCommand(
             TabRpcClient,
             { sessions, known: knownNow },
             { timeout: GROUPING_CALL_TIMEOUT_MS }
         );
+        reachedModel = (rtn?.unavailable ?? "") === "";
         await applyReply(rtn, new Set(ids));
     } catch (e) {
         // every session stays unplaced and is asked about again once its retry wait is over
         console.log("agent grouping error", e);
     } finally {
-        countMisses(ids);
+        countMisses(ids, reachedModel);
         inFlight = false;
         schedule();
     }
@@ -506,7 +532,8 @@ async function fire(): Promise<void> {
  *  has a place, or an initiative, is left out here), and it adds to what already waits; `known` is the labels the drawn
  *  blocks carry (`knownLabels`), never the stored map, so the prompt cannot grow with history. The call itself follows
  *  GROUPING_WINDOW_MS later and writes each named session's block with `by: "model"`; anything the reply leaves out stays
- *  unplaced. A turn raised while another call is out folds into the next. */
+ *  unplaced. A turn raised while another call is out folds into the next. A session the turn gave up on
+ *  (GROUPING_MAX_ASKS) is not gathered again. */
 export function runGroupingTurn(sessions: readonly GroupingSession[], known: readonly string[]): void {
     const now = Date.now();
     const bySession = new Map<string, GroupingSession>();
@@ -521,7 +548,7 @@ export function runGroupingTurn(sessions: readonly GroupingSession[], known: rea
         sessions.map((s) => s.item),
         places
     )) {
-        if (!recentlyAsked(id, now)) {
+        if (!givenUp(id) && !recentlyAsked(id, now)) {
             pending.set(id, { session: bySession.get(id) as GroupingSession, since: pending.get(id)?.since ?? now });
         }
     }

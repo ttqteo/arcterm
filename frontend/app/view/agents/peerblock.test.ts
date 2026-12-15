@@ -6,13 +6,19 @@ import {
     answerKey,
     ASLEEP_FIRST,
     machineShort,
+    PEER_OLDER_EDGE_PX,
+    PEER_WAIT_MAX_MS,
+    PEER_WAKE_CONFIRM_MS,
     peerAgentMeta,
     peerAgentName,
     peerBlockList,
+    peerConversation,
     peerCountsLine,
     peerInProject,
     peerProjects,
     peerStateWord,
+    peerWaitStep,
+    peerWantsOlder,
     readAgoLine,
 } from "./peerblock";
 
@@ -146,5 +152,70 @@ describe("machineShort", () => {
         expect(machineShort("LAPTOP-8K2Q")).toBe("8K2Q");
         expect(machineShort("macbook-air")).toBe("macbook-air");
         expect(machineShort("desktop-")).toBe("desktop-");
+    });
+});
+
+describe("peerConversation", () => {
+    const m = (role: string, text: string, ts = 1): SessionPeekMessage => ({ role, text, ts });
+
+    it("puts the full last answer in place of the newest message's clipped copy", () => {
+        const got = peerConversation(
+            [m("user", "q1"), m("assistant", "clipped…"), m("user", "q2"), m("assistant", "cut")],
+            "the whole answer"
+        );
+        expect(got.map((x) => x.text)).toEqual(["q1", "clipped…", "q2", "the whole answer"]);
+    });
+
+    it("leaves a newest prompt (a turn under way) and an empty answer alone", () => {
+        const msgs = [m("assistant", "a1"), m("user", "q2")];
+        expect(peerConversation(msgs, "a1 in full")).toEqual(msgs);
+        expect(peerConversation([m("assistant", "a1")], "  ")).toEqual([m("assistant", "a1")]);
+        expect(peerConversation([], "x")).toEqual([]);
+    });
+});
+
+describe("peerWantsOlder", () => {
+    it("reads older near the top while something older is left", () => {
+        expect(peerWantsOlder(0, 4096, false, false)).toBe(true);
+        expect(peerWantsOlder(PEER_OLDER_EDGE_PX, 4096, false, false)).toBe(true);
+    });
+
+    it("does not read further down, at the start of the conversation, during a read, or after a failure", () => {
+        expect(peerWantsOlder(PEER_OLDER_EDGE_PX + 1, 4096, false, false)).toBe(false);
+        expect(peerWantsOlder(0, 0, false, false)).toBe(false);
+        expect(peerWantsOlder(0, 4096, true, false)).toBe(false);
+        expect(peerWantsOlder(0, 4096, false, true)).toBe(false);
+    });
+});
+
+describe("peerWaitStep", () => {
+    const sent = { sentts: 1000, midturn: false };
+
+    it("ends once the agent is no longer working and answered after the send", () => {
+        expect(peerWaitStep({ state: "idle", answerts: 1500 }, sent, true, 9000).end).toBe("answered");
+        // an answer from before the send is the old one
+        expect(peerWaitStep({ state: "idle", answerts: 900 }, sent, true, 9000).end).toBeNull();
+        // still working: the answer read is a narration, not the end of the turn
+        expect(peerWaitStep({ state: "working", answerts: 1500 }, sent, true, 9000).end).toBeNull();
+    });
+
+    it("ends when the agent asks the person something", () => {
+        expect(peerWaitStep({ state: "asking", answerts: 0 }, sent, false, 0).end).toBe("asking");
+    });
+
+    it("gives up on a send that never started a turn, but not on one into a running turn", () => {
+        expect(peerWaitStep({ state: "idle", answerts: 0 }, sent, false, PEER_WAKE_CONFIRM_MS).end).toBe("no-start");
+        expect(peerWaitStep({ state: "idle", answerts: 0 }, sent, false, PEER_WAKE_CONFIRM_MS - 1).end).toBeNull();
+        expect(
+            peerWaitStep({ state: "idle", answerts: 0 }, { ...sent, midturn: true }, false, PEER_WAKE_CONFIRM_MS).end
+        ).toBeNull();
+        // a turn seen once counts, even if the agent reads idle again before its answer lands
+        const step = peerWaitStep({ state: "working", answerts: 0 }, sent, false, 5000);
+        expect(step.started).toBe(true);
+        expect(peerWaitStep({ state: "idle", answerts: 0 }, sent, step.started, PEER_WAKE_CONFIRM_MS).end).toBeNull();
+    });
+
+    it("gives up after the longest wait", () => {
+        expect(peerWaitStep({ state: "working", answerts: 0 }, sent, true, PEER_WAIT_MAX_MS).end).toBe("timeout");
     });
 });

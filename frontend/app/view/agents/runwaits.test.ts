@@ -5,6 +5,7 @@ import { atom, createStore, type PrimitiveAtom } from "jotai";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
 import { attentionAtom } from "./attentionstore";
+import { devRosterReadyAtom } from "./devmock";
 import { rosterSeededAtom } from "./liveagents";
 import { diffEvents, snapshotOf } from "./notifyevents";
 import { isRunWait, outwardSnapshot, runWaitAtomsFor, WAIT_HOLD_MS, waitOwner } from "./runwaits";
@@ -14,10 +15,15 @@ import type { BackgroundTask } from "./transcriptprojection";
 // the poll reads the server through the app's rpc client, which has no server here
 vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: {} }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
-// the roster's seed latch and the transcript tails are the app's own stores: the rule under test takes their values
+// the roster's seed latch, its ready gate (seeded, and in a dev build the fixture fetch settled) and the transcript
+// tails are the app's own stores: the rule under test takes their values
 vi.mock("./liveagents", async () => {
     const { atom: make } = await import("jotai");
     return { rosterSeededAtom: make(false) };
+});
+vi.mock("./devmock", async () => {
+    const { atom: make } = await import("jotai");
+    return { devRosterReadyAtom: make(false) };
 });
 vi.mock("./subagentsstore", async () => {
     const { atom: make } = await import("jotai");
@@ -129,7 +135,9 @@ describe("waitOwner", () => {
     });
 });
 
-// a store with the model's two atoms and the app's own attention, roster-seed and background-task atoms
+// a store with the model's two atoms and the app's own attention, roster-seed, roster-ready and background-task atoms.
+// `seed` is a ready roster (seeded, and the fixture fetch settled); `seedLive` only the seed, as a dev build with a
+// fixture has between the live roster's first read and the fixture landing
 function harness(agents: AgentVM[] = []) {
     const agentsAtom = atom(agents) as PrimitiveAtom<AgentVM[]>;
     const structuralNowAtom = atom(T0) as PrimitiveAtom<number>;
@@ -142,7 +150,11 @@ function harness(agents: AgentVM[] = []) {
         waits,
         agents: (list: AgentVM[]) => store.set(agentsAtom, list),
         attention: (list: AttentionItem[]) => store.set(attentionAtom, list),
-        seed: (seeded = true) => store.set(rosterSeededAtom, seeded),
+        seed: (seeded = true) => {
+            store.set(rosterSeededAtom, seeded);
+            store.set(devRosterReadyAtom as PrimitiveAtom<boolean>, seeded);
+        },
+        seedLive: () => store.set(rosterSeededAtom, true),
         tasks: (byId: Record<string, BackgroundTask[]>) => store.set(backgroundTasksByIdAtom, byId),
         now: (ms: number) => store.set(structuralNowAtom, ms),
         owners: () => store.get(waits.owners),
@@ -168,6 +180,20 @@ describe("runWaitAtomsFor", () => {
         h.seed();
         expect(h.owners().get("named")).toEqual({ kind: "origin", tabId: "o1", name: "scribe" });
         expect(h.outward().map((i) => i.key)).toEqual(["loose"]);
+    });
+
+    it("holds a wait that names an origin while the live roster has seeded but the dev fixture has not landed", () => {
+        const h = harness();
+        h.attention([gate({ key: "named" })]);
+        // a dev build with a fixture: the live roster seeds first, without the fixture's agents
+        h.seedLive();
+        expect(h.owners().has("named")).toBe(false);
+        expect(h.outward()).toEqual([]);
+        // the fixture lands with the origin at work: the wait is held, not yours for good
+        h.agents([origin()]);
+        h.seed();
+        expect(h.owners().get("named")).toEqual({ kind: "origin", tabId: "o1", name: "scribe" });
+        expect(h.outward()).toEqual([]);
     });
 
     it("a wait with no origin is yours before the seed too", () => {

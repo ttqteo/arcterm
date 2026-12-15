@@ -360,7 +360,7 @@ type ProjectTreeRowKind =
     // the thin line between a project's agents and its terminals
     // `block` is set on one that opens a block of By work's list (the block's key, label, how many agents it holds and what
     // decided it: the initiative mark, the model's grouping, the person's hand or none), and on a Boards divider in every
-    // mode ("boards": By work's and Flat's Boards block, By project's at the end of a folder's items; flatlist.ts); the
+    // mode ("boards": By work's and No grouping's Boards block, By project's at the end of a folder's items; flatlist.ts); the
     // divider before a folder's terminals carries none. `folded` is set by railblocks.ts foldBlocks on a block the person
     // folded, whose rows are then left out, save the item of the agent open and of one asking you (in Other, only the
     // sleeping ones go; under Boards, the board on the stage and the unread ones stay)
@@ -376,6 +376,8 @@ type ProjectTreeRowKind =
               folded?: boolean;
               // folded Other only: how many of its items it shut, those whose agents all sleep (railblocks.ts foldMarks)
               asleep?: number;
+              // folded Other only: how many paused runs it shut, apart from `asleep`; left out at none (foldMarks)
+              paused?: number;
           };
       }
     // `place` names the folder it runs in when that is not the project's root (terminalPlace)
@@ -647,7 +649,7 @@ export function projectTree(input: {
     // the names of the boards `bubbles` mentions, `<boardProject>/<boardId>` -> name, closed boards included (markBubbles'
     // `bubbleOf`)
     boardNames?: ReadonlyMap<string, string>;
-    // every folder is open: the Flat list (flatlist.ts) drops the folders itself
+    // every folder is open: the No grouping list (flatlist.ts) drops the folders itself
     allOpen?: true;
     roster?: readonly AgentVM[];
     councils?: ReadonlyMap<string, CouncilRowVM[]>; // by project name
@@ -931,7 +933,7 @@ export function projectLabel(project: string): string {
     return project === HOME_PROJECT ? "No folder" : project;
 }
 
-/** Pure: a project as a Flat list row names it beside the row's own words. No folder is no project's name, so it reads
+/** Pure: a project as a No grouping row names it beside the row's own words. No folder is no project's name, so it reads
  *  in lower case (and the row draws it a step fainter than a project); every other project is its name. */
 export function rowProjectLabel(project: string): string {
     return project === HOME_PROJECT ? "no folder" : project;
