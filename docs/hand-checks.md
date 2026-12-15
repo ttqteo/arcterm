@@ -257,3 +257,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
   with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
   their dialog.
+- [ ] (arcterm) **New agent with a task starts in the background** (`launchfocus.ts`, `launchermodal.tsx`; the CDP
+  scenario `new-agent-background` drives it with a node stand-in, not a real harness). With an agent in view, start
+  Claude Code from New agent with a task: you stay on that agent, a toast reads `Started "<task's first line>"` with
+  Open, and the new row works on the task. Open it a minute later: its conversation shows the task taken and answered.
+  Start one with an empty Task: it opens at once, the cursor in its terminal.

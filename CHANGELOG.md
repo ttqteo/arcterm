@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 - Archiving an agent no longer asks first: its right-click menu, Ctrl+Shift+W and the × buttons close it at once. A
   toast names the agent and the keys that reopen it. It still asks when the agent is working or leads a run, and
   before closing a terminal.
+- An agent you start from New agent with a task now works in the background: you stay on the agent you were on, and
+  a toast names the new one with an Open button. With no task, the new agent still opens for you to type in.
 
 ## 1.18.29 — 2026-12-15
 

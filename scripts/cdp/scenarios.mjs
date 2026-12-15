@@ -191,6 +191,7 @@ import kael1125LabelScenarios from "./scenarios-kael1125-label.mjs";
 import kael1125ViewsScenarios from "./scenarios-kael1125-views.mjs";
 import modalFocusHomeScenarios from "./scenarios-modal-focus-home.mjs";
 import parkedLaunchScenarios from "./scenarios-parked-launch.mjs";
+import newAgentBackgroundScenarios from "./scenarios-new-agent-background.mjs";
 import detachedTreeScenarios from "./scenarios-detached-tree.mjs";
 import monitorTasksScenarios from "./scenarios-monitor-tasks.mjs";
 import runNestingScenarios from "./scenarios-run-nesting.mjs";
@@ -81825,6 +81826,7 @@ export const SCENARIOS = [
     ...agentSubagentsTranscriptScenarios(RT_KIT),
     ...modalFocusHomeScenarios(RT_KIT),
     ...parkedLaunchScenarios(),
+    ...newAgentBackgroundScenarios(),
     ...sidecarScenarios(),
     // a file in a window of its own: Code's ⋯ menu to the Tauri host, the window driven over its own socket. The Code
     // project picker and tree come from CODE_KIT, the reveal route from RT_KIT
