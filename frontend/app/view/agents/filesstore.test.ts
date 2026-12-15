@@ -33,6 +33,9 @@ import {
 import { lineCountsKnown } from "./filesstore";
 import { HISTORY_RPC_TIMEOUT_MS } from "./historyquery";
 
+// the change list is asked with the history's budget, above gitinfo's own, not the RPC's 5 s default
+const RPC_OPTS = { timeout: HISTORY_RPC_TIMEOUT_MS };
+
 const runScopeVal = (id: string, cwd = "/repo", base = "abc123"): DiffScope => ({
     repo: { origin: { kind: "run", runId: id, cwd, baseCommit: base }, label: `run ${base}` },
     range: { kind: "run", runId: id, baseCommit: base },
@@ -63,7 +66,7 @@ describe("loadFilesForScope, run range", () => {
         // let the fire-and-forget selectFile settle
         await new Promise((r) => setTimeout(r, 0));
 
-        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/repo", ref: "abc123" });
+        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/repo", ref: "abc123" }, RPC_OPTS);
         // the anchor the pane diffs against is this ref, so list and pane cannot disagree
         expect(globalStore.get(filesStateAtom)?.ref).toBe("abc123");
     });
@@ -115,7 +118,7 @@ describe("loadFilesForScope, session range", () => {
         await loadFilesForScope(agentScopeVal("a1"), { transcriptPath: "/t.jsonl" });
         await new Promise((r) => setTimeout(r, 0));
 
-        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt", sessionstartts: 1719000000 });
+        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt", sessionstartts: 1719000000 }, RPC_OPTS);
         // the pane diffs against the SAME base the list did, not "" — else pill/list/diff disagree
         expect(globalStore.get(filesStateAtom)?.ref).toBe("base9");
     });
@@ -134,7 +137,7 @@ describe("loadFilesForScope, session range", () => {
         await loadFilesForScope(agentScopeVal("a2"), { transcriptPath: "/t.jsonl" });
         await new Promise((r) => setTimeout(r, 0));
 
-        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt" });
+        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt" }, RPC_OPTS);
         expect(globalStore.get(filesStateAtom)?.ref).toBe("");
     });
 });
@@ -155,7 +158,7 @@ describe("loadFilesForScope, working range on an agent", () => {
         await loadFilesForScope({ ...agentScopeVal("a3"), range: { kind: "working" } }, { transcriptPath: "/t.jsonl" });
         await new Promise((r) => setTimeout(r, 0));
 
-        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt" });
+        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt" }, RPC_OPTS);
         expect(ensureSessionStart).not.toHaveBeenCalled();
     });
 });
@@ -231,17 +234,17 @@ describe("loadFilesForScope, a landed run", () => {
 
         await loadFilesForScope(landedScope());
         await new Promise((r) => setTimeout(r, 0));
-        expect(gitChanges).toHaveBeenLastCalledWith({}, { cwd: "/repo", ref: "abc123", end: "c0ffee1" });
+        expect(gitChanges).toHaveBeenLastCalledWith({}, { cwd: "/repo", ref: "abc123", end: "c0ffee1" }, RPC_OPTS);
         expect(globalStore.get(filesStateAtom)?.end).toBe("c0ffee1");
 
         await reloadChanges("/repo");
-        expect(gitChanges).toHaveBeenLastCalledWith({}, { cwd: "/repo", ref: "abc123", end: "c0ffee1" });
+        expect(gitChanges).toHaveBeenLastCalledWith({}, { cwd: "/repo", ref: "abc123", end: "c0ffee1" }, RPC_OPTS);
     });
 
     it("sends no end for an unbounded run", async () => {
         gitChanges.mockResolvedValue({ isrepo: true, branch: "main", statusz: "", numstat: "" });
         await loadFilesForScope(runScopeVal("run-1"));
-        expect(gitChanges).toHaveBeenLastCalledWith({}, { cwd: "/repo", ref: "abc123" });
+        expect(gitChanges).toHaveBeenLastCalledWith({}, { cwd: "/repo", ref: "abc123" }, RPC_OPTS);
         expect(globalStore.get(filesStateAtom)).not.toHaveProperty("end");
     });
 });
@@ -506,7 +509,7 @@ describe("the Agent's edits range", () => {
             { cwd: "/wt", transcriptpath: "/t.jsonl" },
             { timeout: HISTORY_RPC_TIMEOUT_MS }
         );
-        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt", ref: "b0b0b0b", end: "e0e0e0e" });
+        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt", ref: "b0b0b0b", end: "e0e0e0e" }, RPC_OPTS);
         expect(ensureSessionStart).not.toHaveBeenCalled();
         const st = globalStore.get(filesStateAtom);
         // the pane diffs the same two commits the list did
@@ -561,7 +564,7 @@ describe("the Agent's edits range", () => {
             { cwd: "/wt", transcriptpath: "/t.jsonl" },
             { timeout: HISTORY_RPC_TIMEOUT_MS }
         );
-        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt", ref: "b1", end: "e1" });
+        expect(gitChanges).toHaveBeenCalledWith({}, { cwd: "/wt", ref: "b1", end: "e1" }, RPC_OPTS);
         expect(globalStore.get(filesStateAtom)?.edits?.bashcalls).toBe(2);
         expect(globalStore.get(filesStateAtom)?.ref).toBe("b1");
     });
