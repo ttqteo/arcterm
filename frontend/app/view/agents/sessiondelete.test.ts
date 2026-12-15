@@ -22,6 +22,8 @@ vi.mock("./sessionsarchivestore", () => ({
 
 import {
     archiveAgentMessage,
+    archiveAsks,
+    archivedToast,
     canDeleteAgent,
     canDeleteSession,
     confirmDeleteSession,
@@ -98,6 +100,30 @@ describe("archiveAgentMessage", () => {
         expect(archiveAgentMessage({ name: "a", state: "idle" }, "K")).toBe(
             'Archive "a"? It stops the agent. It has no conversation to keep yet.'
         );
+    });
+});
+
+describe("archiveAsks", () => {
+    it("asks for a working agent and for a terminal", () => {
+        expect(archiveAsks({ state: "working" })).toBe(true);
+        expect(archiveAsks({ kind: "terminal", state: "idle" })).toBe(true);
+    });
+    it("does not ask for an agent that is not working", () => {
+        expect(archiveAsks({ state: "idle" })).toBe(false);
+        expect(archiveAsks({ state: "ask" })).toBe(false);
+        expect(archiveAsks({ kind: "background" })).toBe(false);
+    });
+});
+
+describe("archivedToast", () => {
+    it("names the agent and the reopen keys when there is a conversation to reopen", () => {
+        expect(archivedToast({ name: "fix-build", transcriptPath: "/t.jsonl" }, "Ctrl+Shift+T")).toEqual({
+            title: 'Archived "fix-build"',
+            message: "Ctrl+Shift+T reopens it.",
+        });
+    });
+    it("promises no reopen without a transcript", () => {
+        expect(archivedToast({ name: "a" }, "K")).toEqual({ title: 'Archived "a"', message: "" });
     });
 });
 

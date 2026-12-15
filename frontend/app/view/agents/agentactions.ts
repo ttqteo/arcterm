@@ -28,6 +28,8 @@ import { hideStartedRuns } from "./runoriginstore";
 import {
     ARCHIVE_LABEL,
     archiveAgentMessage,
+    archiveAsks,
+    archivedToast,
     canDeleteAgent,
     DELETE_AGENT_LABEL,
     deleteAgentMessage,
@@ -66,7 +68,9 @@ function closeTabs(workspaceId: string, tabIds: string[], why: string): void {
 // alone leaves those tabs under a lead-less run row, which read as a close that did nothing. A session that started
 // runs which landed is offered the sessions those runs still hold, the same way: its ✓ is where they are closed from.
 // `from` names the route that asked (a key, a button, a menu): it goes into the `[close]` lines (closelog.ts), with how
-// the dialog was accepted, so a close nobody remembers can be traced.
+// the dialog was accepted, so a close nobody remembers can be traced. A plain agent that is not working closes without
+// the dialog, from every route (archiveAsks), and a toast says how to reopen it; its [close] line reads "(no dialog)".
+// The run choices above still ask, since they are a choice and not a check.
 export function confirmCloseSession(
     vm: ClosingVM,
     model?: Pick<AgentsViewModel, "lineageAtom" | "agentsAtom">,
@@ -128,6 +132,13 @@ export function confirmCloseSession(
         return;
     }
     const isTerminal = vm.kind === "terminal";
+    if (!archiveAsks(vm)) {
+        logClose({ kind: "confirm", tabId: vm.id, name: vm.name, from: `${from} (no dialog)` });
+        noteClosed([vm]);
+        fireAndForget(() => closeTabLogged(ws.oid, vm.id, `close from ${from || "?"}`));
+        pushToast({ ...archivedToast(vm, formatChordString(REOPEN_CHORD)), level: "info", check: true });
+        return;
+    }
     modalsModel.pushModal("ConfirmModal", {
         title: isTerminal ? "Close terminal" : "Archive agent",
         message: isTerminal

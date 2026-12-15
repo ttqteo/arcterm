@@ -252,3 +252,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   path), and a folder click shows it in Files. Open `⋯`: it grows from the button as other menus do, Wrap shows `Alt+Z`
   and a tick when on, Blame shows `B` (press `b` with the menu open), Pin ticks. In the agent panel's File tab at 300 px
   the name never cuts below a few letters; Esc in its menu closes only the menu, not the file.
+- [ ] (arcterm) **Archive asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `archiveAsks`;
+  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Archive, press Ctrl+Shift+W on
+  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
+  with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
+  their dialog.
