@@ -148,9 +148,15 @@ export function agentItemKeys(rows: readonly ProjectTreeRow[]): Map<string, stri
 
 /** Pure: `stored` with `key` moved to the front (a message you sent to the agent, treeviewstore.ts bumpAgentInTree); a
  *  key it does not hold yet goes in front too, and the cut spares the keys of `live`, the items the list draws (capOrder).
- *  Returns `stored` itself when `key` already leads it. */
-export function bumpKey(stored: readonly string[], key: string, live?: ReadonlySet<string>): string[] {
-    if (stored[0] === key) {
+ *  Returns `stored` itself when `key` already leads it, or when `held` holds it: a pinned agent keeps its place among the
+ *  pinned ones, which only a drag changes. */
+export function bumpKey(
+    stored: readonly string[],
+    key: string,
+    live?: ReadonlySet<string>,
+    held?: ReadonlySet<string>
+): string[] {
+    if (stored[0] === key || held?.has(key)) {
         return stored as string[];
     }
     return capOrder([key, ...stored.filter((k) => k !== key)], live);
