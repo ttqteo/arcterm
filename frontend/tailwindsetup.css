@@ -1101,6 +1101,13 @@ html[data-md-selection]::selection {
 .agent-md [data-md-li-head] > p:last-child {
     margin-bottom: 0.4em;
 }
+/* a long reply's section title (MarkdownMessage `sections`, remarksectiontitle.ts): 20px above it, as Claude Desktop
+   sets a reply's sections apart; the gap under it stays. Fixed, not em: a heading carries its own size (Chat's 15px),
+   and an em gap would set a heading further apart than a bold line in the same reply. Only a block of the reply
+   itself, not one inside a quote or an Insight box */
+.agent-md > [data-md-section] {
+    margin-top: 20px;
+}
 
 /* Chat's focus read (chatfocusreadview.ts): the lit block at full strength, the block before and after it at 50%, every
    other block and every row that is not text (a step list, a card: data-fr-skip) at 32%, on the Fluid ease at durMicro;

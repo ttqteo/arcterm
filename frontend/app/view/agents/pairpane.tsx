@@ -559,7 +559,7 @@ function PairMessage({
                     )}
                 </div>
                 {row.quote != null ? <Quote row={row} who={quotedWho} onQuote={onQuote} /> : null}
-                <CouncilText text={row.text} className={PROSE} refs commands />
+                <CouncilText text={row.text} className={PROSE} refs commands sections />
                 {row.held.map((h) => {
                     const sending = heldNow.get(heldKey(row.id, h.command));
                     const through = h.runts != null || sending === "through";

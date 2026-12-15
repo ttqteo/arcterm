@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A long reply's sections stand apart outside Chat** (`remarksectiontitle.ts`, MarkdownMessage
+  `sections`; Chat is the `chat-sections` scenario, the other places were not opened). Find a reply with a `**Checks**`
+  line or a `##` heading in each: a council seat's message and the Summary's final proposal, a pair's relay row, the
+  rail's side chat answer, the compact transcript, an agent card's feed and the Jarvis lead's transcript. Each title has
+  clear space above it (20px), the first line of a reply none; a memory card or a plan preview keeps its tight gaps.
+  While a reply streams in, a bold line drops into place once its closing `**` arrives (no motion, by design).
 - [ ] (arcterm) **A message sent while the sleep loop compacts an agent is kept, and the agent stays awake**
   (`wshserver_agentsleeploop.go`, `agentctl.NoteSubmit`, the arc mod's `compactnow`; Go and mod tests only, the
   refusal that queued the compaction was not reproduced). After this build, watch waveapp.log for `agent sleep:
