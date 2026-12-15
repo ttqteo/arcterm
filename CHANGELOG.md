@@ -40,6 +40,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The agent panel's Verify tile, the header's Verify chip and the strip's Verify count no longer vanish when git is
+  slow to answer on a busy machine: they keep what they showed until the next read goes through.
+- A Verify Skip or Undo that fails now says so in its row, as Ask the agent to rerun does, instead of doing nothing.
 - Review no longer draws an agent twice. After reopening the page or pressing Read again, a stray copy of a row could
   stay under the list reading "Reading…", overlapping the rows. A group's heading now also folds in and out instead of
   appearing at once.

@@ -112,6 +112,30 @@ func TestSnapshotSkipNamesMatchTheirCallSites(t *testing.T) {
 	}
 }
 
+// an endpoint override reaches wavesrv only in the test harnesses' dev app: a packaged build that read it would send
+// the person's token to whatever host a stray variable names.
+func TestDevEndpointOnlyInTheHarnessApp(t *testing.T) {
+	const envVar = "ARC_TEST_DEV_ENDPOINT"
+	old := wavebase.NoGlobalInstall_VarCache
+	t.Cleanup(func() { wavebase.NoGlobalInstall_VarCache = old })
+
+	t.Setenv(envVar, "http://127.0.0.1:9/fake")
+	wavebase.NoGlobalInstall_VarCache = false
+	if got := devEndpoint(envVar, "test"); got != "" {
+		t.Errorf("not the harness app, variable set: devEndpoint = %q, want it ignored", got)
+	}
+
+	wavebase.NoGlobalInstall_VarCache = true
+	if got := devEndpoint(envVar, "test"); got != "http://127.0.0.1:9/fake" {
+		t.Errorf("harness app, variable set: devEndpoint = %q, want the variable's value", got)
+	}
+
+	t.Setenv(envVar, "")
+	if got := devEndpoint(envVar, "test"); got != "" {
+		t.Errorf("harness app, variable unset: devEndpoint = %q, want empty", got)
+	}
+}
+
 func countOf(list []string, name string) int {
 	n := 0
 	for _, s := range list {

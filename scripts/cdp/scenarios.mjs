@@ -28075,6 +28075,36 @@ async function launcherClickStart(h, id) {
     );
 }
 
+// Seeds the dev app's harness catalog with a copy in which claude is installed (step 17 picks it for its flags), keeping
+// the catalog it replaced on ctx.harnessSnapshot. The copy is the catalog unchanged when claude is already installed,
+// claude's entry with installed: true when it is listed uninstalled, and the catalog plus a claude entry when it has none.
+// Returns false, seeding nothing, while the catalog is empty (the boot load has not landed: an empty catalog offers
+// every agent, and a load landing after the seed would overwrite it).
+async function launcherSeedClaude(h, ctx) {
+    const seeded = await h.ev(`(() => {
+        const before = window.__getHarnesses?.();
+        if (!Array.isArray(before) || before.length === 0) return null;
+        const claude = { runtime: 'claude', label: 'Claude Code', installed: true, consultcapable: false, runworkercapable: true, leadcapable: true };
+        window.__setHarnesses(
+            before.some((x) => x.runtime === 'claude')
+                ? before.map((x) => (x.runtime === 'claude' && !x.installed ? { ...x, installed: true } : x))
+                : [...before, claude]
+        );
+        return before;
+    })()`);
+    if (seeded == null) return false;
+    ctx.harnessSnapshot = seeded;
+    return true;
+}
+
+// Puts the catalog launcherSeedClaude replaced back; nothing to do when there is no snapshot on ctx. The snapshot leaves
+// ctx only once the put-back has gone through, so teardown tries again after a step that threw.
+async function launcherRestoreCatalog(h, ctx) {
+    if (ctx.harnessSnapshot == null) return;
+    await h.ev(`(() => { window.__setHarnesses(${JSON.stringify(ctx.harnessSnapshot)}); return true; })()`);
+    ctx.harnessSnapshot = null;
+}
+
 // the three columns' geometry, rounded to whole pixels
 const launcherBandExpr = `(() => {
     const d = ${LAUNCHER};
@@ -28393,8 +28423,21 @@ const launcherScenario = {
             JSON.stringify(s)
         );
 
+        // Steps 17, 18, 18c and 18d need an agent that offers flags, and the picker lists only the agents whose CLI the
+        // harness catalog says is installed. Chunk 15: on a machine without Claude Code the pick fell on an agent with no
+        // flags and 18 and 18c recorded nothing, so a run passed without the chip ever showing. So the scenario seeds a
+        // catalog in which claude is installed (its flag list is not empty) and picks it; the real catalog goes back after
+        // 18d, so the Terminal launch at 26 and `claude --version` at 29 see what this machine has. It waits for the boot
+        // load first, since a load landing after the seed would overwrite it.
+        const catalogLoaded = await polishWaitFor(h, `(window.__getHarnesses?.() ?? []).length > 0`, 30000);
+        const seededClaude = catalogLoaded && (await launcherSeedClaude(h, ctx));
         // the agent row's Task box is the dialog's first stop, at the top: Tab from the launch button wraps to it
-        const offered = await launcherStartRows(h);
+        let offered = await launcherStartRows(h);
+        // React commits the seeded catalog after the evaluate that set it returns
+        for (let tries = 0; seededClaude && !offered.includes("claude") && tries < 12; tries++) {
+            await polishNap(250);
+            offered = await launcherStartRows(h);
+        }
         const agentRow = offered.includes("claude") ? "claude" : offered[0];
         await launcherPickStart(h, agentRow);
 
@@ -28417,18 +28460,21 @@ const launcherScenario = {
         await h.ev(setTaskExpr("verify launcher: kept draft"));
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
         const hasFlags = await h.ev(`!!${FLAG_BUTTON}`);
-        if (hasFlags) await h.ev(`${FLAG_BUTTON}?.click()`);
+        await h.ev(`${FLAG_BUTTON}?.click()`);
         await polishNap(400);
         s = await state();
+        // 18 and 18c record a failure naming the agent when its Task row has no Add a flag button, never nothing
+        const noFlags = `${s?.start ?? agentRow} offers no flags: the Task row has no "Add a flag" button (catalog loaded: ${catalogLoaded}, claude seeded: ${seededClaude})`;
         const worktree = await h.ev(`${LAUNCHER}?.querySelector('button[role="switch"]')?.getAttribute('aria-checked')`);
         await h.shot("cdp-shots/launcher-8-agent-options.png");
         rec(
             "17. on an agent row, Tab from the launch button wraps to the Task box at the top; a task, the worktree switch and the flag menu all take",
             tabbedTo === "launcher-task" && s.task === "verify launcher: kept draft" && worktree === "true",
-            JSON.stringify({ tabbedTo, worktree, hasFlags, ...s })
+            JSON.stringify({ tabbedTo, worktree, hasFlags, agentRow, ...s })
         );
 
-        // focus is still in the Task box: a click opened the menu, and a scripted click moves no focus
+        // focus is still in the Task box: a click opened the menu, and a scripted click moves no focus. With no menu to
+        // close, Escape would close the dialog, so that case records its failure without pressing it.
         if (hasFlags) {
             await launcherPress(h, "Escape");
             const menu = await h.ev(
@@ -28439,6 +28485,8 @@ const launcherScenario = {
                 menu.open && menu.expanded === "false",
                 JSON.stringify(menu)
             );
+        } else {
+            rec("18. Escape in the Task box with the flag menu open closes the menu, not the dialog", false, noFlags);
         }
 
         // the Task row: the field, then the Flag, Worktree and Command › icons, on the field's own line
@@ -28480,7 +28528,10 @@ const launcherScenario = {
         );
 
         // a flag turned on in the menu shows as a chip under the field, while Command stays folded; its ✕ there turns it off
-        if (hasFlags) {
+        const CHIP_STEP = "18c. an enabled flag shows as a chip under the Task field with Command folded, and its ✕ takes it off";
+        if (!hasFlags) {
+            rec(CHIP_STEP, false, noFlags);
+        } else {
             await h.ev(`${FLAG_BUTTON}?.click()`);
             await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('input[type="checkbox"]')`, 3000);
             const flagName = await h.ev(`(() => {
@@ -28498,7 +28549,7 @@ const launcherScenario = {
             await polishNap(250);
             const removed = await h.ev(taskRow);
             rec(
-                "18c. an enabled flag shows as a chip under the Task field with Command folded, and its ✕ takes it off",
+                CHIP_STEP,
                 !!flagName &&
                     withFlag?.chips.length === 1 &&
                     withFlag.chips[0] === flagName &&
@@ -28525,6 +28576,8 @@ const launcherScenario = {
                 !refolded.strip,
             JSON.stringify({ agentRow, opened, refolded })
         );
+        // steps 19 onward see the catalog this machine has
+        await launcherRestoreCatalog(h, ctx);
 
         // a worktree with no branch is refused before anything starts, so the error line shows without a launch
         await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('input[aria-label="Branch"]')`, ""));
@@ -28863,6 +28916,8 @@ const launcherScenario = {
                 console.error(`launcher teardown: ${what} failed: ${e?.message ?? e}`);
             }
         };
+        // the catalog step 17 seeded, when a step threw before the put-back after 18d
+        await step("restore the harness catalog", () => launcherRestoreCatalog(h, ctx));
         // the terminal step 26 started: its block goes before the reload, so no shell outlives the scenario
         for (const blockid of ctx.terminalBlocks ?? []) {
             await step(`delete the launched terminal ${blockid}`, () => h.rpc("deleteblock", { blockid }));
@@ -58476,6 +58531,14 @@ const harnessUpdate = {
 // endpoint can replace Default's seeded 12% with the account's live reading (claudequota.ts records a newer one), and
 // Default's key follows the live /login email, so no step asserts Default's quota tone: the warning tone is judged on A
 // (97%) and the normal tone on B (40%).
+// Adding a setup-token runs claudeaccount.CheckToken, which POSTs an empty body to the Messages API and refuses the
+// token on a 401. The dev app talks to a fake one on 127.0.0.1:18766 (caStartCheckFake), so it must have been started
+// with ARC_CLAUDE_TOKEN_CHECK_URL=http://127.0.0.1:18766/v1/messages (final-verify.mjs sets it for its app, and wavesrv
+// reads it only under ARC_DEV_NO_GLOBAL_INSTALL). The fake answers 400, as the real API does for an accepted token with
+// no body, and 401 for a token holding fixtureRefused (step 6b), and it records each token it is asked about. Without
+// the variable the real API answers 401 for every fixture token (offline the check lets them through), so arrange
+// fails at step 0, naming the variable when the fake saw no check. The fake is started in arrange and closed in
+// teardown, and in arrange when that fails after starting it.
 // The ⋯ menu is the DOM context menu (element/contextmenu.tsx): its rows carry no data-* hooks, so a row is found by
 // its label inside the open panel, and the Same account as… submenu opens on a real pointer move (React's
 // onMouseEnter follows mouseover, which a synthetic event would not produce). Steps 15–23 were added to the 14 that
@@ -58602,6 +58665,47 @@ const CA_TOKEN_CMD = {
 const CA_IDLE_CMD = { cmd: "node", args: ["-e", "setTimeout(()=>{},60000)"] };
 const caSetCmd = (cmd) => `localStorage.setItem(${JSON.stringify(CA_CMD_KEY)}, ${JSON.stringify(JSON.stringify(cmd))})`;
 
+// The fake Messages API the dev app's token check posts to (the scenario's header says how the app is pointed at it).
+// POST /v1/messages answers 401 for a bearer token holding "fixtureRefused" and 400 for any other, which is what the
+// real API answers an empty body from a token it accepts. fake.tokens lists the bearer token of each check it saw.
+const CA_FAKE_PORT = 18766;
+const CA_FAKE_URL = `http://127.0.0.1:${CA_FAKE_PORT}/v1/messages`;
+const CA_TOKEN_A = "sk-ant-oat01-fixtureA";
+const CA_TOKEN_B = "sk-ant-oat01-fixtureB";
+const CA_TOKEN_REFUSED = "sk-ant-oat01-fixtureRefused";
+
+async function caStartCheckFake() {
+    const fake = { tokens: [] };
+    const send = (res, status, type, message) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify({ type: "error", error: { type, message } }));
+    };
+    const server = createServer((req, res) => {
+        req.resume();
+        req.on("end", () => {
+            if (req.method !== "POST" || req.url !== "/v1/messages") return send(res, 404, "not_found_error", "Not Found");
+            const token = /^Bearer\s+(.*)$/i.exec(req.headers.authorization ?? "")?.[1]?.trim() ?? "";
+            fake.tokens.push(token);
+            if (token.includes("fixtureRefused")) return send(res, 401, "authentication_error", "invalid bearer token");
+            return send(res, 400, "invalid_request_error", "messages: field required");
+        });
+    });
+    await new Promise((resolve, reject) => {
+        server.once("error", (e) =>
+            reject(new Error(`the fake Messages API could not listen on 127.0.0.1:${CA_FAKE_PORT}: ${e?.message ?? e}`))
+        );
+        server.listen(CA_FAKE_PORT, "127.0.0.1", resolve);
+    });
+    let closing = null;
+    // safe to call twice: arrange closes it when it fails, and teardown runs after that
+    fake.close = () =>
+        (closing ??= (async () => {
+            server.closeAllConnections();
+            await new Promise((r) => server.close(r));
+        })());
+    return fake;
+}
+
 function caRoster(ctx) {
     return CA_AGENTS.map((a) => ({
         id: a.id,
@@ -58670,10 +58774,20 @@ const settingsClaudeAccount = {
             // accounts already on this store are left alone, and the counts below are on top of them
             ctx.preIds = ((await h.rpc("claudeaccountlist", null))?.accounts ?? []).map((a) => a.id);
             await h.rpc("setconfig", { [CA_SETTING]: null });
-            const a = await h.rpc("claudeaccountadd", { label: "Fixture A", token: "sk-ant-oat01-fixtureA" });
-            const b = await h.rpc("claudeaccountadd", { label: "Fixture B", token: "sk-ant-oat01-fixtureB" });
+            // up before the first add: the dev app checks each token it is given against this
+            ctx.fake = await caStartCheckFake();
+            const a = await h.rpc("claudeaccountadd", { label: "Fixture A", token: CA_TOKEN_A });
+            const b = await h.rpc("claudeaccountadd", { label: "Fixture B", token: CA_TOKEN_B });
             ctx.idA = a.id;
             ctx.idB = b.id;
+            // an app that was not pointed at the fake either checked against the real API (online: a 401 on the add
+            // above) or could not decide and let the tokens through (offline): neither is what this scenario checks
+            const unchecked = [CA_TOKEN_A, CA_TOKEN_B].filter((t) => !ctx.fake.tokens.includes(t));
+            if (unchecked.length > 0) {
+                throw new Error(
+                    `the dev app was not started with ARC_CLAUDE_TOKEN_CHECK_URL=${CA_FAKE_URL} (the fake saw no check for ${unchecked.join(", ")}; it saw ${ctx.fake.tokens.length})`
+                );
+            }
             const nowSec = Math.floor(Date.now() / 1000);
             const minuteAgo = Date.now() - 60_000;
             const snapshot = (fivehourpct, weekpct) => ({
@@ -58736,6 +58850,10 @@ const settingsClaudeAccount = {
             }
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
+        }
+        // nothing runs after a failed arrange but teardown: the fake is not left holding the port
+        if (ctx.arrangeError != null && ctx.fake != null) {
+            await ctx.fake.close().catch(() => {});
         }
         return ctx;
     },
@@ -59121,6 +59239,35 @@ const settingsClaudeAccount = {
                 afterBad.accounts.length === before.accounts.length,
             JSON.stringify({ termUp6, badError, keptToken, before: before.accounts.length, after: afterBad.accounts.length })
         );
+        // 6b: a well-formed setup-token that Claude itself refuses. The fake answers it 401, so the add is refused by
+        // CheckToken's own rule (the shape check of step 6 is not what stops it), with Claude's reason under the field.
+        // The error element still holds step 6's text until the add starts, so the poll waits for the 401 wording.
+        await h.ev(caSetInput("input[data-claude-signin-token]", CA_TOKEN_REFUSED));
+        await h.ev(caEnter("input[data-claude-signin-token]"));
+        const refusedError = await poll(
+            () => h.ev(`document.querySelector("[data-claude-signin-paste-error]")?.textContent ?? null`),
+            (v) => v != null && v.includes("refused this token (401)")
+        );
+        const keptRefused = await h.ev(`document.querySelector("input[data-claude-signin-token]")?.value ?? null`);
+        const afterRefused = await list();
+        const fakeSawRefused = ctx.fake.tokens.includes(CA_TOKEN_REFUSED);
+        await h.shot(`cdp-shots/${CA}-paste-refused.png`);
+        rec(
+            "6b. a setup-token Claude refuses (401) is refused with Claude's reason under the field, which keeps the token, and nothing is added",
+            refusedError != null &&
+                refusedError.includes("refused this token (401)") &&
+                keptRefused === CA_TOKEN_REFUSED &&
+                afterRefused.accounts.length === before.accounts.length &&
+                fakeSawRefused === true,
+            JSON.stringify({
+                refusedError,
+                keptRefused,
+                before: before.accounts.length,
+                after: afterRefused.accounts.length,
+                fakeSawRefused,
+                fakeSaw: ctx.fake.tokens,
+            })
+        );
         await h.ev(caSetInput("input[data-claude-signin-token]", "sk-ant-oat01-fixtureC"));
         await h.ev(caEnter("input[data-claude-signin-token]"));
         const nameField = await poll(() => h.ev(`!!document.querySelector("input[data-claude-signin-label]")`), Boolean);
@@ -59383,6 +59530,9 @@ const settingsClaudeAccount = {
             for (const a of (l?.accounts ?? []).filter(added)) {
                 await h.rpc("claudeaccountremove", { id: a.id });
             }
+        });
+        await step("close the fake Messages API", async () => {
+            if (ctx.fake != null) await ctx.fake.close();
         });
         // a run stopped while the sign-in dialog was open leaves its helper tab behind
         await step("close a leftover sign-in tab", async () => {
