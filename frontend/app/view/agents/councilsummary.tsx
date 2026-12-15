@@ -253,7 +253,7 @@ function PositionView({ c, position }: { c: Council; position: Position }) {
                     <StancePill stance={position.stance} />
                 </div>
                 {position.text !== "" ? (
-                    <CouncilText text={position.text} className="text-[13.5px] leading-[1.5]" />
+                    <CouncilText text={position.text} className="text-[13.5px] leading-[1.5]" sections />
                 ) : null}
                 {badge != null || position.evidence.length > 0 ? (
                     <div className="flex flex-wrap items-center gap-[6px]">
@@ -1215,7 +1215,7 @@ function FinalProposalSection({
             </div>
             {hasText ? (
                 <div data-council-final-body className="max-w-[900px] rounded-lg border border-edge-mid px-5 py-4">
-                    <CouncilText text={proposal.markdown} className="text-[15px] leading-[1.62]" />
+                    <CouncilText text={proposal.markdown} className="text-[15px] leading-[1.62]" sections />
                 </div>
             ) : null}
         </section>

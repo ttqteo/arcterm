@@ -166,7 +166,7 @@ function AssistantMessage({
     return (
         <div data-compact-message onContextMenu={onContextMenu} className="group/msg mt-3">
             <div data-find-entry={entry} className="text-[13px] leading-[1.6] text-secondary">
-                <MarkdownMessage text={text} />
+                <MarkdownMessage text={text} sections />
             </div>
             <button
                 type="button"
