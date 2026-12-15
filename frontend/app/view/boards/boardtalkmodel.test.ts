@@ -241,6 +241,126 @@ describe("historyRows: the History menu", () => {
         expect(historyRows(null, drawings, NOW)).toEqual([]);
     });
 
+    describe("an answer typed into an answer box", () => {
+        const answer = (forward?: BoardForward, over: Partial<BoardTurn> = {}) =>
+            turn({
+                id: "a1",
+                kind: "answer",
+                state: "forwarded",
+                question: "12",
+                answerto: "How many runs a day?",
+                forward,
+                ...over,
+            });
+        const rowOf = (t: BoardTurn) => historyRows(talk([t]), drawings, NOW)[0];
+
+        it("reads Answer: <question>, the words as its brief, by you, sent while the agent has not replied", () => {
+            for (const state of ["waiting", "sent"]) {
+                expect(rowOf(answer({ state }))).toMatchObject({
+                    id: "a1",
+                    title: "Answer: How many runs a day?",
+                    brief: "12",
+                    by: "you",
+                    state: "forwarded",
+                    stateText: "Sent to the agent",
+                    detail: "",
+                    drawingId: null,
+                    undoable: false,
+                    undone: false,
+                    marks: null,
+                });
+            }
+        });
+
+        it("has no detail, and reads as sent, for a turn whose forward is not on it yet", () => {
+            expect(rowOf(answer(undefined))).toMatchObject({ stateText: "Sent to the agent", detail: "" });
+        });
+
+        it("gives the agent's reply, on one line, as its detail once it replied", () => {
+            const row = rowOf(answer({ state: "replied", reply: "  Noted:\n twelve  runs\r\na day.  ", replyts: NOW }));
+            expect(row).toMatchObject({
+                title: "Answer: How many runs a day?",
+                brief: "12",
+                by: "you",
+                state: "forwarded",
+                stateText: "Replied",
+                detail: "Noted: twelve runs a day.",
+            });
+        });
+
+        it("has no detail for a reply that is empty", () => {
+            expect(rowOf(answer({ state: "replied", reply: "" }))).toMatchObject({ stateText: "Replied", detail: "" });
+            expect(rowOf(answer({ state: "replied" }))).toMatchObject({ stateText: "Replied", detail: "" });
+        });
+
+        it("reads Not delivered with the reason when the agent is gone", () => {
+            expect(rowOf(answer({ state: "agentgone", reason: "the agent's tab is closed" }))).toMatchObject({
+                title: "Answer: How many runs a day?",
+                by: "you",
+                state: "forwarded",
+                stateText: "Not delivered",
+                detail: "the agent's tab is closed",
+            });
+            expect(rowOf(answer({ state: "agentgone" }))).toMatchObject({ stateText: "Not delivered", detail: "" });
+        });
+
+        it("keeps the whole words as the brief and the question one line in the title", () => {
+            const row = rowOf(answer({ state: "sent" }, { question: "  about\ntwelve  ", answerto: "How\nmany?" }));
+            expect(row).toMatchObject({ title: "Answer: How many?", brief: "about\ntwelve" });
+        });
+
+        it("reads a bare Answer when the turn names no question", () => {
+            expect(rowOf(answer({ state: "sent" }, { answerto: undefined })).title).toBe("Answer");
+            expect(rowOf(answer({ state: "sent" }, { answerto: "  " })).title).toBe("Answer");
+        });
+
+        it("sits among the other turns newest first", () => {
+            const rows = historyRows(
+                talk([
+                    turn({ id: "r", kind: "request", title: "Survey", added: 4 }),
+                    answer({ state: "sent" }, { id: "a1" }),
+                ]),
+                drawings,
+                NOW
+            );
+            expect(rows.map((r) => [r.id, r.by])).toEqual([
+                ["a1", "you"],
+                ["r", "agent"],
+            ]);
+        });
+    });
+
+    describe("a forwarded question", () => {
+        const asked = (forward?: BoardForward) =>
+            turn({ id: "q1", kind: "ask", state: "forwarded", question: "why a queue?", forward });
+        const rowOf = (t: BoardTurn) => historyRows(talk([t]), drawings, NOW)[0];
+
+        it("keeps its row in every forward state, with no reply or reason read", () => {
+            const states: BoardForward[] = [
+                { state: "waiting" },
+                { state: "sent" },
+                { state: "replied", reply: "Because of ordering." },
+                { state: "agentgone", reason: "the agent's tab is closed" },
+            ];
+            for (const f of states) {
+                expect(rowOf(asked(f))).toEqual({
+                    id: "q1",
+                    time: "15:29",
+                    title: "why a queue?",
+                    brief: "why a queue?",
+                    by: "you",
+                    state: "forwarded",
+                    stateText: "Sent to the agent",
+                    detail: "",
+                    drawingId: null,
+                    undoable: false,
+                    undone: false,
+                    marks: null,
+                });
+            }
+        });
+    });
+
     it("marks the one row Undo takes back, and a row whose turn was undone", () => {
         const withUndo = (turns: BoardTurn[], turnid: string): BoardTalk => ({
             ...talk(turns),

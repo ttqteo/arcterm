@@ -21,8 +21,14 @@ const STATE_FORWARDED = "forwarded";
 const STATE_FAILED = "failed";
 const STATE_STOPPED = "stopped";
 
+// `BoardTurn.forward.state` as wavesrv writes it (pkg/boarddrawer): waiting and sent both read as sent to the agent
+const FORWARD_REPLIED = "replied";
+const FORWARD_AGENTGONE = "agentgone";
+
 // `BoardTurn.kind`: the agent's `wsh board draw` (drawn or failed); older talks also hold the person's asks ("ask")
 export const KIND_REQUEST = "request";
+// an answer the person typed into an answer box: sent to the board's agent as a board turn, never drawn
+export const KIND_ANSWER = "answer";
 
 export type TurnShown = "waiting" | "answering" | "slow" | "drawn" | "forwarded" | "failed" | "stopped";
 
@@ -108,12 +114,14 @@ export function undoableTurn(talk: BoardTalk | null | undefined): string | null 
 export interface HistoryRow {
     id: string;
     time: string; // when it landed, else when it was asked: "15:20", "12 Nov"
-    title: string; // what was drawn, else what was asked or briefed
-    brief: string; // the whole request or question, for the row's tooltip
+    title: string; // what was drawn, else what was asked or briefed; an answer: `Answer: <the question it answers>`
+    brief: string; // the whole request or question (an answer: your words), for the row's tooltip
     by: "agent" | "you";
     state: TurnShown;
     stateText: string;
-    detail: string; // a drawn turn's counts ("+14 shapes · 2 changed"), a failed one's reason
+    // a drawn turn's counts ("+14 shapes · 2 changed"), a failed one's reason; an answer's: the agent's reply on one
+    // line once it replied, or why it was not delivered
+    detail: string;
     drawingId: string | null; // the drawing a press on the row eases to, null when none on the board is its
     undoable: boolean; // the row Undo takes back: the board's latest drawn turn (undoableTurn)
     undone: boolean; // the turn was taken back
@@ -161,6 +169,25 @@ function turnDrawing(turn: BoardTurn, drawings: readonly { id: string; title: st
     return null;
 }
 
+const oneLine = (s: string | undefined): string => (s ?? "").split(/\s+/).filter(Boolean).join(" ");
+
+// An answer turn's row (kind "answer": your words in an answer box, sent to the board's agent). It is named by the
+// question it answers, `Answer: <question>`, and its forward says how it went: sent (waiting for the agent, or typed
+// into it), replied (the agent's reply, on one line, is its detail) or not delivered (the reason is its detail). Every
+// other forwarded turn keeps the plain forwarded row.
+function answerRow(turn: BoardTurn): { title: string; stateText: string; detail: string } {
+    const asked = oneLine(turn.answerto);
+    const title = asked !== "" ? `Answer: ${asked}` : "Answer";
+    const forward = turn.forward;
+    if (forward?.state === FORWARD_REPLIED) {
+        return { title, stateText: "Replied", detail: oneLine(forward.reply) };
+    }
+    if (forward?.state === FORWARD_AGENTGONE) {
+        return { title, stateText: "Not delivered", detail: forward.reason ?? "" };
+    }
+    return { title, stateText: HISTORY_STATE.forwarded, detail: "" };
+}
+
 // The board's talk as the History menu lists it, newest first. `drawings` is the drawings row the open canvas publishes
 // (boardDrawingsAtom), so a row can ease to its drawing; with none published no row has one.
 export function historyRows(
@@ -173,15 +200,17 @@ export function historyRows(
         const view = turnView(turn, now);
         const drawn = view.state === "drawn";
         const drawingId = drawn ? turnDrawing(turn, drawings) : null;
+        // an answer turn is forwarded, never drawn: in a state it should not hold it reads as any other turn
+        const answer = turn.kind === KIND_ANSWER && view.state === "forwarded" ? answerRow(turn) : null;
         return {
             id: turn.id,
             time: talkTime(turn.answeredts || turn.ts, now),
-            title: turnText(turn),
+            title: answer?.title ?? turnText(turn),
             brief: (turn.question || turn.context || "").trim(),
             by: turn.kind === KIND_REQUEST ? "agent" : "you",
             state: view.state,
-            stateText: HISTORY_STATE[view.state],
-            detail: drawn ? counts(turn) : view.state === "failed" ? (turn.reason ?? "") : "",
+            stateText: answer?.stateText ?? HISTORY_STATE[view.state],
+            detail: answer?.detail ?? (drawn ? counts(turn) : view.state === "failed" ? (turn.reason ?? "") : ""),
             drawingId,
             undoable: undoable === turn.id,
             undone: !!turn.undonets,
