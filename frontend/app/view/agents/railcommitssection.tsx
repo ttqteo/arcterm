@@ -21,7 +21,9 @@ export function RailCommitsSection({
     open,
     summary,
     committing,
+    selectedHash,
     onToggle,
+    onSelectCommit,
     onOpenCommit,
     onUncommitted,
     onMore,
@@ -33,8 +35,10 @@ export function RailCommitsSection({
     open: boolean;
     summary: string;
     committing: boolean; // commit mode is open: the uncommitted row is what it commits
+    selectedHash?: string; // the commit the Changes tab shows alone (railcommitselect.ts)
     onToggle: () => void;
-    onOpenCommit: (hash: string) => void;
+    onSelectCommit: (hash: string) => void; // a click on a row: selects the commit, or deselects the selected one
+    onOpenCommit: (hash: string) => void; // the row's arrow: the Diff surface on that commit
     onUncommitted: () => void;
     onMore: () => void;
     onRetry: () => void;
@@ -43,7 +47,11 @@ export function RailCommitsSection({
     // stubs: an edge into the commits before the range, and past the cap the line running on into the More row
     const geom = graphGeometry(laned, { rowH: RAIL_ROW_H, maxLanes: RAIL_MAX_LANES, stubs: true });
     const pad = { height: RAIL_ROW_H, paddingLeft: geom.gutter };
-    const selectedIndex = committing ? view.rows.findIndex((r) => r.workingTree) : -1;
+    const selectedIndex = committing
+        ? view.rows.findIndex((r) => r.workingTree)
+        : selectedHash != null
+          ? view.rows.findIndex((r) => r.hash === selectedHash && !r.workingTree && !r.boundary)
+          : -1;
     return (
         <section data-rail-commits className="mb-[6px]">
             <h3 className="text-[12px] font-medium">
@@ -153,23 +161,58 @@ export function RailCommitsSection({
                                 <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">{row.subject}</span>
                             </div>
                         ) : (
-                            <button
-                                key={row.hash}
-                                type="button"
-                                data-rail-commit={row.hash}
-                                onClick={() => onOpenCommit(row.hash)}
-                                title={railCommitTitle(row)}
-                                style={pad}
-                                className="flex w-full cursor-pointer items-center gap-[7px] rounded-[7px] pr-[6px] text-left hover:bg-surface-hover"
-                            >
-                                <span className="flex-none font-mono text-[10.5px] text-muted">
-                                    {row.hash.slice(0, 7)}
-                                </span>
-                                <span className="min-w-0 flex-1 truncate text-[11.5px] text-foreground">
-                                    {row.subject}
-                                </span>
-                                <span className="flex-none text-[10.5px] tabular-nums text-muted">{row.when}</span>
-                            </button>
+                            // the row selects the commit; the arrow is its sibling (a button cannot hold a button) and takes the
+                            // place of the age while the row is selected, hovered or focused
+                            <div key={row.hash} className="group relative">
+                                <button
+                                    type="button"
+                                    data-rail-commit={row.hash}
+                                    data-rail-commit-selected={row.hash === selectedHash ? "" : undefined}
+                                    aria-pressed={row.hash === selectedHash}
+                                    // commit mode lists what is not committed yet: a commit's own view waits for it
+                                    disabled={committing}
+                                    onClick={() => onSelectCommit(row.hash)}
+                                    title={railCommitTitle(row)}
+                                    style={pad}
+                                    className={cn(
+                                        "flex w-full cursor-pointer items-center gap-[7px] rounded-[7px] pr-[6px] text-left hover:bg-surface-hover disabled:cursor-default",
+                                        row.hash === selectedHash && "bg-surface-selected"
+                                    )}
+                                >
+                                    <span
+                                        className={cn(
+                                            "flex-none font-mono text-[10.5px]",
+                                            row.hash === selectedHash ? "text-ink-hi" : "text-muted"
+                                        )}
+                                    >
+                                        {row.hash.slice(0, 7)}
+                                    </span>
+                                    <span className="min-w-0 flex-1 truncate text-[11.5px] text-foreground">
+                                        {row.subject}
+                                    </span>
+                                    <span
+                                        className={cn(
+                                            "flex-none text-[10.5px] tabular-nums text-muted group-focus-within:invisible group-hover:invisible",
+                                            row.hash === selectedHash && "invisible"
+                                        )}
+                                    >
+                                        {row.when}
+                                    </span>
+                                </button>
+                                <button
+                                    type="button"
+                                    data-rail-commit-diff={row.hash}
+                                    onClick={() => onOpenCommit(row.hash)}
+                                    title="Open in Diff"
+                                    aria-label={`Open ${row.hash.slice(0, 7)} in Diff`}
+                                    className={cn(
+                                        "absolute right-[3px] top-1/2 flex h-[20px] w-[22px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-[6px] text-accent-soft hover:bg-surface-raised focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100",
+                                        row.hash === selectedHash ? "opacity-100" : "opacity-0"
+                                    )}
+                                >
+                                    <ArrowUpRight size={12} aria-hidden />
+                                </button>
+                            </div>
                         )
                     )}
                     {view.more ? (

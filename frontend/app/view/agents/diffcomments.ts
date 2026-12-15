@@ -96,8 +96,16 @@ function parseSide(v: unknown): DiffSide | null {
     if (v.kind !== "ref" || typeof v.ref !== "string") {
         return null;
     }
+    // rebuilt in the order railchangesview.ts writes them: kind, ref, path, branchBase
+    const side: Extract<DiffSide, { kind: "ref" }> = { kind: "ref", ref: v.ref };
     const path = optString(v.path);
-    return path != null ? { kind: "ref", ref: v.ref, path } : { kind: "ref", ref: v.ref };
+    if (path != null) {
+        side.path = path;
+    }
+    if (v.branchBase === true) {
+        side.branchBase = true;
+    }
+    return side;
 }
 
 // rebuilt in pairRefsFor's key order, so pairKey agrees with a pair loaded from git
@@ -250,12 +258,22 @@ export function pairKey(refs: DiffPairRefs): string {
     return JSON.stringify(refs);
 }
 
+const isBranchBase = (s: DiffSide): boolean => s.kind === "ref" && s.branchBase === true;
+
 /** Whether a comment made on pair `a` belongs on pair `b`: the same pair, or two pairs whose modified side is the live
  *  working tree. An unanchored tree's original side is HEAD's sha (pairRefsFor), so a commit, even of another file,
  *  changes the pair while the comment's lines are still the tree's; it stays drawn and is re-found by its quote
- *  (relocate), going lost, and coming back, as the text it quotes does. */
+ *  (relocate), going lost, and coming back, as the text it quotes does. That tolerance holds only between pairs whose
+ *  original sides agree on the branch-base tag (diffcontent.ts): the rail's Branch view reads its merge base to the
+ *  tree, so its notes are never drawn on a pair against a session base, nor the reverse, while two Branch pairs across
+ *  a rebase (a new merge base) still match and are re-found by their quote. */
 export function samePair(a: DiffPairRefs, b: DiffPairRefs): boolean {
-    return pairKey(a) === pairKey(b) || (a.modified.kind === "worktree" && b.modified.kind === "worktree");
+    return (
+        pairKey(a) === pairKey(b) ||
+        (a.modified.kind === "worktree" &&
+            b.modified.kind === "worktree" &&
+            isBranchBase(a.original) === isBranchBase(b.original))
+    );
 }
 
 function splitLines(text: string): string[] {

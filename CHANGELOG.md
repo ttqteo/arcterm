@@ -35,6 +35,14 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- **Line comments in the agent panel's Changes tab.** Point at a line number in an open file and press its + to write a
+  note on that line, drag over several numbers for a range, or select rows' text and press `m`. The notes wait in the
+  same batch as the Diff surface's, and a Send bar at the foot of the tab sends them to the agent. A note hangs under
+  its line, or sits in a short list at the top when its lines are no longer shown. <!-- big --> <!-- shot: none -->
+- The Changes tab has the Reviewed ticks the Diff surface has: a tick on each file's header, an "N/M reviewed" count
+  above the list with Clear, and a tick that goes dashed when the agent changed the file after you ticked it.
+- A click on a commit row in the Changes tab shows only that commit's files and hunks, with a chip to go back (Show
+  all). The row's small arrow still opens the commit in Diff, and ticks and comments made there belong to that commit.
 - In a Claude agent's Chat, the row of buttons under a message now says when it was sent, such as "3 minutes ago".
   Point at it to see the full date and time.
 
