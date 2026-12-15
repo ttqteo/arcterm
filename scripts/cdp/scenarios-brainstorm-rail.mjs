@@ -7,8 +7,10 @@
 //                          first open once per brainstorm, the judge's wait and the working note, the two folds, and the
 //                          header's, the tree's and Alt+C's doors (decisions 1-7, P2-P12, board A of the Prototype)
 //   brainstorm-rail-chat   Chat's pointer line [data-chat-bscard-rail] in place of the question card and the Confirm the
-//                          design card while the rail shows Brainstorm, Review the design in the tab, and a second agent's
-//                          first question opening the rail only once that agent has the focus (P7, P12)
+//                          design card while the rail shows Brainstorm, Review the design in the tab with the decisions it
+//                          waits on [data-rail-brainstorm-waiting-row="<part>"], the review held while the agent writes up a
+//                          press in it, and a second agent's first question opening the rail only once that agent has the
+//                          focus (P7, P12)
 //
 // DOM contract (plan "Shared contract"): the rail is aside[aria-label="Agent details"] and the tab's root is
 // [data-rail-brainstorm]; the talk view [data-brainstorm-talk] holds the center's question attributes (data-brainstorm-question,
@@ -1062,6 +1064,43 @@ export default function (kit) {
                     review && onBrainstorm.ok && /review/i.test(onBrainstorm.lineText) && overview && confirm.ok && clicked !== false && inCenter && slot && tabGone && wide,
                     { review, onBrainstorm, overview, confirm, clicked, inCenter, slot, tabGone, widths, want: widths.pane != null ? Math.round(slotRailDefault(widths.pane)) : null }
                 );
+            });
+
+            // 4b. a press in the review being written up keeps the review: no flip back to the talk layout, where the rail's
+            // folds and the design's own column both drew Decided so far and Boards
+            await run("4b. with the review in the center, the agent writing up a press in it (the file's working set) leaves the review as it was: the slot in the rail's place, no Close the design chip, no rail tab, the working note in the review", async (name) => {
+                await write({ ...DONE_FILE, working: "Taking in your change." });
+                const note = await polishWaitFor(h, `!!${PANE}?.querySelector("[data-brainstorm-working-note]")`, WAIT_MS);
+                // held a moment: the flip came on the file's next read, so a layout that holds past it held
+                await polishNap(1500);
+                const held = await h.ev(`(() => ({
+                    review: !!${DESIGN},
+                    slot: !!document.querySelector("[data-brainstorm-rail-slot]"),
+                    back: !!${PANE}?.querySelector("[data-brainstorm-back]"),
+                    tab: !!${TAB},
+                    talk: !!${TALK},
+                }))()`);
+                await shot("4b-review-held-while-writing");
+                await write(DONE_FILE);
+                const settled = await polishWaitFor(h, `!${PANE}?.querySelector("[data-brainstorm-working-note]")`, WAIT_MS);
+                rec(name, note && held.review && held.slot && !held.back && !held.tab && !held.talk && settled, { note, held, settled });
+            });
+
+            // 4c. the tab's review lists what the review waits on, and a row opens the review at it
+            await run("4c. back in Chat with the rail on Brainstorm, the review lists the two guesses newest first under Review the design; clicking Retry limits puts the review in the center with that row open and in view", async (name) => {
+                await bsClick(h, BS_SWITCH, "Chat");
+                const left = await polishWaitFor(h, `!${PANE}`, 4000);
+                await bsShowTalk(h, ctx);
+                const listed = await polishWaitFor(h, `${TAB}?.querySelectorAll("[data-rail-brainstorm-waiting-row]").length === 2`, WAIT_MS);
+                const ids = await h.ev(`[...(${TAB}?.querySelectorAll("[data-rail-brainstorm-waiting-row]") ?? [])].map((b) => b.getAttribute("data-rail-brainstorm-waiting-row"))`);
+                await shot("4c-waiting-rows");
+                const clicked = await bsMouseClick(h, `${TAB}?.querySelector('[data-rail-brainstorm-waiting-row="limits"]')`);
+                const ROW = `${PANE}?.querySelector('[data-brainstorm-part="limits"]')`;
+                const open = await polishWaitFor(h, `${ROW}?.querySelector("[data-brainstorm-row-toggle]")?.getAttribute("aria-expanded") === "true"`, 5000);
+                await polishNap(600);
+                const inView = await h.ev(`(() => { const r = ${ROW}?.getBoundingClientRect(); return r != null && r.top >= 0 && r.top < window.innerHeight; })()`);
+                await shot("4c-review-at-row");
+                rec(name, left && listed && JSON.stringify(ids) === JSON.stringify(["logging", "limits"]) && clicked !== false && open && inView, { left, listed, ids, clicked, open, inView });
             });
 
             // 5. a second agent's first question

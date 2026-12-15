@@ -43,6 +43,15 @@ and a picture given to a line that is not big.
 - An idle agent that arcterm was about to put to sleep no longer loses the message you send it then, and no longer
   falls asleep right after. Its compaction before sleep could wait unseen for minutes, then run in place of your
   message; now it runs at once or not at all, and a message to the agent calls the sleep off and restarts its idle time.
+### Changed
+
+- When a brainstorm's design is done, the Brainstorm tab now lists the decisions that still wait on you under
+  **Review the design**: the agent's guesses and the ones it changed. Click one to open the review at that decision.
+
+### Fixed
+
+- Pressing **That's right** or **Keep the change** in a brainstorm's review no longer switches the screen back to the
+  question layout while the agent writes your change. Before, Decided so far and Boards showed twice until it was done.
 
 ## 1.18.28 — 2026-12-15
 

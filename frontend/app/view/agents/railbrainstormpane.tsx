@@ -7,7 +7,9 @@
 //    scrolling on its own (the center's own views in their narrow form, brainstormui.tsx), with Decided so far and Boards
 //    folded under it, capped at 45% of the tab. Its links open the design in the center over Chat (openDesignAt); a board
 //    chip opens the board large (openTabBoard);
-//  - review, once the design is done and the center is not on it: a Review the design button over the timeline;
+//  - review, once the design is done and the center is not on it: a Review the design button over the timeline, with the
+//    decisions the review waits on (the agent's guesses, the changed ones) listed under it, each a link to its row in the
+//    review (openDesignAt). It stays the review while the agent writes up a press in it;
 //  - timeline, for everything else (docs/superpowers/specs/2026-11-20-agent-rail-brainstorm-initiative-tabs-design.md, canvas
 //    board D-timeline): the brainstorm attached to the agent as one timeline. The head is its title, `Open` with the `b` key
 //    and one meta line (the agent's state, how many decisions are the user's, how many boards); the body numbers the
@@ -75,7 +77,9 @@ import {
     railBrainstormBody,
     railBrainstormRows,
     railEscStep,
+    railWaitingRows,
     type RailBrainstormBody,
+    type RailWaitingRow,
 } from "./railbrainstorm";
 import { backgroundTasksAtomFor } from "./subagentsstore";
 import { SWAP_PRIMARY_BTN } from "./swapbar";
@@ -268,6 +272,7 @@ export function RailBrainstormPane({ agent }: { model: AgentsViewModel; agent: A
                                 >
                                     Review the design
                                 </button>
+                                <WaitingRows agent={agent} rows={railWaitingRows(f)} />
                             </div>
                         ) : null}
                         <Timeline agent={agent} state={state} view={view} error={s?.error ?? null} />
@@ -433,6 +438,61 @@ function Fold({
                 ) : null}
             </AnimatePresence>
         </div>
+    );
+}
+
+// The review body's list of the decisions the review waits on (railWaitingRows), which the timeline under it leaves out:
+// each a link that opens the review in the center at that decision. A row the person settles folds away with the fold's
+// motion; none left, the list goes
+function WaitingRows({ agent, rows }: { agent: AgentVM; rows: RailWaitingRow[] }) {
+    return (
+        <AnimatePresence initial={false}>
+            {rows.length > 0 ? (
+                <motion.div
+                    key="waiting"
+                    data-rail-brainstorm-waiting
+                    variants={foldReveal}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="flex min-w-0 flex-col"
+                >
+                    <span className="pb-[2px] pt-[2px] text-[11px] text-muted">Waiting on you · {rows.length}</span>
+                    <AnimatePresence initial={false}>
+                        {rows.map((r) => (
+                            <motion.div
+                                key={r.id}
+                                variants={foldReveal}
+                                initial="initial"
+                                animate="animate"
+                                exit="exit"
+                            >
+                                <button
+                                    type="button"
+                                    data-rail-brainstorm-waiting-row={r.id}
+                                    data-view={r.view}
+                                    title={`Open “${r.title}” in the review`}
+                                    onClick={() => openDesignAt(agent.id, [r.id])}
+                                    className="-mx-[6px] flex w-[calc(100%+12px)] min-w-0 cursor-pointer flex-col gap-[2px] rounded-[6px] border-0 bg-transparent px-[6px] py-[5px] text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent"
+                                >
+                                    <span className="flex min-w-0 items-baseline gap-[6px]">
+                                        <span className="min-w-0 truncate text-[12px] font-semibold text-ink-hi">
+                                            {r.title}
+                                        </span>
+                                        <span className="flex-none text-[10.5px] text-accent-soft">
+                                            {r.view === "changed" ? "Changed" : "Agent’s guess"}
+                                        </span>
+                                    </span>
+                                    <span className="line-clamp-2 text-[11.5px] leading-[16px] text-ink-mid">
+                                        {r.gist}
+                                    </span>
+                                </button>
+                            </motion.div>
+                        ))}
+                    </AnimatePresence>
+                </motion.div>
+            ) : null}
+        </AnimatePresence>
     );
 }
 
