@@ -59,7 +59,7 @@ Cùng một hộp thoại dùng cho agent, terminal, run và tool: cột **Start
 4. `Tab` tiếp sang **Task** (không bắt buộc): nội dung này được gửi làm prompt đầu tiên. Để trống thì chỉ mở phiên.
 5. Nhấn `Ctrl+Enter` (hoặc `Enter` khi đang ở cột Start / Project / ô một dòng, hoặc bấm **Launch agent**).
 
-Agent mới xuất hiện trong sidebar và được chọn (arcterm chuyển sang surface Agent nếu bạn đang ở surface khác); con trỏ gõ phím nằm sẵn trong terminal của nó, gõ được ngay mà không cần bấm vào.
+Agent mới xuất hiện trong sidebar. Có **Task** thì nó chạy nền: bạn ở lại agent đang xem, và một toast **Started “…”** có nút **Open** để mở nó (hoặc bấm hàng của nó). Để trống **Task** thì agent mới được chọn (arcterm chuyển sang surface Agent nếu bạn đang ở surface khác); con trỏ gõ phím nằm sẵn trong terminal của nó, gõ được ngay mà không cần bấm vào. Chưa có agent nào đang xem thì agent mới luôn được mở.
 
 Khi harness đã chọn có phiên gần đây trong project đó, danh sách **Resume** hiện cạnh ô **Task**: chọn một phiên rồi **Resume agent** (`Enter`) để chạy tiếp nó. Chỉ muốn đọc lại thì bấm **Transcript** trên hàng đó (hoặc `Shift+Enter`): hộp thoại đóng và transcript mở ở giữa surface Agent, không chạy lại agent nên không tốn token. Nút **Resume →** của transcript vẫn ở đó nếu bạn đổi ý.
 

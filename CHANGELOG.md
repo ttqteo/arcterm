@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
 - In English study mode, a reply no longer shows In short and Tóm tắt tiếng Việt under it: only Listen stays, and
   Settings → Appearance → Chat → Listen under replies hides that too. The Study Overview drops its "Vietnamese
   summaries opened" tile, and the Monday level check no longer counts them.
+- An agent you start from New agent with a task now works in the background: you stay on the agent you were on, and
+  a toast names the new one with an Open button. With no task, the new agent still opens for you to type in.
 
 ## 1.18.29 — 2026-12-15
 
