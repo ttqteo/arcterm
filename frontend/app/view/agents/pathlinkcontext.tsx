@@ -12,6 +12,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { Copy, FileDiff, FileText, FolderCode, FolderOpen, SquareArrowOutUpRight } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 import type { AgentVM } from "./agentsviewmodel";
+import { MentionRoots, useAgentMentionRoots } from "./mentionlabel";
 import { pathLinkMenuRows, type PathLinkRow, type ZedWhat } from "./pathlinkmenu";
 import { checkInRepo, knownInRepo, openAgentPath, revealAgentPath, zedAgentPath } from "./pathlinkroute";
 import { lastOpenedPathAtom, linkLook } from "./pathlinkstate";
@@ -48,7 +49,12 @@ export function AgentPathLinks({ agent, children }: { agent: AgentVM; children: 
     );
     // where Zed is, asked once while a transcript shows, so a link's menu has the answer when it opens
     useEffect(lookForZed, []);
-    return <PathLinkContext.Provider value={opener}>{children}</PathLinkContext.Provider>;
+    const roots = useAgentMentionRoots(agent);
+    return (
+        <PathLinkContext.Provider value={opener}>
+            <MentionRoots roots={roots}>{children}</MentionRoots>
+        </PathLinkContext.Provider>
+    );
 }
 
 // a drag that ends on the link selects text and also fires a click: a selection reaching into it means the person was

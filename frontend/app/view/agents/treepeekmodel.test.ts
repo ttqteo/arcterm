@@ -162,7 +162,7 @@ describe("peekGroups", () => {
     });
 });
 
-describe("peekGroups in the Flat list", () => {
+describe("peekGroups in the No grouping list", () => {
     it("flat rows peek as one group", () => {
         const a = vm("a", { project: "arcterm", state: "working" });
         const b = vm("b", { project: "thesis" });

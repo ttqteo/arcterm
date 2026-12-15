@@ -298,7 +298,6 @@ import {
     boardsKept,
     canMoveInto,
     effortTitleMap,
-    foldedUnread,
     foldMarks,
     groupingSessions,
     handBlockAgents,
@@ -328,6 +327,7 @@ import {
     laneLabel,
     runAgentsOf,
     runFocusAgent,
+    runPausedFor,
     runProgress,
     runTitle,
     stageLabel,
@@ -1850,7 +1850,7 @@ function PickSlot({ picks, name, children }: { picks: RowPicks | undefined; name
     );
 }
 
-// Where an agent's row lives, at the head of its second line (flatlist.ts's `where` in the Flat list, bubbleWhere in the
+// Where an agent's row lives, at the head of its second line (flatlist.ts's `where` in the No grouping list, bubbleWhere in the
 // By project tree): the project in the line's own muted ink (No folder a step fainter: it names no project), and for a
 // board's bubble ` › ` and that board's name, a link that opens the board. The project is the display string already
 // (projectLabel), "" where the folder says it; it truncates from the end, the board link too.
@@ -1893,7 +1893,7 @@ function bubbleWhere(board: RowWhere["board"]): RowWhere | undefined {
 }
 
 // The project a row that heads a cluster (a board, a run with no lead, a split) or a service sits in, at its right in
-// the Flat list: muted, since the row's own words come first, and No folder a step fainter.
+// the No grouping list: muted, since the row's own words come first, and No folder a step fainter.
 function RowProject({ project }: { project: string }) {
     return (
         <span
@@ -1925,7 +1925,7 @@ function ParentRow({
     moved,
     inHandBlock,
 }: {
-    where?: RowWhere; // where it lives: the Flat list's project and board (flatlist.ts), the tree's board (bubbleWhere)
+    where?: RowWhere; // where it lives: the No grouping list's project and board (flatlist.ts), the tree's board (bubbleWhere)
     moved?: boolean; // By work: the person put it in its block by hand (movedByHand), so no grouping turn moves it
     // By work: it sits in a block made by hand, whose divider already shows the hand, so a moved row shows no mark of its own
     inHandBlock?: boolean;
@@ -1991,17 +1991,26 @@ function ParentRow({
     // since closing the agent would end them, and once its turn ends its glyph reads working, or waiting when they only
     // watch (bgactivity.ts); Servers and the rail's Background tasks list them
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id));
-    const background = runningBackgroundTasks(bgTasks);
+    // a pause ended its run's processes, its background commands with them, while its transcript still names them as
+    // running: none of them is work, a reason to hold Close, or a row under it until the run resumes
+    const pausedRun = runPausedFor(lineage, agent);
+    const liveTasks = pausedRun ? undefined : bgTasks;
+    const background = runningBackgroundTasks(liveTasks);
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     // a controller that refused to start started nothing: no background work can make its row read as working
     const startError = agent.startError;
-    const shown = startError != null ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));
+    const shown = startError != null ? "idle" : shownState(agent.state, backgroundActivity(liveTasks, machineServers));
     // the dev servers it left listening: not work, so a green server glyph beside the state instead of a working dot
     // and what it started with `wsh detach`, which Servers names it the owner of (treeservers.ts)
     const servers = rowServers(machineServers, agent.id, launchedServers(bgTasks, machineServers));
-    // its running ones as rows under it: only while its process lives, since a sleeping or terminal-less agent's
+    // its running ones as rows under it: only while its process lives, since a sleeping, terminal-less or paused agent's
     // transcript still reads them as running
-    const taskRows = backgroundTaskRows(bgTasks, agent.blockId != null && !agent.sleeping, now, machineServers);
+    const taskRows = backgroundTaskRows(
+        bgTasks,
+        agent.blockId != null && !agent.sleeping && !pausedRun,
+        now,
+        machineServers
+    );
     // what it started with `wsh detach`, running or stopped, as rows after those: they outlive its turn and an arcterm
     // restart, so they show while it sleeps, and they are not its work, so `shown` above does not read them
     const detachedRows = rowDetached(useAtomValue(detachedReadingAtom).launches, agent.id, now);
@@ -2614,7 +2623,7 @@ function RunRow({
     run: RunInfo;
     open: boolean;
     live: number;
-    project?: string; // the Flat list names the project the run is in, at the right of its first line
+    project?: string; // the No grouping list names the project the run is in, at the right of its first line
 }) {
     const onContextMenu = (e: React.MouseEvent) => {
         const tabIds = runAgentsOf(
@@ -3664,7 +3673,7 @@ function TerminalRow({
     state,
     navDigit,
 }: {
-    flatProject?: string; // the Flat list led `place` with this project: the chip is tagged with it
+    flatProject?: string; // the No grouping list led `place` with this project: the chip is tagged with it
     model: AgentsViewModel;
     terminal: AgentVM;
     name: string; // the tool's name while the terminal still carries the launch label (toolTerminalName)
@@ -3849,7 +3858,7 @@ function SplitRow({
     row: Extract<ProjectTreeRow, { kind: "split" }>;
     digits: ReadonlyMap<string, number>;
     tools: ToolStatus[];
-    showProject?: boolean; // the Flat list names the project the split is in, at its right
+    showProject?: boolean; // the No grouping list names the project the split is in, at its right
 }) {
     const rows = Math.max(...row.cells.map((c) => c.place.row + c.place.rowSpan - 1));
     return (
@@ -4023,7 +4032,7 @@ function ServiceRow({
     model: AgentsViewModel;
     serviceId: string;
     navDigit?: number; // its Alt+1..9 digit
-    project?: string; // the Flat list names the project the service is in, on a second line
+    project?: string; // the No grouping list names the project the service is in, on a second line
 }) {
     const service = useAtomValue(servicesAtom)?.find((s) => s.id === serviceId);
     const now = useAtomValue(model.nowAtom);
@@ -5376,18 +5385,18 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 // `depth` is how many blocks deep the divider is drawn (0 at the top level); the row's wrapper steps it in.
 // A press on the chevron, the mark or the label folds the block (its rows go, the divider stays) or opens it again; every
 // block starts open. A folded block keeps the agent open and the ones asking drawn under its divider. A Boards divider
-// (By work's and Flat's Boards block, a folder's in By project) is drawn by the same component, with no menu (it drags
+// (By work's and No grouping's Boards block, a folder's in By project) is drawn by the same component, with no menu (it drags
 // only in By work),
 // and goes by `data-boards-divider` instead of `data-block-divider`, which names a work block; folded, it keeps the board
 // on the stage and the unread ones drawn.
-// A folded block whose shut agents finished turns you have not read carries their count (`unread`), as an agent's row does.
+// A folded block carries no unread count: a fold keeps every agent with a turn you have not read drawn under it, with its
+// own count on its row (railblocks.ts agentsKept).
 export function BlockDivider({
     block,
     renaming,
     onToggle,
     onMenu,
     drag,
-    unread = 0,
     depth = 0,
     note,
     trailing,
@@ -5402,7 +5411,6 @@ export function BlockDivider({
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
     // the drop on this divider's middle while a block divider is dragged (BlockInto), laid over the whole divider
     into?: React.ReactNode;
-    unread?: number;
     depth?: number;
     // what a folded divider says after its count in place of "N asleep" (another machine's states at its last read)
     note?: string;
@@ -5415,6 +5423,7 @@ export function BlockDivider({
 }) {
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
+    const paused = block.paused ?? 0;
     const identity = {
         [block.source === "boards"
             ? "data-boards-divider"
@@ -5504,17 +5513,16 @@ export function BlockDivider({
                 ) : null}
             </AnimatePresence>
             <AnimatePresence initial={false}>
-                {!open && unread > 0 ? (
+                {!open && paused > 0 ? (
                     <motion.span
-                        key="unread"
-                        data-block-unread={unread}
-                        aria-label={`${unread} finished ${unread === 1 ? "turn" : "turns"} not read yet`}
+                        key="paused"
+                        data-block-paused={paused}
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
                         exit={{ opacity: 0, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
-                        className="flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background"
+                        className="flex-none text-[11px] text-ink-faint"
                     >
-                        {unreadLabel(unread)}
+                        {paused} paused
                     </motion.span>
                 ) : null}
             </AnimatePresence>
@@ -5546,7 +5554,7 @@ function GroupingOffRow({ model }: { model: AgentsViewModel }) {
     );
 }
 
-// The head of the pinned block (By work and Flat): the pin, its name and how many of the cap of PIN_CAP are used. It stays at
+// The head of the pinned block (By work and No grouping): the pin, its name and how many of the cap of PIN_CAP are used. It stays at
 // the block's top while the rows below it scroll inside the block's third of the rail; over the cap it reads `8 / 5`.
 // Select mode's bar at the tree's top: how many rows are picked, what they can do together (each button says in its
 // tooltip what it waits for while it cannot act yet), and Done, which Escape presses too.
@@ -5673,11 +5681,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // project folding to its folder row. Ended conversations are the Library surface's.
     const filter = useAtomValue(model.projectFilterAtom);
     const filtered = filter !== ALL_PROJECTS;
-    // how the list is laid out: By work, Flat or By project
+    // how the list is laid out: By work, No grouping or By project
     const mode = useAtomValue(treeModeAtom);
     // the list item being dragged, while one is: the drop gaps between the rows exist only then
     const treeDrag = useAtomValue(treeDragAtom);
-    // By work and Flat, with every project listed: the rows that head a cluster (a board, a run, a split, a service) name
+    // By work and No grouping, with every project listed: the rows that head a cluster (a board, a run, a split, a service) name
     // their project, as no folder does (By project is the only mode that has them)
     const flatHeads = mode !== "project" && !filtered;
     // an agent waiting on another (a `wsh agents wait`, a watch loop naming its tab) nests under it (agentwaits.ts)
@@ -5798,7 +5806,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const laterMarks = useAtomValue(laterMarksAtom);
     const laterAgents = useMemo(() => markedAgentIds(laterMarks, agents), [laterMarks, agents]);
     // By work: where each session was put, the block order the person set, the titles of the initiatives the blocks are
-    // named from, and the minute clock again (nothing here is read in Flat or By project). The Brief is what holds the
+    // named from, and the minute clock again (nothing here is read in No grouping or By project). The Brief is what holds the
     // titles and nothing here loads it until Jarvis opens: with an agent that has an initiative on the roster it is
     // loaded once when none is in, as the Cockpit does for a conductor. A title it is not holding shows as the oid.
     const blockPlaces = useAtomValue(blockPlacesAtom);
@@ -5898,10 +5906,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
     // `levels[i]` is how many blocks deep row `i` is drawn: its own `blockDepth`, or the folded divider's for a row kept under
     // a fold (the rows keep their own `blockDepth`, so a kept agent's drag still knows its real block)
-    const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards);
-    // a folded block still says how many finished turns wait to be read under it
-    const unreadByBlock = foldedUnread(rows, shut, unreadAgents);
-    // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
+    const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards, focusId);
+    // By work and No grouping keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
     // the agents of a block made by hand: its divider's hand says they were put there, so their rows carry no mark of it
@@ -5910,9 +5916,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const selectBarMotion = usePartMotion(springFoldHeight);
     // With Auto sort on (the By work menu), By work names the block of the agents that have none, with one small-model
     // call for the batch (agentgroupstore.ts): every render hands over the drawn items whose session has no place and no
-    // initiative, and the store gathers them for a few seconds, asks once, and asks about a session again only after its
-    // retry wait, so a rail that redraws all day cannot hammer it. Off, they stay in Other. `known` is the labels of the
-    // blocks drawn (the divider rows' `block`), never the stored places.
+    // initiative, and the store gathers them for a few seconds, asks once, asks about a session again only after its
+    // retry wait, and gives it up after GROUPING_MAX_ASKS asks, so a rail that redraws all day cannot hammer it. Off, they
+    // stay in Other. `known` is the labels of the blocks drawn (the divider rows' `block`), never the stored places.
     useEffect(() => {
         if (mode !== "work" || !autoSort) {
             return;
@@ -5942,9 +5948,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     useLayoutEffect(() => setOriginTargets(originTargets));
     // which item each drawn agent moves with, so a message you send it brings that item to the top (bumpAgentInTree),
     // and the items drawn, whose keys that send's cut of the order spares
-    useLayoutEffect(() => setAgentItems(agentItemKeys(orderedRows), itemKeys));
+    const agentItems = agentItemKeys(orderedRows);
+    useLayoutEffect(() => setAgentItems(agentItems, itemKeys));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
-    useTreeMoveLog(orderedRows, agents, order, waits, pinnedAgents);
+    useTreeMoveLog(orderedRows, agents, order, waits, pinnedAgents, placedOrder, agentItems);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
     const attention = useAtomValue(attentionAtom);
     const jarvisCounts = useMemo(
@@ -6158,7 +6165,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     }, [foldedKey]);
     const fold: FoldCustom = { collapsed: collapsedList, opened };
     // the rows a folded block can shut carry "shut" in their variants: every row of By work, and a board under a Boards
-    // divider in Flat and By project (their other rows keep the variants they had)
+    // divider in No grouping and By project (their other rows keep the variants they had)
     const blockShut = (v: Variants, r: ProjectTreeRow): Variants =>
         mode === "work" || r.kind === "board" ? shutVariants(v, reduceMotion) : v;
     const foldIn = (i: number) => foldAt[i] != null && opened.includes(foldAt[i] as string);
@@ -6361,7 +6368,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     <>
                         <BlockDivider
                             block={block}
-                            unread={unreadByBlock.get(block.key) ?? 0}
                             onToggle={() =>
                                 globalStore.set(collapsedBlocksAtom, toggleFold(collapsedBlocks, block.key))
                             }
@@ -6369,7 +6375,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             renaming={renamingRow === blockRenameId(block.key)}
                             onMenu={offersBlockMenu(block.key) ? (e) => openBlockMenu(block, e) : undefined}
                             // every block of By work drags, Other and Boards too; a folder's Boards divider in By
-                            // project, and Flat's lone Boards divider, stay put
+                            // project, and No grouping's lone Boards divider, stay put
                             drag={
                                 mode !== "work" || !isOrderedBlock(block.key)
                                     ? undefined
@@ -6728,7 +6734,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             </AnimatePresence>
             {/* no New agent button here: the app bar's is always on screen above it. History, the Canvas gallery and the
                 councils' list are the Library surface's tabs, not rows of this tree */}
-            {/* By work and Flat: the pinned agents stand still at the rail's top, in a block with its own background and a
+            {/* By work and No grouping: the pinned agents stand still at the rail's top, in a block with its own background and a
                 rule under it, and the list scrolls in a part of its own below. The block is never more than a third of the
                 rail (max-h as a share of it, no measuring): with more rows than that it scrolls inside itself. By project
                 has no pinned block and one scroll area: its pins stand at the top of their folders */}
@@ -6776,7 +6782,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 >
                     {/* the rows are this wrapper's direct children (AnimatePresence renders no element); relative so popLayout
                     pops an exiting row out of flow in this wrapper's own coordinates */}
-                    {/* key={mode}: a switch between By work, Flat and By project remounts the list, so no row slides to its new
+                    {/* key={mode}: a switch between By work, No grouping and By project remounts the list, so no row slides to its new
                     place (initial={false} plays no entrance), and MotionConfig has rows stand still under reduced motion */}
                     <div
                         key={mode}

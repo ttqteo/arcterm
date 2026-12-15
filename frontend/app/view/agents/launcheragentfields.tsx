@@ -50,6 +50,7 @@ import {
     launcherTaskAtom,
     launcherWorktreeAtom,
 } from "./launcherstore";
+import { MentionRoots } from "./mentionlabel";
 import { naFlagsAtom, naRememberFlagsAtom } from "./naflagsstore";
 import { usePromptBox } from "./promptbox";
 
@@ -243,50 +244,52 @@ export function AgentFields({
                             title={task === "" ? taskHint : undefined}
                             className="min-w-[140px] flex-1 px-1 py-[3px]"
                         >
-                            <ChatEditor
-                                ref={taskRef}
-                                value={task}
-                                outsideCaret={box.outsideCaret.current}
-                                minHeight={TASK_MIN_H}
-                                maxHeight={TASK_MAX_H}
-                                placeholder={taskHint}
-                                className="text-[13px] text-primary"
-                                dataAttrs={{ id: "launcher-task", "data-launcher-task": "" }}
-                                onChange={(t) => {
-                                    if (t !== box.told.current) {
-                                        box.told.current = t;
-                                        setTask(t);
-                                    }
-                                    const ed = taskRef.current;
-                                    if (ed != null) {
-                                        box.onCaret(ed);
-                                    }
-                                }}
-                                onPasteFiles={box.onPasteFiles}
-                                onLongPaste={(p) => globalStore.set(launcherTaskAtom, (cur) => withPaste(cur, p))}
-                                onKeyDown={(e) => {
-                                    box.menuKeys(e);
-                                    if (e.defaultPrevented || e.nativeEvent.isComposing) {
-                                        return;
-                                    }
-                                    // Ctrl+U (Cmd+U on a Mac) is Add files, as in Chat's box
-                                    if (
-                                        e.key.toLowerCase() === "u" &&
-                                        !e.altKey &&
-                                        !e.shiftKey &&
-                                        (isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
-                                    ) {
-                                        e.preventDefault();
-                                        box.attach();
-                                        return;
-                                    }
-                                    // Enter (and Mod+Enter) launches, which the dialog does: the editor must not take it
-                                    // as a new line. Shift+Enter is the new line.
-                                    if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
-                                        e.preventDefault();
-                                    }
-                                }}
-                            />
+                            <MentionRoots roots={[filesRoot]}>
+                                <ChatEditor
+                                    ref={taskRef}
+                                    value={task}
+                                    outsideCaret={box.outsideCaret.current}
+                                    minHeight={TASK_MIN_H}
+                                    maxHeight={TASK_MAX_H}
+                                    placeholder={taskHint}
+                                    className="text-[13px] text-primary"
+                                    dataAttrs={{ id: "launcher-task", "data-launcher-task": "" }}
+                                    onChange={(t) => {
+                                        if (t !== box.told.current) {
+                                            box.told.current = t;
+                                            setTask(t);
+                                        }
+                                        const ed = taskRef.current;
+                                        if (ed != null) {
+                                            box.onCaret(ed);
+                                        }
+                                    }}
+                                    onPasteFiles={box.onPasteFiles}
+                                    onLongPaste={(p) => globalStore.set(launcherTaskAtom, (cur) => withPaste(cur, p))}
+                                    onKeyDown={(e) => {
+                                        box.menuKeys(e);
+                                        if (e.defaultPrevented || e.nativeEvent.isComposing) {
+                                            return;
+                                        }
+                                        // Ctrl+U (Cmd+U on a Mac) is Add files, as in Chat's box
+                                        if (
+                                            e.key.toLowerCase() === "u" &&
+                                            !e.altKey &&
+                                            !e.shiftKey &&
+                                            (isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
+                                        ) {
+                                            e.preventDefault();
+                                            box.attach();
+                                            return;
+                                        }
+                                        // Enter (and Mod+Enter) launches, which the dialog does: the editor must not take it
+                                        // as a new line. Shift+Enter is the new line.
+                                        if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
+                                            e.preventDefault();
+                                        }
+                                    }}
+                                />
+                            </MentionRoots>
                         </div>
                         {/* the buttons are tabIndex -1, for the pointer: Tab goes from the Task box to the Project column */}
                         {/* icons only, so the hint keeps the row's width: the names are in their titles */}
