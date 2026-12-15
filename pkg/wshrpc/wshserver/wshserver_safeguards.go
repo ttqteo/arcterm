@@ -20,7 +20,9 @@ import (
 // and a judge's worker row said "judge is asking you", Chat drew "Waiting on you in the terminal" and the header said
 // asking while it worked (2026-11-27). A Notification wait whose transcript ends on such a record is the turn going on.
 // Only the Notification: a PreToolUse (AskUserQuestion, the subagent gate) or a PermissionRequest can fire before its
-// tool_use record reaches the file, so a real question could find the nudge last and be misread.
+// tool_use record reaches the file, so a real question could find the nudge last and be misread. For the same reason an
+// open question or permission prompt is a real wait, whatever the transcript's last record: the retried reply's tool call
+// raises the dialog before its tool_use record is written.
 
 // safeguardsTailBytes is how much of the transcript's end the check reads. The request blobs Claude Code writes after the
 // nudge measured p90 66 KB and about 1 MB at most.
@@ -79,11 +81,15 @@ func safeguardsGoesOn(lines []string) bool {
 
 // safeguardsRetryAsWorking rewrites a Claude Notification wait (waiting or asking) to working when its transcript ends on
 // a safeguards auto-continue: the turn is in flight, and the state says so. The report is rewritten, not dropped, and
-// keeps its hook and the rest. A transcript that cannot be read leaves the report as it is.
+// keeps its hook and the rest. A session with a question or permission prompt open, or a transcript that cannot be read,
+// leaves the report as it is.
 func safeguardsRetryAsWorking(ev *wps.WaveEvent) {
 	var data baseds.AgentStatusData
 	if utilfn.ReUnmarshal(&data, ev.Data) != nil || data.Agent != "claude" || data.Hook != baseds.AgentHook_Notification ||
 		(data.State != baseds.AgentState_Waiting && data.State != baseds.AgentState_Asking) || data.TranscriptPath == "" {
+		return
+	}
+	if data.ORef != "" && dialogOpen(data.ORef) {
 		return
 	}
 	lines, err := readTranscriptEnd(data.TranscriptPath, safeguardsTailBytes)

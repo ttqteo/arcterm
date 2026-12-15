@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wavetermdev/waveterm/pkg/agentask"
+	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -125,6 +127,44 @@ func TestPublishEventSafeguardsRetry(t *testing.T) {
 			if got.Hook != c.hook || got.Agent != c.agent || got.Detail != "waiting detail" ||
 				got.NotificationType != "permission_prompt" || got.TranscriptPath != path {
 				t.Fatalf("retained report changed beyond its state: %+v", got)
+			}
+		})
+	}
+}
+
+// the retried reply can call a tool that needs permission, or AskUserQuestion, before its tool_use record reaches the
+// file: the Notification then finds the nudge last, and a dialog is open all the same, so the wait stands
+func TestPublishEventSafeguardsRetryKeepsAnOpenDialog(t *testing.T) {
+	cases := []struct {
+		name  string
+		state string
+		open  func(oref string, now int64)
+	}{
+		{"a permission prompt held by agentperm", baseds.AgentState_Waiting, func(oref string, now int64) {
+			agentperm.GlobalRegistry.Raise(oref, "Bash", []byte(`{"command":"rm -rf build"}`), now)
+		}},
+		{"an AskUserQuestion held by agentask", baseds.AgentState_Asking, func(oref string, now int64) {
+			agentask.GlobalRegistry.Set(oref, agentask.PendingAsk{AskId: "ask-open"})
+		}},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			agentask.GlobalRegistry = agentask.MakeRegistry()
+			agentperm.GlobalRegistry = agentperm.MakeRegistry()
+			t.Cleanup(func() {
+				agentask.GlobalRegistry = agentask.MakeRegistry()
+				agentperm.GlobalRegistry = agentperm.MakeRegistry()
+			})
+			oref := waveobj.MakeORef(waveobj.OType_Block, uuid.NewString()).String()
+			now := time.Now().UnixMilli()
+			c.open(oref, now)
+			path := writeTranscript(t, "session", sgPrompt, sgNotice, sgNudge)
+			publishEventStatus(baseds.AgentStatusData{
+				ORef: oref, State: c.state, Agent: "claude", Hook: baseds.AgentHook_Notification,
+				NotificationType: "permission_prompt", TranscriptPath: path, Ts: now + int64(i),
+			})
+			if got := lastStatus(oref); got.State != c.state {
+				t.Fatalf("retained state = %s, want %s while the dialog is open", got.State, c.state)
 			}
 		})
 	}

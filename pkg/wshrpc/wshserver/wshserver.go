@@ -211,10 +211,15 @@ func idleWhileDialogOpen(ev *wps.WaveEvent) bool {
 		data.Hook != baseds.AgentHook_Notification || data.ORef == "" {
 		return false
 	}
-	if _, asking := agentask.GlobalRegistry.Get(data.ORef); asking {
+	return dialogOpen(data.ORef)
+}
+
+// dialogOpen reports whether a question (agentask) or a permission prompt (agentperm) is still open for the session.
+func dialogOpen(oref string) bool {
+	if _, asking := agentask.GlobalRegistry.Get(oref); asking {
 		return true
 	}
-	return len(agentperm.GlobalRegistry.Snapshot(data.ORef)) > 0
+	return len(agentperm.GlobalRegistry.Snapshot(oref)) > 0
 }
 
 // waitStatusLogLine is the log line for a report that puts an agent in a state that waits on the person (waiting, asking)
