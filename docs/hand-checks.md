@@ -24,6 +24,15 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-15
+- [ ] (arcterm) **Decided so far beside the agent opens wider and keeps a drag** (`brainstormrail.tsx`
+  `SLOT_WIDTH_KEY`; scenario `brainstorm-rail-chat` step 4 checks the opening width only, so no real drag, no reload
+  and no switch was watched). With the details rail open, show an agent's brainstorm past its talk (a kickoff, a
+  review): the right column should open at about a third of the agent's width, not 300px. Drag its left edge, switch
+  the agent to Chat and back, then restart arcterm: it should open at the width you dragged it to. Double-click the edge:
+  it goes back to a third. Switching Chat ↔ Brainstorm moves the header buttons by the width difference in one step,
+  with no slide.
+
 ## 2026-12-14
 - [ ] (arcterm) **A block dropped on another block's header goes inside it** (`agenttree.tsx` `BlockInto`, `railblocks.ts`
   `canMoveInto`; scenario `sub-blocks` steps 10 and 11 drive the hit test with synthetic drag events and read the end
