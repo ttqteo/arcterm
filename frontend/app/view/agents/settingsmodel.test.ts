@@ -373,8 +373,8 @@ describe("settings pages", () => {
         // today's 60, the nine rows the reorganization added, the two compaction rows, the pet's stay row, Chat's fold
         // , the agent row's RAM, the pet's form and hologram size, and About's build commit, less the two Radar rows
         // that went with Radar, plus DUM-E's toggle, the agent header's three buttons, Remote's eight rows
-        // , the Agent list row and the nav rail's Show labels, and Startup's Get Usage ready
-        expect(ids).toHaveLength(93 + RUNTIME_FLAGS.claude.length);
+        // , the Agent list row and the nav rail's Show labels, Startup's Get Usage ready, and Chat's Listen
+        expect(ids).toHaveLength(94 + RUNTIME_FLAGS.claude.length);
     });
 
     it("finds moved rows by search", () => {

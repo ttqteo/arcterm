@@ -26,6 +26,39 @@ export const listeningAtom = atom<{ owner: string; block: number | null } | null
     block: number | null;
 } | null>;
 
+const LISTEN_KEY = "chat.listen";
+
+function readListenOn(): boolean {
+    try {
+        return localStorage.getItem(LISTEN_KEY) !== "false";
+    } catch {
+        return true;
+    }
+}
+
+const listenOnAtom = atom<boolean>(readListenOn());
+
+/** Settings → Appearance → Chat's Listen switch: whether Chat draws Listen under a reply in English study mode. On unless
+ *  localStorage `chat.listen` says false. Turning it off stops a reply being read, whose button is about to go. */
+export const chatListenOnAtom = atom(
+    (get) => get(listenOnAtom),
+    (get, set, next: boolean) => {
+        set(listenOnAtom, next);
+        const playing = get(listeningAtom)?.owner;
+        if (!next && playing?.startsWith(REPLY_OWNER) === true) {
+            stopListening(playing);
+        }
+        try {
+            localStorage.setItem(LISTEN_KEY, next ? "true" : "false");
+        } catch {
+            // storage unavailable: the switch holds for this session
+        }
+    }
+);
+
+/** The start of a reply's owner key (`reply:<session>:<item>`), which tells a reply's reading from the Read tab's. */
+export const REPLY_OWNER = "reply:";
+
 interface Reading {
     owner: string;
     parts: readonly SpeechPart[];
