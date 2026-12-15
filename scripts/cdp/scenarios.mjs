@@ -93,6 +93,7 @@ import chatUnreadUnfocusedScenarios from "./scenarios-chat-unread-unfocused.mjs"
 import chatSwitchBackScenarios from "./scenarios-chat-switch-back.mjs";
 import chatStepsScenarios from "./scenarios-chat-steps.mjs";
 import chatPairBlocksScenarios from "./scenarios-chat-pair-blocks.mjs";
+import chatSectionsScenarios from "./scenarios-chat-sections.mjs";
 import chatPairRelayScenarios from "./scenarios-chat-pair-relay.mjs";
 import chatPairWorkerScenarios from "./scenarios-chat-pair-worker.mjs";
 import chatJudgeReplyScenarios from "./scenarios-chat-judge-reply.mjs";
@@ -81866,6 +81867,7 @@ export const SCENARIOS = [
     chatBubbleFold,
     agentTreePinnedFolder,
     chatMath,
+    ...chatSectionsScenarios(RT_KIT),
     chatDiagram,
     chatRefBadges,
     chatReplyRefs,

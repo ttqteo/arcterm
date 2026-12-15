@@ -296,7 +296,7 @@ function Clamped({ text }: { text: string }) {
                 )}
                 style={open ? undefined : { maxHeight: CLAMP_PX }}
             >
-                <CouncilText text={text} className="text-[12.5px] leading-[18px]" />
+                <CouncilText text={text} className="text-[12.5px] leading-[18px]" sections />
             </div>
             {long && (
                 <button

@@ -298,7 +298,7 @@ function ReplyCard({
                 {msg.text !== "" ? (
                     // the prose part a fence card in it finds its place by (placePairLists keys it the same)
                     <StepsPart partKey={partKey}>
-                        <CouncilText text={msg.text} className={proseClass} refs commands />
+                        <CouncilText text={msg.text} className={proseClass} refs commands sections />
                     </StepsPart>
                 ) : null}
                 {withheld ? (
