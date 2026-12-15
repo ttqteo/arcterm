@@ -44,7 +44,6 @@ type AgentCommands interface {
 	AgentsAssignCommand(ctx context.Context, data CommandAgentsAssignData) (*CommandAgentsSendRtnData, error)                             // the person's own job to an agent: no envelope, a sleeping agent is woken
 	AgentsReadCommand(ctx context.Context, data CommandAgentsReadData) (*CommandAgentsReadRtnData, error)                                 // a live agent's state and last answer
 	AgentPromptCommand(ctx context.Context, data CommandAgentPromptData) error                                                            // the cockpit's own prompt to a block's agent session: its mod runs it, or it is typed
-	AgentBtwCommand(ctx context.Context, data CommandAgentBtwData) error                                                                  // a side question to a block's Claude session, answered by its mod as a notice; an error when no mod holds a stream
 	BrainstormCheckCommand(ctx context.Context, data CommandBrainstormCheckData) error                                                    // run the builder check on a brainstorm.json as a one-shot judging session
 	BrainstormJudgeCommand(ctx context.Context, data CommandBrainstormJudgeData) error                                                    // weigh a brainstorm.json's approach question with a one-shot blind judge
 	BrainstormJudgeStopCommand(ctx context.Context, data CommandBrainstormJudgeStopData) error                                            // stop a reading judge: its run, and its record turns stopped
@@ -686,8 +685,10 @@ type CommandAgentControlData struct {
 // AgentControlMsg is one thing for the session to do. Text is a prompt as it would be typed: a leading
 // slash is a command. Compact asks for a compaction instead, with these instructions, and wins over Text.
 // CompactNow asks for it now or not at all: a session that refuses it gets no /compact queued behind its turn.
-// MidTurn asks for Text to join the turn the session is running instead of waiting for it to end. Btw is a
-// side question, which wins over both: answered from the session's context, never part of the conversation.
+// MidTurn asks for Text to join the turn the session is running instead of waiting for it to end.
+// SideKey and SidePrompt are a side chat's question for the session's fork (pkg/sidechat; a /btw, a question on a
+// passage, a follow-up): the mod forks SidePrompt as it stands and hands the answer back by SideKey
+// (`wsh sidechat end`), writing nothing into the session. A session still running an older mod ignores the line.
 // Measure asks the mod to publish a session snapshot at once, sending nothing into the session. McpServer asks the
 // mod to run /mcp enable (McpEnable) or disable on that server at once, never as a prompt.
 type AgentControlMsg struct {
@@ -695,16 +696,11 @@ type AgentControlMsg struct {
 	Compact    string `json:"compact,omitempty"`
 	CompactNow bool   `json:"compactnow,omitempty"`
 	MidTurn    bool   `json:"midturn,omitempty"`
-	Btw        string `json:"btw,omitempty"`
+	SideKey    string `json:"sidekey,omitempty"`
+	SidePrompt string `json:"sideprompt,omitempty"`
 	Measure    bool   `json:"measure,omitempty"`
 	McpServer  string `json:"mcpserver,omitempty"`
 	McpEnable  bool   `json:"mcpenable,omitempty"`
-}
-
-// CommandAgentBtwData is a side question (Chat's /btw) for a block's Claude session.
-type CommandAgentBtwData struct {
-	BlockId  string `json:"blockid"`
-	Question string `json:"question"`
 }
 
 type CommandScanClaudeProjectsRtnData struct {

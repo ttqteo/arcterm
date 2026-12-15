@@ -48,12 +48,6 @@ export class RpcApiType {
         return client.wshRpcCall("agentaskpending", data, opts);
     }
 
-    // command "agentbtw" [call]
-    AgentBtwCommand(client: WshClient, data: CommandAgentBtwData, opts?: RpcOpts): Promise<void> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentbtw", data, opts);
-        return client.wshRpcCall("agentbtw", data, opts);
-    }
-
     // command "agentcontrol" [responsestream]
 	AgentControlCommand(client: WshClient, data: CommandAgentControlData, opts?: RpcOpts): AsyncGenerator<AgentControlMsg, void, boolean> {
         if (this.mockClient) return this.mockClient.mockWshRpcStream(client, "agentcontrol", data, opts);
@@ -2430,10 +2424,16 @@ export class RpcApiType {
         return client.wshRpcCall("sidechatask", data, opts);
     }
 
-    // command "sidechatget" [call]
-    SideChatGetCommand(client: WshClient, data: CommandSideChatGetData, opts?: RpcOpts): Promise<SideChatThread> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "sidechatget", data, opts);
-        return client.wshRpcCall("sidechatget", data, opts);
+    // command "sidechatend" [call]
+    SideChatEndCommand(client: WshClient, data: CommandSideChatEndData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "sidechatend", data, opts);
+        return client.wshRpcCall("sidechatend", data, opts);
+    }
+
+    // command "sidechatlist" [call]
+    SideChatListCommand(client: WshClient, data: CommandSideChatListData, opts?: RpcOpts): Promise<SideChatThread[]> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "sidechatlist", data, opts);
+        return client.wshRpcCall("sidechatlist", data, opts);
     }
 
     // command "sizebuildoutput" [call]

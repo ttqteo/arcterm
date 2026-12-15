@@ -1614,6 +1614,10 @@ function commandItem(c) {
 function recordUuid(entry) {
   return entry != null && (entry.kind === "user" || entry.kind === "message") ? entry.uuid : void 0;
 }
+function recordAt(entry) {
+  const at = entry != null && (entry.kind === "user" || entry.kind === "message") ? entry.at : void 0;
+  return at != null ? { at } : {};
+}
 function momentOf(action) {
   if (action.findings != null) {
     const verdict = verdictFromFindings({ findings: action.findings });
@@ -1710,7 +1714,13 @@ function chatItems(entries) {
         group = null;
         const sent = readSent(item.text);
         if (sent != null) {
-          out.push({ kind: "sent", key: keyOf("sent", item.index), ...sent });
+          const sentUuid = recordUuid(entries[item.index]);
+          out.push({
+            kind: "sent",
+            key: keyOf("sent", item.index),
+            ...sent,
+            ...sentUuid ? { uuid: sentUuid } : {}
+          });
         } else {
           const entry = entries[item.index];
           const uuid = recordUuid(entry);
@@ -1731,6 +1741,7 @@ function chatItems(entries) {
             text: item.text,
             ...item.images != null ? { images: item.images } : {},
             ...uuid != null ? { uuid } : {},
+            ...recordAt(entry),
             ...chunk != null ? { chunk } : {},
             ...chunk != null && item.text.trim() === SWITCH_NOTE ? { switchNote: true } : {}
           });
@@ -1743,17 +1754,18 @@ function chatItems(entries) {
         break;
       case "message": {
         const uuid = recordUuid(entries[item.index]);
+        const at = recordAt(entries[item.index]);
         const parts = agentParts(item.index);
         const pieces = item.text.includes(REVIEW_LANG) ? splitReviewBlocks(item.text) : [];
         const blocks = pieces.filter((p) => p.kind === "verdict").length;
         if (blocks === 0) {
-          parts.push({ kind: "prose", text: item.text, ...uuid != null ? { uuid } : {} });
+          parts.push({ kind: "prose", text: item.text, ...uuid != null ? { uuid } : {}, ...at });
           break;
         }
         let n = 0;
         for (const piece of pieces) {
           if (piece.kind === "prose") {
-            parts.push({ kind: "prose", text: piece.text, ...uuid != null ? { uuid } : {} });
+            parts.push({ kind: "prose", text: piece.text, ...uuid != null ? { uuid } : {}, ...at });
             continue;
           }
           const key = blocks > 1 ? `verdict:${item.index}.${n}` : `verdict:${item.index}`;
@@ -2808,7 +2820,8 @@ function projectTranscript(lines2) {
       rec = { type: "user", message: { content: queued.prompt }, timestamp: rec.timestamp, uuid: rec.uuid };
     }
     const uuid = typeof rec?.uuid === "string" ? rec.uuid : void 0;
-    const tag = uuid != null ? { uuid } : {};
+    const at = typeof rec?.timestamp === "string" ? Date.parse(rec.timestamp) : NaN;
+    const tag = { ...uuid != null ? { uuid } : {}, ...Number.isFinite(at) ? { at } : {} };
     if (rec.type === "assistant") {
       const content = rec?.message?.content;
       if (!Array.isArray(content)) {

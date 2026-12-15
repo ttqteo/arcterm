@@ -128,7 +128,7 @@ describe("awaitsOwnMessage", () => {
         const base = { id: "1", text: "hi", sentAt: 0, seen: 0 };
         expect(awaitsOwnMessage([])).toBe(false);
         expect(awaitsOwnMessage([{ ...base, queued: true }])).toBe(false);
-        expect(awaitsOwnMessage([{ ...base, kind: "btw" }])).toBe(false);
+        expect(awaitsOwnMessage([{ ...base, kind: "panel" }])).toBe(false);
         expect(awaitsOwnMessage([{ ...base, queued: false }])).toBe(true);
         expect(awaitsOwnMessage([base])).toBe(true);
     });
@@ -146,7 +146,7 @@ describe("liveTurn", () => {
     });
     it("leaves the turn live for a message queued while it works, or a command", () => {
         expect(liveTurn("working", [{ ...base, queued: true }])).toEqual({ active: true, working: true });
-        expect(liveTurn("working", [{ ...base, kind: "btw" }])).toEqual({ active: true, working: true });
+        expect(liveTurn("working", [{ ...base, kind: "panel" }])).toEqual({ active: true, working: true });
     });
 });
 

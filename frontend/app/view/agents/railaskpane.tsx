@@ -1,12 +1,23 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent panel's Ask tab (Ask privately; docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md, canvas
-// rail-ask-side-chat): questions about a passage of Chat that the agent is never sent. wavesrv runs each one as a
-// fresh sonnet call and keeps the thread (pkg/sidechat); the store (sidechatstore.ts) folds its events in, and this
-// pane only draws the thread and sends the next question. Each question is shown under its own quote, a turn that
-// failed is one red line with no Retry (asking again is typing again), and the box at the bottom is locked while a
-// turn runs.
+// The Agent panel's Ask tab (Ask privately and /btw; docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md and
+// 2026-12-15-btw-side-chat-design.md, canvas rail-ask-side-chat): questions the agent is never sent, asked about a passage
+// of Chat or typed as a /btw. wavesrv answers each one (the arc mod's fork of the live session, else a sonnet call) and
+// keeps the chats (pkg/sidechat); the store (sidechatstore.ts) folds its events in, and this pane only draws them and
+// sends the next question. A block holds one chat per question (each /btw, each passage), but the pane draws them as one
+// scroll, oldest first, a faint rule between chats: the person asked for one scrolling chat, not parts to switch
+// between. Chats stay apart underneath so each fork's prompt carries only its own chat's questions. Each question is
+// shown under its own quote, a turn that failed is one red line with no Retry (asking again is typing again), and the
+// box at the bottom ("Follow up…") adds to the newest chat, the one at the end of the scroll, and is locked while that
+// chat runs a turn. With a passage staged the box starts a new chat instead. A link in Chat opens the tab on its chat,
+// scrolled to where that chat starts.
+//
+// Who answered is said twice: the head names the newest chat's engine (its latest message's: "session fork", "sonnet",
+// "resumed session", with why sonnet answered on its tooltip), and an answer by another engine wears a small label. A
+// session fork does not stream, so its turn shows "Answering · N s" and nothing else until the answer lands. A sonnet
+// answer given because the agent sleeps offers "Ask the whole session", which asks the same question again in that
+// answer's own chat on a headless fork of the session file.
 //
 // An answer carries no button. Selecting any of it raises the same floating bar Chat has (QuoteMenu, as the council's
 // chat mounts it): Reply (q) puts the passage in the agent's own chat box as a draft you edit and send, Copy (c) takes
@@ -20,25 +31,38 @@
 // pane on every delta, and so the caret keeps sitting on the last line.
 
 import { KeyCap } from "@/app/element/keycap";
-import { MOTION } from "@/app/element/motiontokens";
+import { MOTION, springReveal } from "@/app/element/motiontokens";
+import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { atom, useAtom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
 import { ChevronDown, ChevronUp, CircleAlert } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentVM } from "./agentsviewmodel";
-import { chatBoxText, hasChatBox, replaceChatBox } from "./chatinsert";
+import { chatBoxText, focusChatBox, hasChatBox, replaceChatBox } from "./chatinsert";
 import { withChatQuote } from "./chatquote";
 import { QuoteMenu, type QuoteTarget } from "./chatquotemenu";
 import { entriesAtomFor } from "./livetranscriptatoms";
 import { MarkdownMessage } from "./markdownmessage";
-import { escTakesQuoteBack, quoteText, stateLine, threadBusy, turnLines } from "./sidechatmodel";
-import { askSideChat, clearPendingQuote, usePendingQuote, useSideChatThread } from "./sidechatstore";
+import {
+    anyBusy,
+    canAskWholeSession,
+    chatBusy,
+    engineLabel,
+    escTakesQuoteBack,
+    fallbackText,
+    quoteText,
+    stateLine,
+    turnLines,
+} from "./sidechatmodel";
+import { askSideChat, clearPendingQuote, useOpenSideChat, usePendingQuote, useSideChats } from "./sidechatstore";
 
 // how close to the end the list counts as read to the end, so new text scrolls it on (RailCouncilPane's)
 const NEAR_END_PX = 48;
+// the engine a turn is answered by while it waits on the mod's fork (wshrpc.SideChatEngine_Session): it does not stream
+const ENGINE_SESSION = "session";
 
 // What a failed turn says. The raw error (a timeout, an exit code) is in the line's tooltip; what the person can do about
 // it is this: asking again is typing in the box below, and a call that keeps failing is the agent's account out of quota,
@@ -51,9 +75,8 @@ const FAILED_LINE =
 const draftFamily = atomFamily((_blockId: string) => atom("") as PrimitiveAtom<string>);
 
 // From Enter until the ask's own answer: wavesrv has not put the question in the thread yet, and a second Enter would send
-// it twice. It is an atom, not the pane's state, because the rail reads it too (useAskSending): the staged passage is gone
-// from the moment Enter is pressed and the first thread arrives only with the answer, so for that gap nothing else says the
-// agent has a side chat, and the tab (and this pane) must not blink out.
+// it twice (a staged passage stays staged until the answer, so the box would still take it). It is an atom, not the pane's
+// state, because the rail reads it too (useAskSending) and keeps the Ask tab while an ask is out.
 const sendingFamily = atomFamily((_blockId: string) => atom(false) as PrimitiveAtom<boolean>);
 
 // Whether one quote is open, per quote (`<block>:staged`, `<block>:<message id>`). An atom for the draft's reason and
@@ -68,10 +91,20 @@ export function useAskSending(blockId: string | null | undefined): boolean {
 
 export function RailAskPane({ agent }: { agent: AgentVM }) {
     const blockId = agent.blockId ?? "";
-    const thread = useSideChatThread(blockId);
+    // the block's chats, newest first as the store keeps them; the feed draws them oldest first, as one scroll
+    const chats = useSideChats(blockId);
+    const feed = useMemo(() => [...chats].reverse(), [chats]);
+    const newest = chats[0];
+    // the chat a link in Chat (or the last ask) opened: none while a passage is staged. Only where the scroll goes
+    // reads it; the box always adds to the newest chat
+    const openId = useOpenSideChat(blockId)?.id;
     const quote = usePendingQuote(blockId);
-    const messages = thread?.messages ?? [];
-    const busy = threadBusy(thread);
+    // the box's chat: the newest one, at the end of the scroll; with a passage staged none, and the question starts one
+    const target = quote != null ? undefined : newest;
+    // busy is the box's chat's: a turn running in an earlier chat (Ask the whole session) does not lock the box
+    const busy = chatBusy(target);
+    // the clock ticks while a turn of any chat runs, since every chat is on screen
+    const running = anyBusy(chats);
     const [draft, setDraft] = useAtom(draftFamily(blockId));
     const [sending, setSending] = useAtom(sendingFamily(blockId));
     // the ask itself failed (wavesrv unreachable, no block): no message was made for it, so this is the line for it
@@ -81,66 +114,138 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
     const root = useRef<HTMLDivElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
     const atEnd = useRef(true);
-    const last = messages[messages.length - 1];
+    const shownOpen = useRef<string | undefined>(undefined);
+    const newestMessages = newest?.messages ?? [];
+    const last = newestMessages[newestMessages.length - 1];
+    // who answers the newest chat, as the head says it: its latest message's engine, and why when that was a fallback
+    const headModel = last?.model ?? "";
+    const headEngine = engineLabel(headModel);
+    const headWhy = fallbackText(last?.fallback);
+    // what changes the scroll's height: every chat's message count and its last message's state and answer
+    const grown = chats
+        .map((c) => {
+            const m = c.messages[c.messages.length - 1];
+            return `${c.messages.length}:${m?.state ?? ""}:${m?.answer?.length ?? 0}`;
+        })
+        .join(",");
 
     // the store has no clock: "Answering · N s" is counted here, once a second, only while a turn runs
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
-        if (!busy) {
+        if (!running) {
             return;
         }
         setNow(Date.now());
         const tick = setInterval(() => setNow(Date.now()), 1000);
         return () => clearInterval(tick);
-    }, [busy]);
+    }, [running]);
 
-    // the caret is the pane's: in the box when the pane opens, when a passage is staged (the quote menu's `a`), and again
-    // when the box unlocks after a turn
+    // the caret is the pane's: in the box when the pane opens, when a passage is staged (the quote menu's `a`), when a
+    // chat is opened (a link in Chat, a question that started a chat), and again when the box unlocks after a turn
     useEffect(() => {
         if (!locked) {
             box.current?.focus({ preventScroll: true });
         }
-    }, [locked, quote]);
+    }, [locked, quote, openId]);
 
-    // opens at the newest message, and follows new text while the reader is at the end
+    // Where the scroll goes. A chat opened by a link in Chat that is not the newest: to where that chat starts, and the
+    // reader is no longer at the end. Otherwise the end, and it follows new text while the reader stays there. The pane
+    // mounts at the open chat the same way.
     useLayoutEffect(() => {
         const el = scroller.current;
-        if (el != null && atEnd.current) {
+        if (el == null) {
+            return;
+        }
+        if (openId != null && openId !== shownOpen.current) {
+            shownOpen.current = openId;
+            const start =
+                openId === newest?.id
+                    ? null
+                    : Array.from(el.querySelectorAll<HTMLElement>("[data-rail-ask-chat]")).find(
+                          (c) => c.dataset.railAskChat === openId
+                      );
+            if (start != null) {
+                el.scrollTop += start.getBoundingClientRect().top - el.getBoundingClientRect().top;
+                atEnd.current = false;
+                return;
+            }
+            atEnd.current = true;
+        }
+        if (atEnd.current) {
             el.scrollTop = el.scrollHeight;
         }
-    }, [messages.length, last?.id, last?.state, last?.answer?.length, quote]);
+    }, [openId, newest?.id, grown, quote]);
 
-    const send = async () => {
-        const text = draft.trim();
-        if (blockId === "" || text === "" || locked) {
+    // the feed also grows with no change in the store: the label or "Ask the whole session" opening under an answer on
+    // its spring, a passage opened in place. While the reader is at the end, the scroll follows that growth too.
+    useEffect(() => {
+        const el = scroller.current;
+        if (el == null || typeof ResizeObserver === "undefined") {
             return;
+        }
+        const follow = new ResizeObserver(() => {
+            if (atEnd.current) {
+                el.scrollTop = el.scrollHeight;
+            }
+        });
+        for (const c of Array.from(el.children)) {
+            follow.observe(c);
+        }
+        return () => follow.disconnect();
+    }, [chats.length, quote]);
+
+    // One question into a chat: the box's (the newest, or a new chat with a passage staged), or the one an answer's "Ask
+    // the whole session" belongs to. True when wavesrv took it. Both share it, so both lock the box for the same gap and
+    // show a failed ask in the same line.
+    const submit = async (text: string, engine?: string, chatId?: string): Promise<boolean> => {
+        if (blockId === "" || text === "" || locked) {
+            return false;
         }
         setSending(true);
         setAskError(null);
         try {
             // the agent's turns as they are now: it may have worked since the last question
-            await askSideChat(blockId, text, turnLines(globalStore.get(entriesAtomFor(agent.id))));
-            setDraft("");
+            await askSideChat(blockId, {
+                question: text,
+                turns: turnLines(globalStore.get(entriesAtomFor(agent.id))),
+                // a follow-up goes into the newest chat; with a passage staged there is none, and the question starts one
+                chatId: chatId ?? target?.id,
+                engine,
+            });
             atEnd.current = true;
+            return true;
         } catch (e) {
-            // the store has put the passage back; the typed words stay in the box
+            // a staged passage stays staged (the store clears it only when the ask returns); the typed words stay in the box
             setAskError(String((e as Error)?.message ?? e));
+            return false;
         } finally {
             setSending(false);
+        }
+    };
+    const send = async () => {
+        if (await submit(draft.trim())) {
+            setDraft("");
         }
     };
     const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             void send();
-        } else if (e.key === "Escape" && !e.nativeEvent.isComposing && escTakesQuoteBack(quote, draft, locked)) {
-            // the staged passage has no other way out: Esc in the empty box takes it back. The key stops here (the surface's
-            // own Esc must not also act on it); with no thread the tab goes with the passage, and the rail's own fallback
-            // takes the panel to Overview, so nothing else is touched. With words typed this branch is not taken at all and
-            // the key travels as it always did.
-            e.preventDefault();
-            e.stopPropagation();
-            clearPendingQuote(blockId);
+        } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+            if (escTakesQuoteBack(quote, draft, locked)) {
+                // the staged passage has no other way out: Esc in the empty box takes it back. The key stops here (the
+                // surface's own Esc must not also act on it); with no chat the tab goes with the passage, and the rail's own
+                // fallback takes the panel to Overview, so nothing else is touched.
+                e.preventDefault();
+                e.stopPropagation();
+                clearPendingQuote(blockId);
+            } else if (quote == null && draft.trim() === "" && focusChatBox(agent.id)) {
+                // nothing typed and nothing staged: Esc is the way back to Chat, the caret in its box. With no Chat box
+                // mounted (the agent shows its terminal) focusChatBox says no and the key travels on as it always did.
+                // With words typed neither branch is taken, and the key is the box's own.
+                e.preventDefault();
+                e.stopPropagation();
+            }
         }
     };
     // Reply and Copy over anything drawn in this pane: a passage of an answer goes into the agent's own chat box as a
@@ -157,19 +262,24 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
     return (
         <div ref={root} data-rail-ask={blockId} className="flex min-h-0 flex-1 flex-col">
             <QuoteMenu rootRef={root} target={quoteTarget} />
-            <div className="flex flex-none flex-col gap-[3px] border-b border-edge-faint px-[12px] pb-[8px] pt-[10px]">
-                <div className="flex min-w-0 items-center gap-[6px]">
-                    <span
-                        id="rail-ask-title"
-                        className="min-w-0 flex-1 truncate text-[13px] font-semibold text-primary"
-                    >
-                        Ask
+            <div
+                data-rail-ask-head
+                className="flex flex-none flex-col border-b border-edge-faint px-[10px] pb-[8px] pt-[8px]"
+            >
+                <div className="flex min-w-0 items-center gap-[6px] px-[2px]">
+                    <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">
+                        Nothing is sent to the agent
                     </span>
-                    <span data-rail-ask-model className="flex-none text-[11.5px] text-muted">
-                        sonnet
-                    </span>
+                    {headEngine !== "" && (
+                        <span
+                            data-rail-ask-model
+                            title={headWhy === "" ? undefined : headWhy}
+                            className="flex-none text-[11.5px] text-muted"
+                        >
+                            {headEngine}
+                        </span>
+                    )}
                 </div>
-                <div className="text-[11.5px] text-muted">Nothing is sent to the agent</div>
             </div>
             <div
                 ref={scroller}
@@ -180,13 +290,36 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
                 }}
                 className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[10px] pb-[10px] pt-[10px] [scrollbar-gutter:stable]"
             >
-                {messages.length === 0 && (
+                {chats.length === 0 && quote != null && (
                     <div data-rail-ask-empty className="px-[6px] pt-[6px] text-[12px] leading-[17px] text-muted">
                         Ask about the passage below. Your question and the answer stay here, apart from the agent.
                     </div>
                 )}
-                {messages.map((m) => (
-                    <Turn key={m.id} msg={m} now={now} blockId={blockId} />
+                {/* every chat, oldest first, as one scroll; a faint rule where a chat starts after another */}
+                {feed.map((c, ci) => (
+                    <div
+                        key={c.id}
+                        data-rail-ask-chat={c.id}
+                        className={cn(
+                            "flex min-w-0 flex-col gap-[14px]",
+                            ci > 0 && "border-t border-edge-faint pt-[14px]"
+                        )}
+                    >
+                        {c.messages.map((m, i) => (
+                            <Turn
+                                key={m.id}
+                                msg={m}
+                                now={now}
+                                blockId={blockId}
+                                // the first question of a /btw chat is the /btw the person typed in Chat
+                                btw={i === 0 && c.btw === true}
+                                headModel={headModel}
+                                whole={canAskWholeSession(c, m, agent.agent)}
+                                locked={locked}
+                                onWhole={() => void submit(m.question, "resumed", c.id)}
+                            />
+                        ))}
+                    </div>
                 ))}
             </div>
             <div className="flex flex-none flex-col gap-[6px] border-t border-edge-faint px-[10px] pb-[10px] pt-[8px]">
@@ -204,11 +337,17 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
                     <textarea
                         ref={box}
                         data-rail-ask-input
-                        aria-labelledby="rail-ask-title"
+                        aria-label="Side chat"
                         rows={2}
                         value={draft}
                         disabled={locked}
-                        placeholder={locked ? "Waiting for the answer…" : "Ask about this passage…"}
+                        placeholder={
+                            locked
+                                ? "Waiting for the answer…"
+                                : quote != null
+                                  ? "Ask about this passage…"
+                                  : "Follow up…"
+                        }
                         onChange={(e) => setDraft(e.target.value)}
                         onKeyDown={onKeyDown}
                         className={cn(
@@ -303,20 +442,58 @@ function Quote({ text, openKey, staged }: { text: string; openKey: string; stage
     );
 }
 
-// one question: its quote, the question in an accent bubble on the right, and what answered it
-function Turn({ msg, now, blockId }: { msg: SideChatMessage; now: number; blockId: string }) {
+// one question: its quote, the question in an accent bubble on the right (a /btw chat's first wears the /btw tag over it),
+// and what answered it
+function Turn({
+    msg,
+    now,
+    blockId,
+    btw,
+    headModel,
+    whole,
+    locked,
+    onWhole,
+}: {
+    msg: SideChatMessage;
+    now: number;
+    blockId: string;
+    btw: boolean;
+    headModel: string;
+    whole: boolean;
+    locked: boolean;
+    onWhole: () => void;
+}) {
     const failed = msg.state === "failed";
     const answer = msg.answer ?? "";
     const line = stateLine(msg, now);
-    const streaming = msg.state === "answering";
+    // only a call that streams has text and a caret while it answers: the session fork hands its answer back whole, so its
+    // turn shows the "Answering · N s" line alone until the answer lands
+    const streaming = msg.state === "answering" && msg.model !== ENGINE_SESSION;
+    // who answered, when that is not who the head names (the chat's latest message's engine): a small label, with why
+    // sonnet answered on its tooltip
+    const label =
+        msg.state === "done" && msg.model != null && msg.model !== "" && msg.model !== headModel
+            ? engineLabel(msg.model)
+            : "";
+    const why = fallbackText(msg.fallback);
+    // the label and the button open under the answer on springReveal: an earlier answer gains its label when a later one
+    // is by another engine, and a button leaves when the chat goes on. A pane that mounts with them there draws them at once.
+    const footPart = usePartMotion(springReveal);
     return (
         <div data-rail-ask-turn={msg.id} data-state={msg.state} className="flex min-w-0 flex-col gap-[6px]">
             {msg.quote != null && msg.quote !== "" && <Quote text={msg.quote} openKey={`${blockId}:${msg.id}`} />}
-            <div
-                data-rail-ask-question
-                className="max-w-[88%] self-end whitespace-pre-wrap break-words rounded-[12px_4px_12px_12px] border border-accent/30 bg-accent/10 px-[10px] py-[7px] text-[12.5px] leading-[18px] text-primary"
-            >
-                {msg.question}
+            <div className="flex min-w-0 max-w-[88%] flex-col items-end gap-[3px] self-end">
+                {btw && (
+                    <span data-rail-ask-btw className="font-mono text-[10.5px] leading-[14px] text-muted">
+                        /btw
+                    </span>
+                )}
+                <div
+                    data-rail-ask-question
+                    className="min-w-0 whitespace-pre-wrap break-words rounded-[12px_4px_12px_12px] border border-accent/30 bg-accent/10 px-[10px] py-[7px] text-[12.5px] leading-[18px] text-primary"
+                >
+                    {msg.question}
+                </div>
             </div>
             {failed ? (
                 <div
@@ -352,6 +529,36 @@ function Turn({ msg, now, blockId }: { msg: SideChatMessage; now: number; blockI
                                 />
                             </div>
                         ))}
+                    <AnimatePresence initial={false}>
+                        {(label !== "" || whole) && (
+                            // the folding box has no padding of its own; its ring is inset, since it clips
+                            <motion.div key="foot" {...footPart} className="overflow-hidden">
+                                <div className="flex min-w-0 flex-wrap items-center gap-[8px]">
+                                    {label !== "" && (
+                                        <span
+                                            data-rail-ask-turn-model
+                                            title={why === "" ? undefined : why}
+                                            className="rounded-full border border-edge-mid px-[7px] text-[10.5px] leading-[16px] text-muted"
+                                        >
+                                            {label}
+                                        </span>
+                                    )}
+                                    {whole && (
+                                        <button
+                                            type="button"
+                                            data-rail-ask-whole
+                                            disabled={locked}
+                                            title="Ask this again on a fork of the agent's whole session file. The agent stays asleep."
+                                            onClick={onWhole}
+                                            className="h-[24px] rounded-full border border-edge-mid px-[10px] text-[11.5px] text-muted outline-none hover:bg-surface-hover hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:opacity-60"
+                                        >
+                                            Ask the whole session
+                                        </button>
+                                    )}
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
                     {line != null && (
                         // not a live region: the clock in it ticks every second
                         <div

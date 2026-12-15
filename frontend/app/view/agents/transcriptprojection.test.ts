@@ -2155,7 +2155,8 @@ describe("projectTranscript: a message queued while Claude worked", () => {
         const entries = projectTranscript([assistant("before"), queued("bị overlay kìa"), assistant("after")]);
         expect(entries).toEqual([
             { kind: "message", text: "before" },
-            { kind: "user", text: "bị overlay kìa" },
+            // the record's time rides the entry, which Chat's row under the bubble says as "N minutes ago"
+            { kind: "user", text: "bị overlay kìa", at: Date.parse("2026-11-09T15:06:17.661Z") },
             { kind: "message", text: "after" },
         ]);
     });
@@ -2176,9 +2177,17 @@ describe("projectTranscript: a message queued while Claude worked", () => {
                         { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
                     ],
                 },
+                timestamp: "2026-11-09T15:06:17.661Z",
             }),
         ]);
-        expect(entries).toEqual([{ kind: "user", text: "match this", images: ["data:image/png;base64,AAA"] }]);
+        expect(entries).toEqual([
+            {
+                kind: "user",
+                text: "match this",
+                images: ["data:image/png;base64,AAA"],
+                at: Date.parse("2026-11-09T15:06:17.661Z"),
+            },
+        ]);
         expect(entries).toEqual(viaUser);
     });
 

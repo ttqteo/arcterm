@@ -156,7 +156,10 @@ export function sameChatItem(a: ChatItem, b: ChatItem): boolean {
                     a.shell?.error === other.shell?.error &&
                     a.terminal === other.terminal &&
                     a.asleep === other.asleep &&
-                    JSON.stringify(a.btw) === JSON.stringify(other.btw)
+                    JSON.stringify(a.btw) === JSON.stringify(other.btw) &&
+                    // a link to a side chat is its chat and its name, nothing else
+                    a.sideChat?.chatId === other.sideChat?.chatId &&
+                    a.sideChat?.question === other.sideChat?.question
                 );
             }
             return (

@@ -88,6 +88,21 @@ describe("chatTurns", () => {
         ]);
     });
 
+    it("takes the link to a side chat as no boundary: a /btw typed mid-turn neither splits the turn nor starts one", () => {
+        const link: ChatItem = {
+            kind: "you",
+            key: "l1",
+            command: "/btw why",
+            sideChat: { chatId: "c1", question: "why" },
+        };
+        const items = [you("y1"), agent("a1"), link, agent("a2")];
+        expect(chatTurns(items)).toEqual([{ start: "y1", end: "a2" }]);
+        // as your last message it starts nothing either: every turn is still unread-able from y1
+        expect(sinceYourLast([you("y1"), agent("a1"), link], chatTurns([you("y1"), agent("a1"), link]))).toEqual([
+            { start: "y1", end: "a1" },
+        ]);
+    });
+
     it("takes a skill or slash command as a start, but not a `!` command, a /btw or a panel", () => {
         const items = [
             command("k1", "/review PR #4"),

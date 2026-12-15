@@ -47,7 +47,13 @@ import { getApi } from "@/app/store/global";
 import { parseBoardForward } from "@/app/view/boards/boardforwardmarker";
 import { openOrPeek } from "@/app/view/jarvis/openref";
 import { useChatStudy } from "@/app/view/study/chatstudystore";
-import { chatStudyAfter, chatStudyBefore } from "@/app/view/study/chatstudyview";
+import {
+    ChatListenContext,
+    ListenSlot,
+    chatStudyAfter,
+    chatStudyBefore,
+    useChatListen,
+} from "@/app/view/study/chatstudyview";
 import { isWindows } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type Atom } from "jotai";
@@ -62,6 +68,7 @@ import {
     GitFork,
     Link,
     MailOpen,
+    MessageCircle,
     Scale,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -75,6 +82,7 @@ import {
     useMemo,
     useRef,
     useState,
+    useSyncExternalStore,
     type ReactNode,
 } from "react";
 import { parseMarks } from "../../../../claude/skim-mod/hooks/highlight-core";
@@ -113,6 +121,7 @@ import { CardSlot, FOCUS_RING } from "./chatbrainstormparts";
 import { ChatBrainstormRunDone, ChatBrainstormRunRow, useDoneRuns } from "./chatbrainstormrun";
 import { brainstormAnswersAtom } from "./chatbrainstormstore";
 import { answerMessages, answeredText, pairedHidden } from "./chatbrainstormwire";
+import { isBtwLink, itemAfter, lastItemKey, sameBtwChats, withBtwLinks } from "./chatbtwlink";
 import { turnCanvas } from "./chatcanvaspeek";
 import { ChatCanvasPeekCard } from "./chatcanvaspeekcard";
 import { councilEndedOnce, councilReports, placeCouncilCards } from "./chatcouncil";
@@ -172,6 +181,7 @@ import {
     type RunCardSlot,
     type RunEnded,
 } from "./chatruncards";
+import { minuteNow, sentAgo, sentAtTitle, subscribeMinute } from "./chatsentago";
 import { withMarks } from "./chatskim";
 import { useSkimFold } from "./chatskimstore";
 import { placeStepLists, stepsPartKey, type AgentNow } from "./chatsteplist";
@@ -207,6 +217,7 @@ import { railVisibleAtom } from "./railstore";
 import { agentProject } from "./runlineage";
 import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
+import { showSideChat, useSideChats } from "./sidechatstore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
 import { compactionsAtomFor, openSubagent } from "./subagentsstore";
 import {
@@ -241,13 +252,32 @@ function keyIndex(key: string): number {
     return Number(key.slice(key.indexOf(":") + 1));
 }
 
-// the index of the last item starting at or before the entry at `entry`, -1 when none does
+// The index of the last item starting at or before the entry at `entry`, -1 when none does. The link to a side chat
+// (chatbtwlink.ts) starts at no entry of the transcript: it is passed over, and never the item that holds one.
 function itemHolding(items: readonly ChatItem[], entry: number): number {
     let at = -1;
-    for (let i = 0; i < items.length && keyIndex(items[i].key) <= entry; i++) {
+    for (let i = 0; i < items.length; i++) {
+        if (isBtwLink(items[i])) {
+            continue;
+        }
+        if (!(keyIndex(items[i].key) <= entry)) {
+            break;
+        }
         at = i;
     }
     return at;
+}
+
+// The /btw chats whose links Chat draws. A chat changes with every step of its answer and its link only when it starts, so
+// the array it had stands while the links are the same: the conversation is not rebuilt for each step of an answer.
+const NO_BTW_CHATS: SideChatThread[] = [];
+function useBtwChats(blockId: string | undefined): SideChatThread[] {
+    const chats = useSideChats(blockId);
+    const kept = useRef(NO_BTW_CHATS);
+    if (!sameBtwChats(kept.current, chats)) {
+        kept.current = chats;
+    }
+    return kept.current;
 }
 
 function Caret({ open }: { open: boolean }) {
@@ -259,32 +289,40 @@ function Caret({ open }: { open: boolean }) {
 // Beside it, Add to initiative… (`onAddInitiative`, given only in a live Claude agent's Chat: opens an initiative card
 // from this message, chatinitiativecard.tsx) and Fork from here (`onFork`, given only where the item points at a
 // transcript record of a forkable session), and under a reply ⚖ Judge this reply (`judgeFrom`: the record uuid the pair
-// starts from, "" for the agent's latest; given only on the parts chatjudgereply.ts names). The row stays drawn while the
-// menu of its ⚖ is open.
+// starts from, "" for the agent's latest; given only on the parts chatjudgereply.ts names), and last, under the last text of
+// an English study reply, Listen (`listenFrom`, chatstudyview.tsx ListenSlot). The row stays drawn while the menu of its ⚖ is
+// open and while its Listen reads. When the message has a time (`at`), the row says how long ago it was sent (SentAgo): at
+// its start under your bubble, at its end under a reply, so it sits on the outer side of the buttons either way.
 function BubbleCopy({
     text,
     align,
+    at,
     onFork,
     onAddInitiative,
     judgeFrom,
     unreadFrom,
+    listenFrom,
 }: {
     text: string;
     align: "left" | "right";
+    at?: number;
     onFork?: () => void;
     onAddInitiative?: () => void;
     judgeFrom?: string;
     // the item key of an agent reply: Mark unread from here (MarkUnreadContext) on its turn
     unreadFrom?: string;
+    // the item key of an agent reply, on its last text: Listen when study keeps it (ChatListenContext)
+    listenFrom?: string;
 }) {
     return (
         <div
             data-chat-copy
             className={cn(
-                "absolute top-full z-10 mt-0 flex items-center rounded-md bg-surface opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-chat-judge-reply][aria-expanded=true]]:opacity-100 motion-reduce:transition-none",
+                "absolute top-full z-10 mt-0 flex items-center rounded-md bg-surface opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-chat-judge-reply][aria-expanded=true]]:opacity-100 has-[[data-chat-study-listen][aria-pressed=true]]:opacity-100 motion-reduce:transition-none",
                 align === "left" ? "left-1" : "right-1"
             )}
         >
+            {at != null && align === "right" ? <SentAgo at={at} /> : null}
             <CopyButton title="Copy" content={text} className="p-1 text-[12px]" />
             {onAddInitiative ? (
                 <button
@@ -326,7 +364,24 @@ function BubbleCopy({
             ) : null}
             {unreadFrom !== undefined ? <MarkUnreadButton itemKey={unreadFrom} /> : null}
             {judgeFrom !== undefined ? <JudgeReplyButton from={judgeFrom} /> : null}
+            {listenFrom !== undefined ? <ListenSlot itemKey={listenFrom} /> : null}
+            {at != null && align === "left" ? <SentAgo at={at} /> : null}
         </div>
+    );
+}
+
+// "3 minutes ago" in the row under a message, the full date and time on hover. It reads the shared minute clock
+// (chatsentago.ts), not the item: an item's element is kept while the item is unchanged, and the label must still move on.
+function SentAgo({ at }: { at: number }) {
+    const now = useSyncExternalStore(subscribeMinute, minuteNow);
+    return (
+        <span
+            data-chat-sent-ago
+            title={sentAtTitle(at)}
+            className="select-none whitespace-nowrap px-1.5 text-[11px] text-muted tabular-nums"
+        >
+            {sentAgo(at, now)}
+        </span>
     );
 }
 
@@ -695,6 +750,39 @@ export function BtwCard({
     );
 }
 
+// The line Chat keeps where you typed a /btw (chatbtwlink.ts): its question, and a press opens the side chat that holds
+// the answer in the rail's Ask tab. It is a pill on the right, as your messages are, and muted: the answer is not part of
+// this conversation, and Claude never reads it. A long question is cut to the pill's width.
+function BtwLink({
+    chatId,
+    question,
+    onOpen,
+}: {
+    chatId: string;
+    question: string;
+    onOpen?: (chatId: string) => void;
+}) {
+    return (
+        <button
+            type="button"
+            data-chat-btw-link={chatId}
+            aria-label={`Open the side chat: ${question}`}
+            onClick={() => onOpen?.(chatId)}
+            className={cn(
+                "mb-1 flex h-[30px] max-w-[min(420px,100%)] min-w-0 cursor-pointer items-center gap-[7px] rounded-full border border-edge-mid bg-transparent px-[10px] text-[12px] text-muted",
+                "transition-colors duration-[140ms] hover:border-edge-strong hover:text-secondary motion-reduce:transition-none",
+                FOCUS_RING
+            )}
+        >
+            <MessageCircle size={13} strokeWidth={1.8} aria-hidden className="flex-none" />
+            <span className="flex-none font-mono text-[11px]">/btw</span>
+            <span className="min-w-0 truncate text-secondary">{question}</span>
+            <span className="flex-none">· side chat</span>
+            <ChevronRight size={12} strokeWidth={1.8} aria-hidden className="flex-none" />
+        </button>
+    );
+}
+
 // your bubble's box, shared with the bubble that stands in for a message on its way (chatpane.tsx PendingBubble), so the
 // transcript's copy taking its place draws nothing new. The copy button hangs in the gap under the bubble; the files ride
 // over it, so nothing sits in that gap
@@ -709,6 +797,7 @@ function YouBubble({
     onOpenTerminal,
     onFork,
     onAddInitiative,
+    onOpenSideChat,
 }: {
     item: Extract<ChatItem, { kind: "you" }>;
     onContextMenu: CopyMenu;
@@ -718,7 +807,12 @@ function YouBubble({
     onFork?: (point: ForkPoint) => void;
     // given in a live Claude agent's Chat: opens an initiative card with the message's text (a command offers none)
     onAddInitiative?: (text: string) => void;
+    // opens the side chat a /btw's link names, in the agent's Ask tab
+    onOpenSideChat?: (chatId: string) => void;
 }) {
+    if ("command" in item && item.sideChat != null) {
+        return <BtwLink chatId={item.sideChat.chatId} question={item.sideChat.question} onOpen={onOpenSideChat} />;
+    }
     if ("command" in item && item.command.startsWith("! ")) {
         return (
             <CommandCard
@@ -805,6 +899,7 @@ function YouBubble({
                         <BubbleCopy
                             text={words}
                             align="right"
+                            at={item.at}
                             onFork={fork != null ? () => onFork?.(fork) : undefined}
                             onAddInitiative={initiative != null ? () => onAddInitiative?.(initiative) : undefined}
                         />
@@ -1315,9 +1410,12 @@ export function ChatConversation({
     const toolsLive = working ?? !!active;
     const stored = useMemo(() => withLostBash(chatItems(entries), lostBash ?? NO_LOST), [entries, lostBash]);
     const reply = useAtomValue(liveReply ?? NO_LIVE_REPLY);
+    // The links to the side chats a /btw started (chatbtwlink.ts) go in last: the live reply joins the agent's last group,
+    // which a link standing after it would cut off, and a link after the whole group is where it belongs
+    const btwChats = useBtwChats(agent?.blockId);
     const items = useMemo(
-        () => withLiveReply(stored, liveTexts(reply, !!liveNarrates), entries.length),
-        [stored, reply, liveNarrates, entries.length]
+        () => withBtwLinks(withLiveReply(stored, liveTexts(reply, !!liveNarrates), entries.length), btwChats),
+        [stored, reply, liveNarrates, entries.length, btwChats]
     );
     // The judge records of the agent's choice turns (chatjudge.ts) and the item each is drawn under: a line after its row,
     // like the run and council cards (endedAfter), never inside the item's cached element, so a record arriving or the live
@@ -1328,9 +1426,11 @@ export function ChatConversation({
         () => (agentId != null ? judgeKeysByItem(agentId, items, judges) : NO_JUDGE_KEYS),
         [agentId, items, judges]
     );
-    // English study mode (chatstudy.ts): the toggle line over a message, the correction under one of yours and the summaries
-    // under a reply, as rows of their own beside the item's row, never inside its cached element (chatstudyview.tsx)
+    // English study mode (chatstudy.ts): the toggle line over a message and the correction under one of yours, as rows of
+    // their own beside the item's row, never inside its cached element (chatstudyview.tsx); a reply's Listen is in the row
+    // of buttons under it, reached through ChatListenContext
     const study = useChatStudy(agent, items);
+    const listen = useChatListen(study);
     // The judge rounds this agent started (pairmark.ts): a ⚖ line under the reply each began from, as rows of their own
     // after the item's row (like the judge line above, never inside the item's cached element), and the bar on the left of
     // the rows each round covers. The pairs are the agent's own, live ones and the project's ended ones; the words are
@@ -1821,7 +1921,7 @@ export function ChatConversation({
 
     // How far up the reader drew it, which a mount again draws back to (transcriptplace.ts drawnFrom): kept only once
     // they chose it, so a Chat they never drew further up opens on its default part
-    const drawnFirst = windowed[0]?.key;
+    const drawnFirst = windowed.find((it) => !isBtwLink(it))?.key;
     useEffect(() => {
         if (placeId != null && win.exact && win.reach == null && drawnFirst != null) {
             keepDrawnFrom(placeId, anchorOf(entries, keyIndex(drawnFirst)));
@@ -1961,10 +2061,7 @@ export function ChatConversation({
         const anchored = kept.anchor != null ? anchorIndex(entries, kept.anchor) : null;
         const place = { ...kept, key: anchored ?? kept.key + keyOffset };
         // the last item starting at or before the kept entry holds it
-        let at = -1;
-        for (let i = 0; anchored !== -1 && i < items.length && keyIndex(items[i].key) <= place.key; i++) {
-            at = i;
-        }
+        const at = anchored === -1 ? -1 : itemHolding(items, place.key);
         if (at < 0) {
             // kept above the lines read so far (the first read is the transcript's last few dozen lines): wait for the
             // fill that follows it (catchingUp), then read earlier; this runs again when they bring items
@@ -1987,8 +2084,14 @@ export function ChatConversation({
             return;
         }
         placedFor.current = placeId;
-        // the last drawn item starting at or before the kept entry: a line that draws nothing has no element to scroll to
-        const drawnAt = drawnVisible.filter((it) => keyIndex(it.key) <= place.key).length - 1;
+        // the last drawn item starting at or before the kept entry: a line that draws nothing has no element to scroll to. Its
+        // place among the drawn items counts the links to side chats before it, which are rows of their own
+        let drawnAt = -1;
+        drawnVisible.forEach((it, n) => {
+            if (!isBtwLink(it) && keyIndex(it.key) <= place.key) {
+                drawnAt = n;
+            }
+        });
         const el =
             drawnAt >= 0
                 ? rootRef.current?.querySelectorAll<HTMLElement>(":scope > [data-chat-item]")[drawnAt]
@@ -2162,9 +2265,15 @@ export function ChatConversation({
             const drawn = root.querySelectorAll<HTMLElement>(":scope > [data-chat-item]");
             const box = scroller.getBoundingClientRect();
             const viewTop = box.top;
-            const at = firstItemBelow(drawn.length, (i) => drawn[i].getBoundingClientRect().bottom, viewTop);
+            const below = firstItemBelow(drawn.length, (i) => drawn[i].getBoundingClientRect().bottom, viewTop);
+            // a link to a side chat holds no entry to keep a place by: the item before it is kept, and the offset reaches
+            // down from that one's top over the rows between
+            let at = below;
+            while (at >= 0 && at < drawn.length && isBtwLink(live.current[at])) {
+                at--;
+            }
             const item = live.current[at];
-            if (at >= drawn.length || item == null) {
+            if (below >= drawn.length || at < 0 || item == null) {
                 return;
             }
             keepTranscriptPlace(placeId, {
@@ -2201,6 +2310,15 @@ export function ChatConversation({
     const forkRef = useRef<((p: ForkPoint) => void) | null>(null);
     forkRef.current = canFork ? (p) => forkFromChat(model!, agent!, p) : null;
     const forkHere = useCallback((p: ForkPoint) => forkRef.current?.(p), []);
+    // a /btw's link opens its side chat in this agent's Ask tab, through a ref for the same reason
+    const sideChatRef = useRef<{ agentId: string; blockId: string } | null>(null);
+    sideChatRef.current = agent?.blockId != null ? { agentId: agent.id, blockId: agent.blockId } : null;
+    const openSideChat = useCallback((chatId: string) => {
+        const at = sideChatRef.current;
+        if (at != null) {
+            showSideChat(at.agentId, at.blockId, chatId);
+        }
+    }, []);
     // the card of a finished turn's files opens a file in the rail, in a tab of its own beside the terminal, and See all
     // the Diff on the agent's working tree (a relative path with no cwd to read it against falls back to the Diff on it);
     // only with the cockpit and the agent around (a transcript of an ended session has nothing to open them in), through
@@ -2428,10 +2546,12 @@ export function ChatConversation({
                         <BubbleCopy
                             text={copyText}
                             align="left"
+                            at={part.at}
                             onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
                             onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
                             judgeFrom={judgeParts.get(key)}
                             unreadFrom={item.key}
+                            listenFrom={p === item.parts.map((q) => q.kind).lastIndexOf("prose") ? item.key : undefined}
                         />
                     </div>
                 );
@@ -2538,6 +2658,7 @@ export function ChatConversation({
                         onOpenTerminal={onOpenTerminal != null ? openTerminal : undefined}
                         onFork={canFork ? forkHere : undefined}
                         onAddInitiative={canAddInitiative ? addToInitiative : undefined}
+                        onOpenSideChat={openSideChat}
                     />
                 );
                 // a message that moved the agent to another chunk opens that chunk's stretch of the conversation; the tab's
@@ -2729,16 +2850,21 @@ export function ChatConversation({
         rule != null && rule.n > 0 && key === rule.key
             ? [<UnreadRule key="unread-rule" n={rule.n} vi={unread?.vi === true} />]
             : [];
-    const rows = visible.flatMap((item, i) => {
+    // The last item, and the one after each, as the turn before reads them: a link to a side chat (chatbtwlink.ts) stands
+    // after the agent's live turn when a /btw was typed in it, and must not end that turn (its files card, its open stretch
+    // of work, a verdict card's mode) nor count as your message following it
+    const lastKey = lastItemKey(visible);
+    const lastDrawnKey = lastItemKey(drawnVisible);
+    const rows = visible.flatMap((item) => {
         if (hiddenLine(item)) {
             return [...ruleBefore(item.key), ...endedAfter(item.key)];
         }
         const paired = pairedOf(item);
-        const last = i === visible.length - 1;
+        const last = item.key === lastKey;
         const at = drawnIndex.get(item.key) ?? 0;
-        const next = drawnVisible[at + 1];
+        const next = itemAfter(drawnVisible, at);
         const ctx: ItemCtx = {
-            lastDrawn: at === drawnVisible.length - 1,
+            lastDrawn: item.key === lastDrawnKey,
             nextIsYou: next?.kind === "you" && pairedOf(next) == null,
         };
         const folds = openedFor(opened, item.key);
@@ -2818,7 +2944,7 @@ export function ChatConversation({
                 key={item.key}
                 itemKey={item.key}
                 gap={ITEM_GAP}
-                arrive={(item.kind !== "you" || ownArrives === true) && arrived.has(item.key)}
+                arrive={(item.kind !== "you" || ownArrives === true || isBtwLink(item)) && arrived.has(item.key)}
                 className={cn(
                     "flex flex-col",
                     item.kind === "you" || item.kind === "sent" ? "items-end" : undefined,
@@ -3078,19 +3204,21 @@ export function ChatConversation({
     // own beside it, in the same Chats (a live agent's: the buttons are drawn only where judgeParts names a reply)
     return (
         <MarkUnreadContext.Provider value={unreadAgentId != null ? markUnread : null}>
-            <ChatStepsHost placed={stepLists}>
-                <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
-                    {canAddInitiative ? (
-                        <JudgeReplyHost model={model!} agent={agent!}>
-                            <ChatInitiativeHost agent={agent!} model={model!}>
-                                {body}
-                            </ChatInitiativeHost>
-                        </JudgeReplyHost>
-                    ) : (
-                        body
-                    )}
-                </ChatPairHost>
-            </ChatStepsHost>
+            <ChatListenContext.Provider value={listen}>
+                <ChatStepsHost placed={stepLists}>
+                    <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
+                        {canAddInitiative ? (
+                            <JudgeReplyHost model={model!} agent={agent!}>
+                                <ChatInitiativeHost agent={agent!} model={model!}>
+                                    {body}
+                                </ChatInitiativeHost>
+                            </JudgeReplyHost>
+                        ) : (
+                            body
+                        )}
+                    </ChatPairHost>
+                </ChatStepsHost>
+            </ChatListenContext.Provider>
         </MarkUnreadContext.Provider>
     );
 }

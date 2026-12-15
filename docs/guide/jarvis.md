@@ -130,6 +130,8 @@ Một initiative có thể chạy một mình: arcterm mở một agent riêng, 
 
 Vùng nằm giữa **Initiatives** và hàng **Ideas** / **For later**. Header: nhãn, số ý chờ, dòng `scanned Nov 24 · 210k tokens · next by Dec 1` (token của lần quét cuối; khi đang quét thì đếm token đã dùng), **Scan now**, **Go through N with an agent**, **Show only**.
 
+Các ý xếp theo project: mỗi project là một hàng gập, ghi tên project, số ý đang chờ (`1397 ideas`) và ngày của ý mới nhất (`newest Dec 14`); project có ý mới nhất đứng đầu. Bấm hàng để mở hoặc gập. Project đang mở hiện 20 ý đầu, và nút `Show 20 more · N left in <project>` thêm 20 ý nữa. Lần đầu mọi project đều gập. Project bạn đã mở vẫn mở khi bạn rời Jarvis rồi quay lại (đến khi tắt app), nhưng mỗi lần quay lại chỉ hiện lại 20 ý đầu.
+
 Mỗi ý là một hàng: câu tóm tắt một dòng (tiếng Anh), nơi nó sẽ đặt (tên initiative, hoặc `New idea · <project>`), và:
 
 - **What was said**: mở các câu trích nguyên văn (của bạn hay của Claude), phiên nguồn, ngày nói, và ngày transcript bị xóa (`transcript leaves Dec 1`); **Open session** mở phiên đó trong Library.

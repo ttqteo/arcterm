@@ -38,7 +38,7 @@ function recorder(compactError?: Error, steerError?: Error, commandError?: Error
                     throw compactError;
                 }
             },
-            btw: async (question: string) => void calls.push(["btw", question]),
+            side: async (key: string, prompt: string) => void calls.push(["side", key, prompt]),
         },
     };
 }
@@ -85,9 +85,29 @@ describe("controlMsg", () => {
         });
     });
 
-    it("reads a side question, which wins over a text on the same line", () => {
-        expect(controlMsg('{"btw":"which file?"}')).toEqual({ btw: "which file?" });
-        expect(controlMsg('{"btw":"which file?","text":"/btw which file?"}')).toEqual({ btw: "which file?" });
+    it("reads a side question with its key and its whole prompt, which wins over a text on the same line", () => {
+        expect(
+            controlMsg('{"sidekey":"m1","sideprompt":"<system-reminder>rules</system-reminder>\\n\\nwhich file?"}')
+        ).toEqual({
+            side: { key: "m1", prompt: "<system-reminder>rules</system-reminder>\n\nwhich file?" },
+        });
+        expect(controlMsg('{"sidekey":"m1","sideprompt":"which file?","text":"/btw which file?"}')).toEqual({
+            side: { key: "m1", prompt: "which file?" },
+        });
+    });
+
+    // a half-built side line is dropped whole: its text, if any, must never run as the prompt it was not meant to be
+    it("ignores a side line that holds only one of its two fields", () => {
+        expect(controlMsg('{"sidekey":"m1"}')).toBeNull();
+        expect(controlMsg('{"sideprompt":"which file?"}')).toBeNull();
+        expect(controlMsg('{"sidekey":"","sideprompt":"which file?"}')).toBeNull();
+        expect(controlMsg('{"sidekey":"m1","sideprompt":""}')).toBeNull();
+        expect(controlMsg('{"sidekey":"m1","text":"hello"}')).toBeNull();
+    });
+
+    // the side question moved from `btw` to sidekey/sideprompt: a line the cockpit no longer sends is no side question
+    it("no longer reads the old btw field", () => {
+        expect(controlMsg('{"btw":"which file?"}')).toBeNull();
     });
 
     it("ignores a line that asks for nothing", () => {
@@ -102,9 +122,25 @@ describe("deliver", () => {
     it("answers a side question on the side, mid-turn or not, never as a prompt or a command", async () => {
         const { calls, session } = recorder();
         const turn = running();
-        await deliver(session, { btw: "which file?" }, turn);
-        expect(calls).toEqual([["btw", "which file?"]]);
+        await deliver(session, { side: { key: "m1", prompt: "which file?" } }, turn);
+        expect(calls).toEqual([["side", "m1", "which file?"]]);
         expect(turn.unread).toEqual([]);
+        await deliver(session, { side: { key: "m2", prompt: "and which test?" } }, idle());
+        expect(calls).toEqual([
+            ["side", "m1", "which file?"],
+            ["side", "m2", "and which test?"],
+        ]);
+    });
+
+    // a /btw asked mid-turn is answered at once: the question must not wait in the queue behind the turn it is about
+    it("hands a side question to side at once, without waiting for the open turn", async () => {
+        const { calls, session } = recorder();
+        const turn = running();
+        const pending = deliver(session, { side: { key: "m1", prompt: "q" } }, turn);
+        // synchronous: side was called before deliver returned, and nothing was steered or submitted
+        expect(calls).toEqual([["side", "m1", "q"]]);
+        await pending;
+        expect(turn.isOpen).toBe(true);
     });
 
     it("submits plain text as a prompt", async () => {
@@ -244,7 +280,7 @@ describe("session messages", () => {
         expect(isSessionMsg({ measure: true })).toBe(true);
         expect(isSessionMsg({ mcpServer: "x", mcpEnable: false })).toBe(true);
         expect(isSessionMsg({ text: "/mcp" })).toBe(false);
-        expect(isSessionMsg({ btw: "why" })).toBe(false);
+        expect(isSessionMsg({ side: { key: "m1", prompt: "why" } })).toBe(false);
     });
 });
 

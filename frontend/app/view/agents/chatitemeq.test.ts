@@ -275,6 +275,21 @@ describe("sameChatItem", () => {
         expect(sameChatItem(items([panel])[0], items([said])[0])).toBe(false);
     });
 
+    it("tells the link to a side chat by its chat: two links of different chats differ, and a link is no plain command", () => {
+        const link = (chatId: string, question = "why"): ChatItem => ({
+            kind: "you",
+            key: "you:btw:x",
+            command: `/btw ${question}`,
+            sideChat: { chatId, question },
+        });
+        expect(sameChatItem(link("c1"), link("c1"))).toBe(true);
+        expect(sameChatItem(link("c1"), link("c2"))).toBe(false);
+        expect(sameChatItem(link("c1", "why"), link("c1", "why not"))).toBe(false);
+        // the same words typed as a command with no chat behind them
+        expect(sameChatItem(link("c1"), { kind: "you", key: "you:btw:x", command: "/btw why" })).toBe(false);
+        expect(sameChatItem({ kind: "you", key: "you:btw:x", command: "/btw why" }, link("c1"))).toBe(false);
+    });
+
     it("tells the same text under another record uuid apart: Fork from here cuts at the uuid", () => {
         const you = (uuid: string): AgentEntry => ({ kind: "user", text: "a", uuid });
         expect(sameChatItem(items([you("u1")])[0], items([you("u1")])[0])).toBe(true);
