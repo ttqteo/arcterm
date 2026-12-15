@@ -41,6 +41,9 @@ and a picture given to a line that is not big.
   row keeps the agent's status mark in view.
 - arcterm's backend holds much less memory while Usage is open: about 190 MB for the all-time view, down from about
   610 MB, and its 60-second refresh makes far less work for the garbage collector.
+- Jarvis's From your sessions groups its ideas by project, the project with the newest idea first. Click a project to
+  see its ideas, 20 at a time, with Show 20 more under them. The projects you opened stay open when you come back to
+  Jarvis.
 - In English study mode, Listen is now a speaker icon in the row of buttons under a reply, next to Copy and ⚖. It no
   longer takes a line of its own under every reply. The row stays shown while the reply is read, so Stop is easy to
   reach.
@@ -48,6 +51,8 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - The panel icon of the Agent list button in the app bar sits centered in its focus ring and hover.
+- Jarvis opens fast with thousands of ideas from your sessions. Before, it froze for several seconds each time you
+  opened it, because it drew every idea.
 
 ## 1.18.30 — 2026-12-15
 
