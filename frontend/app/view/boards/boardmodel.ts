@@ -7,6 +7,7 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { drawingData, drawingNumber, isFrame, markModelFrame } from "./boarddrawings";
 import { resolveLinks } from "./boardlinks";
+import { redrawMatches } from "./boardredraw";
 import { planSpread } from "./boardspread";
 import { turnUndo, type TurnUndo } from "./boardundo";
 
@@ -157,6 +158,13 @@ function newElement(id: string, now: number, props: Record<string, unknown>): Ex
 export interface AnswerResult {
     scene: BoardScene;
     shapeIds: string[]; // added + changed: what Show selects and the ack sends
+    // what the landing marks for a person who has not seen it (boardnewshapes.ts): the shapes it added and the ones it
+    // changed, each still on the board. Empty for a move and for a new drawing; for a redraw, the redrawn shapes that
+    // matched a replaced one are in neither list (boardredraw.ts)
+    marks: { added: string[]; changed: string[] };
+    // a redraw: each replaced shape's id → the id of the redrawn shape that took its place, so a tag waiting on the
+    // replaced one moves to it. Empty for anything but a redraw.
+    renamed: Record<string, string>;
     textIds: string[]; // text whose words or container changed: landAnswer re-measures these
     drawingId: string; // the frame the answer landed in, new or edited
     undo: TurnUndo; // what the answer did to the scene it landed on: boardundo.ts takes it back
@@ -745,6 +753,16 @@ function landEdit(
     return { elements, drawingId: frameId };
 }
 
+// The drawing's live shapes with their bound text, as clearDrawing deletes them.
+function drawingShapes(els: readonly ExcalidrawElement[], frameId: string): ExcalidrawElement[] {
+    const inside = new Set(els.filter((el) => el.frameId === frameId && !el.isDeleted).map((el) => el.id));
+    return els.filter(
+        (el) =>
+            !el.isDeleted &&
+            (inside.has(el.id) || (isBoundText(el) && inside.has((el as { containerId: string }).containerId)))
+    );
+}
+
 // An edit with a graph draws its drawing again: the drawing's live shapes go, each with its bound text, and the new
 // layout takes their top-left (an empty drawing's: inside its frame's padding). els is the caller's working copy; the
 // point the new shapes move to.
@@ -891,6 +909,8 @@ export function applyAnswer(
         return {
             scene: { ...scene, elements: els },
             shapeIds: moved,
+            marks: { added: [], changed: [] },
+            renamed: {},
             textIds: [],
             drawingId: moved[0],
             undo: turnUndo(scene.elements, els),
@@ -901,16 +921,25 @@ export function applyAnswer(
     const editing = liveFrameId(scene.elements, answer.drawingid);
     const addedIds = new Set(added.map((el) => el.id));
     const els = [...scene.elements, ...added];
+    // a redraw's shapes that stand for ones it replaces (redrawn id → replaced id), read from the drawing as it stood, with
+    // its bound text, before clearDrawing deletes it
+    const matches =
+        editing != null && answer.graph
+            ? redrawMatches(drawingShapes(scene.elements, editing), added)
+            : new Map<string, string>();
     const redrawAt = editing != null && answer.graph ? clearDrawing(els, editing, now) : null;
     const liveAt = (id: string): number => els.findIndex((el) => el.id === id && !el.isDeleted);
-    const shapeIds = added.filter((el) => !isBoundText(el)).map((el) => el.id);
+    const addedShapeIds = added.filter((el) => !isBoundText(el)).map((el) => el.id);
+    const shapeIds = [...addedShapeIds];
     const textIds: string[] = [];
     const movedIds = new Set<string>();
+    const updatedIds: string[] = [];
     for (const u of parseUpdates(answer.update)) {
         const i = liveAt(u.id);
         if (i >= 0) {
             applyUpdate(els, i, u, now, textIds);
             shapeIds.push(u.id);
+            updatedIds.push(u.id);
             if (u.x != null || u.y != null || u.width != null || u.height != null) {
                 movedIds.add(u.id);
             }
@@ -951,9 +980,20 @@ export function applyAnswer(
         pushNeighbours(room, landed.drawingId, now);
     }
     const final = answer.model ? markModelFrame(room, landed.drawingId, now) : room;
+    // what an edit marks: what it added, less the redrawn shapes that matched a replaced one, and what it updated that it
+    // did not add; a new drawing marks nothing, its dot says the whole drawing is new
+    const marks =
+        editing == null
+            ? { added: [], changed: [] }
+            : {
+                  added: addedShapeIds.filter((id) => liveAt(id) >= 0 && !matches.has(id)),
+                  changed: [...new Set(updatedIds)].filter((id) => liveAt(id) >= 0 && !addedIds.has(id)),
+              };
     return {
         scene: { ...scene, elements: final },
         shapeIds: [...new Set(shapeIds)].filter((id) => liveAt(id) >= 0),
+        marks,
+        renamed: Object.fromEntries([...matches].map(([redrawnId, replacedId]) => [replacedId, redrawnId])),
         textIds: changedText,
         drawingId: landed.drawingId,
         undo: turnUndo(scene.elements, final),

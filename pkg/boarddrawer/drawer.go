@@ -283,12 +283,14 @@ func (d *Drawer) startOwn(b Board, fn func(*wshrpc.BoardTalk) (*wshrpc.BoardTurn
 
 // Landing is what the frontend reports of a drawing it applied to the board: the shapes it added or changed, its undo
 // snapshot (JSON text, opaque here), and what the landing's last check did (Spread shapes moved so none sits on
-// another, Overlaps it could not move apart).
+// another, Overlaps it could not move apart). Marks is what the landing marks as new or changed, which the turn keeps
+// beside ShapeIds: an empty one when it marks nothing, nil when the ack carried none.
 type Landing struct {
 	ShapeIds []string
 	Undo     string
 	Spread   int
 	Overlaps []string
+	Marks    *wshrpc.BoardShapeMarks
 }
 
 // Answered is the ack: the frontend applied the turn's drawing to the board (l). The turn is answered, and the board
@@ -311,7 +313,7 @@ func (d *Drawer) Answered(b Board, turnId string, l Landing) error {
 			return fmt.Errorf("this turn is %s, not waiting for its drawing to land", t.State)
 		}
 		t.State, t.Reason, t.ShapeIds, t.AnsweredTs = StateAnswered, "", slices.Clone(l.ShapeIds), now
-		t.Spread, t.Overlaps = l.Spread, slices.Clone(l.Overlaps)
+		t.Spread, t.Overlaps, t.Marks = l.Spread, slices.Clone(l.Overlaps), cloneMarks(l.Marks)
 		if l.Undo == "" {
 			talk.Undo = nil
 		} else {
@@ -865,6 +867,16 @@ func failTurn(t *wshrpc.BoardTurn, reason string) {
 // clearDrawing forgets what a turn's drawing was.
 func clearDrawing(t *wshrpc.BoardTurn) {
 	t.Title, t.Added, t.Changed, t.Removed, t.ShapeIds, t.Spread, t.Overlaps = "", 0, 0, 0, nil, 0, nil
+	t.Marks = nil
+}
+
+// cloneMarks is a copy of m that shares nothing with it: nil stays nil, and an empty marks stays an empty, non-nil one
+// (a landing that marked nothing, told from a turn that has none).
+func cloneMarks(m *wshrpc.BoardShapeMarks) *wshrpc.BoardShapeMarks {
+	if m == nil {
+		return nil
+	}
+	return &wshrpc.BoardShapeMarks{Added: slices.Clone(m.Added), Changed: slices.Clone(m.Changed)}
 }
 
 // landed releases the board's running turn from waiting for its drawing, once turnId is the turn it runs.

@@ -3,7 +3,7 @@
 
 // Delete a board from Library → Boards: wavesrv moves its drawing, talk and answers into ~/.arc/trash, purged after 7
 // days (BoardDeleteCommand), and refuses while a turn is drawing on it. Whatever showed the board lets it go: the stage
-// it stood on, Library's open board, the tree's hidden entry, its unread drawings. The lists reload on the board:update the delete sends.
+// it stood on, Library's open board, the tree's hidden entry, its unread drawings and the new shapes kept for them. The lists reload on the board:update the delete sends.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -13,9 +13,10 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
 import type { GridModel } from "../agents/gridstore";
 import { boardKey, openBoardsAtom, type BoardSplit } from "../boards/boardentries";
+import { dropBoardNewShapes } from "../boards/boardnewshapes";
 import { closeBoard, unhide } from "../boards/boardsplitstore";
 import { dropBoard } from "../boards/boardunread";
-import { updateBoardUnread } from "../boards/boardunreadstore";
+import { updateBoardNewShapes, updateBoardUnread } from "../boards/boardunreadstore";
 import { libraryBoardSelAtom } from "./librarystore";
 
 export const DELETE_BOARD_LABEL = "Delete board";
@@ -52,6 +53,7 @@ export function letGo(model: GridModel, ref: BoardSplit): void {
     }
     unhide(ref);
     updateBoardUnread((state) => dropBoard(state, key));
+    updateBoardNewShapes((state) => dropBoardNewShapes(state, key));
 }
 
 export function confirmDeleteBoard(model: GridModel, ref: BoardSplit, name: string): void {
