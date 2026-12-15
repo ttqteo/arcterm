@@ -25,6 +25,30 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A real safeguards flag keeps a judge's or worker's row reading working** (`wshserver_safeguards.go`
+  `safeguardsRetryAsWorking`; the unit tests and the `agent-readings` scenario hand wavesrv a made-up transcript and a
+  published Notification, so no real Claude Code flag, no real Notification hook and no real fallback model was run).
+  The next time Claude's safeguards stop a reply in a judge or a worker (Chat shows "safeguards stopped the response
+  above · continuing once with that noted"), watch its row, the agent's header and Chat through the retry and the move to
+  the fallback model: all of them read working, never "judge is asking you", "asking" or "Waiting on you in the
+  terminal". If one reads asking, wavesrv's `waveapp.log` has a line `agent status: … now asking|waiting … from hook …`
+  naming the report that did it.
+- [ ] (arcterm) **A real /compact drops the header's context at once** (`wshcmd-agenthook.go` `lastCompactTokens`,
+  `wshserver_compacttokens.go`, `liveagents.ts` `usageAfterCompaction`; the unit tests and the `agent-readings` scenario
+  hand it a made-up transcript and a published SessionStart, so no real `compact_boundary` record was read, and a
+  SessionStart hook that runs before Claude Code has flushed the boundary to disk was not seen; it also covers the ring
+  under Chat's input, which parts 11 and 12 list as `contextPctNow`). In a Claude agent with a large context, type
+  `/compact`: when it finishes, the agent header's context, the details rail's context line and the ring under Chat's
+  input drop together to the size the Compacted divider says was kept ("N → M tokens"), before the next reply, and read
+  the measured size again after the agent's first tool call. If they stay at the old size until then, the hook read the
+  transcript before the boundary was written and reported no size.
+- [ ] (arcterm) **A nested interactive claude started through a pipe leaves the agent alone** (`pkg/agentobserve/nested.go`
+  `nestedSession`; Windows only; the unit tests hand it chains and the `CLAUDE_CODE_EXECPATH` value, so no real Git Bash
+  pipeline, no real hook environment and no real process walk was run). From a Claude agent's Git Bash in arcterm, have
+  the agent start an interactive claude the way its tool would, `timeout 120 claude … | cat` (no `-p`, a short prompt
+  into it or a `--resume` of any session) and let that session run a turn. The agent's row keeps its own state and title
+  (never idle under the nested session's title), Chat keeps the agent's own conversation with your message not stuck at
+  Sending…, and the agent's `wsh agentctl` stream is still there once the nested claude ends.
 - [ ] (arcterm) **Verify's failed Skip and Undo say so in the row** (`railverify.tsx` `skip`, `verifystore.ts` `skipVerify`;
   scenario `rail-verify` step 5 refuses one skip in the page and reads the message, but the run that wrote it starts no CDP,
   so the step has not run yet). Run `task verify:ui -- rail-verify`: step 5's `5-skip-failed` shot shows the no-result row

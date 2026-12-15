@@ -482,6 +482,98 @@ func TestReadSafeguardSwitchPastTheTail(t *testing.T) {
 	}
 }
 
+// a compaction's boundary record, as Claude Code writes it (compactMetadata trimmed to the fields that matter here)
+func compactBoundaryRecord(postTokens string) string {
+	return `{"type":"system","subtype":"compact_boundary","content":"Conversation compacted","compactMetadata":{"trigger":"manual","preTokens":284425,` +
+		postTokens + `"durationMs":39805}}`
+}
+
+// the newest compact_boundary record's postTokens is what the compaction left; none, or one with no postTokens, is 0
+func TestLastCompactTokens(t *testing.T) {
+	older := compactBoundaryRecord(`"postTokens":22950,`)
+	newer := compactBoundaryRecord(`"postTokens":14000,`)
+	noTokens := compactBoundaryRecord("")
+	reply := `{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"ok"}]}}`
+	// text that only talks about the record is no record
+	talk := `{"type":"user","message":{"content":"the \"compact_boundary\" record holds \"postTokens\":99"}}`
+	// a row of another type with the same subtype is not a boundary (cache-core.ts starts over only at a system row)
+	notSystem := `{"type":"attachment","subtype":"compact_boundary","compactMetadata":{"postTokens":77}}`
+	cases := []struct {
+		name  string
+		lines []string
+		want  int
+	}{
+		{"the newest of two boundaries", []string{older, reply, newer, reply}, 14000},
+		{"one boundary", []string{reply, older}, 22950},
+		{"no boundary", []string{reply, reply}, 0},
+		{"no lines", nil, 0},
+		{"blank lines", []string{"", ""}, 0},
+		{"the newest boundary names no postTokens", []string{older, noTokens}, 0},
+		{"talk about the record is skipped", []string{newer, talk}, 14000},
+		{"a row of another type is skipped", []string{newer, notSystem}, 14000},
+		{"a half-written line is skipped", []string{newer, `{"type":"system","subtype":"compact_bound`}, 14000},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := lastCompactTokens(c.lines); got != c.want {
+				t.Fatalf("lastCompactTokens = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+// a compaction writes its summary and the files it keeps right after the boundary (143 KB at the median over 411
+// compactions, 386 KB at most), so the boundary sits well past the usual 64 KB tail when SessionStart reports
+func TestCompactTokensForReadsPastTheUsualTail(t *testing.T) {
+	filler := `{"type":"user","isCompactSummary":true,"message":{"content":"` + strings.Repeat("s", 4000) + `"}}`
+	lines := []string{compactBoundaryRecord(`"postTokens":14000,`)}
+	for len(strings.Join(lines, "\n")) < 400*1024 {
+		lines = append(lines, filler)
+	}
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	compact := ccHookEvent{HookEventName: "SessionStart", Source: "compact"}
+	if got := compactTokensFor(compact, "claude", "", path); got != 14000 {
+		t.Fatalf("compactTokensFor = %d, want 14000 from a boundary 400 KB before the end", got)
+	}
+}
+
+// only the SessionStart of a compaction carries the size: a start, a resume, a /clear and every other hook do not,
+// and neither does a report that is not Claude Code's own or names no transcript
+func TestCompactTokensFor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(path, []byte(compactBoundaryRecord(`"postTokens":14000,`)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name         string
+		ev           ccHookEvent
+		agent, shade string
+		path         string
+		want         int
+	}{
+		{"SessionStart after a compaction", ccHookEvent{HookEventName: "SessionStart", Source: "compact"}, "claude", "", path, 14000},
+		{"SessionStart of a start", ccHookEvent{HookEventName: "SessionStart", Source: "startup"}, "claude", "", path, 0},
+		{"SessionStart of a resume", ccHookEvent{HookEventName: "SessionStart", Source: "resume"}, "claude", "", path, 0},
+		{"SessionStart of a /clear", ccHookEvent{HookEventName: "SessionStart", Source: "clear"}, "claude", "", path, 0},
+		{"a Notification", ccHookEvent{HookEventName: "Notification", Source: "compact"}, "claude", "", path, 0},
+		{"a Stop", ccHookEvent{HookEventName: "Stop"}, "claude", "", path, 0},
+		{"the opencode plugin", ccHookEvent{HookEventName: "SessionStart", Source: "compact"}, "opencode", "", path, 0},
+		{"a shadow transcript", ccHookEvent{HookEventName: "SessionStart", Source: "compact"}, "claude", path, path, 0},
+		{"no transcript", ccHookEvent{HookEventName: "SessionStart", Source: "compact"}, "claude", "", "", 0},
+		{"a transcript that is not there", ccHookEvent{HookEventName: "SessionStart", Source: "compact"}, "claude", "", filepath.Join(t.TempDir(), "gone.jsonl"), 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := compactTokensFor(c.ev, c.agent, c.shade, c.path); got != c.want {
+				t.Fatalf("compactTokensFor = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
 func TestReadLastTitleMissing(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "t.jsonl")

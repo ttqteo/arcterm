@@ -19,6 +19,7 @@ import { flattenVisualOrder } from "@/app/view/agents/session-models/sessionview
 import { getCommandRunningAtom, getLastCommandAtom } from "@/app/view/term/lastcommand";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { getAgentAskAtom } from "./agentaskstore";
+import { usageAfterCompaction } from "./agentrailmodel";
 import { rosterStatus, sleepingOf } from "./agentsleep";
 import {
     agentVMFromInput,
@@ -107,7 +108,9 @@ export const liveAgentBaseAtom: Atom<AgentVM[]> = atom((get) => {
             },
             now
         );
-        vm.usage = get(getAgentUsageAtom(row.termBlockOref));
+        // the usage atom is the mod's last measure, which still holds the pre-compaction count until the next reply:
+        // the status carries what a compaction left, so every meter that reads vm.usage shows it
+        vm.usage = usageAfterCompaction(get(getAgentUsageAtom(row.termBlockOref)), status.compacttokens);
         const ask = liveAsk(get(getAgentAskAtom(row.termBlockOref)), vm.sleeping);
         agents.push(withAsk(vm, ask, now));
     }

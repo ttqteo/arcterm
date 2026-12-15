@@ -49,6 +49,15 @@ and a picture given to a line that is not big.
 - With Auto sort on in By work, an agent the model keeps leaving out of every block is now asked about at most six
   times, then stays in Other until arcterm restarts. Before, it cost a model call every half hour for as long as the
   agent was on screen. A missing Background AI key does not count toward the six.
+- On Windows, a Claude session an agent opens inside its own terminal, through a pipe or `timeout`, no longer takes over
+  that agent's row and Chat. Before, the agent could read idle under the other session's title, and Chat showed the
+  other conversation in place of the agent's own.
+- An agent whose reply Claude's safeguards stopped now reads working while Claude retries it or moves to the fallback
+  model, not asking. Before, a judge's row said it was asking you, the header said asking, and Chat showed "Waiting on
+  you in the terminal" until the fallback model's reply came.
+- The agent header's context and the details rail's Context now drop to what a compaction left right after it, as Chat's
+  input ring already did. Before, they kept the old count until the agent's next reply.
+
 ### Changed
 
 - A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
