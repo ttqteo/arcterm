@@ -328,26 +328,42 @@ func TestAskThirdQuestionWaitsForASlot(t *testing.T) {
 		t.Fatal("a third call started while two were running")
 	case <-time.After(150 * time.Millisecond):
 	}
-	if m := stored(t, store, "blk-c", ids["blk-c"]); m.State != wshrpc.SideChatState_Queued || m.StartTs != 0 {
-		t.Errorf("the third question is %+v, want it queued with no start", m)
+	// The turns take their slots in whatever order the scheduler runs them, not the order asked, so the question left
+	// waiting is whichever one has not started: exactly one of the three.
+	var waiting string
+	for _, blk := range []string{"blk-a", "blk-b", "blk-c"} {
+		m := stored(t, store, blk, ids[blk])
+		if m.State != wshrpc.SideChatState_Queued {
+			continue
+		}
+		if waiting != "" {
+			t.Fatalf("%s and %s are both queued while only one slot of %d is taken", waiting, blk, Parallel)
+		}
+		waiting = blk
+		if m.StartTs != 0 {
+			t.Errorf("the waiting question is %+v, want no start", m)
+		}
+		if got := rec.states(ids[blk]); !reflect.DeepEqual(got, []string{wshrpc.SideChatState_Queued}) {
+			t.Errorf("states published for the waiting question: %v, want only queued", got)
+		}
 	}
-	if got := rec.states(ids["blk-c"]); !reflect.DeepEqual(got, []string{wshrpc.SideChatState_Queued}) {
-		t.Errorf("states published for the third question: %v, want only queued", got)
+	if waiting == "" {
+		t.Fatal("no question is queued, want one waiting for a slot")
 	}
 
 	release <- struct{}{}
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the third call never started after a slot freed")
+		t.Fatal("the waiting call never started after a slot freed")
 	}
 	release <- struct{}{}
 	release <- struct{}{}
 	for _, id := range ids {
 		waitEnd(t, rec, id)
 	}
-	if got := rec.states(ids["blk-c"]); !reflect.DeepEqual(got, []string{wshrpc.SideChatState_Queued, wshrpc.SideChatState_Answering, wshrpc.SideChatState_Done}) {
-		t.Errorf("states published for the third question: %v", got)
+	if got := rec.states(ids[waiting]); !reflect.DeepEqual(got, []string{wshrpc.SideChatState_Queued, wshrpc.SideChatState_Answering, wshrpc.SideChatState_Done}) {
+		t.Errorf("states published for the waiting question: %v", got)
 	}
 }
 
