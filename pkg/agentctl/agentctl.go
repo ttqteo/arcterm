@@ -19,14 +19,18 @@ const queueSize = 16
 // MidTurn asks for Text to join the turn the session is running, as typed
 // text would, instead of waiting for it to end. Btw is a side question (Chat's /btw), which wins over both:
 // the mod answers it from the session's own context and writes the answer as a notice the model never reads.
-// Measure asks the mod to publish a session snapshot (`wsh claudesession set`) at once, sending nothing into the
-// session. McpServer asks the mod to run /mcp enable (McpEnable) or disable on that server at once, never as a prompt.
+// SideKey is a side chat's question for the session's fork: the mod forks SidePrompt verbatim (wavesrv wrote the whole
+// prompt) and hands the answer back keyed by SideKey (`wsh sidechat end`), writing nothing into the session; it too wins
+// over Text. Measure asks the mod to publish a session snapshot (`wsh claudesession set`) at once, sending nothing into
+// the session. McpServer asks the mod to run /mcp enable (McpEnable) or disable on that server at once, never as a prompt.
 type Msg struct {
 	Text       string
 	Compact    string
 	CompactNow bool
 	MidTurn    bool
 	Btw        string
+	SideKey    string
+	SidePrompt string
 	Measure    bool
 	McpServer  string
 	McpEnable  bool
@@ -34,7 +38,7 @@ type Msg struct {
 
 // isPrompt is whether msg runs Text as a prompt: what Msg's doc says wins over Text is absent.
 func (msg Msg) isPrompt() bool {
-	return msg.Text != "" && msg.Compact == "" && msg.Btw == "" && !msg.Measure && msg.McpServer == ""
+	return msg.Text != "" && msg.Compact == "" && msg.Btw == "" && msg.SideKey == "" && !msg.Measure && msg.McpServer == ""
 }
 
 var (

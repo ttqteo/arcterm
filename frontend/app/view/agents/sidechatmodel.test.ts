@@ -119,6 +119,7 @@ describe("stateLine", () => {
 
 describe("threadBusy", () => {
     const thread = (...states: string[]): SideChatThread => ({
+        id: "b1",
         blockid: "b1",
         ts: 1,
         messages: states.map((state, i) => msg({ id: `m${i}`, state })),
@@ -143,6 +144,7 @@ describe("threadBusy", () => {
 describe("applyUpdate", () => {
     const upd = (over: Partial<SideChatUpdateData>): SideChatUpdateData => ({
         blockid: "b1",
+        chatid: "b1",
         msgid: "m1",
         state: "answering",
         ...over,

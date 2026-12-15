@@ -43,6 +43,30 @@ func TestAgentControlStreamsWhatIsSentUntilTheCallerLeaves(t *testing.T) {
 	}
 }
 
+// a side chat's fork rides the control stream as sidekey + sideprompt, apart from text and btw (which an older mod would
+// run as a prompt or answer as a notice)
+func TestAgentControlStreamsASideQuestionByItsKey(t *testing.T) {
+	const blockId = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	oref := waveobj.MakeORef(waveobj.OType_Block, blockId).String()
+	ch := (&WshServer{}).AgentControlCommand(ctx, wshrpc.CommandAgentControlData{ORef: oref})
+	if !agentctl.Send(blockId, agentctl.Msg{SideKey: "msg-1", SidePrompt: "the rules, then: which file?"}) {
+		t.Fatalf("the open stream did not take the side question")
+	}
+	select {
+	case msg := <-ch:
+		if msg.Error != nil || msg.Response.SideKey != "msg-1" || msg.Response.SidePrompt != "the rules, then: which file?" {
+			t.Fatalf("got %+v", msg)
+		}
+		if msg.Response.Text != "" || msg.Response.Btw != "" {
+			t.Fatalf("the side question also came as text or btw: %+v", msg.Response)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("nothing streamed")
+	}
+}
+
 func TestAgentBtwGoesToTheSessionsModAsASideQuestion(t *testing.T) {
 	const blockId = "8c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
 	ctx, cancel := context.WithCancel(context.Background())
