@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 
 - A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
   so it no longer looks like a file of the project; a file inside the project still shows only its name.
+- A brainstorm's Decided so far column beside the agent now opens at about a third of the window instead of a narrow
+  300px, so its answers and reasons wrap less. Drag its edge to change it; arcterm remembers the width you leave it at.
 
 ### Fixed
 
