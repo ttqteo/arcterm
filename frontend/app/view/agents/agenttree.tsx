@@ -455,8 +455,12 @@ export const rowSelectionAtom = atom<RowSelection>(NO_ROW_SELECTION) as Primitiv
 // `waitForChat`: a click on the row, which waits for the agent's Chat to have its first read before it draws, the old
 // agent staying on screen (transcriptviewcache.ts chatReady). Other callers move the focus with no wait: what they do
 // next may read it.
+// `alone`: the agent to show alone once the focus is on it (a double-click on a bubble of the board in front,
+// boardbubbles.ts aloneOnDoubleClick). It is written with the focus, in the same transition, after pickFromTree's own mark:
+// written by the caller after this returns, it would land before the focus does (the switch waits for the Chat's read, or
+// draws in a transition), and the Agent surface lets a mark lapse while the focus it names has not drawn.
 const PICK_CONVERSATION_FRAMES = 150;
-export function selectAgentRow(model: AgentsViewModel, id: string, waitForChat = false): void {
+export function selectAgentRow(model: AgentsViewModel, id: string, waitForChat = false, alone?: string): void {
     switchFocus(
         model,
         id,
@@ -468,6 +472,9 @@ export function selectAgentRow(model: AgentsViewModel, id: string, waitForChat =
             globalStore.set(model.focusReplyAtom, false);
             globalStore.set(focusSubagentAtom, null);
             showTerminal();
+            if (alone !== undefined) {
+                globalStore.set(bubbleAloneAtom, alone);
+            }
         },
         waitForChat ? chatReadyFor(model, id) : undefined
     );
@@ -2140,10 +2147,8 @@ function ParentRow({
                   globalStore.set(model.typingFollowsAtom, agent.id);
                   // and its Chat to the end of the conversation (a click alone keeps the place it was read at)
                   requestChatJump(agent.id);
-                  select();
-                  if (alone !== undefined) {
-                      globalStore.set(bubbleAloneAtom, alone);
-                  }
+                  // the mark goes with the switch's own writes (selectAgentRow): the focus may still be drawing
+                  selectAgentRow(model, agent.id, true, alone);
               }
           }
         : undefined;
