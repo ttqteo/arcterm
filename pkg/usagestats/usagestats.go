@@ -79,6 +79,16 @@ type Bucket struct {
 // kept (agentobserve.CountsInUsage): its turns are the person's spend on the board's project.
 func extractClaude(lines []string) []Record {
 	var out []Record
+	// a file repeats one model and one cwd on every line, and the parse cache keeps every record: one copy of each
+	// string a file, not one a record
+	same := map[string]string{}
+	intern := func(s string) string {
+		if v, ok := same[s]; ok {
+			return v
+		}
+		same[s] = s
+		return s
+	}
 	for _, line := range lines {
 		var rec struct {
 			Type       string `json:"type"`
@@ -122,10 +132,10 @@ func extractClaude(lines []string) []Record {
 			c1h = rec.Message.Usage.CacheCreation.Ephemeral1h
 		}
 		out = append(out, Record{
-			ID: id, TS: ts, Harness: "claude", Provider: "anthropic", Model: rec.Message.Model,
+			ID: id, TS: ts, Harness: "claude", Provider: "anthropic", Model: intern(rec.Message.Model),
 			Input: rec.Message.Usage.InputTokens, Output: rec.Message.Usage.OutputTokens,
 			CacheRead: rec.Message.Usage.CacheReadInputTokens, CacheCreate: rec.Message.Usage.CacheCreationInputTokens,
-			CacheCreate1h: c1h, Cwd: rec.Cwd,
+			CacheCreate1h: c1h, Cwd: intern(rec.Cwd),
 		})
 	}
 	return out
@@ -268,30 +278,49 @@ func isOpencodeShadowPath(path string) bool {
 // A tie (a resumed session's file carrying its parent's messages again) keeps the earliest copy, then the lesser
 // session, so the record kept and the order out do not depend on the order the files were read.
 func dedupe(records []Record) []Record {
-	byKey := map[string]Record{}
-	var keys []string // first-seen order
-	var out []Record
-	for _, r := range records {
-		if r.ID == "" {
-			out = append(out, r)
-			continue
-		}
-		cur, ok := byKey[r.ID]
-		if !ok {
-			keys = append(keys, r.ID)
-		}
-		if !ok || keepsOver(r, cur) {
-			byKey[r.ID] = r
-		}
-	}
-	for _, k := range keys {
-		out = append(out, byKey[k])
+	refs := dedupedRefs([][]Record{records}, nil)
+	out := make([]Record, len(refs))
+	for i, r := range refs {
+		out[i] = *r
 	}
 	return out
 }
 
+// dedupedRefs is dedupe over the records of each file that keep accepts (nil: all), as pointers into perFile: the
+// same records in the same order, keyless first, with none copied. A warm all-time scan dedupes ~330k cached records
+// of 200 B each minute Usage refreshes, and copying them (into one slice, then into the dedupe map, then out) was
+// most of wavesrv's garbage while Usage is open.
+func dedupedRefs(perFile [][]Record, keep func(file int, r *Record) bool) []*Record {
+	n := 0
+	for _, recs := range perFile {
+		n += len(recs)
+	}
+	slotOf := make(map[string]int, n)
+	var keyless, kept []*Record // kept: per ID in first-seen order, the copy kept
+	for i, recs := range perFile {
+		for j := range recs {
+			r := &recs[j]
+			if keep != nil && !keep(i, r) {
+				continue
+			}
+			if r.ID == "" {
+				keyless = append(keyless, r)
+				continue
+			}
+			slot, ok := slotOf[r.ID]
+			if !ok {
+				slotOf[r.ID] = len(kept)
+				kept = append(kept, r)
+			} else if keepsOver(r, kept[slot]) {
+				kept[slot] = r
+			}
+		}
+	}
+	return append(keyless, kept...)
+}
+
 // keepsOver reports whether r replaces cur as the copy of their ID dedupe keeps.
-func keepsOver(r, cur Record) bool {
+func keepsOver(r, cur *Record) bool {
 	if r.Output != cur.Output {
 		return r.Output > cur.Output
 	}
@@ -305,17 +334,32 @@ func keepsOver(r, cur Record) bool {
 // classes, reported cost (preserving presence), and a message count. Records with model "<synthetic>"
 // (Claude's non-billable internal turns) are dropped here so they never reach the wire.
 func bucket(records []Record) []Bucket {
-	type key struct{ harness, provider, model, day, session string }
+	refs := make([]*Record, len(records))
+	for i := range records {
+		refs[i] = &records[i]
+	}
+	return bucketRefs(refs)
+}
+
+// bucketRefs is bucket over pointers to the records, so a scan buckets the parse cache's records without copying them.
+func bucketRefs(records []*Record) []Bucket {
+	// the day is keyed as numbers and formatted once a bucket: formatting it for each record was a string per record
+	type key struct {
+		harness, provider, model, session string
+		year, day                         int
+		month                             time.Month
+	}
 	m := map[key]*Bucket{}
 	for _, r := range records {
 		if r.Model == "<synthetic>" {
 			continue
 		}
-		day := r.TS.Local().Format("2006-01-02")
-		k := key{r.Harness, r.Provider, r.Model, day, r.Session}
+		local := r.TS.Local()
+		y, mo, d := local.Date()
+		k := key{r.Harness, r.Provider, r.Model, r.Session, y, d, mo}
 		b := m[k]
 		if b == nil {
-			b = &Bucket{Harness: r.Harness, Provider: r.Provider, Model: r.Model, Day: day, Session: r.Session}
+			b = &Bucket{Harness: r.Harness, Provider: r.Provider, Model: r.Model, Day: local.Format("2006-01-02"), Session: r.Session}
 			m[k] = b
 		}
 		b.Input += r.Input
@@ -638,13 +682,26 @@ func parseFiles(files []scanFile) []Record {
 }
 
 // parseFilesWith is parseFiles on at most workers files at once (<= 0: one per core).
+// The records are counted first and copied once into a slice of that size: growing it by appends made several
+// copies of every record.
 func parseFilesWith(files []scanFile, workers int) []Record {
-	var records []Record
-	for i, recs := range parseEachWith(files, workers) {
-		cutoff := files[i].cutoff
-		for _, r := range recs {
-			if cutoff.IsZero() || !r.TS.Before(cutoff) {
-				records = append(records, r)
+	perFile := parseEachWith(files, workers)
+	keeps := func(r *Record, cutoff time.Time) bool {
+		return cutoff.IsZero() || !r.TS.Before(cutoff)
+	}
+	n := 0
+	for i, recs := range perFile {
+		for j := range recs {
+			if keeps(&recs[j], files[i].cutoff) {
+				n++
+			}
+		}
+	}
+	records := make([]Record, 0, n)
+	for i, recs := range perFile {
+		for j := range recs {
+			if keeps(&recs[j], files[i].cutoff) {
+				records = append(records, recs[j])
 			}
 		}
 	}
@@ -716,7 +773,20 @@ func parseFile(f scanFile) fileParse {
 		}
 	}
 	p.title = clipTitle(p.title)
+	// the parse cache keeps these for wavesrv's life: no spare room left over from the appends that built them
+	p.records, p.big = trimmed(p.records), trimmed(p.big)
 	return p
+}
+
+// trimmed is s in a backing array of its own length, s itself when it has no spare room.
+func trimmed[T any](s []T) []T {
+	if cap(s) == len(s) {
+		return s
+	}
+	if len(s) == 0 {
+		return nil
+	}
+	return append([]T(nil), s...)
 }
 
 // codexCwd returns the cwd on a rollout's session_meta line.
@@ -915,13 +985,11 @@ func scanRootsWith(claudeRoot, codexRoot, opencodeRoot, piRoot, agyRoot string, 
 	files = append(files, walkAgyFiles(agyRoot, since)...)
 	// a transcript modified inside the window still holds every earlier turn of its session, so the
 	// modtime prune alone let a long-running session pull days from before the window into it
-	var records []Record
-	for _, r := range parseFilesWith(files, workers) {
-		if since.IsZero() || !r.TS.Before(since) {
-			records = append(records, r)
-		}
-	}
-	buckets := bucket(dedupe(records))
+	perFile := parseEachWith(files, workers)
+	buckets := bucketRefs(dedupedRefs(perFile, func(i int, r *Record) bool {
+		cutoff := files[i].cutoff
+		return (cutoff.IsZero() || !r.TS.Before(cutoff)) && (since.IsZero() || !r.TS.Before(since))
+	}))
 	return buckets, sessionMetas(buckets, files)
 }
 
