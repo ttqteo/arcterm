@@ -130,6 +130,7 @@ import { RailAskPane, useAskSending } from "./railaskpane";
 import { RailBrainstormPane } from "./railbrainstormpane";
 import { endedChangesBody, finishedNote, otherLanded, splitFinished } from "./railchangesmodel";
 import { RailChangesHunks } from "./railchangespane";
+import { sessionRangeFor, viewSource, type RailChangesView } from "./railchangesview";
 import { RailCommitBox, RailCommitFiles } from "./railcommitbox";
 import {
     commitRange,
@@ -1090,6 +1091,25 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const onBranch = changesRange === "branch" && branchDiff != null;
     const changes = (onBranch ? branchDiff.changes.files : railState?.changes?.files) ?? [];
     const { shown: shownFiles } = capFiles(changes, RailFilesCap);
+    // what the live Changes tab reads (railchangesview.ts): the Branch view, or the session's list; null without a folder
+    const changesView: RailChangesView | null =
+        ended || !railState?.cwd
+            ? null
+            : onBranch
+              ? {
+                    kind: "branch",
+                    cwd: railState.cwd,
+                    mergeBase: branchDiff.ref,
+                    base: branchDiff.base,
+                    branch: railState.branch || "HEAD",
+                }
+              : {
+                    kind: "session",
+                    cwd: railState.cwd,
+                    ref: railState.ref ?? "",
+                    end: railState.end ?? "",
+                    range: sessionRangeFor(agent.id, agent.agent),
+                };
 
     const project = agentProject(lineage, agents, agent);
     // the Changes tab's where line and Commits section: the commits are the files list's own range
@@ -1481,17 +1501,14 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                                 <span className="text-[11px] tabular-nums text-muted">{listed.length}</span>
                             </div>
                         ) : null}
-                        {full && listed.length > 0 && railState.cwd ? (
+                        {full && listed.length > 0 && changesView != null ? (
                             // the Changes tab draws every file's hunks; Overview keeps its short list
                             <RailChangesHunks
                                 model={model}
                                 agentId={agent.id}
                                 files={listed}
-                                source={
-                                    onBranch
-                                        ? { cwd: railState.cwd, ref: branchDiff.ref, end: "" }
-                                        : { cwd: railState.cwd, ref: railState.ref ?? "", end: railState.end ?? "" }
-                                }
+                                view={changesView}
+                                source={viewSource(changesView)}
                                 reading={surface === "agent"}
                                 scroller={changesScrollRef}
                                 reloadKey={railState}

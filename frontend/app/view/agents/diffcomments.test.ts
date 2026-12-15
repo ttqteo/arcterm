@@ -529,6 +529,24 @@ describe("reading a batch", () => {
         expect(samePair(tree("a"), OTHER_REFS)).toBe(false);
     });
 
+    it("samePair keeps a branch-base pair apart from an untagged working-tree pair, and ties two branch pairs together", () => {
+        const tree = (ref: string, branchBase?: true): DiffPairRefs => ({
+            original: branchBase ? { kind: "ref", ref, branchBase } : { kind: "ref", ref },
+            modified: { kind: "worktree" },
+        });
+        // a Session view's note is never drawn on the Branch view, nor the reverse
+        expect(samePair(tree("mb1", true), tree("mb1"))).toBe(false);
+        expect(samePair(tree("mb1"), tree("mb1", true))).toBe(false);
+        expect(samePair(tree("mb1", true), tree("mb2"))).toBe(false);
+        // two Branch pairs across a rebase (a new merge base) still match, re-found by their quote
+        expect(samePair(tree("mb1", true), tree("mb2", true))).toBe(true);
+        expect(samePair(tree("mb1", true), tree("mb1", true))).toBe(true);
+        // a branch-base pair never matches a fixed pair
+        expect(samePair(tree("mb1", true), OTHER_REFS)).toBe(false);
+        // the moved-base tolerance between untagged pairs is unchanged
+        expect(samePair(tree("a"), tree("b"))).toBe(true);
+    });
+
     it("commentsOnPair filters by path and pair and excludes lost", () => {
         expect(commentsOnPair(b, "a.go", REFS).map((c) => c.id)).toEqual(["1"]);
         expect(commentsOnPair(b, "a.go", OTHER_REFS).map((c) => c.id)).toEqual(["2"]);
@@ -642,5 +660,33 @@ describe("a stored rename's left-side path", () => {
         expect(JSON.stringify(parseStoredComments(JSON.stringify(store))["agent:a1"].comments[0].refs)).toBe(
             JSON.stringify(refs)
         );
+    });
+
+    it("round-trips the branch-base tag, with and without a rename's path", () => {
+        for (const original of [
+            { kind: "ref", ref: "mb1", branchBase: true },
+            { kind: "ref", ref: "mb1", path: "src/old.go", branchBase: true },
+        ] as const) {
+            const refs: DiffPairRefs = { original, modified: { kind: "worktree" } };
+            const store = { "agent:a1": batch([comment({ refs })]) };
+            const back = parseStoredComments(JSON.stringify(store))["agent:a1"].comments[0].refs;
+            expect(JSON.stringify(back)).toBe(JSON.stringify(refs));
+            expect(pairKey(back)).toBe(pairKey(refs));
+        }
+    });
+
+    it("drops a branch-base tag that is not true, so a stored pair cannot match the branch's by accident", () => {
+        const raw = {
+            "agent:a1": batch([
+                comment({
+                    refs: {
+                        original: { kind: "ref", ref: "mb1", branchBase: "yes" },
+                        modified: { kind: "worktree" },
+                    } as unknown as DiffPairRefs,
+                }),
+            ]),
+        };
+        const back = parseStoredComments(JSON.stringify(raw))["agent:a1"].comments[0].refs;
+        expect(back.original).toEqual({ kind: "ref", ref: "mb1" });
     });
 });
