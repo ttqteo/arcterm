@@ -187,10 +187,10 @@ update), and `wsh board set-text --kind` reads it there. TypeScript never maps a
   `withReadableFont` then turns Vietnamese text to Nunito as it does today.
 - **The clean face (changed in plan review, replacing "Nunito" above and in "Style per drawing").** The app serves
   Nunito's files as Shantell Sans, a hand-drawn marker face (`frontend/tauri/vite.config.ts`), so text in family 6 reads
-  hand-written: Nunito cannot be the clean face. Excalidraw's Liberation Sans file has no ơ ư ạ ế… (checked: 49 of the
-  Vietnamese letters missing), and its Helvetica (2) is a `local` system face that Windows may not resolve. So the app
+  hand-written: Nunito cannot be the clean face. Excalidraw's Liberation Sans file has no ơ ư ạ ế… (checked: 92 of the 134
+  Vietnamese letters, both cases, missing), and its Helvetica (2) is a `local` system face that Windows may not resolve. So the app
   serves Arimo in place of `Liberation/LiberationSans-Regular.woff2`, the way it serves Shantell Sans for Nunito: Arimo
-  (Apache 2.0, `@fontsource/arimo` 5.3.1) is metric-compatible with Liberation Sans (2048 units, ascent 1854, descent
+  (SIL OFL 1.1, `@fontsource/arimo` 5.3.1) is metric-compatible with Liberation Sans (2048 units, ascent 1854, descent
   −434, checked), so Excalidraw's own metrics for family 9 lay it out right, and its latin, latin-ext and vietnamese
   subsets merged into one woff2 (Liberation is registered as one file with no unicode range) hold every Vietnamese
   letter in about 60 KB. `withReadableFont` turns only families 1 and 5, so clean text stays in 9.
@@ -357,7 +357,9 @@ clean drawing carries `"style":"clean"`.
   pointer glow (following pan and zoom), with the words in it; Excalidraw's own text editor does not open there. Enter
   (Shift+Enter is a new line) or leaving the field commits; Escape closes it unchanged. Why not Excalidraw's own editor:
   view mode blocks it, and Excalidraw has no public call that starts editing a text, so the spec's double-click could
-  not work on a board in its default mode.
+  not work on a board in its default mode. While the pointer is over an answer box, the zoomed-out "Read <part>" label
+  does not show (`partUnder`), so a double-click there opens the field at any zoom (decided in the run's first fix
+  round: the label covered a small box and took the double-click's first press, opening the part instead).
 - **The commit** (pure, `boardanswerbox.ts`): words trimmed. Empty: the hint comes back, nothing is sent. The same as the
   box shows: nothing changes. New words: the box's bound text takes them (dark), measured again so the box grows to hold
   them, the board saves; when they differ from `sent`, one answer goes out, and `sent` is set once the call returns. A
@@ -376,9 +378,11 @@ clean drawing carries `"style":"clean"`.
 - A board-question reroute ("send the other way") and Retry refuse an answer turn.
 - **Chat** reads the answer marker with `parseBoardForward` (its result gains `answerTo`) and draws the same chip over
   the person's words, reading `answer on <board> · to <question>`, marked `data-chat-board-chip-answer` for the scenario.
-- **The board** shows an answer turn in History: `Answer: <question>`, the words as its brief, by you, and as its
-  detail the agent's reply (copied onto the turn by the forwarder) once it is in; before that, the state a forwarded
-  question shows (sent, waiting), and `agentgone` with its reason. The status line under the canvas is left as it is:
+- **The board** shows an answer turn in History: `Answer: <question>` (in curly quotes, as History quotes the person's
+  rows), the words as its brief, by you. Its state reads `Sent to the agent` while the forward waits or is sent,
+  `Replied` with the agent's reply (copied onto the turn by the forwarder) as its detail, and `Not delivered` with the
+  forward's reason when the agent is gone. Other forwarded rows read as before (decided by the lead when plan review's
+  round 2 found History read neither the reply nor the reason). The status line under the canvas is left as it is:
   it shows only waiting, answering and failed turns, and a forwarded turn shows nothing there by design (changed in
   plan review; the first draft had the status line read the answer too).
 

@@ -1,5 +1,5 @@
-// Scenario `board-clean-look`: the clean look of a board (docs/superpowers/specs/2026-12-15-board-clean-look-design.md,
-// plan 2026-12-15-board-clean-look.md Task 12). A drawing can be clean (no roughness, rounded boxes, stroke 1, a real
+// Scenario `board-clean-look`: the clean look of a board (docs/superpowers/specs/2026-12-15-board-clean-look-design.md).
+// A drawing can be clean (no roughness, rounded boxes, stroke 1, a real
 // sans with Vietnamese: Excalidraw's family 9, which the app serves as Arimo), and the drawer adds three entries Arc lays
 // out itself: lane boards of status cards, tables and answer boxes. An answer typed into an answer box reaches the
 // board's agent as a board turn.
