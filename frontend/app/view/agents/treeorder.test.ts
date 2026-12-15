@@ -172,6 +172,16 @@ describe("bumpKey", () => {
     it("puts a key it does not hold in front", () => {
         expect(bumpKey(["agent:a"], "run:r1")).toEqual(["run:r1", "agent:a"]);
     });
+    it("leaves a held (pinned) key where it is", () => {
+        const stored = ["agent:a", "agent:b", "agent:c"];
+        expect(bumpKey(stored, "agent:c", undefined, new Set(["agent:c"]))).toBe(stored);
+    });
+    it("still moves a key that is not held", () => {
+        expect(bumpKey(["agent:a", "agent:b"], "agent:b", undefined, new Set(["agent:a"]))).toEqual([
+            "agent:b",
+            "agent:a",
+        ]);
+    });
     it("on a full order spares the live keys and cuts a dead one", () => {
         const stored = [...Array.from({ length: 499 }, (_, i) => `agent:${i}`), "agent:old"];
         const out = bumpKey(stored, "agent:new", new Set(["agent:new", "agent:old"]));

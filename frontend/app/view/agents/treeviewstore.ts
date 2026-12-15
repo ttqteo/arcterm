@@ -43,21 +43,29 @@ export const blockOrderAtom = atomWithStorage<string[]>("agent.tree.blockorder",
 let agentItems: ReadonlyMap<string, string> = new Map();
 // the item keys (treeItemKey) the list last drew, so a send that fills the order cuts dead keys first (capOrder)
 let liveItems: ReadonlySet<string> = new Set();
+// the item keys of the pinned agents the list last drew: a send never moves them (bumpKey's `held`)
+let pinnedItems: ReadonlySet<string> = new Set();
 
-/** The tree's layout tells which item each agent it draws belongs to, and which items it draws (AgentTree, on each
- *  layout). */
-export function setAgentItems(items: ReadonlyMap<string, string>, itemKeys: readonly string[]): void {
+/** The tree's layout tells which item each agent it draws belongs to, which items it draws, and which of them are pinned
+ *  agents (AgentTree, on each layout). */
+export function setAgentItems(
+    items: ReadonlyMap<string, string>,
+    itemKeys: readonly string[],
+    pinned: ReadonlySet<string> = new Set()
+): void {
     agentItems = items;
     liveItems = new Set(itemKeys);
+    pinnedItems = pinned;
 }
 
 /** A message you sent to the agent (useAgentSend, Chat's answer to its question): its item goes to the front of the
- *  hand-set order, so its row heads its block, folder or list (a pinned one heads the pinned ones). Nothing else moves a
- *  row: a state change, a turn ending or another agent's message leave the order as it is. */
+ *  hand-set order, so its row heads its block, folder or list. A pinned agent stays where it is among the pinned ones:
+ *  only a drag moves it. Nothing else moves a row: a state change, a turn ending or another agent's message leave the
+ *  order as it is. */
 export function bumpAgentInTree(agentId: string): void {
     const key = agentItems.get(agentId) ?? `agent:${agentId}`;
     const stored = globalStore.get(treeOrderAtom);
-    const next = bumpKey(stored, key, liveItems);
+    const next = bumpKey(stored, key, liveItems, pinnedItems);
     if (next === stored) {
         return;
     }

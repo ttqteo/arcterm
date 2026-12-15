@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 - arcterm no longer reads your last 28 days of sessions in the background after launch, which kept about 90 MB in
   memory. So the first Usage visit after a launch takes 15–25 s again. For the old speed, turn on **Get Usage ready at
   startup** in Settings → General.
+- A pinned agent in the Agent list now keeps its place when you send it a message. Before, the message moved it to the
+  top of the pinned agents. Drag it to change the order. Unpinned agents still move to the top as before.
 
 ### Fixed
 

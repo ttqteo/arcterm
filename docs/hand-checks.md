@@ -25,6 +25,11 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A pinned agent keeps its place when you message it** (`treeorder.ts` `bumpKey`'s `held`,
+  `treeviewstore.ts` `bumpAgentInTree`; a unit test checks the pure part, never tried in the app).
+  Pin two agents in one folder, then send the lower one a message from the Agent composer and from Chat: it stays
+  second, and no `[tree-bump]` line for it lands in `waveapp.log`. Send one to an unpinned agent: it still moves to the
+  top of the unpinned rows.
 - [ ] (arcterm) **Usage is no longer warmed at startup, and wavesrv keeps about 90 MB less** (`usage:warmcache`,
   `pkg/projectactivity/tally.go` `WarmUsageOn`; a Go test checks the switch and the `settings-usagewarm` scenario its
   row, but a test app runs no daily tally, so no app has skipped the warm-up yet). After installing, about 2 minutes

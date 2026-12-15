@@ -5966,8 +5966,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const originTargets = originLitTargets(rows, tree, roots);
     useLayoutEffect(() => setOriginTargets(originTargets));
     // which item each drawn agent moves with, so a message you send it brings that item to the top (bumpAgentInTree),
-    // and the items drawn, whose keys that send's cut of the order spares
-    useLayoutEffect(() => setAgentItems(agentItemKeys(orderedRows), itemKeys));
+    // and the items drawn, whose keys that send's cut of the order spares; a pinned agent's own item never moves on a send
+    useLayoutEffect(() =>
+        setAgentItems(agentItemKeys(orderedRows), itemKeys, new Set([...pinnedAgents].map((id) => `agent:${id}`)))
+    );
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
     useTreeMoveLog(orderedRows, agents, order, waits, pinnedAgents);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
