@@ -415,7 +415,9 @@ func pidAlive(pid int) bool {
 }
 
 // State derives an agent's Verify state, reading the watched changes in cwd (the agent's checkout) now: they
-// are never polled. A cwd with no repo, or whose repo has no `.arc/verify.json`, has no Verify: an empty State.
+// are never polled. A cwd with no repo, or whose repo has no `.arc/verify.json`, has no Verify: an empty State. A
+// git read that fails (a timeout under load) is an error, never an empty State: the cockpit keeps the state it has
+// rather than drop the tile until its next read.
 func (s *Store) State(ctx context.Context, blockId, cwd string) (State, error) {
 	if !validBlockId(blockId) {
 		return State{}, fmt.Errorf("verify state: bad block id %q", blockId)
@@ -424,8 +426,11 @@ func (s *Store) State(ctx context.Context, blockId, cwd string) (State, error) {
 		return State{}, nil
 	}
 	root, err := RepoRoot(ctx, cwd)
+	if errors.Is(err, ErrNotRepo) {
+		return State{}, nil // nothing opted in
+	}
 	if err != nil {
-		return State{}, nil // not a repo: nothing opted in
+		return State{}, fmt.Errorf("verify state: finding the repo of %s: %w", cwd, err)
 	}
 	cfg, err := LoadConfig(root)
 	if err != nil {

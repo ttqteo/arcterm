@@ -82,7 +82,7 @@ For a change no scenario can picture (a backend-only change, a state the harness
 judges not worth repeating. **Skip** on a row, or on the not-run warning, sets that row (or the warning) aside: the row
 reads `Skipped` in grey with **Undo**, and it no longer counts toward the verdict, the chip, the strip count or the
 merge ask. A skip holds until the scenario runs again or a watched file changes after it; then the row is judged
-afresh. Skips are kept with the runs (below), so a restart keeps them.
+afresh. Skips are kept with the runs (below), so a restart keeps them. A Skip or Undo that fails says so in the row.
 
 ### Asking before a merge
 
@@ -168,7 +168,7 @@ A new `pkg/verifyruns`:
   ending after them, and no run at all, is **not run**. On the default branch itself only uncommitted files count.
 - Publishes `verify:changed` (block id) after every stored report.
 - Commands: `VerifyReportCommand` (the report above), `GetVerifyStateCommand(blockid, cwd)` (the derived rows, the
-  warning's files, the verdict; empty when `cwd`'s repo has no `.arc/verify.json`), `VerifySkipCommand(blockid, scenario, undo)` (`scenario` empty for the not-run
+  warning's files, the verdict; empty when `cwd` is no repo or its repo has no `.arc/verify.json`; an error when git could not be read, a timeout under load included, so the cockpit keeps what it shows), `VerifySkipCommand(blockid, scenario, undo)` (`scenario` empty for the not-run
   warning), `VerifyGateCommand(blockid, cwd, command, kind, refs)` (`{ ask: bool, reason }`: a merge into the default
   branch while the state is red or amber, skips left out; `kind` is `merge` (the default), `pull` or `pr`, and `refs`
   the refs a pull names). `wsh verify report|status|gate` wrap the ones an agent's shell needs;
