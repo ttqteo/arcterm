@@ -54,6 +54,8 @@ and a picture given to a line that is not big.
 - While an agent asks its design questions, its header's Chat · Terminal switch no longer shows Brainstorm: the
   rail's Brainstorm tab holds the questions. Brainstorm comes back to the switch once the design is done, to open the
   review in the center, and while the design is open there.
+- A click on Jarvis's hologram in the window's corner opens its panel at the top right, under the app bar, as it
+  opens from Jarvis's button beside a board. It used to rise from the hologram at the bottom of the window.
 
 ### Fixed
 
