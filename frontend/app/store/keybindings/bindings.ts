@@ -2829,7 +2829,8 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 const claude = claudeAgent();
                 const view = slotView();
                 const asleep = claude != null && claude.sleeping != null;
-                // the talk phase's brainstorm is the rail's tab, which the key does not walk (the header still lists it)
+                // the talk phase's brainstorm is the rail's tab, which the key does not walk (nor does the header list it,
+                // unless the design is open in the center)
                 const options = cellViewOptions(
                     claude != null,
                     canvas() != null,

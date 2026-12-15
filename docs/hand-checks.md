@@ -285,3 +285,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   Claude Code from New agent with a task: you stay on that agent, a toast reads `Started "<task's first line>"` with
   Open, and the new row works on the task. Open it a minute later: its conversation shows the task taken and answered.
   Start one with an empty Task: it opens at once, the cursor in its terminal.
+- [ ] (arcterm) **Brainstorm leaves the header switch while the agent asks** (`agentheader.tsx`,
+  `switchListsBrainstorm`; end state in CDP, motion not traced). Start a brainstorm: the switch stays Chat · Terminal
+  from the start, with no Brainstorm showing for a moment and going. A part link in the rail's Brainstorm tab opens the
+  design in the center: Brainstorm joins the switch, pressed, and the fill slides to it; Esc takes it away again, the
+  fill back on Chat. Once the design is done, Brainstorm is back, not pressed; a click puts the review in the center.

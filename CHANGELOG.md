@@ -51,6 +51,9 @@ and a picture given to a line that is not big.
   ended agent's transcript, Sessions, Pair, Peer and Held use the same width.
 - An agent you start from New agent with a task now works in the background: you stay on the agent you were on, and
   a toast names the new one with an Open button. With no task, the new agent still opens for you to type in.
+- While an agent asks its design questions, its header's Chat · Terminal switch no longer shows Brainstorm: the
+  rail's Brainstorm tab holds the questions. Brainstorm comes back to the switch once the design is done, to open the
+  review in the center, and while the design is open there.
 
 ## 1.18.29 — 2026-12-15
 
