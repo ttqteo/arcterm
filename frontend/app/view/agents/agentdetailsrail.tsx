@@ -19,6 +19,7 @@ import {
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    CircleAlert,
     Diamond,
     FileDiff,
     Folder,
@@ -141,6 +142,16 @@ import {
     type RailCommitRows,
     type RailWhere,
 } from "./railcommits";
+import {
+    clearRailCommit,
+    commitFilesKey,
+    commitShas,
+    keepRailCommit,
+    loadRailCommitFiles,
+    railCommitFilesAtom,
+    railCommitSelectionAtom,
+    toggleRailCommit,
+} from "./railcommitselect";
 import { RailCommitsSection } from "./railcommitssection";
 import {
     loadRailCommits,
@@ -848,6 +859,65 @@ function FilesChangedList({
     );
 }
 
+// The chip over a selected commit's list: which commit the tab shows alone, how many files it holds (once read) and the way
+// back to the whole range
+function CommitChip({
+    sha,
+    files,
+    total,
+    onShowAll,
+}: {
+    sha: string;
+    files: number | null; // null while its files are read, or when the read failed
+    total: number; // the range's own file count
+    onShowAll: () => void;
+}) {
+    return (
+        <div
+            data-rail-commit-chip
+            className="mb-[8px] flex min-w-0 items-center gap-[8px] rounded-[8px] border border-border bg-surface py-[3px] pl-[10px] pr-[4px] text-[11.5px]"
+        >
+            <span className="min-w-0 flex-1 truncate tabular-nums text-secondary">
+                Only <span className="font-mono text-ink-hi">{sha.slice(0, 7)}</span>
+                {files != null ? ` · ${files} ${files === 1 ? "file" : "files"}` : ""}
+            </span>
+            <button
+                type="button"
+                data-rail-commit-show-all
+                onClick={onShowAll}
+                className="flex-none cursor-pointer rounded-[6px] px-[7px] py-[3px] text-[11px] font-semibold tabular-nums text-accent-soft hover:bg-surface-hover"
+            >
+                Show all {total}
+            </button>
+        </div>
+    );
+}
+
+// a selected commit's file read that failed: git's own message, and the way to read it again
+function CommitFilesFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
+    return (
+        <div
+            role="alert"
+            data-rail-commit-files-failed
+            className="flex items-start gap-[8px] rounded-[8px] border border-edge-mid bg-surface px-[10px] py-[8px]"
+        >
+            <CircleAlert size={13} aria-hidden className="mt-[1px] flex-none text-error" />
+            <div className="min-w-0 flex-1">
+                <div className="text-[11.5px] font-semibold text-ink-hi">Couldn't read this commit's files</div>
+                <div className="mt-[2px] break-words text-[10.5px] text-muted">{message}</div>
+            </div>
+            <button
+                type="button"
+                data-rail-commit-files-retry
+                onClick={onRetry}
+                className="flex-none cursor-pointer rounded-[6px] border border-edge-mid bg-surface-raised px-[8px] py-[3px] text-[11px] font-semibold text-ink-hi hover:border-edge-strong"
+            >
+                Retry
+            </button>
+        </div>
+    );
+}
+
 export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
     const subs = useAtomValue(subagentsAtomFor(agent.id)) ?? [];
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id)) ?? [];
@@ -1091,25 +1161,6 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const onBranch = changesRange === "branch" && branchDiff != null;
     const changes = (onBranch ? branchDiff.changes.files : railState?.changes?.files) ?? [];
     const { shown: shownFiles } = capFiles(changes, RailFilesCap);
-    // what the live Changes tab reads (railchangesview.ts): the Branch view, or the session's list; null without a folder
-    const changesView: RailChangesView | null =
-        ended || !railState?.cwd
-            ? null
-            : onBranch
-              ? {
-                    kind: "branch",
-                    cwd: railState.cwd,
-                    mergeBase: branchDiff.ref,
-                    base: branchDiff.base,
-                    branch: railState.branch || "HEAD",
-                }
-              : {
-                    kind: "session",
-                    cwd: railState.cwd,
-                    ref: railState.ref ?? "",
-                    end: railState.end ?? "",
-                    range: sessionRangeFor(agent.id, agent.agent),
-                };
 
     const project = agentProject(lineage, agents, agent);
     // the Changes tab's where line and Commits section: the commits are the files list's own range
@@ -1125,6 +1176,47 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         range && commitsState?.key === commitsKey
             ? railCommitRows(commitsState.commits, range, { head: commitsState.head, uncommitted, now: Date.now() })
             : null;
+    // the commit row the person clicked (railcommitselect.ts): the tab shows that commit alone. The stored choice is kept
+    // only while Session / Branch is the one it was made under and its sha is among the listed commits (null while they
+    // load); commit mode takes the list, so it clears the choice too
+    const storedCommit = useAtomValue(railCommitSelectionAtom)[agent.id];
+    const commitFiles = useAtomValue(railCommitFilesAtom)[agent.id];
+    const listedShas = commitsView != null && commitsState?.status === "ready" ? commitShas(commitsView) : null;
+    const selectedCommit = ended || committing ? undefined : keepRailCommit(storedCommit, changesRange, listedShas);
+    useEffect(() => {
+        if (storedCommit != null && selectedCommit == null) {
+            clearRailCommit(agent.id);
+        }
+    }, [storedCommit, selectedCommit, agent.id]);
+    // the commit's own file list, drawn only for the commit and folder it was read for
+    const commitFilesNow =
+        selectedCommit != null &&
+        railState?.cwd &&
+        commitFiles?.key === commitFilesKey(railState.cwd, selectedCommit.sha)
+            ? commitFiles
+            : null;
+    // what the live Changes tab reads (railchangesview.ts): the selected commit, the Branch view, or the session's list;
+    // null without a folder
+    const changesView: RailChangesView | null =
+        ended || !railState?.cwd
+            ? null
+            : selectedCommit != null
+              ? { kind: "commit", cwd: railState.cwd, sha: selectedCommit.sha, parent: selectedCommit.parent }
+              : onBranch
+                ? {
+                      kind: "branch",
+                      cwd: railState.cwd,
+                      mergeBase: branchDiff.ref,
+                      base: branchDiff.base,
+                      branch: railState.branch || "HEAD",
+                  }
+                : {
+                      kind: "session",
+                      cwd: railState.cwd,
+                      ref: railState.ref ?? "",
+                      end: railState.end ?? "",
+                      range: sessionRangeFor(agent.id, agent.agent),
+                  };
     // read on Changes, and again whenever the rail's state is read again (a turn's end, Changes opened, the window back).
     // With no range (Session, no start recorded) there are no commits, but the uncommitted list still feeds Commit…
     useEffect(() => {
@@ -1138,6 +1230,13 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             fireAndForget(() => loadCommitList(cwd));
         }
     }, [shown, railState, range?.from, agent.id, ended]);
+    // the selected commit's files: read once (a commit never changes), when the tab shows it
+    useEffect(() => {
+        const cwd = railState?.cwd;
+        if (shown === "changes" && cwd && selectedCommit != null) {
+            fireAndForget(() => loadRailCommitFiles(agent.id, cwd, selectedCommit));
+        }
+    }, [shown, railState?.cwd, selectedCommit?.sha, selectedCommit?.parent, agent.id]);
 
     // A path is only worth linking when the rail resolved a working directory to resolve it against.
     const openFileDiff = (path?: string) => {
@@ -1187,6 +1286,19 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         const cwd = railState?.cwd;
         if (cwd && range) {
             fireAndForget(() => loadRailCommits(agent.id, cwd, range.from));
+        }
+    };
+    // a click on a commit row selects it, or deselects the selected one; its parents are the listed commit's
+    const selectCommit = (hash: string) => {
+        const commit = commitsState?.commits.find((c) => c.hash === hash);
+        if (commit) {
+            toggleRailCommit(agent.id, commit, changesRange);
+        }
+    };
+    const retryCommitFiles = () => {
+        const cwd = railState?.cwd;
+        if (cwd && selectedCommit) {
+            fireAndForget(() => loadRailCommitFiles(agent.id, cwd, selectedCommit));
         }
     };
     const commitsOpen = openChoice ?? commitsOpenByDefault(commitsView?.count ?? 0);
@@ -1464,7 +1576,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         open={commitsOpen}
                         summary={commitsSummary(commitsView, range!)}
                         committing={committing}
+                        selectedHash={selectedCommit?.sha}
                         onToggle={() => setRailCommitsOpen(agent.id, !commitsOpen)}
+                        onSelectCommit={selectCommit}
                         onOpenCommit={(h) => openRailCommit(h)}
                         onUncommitted={() => setRailCommitMode(agent.id, true)}
                         onMore={() => openRailCommit()}
@@ -1480,6 +1594,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         summary=""
                         committing={false}
                         onToggle={() => {}}
+                        onSelectCommit={() => {}}
                         onOpenCommit={() => {}}
                         onUncommitted={() => {}}
                         onMore={() => {}}
@@ -1488,6 +1603,43 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                 ) : null}
                 {full && committing ? (
                     <RailCommitFiles cwd={railState.cwd} />
+                ) : full && selectedCommit != null && changesView?.kind === "commit" ? (
+                    <>
+                        <CommitChip
+                            sha={selectedCommit.sha}
+                            files={commitFilesNow?.status === "ready" ? commitFilesNow.files.length : null}
+                            total={listed.length}
+                            onShowAll={() => clearRailCommit(agent.id)}
+                        />
+                        {commitFilesNow?.status === "failed" ? (
+                            <CommitFilesFailed message={commitFilesNow.message} onRetry={retryCommitFiles} />
+                        ) : commitFilesNow?.status !== "ready" ? (
+                            // not read yet (the read starts when this renders), or reading
+                            <div data-rail-commit-files-loading>{filesSkeleton}</div>
+                        ) : commitFilesNow.files.length === 0 ? (
+                            <div data-rail-commit-files-empty className="text-[11.5px] text-muted">
+                                No changes in this commit
+                            </div>
+                        ) : (
+                            <RailChangesHunks
+                                model={model}
+                                agentId={agent.id}
+                                files={commitFilesNow.files}
+                                view={changesView}
+                                source={viewSource(changesView)}
+                                reading={surface === "agent"}
+                                scroller={changesScrollRef}
+                                // a commit never changes: its patch is read again only for another commit
+                                reloadKey={selectedCommit.sha}
+                                onViewDiff={() => openRailCommit(selectedCommit.sha)}
+                                commit={
+                                    uncommitted > 0 ? (
+                                        <RailCommitOpenButton onClick={() => setRailCommitMode(agent.id, true)} />
+                                    ) : undefined
+                                }
+                            />
+                        )}
+                    </>
                 ) : (
                     <>
                         {/* the hunks' own bar counts the files: the header is the empty list's */}
