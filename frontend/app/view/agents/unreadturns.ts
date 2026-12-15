@@ -22,7 +22,8 @@ export interface ChatTurn {
 const ARC_NOTICE_RE = /^brainstorm: (?:run|queued) \S+$/;
 
 // what sets the agent working: a message you typed, one arcterm typed, or a finished background task that woke it. A
-// command that starts no turn (`!` bash, /btw's side answer, a panel only Claude Code's screen drew) is no boundary;
+// command that starts no turn (`!` bash, /btw's side answer or the link to its side chat, a panel only Claude Code's
+// screen drew) is no boundary;
 // one that prints and starts nothing (/model) bounds a stretch with no reply, which is no turn. Arc's notice of a
 // brainstorm's run is no boundary either: its reply goes with the turn before it, as the count leaves it out
 function startsTurn(item: ChatItem): boolean {
@@ -31,7 +32,7 @@ function startsTurn(item: ChatItem): boolean {
             if (!("command" in item)) {
                 return !ARC_NOTICE_RE.test(item.text.trim());
             }
-            return !(item.command.startsWith("!") || item.terminal || item.btw != null);
+            return !(item.command.startsWith("!") || item.terminal || item.btw != null || item.sideChat != null);
         case "sent":
             return true;
         case "marker":

@@ -112,13 +112,15 @@ export type ChatItem =
       }
     // a slash command or skill you typed, as "/name args" (check with `"command" in item`), or a bash-mode command, which
     // reads "! cmd"; `shell` is what it printed once that lands. `terminal`: a panel only Claude Code's own screen drew
-    // (/config, /usage…), which left nothing here to show. `btw`: a /btw's side answer
+    // (/config, /usage…), which left nothing here to show. `btw`: a /btw's side answer (an old transcript's notice)
     // `slash`: the same slash command or skill split for the pill that draws it (commandbadge.tsx): its name without the
     // `/`, its args, and whether it is a skill (commandIsSkill); `command` stays its copy text. A `!` command and a /btw
     // have none: their cards draw no pill
     // `asleep`: a `!` command that ran while the agent slept and rode the message after it (chatsleepbash.ts), the
     // status line it ended with. `lost`: a `!` command arcterm's restart cut short, which the transcript never got
     // (chatlostbash.ts), the note saying so
+    // `sideChat`: the one-line link to the side chat a /btw started (chatbtwlink.ts), drawn where it was typed; it is not
+    // in the transcript, so no turn begins or ends at it
     | {
           kind: "you";
           key: string;
@@ -129,11 +131,13 @@ export type ChatItem =
           btw?: BtwAnswer;
           asleep?: string;
           lost?: string;
+          sideChat?: { chatId: string; question: string };
       }
     // a prompt arcterm typed: `header` names it, `lines` are its fields as "label value" and its body (at most SENT_LINES);
     // `tabId` the tab of the agent that sent it with `wsh agents send`, which the card opens. Such a message also carries
     // `markdown`, its whole text as the agent wrote it, which the card draws in place of `lines` (the tab is the head's link)
     // a pair's prompt (pairrelay.ts) carries `relay`, what it holds, which the card draws in place of `lines`
+    // `uuid`: the transcript record it came from, which a /btw's link is placed after (chatbtwlink.ts)
     | {
           kind: "sent";
           key: string;
@@ -143,6 +147,7 @@ export type ChatItem =
           tabId?: string;
           markdown?: string;
           relay?: PairRelay;
+          uuid?: string;
       }
     // everything the agent said and did between two of the items around it
     | { kind: "agent"; key: string; parts: AgentPart[] }
@@ -432,7 +437,13 @@ export function chatItems(entries: AgentEntry[]): ChatItem[] {
                 group = null;
                 const sent = readSent(item.text);
                 if (sent != null) {
-                    out.push({ kind: "sent", key: keyOf("sent", item.index), ...sent });
+                    const sentUuid = recordUuid(entries[item.index]);
+                    out.push({
+                        kind: "sent",
+                        key: keyOf("sent", item.index),
+                        ...sent,
+                        ...(sentUuid ? { uuid: sentUuid } : {}),
+                    });
                 } else {
                     const entry = entries[item.index];
                     const uuid = recordUuid(entry);

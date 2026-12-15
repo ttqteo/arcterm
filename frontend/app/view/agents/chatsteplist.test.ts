@@ -156,6 +156,19 @@ describe("placeStepLists", () => {
         expect(placeStepLists([agent(1, block("[>] A")), btw], "working").get("agent:1#0")?.phase).toBe("live");
     });
 
+    it("a link to a side chat starts no turn, so a /btw typed mid-turn leaves the turn's list live", () => {
+        const link: ChatItem = {
+            kind: "you",
+            key: "you:btw:c1",
+            command: "/btw why",
+            sideChat: { chatId: "c1", question: "why" },
+        };
+        expect(placeStepLists([agent(1, block("[>] A")), link], "working").get("agent:1#0")?.phase).toBe("live");
+        // a reply after the link is still the same turn: its blocks join the list the turn already has
+        const out = placeStepLists([agent(1, block("[>] A")), link, agent(2, block("[>] A\n[ ] B"))], "working");
+        expect(out.get("agent:2#0")).toBeNull();
+    });
+
     it("reads the agent's state into the last turn's phase", () => {
         const items = [you(0), agent(1, block("[>] A"))];
         expect(placeStepLists(items, "waiting").get("agent:1#0")?.phase).toBe("waiting");
