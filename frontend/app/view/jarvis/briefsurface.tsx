@@ -19,6 +19,7 @@
 // the control recipe, a borderless one is a label. Dressing something inert as a control and camouflaging
 // a real control among labels are the same lie, so neither happens here.
 
+import { noteOpenRead, openProbeActive, registerOpenProbeContext } from "@/app/cockpit/openprobe";
 import { MOTION, springReveal } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { ContextMenuModel } from "@/app/store/contextmenu";
@@ -529,6 +530,33 @@ const briefShippedOpenAtom = atom(false);
 const briefActivityFilterAtom = atom<ActivityFilter>("all") as PrimitiveAtom<ActivityFilter>;
 // which project the initiatives list shows, null for every one; module scope for the same reason
 const briefInitiativeProjectAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+// what the Brief held as it opened, for the switch's [open] line (openprobe.ts): the session state these atoms keep
+// across visits is what a test app lacks
+registerOpenProbeContext("jarvis", () => {
+    const { snapshot } = globalStore.get(briefingStateAtom);
+    const subject = globalStore.get(activeSubjectAtom);
+    const open = [
+        globalStore.get(briefSheetOpenAtom) ? `sheet ${subject?.kind ?? "?"}` : null,
+        globalStore.get(councilSheetAtom) != null ? "council" : null,
+        globalStore.get(runReviewOpenAtom) ? "review" : null,
+        globalStore.get(briefPeekRecordAtom) != null ? "peek" : null,
+    ].filter((x) => x != null);
+    const folds = [
+        ...Object.entries(globalStore.get(briefExpandedAtom))
+            .filter(([, v]) => v)
+            .map(([k]) => k),
+        globalStore.get(briefStaleOpenAtom) ? "stale" : null,
+        globalStore.get(briefEarlierOpenAtom) ? "earlier" : null,
+        globalStore.get(briefShippedOpenAtom) ? "shipped" : null,
+    ].filter((x) => x != null);
+    return (
+        `brief: ${snapshot != null ? `snapshot held, ${snapshot.state.efforts?.length ?? 0} efforts` : "no snapshot"}` +
+        `, attention ${globalStore.get(attentionAtom).length}, queued ${globalStore.get(queuedRowsAtom).length}` +
+        `, open ${open.length ? open.join("+") : "none"}, folds open ${folds.length ? folds.join("+") : "none"}` +
+        `, filter ${globalStore.get(briefActivityFilterAtom)}, project ${globalStore.get(briefInitiativeProjectAtom) ?? "all"}`
+    );
+});
 
 const NO_RUNS = atom<(Run | undefined)[]>([]);
 
@@ -1466,7 +1494,11 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
     );
     // the regions scroll as one page, so a cursor moved off-screen has to be brought back
     useEffect(() => {
+        const t0 = openProbeActive() ? performance.now() : null;
         document.querySelector('[data-jarvis-brief-cursor="true"]')?.scrollIntoView({ block: "nearest" });
+        if (t0 != null) {
+            noteOpenRead("cursor scroll", performance.now() - t0);
+        }
     }, [cursor]);
     // `p` pins and `w` works on the initiative under the cursor (bindings.ts); the sheet's own are its head's
     const cursorInitiative = navInitiative(cursor);

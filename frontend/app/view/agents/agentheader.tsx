@@ -10,6 +10,7 @@ import { queuedJobFor } from "@/app/cockpit/jobqueue";
 import { QueuedJobTag } from "@/app/cockpit/jobqueuechip";
 import { jobQueueAtom } from "@/app/cockpit/jobqueuestore";
 import { pushToast } from "@/app/cockpit/notificationstore";
+import { noteOpenRead, openProbeActive } from "@/app/cockpit/openprobe";
 import { useSettle } from "@/app/element/motionhooks";
 import { MOTION } from "@/app/element/motiontokens";
 import { Segmented } from "@/app/element/segmented";
@@ -689,11 +690,16 @@ export function AgentHeader({
         if (el == null) {
             return;
         }
+        // a surface switch re-renders this header off screen too: its reads are timed into the switch's line
+        const t0 = openProbeActive() ? performance.now() : null;
         const px = el.getBoundingClientRect().width;
         setWidth(headerWidth(px));
         const cut = (e: HTMLElement | null) => (e == null ? 0 : Math.max(0, e.scrollWidth - e.clientWidth));
         const overflow = cut(el) + cut(clustersRef.current) + cut(nameRef.current) + cut(projectRef.current);
         setLabels((prev) => nextHeaderLabels(prev, px, overflow));
+        if (t0 != null) {
+            noteOpenRead("header fit", performance.now() - t0);
+        }
     }, []);
     useLayoutEffect(() => {
         const el = rootRef.current;

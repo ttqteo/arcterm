@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A long reply's sections stand apart outside Chat** (`remarksectiontitle.ts`, MarkdownMessage
+  `sections`; Chat is the `chat-sections` scenario, the other places were not opened). Find a reply with a `**Checks**`
+  line or a `##` heading in each: a council seat's message and the Summary's final proposal, a pair's relay row, the
+  rail's side chat answer, the compact transcript, an agent card's feed and the Jarvis lead's transcript. Each title has
+  clear space above it (20px), the first line of a reply none; a memory card or a plan preview keeps its tight gaps.
+  While a reply streams in, a bold line drops into place once its closing `**` arrives (no motion, by design).
 - [ ] (arcterm) **Listen alone under a study reply, and its switch** (`StudyReply` in `chatstudyview.tsx`,
   `chatListenOnAtom` in `studylistenstore.ts`, `markArrivals` in `chatstudy.ts`, branch `feat/study-listen-only`; end
   state seen in the study-chat scenario, motion not traced). With English only on, send a message and wait for a reply

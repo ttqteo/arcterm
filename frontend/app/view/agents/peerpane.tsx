@@ -214,13 +214,18 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                                                     <MarkdownMessage
                                                         text={m.text}
                                                         className="text-[14px] text-primary"
+                                                        sections
                                                     />
                                                 </div>
                                             )
                                         )}
                                     </div>
                                 ) : (answer?.answer ?? "") !== "" ? (
-                                    <MarkdownMessage text={answer?.answer ?? ""} className="text-[14px] text-primary" />
+                                    <MarkdownMessage
+                                        text={answer?.answer ?? ""}
+                                        className="text-[14px] text-primary"
+                                        sections
+                                    />
                                 ) : (
                                     <div className="text-[13px] text-muted">It has not answered yet.</div>
                                 )}
