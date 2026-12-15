@@ -309,8 +309,9 @@ const surfaceSmoke = {
             });
             await h.shot(`cdp-shots/surface-${surface}.png`);
         }
-        // Radar is retired (run c2a6aebb): the rail, Mod+1..7 and the go-to
-        // leader name seven surfaces and nothing else. Keys go to the document the way the Ctrl+P scenarios send them.
+        // Radar is retired (run c2a6aebb): the rail, Mod+1..8 and the go-to
+        // leader name the eight chorded surfaces and nothing else (Study is the eighth chord, so Mod+9 is unbound). Keys go
+        // to the document the way the Ctrl+P scenarios send them.
         const key = (k, code, mods = "") =>
             h.ev(
                 `(document.activeElement?.blur?.(), document.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', code: '${code}', ${mods} bubbles: true })))`
@@ -321,11 +322,11 @@ const surfaceSmoke = {
             `[...document.querySelectorAll("nav button")].map((b) => b.getAttribute("aria-label"))`
         );
         steps.push({
-            step: "nav rail lists no Radar, and its core and tool labels read Cockpit, Jarvis, Agent, Usage, Library, Code, Diff",
+            step: "nav rail lists no Radar, and its core and tool labels read Cockpit, Jarvis, Agent, Usage, Study, Library, Code, Diff",
             ok:
                 !navLabels.some((l) => /radar/i.test(l ?? "")) &&
-                JSON.stringify(navLabels.slice(0, 7)) ===
-                    JSON.stringify(["Cockpit", "Jarvis", "Agent", "Usage", "Library", "Code", "Diff"]),
+                JSON.stringify(navLabels.slice(0, 8)) ===
+                    JSON.stringify(["Cockpit", "Jarvis", "Agent", "Usage", "Study", "Library", "Code", "Diff"]),
             detail: JSON.stringify(navLabels),
         });
         await key("6", "Digit6", `${MOD_KEY_JS},`);
@@ -336,16 +337,24 @@ const surfaceSmoke = {
         const seventh = await h.activeSurfaceLabel();
         await h.shot("cdp-shots/surface-smoke-ctrl7.png");
         await key("8", "Digit8", `${MOD_KEY_JS},`);
-        await settleMs(500);
+        await settleMs(800);
         const eighth = await h.activeSurfaceLabel();
+        await key("9", "Digit9", `${MOD_KEY_JS},`);
+        await settleMs(500);
+        const ninth = await h.activeSurfaceLabel();
         steps.push({
-            step: "Ctrl+6 lands on Diff, Ctrl+7 on Library, and Ctrl+8 leaves the surface on Library",
-            ok: sixth === SURFACE_LABEL.files && seventh === SURFACE_LABEL.library && eighth === SURFACE_LABEL.library,
-            detail: `after Ctrl+6=${sixth} after Ctrl+7=${seventh} after Ctrl+8=${eighth}`,
+            step: "Ctrl+6 lands on Diff, Ctrl+7 on Library, Ctrl+8 on Study, and Ctrl+9 leaves the surface on Study",
+            ok:
+                sixth === SURFACE_LABEL.files &&
+                seventh === SURFACE_LABEL.library &&
+                eighth === SURFACE_LABEL.study &&
+                ninth === SURFACE_LABEL.study,
+            detail: `after Ctrl+6=${sixth} after Ctrl+7=${seventh} after Ctrl+8=${eighth} after Ctrl+9=${ninth}`,
         });
-        // holding Ctrl numbers the rail with the chord that works: Library sits fifth on the rail and is Ctrl+7, Code and
-        // Diff are Ctrl+5 and Ctrl+6 (the rail's order and the chord order differ). The key goes to the window the way the
-        // app's own listener reads it (cockpit-root.tsx), and the hints show once it has been held on its own for 300 ms
+        // holding Ctrl numbers the rail with the chord that works: Library and Study sit fifth and sixth on the rail and are
+        // Ctrl+7 and Ctrl+8, Code and Diff are Ctrl+5 and Ctrl+6 (the rail's order and the chord order differ). The key goes
+        // to the window the way the app's own listener reads it (cockpit-root.tsx), and the hints show once it has been held
+        // on its own for 300 ms
         await h.goto("cockpit");
         await h.ev(
             `window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(ON_MAC ? "Meta" : "Control")}, code: ${JSON.stringify(ON_MAC ? "MetaLeft" : "ControlLeft")}, bubbles: true }))`
@@ -364,7 +373,7 @@ const surfaceSmoke = {
         );
         await settleMs(300);
         steps.push({
-            step: "holding Ctrl shows the rail's digit hints: Cockpit 1, Jarvis 2, Agent 3, Usage 4, Code 5, Diff 6, Library 7",
+            step: "holding Ctrl shows the rail's digit hints: Cockpit 1, Jarvis 2, Agent 3, Usage 4, Code 5, Diff 6, Library 7, Study 8",
             ok:
                 hints.Cockpit === "1" &&
                 hints.Jarvis === "2" &&
@@ -372,7 +381,8 @@ const surfaceSmoke = {
                 hints.Usage === "4" &&
                 hints.Code === "5" &&
                 hints.Diff === "6" &&
-                hints.Library === "7",
+                hints.Library === "7" &&
+                hints.Study === "8",
             detail: JSON.stringify(hints),
         });
         await h.goto("cockpit");
@@ -44697,15 +44707,16 @@ const agentRailChangesCommits = {
             await rccClick(h, '[data-changes-range="branch"]');
             const failed = await polishWaitFor(h, `!!${rccSel("[data-rail-commits-failure]")}`, 8000);
             const failure = await h.ev(`${rccSel("[data-rail-commits-failure]")}?.textContent ?? null`);
-            const filesHeader = await h.ev(`!!${rccSel("[data-rail-files-header]")}`);
+            // W's Branch lists files, so the hunks' own bar (which counts them) is what the failed read leaves in place
+            const changesBar = await h.ev(`!!${rccSel("[data-rail-changes-bar]")}`);
             await shot("6b-states-failed");
             const retried = await rccClick(h, "[data-rail-commits-retry]");
             const recovered = retried && (await waitRows(3, 10000));
             rec(
-                "6. the loading read draws three skeleton rows; a failed one names it, keeps the Files header and recovers on Retry",
+                "6. the loading read draws three skeleton rows; a failed one names it, keeps the files' bar and recovers on Retry",
                 backTab && skeleton && failed && (failure ?? "").includes("Couldn't read the commits") && (failure ?? "").includes("injected") &&
-                    filesHeader && recovered,
-                { backTab, skeleton, failed, failure, filesHeader, retried, recovered }
+                    changesBar && recovered,
+                { backTab, skeleton, failed, failure, changesBar, retried, recovered }
             );
 
             // --- 7. a click on a commit row selects it: the tab shows that commit alone ----------------------------------
@@ -70636,7 +70647,8 @@ const CBR_KIT = { ...CR_KIT, fstWriteRun };
 // what the Jarvis revamp's scenario modules (scenarios-jarvis-{cards,activity,sheet}.mjs,
 // docs/superpowers/plans/2026-11-05-jarvis-revamp.md) need of this file: the Brief's own helpers (open Jarvis on a reload,
 // pick a briefing fixture, seed and clear initiatives, the viewport, the localStorage keys), the fixture-run helpers that
-// seed a run, and the helpers ./council/fixtures.mjs takes as its `fx`, so a module can seed a council by passing the kit.
+// seed a run (focusFixtureLead reloads onto the roster and clicks the lead's row, whatever mark a pickable row wraps it in),
+// and the helpers ./council/fixtures.mjs takes as its `fx`, so a module can seed a council by passing the kit.
 // Pins seed through h.rpc ("effortpin").
 const JARVIS_KIT = {
     briefNap,
@@ -70651,6 +70663,7 @@ const JARVIS_KIT = {
     BRIEF_STORAGE_KEYS,
     DOCK_ACCENT_CLASSES,
     arrangeFixtureRun,
+    focusFixtureLead,
     waitForDispatch,
     teardownFixtureRun,
     arrangeSheetDagRun,
