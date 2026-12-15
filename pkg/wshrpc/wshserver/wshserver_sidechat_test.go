@@ -198,14 +198,14 @@ func TestSideChatAskRefusesWhatIsMissing(t *testing.T) {
 	if _, ok := store.Get("b1"); ok {
 		t.Fatal("a refused ask left a thread behind")
 	}
-	if _, err := ws.SideChatGetCommand(ctx, wshrpc.CommandSideChatGetData{}); err == nil || !strings.Contains(err.Error(), "block id") {
-		t.Fatalf("a get with no block id: error %v, want one that names the block id", err)
+	if got, err := ws.SideChatListCommand(ctx, wshrpc.CommandSideChatListData{}); err == nil || !strings.Contains(err.Error(), "block id") || got != nil {
+		t.Fatalf("a list with no block id: chats %v, error %v, want an error that names the block id", got, err)
 	}
 }
 
 // the persistence half of the feature, which the scenario cannot show: a store opened from a file an earlier wavesrv wrote
-// answers its thread through the command
-func TestSideChatGetAnswersTheThreadAStoreOpenedFromAFileHolds(t *testing.T) {
+// answers its thread through the command, as a list of one chat whose id is the block's
+func TestSideChatListAnswersTheThreadAStoreOpenedFromAFileHolds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sidechat.json")
 	block := insertSideChatBlock(t, "", waveobj.MetaMapType{})
 	earlier, err := sidechat.OpenStore(path)
@@ -220,12 +220,16 @@ func TestSideChatGetAnswersTheThreadAStoreOpenedFromAFileHolds(t *testing.T) {
 	}
 
 	useSideChatStore(t, path) // a fresh store over the existing file, as after a restart
-	th, err := (&WshServer{}).SideChatGetCommand(context.Background(), wshrpc.CommandSideChatGetData{BlockId: block})
+	chats, err := (&WshServer{}).SideChatListCommand(context.Background(), wshrpc.CommandSideChatListData{BlockId: block})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if th == nil || th.BlockId != block || len(th.Messages) != 2 {
-		t.Fatalf("thread = %+v, want the two messages the file holds", th)
+	if len(chats) != 1 {
+		t.Fatalf("chats = %+v, want the one thread the file holds as one chat", chats)
+	}
+	th := chats[0]
+	if th.BlockId != block || th.Id != block || len(th.Messages) != 2 {
+		t.Fatalf("chat = %+v, want id and block %s and the two messages the file holds", th, block)
 	}
 	if m := th.Messages[0]; m.Id != "m1" || m.Question != "why did it choose that?" || m.Answer != "an answer" || m.State != wshrpc.SideChatState_Done {
 		t.Fatalf("first message = %+v", m)
@@ -235,19 +239,25 @@ func TestSideChatGetAnswersTheThreadAStoreOpenedFromAFileHolds(t *testing.T) {
 	}
 }
 
-// a block with no questions is an empty thread, never an error and never a null list
-func TestSideChatGetAnswersAnEmptyThreadForABlockWithNone(t *testing.T) {
+// a block with no questions has an empty list, never an error and never a null list
+func TestSideChatListAnswersAnEmptyListForABlockWithNone(t *testing.T) {
 	useSideChatStore(t, filepath.Join(t.TempDir(), "sidechat.json"))
 	block := insertSideChatBlock(t, "", waveobj.MetaMapType{})
-	th, err := (&WshServer{}).SideChatGetCommand(context.Background(), wshrpc.CommandSideChatGetData{BlockId: block})
+	chats, err := (&WshServer{}).SideChatListCommand(context.Background(), wshrpc.CommandSideChatListData{BlockId: block})
 	if err != nil {
-		t.Fatalf("a block with no thread is an error: %v", err)
+		t.Fatalf("a block with no chats is an error: %v", err)
 	}
-	if th == nil || th.BlockId != block {
-		t.Fatalf("thread = %+v, want one for block %s", th, block)
+	if chats == nil || len(chats) != 0 {
+		t.Fatalf("chats = %#v, want an empty non-nil list", chats)
 	}
-	if th.Messages == nil || len(th.Messages) != 0 {
-		t.Fatalf("messages = %#v, want an empty non-nil list", th.Messages)
+}
+
+// the hand-back of a fork's answer has no body until the chats keep forks (the next task): it says so rather than
+// dropping the answer on the floor
+func TestSideChatEndIsNotBuiltYet(t *testing.T) {
+	err := (&WshServer{}).SideChatEndCommand(context.Background(), wshrpc.CommandSideChatEndData{BlockId: "b1", Key: "m1", Text: "an answer"})
+	if err == nil || !strings.Contains(err.Error(), "not built yet") {
+		t.Fatalf("end error = %v, want one that says the hand-back is not built yet", err)
 	}
 }
 
@@ -262,9 +272,9 @@ func TestSideChatPrunesTheThreadsOfClosedBlocks(t *testing.T) {
 		}
 	}
 
-	th, err := (&WshServer{}).SideChatGetCommand(context.Background(), wshrpc.CommandSideChatGetData{BlockId: gone})
-	if err != nil || len(th.Messages) != 0 {
-		t.Fatalf("the closed block's thread = %+v, %v, want it dropped", th, err)
+	chats, err := (&WshServer{}).SideChatListCommand(context.Background(), wshrpc.CommandSideChatListData{BlockId: gone})
+	if err != nil || len(chats) != 0 {
+		t.Fatalf("the closed block's chats = %+v, %v, want them dropped", chats, err)
 	}
 	if _, ok := store.Get(gone); ok {
 		t.Fatal("the closed block's thread is still in the store")
@@ -295,12 +305,12 @@ func TestSideChatPruneKeepsEveryThreadWhenTheDBFails(t *testing.T) {
 	sideChatBlockExists = func(context.Context, string) (bool, error) { return false, errors.New("db down") }
 	t.Cleanup(func() { sideChatBlockExists = old })
 
-	th, err := (&WshServer{}).SideChatGetCommand(context.Background(), wshrpc.CommandSideChatGetData{BlockId: id})
+	chats, err := (&WshServer{}).SideChatListCommand(context.Background(), wshrpc.CommandSideChatListData{BlockId: id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(th.Messages) != 1 {
-		t.Fatalf("thread = %+v, want its message kept while the DB is down", th)
+	if len(chats) != 1 || len(chats[0].Messages) != 1 {
+		t.Fatalf("chats = %+v, want its one chat and message kept while the DB is down", chats)
 	}
 }
 
@@ -360,11 +370,15 @@ func TestSideChatAskRunsOnTheAgentsAccount(t *testing.T) {
 		t.Fatalf("end event = %+v", end)
 	}
 
-	got, err := ws.SideChatGetCommand(context.Background(), wshrpc.CommandSideChatGetData{BlockId: block})
+	listed, err := ws.SideChatListCommand(context.Background(), wshrpc.CommandSideChatListData{BlockId: block})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(listed) != 1 {
+		t.Fatalf("chats after the answer = %+v, want one", listed)
+	}
+	got := listed[0]
 	if len(got.Messages) != 1 || got.Messages[0].State != wshrpc.SideChatState_Done || got.Messages[0].Answer != "an answer about it" || got.Messages[0].Tokens != 7 {
-		t.Fatalf("thread after the answer = %+v", got)
+		t.Fatalf("chat after the answer = %+v", got)
 	}
 }

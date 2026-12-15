@@ -24,7 +24,8 @@ import (
 
 // The side chat on Chat's right rail (spec 2026-12-08-ask-in-side-chat-design): pkg/sidechat owns the prompt, the thread
 // store and the runner; this file is its wavesrv half: the two rpc commands, the agent's own Claude account for the
-// call, and the clean-up of the threads of closed agents.
+// call, and the clean-up of the threads of closed agents. The commands are Ask, List and End (the mod's hand-back of a
+// fork's answer; its body comes with the chats' own work).
 
 // the threads, one per agent block, in the data dir for wavesrv's life: a restart keeps them. A file that cannot be read
 // is logged and the store starts empty, so a broken file does not stop the side chat. A var so tests give the store a
@@ -77,12 +78,14 @@ func (ws *WshServer) SideChatAskCommand(ctx context.Context, data wshrpc.Command
 	if err != nil {
 		return nil, err
 	}
+	thread.Id = data.BlockId // the block's one thread is one chat, named as List names it
 	return &thread, nil
 }
 
-// SideChatGetCommand answers an agent block's thread, oldest question first. A block with no questions has an empty
-// thread, not an error.
-func (ws *WshServer) SideChatGetCommand(ctx context.Context, data wshrpc.CommandSideChatGetData) (*wshrpc.SideChatThread, error) {
+// SideChatListCommand answers an agent block's chats, newest first. Until the store keeps several chats per block it holds
+// the block's one thread, which comes back as a list of one chat whose id is the block's. A block with no questions has
+// an empty list, never nil and not an error.
+func (ws *WshServer) SideChatListCommand(ctx context.Context, data wshrpc.CommandSideChatListData) ([]wshrpc.SideChatThread, error) {
 	if data.BlockId == "" {
 		return nil, errors.New("side chat needs the agent's block id")
 	}
@@ -90,9 +93,15 @@ func (ws *WshServer) SideChatGetCommand(ctx context.Context, data wshrpc.Command
 	pruneSideChats(ctx, store)
 	thread, ok := store.Get(data.BlockId)
 	if !ok {
-		return &wshrpc.SideChatThread{BlockId: data.BlockId, Messages: []wshrpc.SideChatMessage{}}, nil
+		return []wshrpc.SideChatThread{}, nil
 	}
-	return &thread, nil
+	thread.Id = data.BlockId
+	return []wshrpc.SideChatThread{thread}, nil
+}
+
+// SideChatEndCommand is the arc mod handing back a fork's answer. It has no body until the chats keep forks.
+func (ws *WshServer) SideChatEndCommand(ctx context.Context, data wshrpc.CommandSideChatEndData) error {
+	return errors.New("side chat: the fork hand-back is not built yet")
 }
 
 // pruneSideChats drops the threads of agents that are closed. It is housekeeping, so it never fails a command: a block

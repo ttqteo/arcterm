@@ -58,6 +58,8 @@ declare global {
         compactnow?: boolean;
         midturn?: boolean;
         btw?: string;
+        sidekey?: string;
+        sideprompt?: string;
         measure?: boolean;
         mcpserver?: string;
         mcpenable?: boolean;
@@ -3581,13 +3583,26 @@ declare global {
     // wshrpc.CommandSideChatAskData
     type CommandSideChatAskData = {
         blockid: string;
+        chatid?: string;
+        btw?: boolean;
+        anchor?: string;
+        engine?: string;
         quote?: string;
         question: string;
         turns?: string[];
     };
 
-    // wshrpc.CommandSideChatGetData
-    type CommandSideChatGetData = {
+    // wshrpc.CommandSideChatEndData
+    type CommandSideChatEndData = {
+        blockid: string;
+        key: string;
+        text?: string;
+        error?: string;
+        tokens?: number;
+    };
+
+    // wshrpc.CommandSideChatListData
+    type CommandSideChatListData = {
         blockid: string;
     };
 
@@ -6905,6 +6920,7 @@ declare global {
         answer?: string;
         error?: string;
         model?: string;
+        fallback?: string;
         state: string;
         ts: number;
         startts?: number;
@@ -6914,7 +6930,10 @@ declare global {
 
     // wshrpc.SideChatThread
     type SideChatThread = {
+        id: string;
         blockid: string;
+        btw?: boolean;
+        anchor?: string;
         messages: SideChatMessage[];
         ts: number;
     };
@@ -6922,12 +6941,16 @@ declare global {
     // wshrpc.SideChatUpdateData
     type SideChatUpdateData = {
         blockid: string;
+        chatid: string;
         msgid: string;
         state: string;
         answer?: string;
         error?: string;
+        model?: string;
+        fallback?: string;
         startts?: number;
         endts?: number;
+        tokens?: number;
     };
 
     // wshrpc.SidebarReviewAgent

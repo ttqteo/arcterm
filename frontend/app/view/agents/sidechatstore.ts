@@ -19,8 +19,10 @@ import { applyUpdate, isBeyond } from "./sidechatmodel";
 // the updates kept for a message the window does not hold yet (see holdLate): past this the oldest go
 const LATE_KEEP = 50;
 
+// the fake's "get" is the read of a block's chats, which answers one thread: the newest, as loadSideChat takes it from
+// the list (the name goes when the store holds several chats)
 type SideChatFakeCmd = "ask" | "get";
-type SideChatFakeData = CommandSideChatAskData | CommandSideChatGetData;
+type SideChatFakeData = CommandSideChatAskData | CommandSideChatListData;
 
 declare global {
     interface Window {
@@ -166,7 +168,17 @@ function putThread(blockId: string, incoming: SideChatThread | null | undefined)
     globalStore.set(sideChatAtom, { ...cur, [blockId]: { ...incoming, blockid: blockId, messages } });
 }
 
-/** Reads a block's thread from wavesrv, once per block per app life, so a thread kept over a restart brings its tab
+/** The block's newest chat: wavesrv lists a block's chats newest first, and the newest stands as the block's thread. */
+async function readNewestChat(data: CommandSideChatListData): Promise<SideChatThread | null | undefined> {
+    const fake = sideChatFake();
+    if (fake != null) {
+        return await fake("get", data);
+    }
+    const chats = await RpcApi.SideChatListCommand(TabRpcClient, data);
+    return chats?.[0];
+}
+
+/** Reads a block's chats from wavesrv, once per block per app life, so a thread kept over a restart brings its tab
  *  back. Never rejects: a read that failed is logged and asked again the next time. */
 export async function loadSideChat(blockId: string): Promise<void> {
     if (blockId === "" || loaded.has(blockId)) {
@@ -174,10 +186,8 @@ export async function loadSideChat(blockId: string): Promise<void> {
     }
     loaded.add(blockId);
     setupSideChatSubscription();
-    const data: CommandSideChatGetData = { blockid: blockId };
-    const fake = sideChatFake();
     try {
-        const rtn = await (fake != null ? fake("get", data) : RpcApi.SideChatGetCommand(TabRpcClient, data));
+        const rtn = await readNewestChat({ blockid: blockId });
         putThread(blockId, rtn);
     } catch (e) {
         loaded.delete(blockId);

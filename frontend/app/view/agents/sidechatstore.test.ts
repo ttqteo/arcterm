@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const rpc = vi.hoisted(() => ({
     SideChatAskCommand: vi.fn(),
-    SideChatGetCommand: vi.fn(),
+    SideChatListCommand: vi.fn(),
 }));
 const wps = vi.hoisted(() => ({ waveEventSubscribeSingle: vi.fn() }));
 
@@ -34,13 +34,20 @@ const msg = (over: Partial<SideChatMessage>): SideChatMessage => ({
     ...over,
 });
 
-const thread = (blockid: string, ...messages: SideChatMessage[]): SideChatThread => ({ blockid, messages, ts: 1_000 });
+// a chat's id is its block's until a block holds several (a thread kept from before has the block id for its id)
+const thread = (blockid: string, ...messages: SideChatMessage[]): SideChatThread => ({
+    id: blockid,
+    blockid,
+    messages,
+    ts: 1_000,
+});
 
-/** feeds one sidechat:update event to the handler the store subscribed (it subscribes on its first load or ask) */
-function pushUpdate(update: SideChatUpdateData): void {
+/** feeds one sidechat:update event to the handler the store subscribed (it subscribes on its first load or ask); the
+ *  event names the chat, which is the block's own until a block holds several */
+function pushUpdate(update: Omit<SideChatUpdateData, "chatid">): void {
     const sub = wps.waveEventSubscribeSingle.mock.calls.map(([s]) => s).find((s) => s.eventType === "sidechat:update");
     expect(sub).toBeDefined();
-    sub.handler({ event: "sidechat:update", data: update });
+    sub.handler({ event: "sidechat:update", data: { chatid: update.blockid, ...update } });
 }
 
 const threadOf = (blockId: string) => globalStore.get(sideChatThreadAtom(blockId));
@@ -66,54 +73,64 @@ afterEach(() => {
 });
 
 describe("loadSideChat", () => {
-    it("puts the thread wavesrv answers with into the atom, and asks for that block's", async () => {
+    it("puts the chat wavesrv lists into the atom, and asks for that block's", async () => {
         const t = thread("b1", msg({ id: "m1", state: "done", answer: "because" }));
-        rpc.SideChatGetCommand.mockResolvedValue(t);
+        rpc.SideChatListCommand.mockResolvedValue([t]);
         await loadSideChat("b1");
-        expect(rpc.SideChatGetCommand).toHaveBeenCalledTimes(1);
-        expect(rpc.SideChatGetCommand.mock.calls[0][1]).toEqual({ blockid: "b1" });
+        expect(rpc.SideChatListCommand).toHaveBeenCalledTimes(1);
+        expect(rpc.SideChatListCommand.mock.calls[0][1]).toEqual({ blockid: "b1" });
         expect(threadOf("b1")).toEqual(t);
         expect(globalStore.get(sideChatAtom)).toEqual({ b1: t });
     });
 
-    it("leaves no thread for an empty answer", async () => {
-        rpc.SideChatGetCommand.mockResolvedValueOnce(thread("b1"));
+    it("takes the newest chat, the first of the list, as the block's thread", async () => {
+        const newest = { ...thread("b1", msg({ id: "m2", question: "newer?", state: "done", answer: "a" })), id: "c2" };
+        const older = { ...thread("b1", msg({ id: "m1", question: "older?", state: "done", answer: "b" })), id: "c1" };
+        rpc.SideChatListCommand.mockResolvedValue([newest, older]);
         await loadSideChat("b1");
-        rpc.SideChatGetCommand.mockResolvedValueOnce(null);
+        expect(threadOf("b1")).toEqual(newest);
+    });
+
+    it("leaves no thread for an empty list, an empty chat or no answer", async () => {
+        rpc.SideChatListCommand.mockResolvedValueOnce([thread("b1")]);
+        await loadSideChat("b1");
+        rpc.SideChatListCommand.mockResolvedValueOnce([]);
         await loadSideChat("b2");
-        rpc.SideChatGetCommand.mockResolvedValueOnce(undefined);
+        rpc.SideChatListCommand.mockResolvedValueOnce(null);
         await loadSideChat("b3");
+        rpc.SideChatListCommand.mockResolvedValueOnce(undefined);
+        await loadSideChat("b4");
         expect(globalStore.get(sideChatAtom)).toEqual({});
         expect(threadOf("b1")).toBeUndefined();
     });
 
     it("asks once per block: a second look at the same block asks nothing", async () => {
-        rpc.SideChatGetCommand.mockResolvedValue(thread("b1", msg({ state: "done", answer: "a" })));
+        rpc.SideChatListCommand.mockResolvedValue([thread("b1", msg({ state: "done", answer: "a" }))]);
         await loadSideChat("b1");
         await loadSideChat("b1");
-        expect(rpc.SideChatGetCommand).toHaveBeenCalledTimes(1);
+        expect(rpc.SideChatListCommand).toHaveBeenCalledTimes(1);
     });
 
     it("does not throw for a read that failed, and asks again the next time", async () => {
-        rpc.SideChatGetCommand.mockRejectedValueOnce(new Error("down"));
+        rpc.SideChatListCommand.mockRejectedValueOnce(new Error("down"));
         const log = vi.spyOn(console, "warn").mockImplementation(() => {});
         await expect(loadSideChat("b1")).resolves.toBeUndefined();
         log.mockRestore();
         expect(threadOf("b1")).toBeUndefined();
-        rpc.SideChatGetCommand.mockResolvedValueOnce(thread("b1", msg({ state: "done", answer: "a" })));
+        rpc.SideChatListCommand.mockResolvedValueOnce([thread("b1", msg({ state: "done", answer: "a" }))]);
         await loadSideChat("b1");
-        expect(rpc.SideChatGetCommand).toHaveBeenCalledTimes(2);
+        expect(rpc.SideChatListCommand).toHaveBeenCalledTimes(2);
         expect(threadOf("b1")?.messages).toHaveLength(1);
     });
 
     it("keeps what an event brought while the read was out: a read never moves a turn backwards", async () => {
         const stored = thread("b1", msg({ state: "answering", startts: 5_000, answer: "par" }));
-        rpc.SideChatGetCommand.mockResolvedValueOnce(stored);
+        rpc.SideChatListCommand.mockResolvedValueOnce([stored]);
         await loadSideChat("b1");
         pushUpdate({ blockid: "b1", msgid: "m1", state: "done", answer: "partial answer", endts: 9_000 });
         // a read made before that event, answered after it
         forgetLoaded();
-        rpc.SideChatGetCommand.mockResolvedValueOnce(stored);
+        rpc.SideChatListCommand.mockResolvedValueOnce([stored]);
         await loadSideChat("b1");
         expect(threadOf("b1")?.messages[0]).toMatchObject({ state: "done", answer: "partial answer" });
     });
@@ -121,14 +138,14 @@ describe("loadSideChat", () => {
 
 describe("the sidechat:update event", () => {
     beforeEach(async () => {
-        rpc.SideChatGetCommand.mockResolvedValue(
-            thread("b1", msg({ id: "m1", state: "queued", question: "why?", quote: "the passage" }))
-        );
+        rpc.SideChatListCommand.mockResolvedValue([
+            thread("b1", msg({ id: "m1", state: "queued", question: "why?", quote: "the passage" })),
+        ]);
         await loadSideChat("b1");
     });
 
     it("subscribes once, however many blocks are loaded", async () => {
-        rpc.SideChatGetCommand.mockResolvedValue(thread("b2"));
+        rpc.SideChatListCommand.mockResolvedValue([thread("b2")]);
         await loadSideChat("b2");
         const subs = wps.waveEventSubscribeSingle.mock.calls.filter(([s]) => s.eventType === "sidechat:update");
         expect(subs).toHaveLength(1);
@@ -193,7 +210,7 @@ describe("the sidechat:update event", () => {
     });
 
     it("changes only the block it names", () => {
-        rpc.SideChatGetCommand.mockResolvedValueOnce(thread("b2", msg({ id: "m1", state: "queued" })));
+        rpc.SideChatListCommand.mockResolvedValueOnce([thread("b2", msg({ id: "m1", state: "queued" }))]);
         return loadSideChat("b2").then(() => {
             const other = threadOf("b2");
             pushUpdate({ blockid: "b1", msgid: "m1", state: "answering", answer: "x" });
@@ -291,7 +308,7 @@ describe("askSideChat", () => {
 
     it("adds the question to the thread already there, not to another", async () => {
         const first = msg({ id: "m1", state: "done", answer: "a" });
-        rpc.SideChatGetCommand.mockResolvedValue(thread("b1", first));
+        rpc.SideChatListCommand.mockResolvedValue([thread("b1", first)]);
         await loadSideChat("b1");
         const second = msg({ id: "m2", question: "and then?", state: "queued" });
         rpc.SideChatAskCommand.mockResolvedValue(thread("b1", first, second));
@@ -327,7 +344,7 @@ describe("askSideChat", () => {
             return queued;
         });
         // the subscription is made by the first call, so it is made before the reply
-        rpc.SideChatGetCommand.mockResolvedValue(null);
+        rpc.SideChatListCommand.mockResolvedValue([]);
         await loadSideChat("b0");
         await askSideChat("b1", "why?", []);
         expect(threadOf("b1")?.messages[0]).toMatchObject({ state: "failed", error: "claude exited" });
@@ -353,7 +370,7 @@ describe("the DEV seams", () => {
             turns: ["person: go"],
         });
         expect(threadOf("b1")).toEqual(t);
-        expect(rpc.SideChatGetCommand).not.toHaveBeenCalled();
+        expect(rpc.SideChatListCommand).not.toHaveBeenCalled();
         expect(rpc.SideChatAskCommand).not.toHaveBeenCalled();
     });
 
@@ -371,7 +388,14 @@ describe("the DEV seams", () => {
         expect(typeof win.__sideChatReset).toBe("function");
         win.__sideChatFake = async () => thread("b1", msg({ id: "m1", state: "queued" }));
         await fresh.loadSideChat("b1");
-        win.__sideChatPush!({ blockid: "b1", msgid: "m1", state: "answering", answer: "Be", startts: 5_000 });
+        win.__sideChatPush!({
+            blockid: "b1",
+            msgid: "m1",
+            chatid: "b1",
+            state: "answering",
+            answer: "Be",
+            startts: 5_000,
+        });
         expect(store.get(fresh.sideChatThreadAtom("b1"))?.messages[0]).toMatchObject({
             state: "answering",
             answer: "Be",

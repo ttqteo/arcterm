@@ -71,7 +71,8 @@ func TestAPromptOverTheStreamIsASubmit(t *testing.T) {
 }
 
 // what the cockpit asks for that is no prompt of the person's leaves no submit: a compaction (whose message carries the
-// /compact text for older mods), a side question, a snapshot, an MCP toggle; nor a send the stream refused
+// /compact text for older mods), a side question (Btw, or a side chat's fork by SideKey), a snapshot, an MCP toggle; nor a
+// send the stream refused
 func TestWhatIsNoPromptIsNoSubmit(t *testing.T) {
 	_, done := Register("b6")
 	defer done()
@@ -79,6 +80,8 @@ func TestWhatIsNoPromptIsNoSubmit(t *testing.T) {
 	for _, msg := range []Msg{
 		{Text: "/compact Keep: the task.", Compact: "Keep: the task."},
 		{Btw: "why?"},
+		{SideKey: "m1", SidePrompt: "why?"},
+		{Text: "why?", SideKey: "m2", SidePrompt: "why?"}, // a side key wins over a text that rides with it
 		{Measure: true},
 		{McpServer: "vnstock", McpEnable: true},
 	} {

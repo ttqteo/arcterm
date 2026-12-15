@@ -2423,9 +2423,15 @@ func SideChatAskCommand(w *wshutil.WshRpc, data wshrpc.CommandSideChatAskData, o
 	return resp, err
 }
 
-// command "sidechatget", wshserver.SideChatGetCommand
-func SideChatGetCommand(w *wshutil.WshRpc, data wshrpc.CommandSideChatGetData, opts *wshrpc.RpcOpts) (*wshrpc.SideChatThread, error) {
-	resp, err := sendRpcRequestCallHelper[*wshrpc.SideChatThread](w, "sidechatget", data, opts)
+// command "sidechatend", wshserver.SideChatEndCommand
+func SideChatEndCommand(w *wshutil.WshRpc, data wshrpc.CommandSideChatEndData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "sidechatend", data, opts)
+	return err
+}
+
+// command "sidechatlist", wshserver.SideChatListCommand
+func SideChatListCommand(w *wshutil.WshRpc, data wshrpc.CommandSideChatListData, opts *wshrpc.RpcOpts) ([]wshrpc.SideChatThread, error) {
+	resp, err := sendRpcRequestCallHelper[[]wshrpc.SideChatThread](w, "sidechatlist", data, opts)
 	return resp, err
 }
 

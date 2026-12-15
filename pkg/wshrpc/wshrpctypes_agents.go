@@ -688,6 +688,9 @@ type CommandAgentControlData struct {
 // CompactNow asks for it now or not at all: a session that refuses it gets no /compact queued behind its turn.
 // MidTurn asks for Text to join the turn the session is running instead of waiting for it to end. Btw is a
 // side question, which wins over both: answered from the session's context, never part of the conversation.
+// SideKey and SidePrompt are a side chat's question for the session's fork (pkg/sidechat): the mod forks SidePrompt
+// as it stands and hands the answer back by SideKey (`wsh sidechat end`), writing nothing into the session. They are
+// fields of their own, not Btw, so a session still running an older mod ignores the line instead of writing a notice.
 // Measure asks the mod to publish a session snapshot at once, sending nothing into the session. McpServer asks the
 // mod to run /mcp enable (McpEnable) or disable on that server at once, never as a prompt.
 type AgentControlMsg struct {
@@ -696,6 +699,8 @@ type AgentControlMsg struct {
 	CompactNow bool   `json:"compactnow,omitempty"`
 	MidTurn    bool   `json:"midturn,omitempty"`
 	Btw        string `json:"btw,omitempty"`
+	SideKey    string `json:"sidekey,omitempty"`
+	SidePrompt string `json:"sideprompt,omitempty"`
 	Measure    bool   `json:"measure,omitempty"`
 	McpServer  string `json:"mcpserver,omitempty"`
 	McpEnable  bool   `json:"mcpenable,omitempty"`
