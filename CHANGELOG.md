@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.32 — 2026-12-15
+
 ### Added
 
 - A board can show a clean status board: lanes of status cards in four colors, tables and answer boxes, drawn with no
