@@ -124,6 +124,10 @@ type SettingsType struct {
 	AgentsCompactAtK    *int64 `json:"agents:compactatk,omitempty"`
 
 	UsageInsightsLang string `json:"usage:insightslang,omitempty"` // language the usage analysis answers in; empty is English
+	// UsageWarmCache fills Usage's parse cache with the last 28 days of transcripts after the daily tally's first scan
+	// (pkg/projectactivity warmUsageCache), so the first Usage visit after a start opens in about a second instead of
+	// 13-24 s. The cache then holds about 90 MB in wavesrv until it quits. Unset is off (2026-12-15, to save that RAM).
+	UsageWarmCache *bool `json:"usage:warmcache,omitempty"`
 
 	TokenGateClear      bool     `json:"tokengate:*,omitempty"`
 	TokenGateEnabled    *bool    `json:"tokengate:enabled,omitempty"`    // nil = on: a costly spawn waits on the Token burn card

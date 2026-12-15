@@ -5,6 +5,7 @@
     "notify:reply": true,
     "storage:autoclean": true,
     "storage:nudgegb": 2,
+    "usage:warmcache": false,
     "window:minimize": "sprout",
     "editor:minimapenabled": true,
     "term:bellindicator": true,

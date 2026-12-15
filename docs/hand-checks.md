@@ -25,6 +25,13 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **Usage is no longer warmed at startup, and wavesrv keeps about 90 MB less** (`usage:warmcache`,
+  `pkg/projectactivity/tally.go` `WarmUsageOn`; a Go test checks the switch and the `settings-usagewarm` scenario its
+  row, but a test app runs no daily tally, so no app has skipped the warm-up yet). After installing, about 2 minutes
+  after launch `waveapp.log` should say `usage cache: not warmed at startup (usage:warmcache is off)`, and the census
+  `Backend` figure should sit near 650 MB instead of ~740 MB with the same agents. The first Usage visit then takes
+  15-25 s. Turn on Settings → General → Get Usage ready at startup, restart, and the log should say `usage cache:
+  warmed the last 28 days` instead.
 - [ ] (arcterm) **A run lands with no hold and no link after main and its branch were rewritten in the same pass**
   (`findBaseReplay` in `pkg/orchestrate/landrewrite.go`; Go tests rewrite real repos with one old-to-new commit map, as
   `git filter-branch -- --branches` does, but no live run has landed this way). The next time you rewrite main with
