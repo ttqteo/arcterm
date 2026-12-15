@@ -21,6 +21,13 @@ const TITLE = "Sort the board list by name";
 // splits into one argument for it (launch.ts splitCommandLine); the task and the launch flags ride after it as its argv
 const IDLE = "node -e setInterval(Date.now,100000)";
 const WAIT_MS = 8_000;
+// the dialog can launch: No folder is picked and Launch agent is enabled. The No folder path comes from wavesrv after
+// the dialog opens, and the button stays disabled until then (launchermodal.tsx primaryDisabled)
+const READY = `(() => {
+    const primary = document.querySelector('[data-launcher-primary]');
+    return primary?.dataset.launcherPrimary === 'start' && !primary.disabled
+        && document.querySelector('[data-launcher-home]')?.getAttribute('aria-checked') === 'true';
+})()`;
 
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -139,7 +146,7 @@ export default function () {
 
             // 1. with a task: it starts in the background, the focus stays, and a toast names it with Open
             await openDialog(h, TASK);
-            await waitFor(h, `document.querySelector('[data-launcher-primary]')?.dataset.launcherPrimary === 'start'`);
+            await waitFor(h, READY);
             await h.ev(`document.querySelector('[data-launcher-primary]')?.click()`);
             await waitFor(
                 h,
@@ -192,7 +199,7 @@ export default function () {
             await waitFor(h, `!document.querySelector('[data-notification-item]')`, 7_000);
             const before = new Set(((await readState(h))?.launches ?? []).map((l) => l.id));
             await openDialog(h, "");
-            await waitFor(h, `document.querySelector('[data-launcher-primary]')?.dataset.launcherPrimary === 'start'`);
+            await waitFor(h, READY);
             await h.ev(`document.querySelector('[data-launcher-primary]')?.click()`);
             await waitFor(h, `!document.querySelector('[data-launcher]')`);
             let opened = null;
