@@ -40,8 +40,6 @@ and a picture given to a line that is not big.
 
 ### Changed
 
-- A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
-  so it no longer looks like a file of the project; a file inside the project still shows only its name.
 - An orchestrator run now gets three Final rounds instead of two. When the last one fails, the lead's question to you
   offers **One more round** next to Land anyway and Keep the land held: pick it and the lead submits one more fix plan
   with your words, which the run posts to its channel. An autonomous run never gets that round, since nobody is there to
@@ -51,6 +49,8 @@ and a picture given to a line that is not big.
   startup** in Settings → General.
 - A pinned agent in the Agent list now keeps its place when you send it a message. Before, the message moved it to the
   top of the pinned agents. Drag it to change the order. Unpinned agents still move to the top as before.
+- A brainstorm's Decided so far column beside the agent now opens at about a third of the window instead of a narrow
+  300px, so its answers and reasons wrap less. Drag its edge to change it; arcterm remembers the width you leave it at.
 
 ### Fixed
 
@@ -87,15 +87,6 @@ and a picture given to a line that is not big.
   behind for the skipped task.
 - `wsh jarvis dag retry` of a task held back by the worker limit or by low memory now says why it waits and that
   `wsh jarvis dag skip` drops it.
-### Changed
-
-- A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
-  so it no longer looks like a file of the project; a file inside the project still shows only its name.
-- A brainstorm's Decided so far column beside the agent now opens at about a third of the window instead of a narrow
-  300px, so its answers and reasons wrap less. Drag its edge to change it; arcterm remembers the width you leave it at.
-
-### Fixed
-
 - Folding a block in the Agent list now hides a paused run, in Other too, and Other's folded header says how many
   ("2 paused"). A paused run's background commands no longer read running under it: the pause stopped them.
 
