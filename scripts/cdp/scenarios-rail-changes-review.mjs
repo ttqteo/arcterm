@@ -1,8 +1,8 @@
 // rail-changes-review: the Agent panel's Changes tab, reviewed and commented on in place (docs/superpowers/specs/
 // 2026-12-15-rail-changes-enhance-design.md, plan docs/superpowers/plans/2026-12-15-rail-changes-enhance.md). This file
-// holds the fixture and its first two steps (Task 2), then the Reviewed steps 1-5 (Task 4); the comment and one-commit
-// steps 6-13 land with Task 6, which also registers the module in scenarios.mjs. No step ever presses Send: with no live
-// agent it would start a new one.
+// holds the fixture and its first two steps (Task 2), the Reviewed steps 1-5 (Task 4), and the comment and one-commit
+// steps 6-13 (Task 6, which also registers the module in scenarios.mjs as RCR_KIT). No step ever presses Send: with no
+// live agent it would start a new one.
 //
 // The fixture is a temp repo (`main`, one seed commit) with a linked worktree on `feat/review`, the agent's checkout. One
 // pi agent works there (a Claude agent with no edits of its own lists no session files; a pi agent's list is its checkout
@@ -41,6 +41,18 @@
 //   4.  the file edited on disk and the rail reading again: its tick draws stale and the count drops (the edit is undone
 //       after, so the later steps see the layout above)
 //   5.  Clear empties the count and takes every mark, a stale one too
+//   6.  hovering a line number of src/app.ts shows its +; clicking it opens the draft card under that line
+//   7.  a typed note and Add comment leave a pending card there; the header badge reads 1 and the Send bar at the foot
+//       reads 1 comment
+//   8.  a drag over three line numbers opens a draft titled for that range; Escape closes it
+//   9.  selecting two rows' text and pressing `m` opens a draft for them (Escape closes it)
+//   10. a note seeded for a line no hunk shows (written to diff.comments.pending before a reload) lists under the header
+//       as "1 note outside the shown lines" with its quote; Delete removes it, and the note under its row survives the reload
+//   11. a click on the first commit's row selects it (chip); a tick there reads its own count while Show all's range count
+//       stays; a comment made there draws in that view only, and the Send bar reads 2 comments (one batch)
+//   11b. Show all brings the Session view back: its own note only, its own count, the same two comments in the bar
+//   12. opening commit mode hides the Send bar; closing it brings it back
+//   13. selecting the empty commit draws "No changes in this commit" under its chip
 // verify.mjs pins the viewport before a scenario, so none is set here.
 
 import { execFileSync } from "node:child_process";
@@ -59,6 +71,13 @@ const UTIL = "lib/util.ts";
 const FAR_LINE = 30;
 const APP_LINES = 60;
 const MINUS = "−";
+const EN_DASH = "–";
+// an open file's card in the tab
+const APP_FILE = `[data-changes-file=${JSON.stringify(APP)}]`;
+const FAR_ID = "fx-rcr-far-note";
+const NOTE_LINE3 = "Why 200? Put the reason in a comment above it.";
+const NOTE_FAR = "A far line the hunks do not show: this note waits in the list.";
+const NOTE_COMMIT = "In this commit alone, line 4 reads fine.";
 
 const appLine = (i) => `const a${i} = ${i};`;
 const appText = (edit) => {
@@ -222,6 +241,64 @@ export default function (kit) {
         };
     })()`;
 
+    // The comment layer as the tab draws it: the open draft (its title, the row it hangs under as side:line, whether its
+    // field has the focus), the pending cards under their rows, the notes listed outside the shown lines, src/app.ts's
+    // header badge, the rows wearing the covered-range mark, and the Send bar's count ("1 comment")
+    const COMMENTS = `(() => {
+        const aside = ${RWF_ASIDE};
+        const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+        const under = (el) => {
+            const row = el?.closest("[data-rail-comment-slot]")?.previousElementSibling;
+            return row?.hasAttribute("data-line-side") ? row.getAttribute("data-line-side") + ":" + row.getAttribute("data-line-no") : null;
+        };
+        const draft = aside?.querySelector("[data-diff-comment-draft]");
+        const cards = [...(aside?.querySelectorAll("[data-rail-comment-slot] [data-diff-comment-card]") ?? [])];
+        const outside = aside?.querySelector("[data-rail-comments-outside]");
+        const app = aside?.querySelector(${JSON.stringify(APP_FILE)});
+        const bar = aside?.querySelector("[data-comment-send-bar]");
+        return {
+            draft: draft == null ? null : {
+                title: flat(draft.querySelector("label")),
+                under: under(draft),
+                focused: document.activeElement === draft.querySelector("textarea"),
+                inOutside: !!draft.closest("[data-rail-comments-outside]"),
+            },
+            cards: cards.map((c) => ({ label: flat(c.querySelector("[data-diff-comment-label]")), note: flat(c.querySelector("[data-diff-comment-note]")), under: under(c) })),
+            outside: outside == null ? null : {
+                head: flat(outside.querySelector("[data-rail-comments-outside-head]")),
+                entries: [...outside.querySelectorAll("[data-rail-comment-outside]")].map((e) => ({
+                    label: flat(e.querySelector("[data-diff-comment-label]")),
+                    quote: flat(e.querySelector("[data-rail-comment-quote]")),
+                    note: flat(e.querySelector("[data-diff-comment-note]")),
+                    lost: !!e.querySelector("[data-comment-lost]"),
+                })),
+            },
+            badge: app?.querySelector("[data-changed-file-comments]")?.getAttribute("data-changed-file-comments") ?? null,
+            marked: [...(app?.querySelectorAll("[data-comment-marked]") ?? [])].map((r) => r.getAttribute("data-line-side") + ":" + r.getAttribute("data-line-no")),
+            bar: bar == null ? null : flat(bar.querySelector("[data-comment-count]")) || null,
+            barDrawn: bar != null,
+        };
+    })()`;
+    // The one-commit view as the tab draws it: the chip over the list and its Show all, the selected row, the files the
+    // hunks list, the empty commit's body, and whether commit mode's box and the Send bar are drawn
+    const COMMIT_VIEW = `(() => {
+        const aside = ${RWF_ASIDE};
+        const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+        const chip = aside?.querySelector("[data-rail-commit-chip]");
+        const empty = aside?.querySelector("[data-rail-commit-files-empty]");
+        return {
+            // the label alone: its button's text ("Show all 2") is read apart
+            chip: chip == null ? null : flat(chip.firstElementChild),
+            showAll: flat(chip?.querySelector("[data-rail-commit-show-all]")) || null,
+            selected: aside?.querySelector("[data-rail-commit-selected]")?.getAttribute("data-rail-commit") ?? null,
+            files: [...new Set([...(aside?.querySelectorAll("[data-rail-changes-hunks] [data-changes-file]") ?? [])].map((e) => e.getAttribute("data-changes-file")))].sort(),
+            empty: empty == null ? null : flat(empty),
+            emptyUnderChip: empty != null && chip != null && chip.nextElementSibling === empty,
+            box: !!aside?.querySelector("[data-rail-commit-box]"),
+            bar: !!aside?.querySelector("[data-comment-send-bar]"),
+        };
+    })()`;
+
     const scenario = {
         name: "rail-changes-review",
         surface: "agent",
@@ -306,6 +383,79 @@ export default function (kit) {
             // once the Reviewed marks hold `cond`, an expression of `s` (REVIEW's value)
             const waitReview = (cond, ms = 15000) =>
                 polishWaitFor(h, `(() => { const s = ${REVIEW}; return ${cond}; })()`, ms);
+
+            // the comment steps: what the tab draws, and a pointer and keys of their own (CDP input, as a person's)
+            const comments = () => h.ev(COMMENTS);
+            const commitView = () => h.ev(COMMIT_VIEW);
+            const has = (s) => polishWaitFor(h, `!!${sel(s)}`, 8000);
+            const rowSel = (side, n) => `${APP_FILE} [data-line-side="${side}"][data-line-no="${n}"]`;
+            const mouse = (type, x, y, extra = {}) => h.cdp("Input.dispatchMouseEvent", { type, x, y, ...extra });
+            const key = async (k, code, vk, text) => {
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers: 0, text });
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: 0 });
+            };
+            // the middle of an element, or of its first match in the aside; `scroll` brings it to the middle of the tab's
+            // scroll box first
+            const centerOf = async (s, scroll = false) =>
+                JSON.parse(
+                    await h.ev(`(() => {
+                        const el = ${sel(s)};
+                        if (!el) return "null";
+                        if (${scroll}) el.scrollIntoView({ block: "center" });
+                        const r = el.getBoundingClientRect();
+                        return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+                    })()`)
+                );
+            // src/app.ts as an open card whose hunks have rows; a closed one is opened with its header's toggle
+            const openApp = async () => {
+                if (!(await h.ev(`!!${sel(`${APP_FILE}[data-changes-open]`)}`))) await click(`${APP_FILE} [data-changes-toggle]`);
+                return polishWaitFor(h, `!!${sel(`${APP_FILE}[data-changes-open] [data-line-side]`)}`, 15000);
+            };
+            // the pointer over a row's number, which draws the row's +; the first move can reach the row before it has settled,
+            // so it moves a few pixels on until the + shows. The number's middle, or null
+            const hoverRow = async (side, n) => {
+                for (let attempt = 0; attempt < 3; attempt++) {
+                    const at = await centerOf(`${rowSel(side, n)} [data-diff-no]`, attempt === 0);
+                    if (at == null) return null;
+                    await mouse("mouseMoved", at.x + attempt * 3, at.y);
+                    if (await polishWaitFor(h, `!!${sel(`${rowSel(side, n)} [data-rail-comment-add]`)}`, 1500)) return at;
+                }
+                return null;
+            };
+            const clickAt = async (x, y) => {
+                await mouse("mouseMoved", x, y);
+                await mouse("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 });
+                await mouse("mouseReleased", x, y, { button: "left", clickCount: 1 });
+            };
+            // hover a row and press its +: the draft opens under it
+            const plusOn = async (side, n) => {
+                if ((await hoverRow(side, n)) == null) return false;
+                const at = await centerOf(`${rowSel(side, n)} [data-rail-comment-add]`);
+                if (at == null) return false;
+                await clickAt(at.x, at.y);
+                return true;
+            };
+            // the note typed into the draft's field (it has the focus on opening) and Add comment pressed
+            const addNote = async (note) => {
+                await h.cdp("Input.insertText", { text: note });
+                const enabled = await polishWaitFor(
+                    h,
+                    `(() => { const b = ${sel("[data-diff-comment-draft]")} && [...${RWF_ASIDE}.querySelectorAll("[data-diff-comment-draft] button")].find((b) => b.textContent.trim().startsWith("Add comment")); return !!b && !b.disabled; })()`,
+                    5000
+                );
+                if (!enabled) return false;
+                await h.ev(`[...${RWF_ASIDE}.querySelectorAll("[data-diff-comment-draft] button")].find((b) => b.textContent.trim().startsWith("Add comment")).click()`);
+                return polishWaitFor(h, `!${sel("[data-diff-comment-draft]")}`, 5000);
+            };
+            const noDraft = () => polishWaitFor(h, `!${sel("[data-diff-comment-draft]")}`, 5000);
+            // back on the Agent surface's Changes tab, as after a reload: the agent shown, its tab, the Session view
+            const backToTab = async () => {
+                await h.goto("agent");
+                const there = await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${AGENT}"]')`, 15000);
+                const shownAgain = there && (await rwfShow(h, AGENT));
+                const tab = shownAgain && (await rccOpenChanges(h, "[data-rail-changes-hunks]"));
+                return tab && (await waitView("session", ctx.session));
+            };
 
             // a thrown call (the page went away, a CDP timeout) must not discard the steps recorded so far
             try {
@@ -486,6 +636,325 @@ export default function (kit) {
                         Object.values(s5.ticks).every((v) => v === "none") &&
                         !(stored5 ?? "").includes("|session:"),
                     { s5pre, clicked5, cleared, s5, stored5 }
+                );
+
+                // --- 6. the + on a line number, and the draft under the line ------------------------------------------------
+                // src/app.ts's first hunk reads: 1 and 2 context, line 3 removed then added, 4-6 context. Line 3's added row is
+                // the modified side's line 3.
+                const opened6 = await openApp();
+                const hovered6 = await hoverRow("modified", 3);
+                const plus6 = hovered6 == null ? null : await centerOf(`${rowSel("modified", 3)} [data-rail-comment-add]`);
+                await polishNap(200);
+                await shot("6-plus");
+                if (plus6 != null) await clickAt(plus6.x, plus6.y);
+                const drafted6 = await has(`${APP_FILE} [data-rail-comment-slot] [data-diff-comment-draft]`);
+                const c6 = await comments();
+                await polishNap(300);
+                await shot("6-draft");
+                rec(
+                    `6. hovering line 3 of ${APP} shows its +; clicking it opens a draft titled "Comment on line 3" under that line, its field focused`,
+                    Boolean(
+                        opened6 &&
+                            hovered6 &&
+                            plus6 &&
+                            drafted6 &&
+                            c6.draft?.title === "Comment on line 3" &&
+                            c6.draft.under === "modified:3" &&
+                            c6.draft.focused
+                    ),
+                    { opened6, hovered6, plus6, drafted6, c6 }
+                );
+
+                // --- 7. a note in the draft: the pending card, the header badge, the Send bar ------------------------------------
+                const added7 = await addNote(NOTE_LINE3);
+                const on7 = await polishWaitFor(h, `(${COMMENTS}).cards.length === 1 && (${COMMENTS}).bar === "1 comment"`, 8000);
+                const c7 = await comments();
+                await polishNap(300);
+                await shot("7-pending");
+                rec(
+                    `7. a typed note and Add comment leave a pending card "Line 3" under that line, the header badge reads 1 and the Send bar at the foot reads 1 comment (Send is never pressed)`,
+                    Boolean(
+                        added7 &&
+                            on7 &&
+                            c7.draft == null &&
+                            c7.cards.length === 1 &&
+                            c7.cards[0]?.label === "Line 3" &&
+                            c7.cards[0].note === NOTE_LINE3 &&
+                            c7.cards[0].under === "modified:3" &&
+                            c7.badge === "1" &&
+                            c7.bar === "1 comment"
+                    ),
+                    { added7, on7, c7 }
+                );
+
+                // --- 8. a drag over three line numbers ------------------------------------------------------------------------
+                // down on line 4's +, over lines 5 and 6, up on 6: the rows 4-6 wear the mark while the button is down, then
+                // the draft opens for the range
+                const hovered8 = await hoverRow("modified", 4);
+                const plus4 = hovered8 == null ? null : await centerOf(`${rowSel("modified", 4)} [data-rail-comment-add]`);
+                const at5 = await centerOf(`${rowSel("modified", 5)} [data-diff-no]`);
+                const at6 = await centerOf(`${rowSel("modified", 6)} [data-diff-no]`);
+                let midDrag = null;
+                if (plus4 != null && at5 != null && at6 != null) {
+                    await mouse("mouseMoved", plus4.x, plus4.y);
+                    await mouse("mousePressed", plus4.x, plus4.y, { button: "left", buttons: 1, clickCount: 1 });
+                    await mouse("mouseMoved", at5.x, at5.y, { buttons: 1 });
+                    await mouse("mouseMoved", at6.x, at6.y, { buttons: 1 });
+                    midDrag = await comments();
+                    await polishNap(200);
+                    await shot("8-drag");
+                    await mouse("mouseReleased", at6.x, at6.y, { button: "left", clickCount: 1 });
+                }
+                const drafted8 = await has(`${APP_FILE} [data-rail-comment-slot] [data-diff-comment-draft]`);
+                const c8 = await comments();
+                await polishNap(300);
+                await shot("8-range-draft");
+                await key("Escape", "Escape", 27);
+                const closed8 = await noDraft();
+                const c8b = await comments();
+                const rangeMarked = ["modified:4", "modified:5", "modified:6"];
+                rec(
+                    `8. dragging from line 4's + over lines 5 and 6 marks those rows while the button is down, then opens a draft titled "Comment on lines 4${EN_DASH}6" under line 6; Escape closes it and the marks go`,
+                    Boolean(
+                        hovered8 &&
+                            midDrag &&
+                            rangeMarked.every((r) => midDrag.marked.includes(r)) &&
+                            drafted8 &&
+                            c8.draft?.title === `Comment on lines 4${EN_DASH}6` &&
+                            c8.draft.under === "modified:6" &&
+                            closed8 &&
+                            c8b.draft == null &&
+                            !c8b.marked.some((r) => rangeMarked.includes(r)) &&
+                            c8b.cards.length === 1
+                    ),
+                    { hovered8, plus4, at5, at6, midMarked: midDrag?.marked, drafted8, c8, closed8, c8b }
+                );
+
+                // --- 9. `m` on selected rows ----------------------------------------------------------------------------------
+                // focus off the field and the terminal, then a text selection from line 4's code to line 5's
+                await h.ev(`document.activeElement?.blur?.()`);
+                const selected9 = await h.ev(`(() => {
+                    const aside = ${RWF_ASIDE};
+                    const code = (n) => aside?.querySelector(${JSON.stringify(APP_FILE)} + ' [data-line-side="modified"][data-line-no="' + n + '"] [data-diff-code]');
+                    const a = code(4), b = code(5);
+                    if (!a || !b) return null;
+                    const r = document.createRange();
+                    r.setStart(a, 0);
+                    r.setEnd(b, b.childNodes.length);
+                    const s = window.getSelection();
+                    s.removeAllRanges();
+                    s.addRange(r);
+                    return s.toString();
+                })()`);
+                await key("m", "KeyM", 77, "m");
+                const drafted9 = await has(`${APP_FILE} [data-rail-comment-slot] [data-diff-comment-draft]`);
+                const c9 = await comments();
+                await polishNap(300);
+                await shot("9-m");
+                await key("Escape", "Escape", 27);
+                const closed9 = await noDraft();
+                rec(
+                    `9. selecting lines 4 and 5's text and pressing m opens a draft titled "Comment on lines 4${EN_DASH}5" under line 5; Escape closes it`,
+                    Boolean(
+                        selected9 &&
+                            drafted9 &&
+                            c9.draft?.title === `Comment on lines 4${EN_DASH}5` &&
+                            c9.draft.under === "modified:5" &&
+                            closed9
+                    ),
+                    { selected9, drafted9, c9, closed9 }
+                );
+
+                // --- 10. a note on a line no hunk shows -------------------------------------------------------------------------
+                // The store reads its key once, at module load: the far note joins the batch step 7 made (so the pair is the one
+                // the tab itself wrote), the key is written, and the page reloads. src/app.ts's line 30 is in neither hunk.
+                const store10 = JSON.parse((await h.ev(`localStorage.getItem(${JSON.stringify(COMMENTS_KEY)})`)) ?? "{}");
+                const batchKey = Object.keys(store10).find((k) => k.startsWith("agent:")) ?? `agent:${AGENT}`;
+                const batch10 = store10[batchKey] ?? {
+                    source: { key: batchKey, kind: "agent", label: "review agent", cwd: ctx.wt, agentId: AGENT, project: PROJECT },
+                    at: Date.now(),
+                    comments: [],
+                };
+                const refs10 = batch10.comments[0]?.refs ?? { original: { kind: "ref", ref: ctx.seed }, modified: { kind: "worktree" } };
+                batch10.comments.push({
+                    id: FAR_ID,
+                    path: APP,
+                    side: "modified",
+                    start: ctx.far.line,
+                    end: ctx.far.line,
+                    quote: [ctx.far.text],
+                    refs: refs10,
+                    note: NOTE_FAR,
+                    at: Date.now(),
+                });
+                store10[batchKey] = batch10;
+                await h.ev(`localStorage.setItem(${JSON.stringify(COMMENTS_KEY)}, ${JSON.stringify(JSON.stringify(store10))})`);
+                const reloaded10 = await ahReload(h);
+                const back10 = reloaded10 && (await backToTab());
+                const opened10 = back10 && (await openApp());
+                const seeded10 = opened10 && (await polishWaitFor(h, `(${COMMENTS}).outside != null && (${COMMENTS}).cards.length === 1`, 15000));
+                const c10 = await comments();
+                await polishNap(300);
+                await shot("10-outside");
+                const deleted10Click = await click(`[data-rail-comment-outside=${JSON.stringify(FAR_ID)}] [data-diff-comment-delete]`);
+                const gone10 = await polishWaitFor(h, `(${COMMENTS}).outside == null`, 8000);
+                const c10b = await comments();
+                await polishNap(300);
+                await shot("10-deleted");
+                rec(
+                    `10. a note seeded on ${APP}'s line ${ctx.far.line} (no hunk shows it) lists under the header as "1 note outside the shown lines" with its quote, the note on line 3 still hangs under its row and the badge reads 2; Delete removes the listed one (badge 1, bar 1 comment)`,
+                    Boolean(
+                        reloaded10 &&
+                            back10 &&
+                            opened10 &&
+                            seeded10 &&
+                            c10.outside?.head === "1 note outside the shown lines" &&
+                            c10.outside.entries.length === 1 &&
+                            c10.outside.entries[0].label === `Line ${ctx.far.line}` &&
+                            c10.outside.entries[0].quote === ctx.far.text.trimEnd() &&
+                            c10.outside.entries[0].note === NOTE_FAR &&
+                            !c10.outside.entries[0].lost &&
+                            c10.cards[0]?.label === "Line 3" &&
+                            c10.cards[0].under === "modified:3" &&
+                            c10.badge === "2" &&
+                            c10.bar === "2 comments" &&
+                            deleted10Click &&
+                            gone10 &&
+                            c10b.badge === "1" &&
+                            c10b.bar === "1 comment" &&
+                            c10b.cards.length === 1
+                    ),
+                    { reloaded10, back10, opened10, seeded10, c10, deleted10Click, gone10, c10b }
+                );
+
+                // --- 11. one commit's view: its own tick, its own notes, one batch ----------------------------------------------
+                const sha7 = ctx.commits.first.slice(0, 7);
+                const nRange = ctx.session.files.length;
+                const clickedCommit = await click(`[data-rail-commit=${JSON.stringify(ctx.commits.first)}]`);
+                const inCommit = await polishWaitFor(h, `(${COMMIT_VIEW}).chip === "Only ${sha7} · 1 file"`, 20000);
+                const v11 = await commitView();
+                const opened11 = await openApp();
+                const ticked11 = await click(`[data-rail-review-tick=${JSON.stringify(APP)}]`);
+                const reviewed11 = await waitReview(`s.done === 1 && s.total === 1`);
+                const r11 = await review();
+                const v11b = await commitView();
+                const planted11 = await plusOn("modified", 4);
+                const drafted11 = planted11 && (await has(`${APP_FILE} [data-rail-comment-slot] [data-diff-comment-draft]`));
+                const d11 = await comments();
+                const added11 = drafted11 && (await addNote(NOTE_COMMIT));
+                const on11 = await polishWaitFor(h, `(${COMMENTS}).bar === "2 comments" && (${COMMENTS}).cards.length === 1`, 8000);
+                const c11 = await comments();
+                await polishNap(300);
+                await shot("11-commit-comment");
+                rec(
+                    `11. a click on the first commit's row selects it (chip "Only ${sha7} · 1 file", Show all ${nRange}); a tick there reads its own 1/1 while Show all still reads ${nRange}; a comment made there draws in that view only (one card, "Line 4", badge 1) and the Send bar reads 2 comments, one batch`,
+                    Boolean(
+                        clickedCommit &&
+                            inCommit &&
+                            v11.selected === ctx.commits.first &&
+                            v11.showAll === `Show all ${nRange}` &&
+                            v11.files.join() === APP &&
+                            opened11 &&
+                            ticked11 &&
+                            reviewed11 &&
+                            r11.done === 1 &&
+                            r11.total === 1 &&
+                            v11b.showAll === `Show all ${nRange}` &&
+                            planted11 &&
+                            drafted11 &&
+                            d11.draft?.title === "Comment on line 4" &&
+                            added11 &&
+                            on11 &&
+                            c11.cards[0]?.label === "Line 4" &&
+                            c11.cards[0].note === NOTE_COMMIT &&
+                            c11.cards[0].under === "modified:4" &&
+                            c11.badge === "1" &&
+                            c11.bar === "2 comments"
+                    ),
+                    { clickedCommit, inCommit, v11, opened11, ticked11, reviewed11, r11, v11b, planted11, drafted11, d11, added11, on11, c11 }
+                );
+
+                // --- 11b. Show all: the Session view's own note, tick count and the same batch -------------------------------------
+                const showedAll = await click("[data-rail-commit-show-all]");
+                const sessionBack11 = await waitView("session", ctx.session);
+                const opened11b = sessionBack11 && (await openApp());
+                const settled11b = opened11b && (await polishWaitFor(h, `(${COMMENTS}).cards.length === 1`, 8000));
+                const c11b = await comments();
+                const r11b = await review();
+                const v11c = await commitView();
+                await polishNap(300);
+                await shot("11b-session-again");
+                rec(
+                    `11b. Show all brings the Session view back: its own note "Line 3" only (the commit's note is not drawn here), badge 1, its own tick count 0/${nRange}, and the Send bar still reads 2 comments`,
+                    Boolean(
+                        showedAll &&
+                            sessionBack11 &&
+                            settled11b &&
+                            v11c.chip == null &&
+                            c11b.cards[0]?.label === "Line 3" &&
+                            c11b.cards[0].under === "modified:3" &&
+                            c11b.badge === "1" &&
+                            c11b.bar === "2 comments" &&
+                            r11b.done === 0 &&
+                            r11b.total === nRange
+                    ),
+                    { showedAll, sessionBack11, opened11b, settled11b, c11b, r11b, v11c }
+                );
+
+                // --- 12. commit mode takes the foot ----------------------------------------------------------------------------------
+                const before12 = await commitView();
+                let inMode = false;
+                let during12 = null;
+                let cancelled12 = false;
+                try {
+                    const openedMode = await click("[data-rail-commit-open]");
+                    inMode = openedMode && (await has("[data-rail-commit-box]"));
+                    during12 = await commitView();
+                    await polishNap(300);
+                    await shot("12-commit-mode");
+                } finally {
+                    cancelled12 = inMode ? await click("[data-rail-commit-cancel]") : false;
+                }
+                const left12 = await polishWaitFor(h, `!${sel("[data-rail-commit-box]")} && !!${sel("[data-comment-send-bar]")}`, 10000);
+                const after12 = await commitView();
+                const c12 = await comments();
+                await polishNap(300);
+                await shot("12-back");
+                rec(
+                    `12. opening commit mode hides the Send bar (the commit box has the foot, the batch waits) and closing it brings it back, still reading 2 comments`,
+                    Boolean(
+                        before12.bar &&
+                            !before12.box &&
+                            inMode &&
+                            during12?.box &&
+                            during12.bar === false &&
+                            cancelled12 &&
+                            left12 &&
+                            after12.bar &&
+                            c12.bar === "2 comments"
+                    ),
+                    { before12, inMode, during12, cancelled12, left12, after12, bar12: c12.bar }
+                );
+
+                // --- 13. the empty commit ------------------------------------------------------------------------------------------
+                const sha7e = ctx.commits.empty.slice(0, 7);
+                const clickedEmpty = await click(`[data-rail-commit=${JSON.stringify(ctx.commits.empty)}]`);
+                const emptyShown = await has("[data-rail-commit-files-empty]");
+                const v13 = await commitView();
+                await polishNap(300);
+                await shot("13-empty-commit");
+                await click("[data-rail-commit-show-all]");
+                rec(
+                    `13. selecting the empty commit draws "No changes in this commit" under its chip ("Only ${sha7e} · 0 files")`,
+                    Boolean(
+                        clickedEmpty &&
+                            emptyShown &&
+                            v13.selected === ctx.commits.empty &&
+                            v13.chip === `Only ${sha7e} · 0 files` &&
+                            v13.empty === "No changes in this commit" &&
+                            v13.emptyUnderChip
+                    ),
+                    { clickedEmpty, emptyShown, v13 }
                 );
             } catch (e) {
                 rec("a call threw before the scenario finished", false, String(e?.message ?? e));

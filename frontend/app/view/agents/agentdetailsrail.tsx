@@ -113,11 +113,13 @@ import { canvasStateAtom, selectCanvasTab } from "./canvasstore";
 import { useChatMode } from "./chatmodestore";
 import { ASK_OWNER_USER } from "./childaskmodel";
 import { RailTree } from "./christmasrailtreeview";
+import { CommentSendBar } from "./commentsendbar";
 import { commitListAtom, loadCommitList, showInLog } from "./commitstore";
 import { canDrive } from "./consumers";
 import { cacheWarn, contextGroups, fmtTok, rewriteNow } from "./ctxbreakdown";
 import { ctxBreakdownAtom } from "./ctxbreakdownstore";
 import { useDevServers } from "./devserversstore";
+import { batchSourceFor } from "./diffcomments";
 import { finalRowFocusId, isFinalStageId } from "./finalstage";
 import { FinalStageRail } from "./finalstagerail";
 import { capFiles, statusColor } from "./gitstatus";
@@ -1217,6 +1219,12 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                       end: railState.end ?? "",
                       range: sessionRangeFor(agent.id, agent.agent),
                   };
+    // the batch the Changes tab's line comments join: the Diff surface's own key for this agent, so a note made here and
+    // one made there are one batch, sent by either bar. None for a finished row, which draws no comment layer
+    const commentSource =
+        changesView != null
+            ? batchSourceFor(agentDiffScope(agent.id, agent.name, agent.agent), railState?.cwd, agent)
+            : null;
     // read on Changes, and again whenever the rail's state is read again (a turn's end, Changes opened, the window back).
     // With no range (Session, no start recorded) there are no commits, but the uncommitted list still feeds Commit…
     useEffect(() => {
@@ -1627,6 +1635,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                                 files={commitFilesNow.files}
                                 view={changesView}
                                 source={viewSource(changesView)}
+                                commentSource={commentSource}
                                 reading={surface === "agent"}
                                 scroller={changesScrollRef}
                                 // a commit never changes: its patch is read again only for another commit
@@ -1661,6 +1670,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                                 files={listed}
                                 view={changesView}
                                 source={viewSource(changesView)}
+                                commentSource={commentSource}
                                 reading={surface === "agent"}
                                 scroller={changesScrollRef}
                                 reloadKey={railState}
@@ -2057,6 +2067,11 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         >
                             <div className="flex flex-col pt-[12px]">{filesContent(changes, true)}</div>
                         </div>
+                        {/* the batch's bar, at the foot under the scroll box; commit mode takes the foot for its box, and the
+                            batch waits (it draws nothing while the agent has no comments and no sent note shows) */}
+                        {!committing && commentSource != null ? (
+                            <CommentSendBar model={model} source={commentSource} />
+                        ) : null}
                         {committing && railState?.cwd ? (
                             <RailCommitBox
                                 cwd={railState.cwd}

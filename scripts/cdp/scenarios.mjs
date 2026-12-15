@@ -189,6 +189,7 @@ import kael1113FinalScenarios from "./scenarios-kael1113-final.mjs";
 import kael1113PickScenarios from "./scenarios-kael1113-pick.mjs";
 import kael1113TimelineScenarios from "./scenarios-kael1113-timeline.mjs";
 import endedRowChangesScenarios from "./scenarios-ended-row-changes.mjs";
+import railChangesReviewScenarios from "./scenarios-rail-changes-review.mjs";
 import kael1125LabelScenarios from "./scenarios-kael1125-label.mjs";
 import kael1125ViewsScenarios from "./scenarios-kael1125-views.mjs";
 import modalFocusHomeScenarios from "./scenarios-modal-focus-home.mjs";
@@ -70566,6 +70567,24 @@ const RT_KIT = {
     MOD_BIT,
 };
 
+// what the Changes tab's review scenario (scenarios-rail-changes-review.mjs) needs of this file: one flat object with exactly
+// the names its header lists. They come from no single kit (RWF_ASIDE, rwfShow, rccOpenChanges, restoreStorageKey and the
+// RAIL_* keys are in none), so the object is built here
+const RCR_KIT = {
+    TREE_RAIL_FIXTURE,
+    RWF_ASIDE,
+    ahReload,
+    rwfShow,
+    rccOpenChanges,
+    polishWaitFor,
+    polishNap,
+    restoreStorageKey,
+    RAIL_VISIBLE_KEY,
+    RAIL_RANGE_KEY,
+    GRID_KEY,
+    GRID_EMPTY,
+};
+
 // what the Council tab's scenario (scenarios-rail-council.mjs) needs of this file: the council fixtures' own helpers
 // (council/fixtures.mjs `fx`), the waits, the fixture roster file and the reveal route
 const RC_KIT = {
@@ -81990,6 +82009,7 @@ export const SCENARIOS = [
     ...kael1113FinalScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113PickScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...endedRowChangesScenarios({ ...KAEL_KITS, run: RUN_KIT }),
+    ...railChangesReviewScenarios(RCR_KIT),
     ...kael1125LabelScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1125ViewsScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...codeImageZoomScenarios(CODE_KIT),
