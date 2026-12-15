@@ -9,7 +9,8 @@ import { convertToExcalidrawElements, exportToCanvas, exportToSvg, restoreElemen
 import type { ExcalidrawElementSkeleton } from "@excalidraw/excalidraw/data/transform";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
-import { crowdedCaptionWidths, fitContainers, unwrapped } from "./boardfit";
+import { BOUND_TEXT_PADDING, crowdedCaptionWidths, fitContainers, unwrapped } from "./boardfit";
+import { layoutGrids, type MeasureAt } from "./boardgrid";
 import { layoutAnswer, parseBoardGraph, type MeasureLabel } from "./boardlayout";
 import {
     applyAnswer,
@@ -24,6 +25,7 @@ import {
     type FaceNeed,
     type MeasureText,
 } from "./boardmodel";
+import { CLEAN_FACE, cleanSkeletons, landingOf } from "./boardstyle";
 
 function parseSkeleton(skeleton: string): ExcalidrawElementSkeleton[] {
     const parsed: unknown = JSON.parse(skeleton);
@@ -48,34 +50,71 @@ function measureLabel(fontFamily: number | undefined): MeasureLabel {
     };
 }
 
-// The answer's new shapes, converted: its add, and its graph laid out (boardlayout.ts) with the add beside it. The graph
-// is measured in the face the board will show it in: Nunito when withReadableFont will turn the board to it.
-function addedOf(scene: BoardScene, answer: BoardAnswer): ExcalidrawElement[] {
-    const add = answer.add ? parseSkeleton(answer.add) : [];
-    const graph = parseBoardGraph(answer.graph);
-    if (graph == null) {
-        return add.length > 0 ? convert(add) : [];
-    }
-    const face = facesToLoad(scene.elements, answer.add, answer.graph).families.includes(NUNITO) ? NUNITO : undefined;
-    return convert(layoutAnswer(graph, add, measureLabel(face), face));
-}
-
-// a box's label sits in its middle, as Excalidraw lays it out; an arrow's stays where it was measured
-function centered(text: ExcalidrawElement, container: ExcalidrawElement | undefined): Partial<ExcalidrawElement> {
-    if (container == null || "points" in container) {
-        return {};
-    }
-    return {
-        x: container.x + (container.width - text.width) / 2,
-        y: container.y + (container.height - text.height) / 2,
+// a text as it lands in the clean face at a size, newlines kept: what boardgrid.ts lays a lane board, a table and an answer
+// box out over. Each text is measured once per landing (a layout asks again for every candidate line).
+function measureAt(): MeasureAt {
+    const seen = new Map<string, { width: number; height: number }>();
+    return (text, fontSize) => {
+        const key = `${fontSize}:${text}`;
+        let size = seen.get(key);
+        if (size == null) {
+            const [el] = convertToExcalidrawElements([
+                { type: "text", text, x: 0, y: 0, fontSize, fontFamily: CLEAN_FACE },
+            ]);
+            size = { width: el.width, height: el.height };
+            seen.set(key, size);
+        }
+        return size;
     };
 }
 
-// re-wraps and re-measures the answer's changed text against its container, through Excalidraw's own restore, from its
-// words as written (unwrapped: the restore wraps the text it is handed, so an earlier wrap's breaks would stay);
-// only the text's words and box are taken from it, so versions and everything else stay as applyAnswer set them. A box
-// its label wrapped past grows to hold it (fitContainers).
-function measure(elements: readonly ExcalidrawElement[], textIds: readonly string[]): ExcalidrawElement[] {
+// an entry's one Excalidraw group is unique per landing (a chart's is): the converter keeps group ids as they are, so a lane
+// board drawn again would otherwise share the group of the one it replaces
+const newGroup = (id: string): string => `${id}-${crypto.randomUUID().slice(0, 8)}`;
+
+// The answer's new shapes, converted: its add (the lane boards, tables and answer boxes in it laid out, boardgrid.ts), and
+// its graph laid out (boardlayout.ts) with the add beside it; in a clean drawing every shape styled clean before it is
+// converted, so its text lands measured in the clean face. The graph is measured in the face the board will show it in:
+// the clean face in a clean drawing, else Nunito when withReadableFont will turn the board to it.
+function addedOf(scene: BoardScene, answer: BoardAnswer): ExcalidrawElement[] {
+    const landing = landingOf(scene.elements, answer);
+    const clean = landing.style === "clean";
+    const add = layoutGrids(answer.add ? parseSkeleton(answer.add) : [], measureAt(), newGroup);
+    const graph = parseBoardGraph(answer.graph);
+    let laid = add;
+    if (graph != null) {
+        const face = clean
+            ? CLEAN_FACE
+            : facesToLoad(scene.elements, answer.add, answer.graph, landing).families.includes(NUNITO)
+              ? NUNITO
+              : undefined;
+        laid = layoutAnswer(graph, add, measureLabel(face), face);
+    }
+    return laid.length > 0 ? convert(clean ? cleanSkeletons(laid) : laid) : [];
+}
+
+// a box's label sits where Excalidraw puts it: in the middle of a centred one, at the box's padding for one aligned to a
+// side (an answer box's words stay left); an arrow's stays where it was measured
+function placed(text: ExcalidrawElement, container: ExcalidrawElement | undefined): Partial<ExcalidrawElement> {
+    if (container == null || "points" in container) {
+        return {};
+    }
+    const align = "textAlign" in text ? text.textAlign : "center";
+    const x =
+        align === "left"
+            ? container.x + BOUND_TEXT_PADDING
+            : align === "right"
+              ? container.x + container.width - text.width - BOUND_TEXT_PADDING
+              : container.x + (container.width - text.width) / 2;
+    return { x, y: container.y + (container.height - text.height) / 2 };
+}
+
+/** Re-wraps and re-measures the named text against its container, through Excalidraw's own restore, from its words as
+ *  written (unwrapped: the restore wraps the text it is handed, so an earlier wrap's breaks would stay); only the text's
+ *  words and box are taken from it, so versions and everything else stay as the caller set them. A box its label wrapped
+ *  past grows to hold it (fitContainers), and a bound text sits where its alignment puts it in its box (placed). The
+ *  answer's landing measures its changed text with it, and the answer box's commit measures the person's words. */
+export function measureTexts(elements: readonly ExcalidrawElement[], textIds: readonly string[]): ExcalidrawElement[] {
     if (textIds.length === 0) {
         return [...elements];
     }
@@ -84,17 +123,22 @@ function measure(elements: readonly ExcalidrawElement[], textIds: readonly strin
             (el) => [el.id, el]
         )
     );
-    const byId = new Map(elements.map((el) => [el.id, el]));
     const wanted = new Set(textIds);
     const sized = elements.map((el) => {
         const r = restored.get(el.id);
         if (!wanted.has(el.id) || r == null || r.type !== "text") {
             return el;
         }
-        const text = { ...el, text: r.text, x: r.x, y: r.y, width: r.width, height: r.height } as ExcalidrawElement;
-        return { ...text, ...centered(text, byId.get(r.containerId ?? "")) } as ExcalidrawElement;
+        return { ...el, text: r.text, x: r.x, y: r.y, width: r.width, height: r.height } as ExcalidrawElement;
     });
-    return fitContainers(sized, textIds);
+    // the box has grown to its label by now, so the label is placed in the box as it ends up
+    const grown = fitContainers(sized, textIds);
+    const byId = new Map(grown.map((el) => [el.id, el]));
+    return grown.map((el) =>
+        wanted.has(el.id) && el.type === "text" && el.containerId != null
+            ? ({ ...el, ...placed(el, byId.get(el.containerId)) } as ExcalidrawElement)
+            : el
+    );
 }
 
 // the added captions that run into each other on their row wrapped to the width crowdedCaptionWidths gives each, through
@@ -157,7 +201,7 @@ export function landAnswer(scene: BoardScene, answer: BoardAnswer, now: number):
     const measureText: MeasureText = (elements, changedIds, addedIds) => {
         const fonted = withReadableFont(elements, now);
         fontChanged = fonted.changed;
-        const measured = measure(fonted.elements, [...new Set([...changedIds, ...fonted.changed])]);
+        const measured = measureTexts(fonted.elements, [...new Set([...changedIds, ...fonted.changed])]);
         // after the face is set: a caption's width is the face's
         return wrapCrowdedCaptions(measured, addedIds);
     };
@@ -222,7 +266,7 @@ export async function loadFaces(need: FaceNeed): Promise<boolean> {
 /** landAnswer once the faces the answer is measured in have loaded (facesToLoad, loadFaces): the drawing lands at the
  *  size its text shows at, open board or not. A face that would not load does not hold the answer back. */
 export async function landAnswerInFaces(scene: BoardScene, answer: BoardAnswer, now: number): Promise<AnswerResult> {
-    await loadFaces(facesToLoad(scene.elements, answer.add, answer.graph));
+    await loadFaces(facesToLoad(scene.elements, answer.add, answer.graph, landingOf(scene.elements, answer)));
     return landAnswer(scene, answer, now);
 }
 
@@ -243,7 +287,7 @@ export async function refitText(elements: readonly ExcalidrawElement[], now: num
         return { loaded: false };
     }
     // and the last check of a landing again: a box that grew here may now sit on its neighbour
-    const measured = spreadGrown(elements, measure(elements, ids), now);
+    const measured = spreadGrown(elements, measureTexts(elements, ids), now);
     let moved = 0;
     const out = measured.map((el, i) => {
         const was = elements[i];
