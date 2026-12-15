@@ -37,6 +37,9 @@ and a picture given to a line that is not big.
 
 - A pinned app on the rail can now have its own icon, so two pins no longer look the same. Right-click it and choose
   **Change icon…**, then pick one of 18 icons, the page's own favicon, or the first letter of its name.
+- When the drawer adds to a drawing you haven't looked at yet, opening that drawing now shows where: the new shapes
+  blink, then keep an outline tagged **New** (or **Changed** for ones it changed) until you click, scroll or leave.
+  Pressing a drawn turn in a board's History does the same for that turn's shapes.
 
 ## 1.18.28 — 2026-12-15
 

@@ -21,7 +21,10 @@
 // The stubs behave as wavesrv does where a scenario needs it: BoardAnswerAckCommand marks the turn answered (or failed,
 // with the error) and publishes talk and list updates; BoardAskStopCommand stops the answering turn and
 // BoardAskRetryCommand runs a turn again (the status line's Stop and Retry). BoardSaveCommand is rev-guarded. The ack also
-// keeps the undo it carries on the talk (`talk.undo`, replacing the one before, as Drawer.Answered does).
+// keeps the undo it carries on the talk (`talk.undo`, replacing the one before, as Drawer.Answered does), and the `marks`
+// it carries on the turn (`BoardTurn.marks`, the shapes the landing added and changed, as Drawer.Answered keeps them): a
+// copy, written as wavesrv writes it (an empty list is left out, so a landing that marked nothing leaves `marks: {}`), and
+// none on a turn whose ack carries none (a turn from before). History's press reads them (boardtalkmodel.ts historyRows).
 // BoardUndoBeginCommand holds the board and returns the snapshot with the hold's `holdid`, or refuses (a turn waits or
 // answers, another undo holds the board, no snapshot); BoardUndoDoneCommand releases the hold it names, then drops the snapshot and stamps the turn
 // `undonets`, refusing a turn that is not the snapshot's, or with an `error` keeps the snapshot. The commands the old ask
@@ -139,6 +142,15 @@ export const installBoardStubs = (h) =>
                 } else {
                     const was = turn.state === "answered";
                     Object.assign(turn, { state: "answered", shapeids: d.shapeids ?? [], added: (d.shapeids ?? []).length, answeredts: Date.now() });
+                    // the turn keeps the marks as Go's omitempty writes them: present (maybe an empty object) when the ack carries them
+                    if (d.marks != null) {
+                        turn.marks = {
+                            ...(d.marks.added?.length ? { added: [...d.marks.added] } : {}),
+                            ...(d.marks.changed?.length ? { changed: [...d.marks.changed] } : {}),
+                        };
+                    } else {
+                        delete turn.marks;
+                    }
                     // the first ack of a turn replaces the snapshot (no undo in it clears it); a repeated ack never does
                     if (!was) {
                         const talk = fx.talks[d.boardid];
