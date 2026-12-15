@@ -6,8 +6,8 @@
 //                          while the focus is in the tab, the design opened from the tab over Chat and the board dialogs, the
 //                          first open once per brainstorm, the judge's wait and the working note, the two folds, and the
 //                          header's, the tree's and Alt+C's doors (decisions 1-7, P2-P12, board A of the Prototype)
-//   brainstorm-rail-chat   Chat's pointer line [data-chat-bscard-rail] in place of the question card and the Confirm the
-//                          design card while the rail shows Brainstorm, Review the design in the tab with the decisions it
+//   brainstorm-rail-chat   Chat's pointer line [data-chat-bscard-rail] in place of the question card while the rail shows
+//                          Brainstorm, the Confirm the design card kept beside Review the design in the tab with the decisions it
 //                          waits on [data-rail-brainstorm-waiting-row="<part>"], the review held while the agent writes up a
 //                          press in it, and a second agent's first question opening the rail only once that agent has the
 //                          focus (P7, P12)
@@ -1037,8 +1037,8 @@ export default function (kit) {
                 rec(name, shown && line.ok && clicked !== false && focused, { shown, line: line.ok, clicked, focused });
             });
 
-            // 4. the design done: the tab's Review the design, Chat's line in place of Confirm, Confirm on Overview
-            await run("4. a done design with guesses to confirm: the tab shows Review the design and Chat shows the line, not Confirm, and the header's switch lists Brainstorm again, not pressed; on Overview Confirm shows; back on Brainstorm, Review the design puts the review in the center with the rail slot in the rail's place, its rail at a third of the pane rather than the details rail's 300px, and Brainstorm pressed in the switch", async (name) => {
+            // 4. the design done: the tab's Review the design, and Chat's Confirm card beside it (no line), on Overview too
+            await run("4. a done design with guesses to confirm: the tab shows Review the design and Chat shows the Confirm card, not a line, and the header's switch lists Brainstorm again, not pressed; on Overview Confirm shows; back on Brainstorm, Review the design puts the review in the center with the rail slot in the rail's place, its rail at a third of the pane rather than the details rail's 300px, and Brainstorm pressed in the switch", async (name) => {
                 // the header's switch as labels and pressed states, a crowded header's iconic segment named by its title
                 const views = () =>
                     h.ev(`[...(${BS_VIEWS}?.querySelectorAll("button") ?? [])].map((b) => ({ label: (b.textContent || b.title).trim().replace(/ \\(.*$/, ""), pressed: b.getAttribute("aria-pressed") }))`);
@@ -1046,7 +1046,7 @@ export default function (kit) {
                 await write(DONE_FILE);
                 await bsShowTalk(h, ctx);
                 const review = await polishWaitFor(h, `!!${REVIEW_BTN}`, WAIT_MS);
-                const onBrainstorm = await waitChat((c) => c.line && !c.confirm);
+                const onBrainstorm = await waitChat((c) => c.confirm && !c.line);
                 const listed = await polishWaitFor(h, `!!${BS_SWITCH}`, 4000);
                 const viewsDone = await views();
                 await clickRailTab(h, "overview");
@@ -1069,7 +1069,7 @@ export default function (kit) {
                 await shot("4-review-in-center");
                 rec(
                     name,
-                    review && onBrainstorm.ok && /review/i.test(onBrainstorm.lineText) && listed && bsPressed(viewsDone) === "false" && overview && confirm.ok && clicked !== false && inCenter && slot && tabGone && wide && bsPressed(viewsReview) === "true",
+                    review && onBrainstorm.ok && listed && bsPressed(viewsDone) === "false" && overview && confirm.ok && clicked !== false && inCenter && slot && tabGone && wide && bsPressed(viewsReview) === "true",
                     { review, onBrainstorm, listed, viewsDone, overview, confirm, clicked, inCenter, slot, tabGone, widths, want: widths.pane != null ? Math.round(slotRailDefault(widths.pane)) : null, viewsReview }
                 );
             });
