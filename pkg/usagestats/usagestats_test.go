@@ -254,6 +254,43 @@ func TestDedupe(t *testing.T) {
 	}
 }
 
+// a scan dedupes each file's cached records in place: the records it keeps, their order and the copy kept of each ID
+// are dedupe's over the accepted records of all files laid end to end, and none is copied out of the cache
+func TestDedupedRefsMatchesDedupeAcrossFiles(t *testing.T) {
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	mk := func(id string, out int, h int) Record {
+		return Record{ID: id, Output: out, TS: at.Add(time.Duration(h) * time.Hour)}
+	}
+	perFile := [][]Record{
+		{mk("a", 10, 0), mk("", 1, 1), mk("b", 5, 2), mk("old", 99, -48)},
+		{mk("a", 30, 3), mk("c", 7, 4), mk("", 2, 5)},
+		{mk("b", 5, 1), mk("a", 20, 6)},
+	}
+	since := at.Add(-time.Hour)
+	keep := func(_ int, r *Record) bool { return !r.TS.Before(since) }
+	var flat []Record
+	for _, recs := range perFile {
+		for _, r := range recs {
+			if keep(0, &r) {
+				flat = append(flat, r)
+			}
+		}
+	}
+	want := dedupe(flat)
+	refs := dedupedRefs(perFile, keep)
+	if len(refs) != len(want) {
+		t.Fatalf("got %d records, want %d", len(refs), len(want))
+	}
+	for i, r := range refs {
+		if *r != want[i] {
+			t.Fatalf("record %d is %+v, want %+v", i, *r, want[i])
+		}
+	}
+	if refs[2] != &perFile[1][0] {
+		t.Fatalf("the kept copy of a is not the cached record itself")
+	}
+}
+
 // a resumed session's file carries the parent's messages again: the same id in two sessions, at the same Output. The
 // one kept must not depend on the order the files were read, or a message's tokens move between sessions per scan.
 func TestDedupeKeepsTheSameCopyWhateverTheOrder(t *testing.T) {
@@ -1132,6 +1169,10 @@ func TestCachedFileParseSharesInflightRead(t *testing.T) {
 	var reads atomic.Int32
 	orig := readFileParse
 	readFileParse = func(f scanFile) fileParse {
+		// another test's scan still running in the background reads through the same seam: count this file alone
+		if f.path != path {
+			return orig(f)
+		}
 		reads.Add(1)
 		<-release
 		return orig(f)

@@ -112,15 +112,12 @@ func scanSessionRoot(root string, windowDays int) []SessionUsage {
 		cutoff = time.Now().AddDate(0, 0, -windowDays-1)
 		since = windowStart(time.Now(), windowDays)
 	}
-	var records []Record
+	parses := parseEachFile(walkClaudeFiles(root, cutoff))
+	perFile := make([][]Record, len(parses))
 	var big []BigToolResult
 	seen := map[string]bool{} // a forked transcript carries its parent's results again
-	for _, p := range parseEachFile(walkClaudeFiles(root, cutoff)) {
-		for _, r := range p.records {
-			if since.IsZero() || !r.TS.Before(since) {
-				records = append(records, r)
-			}
-		}
+	for i, p := range parses {
+		perFile[i] = p.records
 		for _, b := range p.big {
 			if (!since.IsZero() && b.TS.Before(since)) || (b.UseID != "" && seen[b.UseID]) {
 				continue
@@ -129,13 +126,24 @@ func scanSessionRoot(root string, windowDays int) []SessionUsage {
 			big = append(big, b)
 		}
 	}
-	return foldSessions(dedupe(records), big)
+	// the records are folded where the parse cache holds them, never copied out
+	inWindow := func(_ int, r *Record) bool { return since.IsZero() || !r.TS.Before(since) }
+	return foldSessionRefs(dedupedRefs(perFile, inWindow), big)
 }
 
 // foldSessions groups deduped Claude records by Session. Records are taken in time order, which the
 // context and cold-resume rules need; the result is newest session first. Each oversized tool result
 // is counted on its session, by tool; one whose session has no records is dropped.
 func foldSessions(recs []Record, big []BigToolResult) []SessionUsage {
+	refs := make([]*Record, len(recs))
+	for i := range recs {
+		refs[i] = &recs[i]
+	}
+	return foldSessionRefs(refs, big)
+}
+
+// foldSessionRefs is foldSessions over pointers to the records; it sorts refs, never the records.
+func foldSessionRefs(recs []*Record, big []BigToolResult) []SessionUsage {
 	sort.SliceStable(recs, func(i, j int) bool { return recs[i].TS.Before(recs[j].TS) })
 	type modelKey struct {
 		model string

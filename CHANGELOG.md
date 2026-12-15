@@ -33,16 +33,31 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- In a Claude agent's Chat, the row of buttons under a message now says when it was sent, such as "3 minutes ago".
+  Point at it to see the full date and time.
+
 ### Changed
 
 - When a brainstorm's design is done, Chat shows the Confirm the design card again, even with the right rail on the
   Brainstorm tab. Before, Chat showed only a line that sent you to the tab.
 - In the Agent list, a row's checkbox shows only when you point at the row's left end. Pointing at the rest of the
   row keeps the agent's status mark in view.
+- arcterm's backend holds much less memory while Usage is open: about 190 MB for the all-time view, down from about
+  610 MB, and its 60-second refresh makes far less work for the garbage collector.
+- Jarvis's From your sessions groups its ideas by project, the project with the newest idea first. Click a project to
+  see its ideas, 20 at a time, with Show 20 more under them. The projects you opened stay open when you come back to
+  Jarvis.
+- In English study mode, Listen is now a speaker icon in the row of buttons under a reply, next to Copy and ⚖. It no
+  longer takes a line of its own under every reply. The row stays shown while the reply is read, so Stop is easy to
+  reach.
 
 ### Fixed
 
 - The panel icon of the Agent list button in the app bar sits centered in its focus ring and hover.
+- Jarvis opens fast with thousands of ideas from your sessions. Before, it froze for several seconds each time you
+  opened it, because it drew every idea.
 
 ## 1.18.30 — 2026-12-15
 

@@ -5,9 +5,13 @@ import { describe, expect, it } from "vitest";
 import {
     chipsFor,
     coverage,
+    GROUP_PAGE,
+    groupName,
+    groupPage,
     ideaChipLogLine,
     keptSince,
     leavingSoonRows,
+    projectGroups,
     reviewRows,
     scanEndToast,
     type IdeaChip,
@@ -271,5 +275,94 @@ describe("keptSince", () => {
 
     it("is not news on the first read", () => {
         expect(keptSince(null, data({ ideas: [idea({ id: "a", state: "kept" })] }))).toBe(false);
+    });
+});
+
+describe("projectGroups", () => {
+    it("is empty with nothing in review", () => {
+        expect(projectGroups([])).toEqual([]);
+        expect(projectGroups(reviewRows(null))).toEqual([]);
+    });
+
+    it("puts each project's ideas in one group, with its newest find", () => {
+        const groups = projectGroups([
+            idea({ id: "a1", project: "arcterm", foundts: 300 }),
+            idea({ id: "m1", project: "mit-thesis", foundts: 100 }),
+            idea({ id: "a2", project: "arcterm", foundts: 500 }),
+        ]);
+        expect(groups.map((g) => [g.project, g.newest, g.rows.map((r) => r.id)])).toEqual([
+            ["arcterm", 500, ["a1", "a2"]],
+            ["mit-thesis", 100, ["m1"]],
+        ]);
+    });
+
+    it("puts the group with the newest idea first, and breaks a tie by the project's name", () => {
+        const groups = projectGroups([
+            idea({ id: "old", project: "aaa", foundts: 100 }),
+            idea({ id: "z", project: "zeta", foundts: 900 }),
+            idea({ id: "b", project: "beta", foundts: 900 }),
+            idea({ id: "none", project: "", foundts: 200 }),
+        ]);
+        expect(groups.map((g) => g.project)).toEqual(["beta", "zeta", "", "aaa"]);
+    });
+
+    it("keeps reviewRows' order inside a group: leaving soonest, then newest found, then the id", () => {
+        const rows = reviewRows(
+            data({
+                ideas: [
+                    idea({ id: "b", deletests: NOW + DAY, foundts: 100 }),
+                    idea({ id: "later", deletests: NOW + 9 * DAY, foundts: 900 }),
+                    idea({ id: "other", project: "SIEM", deletests: NOW + 2 * DAY }),
+                    idea({ id: "a", deletests: NOW + DAY, foundts: 100 }),
+                    idea({ id: "newer", deletests: NOW + DAY, foundts: 500 }),
+                ],
+            })
+        );
+        const arcterm = projectGroups(rows).find((g) => g.project === "arcterm");
+        expect(arcterm?.rows.map((r) => r.id)).toEqual(["newer", "a", "b", "later"]);
+    });
+});
+
+describe("groupName", () => {
+    it("is the project, or no project for none", () => {
+        expect(groupName("arcterm")).toBe("arcterm");
+        expect(groupName("")).toBe("no project");
+    });
+});
+
+describe("groupPage", () => {
+    const group = (n: number, project = "arcterm") =>
+        projectGroups(Array.from({ length: n }, (_, i) => idea({ id: `i${String(i).padStart(3, "0")}`, project })))[0];
+
+    it("draws the first 20 and offers 20 more, saying how many are left", () => {
+        const page = groupPage(group(47), GROUP_PAGE);
+        expect(page.rows.map((r) => r.id)).toEqual(
+            group(47)
+                .rows.slice(0, 20)
+                .map((r) => r.id)
+        );
+        expect(page.more).toBe("Show 20 more · 27 left in arcterm");
+    });
+
+    it("draws 40 after one press, and offers no more once every row is drawn", () => {
+        expect(groupPage(group(47), 40).rows).toHaveLength(40);
+        expect(groupPage(group(47), 40).more).toBe("Show 20 more · 7 left in arcterm");
+        expect(groupPage(group(47), 60)).toMatchObject({ more: null });
+        expect(groupPage(group(47), 60).rows).toHaveLength(47);
+        expect(groupPage(group(20), GROUP_PAGE).more).toBeNull();
+        expect(groupPage(group(3), GROUP_PAGE).rows).toHaveLength(3);
+    });
+
+    it("moves the next idea up when a Keep or a Drop takes a row out, still showing as many", () => {
+        const before = group(41);
+        const after = { ...before, rows: before.rows.filter((r) => r.id !== "i005") };
+        const page = groupPage(after, 40);
+        expect(page.rows).toHaveLength(40);
+        expect(page.rows.at(-1)?.id).toBe("i040");
+        expect(page.more).toBeNull();
+    });
+
+    it("names a group with no project as no project", () => {
+        expect(groupPage(group(25, ""), GROUP_PAGE).more).toBe("Show 20 more · 5 left in no project");
     });
 });
