@@ -311,6 +311,33 @@ describe("setReviewed", () => {
         expect(marks.at).toBeGreaterThan(1);
     });
 
+    it("stamp: false writes no hash even while the diff pair names the file", () => {
+        globalStore.set(diffPairAtom, pair("a.ts", "old", "new"));
+        setReviewed(SUBJECT, [ch("a.ts", "M", 2, 1), ch("b.ts", "A", 5, 0)], true, { stamp: false });
+        const files = globalStore.get(reviewMarksAtom)[SUBJECT].files;
+        expect(files["a.ts"]).toEqual({ fp: "M:2:1" });
+        expect("h" in files["a.ts"]).toBe(false);
+        expect(files["b.ts"]).toEqual({ fp: "A:5:0" });
+    });
+
+    it("stamp: true, or no option, stamps as before", () => {
+        globalStore.set(diffPairAtom, pair("a.ts", "old", "new"));
+        setReviewed(SUBJECT, [ch("a.ts")], true, { stamp: true });
+        expect(globalStore.get(reviewMarksAtom)[SUBJECT].files["a.ts"].h).toBe(pairHash("old", "new"));
+        setReviewed(SUBJECT, [ch("a.ts")], false);
+        setReviewed(SUBJECT, [ch("a.ts")], true, {});
+        expect(globalStore.get(reviewMarksAtom)[SUBJECT].files["a.ts"].h).toBe(pairHash("old", "new"));
+    });
+
+    it("stamp: false on a stale mark drops its flag and its old hash", () => {
+        globalStore.set(reviewMarksAtom, {
+            [SUBJECT]: { at: 1, files: { "a.ts": { fp: "M:1:0", h: "deadbeef", stale: true } } },
+        });
+        globalStore.set(diffPairAtom, pair("a.ts", "x", "y"));
+        setReviewed(SUBJECT, [ch("a.ts", "M", 4, 4)], true, { stamp: false });
+        expect(globalStore.get(reviewMarksAtom)[SUBJECT].files["a.ts"]).toEqual({ fp: "M:4:4" });
+    });
+
     it("off deletes the marks, and the subject once it is empty", () => {
         setReviewed(SUBJECT, [ch("a.ts"), ch("b.ts")], true);
         setReviewed(SUBJECT, [ch("a.ts")], false);
@@ -391,6 +418,15 @@ describe("toggleReviewed", () => {
         const select = publish("README.md");
         toggleReviewed(SUBJECT, files[0]);
         expect(select).toHaveBeenCalledWith("src/retry/policy.go");
+    });
+
+    it("passes its stamp option on: no hash for the file the diff pair names", () => {
+        globalStore.set(diffPairAtom, pair("README.md", "old", "new"));
+        toggleReviewed(SUBJECT, files[0], { stamp: false });
+        expect(globalStore.get(reviewMarksAtom)[SUBJECT].files["README.md"]).toEqual({ fp: fingerprint(files[0]) });
+        toggleReviewed(SUBJECT, files[0]);
+        toggleReviewed(SUBJECT, files[0]);
+        expect(globalStore.get(reviewMarksAtom)[SUBJECT].files["README.md"].h).toBe(pairHash("old", "new"));
     });
 
     it("re-marks a stale file", () => {
