@@ -139,6 +139,7 @@ import {
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
 import { canRequest } from "@/app/view/agents/proseanchor";
 import { changesShownAtom, stepChangesHunk } from "@/app/view/agents/railchangesstore";
+import { commentOnRailSelection } from "@/app/view/agents/railcommentlayer";
 import { agentCouncilNow } from "@/app/view/agents/railcouncilstore";
 import { boardOwnerKey } from "@/app/view/agents/railowner";
 import {
@@ -2382,6 +2383,21 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             label: "Ignore whitespace (Changes tab)",
             when: onRailChanges,
             run: () => globalStore.set(ignoreWsAtom, !globalStore.get(ignoreWsAtom)),
+        },
+        {
+            // `m` over rows of the Changes tab selected as text opens a comment on them, as the Diff surface's `m` does.
+            // Strict like the keys above: the card's textarea and the terminal type it as a letter
+            id: "agent:changes-comment",
+            keys: "m",
+            group: "Agent",
+            label: "Comment on lines (Changes tab)",
+            when: onRailChanges,
+            // no rows of the tab selected, or none of the open files is the rail's — decline the key
+            run: (): boolean | void => {
+                if (!commentOnRailSelection()) {
+                    return false;
+                }
+            },
         },
         {
             id: "agent:float",

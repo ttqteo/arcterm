@@ -70,8 +70,9 @@ export function TreeModeToggle() {
 }
 
 // The check at a row's right end: a sibling of the row's own button, because a button cannot nest
-// inside one. Drawn empty from the start so the column reads as a checklist.
-function ReviewBox({
+// inside one. Drawn empty from the start so the column reads as a checklist. The rail's Changes tab draws the same box
+// on its file headers (railchangespane.tsx).
+export function ReviewBox({
     state,
     title,
     onToggle,
@@ -103,7 +104,7 @@ function ReviewBox({
     );
 }
 
-function reviewTitle(state: ReviewState, name: string): string {
+export function reviewTitle(state: ReviewState, name: string): string {
     if (state === "ok") {
         return `Unmark ${name}`;
     }

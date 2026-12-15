@@ -1,7 +1,8 @@
 // ended-row-changes: a finished row's Changes read the commit its work landed as (docs/superpowers/specs/
 // 2026-12-06-kael-sync-run-tab-picks-design.md, pick 5; Kael 37888e759 folded into the rail). kits is scenarios.mjs's
-// KAEL_KITS plus `run`: RUN_KIT, the dag seeding helpers; the fixture-run helpers are kits.jarvis's, the temp-repo `git`
-// kits.files's.
+// KAEL_KITS plus `run`: RUN_KIT, the dag seeding helpers; the fixture-run helpers (arrangeFixtureRun, waitForDispatch,
+// teardownFixtureRun and focusFixtureLead, which reloads onto the roster and clicks the lead's row) are kits.jarvis's, the
+// temp-repo `git` kits.files's.
 //
 // On a fixture run in a temp git repo: one squash commit M lands the two-task lane t-2 -> t-3 (t-2's counters.go, t-3's
 // stats.go), a later commit F adds docs. The tasks and their child runs are seeded (done and merged, each child run with
@@ -13,6 +14,7 @@
 //   2. Open on Diff opens the Diff surface on that range, M's parent to M
 //   3. a task whose lane has no recorded commit (t-4) lists the files its run sealed, with the line saying why
 //   4. the ended verifier's row lists the run's base to the commit Final verified, with its round
+//   5. that row draws no Reviewed tick or count, no comment layer and no Send bar: a finished row's Changes is read-only
 // The temp repo, the roster fixture, the run and its channel are removed in teardown.
 
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -53,6 +55,16 @@ const CLI_DOC = "# cli\n\nstats prints the counters.\n";
 const ASIDE = `document.querySelector('aside[aria-label="Agent details"]')`;
 const BODY = `${ASIDE}?.querySelector("[data-rail-changes]")`;
 const NOTE = `${BODY}?.querySelector("[data-rail-finished-note]")?.textContent`;
+
+// what only a live agent's Changes tab draws (Reviewed ticks, their count and Clear, the comment layer and its Send bar)
+const NO_REVIEW_OR_COMMENTS = [
+    "[data-rail-review-tick]",
+    "[data-rail-changes-reviewed]",
+    "[data-rail-review-clear]",
+    "[data-rail-comment-add]",
+    "[data-changed-file-comments]",
+    "[data-comment-send-bar]",
+];
 
 const restoreKey = (key, prev) =>
     prev == null ? `localStorage.removeItem(${JSON.stringify(key)})` : `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(prev)})`;
@@ -162,33 +174,6 @@ export default function (kits) {
         return created.run.id;
     }
 
-    // the lead's row once its run has nested it; clicked, so the Agent surface and its rail show the run
-    async function focusLead(h, ctx) {
-        await h.ev(`localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, "true")`);
-        await h.ev(`localStorage.removeItem(${JSON.stringify(RAIL_SECTIONS_KEY)})`);
-        await h.ev(`localStorage.removeItem(${JSON.stringify(TREE_COLLAPSED_KEY)})`);
-        await h.ev("location.reload()");
-        await polishWaitFor(h, `!!window.TabRpcClient && !!document.querySelector("nav button")`, 30000);
-        await h.goto("agent");
-        ctx.leadFocused = await h.ev(`(async () => {
-            const leadRow = () => {
-                const tree = document.querySelector("[data-agent-tree]");
-                const name = tree && [...tree.querySelectorAll("*")].find((d) => d.textContent.trim() === ${JSON.stringify(LEAD)} && d.children.length === 0);
-                return name ? name.closest("[data-agent-row]") : null;
-            };
-            for (let i = 0; i < 40; i++) {
-                const row = leadRow();
-                if (row && row.firstElementChild?.firstElementChild?.tagName.toLowerCase() === "svg") {
-                    row.click();
-                    return true;
-                }
-                await new Promise((r) => setTimeout(r, 250));
-            }
-            return false;
-        })()`);
-        await polishNap(1200);
-    }
-
     // focuses a row by its id, as the page's own model does, and opens the rail's Changes tab on it
     async function showChanges(h, id, until) {
         await focusAgent(h, id);
@@ -267,7 +252,8 @@ export default function (kits) {
                     { "t-2": done("t-2"), "t-3": done("t-3"), "t-4": done("t-4"), "t-5": { state: "verify-failed", attempts: 1 } }
                 );
                 ctx.runBase = (await waveService(h, "object", "GetObject", [`run:${ctx.runId}`]))?.basecommit ?? "";
-                await focusLead(h, ctx);
+                // the lead's row once its run has nested it, clicked so the Agent surface and its rail show the run
+                await kits.jarvis.focusFixtureLead(h, ctx, LEAD);
                 // the digest records M on the lane's tip, t-3, and none on t-4; it is read again once patched
                 ctx.patched = await patchDigest(
                     h,
@@ -381,6 +367,35 @@ export default function (kits) {
                     files4.join() === ["cmd/stats.go", "docs/cli.md", "internal/stats/counters.go"].join() &&
                     read4.button === "Open on Diff",
                 { shown4, read4 }
+            );
+
+            // 5. a finished row's Changes is read-only: no Reviewed tick or count, no comment layer, no Send bar. Its list
+            // is a commit's, read at no live agent's checkout, so a tick or a note on it would belong to nothing. One file is
+            // opened, so the closed row's header and the open card's are both drawn when this reads.
+            const shown5 = await showChanges(h, verifierId, `(${NOTE} ?? "").includes(${JSON.stringify(short(ctx.final))})`);
+            await h.ev(`(() => {
+                const f = ${BODY}?.querySelector('[data-changes-file="internal/stats/counters.go"]');
+                if (f && !f.hasAttribute("data-changes-open")) f.querySelector("[data-changes-toggle]")?.click();
+            })()`);
+            const opened5 = await polishWaitFor(
+                h,
+                `!!${BODY}?.querySelector('[data-changes-file="internal/stats/counters.go"][data-changes-open]')`,
+                15000
+            );
+            const read5 = await h.ev(`(() => {
+                const aside = ${ASIDE};
+                const body = ${BODY};
+                return {
+                    headers: body?.querySelectorAll("[data-changes-file] [data-changes-toggle]").length ?? 0,
+                    cards: body?.querySelectorAll("[data-changes-file][data-changes-open]").length ?? 0,
+                    drawn: ${JSON.stringify(NO_REVIEW_OR_COMMENTS)}.filter((s) => aside?.querySelector(s) != null),
+                };
+            })()`);
+            await h.shot("cdp-shots/ended-row-changes-5-read-only.png");
+            rec(
+                "5. the ended verifier's row, with its files' headers drawn (one open as a card), draws no Reviewed tick or count, no comment + or count badge and no Send bar",
+                shown5 && opened5 === true && read5?.headers === 3 && read5.cards === 1 && read5.drawn.length === 0,
+                { shown5, opened5, read5 }
             );
             return steps;
         },

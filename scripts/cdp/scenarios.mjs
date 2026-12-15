@@ -190,6 +190,7 @@ import kael1113FinalScenarios from "./scenarios-kael1113-final.mjs";
 import kael1113PickScenarios from "./scenarios-kael1113-pick.mjs";
 import kael1113TimelineScenarios from "./scenarios-kael1113-timeline.mjs";
 import endedRowChangesScenarios from "./scenarios-ended-row-changes.mjs";
+import railChangesReviewScenarios from "./scenarios-rail-changes-review.mjs";
 import kael1125LabelScenarios from "./scenarios-kael1125-label.mjs";
 import kael1125ViewsScenarios from "./scenarios-kael1125-views.mjs";
 import modalFocusHomeScenarios from "./scenarios-modal-focus-home.mjs";
@@ -310,7 +311,8 @@ const surfaceSmoke = {
             await h.shot(`cdp-shots/surface-${surface}.png`);
         }
         // Radar is retired (run c2a6aebb): the rail, Mod+1..8 and the go-to
-        // leader name eight surfaces and nothing else (Study, the eighth, sits fifth on the rail and is Mod+8). Keys go to the document the way the Ctrl+P scenarios send them.
+        // leader name the eight chorded surfaces and nothing else (Study, the eighth chord, sits fifth on the rail and is
+        // Mod+8, so Mod+9 is unbound). Keys go to the document the way the Ctrl+P scenarios send them.
         const key = (k, code, mods = "") =>
             h.ev(
                 `(document.activeElement?.blur?.(), document.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', code: '${code}', ${mods} bubbles: true })))`
@@ -351,8 +353,9 @@ const surfaceSmoke = {
             detail: `after Ctrl+6=${sixth} after Ctrl+7=${seventh} after Ctrl+8=${eighth} after Ctrl+9=${ninth}`,
         });
         // holding Ctrl numbers the rail with the chord that works: Study and Library sit fifth and sixth on the rail and are
-        // Ctrl+8 and Ctrl+7, Code and Diff are Ctrl+5 and Ctrl+6 (the rail's order and the chord order differ). The key goes to the window the way the
-        // app's own listener reads it (cockpit-root.tsx), and the hints show once it has been held on its own for 300 ms
+        // Ctrl+8 and Ctrl+7, Code and Diff are Ctrl+5 and Ctrl+6 (the rail's order and the chord order differ). The key goes
+        // to the window the way the app's own listener reads it (cockpit-root.tsx), and the hints show once it has been held
+        // on its own for 300 ms
         await h.goto("cockpit");
         await h.ev(
             `window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(ON_MAC ? "Meta" : "Control")}, code: ${JSON.stringify(ON_MAC ? "MetaLeft" : "ControlLeft")}, bubbles: true }))`
@@ -44162,8 +44165,9 @@ const agentRailWorktreeFiles = {
 //     parent lies outside the list; the session starts at +35, so its range is merge and m1;
 //   - M, in rcc-many on feat/many, 23 commits on main's tip: more than the section's 20.
 // Every commit is dated (T0 two hours ago, plus the minutes), so the session start picks the same commit on every run.
-// Steps follow the Prototype's boards Main, ManyCommits and States. Teardown puts back the user's fixture roster and the
-// keys this touches, and removes the temp directory.
+// Steps follow the Prototype's boards Main, ManyCommits, States and CommitView (step 7 on: a click on a row shows that commit
+// alone; the empty commit's "No changes in this commit" is rail-changes-review's, whose fixture holds one). Teardown puts back
+// the user's fixture roster and the keys this touches, and removes the temp directory.
 const RCC_AGENT_W = "fx-rcc-w";
 const RCC_AGENT_M = "fx-rcc-m";
 const RCC_BLOCK_W = "fx-blk-rcc-w";
@@ -44178,6 +44182,9 @@ const rccAll = (sel) => `[...(${RWF_ASIDE}?.querySelectorAll(${JSON.stringify(se
 const rccCount = (sel) => `${rccAll(sel)}.length`;
 const RCC_HEADER = "[data-rail-commits] h3 button";
 const rccClick = (h, sel) => h.ev(`(() => { const el = ${rccSel(sel)}; el?.click(); return el != null; })()`);
+// the i-th match, in the order drawn: the commit rows run newest first
+const rccClickNth = (h, sel, i) => h.ev(`(() => { const el = ${rccAll(sel)}[${i}]; el?.click(); return el != null; })()`);
+const rccRowSha = (h, i) => h.ev(`${rccAll("[data-rail-commit]")}[${i}]?.getAttribute("data-rail-commit") ?? null`);
 
 function rccFixture(base) {
     const t0 = Math.floor(Date.now() / 1000) - 2 * 3600;
@@ -44285,6 +44292,23 @@ const RCC_SNAPSHOT = `(() => {
         dashedPaths: paths.filter((p) => p.hasAttribute("stroke-dasharray")).length,
         lastPathDashed: paths.length > 0 && paths.at(-1).hasAttribute("stroke-dasharray"),
         more: !!section?.querySelector("[data-rail-commits-more]"),
+    };
+})()`;
+
+// What the Changes tab says about a selected commit (railcommitselect.ts), read in the page: the chip over the list, the
+// selected row, the files the hunks list, and the states of the commit's own file read
+const RCC_COMMIT_VIEW = `(() => {
+    const aside = ${RWF_ASIDE};
+    const chip = aside?.querySelector("[data-rail-commit-chip]");
+    const hunks = aside?.querySelector("[data-rail-changes-hunks]");
+    return {
+        chip: chip?.textContent ?? null,
+        showAll: chip?.querySelector("[data-rail-commit-show-all]")?.textContent ?? null,
+        selected: aside?.querySelector("[data-rail-commit-selected]")?.getAttribute("data-rail-commit") ?? null,
+        files: [...(hunks?.querySelectorAll("[data-changes-file]") ?? [])].map((e) => e.getAttribute("data-changes-file")),
+        loading: !!aside?.querySelector("[data-rail-commit-files-loading]"),
+        failed: aside?.querySelector("[data-rail-commit-files-failed]")?.textContent ?? null,
+        empty: !!aside?.querySelector("[data-rail-commit-files-empty]"),
     };
 })()`;
 
@@ -44684,33 +44708,127 @@ const agentRailChangesCommits = {
             await rccClick(h, '[data-changes-range="branch"]');
             const failed = await polishWaitFor(h, `!!${rccSel("[data-rail-commits-failure]")}`, 8000);
             const failure = await h.ev(`${rccSel("[data-rail-commits-failure]")}?.textContent ?? null`);
-            const filesHeader = await h.ev(`!!${rccSel("[data-rail-files-header]")}`);
+            // W's Branch lists files, so the hunks' own bar (which counts them) is what the failed read leaves in place
+            const changesBar = await h.ev(`!!${rccSel("[data-rail-changes-bar]")}`);
             await shot("6b-states-failed");
             const retried = await rccClick(h, "[data-rail-commits-retry]");
             const recovered = retried && (await waitRows(3, 10000));
             rec(
-                "6. the loading read draws three skeleton rows; a failed one names it, keeps the Files header and recovers on Retry",
+                "6. the loading read draws three skeleton rows; a failed one names it, keeps the files' bar and recovers on Retry",
                 backTab && skeleton && failed && (failure ?? "").includes("Couldn't read the commits") && (failure ?? "").includes("injected") &&
-                    filesHeader && recovered,
-                { backTab, skeleton, failed, failure, filesHeader, retried, recovered }
+                    changesBar && recovered,
+                { backTab, skeleton, failed, failure, changesBar, retried, recovered }
             );
 
-            // --- 7. a commit row opens the Diff surface on that commit -------------------------------------------------
-            const row = await h.ev(`${rccSel("[data-rail-commit]")}?.getAttribute("data-rail-commit") ?? null`);
-            await rccClick(h, "[data-rail-commit]");
-            let surface7 = null;
-            let selected7 = false;
-            for (let waited = 0; waited < 10000 && !(surface7 === SURFACE_LABEL.files && selected7); waited += 250) {
-                surface7 = await h.activeSurfaceLabel();
-                selected7 = row != null && (await h.ev(`!!document.querySelector('[data-compare-commit="${row}"][data-selected]')`));
-                if (!(surface7 === SURFACE_LABEL.files && selected7)) await polishNap(250);
-            }
-            await shot("7-row-click");
-            rec(
-                "7. a commit row opens the Diff surface with that commit selected in the branch compare",
-                row != null && surface7 === SURFACE_LABEL.files && selected7,
-                { row, surface: surface7, selected: selected7 }
+            // --- 7. a click on a commit row selects it: the tab shows that commit alone ----------------------------------
+            // Branch's rows, newest first, are the merge, f2 and f1. The merge's first parent is f2, so what the merge
+            // changed is m1.txt (what main brought in); the Branch list itself is f1.txt and f2.txt.
+            const rangeBefore = await h.ev(RCC_COMMIT_VIEW);
+            const row = await rccRowSha(h, 0);
+            await rccClickNth(h, "[data-rail-commit]", 0);
+            const picked = await polishWaitFor(
+                h,
+                `!!${rccSel("[data-rail-commit-chip]")} && ${rccCount("[data-changes-file]")} > 0 && !${rccSel("[data-rail-commit-files-loading]")}`,
+                15000
             );
+            const s7 = await h.ev(RCC_COMMIT_VIEW);
+            const surface7 = await h.activeSurfaceLabel();
+            await shot("7-commit-selected");
+            rec(
+                "7. a click on a commit row selects it: the chip reads Only <sha7> · N files, the list holds only that commit's files, the surface stays Agent",
+                picked && row != null && rangeBefore.chip == null && rangeBefore.files.length > 0 &&
+                    s7.selected === row &&
+                    (s7.chip ?? "").startsWith(`Only ${row.slice(0, 7)} · 1 file`) &&
+                    s7.files.length === 1 && s7.files[0] === "m1.txt" &&
+                    s7.showAll === `Show all ${rangeBefore.files.length}` &&
+                    surface7 === SURFACE_LABEL.agent,
+                { row, rangeBefore, s7, surface: surface7 }
+            );
+
+            // --- 7b. the row's arrow keeps the jump to the Diff surface ---------------------------------------------------
+            const clickedArrow = row != null && (await rccClick(h, `[data-rail-commit-diff="${row}"]`));
+            let surface7b = null;
+            let selected7b = false;
+            for (let waited = 0; waited < 10000 && !(surface7b === SURFACE_LABEL.files && selected7b); waited += 250) {
+                surface7b = await h.activeSurfaceLabel();
+                selected7b = row != null && (await h.ev(`!!document.querySelector('[data-compare-commit="${row}"][data-selected]')`));
+                if (!(surface7b === SURFACE_LABEL.files && selected7b)) await polishNap(250);
+            }
+            rec(
+                "7b. the row's arrow opens the Diff surface with that commit selected in the branch compare",
+                clickedArrow && surface7b === SURFACE_LABEL.files && selected7b,
+                { row, clickedArrow, surface: surface7b, selected: selected7b }
+            );
+            await h.goto("agent");
+            const back7 = (await rwfShow(h, RCC_AGENT_W)) && (await rccOpenChanges(h, "[data-rail-commit-chip]"));
+            if (!back7) rec("7b'. back on W's Changes tab, the selection still held", false, { back7 });
+
+            // --- 7c. Show all clears the chip, and the range's list returns -----------------------------------------------
+            const clickedAll = await rccClick(h, "[data-rail-commit-show-all]");
+            const cleared = clickedAll && (await polishWaitFor(h, `!${rccSel("[data-rail-commit-chip]")}`, 8000));
+            const rangeBack = await polishWaitFor(h, `${rccCount("[data-changes-file]")} === ${rangeBefore.files.length}`, 8000);
+            const s7c = await h.ev(RCC_COMMIT_VIEW);
+            rec(
+                "7c. Show all clears the chip and the range's own files come back",
+                back7 && cleared && rangeBack && s7c.selected == null && JSON.stringify(s7c.files) === JSON.stringify(rangeBefore.files),
+                { back7, cleared, rangeBack, s7c }
+            );
+
+            // --- 7d. switching Session / Branch clears a selection ----------------------------------------------------------
+            await rccClickNth(h, "[data-rail-commit]", 0);
+            const reselected = await polishWaitFor(h, `!!${rccSel("[data-rail-commit-chip]")}`, 8000);
+            await rccClick(h, '[data-changes-range="session"]');
+            const clearedBySwitch = await polishWaitFor(h, `!${rccSel("[data-rail-commit-chip]")} && ${rccCount("[data-rail-commit]")} === 2`, 15000);
+            await rccClick(h, '[data-changes-range="branch"]');
+            const branchAgain = await waitRows(3);
+            const s7d = await h.ev(RCC_COMMIT_VIEW);
+            rec(
+                "7d. switching Session / Branch clears the selection, and coming back does not bring it back",
+                reselected && clearedBySwitch && branchAgain && s7d.chip == null && s7d.selected == null,
+                { reselected, clearedBySwitch, branchAgain, s7d }
+            );
+
+            // --- 7e. a second click on the selected row deselects it --------------------------------------------------------
+            await rccClickNth(h, "[data-rail-commit]", 0);
+            const on7e = await polishWaitFor(h, `!!${rccSel("[data-rail-commit-chip]")}`, 8000);
+            await rccClickNth(h, "[data-rail-commit]", 0);
+            const off7e = await polishWaitFor(h, `!${rccSel("[data-rail-commit-chip]")} && !${rccSel("[data-rail-commit-selected]")}`, 8000);
+            rec("7e. a second click on the selected row deselects it", on7e && off7e, { on7e, off7e });
+
+            // --- 7f. a commit not read yet draws the files skeleton while its files are read --------------------------------
+            // the fault hook holds the next commit read; the earlier steps read the merge, so f2 (row 1) is not read yet
+            const rowF2 = await rccRowSha(h, 1);
+            await h.ev(`window.__commitChangesFault = "hang"`);
+            await rccClickNth(h, "[data-rail-commit]", 1);
+            const skeleton7f = await polishWaitFor(h, `!!${rccSel("[data-rail-commit-files-loading]")}`, 8000);
+            const s7f = await h.ev(RCC_COMMIT_VIEW);
+            await shot("7f-commit-files-loading");
+            rec(
+                "7f. a commit whose files are not read yet draws the skeleton under a chip that names it without a count",
+                skeleton7f && rowF2 != null && s7f.loading && s7f.files.length === 0 && s7f.chip === `Only ${rowF2.slice(0, 7)}Show all ${rangeBefore.files.length}`,
+                { rowF2, skeleton7f, s7f }
+            );
+
+            // --- 7g. a failed read names git's message, and Retry lists the files ---------------------------------------------
+            // the held read is overtaken by the next commit's (f1, row 2), which the hook now fails
+            const rowF1 = await rccRowSha(h, 2);
+            await h.ev(`window.__commitChangesFault = "error"`);
+            await rccClickNth(h, "[data-rail-commit]", 2);
+            const failed7g = await polishWaitFor(h, `!!${rccSel("[data-rail-commit-files-failed]")}`, 8000);
+            const s7g = await h.ev(RCC_COMMIT_VIEW);
+            await shot("7g-commit-files-failed");
+            const retried7g = await rccClick(h, "[data-rail-commit-files-retry]");
+            const listed7g = retried7g && (await polishWaitFor(h, `!${rccSel("[data-rail-commit-files-failed]")} && ${rccCount("[data-changes-file]")} > 0`, 10000));
+            const s7gAfter = await h.ev(RCC_COMMIT_VIEW);
+            rec(
+                "7g. a failed read draws git's message with Retry, and Retry lists that commit's files",
+                failed7g && rowF1 != null && (s7g.failed ?? "").includes("injected") && s7g.files.length === 0 &&
+                    retried7g && listed7g && s7gAfter.selected === rowF1 &&
+                    (s7gAfter.chip ?? "").startsWith(`Only ${rowF1.slice(0, 7)} · 1 file`) &&
+                    s7gAfter.files.length === 1 && s7gAfter.files[0] === "f1.txt",
+                { rowF1, failed7g, s7g, retried7g, listed7g, s7gAfter }
+            );
+            await rccClick(h, "[data-rail-commit-show-all]");
             await h.goto("agent");
         } catch (e) {
             rec("a call threw before the scenario finished", false, String(e?.message ?? e));
@@ -70454,6 +70572,24 @@ const RT_KIT = {
     MOD_BIT,
 };
 
+// what the Changes tab's review scenario (scenarios-rail-changes-review.mjs) needs of this file: one flat object with exactly
+// the names its header lists. They come from no single kit (RWF_ASIDE, rwfShow, rccOpenChanges, restoreStorageKey and the
+// RAIL_* keys are in none), so the object is built here
+const RCR_KIT = {
+    TREE_RAIL_FIXTURE,
+    RWF_ASIDE,
+    ahReload,
+    rwfShow,
+    rccOpenChanges,
+    polishWaitFor,
+    polishNap,
+    restoreStorageKey,
+    RAIL_VISIBLE_KEY,
+    RAIL_RANGE_KEY,
+    GRID_KEY,
+    GRID_EMPTY,
+};
+
 // what the Council tab's scenario (scenarios-rail-council.mjs) needs of this file: the council fixtures' own helpers
 // (council/fixtures.mjs `fx`), the waits, the fixture roster file and the reveal route
 const RC_KIT = {
@@ -70505,7 +70641,8 @@ const CBR_KIT = { ...CR_KIT, fstWriteRun };
 // what the Jarvis revamp's scenario modules (scenarios-jarvis-{cards,activity,sheet}.mjs,
 // docs/superpowers/plans/2026-11-05-jarvis-revamp.md) need of this file: the Brief's own helpers (open Jarvis on a reload,
 // pick a briefing fixture, seed and clear initiatives, the viewport, the localStorage keys), the fixture-run helpers that
-// seed a run, and the helpers ./council/fixtures.mjs takes as its `fx`, so a module can seed a council by passing the kit.
+// seed a run (focusFixtureLead reloads onto the roster and clicks the lead's row, whatever mark a pickable row wraps it in),
+// and the helpers ./council/fixtures.mjs takes as its `fx`, so a module can seed a council by passing the kit.
 // Pins seed through h.rpc ("effortpin").
 const JARVIS_KIT = {
     briefNap,
@@ -70520,6 +70657,7 @@ const JARVIS_KIT = {
     BRIEF_STORAGE_KEYS,
     DOCK_ACCENT_CLASSES,
     arrangeFixtureRun,
+    focusFixtureLead,
     waitForDispatch,
     teardownFixtureRun,
     arrangeSheetDagRun,
@@ -81878,6 +82016,7 @@ export const SCENARIOS = [
     ...kael1113FinalScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113PickScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...endedRowChangesScenarios({ ...KAEL_KITS, run: RUN_KIT }),
+    ...railChangesReviewScenarios(RCR_KIT),
     ...kael1125LabelScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1125ViewsScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...codeImageZoomScenarios(CODE_KIT),
