@@ -75,7 +75,7 @@ const newGroup = (id: string): string => `${id}-${crypto.randomUUID().slice(0, 8
 // The answer's new shapes, converted: its add (the lane boards, tables and answer boxes in it laid out, boardgrid.ts), and
 // its graph laid out (boardlayout.ts) with the add beside it; in a clean drawing every shape styled clean before it is
 // converted, so its text lands measured in the clean face. The graph is measured in the face the board will show it in:
-// the clean face in a clean drawing, else Nunito when withReadableFont will turn the board to it.
+// the clean face in a clean drawing, else Nunito, the face withReadableFont turns hand-drawn text to.
 function addedOf(scene: BoardScene, answer: BoardAnswer): ExcalidrawElement[] {
     const landing = landingOf(scene.elements, answer);
     const clean = landing.style === "clean";
@@ -83,11 +83,7 @@ function addedOf(scene: BoardScene, answer: BoardAnswer): ExcalidrawElement[] {
     const graph = parseBoardGraph(answer.graph);
     let laid = add;
     if (graph != null) {
-        const face = clean
-            ? CLEAN_FACE
-            : facesToLoad(scene.elements, answer.add, answer.graph, landing).families.includes(NUNITO)
-              ? NUNITO
-              : undefined;
+        const face = clean ? CLEAN_FACE : NUNITO;
         laid = layoutAnswer(graph, add, measureLabel(face), face);
     }
     return laid.length > 0 ? convert(clean ? cleanSkeletons(laid) : laid) : [];

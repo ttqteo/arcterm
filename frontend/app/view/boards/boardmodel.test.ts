@@ -6,7 +6,6 @@ import {
     applyAnswer,
     facesToLoad,
     liveTextFaces,
-    needsNunito,
     parseBoardFile,
     serializeBoard,
     shapeCount,
@@ -1122,18 +1121,7 @@ describe("wrapEarlier", () => {
 });
 
 describe("the board's face", () => {
-    it("knows a Vietnamese letter the hand-drawn fonts lack, precomposed or decomposed", () => {
-        expect(needsNunito("Benchmark và oracle")).toBe(false); // à is Latin-1: Excalifont has it
-        expect(needsNunito("Bài toán")).toBe(false);
-        expect(needsNunito("Đánh giá")).toBe(true);
-        expect(needsNunito("hướng luận văn")).toBe(true);
-        expect(needsNunito("tới nơi")).toBe(true);
-        expect(needsNunito("ăn")).toBe(true);
-        expect(needsNunito("ạ")).toBe(true); // ạ written as a + combining dot below
-        expect(needsNunito("wavesrv → wsh")).toBe(false);
-    });
-
-    it("turns every hand-drawn text to Nunito once any text needs it, and names what it turned", () => {
+    it("turns every hand-drawn text to Nunito, and names what it turned", () => {
         const els = [
             ...labelled("a", 0, 0, "Bài toán"),
             text("t1", 0, 200, "PoV sớm từ ít thông tin"),
@@ -1152,13 +1140,19 @@ describe("the board's face", () => {
         expect(liveTextFaces(elements)).toEqual({ ids: ["a-label", "t1", "t2", "code"], families: [NUNITO, 3] });
     });
 
-    it("leaves a board whose text the hand-drawn fonts can show as it is", () => {
+    it("turns an English board too, so a board reads in the same face whatever its language", () => {
         const els = [...labelled("a", 0, 0, "Login box"), text("t", 0, 200, "Đã xoá", { isDeleted: true })];
+        const { elements, changed } = withReadableFont(els, NOW);
+        expect(changed).toEqual(["a-label"]);
+        expect(liveTextFaces(elements)).toEqual({ ids: ["a-label"], families: [NUNITO] });
+    });
+
+    it("leaves a board with no hand-drawn text as it is, and turns an old board's Virgil", () => {
+        const els = [text("code", 0, 0, "npm", { fontFamily: 3 }), text("t", 0, 100, "Login", { isDeleted: true })];
         const { elements, changed } = withReadableFont(els, NOW);
         expect(changed).toEqual([]);
         expect(elements).toEqual(els);
-        // still measured again once Excalifont loads: a label landed before the face had loaded clips its words
-        expect(liveTextFaces(elements)).toEqual({ ids: ["a-label"], families: [5] });
+        expect(withReadableFont([text("v", 0, 0, "old", { fontFamily: 1 })], NOW).changed).toEqual(["v"]);
     });
 });
 
@@ -1170,11 +1164,11 @@ describe("the faces an answer is measured in (facesToLoad)", () => {
             { type: "text", x: 0, y: 0, text: "cap", fontFamily: 8 },
         ]);
         const need = facesToLoad(els, skeleton);
-        expect(need.families).toEqual([3, 5, 8]);
+        expect(need.families).toEqual([3, 5, NUNITO, 8]);
         expect([...need.chars].sort().join("")).toBe("abcmnopx");
     });
 
-    it("adds Nunito when the answer's text has a letter the hand-drawn faces lack, as the board will turn to it", () => {
+    it("adds Nunito for hand-drawn text, as the board will turn it to Nunito", () => {
         const need = facesToLoad([text("t", 0, 0, "API")], JSON.stringify([{ type: "text", text: "Bài toán ở đây" }]));
         expect(need.families).toEqual([5, NUNITO]);
         expect(need.chars).toContain("ở");
@@ -1187,7 +1181,7 @@ describe("the faces an answer is measured in (facesToLoad)", () => {
             groups: [{ id: "g", label: "pool" }],
         });
         const need = facesToLoad([], undefined, graph);
-        expect(need.families).toEqual([5, NUNITO]);
+        expect(need.families).toEqual([NUNITO]);
         for (const ch of ["ộ", "đ", "g", "p"]) {
             expect(need.chars).toContain(ch);
         }
@@ -1198,7 +1192,7 @@ describe("the faces an answer is measured in (facesToLoad)", () => {
 
     it("leaves out deleted text and a skeleton that does not parse", () => {
         const els = [text("gone", 0, 0, "zz", { isDeleted: true }), text("t", 0, 0, "ok")];
-        expect(facesToLoad(els, "not json")).toEqual({ families: [5], chars: "ok" });
+        expect(facesToLoad(els, "not json")).toEqual({ families: [5, NUNITO], chars: "ok" });
         expect(facesToLoad([])).toEqual({ families: [], chars: "" });
     });
 });
@@ -1233,18 +1227,19 @@ describe("the faces a measuring still waits on (unloadedFaces)", () => {
 });
 
 describe("the clean face and the readable font", () => {
-    it("leaves text in the clean face alone, and a Vietnamese letter in it does not turn the board's hand-drawn text", () => {
+    it("turns the hand-drawn text, and leaves the clean face and a code face as they are", () => {
         const els = [
             text("t", 0, 0, "Chạy 1 đã xong", { fontFamily: CLEAN_FACE }),
             text("hand", 0, 100, "API"),
             text("code", 0, 200, "npm", { fontFamily: 3 }),
         ];
         const { elements, changed } = withReadableFont(els, NOW);
-        expect(changed).toEqual([]);
-        expect(elements).toEqual(els);
+        expect(changed).toEqual(["hand"]);
+        expect(elements[0]).toBe(els[0]);
+        expect(elements[2]).toBe(els[2]);
     });
 
-    it("turns the hand-drawn text for a letter it lacks, and still leaves the clean face as it is", () => {
+    it("turns Vietnamese and English hand-drawn text alike", () => {
         const els = [
             text("clean", 0, 0, "Chạy", { fontFamily: CLEAN_FACE }),
             text("hand", 0, 100, "hướng"),
@@ -1494,9 +1489,9 @@ describe("facesToLoad: the clean face", () => {
         expect(facesToLoad([], JSON.stringify([{ type: "answer", id: "a", question: "Q" }])).chars).toContain("T");
     });
 
-    it("loads the board's own faces beside it, and Nunito only for hand-drawn text that needs it", () => {
+    it("loads the board's own faces beside it, and Nunito only for hand-drawn text", () => {
         const els = [text("t", 0, 0, "API")];
-        expect(facesToLoad(els, JSON.stringify([lanes])).families).toEqual([5, CLEAN_FACE]);
+        expect(facesToLoad(els, JSON.stringify([lanes])).families).toEqual([5, NUNITO, CLEAN_FACE]);
         const viet = [text("t", 0, 0, "hướng")];
         expect(facesToLoad(viet, JSON.stringify([lanes])).families).toEqual(
             [5, NUNITO, CLEAN_FACE].sort((a, b) => a - b)
@@ -1529,10 +1524,10 @@ describe("facesToLoad: the clean face", () => {
         expect(facesToLoad([], undefined, undefined, clean)).toEqual({ families: [CLEAN_FACE], chars: "" });
     });
 
-    it("loads Excalifont for a switch back to hand-drawn, and the board's letters with it", () => {
+    it("loads Nunito for a switch back to hand-drawn, and the board's letters with it", () => {
         const els = [text("t", 0, 0, "Done", { fontFamily: CLEAN_FACE })];
         const need = facesToLoad(els, undefined, undefined, { style: "hand-drawn", switches: true });
-        expect(need.families).toEqual([5, CLEAN_FACE]);
+        expect(need.families).toEqual([NUNITO, CLEAN_FACE]);
         expect(need.chars).toBe("Done");
         // a hand-drawn landing that switches nothing, and one with no landing given, are as they were
         expect(facesToLoad(els, undefined, undefined, { style: "hand-drawn", switches: false }).families).toEqual([
