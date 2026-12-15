@@ -6,7 +6,9 @@
 // drawn turn eases the canvas to its drawing, as its chip in the drawings row does, and closes the list; it also asks the
 // canvas to mark the shapes the turn added or changed there (boardMarkAskAtom), when the row has some; a row's tooltip
 // holds the whole request. The board's latest drawn turn also has an Undo, which takes the whole turn back (boardapplier.ts
-// undoBoardTurn) and leaves the row reading "undone". Stop and Retry are the status line's (boardstatus.tsx).
+// undoBoardTurn) and leaves the row reading "undone". Stop and Retry are the status line's (boardstatus.tsx). An answer
+// typed into an answer box is a row of yours, `“Answer: <question>”`, that says whether the agent got it and what it
+// replied (boardtalkmodel.ts historyRows).
 
 import { microFade, popoverReveal, springPop } from "@/app/element/motiontokens";
 import { globalStore } from "@/app/store/jotaiStore";

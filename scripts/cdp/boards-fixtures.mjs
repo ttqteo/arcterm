@@ -10,6 +10,7 @@
 //   putTurns      replace a board's turns (the talk the page reads) and tell the page
 //   putAnswer     leave an answer in a board's inbox, as wavesrv does for a drawer's reply
 //   putUndo       set the snapshot a board's Undo takes its latest drawn turn back from (the ack stub sets it on its own)
+//   failNextAnswer   make the next BoardAnswerSendCommand throw a reason, once
 //   feedBoardUpdate  publish a board:update event to the page's handlers
 //   boardCalls    the recorded calls of one command, in order
 //   boardFile     a board's fixture file as the page holds it: its rev and its parsed elements
@@ -29,6 +30,11 @@
 // answers, another undo holds the board, no snapshot); BoardUndoDoneCommand releases the hold it names, then drops the snapshot and stamps the turn
 // `undonets`, refusing a turn that is not the snapshot's, or with an `error` keeps the snapshot. The commands the old ask
 // box and turn rows called (ask, reroute) are not stubbed: nothing in the page calls them any more.
+// BoardAnswerSendCommand, the answer box's send, takes what wavesrv takes: it refuses an answer with no words or no
+// question, and otherwise appends the turn wavesrv makes (kind `answer`, the words as its `question`, the question it
+// answers as `answerto`, the box in `selectedids`, state `forwarded`, forward `waiting`; no drawer runs) and publishes the
+// talk and the list. Every call is recorded, a failed one too; failNextAnswer makes the next one throw its reason and add
+// nothing, as a wavesrv that cannot take the answer does.
 
 import { readFileSync } from "node:fs";
 import { agentPage } from "./agent-page-fixtures.mjs";
@@ -47,6 +53,7 @@ export const BOARD_COMMANDS = [
     "BoardRenameCommand",
     "BoardUndoBeginCommand",
     "BoardUndoDoneCommand",
+    "BoardAnswerSendCommand",
 ];
 
 const q = JSON.stringify;
@@ -210,6 +217,33 @@ export const installBoardStubs = (h) =>
             (fx.talks[d.boardid] ??= talkOf(b)).agent = { tabid: d.tabid, title };
             await talkChanged(d.boardid);
             return structuredClone(infoOf(b));
+        };
+        // the person's answer from an answer box: recorded first (a refused call too), then refused or turned into the
+        // forwarded answer turn, as wavesrv does it (see the header)
+        RpcApi.BoardAnswerSendCommand = async (_c, d) => {
+            record("BoardAnswerSendCommand", d);
+            if (fx.failAnswer != null) {
+                const reason = fx.failAnswer;
+                fx.failAnswer = null;
+                throw new Error(reason);
+            }
+            const b = fx.boards[d.boardid];
+            if (b == null) throw new Error("board " + d.boardid + " not found");
+            if (!d.words || !d.question) throw new Error("an answer needs its words and the question it answers");
+            const talk = (fx.talks[d.boardid] ??= talkOf(b));
+            const turn = {
+                id: "t-answer-" + (talk.turns.filter((t) => t.kind === "answer").length + 1),
+                ts: Date.now(),
+                kind: "answer",
+                question: d.words,
+                answerto: d.question,
+                selectedids: [d.shapeid],
+                ...(d.drawingid ? { drawingid: d.drawingid } : {}),
+                state: "forwarded",
+                forward: { state: "waiting" },
+            };
+            talk.turns.push(turn);
+            await talkChanged(d.boardid, turn);
         };
         // the board leaves the fixture, as the trash takes it, and the lists hear of it
         RpcApi.BoardDeleteCommand = async (_c, d) => {
@@ -433,6 +467,9 @@ export const putAnswer = (h, boardId, answer) =>
         (fx.inbox[${q(boardId)}] ??= []).push({ project: b.project, boardid: ${q(boardId)}, ts: Date.now(), ...${q(answer)} });
         return true;`
     );
+
+// the next BoardAnswerSendCommand throws `reason` once and adds no turn (the page shows it under the answer box)
+export const failNextAnswer = (h, reason) => page(h, `fx.failAnswer = ${q(reason)}; return true;`);
 
 export const feedBoardUpdate = (h, data) => page(h, `await feed(${q(data)}); return true;`);
 

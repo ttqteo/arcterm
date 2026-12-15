@@ -75,6 +75,10 @@ const AGENT_TITLE = `claude · ${PROJECT}`;
 const WAIT_MS = 15000;
 const TOAST = "[data-notification-toast]";
 const TOAST_ACTION = "[data-notification-action]";
+// the day the storage nudge last toasted (frontend/app/view/agents/storagenudge.tsx NUDGE_DAY_KEY): a scan that finishes
+// on a machine with more than storage:nudgegb to clean toasts once a day, at any point of the run, so arrange marks today as
+// shown and teardown puts the key back
+const NUDGE_DAY_KEY = "storage.nudge.lastday";
 const AFTER_DRAW = "Added the auth key step to the picture.";
 // what the agent says after a later turn that draws on the same board (step 6c appends it live)
 const LATER_DRAW = "The token store is on the picture too.";
@@ -162,6 +166,18 @@ export default function (kit) {
             try {
                 for (const k of LS_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${JSON.stringify(k)})`);
 
+                // today's storage nudge counts as shown, before the reload below brings the page (and its scan) back: the toast
+                // is not the board's, and step 3 fails on any toast. The day is written the way the nudge reads it (dayKey, from
+                // the page's own storagemodel), and what the key held goes back in teardown
+                at = "marking the storage nudge as shown";
+                ctx.nudge = { prev: await h.ev(`localStorage.getItem(${JSON.stringify(NUDGE_DAY_KEY)})`) };
+                await AC.agentPage(
+                    h,
+                    `const { dayKey } = await mod("app/view/agents/storagemodel.ts");
+                    localStorage.setItem(${JSON.stringify(NUDGE_DAY_KEY)}, dayKey(Date.now()));
+                    return true;`
+                );
+
                 at = "writing the transcript";
                 // turn 1 draws twice on one board (one card), turn 2 on a board nobody has made (no card); both calls print
                 // what `wsh board draw` prints
@@ -234,6 +250,17 @@ export default function (kit) {
                     // Nunito: a family Excalidraw fetches rather than carries, so the canvas step can see where fonts come from
                     elements: boxElements("user-box", 0, 200, "my note", 6),
                 });
+
+                // a toast already up (a scan that finished before the mark, or while the tabs were made) is taken down, so
+                // step 1 starts with none and step 2's first Open button is the drawer's
+                at = "taking down the toasts on screen";
+                await AC.agentPage(
+                    h,
+                    `const N = await mod("app/cockpit/notificationstore.ts");
+                    for (const t of globalStore.get(N.toastsAtom)) N.dismissToast(t.id);
+                    await until(() => document.querySelectorAll(${JSON.stringify(TOAST)}).length === 0);
+                    return true;`
+                );
             } catch (e) {
                 ctx.arrangeError = `${at}: ${String(e?.message ?? e)}`;
             }
@@ -879,6 +906,8 @@ export default function (kit) {
                         // the agent's cell: a box only while drawn (a cell folded to the bubble is display: none)
                         cell: drawn(cell) ? rect(cell) : null,
                         look: cell?.getAttribute("data-cell-look") ?? null,
+                        // a motion of the cell's own still running (the window's bubble-window-in, a pending one too)
+                        moving: cell != null && cell.getAnimations().length > 0,
                         bar: drawn(cell?.querySelector("[data-bubble-window-bar]")),
                         bubbles: bubbles.length,
                         bubblePressed: mine?.getAttribute("aria-pressed") ?? null,
@@ -935,13 +964,33 @@ export default function (kit) {
                 });
                 return there && (await showWindow("window"));
             };
-            // an agent's window open or folded, the way a person does it: a click on its bubble when it is not so already
+            // the layout once the open window's cell box holds still: two reads about 100 ms apart give the same box (rect rounds
+            // to 0.1 px) and no motion of the cell's own is running. A window opens with bubble-window-in (0.28 s, from scale
+            // 0.94), which can start well after its look turned "window", so a fixed nap raced it: 7e read the window at
+            // 381.2 x 571.8, 0.953 of 400 x 600, 300 ms after. A cell drawn at neither read is still too (a folded one). Past
+            // the deadline the last read comes back as it is, so the step's own check says what it saw
+            const settledLayout = async (id = A) => {
+                let last = null;
+                await until(async () => {
+                    const first = await layout(id);
+                    await polishNap(100);
+                    last = await layout(id);
+                    return !first.moving && !last.moving && ((first.cell == null && last.cell == null) || boxIs(first.cell, last.cell, 0));
+                });
+                return last;
+            };
+            // an agent's window open or folded, the way a person does it: a click on its bubble when it is not so already. An open
+            // window (or column) is read once its open motion has ended; a folded one has no box, so a nap does
             const showWindow = async (want, id = A) => {
                 if ((await layout(id)).look !== want) {
                     await click(BUBBLE_OF(id));
                 }
                 const there = await until(async () => (await layout(id)).look === want, 5000);
-                await polishNap(300);
+                if (want === "bubble") {
+                    await polishNap(300);
+                } else {
+                    await settledLayout(id);
+                }
                 return there;
             };
             // a drag of an agent's tree row onto an overlay, as scenarios.mjs gridDrag does it: dragstart on the row, then dragenter,
@@ -1177,8 +1226,7 @@ export default function (kit) {
                 const folded = await layout();
                 const clicked1 = await click(BUBBLE_OF(A));
                 const opened = await until(async () => (await layout()).look === "window");
-                await polishNap(300);
-                const win = await layout();
+                const win = await settledLayout();
                 const xtermWin = await sameXterm();
                 await shot("bubble-window");
                 // Fold in the bar: the window shrinks back into the bubble, which stays with its window closed
@@ -1190,8 +1238,7 @@ export default function (kit) {
                 // a click on the bubble opens it again; a second click on the open one folds it too
                 const clicked2 = await click(BUBBLE_OF(A));
                 const reopened = await until(async () => (await layout()).look === "window");
-                await polishNap(300);
-                const again = await layout();
+                const again = await settledLayout();
                 const clicked3 = await click(BUBBLE_OF(A));
                 const closed = await until(async () => (await layout()).look === "bubble");
                 const shut = await layout();
@@ -1393,8 +1440,7 @@ export default function (kit) {
                 // Float: back over the board
                 const floatClicked = await click('[data-bubble-window-bar] [data-bubble-split="column"]');
                 const floated = await until(async () => (await layout()).look === "window");
-                await polishNap(300);
-                const floatL = await layout();
+                const floatL = await settledLayout();
                 const xtermEnd = await sameXterm();
                 await tidy(false);
                 const cellOk = (l) => l.cell != null && open.cell != null && boxIs(l.cell, open.cell, 1);
@@ -1989,7 +2035,7 @@ export default function (kit) {
                     await until(async () => (await boardCalls(h, "BoardTakeOverCommand")).length > takeOvers);
                     await polishNap(300);
                     const after = await state();
-                    const win = await layout(FRESH);
+                    const win = await settledLayout(FRESH);
                     const stored = await attached();
                     const takeCalls = await boardCalls(h, "BoardTakeOverCommand");
                     const launched = await launchCalls();
@@ -2242,6 +2288,18 @@ export default function (kit) {
                     }
                     return true;
                 })()`)
+            );
+            // the storage nudge's day, as it was before the scenario marked today (arrange keeps it in ctx.nudge; it is absent when
+            // arrange stopped before reading it)
+            await step("restore the storage nudge day", () =>
+                ctx.nudge == null
+                    ? undefined
+                    : h.ev(`(() => {
+                        const prev = ${JSON.stringify(ctx.nudge.prev ?? null)};
+                        if (prev == null) localStorage.removeItem(${JSON.stringify(NUDGE_DAY_KEY)});
+                        else localStorage.setItem(${JSON.stringify(NUDGE_DAY_KEY)}, prev);
+                        return true;
+                    })()`)
             );
             await step("reload onto the live roster", () => ahReload(h));
             await step("go home", () => h.goto("cockpit"));

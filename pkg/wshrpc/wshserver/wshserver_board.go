@@ -335,7 +335,8 @@ func (ws *WshServer) BoardAskRetryCommand(ctx context.Context, data wshrpc.Comma
 }
 
 // BoardRerouteCommand sends a turn the other way as a new turn naming it, leaving it as it was: a drawn turn of yours
-// goes to the agent at once, a forwarded one goes to the drawer to be drawn.
+// goes to the agent at once, a forwarded one goes to the drawer to be drawn. An agent's own request and an answer are
+// refused: neither has another way to go.
 func (ws *WshServer) BoardRerouteCommand(ctx context.Context, data wshrpc.CommandBoardTurnData) error {
 	b, _, err := boardOf(data.Project, data.BoardId)
 	if err != nil {
@@ -347,6 +348,9 @@ func (ws *WshServer) BoardRerouteCommand(ctx context.Context, data wshrpc.Comman
 		return errNoSuchTurn
 	case t.Kind == boarddrawer.KindRequest:
 		return errors.New("an agent's own request is not sent the other way")
+	case t.Kind == boarddrawer.KindAnswer:
+		// the person's words to the agent: drawing them would answer nothing, and the agent is who they are for
+		return errors.New("an answer is not sent the other way")
 	case t.State == boarddrawer.StateForwarded:
 		// drawn instead, as a line the drawer may not flag back; the forward stays as it was, and an ended agent
 		// does not stop it
@@ -366,12 +370,22 @@ func (ws *WshServer) BoardRerouteCommand(ctx context.Context, data wshrpc.Comman
 // rerouteToAgent sends a drawn line to the agent instead: a new forwarded turn, which no drawer run is part of.
 func rerouteToAgent(b boarddrawer.Board, t wshrpc.BoardTurn) error {
 	now := time.Now().UnixMilli()
-	sent := wshrpc.BoardTurn{
+	return forwardNewTurn(b, wshrpc.BoardTurn{
 		ID: uuid.NewString(), Ts: now, Kind: boarddrawer.KindAsk, Question: t.Question, On: t.On, SelectedIds: t.SelectedIds,
 		DrawingId: t.DrawingId, State: boarddrawer.StateForwarded, AnsweredTs: now, From: t.ID,
 		Forward: &wshrpc.BoardForward{State: boarddrawer.ForwardWaiting},
-	}
+	})
+}
+
+// forwardNewTurn appends a turn that is born forwarded (forward waiting) to the board's talk, publishes it and hands it
+// to the forwarder, which returns at once. No drawer run is part of it, so it needs the board neither idle nor free.
+func forwardNewTurn(b boarddrawer.Board, sent wshrpc.BoardTurn) error {
 	_, err := boardstore.UpdateTalk(boardstore.ProjectDir(b.Project), b.BoardId, func(talk *wshrpc.BoardTalk) error {
+		// a board made before its talk was written has no talk file, and the forwarder's index of a restart skips a
+		// talk that names no project
+		if talk.Project == "" {
+			talk.Project = b.Project
+		}
 		talk.Turns = append(talk.Turns, sent)
 		return nil
 	})
@@ -418,6 +432,40 @@ func (ws *WshServer) BoardAnswerAckCommand(ctx context.Context, data wshrpc.Comm
 	return boardDrawer.Answered(b, data.TurnId, boarddrawer.Landing{
 		ShapeIds: data.ShapeIds, Undo: data.Undo, Spread: data.Spread, Overlaps: data.Overlaps, Marks: data.Marks,
 	})
+}
+
+// BoardAnswerSendCommand is an answer the person typed into an answer box on the board, sent to the board's agent as a
+// board turn of its own (Kind answer): the words are the turn's Question, the box's question is its AnswerTo, and it is
+// born forwarded and waiting, as a reroute to the agent is. No drawer turn runs and the board need not be idle. The board
+// may have no agent, or one whose tab is gone: the forwarder then ends the turn agentgone and the answer stays on the
+// board, so only the answer itself and the board are checked here. Refused with no words, no question, an invalid board
+// id, no project or a board whose file won't open.
+func (ws *WshServer) BoardAnswerSendCommand(ctx context.Context, data wshrpc.CommandBoardAnswerSendData) error {
+	words := strings.TrimSpace(data.Words)
+	if words == "" {
+		return errors.New("the answer has no words")
+	}
+	question := strings.TrimSpace(data.Question)
+	if question == "" {
+		return errors.New("the answer box has no question")
+	}
+	b, info, err := boardOf(data.Project, data.BoardId)
+	if err != nil {
+		return err
+	}
+	if info.LoadError != "" {
+		return fmt.Errorf("the board's file won't open: %s", info.LoadError)
+	}
+	now := time.Now().UnixMilli()
+	turn := wshrpc.BoardTurn{
+		ID: uuid.NewString(), Ts: now, Kind: boarddrawer.KindAnswer, Question: words, AnswerTo: question,
+		DrawingId: data.DrawingId, State: boarddrawer.StateForwarded, AnsweredTs: now,
+		Forward: &wshrpc.BoardForward{State: boarddrawer.ForwardWaiting},
+	}
+	if data.ShapeId != "" {
+		turn.SelectedIds = []string{data.ShapeId}
+	}
+	return forwardNewTurn(b, turn)
 }
 
 // BoardUndoBeginCommand starts an Undo: it takes the board from the drawer and returns the snapshot to undo from, read

@@ -27,6 +27,11 @@
 // A press, the wheel, a key or a pinch on the canvas, another drawing coming into view and the canvas closing end them;
 // the canvas's own eases (a fit, a pick, a part) never do.
 //
+// An answer box (boardanswerbox.ts) takes the person's words: a double-click on it, in view or Edit mode, opens a field over
+// it (boardanswerinput.tsx) and keeps Excalidraw's own text editor shut. Leaving the field puts the words in the box (measured,
+// so the box grows to hold them), saves, and sends them to the board's agent when they are not the words last sent; a send
+// that fails shows under the box until the next commit, and the words stay unsent.
+//
 // A dense drawing fitted to the canvas shows its text at 6 or 7px, so it reads one part at a time (boardparts.ts): while
 // the text is too small to read, the part under the pointer shows a Read label, and a click on it (or → and ←, or the
 // parts pager at the canvas's foot, boardpager.tsx) eases the view to that part at a size its text reads at; Esc goes
@@ -53,8 +58,11 @@ import {
     useState,
     useSyncExternalStore,
     type KeyboardEvent,
+    type MouseEvent as ReactMouseEvent,
     type PointerEvent as ReactPointerEvent,
 } from "react";
+import { answerBoxAt, commitAnswer, markSent, partUnder, type AnswerSend } from "./boardanswerbox";
+import { AnswerInput, type AnswerError } from "./boardanswerinput";
 import "./boardcanvas.css";
 import {
     drawingAfterDelete,
@@ -83,7 +91,14 @@ import { boardKey } from "./boardentries";
 import { BoardBack } from "./boardhistory";
 import { goAt, linkDrawing, linkGo, linkHoverAt, sceneAt, type BackSpot, type LinkGo } from "./boardlinks";
 import { marksToShow, type ShapeMark } from "./boardmarks";
-import { facesToLoad, parseBoardFile, serializeBoard, withReadableFont, type BoardScene } from "./boardmodel";
+import {
+    facesToLoad,
+    parseBoardFile,
+    serializeBoard,
+    spreadGrown,
+    withReadableFont,
+    type BoardScene,
+} from "./boardmodel";
 import {
     clearNewShapes,
     hasNewShapes,
@@ -96,7 +111,6 @@ import {
     boardParts,
     lerpViewport,
     needsParts,
-    partAt,
     partOnView,
     partViewport,
     READ_ZOOM,
@@ -134,6 +148,7 @@ import {
     rememberBack,
     type BoardViewport,
 } from "./boardstore";
+import { landingOf } from "./boardstyle";
 import { undoTurn } from "./boardundo";
 import { addUnread, clearUnread, keepLive, turnDrawings } from "./boardunread";
 import { boardNewShapesAtom, updateBoardNewShapes, updateBoardUnread } from "./boardunreadstore";
@@ -307,6 +322,9 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     // as of the last change that was not mid-ease: the drawing in view, and whether it is the newest
     const inViewRef = useRef<string | null>(null);
     const followingRef = useRef(true);
+    // the answer box whose field is open, and the send that failed (boardanswerinput.tsx)
+    const [answering, setAnswering] = useState<string | null>(null);
+    const [answerError, setAnswerError] = useState<AnswerError | null>(null);
     const [parts, setParts] = useState<BoardPart[]>([]);
     const partsKeyRef = useRef("");
     // the canvas size the parts were last computed at: needsParts reads it, so a resize recomputes them (syncView)
@@ -937,6 +955,97 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         }
     }
 
+    // A double-click on an answer box opens its field. Captured, so Excalidraw's own double-click (Edit mode: it opens the
+    // text editor on the box's label; view mode attaches none) never sees it. Only a click on the drawing counts, not one on
+    // Excalidraw's toolbar or panels over it, nor on the field (a double-click there selects a word).
+    function onDoubleClickCapture(e: ReactMouseEvent<HTMLDivElement>): void {
+        const api = apiRef.current;
+        if (api == null || e.button !== 0 || !(e.target instanceof HTMLCanvasElement)) {
+            return;
+        }
+        const at = sceneAt(e.clientX, e.clientY, api.getAppState());
+        const box = answerBoxAt(api.getSceneElements(), at.x, at.y);
+        if (box == null) {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        setAnswering(box.id);
+    }
+
+    // The answer box's field was left with these words (boardanswerbox.ts commitAnswer). The box takes them, measured in the
+    // face it shows them in so it grows to hold them, as one undo step, and the board saves. Then, when they are not the words
+    // last sent, they go to the board's agent as an answer, and `sent` is set once the call returns: a failure shows under the
+    // box, leaves `sent` as it was, and is cleared by the next commit.
+    async function leaveAnswer(boxId: string, typed: string): Promise<void> {
+        setAnswering(null);
+        setAnswerError(null);
+        const api = apiRef.current;
+        const mod = excalidraw;
+        if (api == null || mod == null) {
+            return;
+        }
+        const fail = (message: string) => {
+            if (apiRef.current === api) {
+                setAnswerError({ id: boxId, message });
+            }
+        };
+        let send: AnswerSend | null = null;
+        try {
+            const convert = await loadBoardConvert();
+            const planned = commitAnswer(api.getSceneElementsIncludingDeleted(), boxId, typed, Date.now());
+            if (planned.changed) {
+                // the faces the new words are measured in, loaded first: a letter of theirs may not be in the subset yet
+                await convert.loadFaces(facesToLoad(planned.elements.filter((el) => planned.textIds.includes(el.id))));
+            }
+            if (apiRef.current !== api) {
+                return;
+            }
+            // the scene as it is now: an edit made while the faces loaded stays
+            const done = commitAnswer(api.getSceneElementsIncludingDeleted(), boxId, typed, Date.now());
+            send = done.send;
+            if (done.changed) {
+                const measured = spreadGrown(
+                    done.elements,
+                    convert.measureTexts(done.elements, done.textIds),
+                    Date.now()
+                );
+                api.updateScene({ elements: measured, captureUpdate: mod.CaptureUpdateAction.IMMEDIATELY });
+                save().catch((e) => console.warn("boards: saving the answer failed", boardId, e));
+            }
+        } catch (e) {
+            console.warn("boards: the answer box could not take the words", boardId, e);
+            fail(`the board did not take your words (${errorText(e)})`);
+            return;
+        }
+        if (send == null) {
+            return;
+        }
+        try {
+            await RpcApi.BoardAnswerSendCommand(TabRpcClient, {
+                project,
+                boardid: boardId,
+                shapeid: boxId,
+                drawingid: api.getSceneElements().find((el) => el.id === boxId)?.frameId ?? undefined,
+                question: send.question,
+                words: send.words,
+            });
+        } catch (e) {
+            console.warn("boards: sending the answer failed", boardId, e);
+            fail(errorText(e));
+            return;
+        }
+        if (apiRef.current !== api) {
+            return;
+        }
+        // bookkeeping, not an edit of the person's: nothing to undo
+        api.updateScene({
+            elements: markSent(api.getSceneElementsIncludingDeleted(), boxId, send.words, Date.now()),
+            captureUpdate: mod.CaptureUpdateAction.NEVER,
+        });
+        save().catch((e) => console.warn("boards: saving the sent answer failed", boardId, e));
+    }
+
     useEffect(() => {
         let cancelled = false;
         const readyNow = deferred();
@@ -951,9 +1060,11 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                     throw new Error("the board is not open");
                 }
                 const { landAnswer, loadFaces } = await loadBoardConvert();
-                // the faces it is measured in loaded first, so it lands at the size its text shows at; the scene is read
-                // after, so an edit made meanwhile is landed on
-                await loadFaces(facesToLoad(current().elements, answer.add, answer.graph));
+                // the faces it is measured in loaded first, so it lands at the size its text shows at (the clean face when
+                // the drawing it draws or edits is clean); the scene is read after, so an edit made meanwhile is landed on
+                await loadFaces(
+                    facesToLoad(current().elements, answer.add, answer.graph, landingOf(current().elements, answer))
+                );
                 if (apiRef.current !== api) {
                     throw new Error("the board closed");
                 }
@@ -1531,6 +1642,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 dropMarks();
             }}
             onPointerUpCapture={onPointerUpCapture}
+            onDoubleClickCapture={onDoubleClickCapture}
             onPointerMove={onPointerMove}
             onPointerLeave={unglowLink}
         >
@@ -1591,13 +1703,32 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 {theme === "dark" ? <Sun size={14} strokeWidth={2} /> : <Moon size={14} strokeWidth={2} />}
             </button>
             <BoardBack boardId={boardId} />
-            {ready && part == null && !selecting ? <PartHover parts={parts} views={views} onPick={setPart} /> : null}
+            {ready && part == null && !selecting ? (
+                <PartHover
+                    parts={parts}
+                    views={views}
+                    elements={() => apiRef.current?.getSceneElements() ?? []}
+                    onPick={setPart}
+                />
+            ) : null}
             {ready ? (
                 <PointerGlow
                     boardId={boardId}
                     views={views}
                     elements={() => apiRef.current?.getSceneElements() ?? []}
                     onFlashDone={(ts) => globalStore.set(boardFlashAtom(boardId), (f) => (f?.ts === ts ? null : f))}
+                />
+            ) : null}
+            {ready ? (
+                <AnswerInput
+                    views={views}
+                    elements={() => apiRef.current?.getSceneElements() ?? []}
+                    openId={answering}
+                    error={answerError}
+                    onCommit={(id, words) =>
+                        leaveAnswer(id, words).catch((e) => console.warn("boards: the answer failed", boardId, e))
+                    }
+                    onCancel={() => setAnswering(null)}
                 />
             ) : null}
         </div>
@@ -1610,17 +1741,25 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
 // through the view store, without re-rendering the canvas. Only the drawing itself (Excalidraw's canvas) or the label
 // counts as over a part: over the toolbar, the zoom buttons or a shape's style panel the label would cover the control.
 // While a shape is selected there is no label at all (BoardCanvas), as its style panel holds the corner it clamps to.
+// Over a live answer box there is none either (partUnder): on a small box the label would cover it and take the
+// double-click that opens its field, and its first press would ease the view away. The part stays readable from any other
+// point of it, and by the arrow keys.
 function PartHover({
     parts,
     views,
+    elements,
     onPick,
 }: {
     parts: readonly BoardPart[];
     views: ViewStore;
+    elements: () => readonly ExcalidrawElement[];
     onPick: (part: number) => void;
 }) {
     const vp = useSyncExternalStore(views.subscribe, views.get);
     const root = useRef<HTMLDivElement>(null);
+    // the scene getter as of the last render, so the listeners below are not set again each time the canvas renders
+    const sceneRef = useRef(elements);
+    sceneRef.current = elements;
     const [hover, setHover] = useState<number | null>(null);
     const small = vp != null && parts.length > 0 && vp.zoom < READ_ZOOM * 0.95;
     useEffect(() => {
@@ -1640,7 +1779,7 @@ function PartHover({
             }
             const r = wrap.getBoundingClientRect();
             const p = viewToScene(at, e.clientX - r.left, e.clientY - r.top);
-            setHover(partAt(parts, p.x, p.y));
+            setHover(partUnder(parts, sceneRef.current(), p.x, p.y));
         };
         const onLeave = () => setHover(null);
         wrap.addEventListener("pointermove", onMove, { passive: true });

@@ -17,6 +17,7 @@ import {
     type BoardScene,
 } from "./boardmodel";
 import { SHAPE_GAP } from "./boardspread";
+import { CLEAN_FACE } from "./boardstyle";
 
 const NOW = new Date(2026, 10, 12, 16, 4).getTime();
 
@@ -1228,5 +1229,315 @@ describe("the faces a measuring still waits on (unloadedFaces)", () => {
         const wild = { family: "Nunito", unicodeRange: "U+1E??", status: "unloaded" as const };
         expect(unloadedFaces([failed, wild], [NUNITO], "ı")).toEqual([failed]);
         expect(unloadedFaces([failed, wild], [NUNITO], "ạ")).toEqual([wild]);
+    });
+});
+
+describe("the clean face and the readable font", () => {
+    it("leaves text in the clean face alone, and a Vietnamese letter in it does not turn the board's hand-drawn text", () => {
+        const els = [
+            text("t", 0, 0, "Chạy 1 đã xong", { fontFamily: CLEAN_FACE }),
+            text("hand", 0, 100, "API"),
+            text("code", 0, 200, "npm", { fontFamily: 3 }),
+        ];
+        const { elements, changed } = withReadableFont(els, NOW);
+        expect(changed).toEqual([]);
+        expect(elements).toEqual(els);
+    });
+
+    it("turns the hand-drawn text for a letter it lacks, and still leaves the clean face as it is", () => {
+        const els = [
+            text("clean", 0, 0, "Chạy", { fontFamily: CLEAN_FACE }),
+            text("hand", 0, 100, "hướng"),
+            text("plain", 0, 200, "API"),
+        ];
+        const { elements, changed } = withReadableFont(els, NOW);
+        expect(changed).toEqual(["hand", "plain"]);
+        expect((elements[0] as any).fontFamily).toBe(CLEAN_FACE);
+        expect((elements[1] as any).fontFamily).toBe(NUNITO);
+    });
+});
+
+// a drawing d1 marked clean on its frame
+function cleanDrawing(elements: ExcalidrawElement[]): BoardScene {
+    const scene = inDrawing(elements);
+    return {
+        ...scene,
+        elements: scene.elements.map((el) =>
+            el.type === "frame"
+                ? ({ ...el, customData: { arcDrawing: 1, arcStyle: "clean" } } as ExcalidrawElement)
+                : el
+        ),
+    };
+}
+
+describe("applyAnswer: the style of a drawing", () => {
+    it("marks a new drawing's frame clean when the answer says so, and a hand-drawn one not at all", () => {
+        const clean = applyAnswer(emptyScene(), answer({ style: "clean" }), [rect("n", 0, 0, 100, 40)], NOW);
+        expect(framesOf(clean.scene)[0].customData).toEqual({ arcDrawing: 1, arcStyle: "clean" });
+        expect(framesOf(clean.scene)[0].version).toBe(1);
+        for (const style of [undefined, "hand-drawn"]) {
+            const hand = applyAnswer(emptyScene(), answer({ style }), [rect("n", 0, 0, 100, 40)], NOW);
+            expect(framesOf(hand.scene)[0].customData).toEqual({ arcDrawing: 1 });
+        }
+    });
+
+    it("marks a second clean drawing beside a hand-drawn one", () => {
+        const first = applyAnswer(emptyScene(), answer(), [rect("a", 0, 0, 100, 40)], NOW).scene;
+        const next = applyAnswer(first, answer({ id: "ans2", style: "clean" }), [rect("b", 0, 0, 100, 40)], NOW).scene;
+        expect(framesOf(next).map((f) => f.customData)).toEqual([
+            { arcDrawing: 1 },
+            { arcDrawing: 2, arcStyle: "clean" },
+        ]);
+    });
+
+    it("turns a hand-drawn drawing clean on an edit that says so: its box and caption, not its icon", () => {
+        const scene = inDrawing([
+            ...labelled("box", 0, 0, "Hello"),
+            text("caption", 0, 200, "A caption"),
+            rect("bot", 300, 0, 80, 80, {
+                customData: { icon: "bot" },
+                groupIds: ["bot-1"],
+                strokeColor: "transparent",
+            }),
+            base("bot-stroke", "line", 310, 10, 40, 40, { groupIds: ["bot-1"] }),
+            text("bot-name", 300, 100, "Bot", { groupIds: ["bot-1"] }),
+        ]);
+        const res = applyAnswer(scene, edit({ style: "clean" }), [], NOW);
+        const next = res.scene;
+        expect(byId(next, "box")).toMatchObject({ roughness: 0, strokeWidth: 1, roundness: { type: 3 }, version: 2 });
+        expect(byId(next, "box-label")).toMatchObject({ fontFamily: CLEAN_FACE, roughness: 0, strokeWidth: 1 });
+        expect(byId(next, "caption")).toMatchObject({ fontFamily: CLEAN_FACE, roughness: 0 });
+        for (const id of ["bot", "bot-stroke", "bot-name"]) {
+            expect(byId(next, id)).toBe(byId(scene, id));
+        }
+        expect(byId(next, "bot-stroke")).toMatchObject({ roughness: 1, strokeWidth: 2 });
+        // the frame is marked, and keeps its number
+        expect(byId(next, "d1").customData).toEqual({ arcDrawing: 1, arcStyle: "clean" });
+        expect(byId(next, "d1").version).toBeGreaterThan(1);
+        // the text whose face changed is measured again with the answer's
+        expect(res.textIds).toEqual(["box-label", "caption"]);
+        // an update to the restyled shape is not the restyle's business: the switch is not a "changed" mark
+        expect(res.marks).toEqual({ added: [], changed: [] });
+    });
+
+    it("turns a clean drawing hand-drawn on an edit that says so", () => {
+        const scene = cleanDrawing([
+            ...labelled("box", 0, 0, "Hello").map((el) =>
+                el.type === "text"
+                    ? ({ ...el, fontFamily: CLEAN_FACE, roughness: 0, strokeWidth: 1 } as ExcalidrawElement)
+                    : ({ ...el, roughness: 0, strokeWidth: 1, roundness: { type: 3 } } as ExcalidrawElement)
+            ),
+        ]);
+        const res = applyAnswer(scene, edit({ style: "hand-drawn" }), [], NOW);
+        expect(byId(res.scene, "box")).toMatchObject({ roughness: 1, strokeWidth: 2, roundness: null });
+        expect(byId(res.scene, "box-label")).toMatchObject({ fontFamily: 5, roughness: 1, strokeWidth: 2 });
+        expect(byId(res.scene, "d1").customData).toEqual({ arcDrawing: 1 });
+        expect(res.textIds).toEqual(["box-label"]);
+    });
+
+    it("changes no shape on an edit that gives no style, or the style the drawing has", () => {
+        const scene = cleanDrawing([...labelled("box", 0, 0, "Hello"), text("caption", 0, 200, "A caption")]);
+        for (const e of [edit(), edit({ style: "clean" })]) {
+            const res = applyAnswer(scene, e, [], NOW);
+            expect(byId(res.scene, "box")).toBe(byId(scene, "box"));
+            expect(byId(res.scene, "caption")).toBe(byId(scene, "caption"));
+            expect(byId(res.scene, "d1").customData).toEqual({ arcDrawing: 1, arcStyle: "clean" });
+            expect(res.textIds).toEqual([]);
+        }
+        // and a hand-drawn drawing stays so
+        const hand = inDrawing([...labelled("box", 0, 0, "Hello")]);
+        for (const e of [edit(), edit({ style: "hand-drawn" })]) {
+            const res = applyAnswer(hand, e, [], NOW);
+            expect(byId(res.scene, "box")).toBe(byId(hand, "box"));
+            expect(byId(res.scene, "d1").customData).toEqual({ arcDrawing: 1 });
+        }
+    });
+
+    it("keeps a drawing's style across a graph redraw, and a redraw that says another style switches the mark", () => {
+        const scene = cleanDrawing([...labelled("old", 0, 0, "Old")]);
+        const graph = '{"nodes":[]}';
+        const drawn = labelled("fresh", 0, 0, "Fresh");
+        const again = applyAnswer(scene, edit({ graph }), drawn, NOW);
+        expect(byId(again.scene, "d1").customData).toEqual({ arcDrawing: 1, arcStyle: "clean" });
+        expect(byId(again.scene, "old").isDeleted).toBe(true);
+        expect(byId(again.scene, "fresh").isDeleted).toBe(false);
+        // the shapes the redraw replaces are not restyled first: nothing of theirs is measured again
+        const other = applyAnswer(scene, edit({ graph, style: "hand-drawn" }), labelled("fresh", 0, 0, "Fresh"), NOW);
+        expect(byId(other.scene, "d1").customData).toEqual({ arcDrawing: 1 });
+        expect(other.textIds).toEqual([]);
+        expect(byId(other.scene, "old")).toMatchObject({ isDeleted: true, roughness: 1 });
+    });
+
+    it("keeps the model mark and the style mark of one frame side by side", () => {
+        const scene = inDrawing([rect("a", 0, 0, 100, 40)]);
+        const res = applyAnswer(scene, edit({ style: "clean", model: true }), [], NOW);
+        expect(byId(res.scene, "d1").customData).toEqual({ arcDrawing: 1, arcStyle: "clean", main: true });
+    });
+
+    it("sets a card's kind from an update, which Go gave with the kind's fill, and changes nothing else", () => {
+        const card = rect("card", 0, 0, 200, 80, {
+            backgroundColor: "#fcc419",
+            customData: { role: "card", lane: 1, card: 2, kind: "waiting" },
+        });
+        const scene = inDrawing([
+            card,
+            rect("other", 300, 0, 200, 80, { customData: { role: "card", lane: 1, card: 3 } }),
+        ]);
+        const update = JSON.stringify([
+            { id: "card", kind: "done", backgroundColor: "#8ce99a" },
+            { id: "other", kind: "bad", backgroundColor: "#ffa8a8" },
+        ]);
+        const res = applyAnswer(scene, edit({ update }), [], NOW);
+        expect(byId(res.scene, "card")).toMatchObject({
+            backgroundColor: "#8ce99a",
+            customData: { role: "card", lane: 1, card: 2, kind: "done" },
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 80,
+            version: 2,
+        });
+        // a card with no kind yet gets one, with its other data kept
+        expect(byId(res.scene, "other").customData).toEqual({ role: "card", lane: 1, card: 3, kind: "bad" });
+        expect(res.marks).toEqual({ added: [], changed: ["card", "other"] });
+        expect(res.textIds).toEqual([]);
+    });
+
+    it("ignores a kind that is not a word, and sets none on a shape that has no customData yet from nothing", () => {
+        const scene = inDrawing([rect("a", 0, 0, 100, 40)]);
+        const update = JSON.stringify([{ id: "a", kind: "" }]);
+        expect(byId(applyAnswer(scene, edit({ update }), [], NOW).scene, "a").customData).toBeUndefined();
+        const plain = JSON.stringify([{ id: "a", kind: "active" }]);
+        expect(byId(applyAnswer(scene, edit({ update: plain }), [], NOW).scene, "a").customData).toEqual({
+            kind: "active",
+        });
+    });
+
+    it("draws a label an update adds in the clean face in a clean drawing, and in Excalifont in a hand-drawn one", () => {
+        const update = JSON.stringify([{ id: "bare", label: "Xong" }]);
+        const labelOf = (scene: BoardScene) =>
+            scene.elements.find((el) => el.type === "text" && (el as any).containerId === "bare") as any;
+        const clean = applyAnswer(cleanDrawing([rect("bare", 0, 0, 100, 40)]), edit({ update }), [], NOW);
+        expect(labelOf(clean.scene)).toMatchObject({
+            fontFamily: CLEAN_FACE,
+            roughness: 0,
+            strokeWidth: 1,
+            text: "Xong",
+        });
+        const hand = applyAnswer(inDrawing([rect("bare", 0, 0, 100, 40)]), edit({ update }), [], NOW);
+        expect(labelOf(hand.scene)).toMatchObject({ fontFamily: 5, roughness: 1, strokeWidth: 2 });
+        // an edit that switches to clean draws it in the clean face too
+        const switched = applyAnswer(
+            inDrawing([rect("bare", 0, 0, 100, 40)]),
+            edit({ update, style: "clean" }),
+            [],
+            NOW
+        );
+        expect(labelOf(switched.scene).fontFamily).toBe(CLEAN_FACE);
+    });
+});
+
+describe("facesToLoad: the clean face", () => {
+    const clean = { style: "clean", switches: false } as const;
+    const lanes = {
+        type: "lanes",
+        id: "s",
+        x: 0,
+        y: 0,
+        columns: 2,
+        lanes: [
+            {
+                title: "RQ1 · nền tảng",
+                cards: [
+                    { id: "c1", title: "Chạy thử đầu", status: "Xong", detail: "42% — hôm nay", kind: "done" },
+                    { id: "c2", title: "Đề xuất mới", status: "Chờ", kind: "waiting" },
+                ],
+            },
+            { title: "Kết quả", cards: [{ id: "c3", title: "Ước lượng ơ ư" }] },
+        ],
+        arrows: [{ from: "c1", to: "c2", label: "đưa vào" }],
+    };
+
+    it("loads the clean face with every letter of a lanes entry, and no Nunito for them", () => {
+        const need = facesToLoad([], JSON.stringify([lanes]));
+        expect(need.families).toEqual([CLEAN_FACE]);
+        const every = "RQ1 · nền tảngChạy thử đầuXong42% — hôm nayĐề xuất mớiChờKết quảƯớc lượng ơ ưđưa vào".replace(
+            /\s/g,
+            ""
+        );
+        for (const ch of Array.from(every)) {
+            expect(need.chars).toContain(ch);
+        }
+        // and the ids, kinds and numbers of the entry are no text
+        expect(need.chars).not.toContain("z");
+    });
+
+    it("loads a table's header and cells, and an answer box's question and hint, in the clean face", () => {
+        const table = {
+            type: "table",
+            id: "t",
+            x: 0,
+            y: 0,
+            columns: ["Chạy", "Đạt"],
+            rows: [
+                ["nền", "42%"],
+                ["LLM", "ợ"],
+            ],
+        };
+        const box = { type: "answer", id: "a", x: 0, y: 0, question: "Mấy lần mỗi ngày?", hint: "Một số" };
+        const need = facesToLoad([], JSON.stringify([table, box]));
+        expect(need.families).toEqual([CLEAN_FACE]);
+        for (const ch of ["Ạ".toLowerCase(), "Đ", "ợ", "ầ", "ỗ", "ố", "M", "L"]) {
+            expect(need.chars).toContain(ch);
+        }
+        // an answer box with no hint draws the default one
+        expect(facesToLoad([], JSON.stringify([{ type: "answer", id: "a", question: "Q" }])).chars).toContain("T");
+    });
+
+    it("loads the board's own faces beside it, and Nunito only for hand-drawn text that needs it", () => {
+        const els = [text("t", 0, 0, "API")];
+        expect(facesToLoad(els, JSON.stringify([lanes])).families).toEqual([5, CLEAN_FACE]);
+        const viet = [text("t", 0, 0, "hướng")];
+        expect(facesToLoad(viet, JSON.stringify([lanes])).families).toEqual(
+            [5, NUNITO, CLEAN_FACE].sort((a, b) => a - b)
+        );
+        // text the board holds in the clean face does not ask for Nunito
+        const cleanText = [text("t", 0, 0, "hướng", { fontFamily: CLEAN_FACE })];
+        expect(facesToLoad(cleanText).families).toEqual([CLEAN_FACE]);
+    });
+
+    it("loads the clean face for a clean landing, with the skeleton's text in it instead of Excalifont or Nunito", () => {
+        const skeleton = JSON.stringify([
+            { type: "rectangle", x: 0, y: 0, label: { text: "Bộ đệm" } },
+            { type: "text", x: 0, y: 0, text: "Bài toán ở đây" },
+        ]);
+        const need = facesToLoad([], skeleton, undefined, clean);
+        expect(need.families).toEqual([CLEAN_FACE]);
+        expect(need.chars).toContain("ở");
+        expect(need.chars).toContain("ộ");
+        // a face the skeleton named is the clean face in the end; a code face stays
+        const named = JSON.stringify([
+            { type: "text", x: 0, y: 0, text: "a", fontFamily: 8 },
+            { type: "text", x: 0, y: 0, text: "b", fontFamily: 3 },
+        ]);
+        expect(facesToLoad([], named, undefined, clean).families).toEqual([3, CLEAN_FACE]);
+    });
+
+    it("reads a graph's labels in the clean face for a clean landing, and loads the face with no text at all", () => {
+        const graph = JSON.stringify({ nodes: [{ id: "a", label: "Bộ đệm" }], edges: [] });
+        expect(facesToLoad([], undefined, graph, clean)).toEqual({ families: [CLEAN_FACE], chars: "Bộđệm" });
+        expect(facesToLoad([], undefined, undefined, clean)).toEqual({ families: [CLEAN_FACE], chars: "" });
+    });
+
+    it("loads Excalifont for a switch back to hand-drawn, and the board's letters with it", () => {
+        const els = [text("t", 0, 0, "Done", { fontFamily: CLEAN_FACE })];
+        const need = facesToLoad(els, undefined, undefined, { style: "hand-drawn", switches: true });
+        expect(need.families).toEqual([5, CLEAN_FACE]);
+        expect(need.chars).toBe("Done");
+        // a hand-drawn landing that switches nothing, and one with no landing given, are as they were
+        expect(facesToLoad(els, undefined, undefined, { style: "hand-drawn", switches: false }).families).toEqual([
+            CLEAN_FACE,
+        ]);
+        expect(facesToLoad(els).families).toEqual([CLEAN_FACE]);
     });
 });

@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -30,6 +31,105 @@ func TestBoardShapeLinesListsDrawingsThenTextsUnderTheirBox(t *testing.T) {
 	}
 	if !reflect.DeepEqual(lines, want) || more != 0 {
 		t.Fatalf("got %q more=%d, want %q", lines, more, want)
+	}
+}
+
+// an answer box is one row, `<box id> answer to "<question>": <words>`, with (unanswered) while its bound text is still the
+// hint; its question text is no row of its own. The rest of a lane board lists as any text does.
+func TestBoardShapeLinesFoldsAnAnswerBoxIntoOneRow(t *testing.T) {
+	lines, more, err := boardShapeLines(boardGridFile, 20)
+	if err != nil || more != 0 {
+		t.Fatalf("got %v more=%d", err, more)
+	}
+	want := []string{
+		"frame001 [drawing] Status",
+		"laneti01 RQ1 · baseline",
+		"c1title1 Run 1",
+		"c1status Chạy",
+		"c2title1 Run 2",
+		"c2detail 42%",
+		"othertit Other",
+		`answerbo answer to "How many runs a day?": (unanswered)`,
+		"loose001 loose",
+	}
+	if !reflect.DeepEqual(lines, want) {
+		t.Fatalf("got %q\nwant %q", lines, want)
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "answerqu") || strings.HasPrefix(l, "answerte") {
+			t.Errorf("the question or the bound text is a row of its own: %q", l)
+		}
+	}
+}
+
+func TestBoardShapeLinesGivesAnAnswerBoxItsWords(t *testing.T) {
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"words": {
+			`"text":"A number","originalText":"A number","containerId"`,
+			`"text":"12","originalText":"12","containerId"`,
+			`answerbo answer to "How many runs a day?": 12`,
+		},
+		"words folded to one line": {
+			`"text":"A number","originalText":"A number","containerId"`,
+			`"text":"so many\nruns","originalText":"so many\nruns","containerId"`,
+			`answerbo answer to "How many runs a day?": so many runs`,
+		},
+		"the words, not the box's wrapping, are what is read": {
+			`"text":"A number","originalText":"A number","containerId"`,
+			`"text":"một\nhai","originalText":"một hai","containerId"`,
+			`answerbo answer to "How many runs a day?": một hai`,
+		},
+		"hint wrapped by the box": {
+			`"text":"A number","originalText":"A number","containerId"`,
+			`"text":"A\nnumber","originalText":"A number","containerId"`,
+			`answerbo answer to "How many runs a day?": (unanswered)`,
+		},
+		"no text": {
+			`"text":"A number","originalText":"A number","containerId"`,
+			`"text":"","originalText":"","containerId"`,
+			`answerbo answer to "How many runs a day?": (unanswered)`,
+		},
+	} {
+		data := strings.Replace(boardGridFile, tc.from, tc.to, 1)
+		if data == boardGridFile {
+			t.Fatalf("%s: the fixture has no %s", name, tc.from)
+		}
+		lines, _, err := boardShapeLines(data, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := ""
+		for _, l := range lines {
+			if strings.HasPrefix(l, "answerbo ") {
+				found = l
+			}
+		}
+		if found != tc.want {
+			t.Errorf("%s: got %q, want %q", name, found, tc.want)
+		}
+	}
+	// a box whose bound text is gone (deleted, or never made) still lists
+	gone := strings.Replace(boardGridFile, `"id":"answertext01","type":"text"`, `"id":"answertext01","isDeleted":true,"type":"text"`, 1)
+	lines, _, _ := boardShapeLines(gone, 20)
+	if !slices.Contains(lines, `answerbo answer to "How many runs a day?": (unanswered)`) {
+		t.Errorf("a box with no bound text: %q", lines)
+	}
+}
+
+// the drawing an answer box was drawn in is named after a draw, as for any other shape
+func TestBoardDrawnLinesNameTheDrawingOfAnAnswerBox(t *testing.T) {
+	data := `{"elements":[
+		{"id":"frame001aaaa","type":"frame","name":"Hỏi"},
+		{"id":"answerbox001","type":"rectangle","frameId":"frame001aaaa","customData":{"role":"answer","question":"Q?","hint":"h"}},
+		{"id":"answertext01","type":"text","text":"h","originalText":"h","containerId":"answerbox001","frameId":"frame001aaaa"}
+	]}`
+	got := boardDrawnLines(data, "4e0f9655", []string{"answerbox001", "answertext01"})
+	want := []string{
+		`Drawing frame001 "Hỏi": link it in your reply as [the words](#shape-frame001).`,
+		"Its boxes, to link them too: wsh board shapes board:4e0f9655",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
