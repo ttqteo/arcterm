@@ -428,6 +428,7 @@ declare global {
         graph?: string;
         title?: string;
         drawingid?: string;
+        style?: string;
         model?: boolean;
         ts: number;
     };
@@ -505,6 +506,7 @@ declare global {
         ts: number;
         kind: string;
         question?: string;
+        answerto?: string;
         on?: string;
         selectedids?: string[];
         drawingid?: string;
@@ -1185,6 +1187,16 @@ declare global {
         spread?: number;
         overlaps?: string[];
         marks?: BoardShapeMarks;
+    };
+
+    // wshrpc.CommandBoardAnswerSendData
+    type CommandBoardAnswerSendData = {
+        project: string;
+        boardid: string;
+        shapeid: string;
+        drawingid?: string;
+        question: string;
+        words: string;
     };
 
     // wshrpc.CommandBoardAskData

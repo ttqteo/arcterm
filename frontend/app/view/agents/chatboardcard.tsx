@@ -80,12 +80,14 @@ function BoardCard({ info, model, newest }: { info: BoardInfo; model: AgentsView
 }
 
 /** The chip over a question forwarded from a board: `from <board> · on <shapes>`, drawn above the bubble that holds your
- *  words (the marker line itself is not shown). */
+ *  words (the marker line itself is not shown). Over an answer typed into an answer box it reads `answer on <board> · to
+ *  <question>` and carries `data-chat-board-chip-answer` too. */
 export function ChatBoardChip({ forward }: { forward: BoardForward }) {
     const text = forwardChip(forward);
     return (
         <div
             data-chat-board-chip
+            data-chat-board-chip-answer={forward.answerTo !== undefined ? "" : undefined}
             title={text}
             className="mb-[6px] flex min-w-0 max-w-[75%] items-center gap-[6px] self-end rounded-full border border-edge-mid bg-surface px-[10px] py-[3px] text-[11.5px] text-muted"
         >

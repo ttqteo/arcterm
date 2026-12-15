@@ -26,7 +26,9 @@ var boardShapesCmd = &cobra.Command{
 	Short: "list a board's shapes, one per line as `<id> <text>`, for linking them in a reply as [words](#shape-<id>)",
 	Long: `List the shapes of a board that hold text, and its drawings (frames), one per line as "<id> <text>". The id is
 what Chat's links point at: [the words](#shape-<id>) in a reply shows that shape on the board beside the Chat when it
-is clicked. Text inside a box is listed under the box's id, so a click shows the box.`,
+is clicked. Text inside a box is listed under the box's id, so a click shows the box. An answer box (a question with a
+field for the person's answer) is one row, "<id> answer to "<question>": <words>", with (unanswered) until they have
+answered.`,
 	Args:    cobra.ExactArgs(1),
 	PreRunE: preRunSetupRpcClient,
 	RunE:    boardShapesRun,
@@ -92,25 +94,68 @@ func boardRefID(ref string) (string, bool) {
 }
 
 type boardShapeElement struct {
-	ID           string  `json:"id"`
-	Type         string  `json:"type"`
-	IsDeleted    bool    `json:"isDeleted"`
-	Text         string  `json:"text"`
-	OriginalText *string `json:"originalText"`
-	ContainerID  *string `json:"containerId"`
-	Name         *string `json:"name"`
-	FrameID      *string `json:"frameId"`
+	ID           string          `json:"id"`
+	Type         string          `json:"type"`
+	IsDeleted    bool            `json:"isDeleted"`
+	Text         string          `json:"text"`
+	OriginalText *string         `json:"originalText"`
+	ContainerID  *string         `json:"containerId"`
+	Name         *string         `json:"name"`
+	FrameID      *string         `json:"frameId"`
+	GroupIDs     []string        `json:"groupIds"`
+	CustomData   json.RawMessage `json:"customData"`
+}
+
+// the roles the board gives the parts of a lane board and an answer box (customData.role, frontend boardgrid.ts) that
+// `wsh` reads back
+const (
+	boardRoleCard           = "card"
+	boardRoleAnswer         = "answer"
+	boardRoleAnswerQuestion = "answer-question"
+)
+
+// boardCardTextRoles are the texts of a lane-board card: `set-text --kind` marks the card one of them is in
+var boardCardTextRoles = []string{"card-title", "card-status", "card-detail"}
+
+// boardShapeCustom is what the board keeps in an element's customData that `wsh` reads (role, a card's place in its lane
+// board, an answer box's question and hint)
+type boardShapeCustom struct {
+	Role     string `json:"role"`
+	Lane     int    `json:"lane"`
+	Card     int    `json:"card"`
+	Question string `json:"question"`
+	Hint     string `json:"hint"`
+}
+
+// custom is the element's customData as far as it reads: customData is anything a shape may carry, so a field of another
+// type, or a customData that is no object, leaves the field (or all of them) at zero rather than failing the board
+func (e boardShapeElement) custom() boardShapeCustom {
+	var c boardShapeCustom
+	_ = json.Unmarshal(e.CustomData, &c)
+	return c
+}
+
+// group is the first group the element is in: a lane board, table or answer box shares it among its parts (a person
+// grouping the whole again adds a group after it)
+func (e boardShapeElement) group() string {
+	if len(e.GroupIDs) == 0 {
+		return ""
+	}
+	return e.GroupIDs[0]
 }
 
 // boardShapeRow is one line of the list: the id it is listed under, its text, and the element that holds the text
-// (the frame for a drawing, the text element for a label)
+// (the frame for a drawing, the text element for a label, the box for an answer box)
 type boardShapeRow struct {
 	id, text, elem string
 	frame          bool
+	answer         bool // the row is an answer box: its words are the person's
 }
 
 // boardShapeRows reads the board file: its live elements, and the rows `wsh board shapes` lists, its drawings (frames,
-// "[drawing]" before the title) first, then each text in file order under its box's id (a text in no box under its own)
+// "[drawing]" before the title) first, then each text in file order under its box's id (a text in no box under its own).
+// An answer box is one row, `answer to "<question>": <words>` ((unanswered) while its bound text is still its hint), at
+// its box's place in the file; its question text and its bound text are no rows of their own.
 func boardShapeRows(data string) ([]boardShapeElement, []boardShapeRow, error) {
 	var file struct {
 		Elements []boardShapeElement `json:"elements"`
@@ -119,22 +164,44 @@ func boardShapeRows(data string) ([]boardShapeElement, []boardShapeRow, error) {
 		return nil, nil, errors.New("the board file does not read as a board")
 	}
 	var live []boardShapeElement
-	var frames, texts []boardShapeRow
+	answers := map[string]bool{}                // ids of the live answer boxes
+	boundText := map[string]boardShapeElement{} // a container's live text
 	for _, e := range file.Elements {
 		if e.IsDeleted {
 			continue
 		}
 		live = append(live, e)
-		switch e.Type {
-		case "frame":
+		if e.custom().Role == boardRoleAnswer {
+			answers[e.ID] = true
+		}
+		if e.Type == "text" && e.ContainerID != nil && *e.ContainerID != "" {
+			boundText[*e.ContainerID] = e
+		}
+	}
+	var frames, texts []boardShapeRow
+	for _, e := range live {
+		custom := e.custom()
+		switch {
+		case custom.Role == boardRoleAnswer:
+			words := ""
+			if bound, ok := boundText[e.ID]; ok {
+				words = oneLine(boardShapeTextOf(bound))
+			}
+			if words == "" || words == oneLine(custom.Hint) {
+				words = "(unanswered)"
+			}
+			texts = append(texts, boardShapeRow{
+				id: e.ID, text: fmt.Sprintf("answer to %q: %s", oneLine(custom.Question), words), elem: e.ID, answer: true,
+			})
+		case e.Type == "frame":
 			if e.Name != nil && strings.TrimSpace(*e.Name) != "" {
 				frames = append(frames, boardShapeRow{id: e.ID, text: "[drawing] " + oneLine(*e.Name), elem: e.ID, frame: true})
 			}
-		case "text":
-			text := e.Text
-			if e.OriginalText != nil {
-				text = *e.OriginalText
+		case e.Type == "text":
+			if custom.Role == boardRoleAnswerQuestion || (e.ContainerID != nil && answers[*e.ContainerID]) {
+				continue
 			}
+			text := boardShapeTextOf(e)
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
@@ -146,6 +213,14 @@ func boardShapeRows(data string) ([]boardShapeElement, []boardShapeRow, error) {
 		}
 	}
 	return live, append(frames, texts...), nil
+}
+
+// boardShapeTextOf is a text element's words as the person typed them (originalText), else as drawn
+func boardShapeTextOf(e boardShapeElement) string {
+	if e.OriginalText != nil {
+		return *e.OriginalText
+	}
+	return e.Text
 }
 
 func boardRowShortIds(rows []boardShapeRow) []string {

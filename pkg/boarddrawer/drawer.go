@@ -39,6 +39,7 @@ const (
 	// BoardTurn.Kind
 	KindAsk     = "ask"     // the person's line: drawn, or flagged as a question for the agent
 	KindRequest = "request" // the agent's own request (wsh board draw): drawn, or failed
+	KindAnswer  = "answer"  // the person's answer typed into an answer box: forwarded to the agent, never drawn
 
 	// BoardTurn.State
 	StateWaiting   = "waiting"   // queued behind the turn that is running
@@ -800,6 +801,7 @@ func (d *Drawer) deliver(ctx context.Context, b Board, turn wshrpc.BoardTurn, a 
 	// gets a frame of its own. A move names the first drawing it moves, for the board to show.
 	delivered.DrawingId = a.DrawingId
 	delivered.Model = a.Model
+	delivered.Style = a.Style
 	if err = d.d.Deliver(delivered); err != nil {
 		return fmt.Errorf("the drawer's answer could not be delivered: %w", err)
 	}

@@ -12,6 +12,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/boardkind"
 )
 
 // MaxShapes is the most entries one answer may carry across add, update and remove, and the most drawings a move names.
@@ -27,11 +29,16 @@ const (
 )
 
 // skeletonTypes is the vocabulary the prompt names; anything else would not convert. A chart and an icon are no
-// skeletons: ParseAnswer expands each into skeletons (chart.go, icon.go).
+// skeletons: ParseAnswer expands each into skeletons (chart.go, icon.go). A lane board, a table and an answer box are none
+// either, and Go does not expand them: it checks and normalizes each (lanes.go, table.go, answerbox.go) and the board lays
+// it out.
 var skeletonTypes = map[string]bool{
 	"rectangle": true, "ellipse": true, "diamond": true, typeText: true, "line": true, typeArrow: true, typeChart: true,
-	typeIcon: true,
+	typeIcon: true, typeLanes: true, typeTable: true, typeAnswer: true,
 }
+
+// The looks a drawing may be drawn in: the answer's top-level style.
+const styleHandDrawn = "hand-drawn"
 
 // labelTypes are the elements whose label is bound text: containers and arrows.
 var labelTypes = map[string]bool{"rectangle": true, "ellipse": true, "diamond": true, typeArrow: true}
@@ -40,6 +47,7 @@ var labelTypes = map[string]bool{"rectangle": true, "ellipse": true, "diamond": 
 var updateKeys = map[string]string{
 	"id": "string", "x": "number", "y": "number", "width": "number", "height": "number",
 	"text": "string", "label": "string", "strokeColor": "string", "backgroundColor": "string", "link": "string",
+	"kind": "string", // a lane-board card's status kind: rewritten to kind + the kind's fill (rewriteKind)
 }
 
 // NewDrawingLink is the link target that names the drawing the answer itself adds: Arc puts that drawing's frame id
@@ -56,6 +64,12 @@ const NewDrawingLink = "@new"
 // of its own that moves drawings whole, a compact JSON array of {drawing, x, y}; Changed then counts the drawings it
 // moves. Model asks the board to mark the frame the answer lands in as the model frame: the turn was made with --model,
 // the board has none yet, and the answer adds or changes shapes (a move or a delete lands in no frame).
+//
+// A lane board, a table or an answer box in add counts as one added shape and stays one entry, checked and normalized
+// (lanes.go, table.go, answerbox.go). An edit that sends one again, by the id of the one on the board, replaces it: Remove
+// then holds every shape of the old one, which Removed does not count, so the turn does not read "90 removed". Removing a
+// grid's id removes the whole grid the same way. Style is the look the answer asks the drawing to land in, "clean" or
+// "hand-drawn", "" for none; an answer that draws nothing, or only moves drawings, carries none.
 type Answer struct {
 	Title, Add, Update, Move string
 	Graph                    string
@@ -65,6 +79,7 @@ type Answer struct {
 	Edit                     bool
 	DrawingId                string
 	Model                    bool
+	Style                    string
 }
 
 func (a Answer) HasDrawing() bool {
@@ -125,6 +140,7 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 		Edit     bool              `json:"edit"`
 		Drawing  string            `json:"drawing"`
 		Graph    json.RawMessage   `json:"graph"`
+		Style    string            `json:"style"`
 	}
 	obj, err := oneObject(unfence(body))
 	if err != nil {
@@ -132,6 +148,11 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	}
 	if err := json.Unmarshal(obj, &raw); err != nil {
 		return Answer{}, unusable("the reply's fields have the wrong types (%v)", err)
+	}
+	// the look is checked on every reply, but only an answer that draws carries it (see the end)
+	style := strings.TrimSpace(raw.Style)
+	if style != "" && style != styleClean && style != styleHandDrawn {
+		return Answer{}, unusable("\"style\" is %q, not %q or %q", style, styleClean, styleHandDrawn)
 	}
 	graph, err := parseGraph(raw.Graph)
 	if err != nil {
@@ -163,6 +184,12 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if err := checkAdd(raw.Add, graphIds); err != nil {
 		return Answer{}, err
 	}
+	// a lane board, a table and an answer box stay one entry each, checked and normalized; one an edit sends again by the
+	// id of the one on the board replaces it (replaced holds those ids)
+	var replaced []string
+	if raw.Add, replaced, err = normalizeGrids(raw.Add, scene, a.Edit); err != nil {
+		return Answer{}, err
+	}
 	// a chart or an icon counts as one entry above, and lands as the shapes it lays out; icons second, so the ids a chart
 	// makes count among the ones an icon's may not use
 	if raw.Add, err = expandCharts(raw.Add); err != nil {
@@ -171,10 +198,11 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if raw.Add, err = expandIcons(raw.Add, graphIds); err != nil {
 		return Answer{}, err
 	}
-	updated, linkOnly, err := checkUpdate(raw.Update, scene)
+	updated, linkOnly, update, err := checkUpdate(raw.Update, scene)
 	if err != nil {
 		return Answer{}, err
 	}
+	raw.Update = update
 	if err := checkLinks(raw.Add, raw.Update, graph.links(), scene, !a.Edit && a.Added > 0); err != nil {
 		return Answer{}, err
 	}
@@ -210,9 +238,18 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 			return Answer{}, unusable("it edits %q, which is no drawing on the board", drawing)
 		}
 	}
-	if err := checkScope(a, updated, linkOnly, raw.Remove, scene, drawing); err != nil {
+	// removing a grid's id removes the whole grid, and a replace removes the old one's shapes; neither counts in Removed
+	removes, err := expandGridRemoves(raw.Remove, replaced, scene, drawing, graph != nil && a.Edit)
+	if err != nil {
 		return Answer{}, err
 	}
+	if err := checkLocked(updated, removes, scene); err != nil {
+		return Answer{}, err
+	}
+	if err := checkScope(a, updated, linkOnly, removes, scene, drawing); err != nil {
+		return Answer{}, err
+	}
+	a.Remove = removes
 	if err := checkNotRedrawn(a, scene); err != nil {
 		return Answer{}, err
 	}
@@ -224,6 +261,9 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	}
 	if a.Edit && a.HasDrawing() {
 		a.DrawingId = drawing
+	}
+	if a.HasDrawing() {
+		a.Style = style
 	}
 	if a.Add, err = compactArray(raw.Add); err != nil {
 		return Answer{}, err
@@ -252,7 +292,7 @@ func routeAnswer(a Answer, mustDraw string) (Answer, error) {
 		return Answer{}, couldNotDraw(mustDraw, "drew nothing")
 	}
 	if !a.HasDrawing() {
-		a.Question, a.Title = true, ""
+		a.Question, a.Title, a.Style = true, "", ""
 	}
 	return a, nil
 }
@@ -476,7 +516,7 @@ func checkAdd(add []json.RawMessage, graphIds map[string]bool) error {
 		}
 		e := entries[i]
 		if !skeletonTypes[e.Type] {
-			return unusable("add entry %d has type %q, not one of rectangle, ellipse, diamond, text, line, arrow, chart, icon", i+1, e.Type)
+			return unusable("add entry %d has type %q, not one of rectangle, ellipse, diamond, text, line, arrow, chart, icon, lanes, table, answer", i+1, e.Type)
 		}
 		if e.Id == nil || strings.TrimSpace(*e.Id) == "" {
 			return unusable("add entry %d has no id", i+1)
@@ -499,51 +539,235 @@ func checkAdd(add []json.RawMessage, graphIds map[string]bool) error {
 	return nil
 }
 
-// checkUpdate returns the ids the update names.
 // checkUpdate checks the update entries against the scene and returns the ids they change, and which of them only set a
-// link (linkOnly), which may sit in any drawing.
-func checkUpdate(update []json.RawMessage, scene Scene) (ids []string, linkOnly map[string]bool, err error) {
+// link (linkOnly), which may sit in any drawing. The update it returns is the one to send: an entry that gives a card a
+// kind is rewritten to the kind and its fill (rewriteKind), and the others are as they came.
+//
+// A member of a lane board, a table or an answer box takes only a text's words, a link and a card's kind: the rest of it is
+// the grid's layout, and changing it is sending the grid again (checkGridUpdate).
+func checkUpdate(update []json.RawMessage, scene Scene) (ids []string, linkOnly map[string]bool, send []json.RawMessage, err error) {
 	ids = make([]string, 0, len(update))
 	linkOnly = map[string]bool{}
+	send = slices.Clone(update)
 	seen := make(map[string]bool, len(update))
 	for i, r := range update {
 		var patch map[string]json.RawMessage
 		if json.Unmarshal(r, &patch) != nil || patch == nil {
-			return nil, nil, unusable("update entry %d is not an object", i+1)
+			return nil, nil, nil, unusable("update entry %d is not an object", i+1)
 		}
 		for k, v := range patch {
 			kind, ok := updateKeys[k]
 			if !ok {
-				return nil, nil, unusable("update entry %d has the key %q, which an update cannot change", i+1, k)
+				return nil, nil, nil, unusable("update entry %d has the key %q, which an update cannot change", i+1, k)
 			}
 			if !hasKind(v, kind) {
-				return nil, nil, unusable("update entry %d's %q is not a %s", i+1, k, kind)
+				return nil, nil, nil, unusable("update entry %d's %q is not a %s", i+1, k, kind)
 			}
 		}
 		var id string
 		if json.Unmarshal(patch["id"], &id) != nil || id == "" {
-			return nil, nil, unusable("update entry %d has no id", i+1)
+			return nil, nil, nil, unusable("update entry %d has no id", i+1)
 		}
 		typ, ok := scene.Types[id]
 		if !ok {
-			return nil, nil, unusable("update names %q, which is not on the board", id)
+			return nil, nil, nil, unusable("update names %q, which is not on the board", id)
 		}
 		if seen[id] {
-			return nil, nil, unusable("update names %q twice", id)
+			return nil, nil, nil, unusable("update names %q twice", id)
 		}
 		seen[id] = true
+		if _, ok := patch["kind"]; ok {
+			if err := checkKind(i+1, id, typ, patch, scene); err != nil {
+				return nil, nil, nil, err
+			}
+			if send[i], err = rewriteKind(id, patch); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		if holder, member := scene.GridOf[id]; member {
+			if err := checkGridUpdate(i+1, id, scene.Grids[holder].Type, holder, patch); err != nil {
+				return nil, nil, nil, err
+			}
+		}
 		if _, ok := patch["text"]; ok && typ != typeText {
-			return nil, nil, unusable("update sets text on %q, a %s, not a text element", id, typ)
+			return nil, nil, nil, unusable("update sets text on %q, a %s, not a text element", id, typ)
 		}
 		if _, ok := patch["label"]; ok && !labelTypes[typ] {
-			return nil, nil, unusable("update sets a label on %q, a %s, which has no label", id, typ)
+			return nil, nil, nil, unusable("update sets a label on %q, a %s, which has no label", id, typ)
 		}
 		if _, ok := patch["link"]; ok && len(patch) == 2 {
 			linkOnly[id] = true
 		}
 		ids = append(ids, id)
 	}
-	return ids, linkOnly, nil
+	return ids, linkOnly, send, nil
+}
+
+// gridNouns say what a grid is in a reason, by the type of its holder.
+var gridNouns = map[string]string{typeLanes: "lane board", typeTable: "table", typeAnswer: "answer box"}
+
+// checkKind checks an update's kind (patch holds it): only a lane-board card takes one, it is one of the kinds, and it never
+// comes with a color, since the kind is the color.
+func checkKind(n int, id, typ string, patch map[string]json.RawMessage, scene Scene) error {
+	if !scene.Cards[id] {
+		return unusable("update entry %d gives a kind to %q, a %s, which is not a card of a lane board: only a card's box takes a kind", n, id, typ)
+	}
+	var kind string
+	_ = json.Unmarshal(patch["kind"], &kind)
+	if _, ok := boardkind.Fill(kind); !ok {
+		return unusable("update entry %d: %q has kind %q, not one of %s", n, id, kind, kindList())
+	}
+	if _, ok := patch["backgroundColor"]; ok {
+		return unusable("update entry %d gives %q a kind and a color: give the kind, never a color", n, id)
+	}
+	return nil
+}
+
+// rewriteKind is a card's update with its kind as Go sends it: the kind and its fill, `{"id","kind","backgroundColor"}`, and
+// the link too when the entry set one. The board sets the card's fill and its kind from it; it never maps a kind itself.
+func rewriteKind(id string, patch map[string]json.RawMessage) (json.RawMessage, error) {
+	var kind string
+	_ = json.Unmarshal(patch["kind"], &kind)
+	fill, _ := boardkind.Fill(kind)
+	out := struct {
+		Id              string  `json:"id"`
+		Kind            string  `json:"kind"`
+		BackgroundColor string  `json:"backgroundColor"`
+		Link            *string `json:"link,omitempty"`
+	}{Id: id, Kind: kind, BackgroundColor: fill}
+	if v, ok := patch["link"]; ok {
+		var link string
+		_ = json.Unmarshal(v, &link)
+		out.Link = &link
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, unusable("%s", err)
+	}
+	return b, nil
+}
+
+// checkGridUpdate keeps an update of a grid's member to what it may change: a text's words (the caller checks that it is
+// a text), a link, and a card's kind (checked already). Anything else, a move, a size, a label or a color, is the grid's
+// layout, and the way to change it is to send the grid again. An answer box takes a link only: its words are the person's,
+// and its question is kept in the box's mark, so an update cannot reword it.
+func checkGridUpdate(n int, id, gridType, holder string, patch map[string]json.RawMessage) error {
+	noun := gridNouns[gridType]
+	for _, k := range slices.Sorted(maps.Keys(patch)) {
+		switch {
+		case k == "id" || k == "link":
+		case gridType == typeAnswer:
+			return unusable("update entry %d changes %q by its %s, but it is part of the answer box %q: an answer box's words are the person's and its question is fixed, so an update changes only its link; to change the question remove the answer box by its id and add a new one",
+				n, id, k, holder)
+		case k == "text" || k == "kind":
+		default:
+			return unusable("update entry %d changes %q by its %s, but it is part of the %s %q: an update may only change a text's words, a link, or a card's kind; to change anything else send the %s again (an add entry with the id %q)",
+				n, id, k, noun, holder, noun, holder)
+		}
+	}
+	return nil
+}
+
+// normalizeGrids checks and normalizes the lane boards, tables and answer boxes among the add entries, in place (every
+// other entry is untouched). In an edit, a lane board or a table whose id names one of that type on the board replaces it:
+// it takes the old one's place for the x and y it does not give, and its id is in replaced, for expandGridRemoves to remove
+// the old one's shapes. An id that names a grid of another type is refused. Outside an edit the ids are the entry's own:
+// the new drawing replaces nothing.
+func normalizeGrids(add []json.RawMessage, scene Scene, edit bool) (out []json.RawMessage, replaced []string, err error) {
+	out = make([]json.RawMessage, len(add))
+	for i, r := range add {
+		var e skeletonEntry
+		_ = json.Unmarshal(r, &e) // checkAdd read it
+		switch e.Type {
+		case typeLanes, typeTable:
+			var prior *Grid
+			if g, ok := scene.Grids[*e.Id]; ok && edit {
+				if g.Type != e.Type {
+					return nil, nil, unusable("the %s %q has the id of the %s on the board, which a %s cannot replace: give it a new id, or to replace the %s send a %s with its id",
+						gridNouns[e.Type], *e.Id, gridNouns[g.Type], gridNouns[e.Type], gridNouns[g.Type], gridNouns[g.Type])
+				}
+				prior = &g
+				replaced = append(replaced, *e.Id)
+			}
+			if e.Type == typeLanes {
+				out[i], err = normalizeLanes(r, prior)
+			} else {
+				out[i], err = normalizeTable(r, prior)
+			}
+		case typeAnswer:
+			out[i], err = normalizeAnswerBox(r)
+		default:
+			out[i] = r
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return out, replaced, nil
+}
+
+// expandGridRemoves is the ids an answer removes once its grids are counted whole: removing a lane board's, a table's or
+// an answer box's id removes every shape of it, and so does the replace of one (replaced), unless the answer draws the
+// drawing again from a graph (redraw), which removes every shape itself. Removing one member alone is refused: a grid is
+// changed by sending it again. A replace is refused for a grid outside the drawing the answer edits or one that holds a
+// shape the person locked; the removes it makes go through the locked and scope checks like any other. The ids the answer
+// gave come first, and none is listed twice.
+func expandGridRemoves(remove, replaced []string, scene Scene, drawing string, redraw bool) ([]string, error) {
+	whole := map[string]bool{} // the holders whose grids go whole
+	for _, id := range remove {
+		if _, ok := scene.Grids[id]; ok {
+			whole[id] = true
+		}
+	}
+	for _, h := range replaced {
+		whole[h] = true
+	}
+	for _, id := range remove {
+		if holder, member := scene.GridOf[id]; member && holder != id && !whole[holder] {
+			noun := gridNouns[scene.Grids[holder].Type]
+			change := "to change its cards send the lane board again"
+			switch scene.Grids[holder].Type {
+			case typeTable:
+				change = "to change its rows send the table again"
+			case typeAnswer:
+				change = "to change its question remove the answer box and add a new one"
+			}
+			return nil, unusable("it removes %q, which is part of the %s %q: to remove it remove the %s's id %q; %s", id, noun, holder, noun, holder, change)
+		}
+	}
+	// without a drawing the edit is refused for that (checkScope), which says it better
+	if _, inView := scene.Frames[drawing]; inView {
+		for _, h := range replaced {
+			noun := gridNouns[scene.Grids[h].Type]
+			if scene.FrameOf[h] != drawing {
+				return nil, unusable("the %s %q is outside the drawing it edits: a replace stays in its drawing", noun, h)
+			}
+			for _, m := range scene.Grids[h].Members {
+				if scene.Locked[m] {
+					return nil, unusable("the %s %q holds %q, a shape the person locked, so it cannot be replaced: never update or remove a locked shape, add a new %s next to it instead", noun, h, m, noun)
+				}
+			}
+		}
+	}
+	out := slices.Clone(remove)
+	add := func(ids []string) {
+		for _, id := range ids {
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	for _, id := range remove {
+		if g, ok := scene.Grids[id]; ok {
+			add(g.Members)
+		}
+	}
+	if !redraw {
+		for _, h := range replaced {
+			add(scene.Grids[h].Members)
+		}
+	}
+	return out, nil
 }
 
 func hasKind(v json.RawMessage, kind string) bool {

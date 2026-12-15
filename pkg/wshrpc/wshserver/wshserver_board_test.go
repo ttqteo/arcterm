@@ -407,6 +407,9 @@ func TestBoardCommandsRefuseBadIdsAndNoProject(t *testing.T) {
 		if err := w.ask(bad, "q"); err == nil {
 			t.Errorf("ask accepted board id %q", bad)
 		}
+		if err := w.sendAnswer(bad, "a1", "", "how many?", "12"); err == nil {
+			t.Errorf("answer send accepted board id %q", bad)
+		}
 	}
 	info := w.makeBoard("Auth flow")
 	if _, err := w.ws.BoardReadCommand(w.ctx, wshrpc.CommandBoardRefData{BoardId: info.ID}); err == nil {
@@ -417,6 +420,160 @@ func TestBoardCommandsRefuseBadIdsAndNoProject(t *testing.T) {
 	}
 	if err := w.ask(info.ID, "  "); err == nil {
 		t.Error("ask accepted a blank question")
+	}
+	noProject := wshrpc.CommandBoardAnswerSendData{BoardId: info.ID, ShapeId: "a1", Question: "how many?", Words: "12"}
+	if err := w.ws.BoardAnswerSendCommand(w.ctx, noProject); err == nil {
+		t.Error("answer send accepted no project")
+	}
+	noProject.Project = "  "
+	if err := w.ws.BoardAnswerSendCommand(w.ctx, noProject); err == nil {
+		t.Error("answer send accepted a blank project")
+	}
+	if got := w.talk(info.ID).Turns; len(got) != 0 {
+		t.Errorf("a refused answer left turns on the board: %+v", got)
+	}
+}
+
+// sendAnswer is the person's answer typed into an answer box, as the canvas sends it.
+func (w *boardWorld) sendAnswer(boardId, shapeId, drawingId, question, words string) error {
+	return w.ws.BoardAnswerSendCommand(w.ctx, wshrpc.CommandBoardAnswerSendData{
+		Project: w.project, BoardId: boardId, ShapeId: shapeId, DrawingId: drawingId, Question: question, Words: words,
+	})
+}
+
+// an answer typed into an answer box is a board turn of its own: saved with the words and the question, published, and
+// handed to the forwarder, which types it into the agent. The drawer never runs.
+func TestBoardAnswerSendSavesPublishesAndForwards(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	cc := &wsCaptureClient{}
+	prevClient := wps.Broker.GetClient()
+	wps.Broker.SetClient(cc)
+	wps.Broker.Subscribe("board-answer-events", wps.SubscriptionRequest{Event: wps.Event_BoardUpdate, AllScopes: true})
+	t.Cleanup(func() {
+		wps.Broker.Unsubscribe("board-answer-events", wps.Event_BoardUpdate)
+		wps.Broker.SetClient(prevClient)
+	})
+
+	before := time.Now().UnixMilli()
+	// the box and the person's words come with their edges as typed: the turn keeps them trimmed
+	if err := w.sendAnswer(info.ID, "box1", "f1", "  How many stores?  ", "  12\n"); err != nil {
+		t.Fatal(err)
+	}
+	boardForwards.work.Wait()
+
+	talk := w.talk(info.ID)
+	if len(talk.Turns) != 1 {
+		t.Fatalf("the board's turns: %+v", talk.Turns)
+	}
+	turn := talk.Turns[0]
+	if turn.ID == "" || turn.Ts < before || turn.AnsweredTs < before {
+		t.Errorf("the turn has no id or stamps: %+v", turn)
+	}
+	if turn.Kind != boarddrawer.KindAnswer || turn.Question != "12" || turn.AnswerTo != "How many stores?" ||
+		!slices.Equal(turn.SelectedIds, []string{"box1"}) || turn.DrawingId != "f1" || turn.State != boarddrawer.StateForwarded {
+		t.Errorf("the answer turn: %+v", turn)
+	}
+	if turn.On != "" || turn.From != "" {
+		t.Errorf("an answer turn names what it was not asked on: %+v", turn)
+	}
+	// the agent is free, so the forwarder sent it at once
+	if turn.Forward == nil || turn.Forward.State != boarddrawer.ForwardSent {
+		t.Errorf("the forward: %+v", turn.Forward)
+	}
+
+	cc.mu.Lock()
+	var states []string
+	for _, e := range cc.events {
+		if u, ok := e.Data.(wshrpc.BoardUpdateData); ok && e.Event == wps.Event_BoardUpdate && u.What == boarddrawer.UpdateTalk && u.BoardId == info.ID && u.TurnId == turn.ID {
+			states = append(states, u.State)
+		}
+	}
+	cc.mu.Unlock()
+	if len(states) == 0 || states[0] != boarddrawer.StateForwarded {
+		t.Errorf("the turn was published as %v, want it published forwarded first", states)
+	}
+
+	if n := len(w.model.prompts()); n != 0 {
+		t.Errorf("an answer ran the drawer %d times", n)
+	}
+	if boardDrawer.Busy(boarddrawer.Board{Project: w.project, BoardId: info.ID}) {
+		t.Error("an answer left the drawer busy on the board")
+	}
+	if got := w.typedNow(); len(got) != 1 || got[0].blockId != w.block {
+		t.Errorf("typed into the agent: %+v", got)
+	}
+}
+
+// an answer is refused with nothing saved and nothing sent: no words, no question, a board that is not there or whose
+// file will not open
+func TestBoardAnswerSendRefusals(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	broken := w.makeBoard("Broken")
+	if err := os.WriteFile(broken.Path, []byte(`{"type":"excalidraw","elem`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name                  string
+		boardId, question, in string
+		want                  string
+	}{
+		{"no words", info.ID, "how many?", "", "words"},
+		{"blank words", info.ID, "how many?", " \n\t ", "words"},
+		{"no question", info.ID, "", "12", "question"},
+		{"blank question", info.ID, "  ", "12", "question"},
+		{"a board that is not there", "abcdef12", "how many?", "12", ""},
+		{"a board whose file will not open", broken.ID, "how many?", "12", "won't open"},
+	} {
+		err := w.sendAnswer(tc.boardId, "box1", "", tc.question, tc.in)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want a refusal that says %q", tc.name, err, tc.want)
+		}
+	}
+	for _, id := range []string{info.ID, broken.ID} {
+		if turns := w.talk(id).Turns; len(turns) != 0 {
+			t.Errorf("a refused answer left turns on board %s: %+v", id, turns)
+		}
+	}
+	boardForwards.work.Wait()
+	if len(w.typedNow()) != 0 || len(w.model.prompts()) != 0 {
+		t.Errorf("a refused answer reached the agent (%+v) or the drawer (%d runs)", w.typedNow(), len(w.model.prompts()))
+	}
+}
+
+// the board need not be idle: an answer typed while the drawer draws goes to the agent at once and leaves that drawing be
+func TestBoardAnswerSendWhileTheDrawerRuns(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	release := make(chan struct{})
+	w.model.reply = func(boarddrawer.Call) (string, error) {
+		<-release
+		return boardDrawing, nil
+	}
+	if err := w.ask(info.ID, "draw the login"); err != nil {
+		t.Fatal(err)
+	}
+	drawing := w.lastTurn(info.ID)
+
+	if err := w.sendAnswer(info.ID, "box1", "", "how many?", "12"); err != nil {
+		t.Fatalf("an answer while the drawer runs: %v", err)
+	}
+	boardForwards.work.Wait()
+	if got := w.typedNow(); len(got) != 1 || !strings.HasPrefix(got[0].text, `[Answer on board "Auth flow"`) {
+		t.Errorf("typed into the agent: %+v", got)
+	}
+	if !boardDrawer.Busy(boarddrawer.Board{Project: w.project, BoardId: info.ID}) {
+		t.Error("the answer ended the drawer's turn")
+	}
+
+	close(release)
+	w.land("")
+	if turn := w.waitTurn(info.ID, drawing.ID, boarddrawer.StateAnswered); turn.Added != 1 {
+		t.Errorf("the drawing turn: %+v", turn)
+	}
+	if n := len(w.model.prompts()); n != 1 {
+		t.Errorf("the drawer ran %d times, want only the drawing's one", n)
 	}
 }
 
@@ -1075,6 +1232,35 @@ func TestBoardRerouteRefusals(t *testing.T) {
 	}
 	if len(*w.typed) != 0 || len(w.model.prompts()) != 0 {
 		t.Error("a refused reroute reached the agent or the drawer")
+	}
+}
+
+// an answer is the person's words to the agent: there is no other way to send it, and Retry has no failed or stopped
+// turn to ask again
+func TestBoardRerouteRefusesAnswer(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	if err := w.sendAnswer(info.ID, "box1", "", "how many?", "12"); err != nil {
+		t.Fatal(err)
+	}
+	boardForwards.work.Wait()
+	answer := w.lastTurn(info.ID)
+	typed := len(w.typedNow())
+
+	if err := w.ws.BoardRerouteCommand(w.ctx, w.turnRef(info.ID, answer.ID)); err == nil || !strings.Contains(err.Error(), "an answer is not sent the other way") {
+		t.Errorf("reroute of an answer: %v, want it to say an answer is not sent the other way", err)
+	}
+	if err := w.ws.BoardAskRetryCommand(w.ctx, w.turnRef(info.ID, answer.ID)); err == nil {
+		t.Error("retry accepted an answer turn")
+	}
+	// the answer is as it was, and nothing was typed or drawn
+	talk := w.talk(info.ID)
+	if len(talk.Turns) != 1 || talk.Turns[0].ID != answer.ID || talk.Turns[0].State != boarddrawer.StateForwarded || talk.Turns[0].Kind != boarddrawer.KindAnswer {
+		t.Errorf("a refused reroute changed the board's turns: %+v", talk.Turns)
+	}
+	boardForwards.work.Wait()
+	if len(w.typedNow()) != typed || len(w.model.prompts()) != 0 {
+		t.Errorf("a refused reroute reached the agent (%d typed, was %d) or the drawer (%d runs)", len(w.typedNow()), typed, len(w.model.prompts()))
 	}
 }
 

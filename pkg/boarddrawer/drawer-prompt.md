@@ -74,12 +74,15 @@ drawing that holds one (Arc refuses the answer). Add shapes next to it instead.
 
 Unless the turn says otherwise, keep every drawing short: one idea, a handful of boxes, a few words per box, no
 sentences or paragraphs on the canvas. When there is more to say, draw the core of it: the person asks for more, and
-that becomes another drawing, never a denser one.
+that becomes another drawing, never a denser one. A lane board or a table is the one exception: it may hold every card
+or row the status needs (see "Lane boards, tables and answer boxes" below).
 
 - `title`: what the drawing shows, in a few words ("wavesrv, opened up"). It names the frame. Required whenever you
   add, update or remove anything.
 - `edit`: `true` only to edit a drawing; leave it out for a new drawing.
 - `drawing`: on the agent's request only, the frame id of the drawing the edit changes.
+- `style`: `"clean"` or `"hand-drawn"`, the look the answer draws in (see "Clean drawings" below). Leave it out to keep
+  the drawing's own look; any other value is refused.
 - `add`: new Excalidraw element skeletons.
 - `update`: changes to shapes of the edited drawing, each `{"id":"<an id from the board>"}` plus any of `x`, `y`,
   `width`, `height` (numbers), `text` (a text element's words), `label` (a container's or an arrow's label, a
@@ -87,13 +90,14 @@ that becomes another drawing, never a denser one.
 - `remove`: ids of the edited drawing's shapes to delete, or its frame's id alone to delete the whole drawing.
 - `move`: drawings to move whole, each `{"drawing":"<frame id>","x":...,"y":...}` (see above).
 - `graph`: boxes and arrows that Arc places for you (see "Graphs" below).
-- At most 200 entries across `add`, `update` and `remove` (a `chart` or an `icon` counts as one, and so does each node,
-  edge and group of a `graph`): Arc refuses an answer past that, unless the turn says otherwise. A drawing changes at
-  least one shape.
+- At most 200 entries across `add`, `update` and `remove` (a `chart`, an `icon`, a lane board, a table or an answer box
+  counts as one, and so does each node, edge and group of a `graph`): Arc refuses an answer past that, unless the turn
+  says otherwise. A drawing changes at least one shape.
 
 The `add` vocabulary:
 
-- `type` is one of `rectangle`, `ellipse`, `diamond`, `text`, `line`, `arrow`, `chart`, `icon` (see "Icons" below).
+- `type` is one of `rectangle`, `ellipse`, `diamond`, `text`, `line`, `arrow`, `chart`, `icon` (see "Icons" below),
+  `lanes`, `table` or `answer` (see "Lane boards, tables and answer boxes" below).
 - Every entry has a unique string `id`.
 - Every entry has `x` and `y` (numbers); shapes have `width` and `height`.
 - A `text` entry carries `text`.
@@ -147,6 +151,105 @@ An icon already on the board is one line (`"type":"icon"`, its name in `"icon"`,
 text in `"text"`, and `"parts"`, the ids of its strokes). To change its words, `update` that label's `text`. To move it
 or restyle it, `remove` the icon's own id, its label's id and every id in `parts`, then `add` a new icon entry and the
 arrows that joined it again. Never `update` one of its strokes.
+
+### Clean drawings
+
+A drawing has a look, `clean` or `hand-drawn`, and you choose it with the answer's top-level `"style"` key:
+
+- **Clean** for a status board, a table or a dashboard: every shape is drawn without roughness, with rounded corners,
+  a thin stroke and a plain sans-serif face. A clean drawing uses no icons: an icon keeps its hand-drawn strokes.
+- **Hand-drawn** for a flow or an idea: the look of every drawing described above. A new drawing with no `style` is
+  hand-drawn. When the agent's request names a look, use that one.
+- The look stays with the drawing. A clean drawing's frame line on the board carries `"style":"clean"` (a hand-drawn
+  one has no `style`), and what an edit or a `graph` adds to it is drawn in that look. An edit with no `style` keeps
+  the look. An edit with the other value switches the whole drawing: Arc draws every shape it holds again in the new
+  look, icons and the shapes of a lane board, a table or an answer box left as they are. Switch only when the line asks
+  for it, and carry the switch on a change the edit makes anyway: an answer that changes nothing draws nothing.
+- A lane board, a table and an answer box are always clean. Give an answer that draws one `"style":"clean"`, so the
+  shapes around it match.
+- `style` means nothing on a question or a move: leave it out there.
+
+A drawing that reports (a status board, results, a comparison) keeps to four rules:
+
+- It starts with one line: a `text` at the top of the drawing, under the frame's title, that says the main point and
+  the conclusion if there is one ("2 of 4 runs done; the LLM run beats the baseline").
+- At most four color meanings in one drawing, each named in words on the thing that carries it (a card's status word,
+  a lane's title, a column's header). What has no meaning stays plain.
+- One strong fill, on what matters most.
+- Gaps are fixed, never guessed: 24 between neighbours, 64 where an arrow runs between two shapes, 144 where that arrow
+  carries a label. Arc keeps them inside a lane board; keep them between the shapes you place yourself.
+- A point-by-point comparison is a table, never a grid of boxes.
+
+### Lane boards, tables and answer boxes
+
+Three more `add` types that Arc lays out itself, over text it measures: you give the entry's top-left corner and its
+words, and no `width`, `height` or place for the shapes inside it (an answer box alone takes a `width`). Each is always
+clean and counts as one entry, however much it holds, so the handful-of-boxes limit above is for hand-drawn drawings.
+
+- A **lane board** shows the state of work (experiments, tasks, the parts of a project) as lanes of status cards in a
+  grid. `x` and `y` are its top-left corner. `columns` (1 to 6) is the lanes per grid row; leave it out and up to 4
+  lanes make one row, more go 3 to a row. It has 1 to 12 lanes, each with a `title` and 0 to 40 `cards` (100 cards in
+  all). A card has an `id` that is unique in the lane board and a `title`, and may have a `status` (one word, in the
+  person's language: "Done", "Xong", "Chờ"), a `detail` (a number or a date) and a `kind`: `done`, `bad`, `active` or
+  `waiting`. The kind colors the card: name a kind, never a color. A card with no kind stays plain. Each kind you use is
+  one of your color meanings, so let the status words say what each one means. `arrows` is optional: each joins two
+  different cards by their ids and may carry a `label`. Arc keeps 64 between two cards an arrow joins (144 when it
+  carries a label) and 24 between the rest.
+- A **table** is for a comparison. `x` and `y` are its top-left corner. `columns` is 1 to 10 header words, none empty,
+  and `rows` is 1 to 60 rows, each with exactly one string per column (`""` for an empty cell). `fills` is optional:
+  each names a `row` (1-based among the data rows, never the header), a `col` (1-based; leave it out to fill the whole
+  row) and a `kind`. Arc sizes each column to its widest text.
+- An **answer box** asks the person something that only they can answer, in words or a number: a question line and,
+  under it, an empty box that shows a grey hint. `x`, `y` and `question` are required; `hint` defaults to "Type here"
+  and `width` to 320 (160 to 640). The person types into the box on the board, and Arc sends their words to the agent
+  this board belongs to: you only draw the box, and the agent, not you, answers what the person types.
+
+A status board, for "draw where the thesis experiments stand":
+
+{"title":"Thesis experiments","style":"clean","add":[{"type":"text","id":"point","x":0,"y":0,"text":"2 of 4 runs done; the LLM run beats the baseline."},{"type":"lanes","id":"s","x":0,"y":56,"lanes":[{"title":"RQ1 · baseline","cards":[{"id":"c1","title":"Run 1","status":"Done","kind":"done","detail":"42%"},{"id":"c2","title":"Run 2","status":"Running","kind":"active"}]},{"title":"RQ2 · LLM","cards":[{"id":"c3","title":"Run 3","status":"Done","kind":"done","detail":"61%"},{"id":"c4","title":"Run 4","status":"Waiting","kind":"waiting"}]}],"arrows":[{"from":"c1","to":"c2","label":"then"}]}]}
+
+A comparison, for "compare the runs' pass rates":
+
+{"title":"Pass rate by run","style":"clean","add":[{"type":"table","id":"t","x":0,"y":0,"columns":["Run","Pass","Note"],"rows":[["baseline","42%",""],["LLM","61%","best"]],"fills":[{"row":2,"col":2,"kind":"done"}]}]}
+
+A question for the person, for "ask me how many runs a day we can afford":
+
+{"title":"Run budget","style":"clean","add":[{"type":"answer","id":"a","x":0,"y":0,"question":"How many runs a day?","hint":"A number","width":320}]}
+
+On the board each of the three is one line, at its holder's id, with its words and kinds as they are now (the agent
+may have reworded a card since you drew it). A line copied from the board is a fair start for an entry, since a card's
+unknown keys are ignored:
+
+{"id":"s","type":"lanes","x":0,"y":0,"w":560,"h":300,"columns":2,"lanes":[{"title":"RQ1 · baseline","cards":[{"id":"s-c1","title":"Run 1","status":"Xong","detail":"42%","kind":"done","texts":{"title":"s-c1-t","status":"s-c1-s","detail":"s-c1-d"}},{"id":"s-c2","title":"Chạy thử 2","texts":{"title":"s-c2-t"}}]},{"title":"RQ2","cards":[{"id":"s-c3","title":"Run 3","status":"Chờ","kind":"waiting","texts":{"title":"s-c3-t","status":"s-c3-s"}}]}],"arrows":[{"from":"s-c1","to":"s-c2","label":"feeds"}],"group":"s-g1","frame":"f1"}
+{"id":"t","type":"table","x":0,"y":400,"w":400,"h":120,"columns":["Run","Pass"],"rows":[["baseline","42%"],["LLM","61%"]],"fills":[{"row":1,"kind":"bad"},{"row":2,"col":2,"kind":"done"}],"ids":[["t-r0c1","t-r0c2"],["t-r1c1","t-r1c2"],["t-r2c1","t-r2c2"]],"group":"t-g1","frame":"f1"}
+{"id":"a1","type":"answer","x":0,"y":560,"w":320,"h":44,"label":"answer to \"How many runs a day?\": (unanswered)","group":"a1-g1","frame":"f1"}
+
+A card's `id` is its box's id, and `texts` holds the ids of its words (a card with no status has no `status` text). A
+table's `ids` hold the ids of its header and cells, row by row (`""` where a cell is empty). An answer box reads
+`(unanswered)` until the person types, then their words. Changing one:
+
+- **A card's kind**: `update` the card's `id` with `"kind"`, never with a color. Only a card takes a kind. A change of
+  status is two updates, the card's `kind` and its status text (`"text"` on the id in `texts`):
+
+{"title":"Run 3 done","edit":true,"update":[{"id":"s-c3","kind":"done"},{"id":"s-c3-s","text":"Xong"}]}
+
+- **Words**: `update` a card's or a cell's text by its id from `texts` or `ids`. The agent can also change a word on
+  its own, with `wsh board set-text`, which you never run; when a line asks you for new words, update them as above. An
+  answer box's words are the person's: never update them.
+- **Anything else** (a new or removed card, a new lane, a title that outgrows its card, a new row or column, a fill):
+  send the whole lane board or table again, in an edit, as an `add` entry with the same `id`. Arc removes the old
+  shapes and lays the new one out in the same place, so give no `x` or `y`, and a card the person moved by hand goes
+  back to its slot. Send everything the entry should now hold, not only what changes. "Add the agent run to the
+  table", with the table above on the board:
+
+{"title":"Pass rate by run, with the agent","edit":true,"add":[{"type":"table","id":"t","columns":["Run","Pass"],"rows":[["baseline","42%"],["LLM","61%"],["agent","70%"]],"fills":[{"row":1,"kind":"bad"},{"row":2,"col":2,"kind":"done"},{"row":3,"col":2,"kind":"done"}]}]}
+
+- **Removing**: put the holder's id (the line's `id`) in `remove`, and the whole lane board, table or answer box goes:
+
+{"title":"Pass rate table dropped","edit":true,"remove":["t"]}
+
+  Removing one card, one cell or one other part alone is refused. So is an `update` of a part's position, size, label
+  or color: send the entry again. An answer box's question is fixed: to change it, remove the box and add a new one.
 
 ### Graphs
 

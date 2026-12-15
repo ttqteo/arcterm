@@ -300,6 +300,12 @@ export class RpcApiType {
         return client.wshRpcCall("boardanswerinbox", data, opts);
     }
 
+    // command "boardanswersend" [call]
+    BoardAnswerSendCommand(client: WshClient, data: CommandBoardAnswerSendData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boardanswersend", data, opts);
+        return client.wshRpcCall("boardanswersend", data, opts);
+    }
+
     // command "boardask" [call]
     BoardAskCommand(client: WshClient, data: CommandBoardAskData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boardask", data, opts);

@@ -309,11 +309,36 @@ describe("forwardChip", () => {
     it("leaves out · on … when nothing was selected", () => {
         expect(forwardChip({ board: "Auth flow", on: "", turnId: "t1", question: "why?" })).toBe("from Auth flow");
     });
+
+    it("reads answer on <board> · to <question> for an answer typed into an answer box", () => {
+        expect(
+            forwardChip({
+                board: "Survey",
+                on: "",
+                answerTo: "How many runs a day?",
+                turnId: "t1",
+                question: "12",
+            })
+        ).toBe("answer on Survey · to How many runs a day?");
+    });
+
+    it("reads answer on <board> alone for an answer whose question is empty", () => {
+        expect(forwardChip({ board: "Survey", on: "", answerTo: "", turnId: "t1", question: "12" })).toBe(
+            "answer on Survey"
+        );
+    });
 });
 
 describe("wordsOf", () => {
     it("is your words without the marker line when the message is a forward", () => {
         expect(wordsOf('[From board "Auth flow" · on Login box · turn t-1]\nwhy two stores?')).toBe("why two stores?");
+    });
+
+    it("is the words of an answer without its marker line", () => {
+        expect(wordsOf('[Answer on board "Survey" · How many runs a day? · turn t-1]\n12')).toBe("12");
+        expect(wordsOf('[Answer on board "Survey 2" · How many runs a day? · turn t-2]\nabout\ntwelve')).toBe(
+            "about\ntwelve"
+        );
     });
 
     it("is the message itself otherwise", () => {

@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	markerHead = `[From board "`
-	markerTurn = " · turn "
-	markerEnd  = "]"
+	markerHead       = `[From board "`
+	answerMarkerHead = `[Answer on board "`
+	markerTurn       = " · turn "
+	markerEnd        = "]"
 
 	// agentsessions.Turn's speakers
 	speakerUser  = "user"
@@ -30,13 +31,24 @@ func Marker(board, on, turnId, question string) string {
 	return head + markerTurn + turnId + markerEnd + "\n" + question
 }
 
+// AnswerMarker is the text typed into the agent for an answer the person typed into an answer box: a first line naming
+// the board, the question the box asked and the turn, then the person's words. It keeps Marker's shape (board in quotes,
+// turn id at the line's end) so ReplyAfter finds the agent's reply to it and the frontend reads it with the same rules.
+// The first line starts with "[", so it can never make a slash command.
+func AnswerMarker(board, question, turnId, words string) string {
+	return answerMarkerHead + oneLine(board) + `" · ` + oneLine(question) + markerTurn + turnId + markerEnd + "\n" + words
+}
+
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// marks says text is the forward of turnId: its first line is that turn's marker. The board name is not escaped,
-// so the turn id is read from the line's end.
+// marks says text is the forward of turnId: its first line is the marker of either kind (a board question's or an
+// answer's) of that turn. The board name is not escaped, so the turn id is read from the line's end.
 func marks(text, turnId string) bool {
 	first, _, _ := strings.Cut(text, "\n")
-	return strings.HasPrefix(first, markerHead) && strings.HasSuffix(first, markerTurn+turnId+markerEnd)
+	if !strings.HasPrefix(first, markerHead) && !strings.HasPrefix(first, answerMarkerHead) {
+		return false
+	}
+	return strings.HasSuffix(first, markerTurn+turnId+markerEnd)
 }
 
 // ReplyAfter is the agent's reply to the forward of turnId: the last agent text after the user entry the forward's
