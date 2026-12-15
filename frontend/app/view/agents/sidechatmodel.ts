@@ -1,9 +1,10 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The side chat on the right rail (Ask privately; pkg/sidechat holds the calls): the pure half. What the pane sends along
-// with a question (turnLines), how it words the passage and the state of a turn, and when the tab's dot and the answer's
-// one button are on. sidechatstore.ts holds the threads and makes the calls; railaskpane.tsx draws it.
+// The side chats on the right rail (Ask privately, and a /btw; pkg/sidechat holds the calls): the pure half. What the
+// pane sends along with a question (turnLines, btwAnchor), how it words the passage, the state of a turn, who answered
+// and why (engineLabel, fallbackText), and when the tab's dot and the answer's one button are on. sidechatstore.ts holds
+// the chats and makes the calls; railaskpane.tsx draws them.
 
 import type { AgentEntry } from "./agentsviewmodel";
 
@@ -13,6 +14,15 @@ const MAX_TURNS = 20;
 // the states of a SideChatMessage (wshrpc.SideChatState_*)
 const QUEUED = "queued";
 const ANSWERING = "answering";
+const DONE = "done";
+
+// the engines that answer (wshrpc.SideChatEngine_*) and the fallbacks that say why sonnet did (wshrpc.SideChatFallback_*)
+const ENGINE_SESSION = "session";
+const ENGINE_SONNET = "sonnet";
+const ENGINE_RESUMED = "resumed";
+const FALLBACK_ASLEEP = "asleep";
+const FALLBACK_NOMOD = "nomod";
+const FALLBACK_FORK = "fork";
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
@@ -40,6 +50,81 @@ export function turnLines(entries: readonly AgentEntry[], max = MAX_TURNS): stri
         }
     }
     return out;
+}
+
+/** Pure: the uuid a /btw is anchored to, where Chat draws its link: the last entry that has one (a message of the
+ *  agent's, or one of the person's), "" when none has (the /btw is the first thing typed). */
+export function btwAnchor(entries: readonly AgentEntry[]): string {
+    for (let i = entries.length - 1; i >= 0; i--) {
+        const e = entries[i];
+        if ((e.kind === "message" || e.kind === "user") && e.uuid != null && e.uuid !== "") {
+            return e.uuid;
+        }
+    }
+    return "";
+}
+
+/** Pure: who answered, as the pane's head and a turn's label say it ("session fork" is the live session's fork through
+ *  its arc mod, "resumed session" a headless fork of its session file). "" for a message no engine has taken yet; an
+ *  engine this build does not know is said as it came. */
+export function engineLabel(model: string | null | undefined): string {
+    switch (model) {
+        case ENGINE_SESSION:
+            return "session fork";
+        case ENGINE_SONNET:
+            return "sonnet";
+        case ENGINE_RESUMED:
+            return "resumed session";
+        default:
+            return model ?? "";
+    }
+}
+
+/** Pure: why sonnet answered where the session's fork was wanted, as the engine label's tooltip. "fork: <why>" carries
+ *  the fork's own reason; "" for an answer with no fallback; one this build does not know is said as it came. */
+export function fallbackText(fallback: string | null | undefined): string {
+    if (fallback == null || fallback === "") {
+        return "";
+    }
+    if (fallback === FALLBACK_ASLEEP) {
+        return "This agent is asleep, so sonnet answered from its recent turns. It was not woken.";
+    }
+    if (fallback === FALLBACK_NOMOD) {
+        return "This agent has no session mod running, so sonnet answered from its recent turns.";
+    }
+    if (fallback === FALLBACK_FORK || fallback.startsWith(`${FALLBACK_FORK}:`)) {
+        const why = fallback.slice(FALLBACK_FORK.length).replace(/^:/, "").trim();
+        return why === ""
+            ? "The session fork could not answer, so sonnet did, from the agent's recent turns."
+            : `The session fork could not answer (${why}), so sonnet did, from the agent's recent turns.`;
+    }
+    return fallback;
+}
+
+/** Pure: a chat's name on its chip: its first question on one line (the chip's CSS cuts it to its width). */
+export function chipTitle(chat: SideChatThread | null | undefined): string {
+    return oneLine(chat?.messages?.[0]?.question ?? "");
+}
+
+/** Pure: the answer offers "Ask the whole session": it is the last message of its chat (so pressing it once adds the
+ *  turn that takes the button away), it is done, sonnet answered it because the agent sleeps (the fork had nothing to
+ *  fork), and the agent is a Claude one (the headless fork resumes a Claude session file). An agent whose runtime is not
+ *  named counts as Claude, as the rail does. */
+export function canAskWholeSession(
+    chat: SideChatThread | null | undefined,
+    msg: SideChatMessage,
+    harness: string | null | undefined
+): boolean {
+    const messages = chat?.messages ?? [];
+    const last = messages[messages.length - 1];
+    return (
+        last != null &&
+        last.id === msg.id &&
+        msg.state === DONE &&
+        msg.model === ENGINE_SONNET &&
+        msg.fallback === FALLBACK_ASLEEP &&
+        (harness || "claude") === "claude"
+    );
 }
 
 /** Pure: a passage as the pane draws it. Its own line breaks are kept — the pane folds it to three lines with CSS and
@@ -80,9 +165,10 @@ export function isBeyond(msg: SideChatMessage, state: string): boolean {
 }
 
 /** Pure: the message after one sidechat:update. The update carries the message's whole state (the answer so far, never
- *  a delta), so the answer and the error are replaced, and the start and end times it leaves out are kept; the question,
- *  the quote and the token count are not in an update and stay. An update that is behind the message changes nothing:
- *  the message itself comes back. */
+ *  a delta), so the answer and the error are replaced, and what it leaves out is kept: the start and end times, and the
+ *  engine, the fallback and the tokens (an update names who is answering, which can change on the same message when a
+ *  fork fails and sonnet takes over, and the tokens come with the end). The question and the quote are not in an update
+ *  and stay. An update that is behind the message changes nothing: the message itself comes back. */
 export function applyUpdate(msg: SideChatMessage, upd: SideChatUpdateData): SideChatMessage {
     if (isBeyond(msg, upd.state)) {
         return msg;
@@ -92,14 +178,23 @@ export function applyUpdate(msg: SideChatMessage, upd: SideChatUpdateData): Side
         state: upd.state,
         answer: upd.answer,
         error: upd.error,
+        model: upd.model ?? msg.model,
+        fallback: upd.fallback ?? msg.fallback,
+        tokens: upd.tokens ?? msg.tokens,
         startts: upd.startts ?? msg.startts,
         endts: upd.endts ?? msg.endts,
     };
 }
 
-/** Pure: a turn of this thread is queued or answering, which is the tab's green dot. */
-export function threadBusy(thread: SideChatThread | null | undefined): boolean {
-    return (thread?.messages ?? []).some((m) => m.state === QUEUED || m.state === ANSWERING);
+/** Pure: a turn of this chat is queued or answering. */
+export function chatBusy(chat: SideChatThread | null | undefined): boolean {
+    return (chat?.messages ?? []).some((m) => m.state === QUEUED || m.state === ANSWERING);
+}
+
+/** Pure: a turn of any of these chats is queued or answering, which is the Ask tab's green dot (for the person on
+ *  another tab, so a chat that is not the open one counts). */
+export function anyBusy(chats: readonly SideChatThread[] | null | undefined): boolean {
+    return (chats ?? []).some(chatBusy);
 }
 
 /** Pure: Esc in the Ask box takes the staged passage back. Only when a passage is staged, the box holds no words (spaces
