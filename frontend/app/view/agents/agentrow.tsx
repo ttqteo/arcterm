@@ -600,7 +600,13 @@ export const AgentRow = memo(function AgentRow({
                         ) : null}
                         {entries.length > 0 ? (
                             <AgentPathLinks agent={agent}>
-                                <NarrationTimeline entries={entries} accentLatest active={!idle} pinBg="bg-lane" />
+                                <NarrationTimeline
+                                    entries={entries}
+                                    accentLatest
+                                    active={!idle}
+                                    pinBg="bg-lane"
+                                    sections
+                                />
                             </AgentPathLinks>
                         ) : null}
                     </div>
