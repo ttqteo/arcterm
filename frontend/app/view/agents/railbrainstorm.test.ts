@@ -7,6 +7,7 @@ import {
     railBrainstormBody,
     railBrainstormRows,
     railEscStep,
+    railWaitingRows,
 } from "./railbrainstorm";
 
 const model = (o: Partial<BrainstormBandModel> = {}): BrainstormBandModel => ({
@@ -27,6 +28,9 @@ describe("railBrainstormBody", () => {
     });
     it("offers Review the design for a done design while the center is not on the brainstorm", () => {
         expect(railBrainstormBody(done)).toBe("review");
+    });
+    it("stays the review while the agent writes up a press in it", () => {
+        expect(railBrainstormBody({ ...done, main: "working" })).toBe("review");
     });
     it("keeps the timeline once the center shows the brainstorm", () => {
         expect(railBrainstormBody({ ...done, centerOnBrainstorm: true })).toBe("timeline");
@@ -150,6 +154,51 @@ describe("railBrainstormRows", () => {
             })
         );
         expect(r.boardOrder).toEqual(["a.dc.html", "b.dc.html"]);
+    });
+});
+
+describe("railWaitingRows", () => {
+    const part = (id: string, state: string, over: Record<string, unknown> = {}) => ({
+        id,
+        title: `Title ${id}`,
+        state,
+        body: `Body of ${id}.`,
+        ...over,
+    });
+    const file = (parts: ReturnType<typeof part>[]) =>
+        ({
+            v: 1,
+            title: "T",
+            spec: "",
+            question: null,
+            working: null,
+            parts,
+            history: [],
+            done: true,
+            check: null,
+            run: null,
+        }) as unknown as BrainstormFile;
+    it("lists the agent's guesses and the changed decisions, newest first as the review does, and leaves out the rest", () => {
+        const rows = railWaitingRows(
+            file([
+                part("intent", "yours"),
+                part("moments", "guess", { was: "Old text.", why: "your message" }),
+                part("ids", "guess", { gist: "Keep ids per drawing." }),
+                part("finding", "guess", { kind: "note" }),
+            ])
+        );
+        expect(rows).toEqual([
+            { id: "ids", title: "Title ids", gist: "Keep ids per drawing.", view: "guess" },
+            { id: "moments", title: "Title moments", gist: "Body of moments.", view: "changed" },
+        ]);
+    });
+    it("puts Left to the builder first, as the review does (the design's order keeps it last)", () => {
+        const rows = railWaitingRows(file([part("builder", "guess"), part("a", "guess"), part("b", "yours")]));
+        expect(rows.map((r) => r.id)).toEqual(["builder", "a"]);
+    });
+    it("is empty with every decision yours, and with no file", () => {
+        expect(railWaitingRows(file([part("intent", "yours")]))).toEqual([]);
+        expect(railWaitingRows(null)).toEqual([]);
     });
 });
 

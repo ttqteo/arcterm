@@ -2453,13 +2453,16 @@ export function paneBack(
  *  question, the judge's wait or the agent writing (`mainView` is not "design"). `f` is the file as the views draw it
  *  (shownBrainstormFile), and `s.sent` a line Arc sent that the agent has not taken yet, which reads as the agent writing.
  *  An exited agent talks no more, even with the design opened over its exit card (`showDesign`): nothing answers there.
+ *  A done design with no question open is the review, which is the center's (decision 2): the agent writing up a press
+ *  in it (That's right, Keep the change) leaves it there, rather than sending the layout back to the talk phase for the
+ *  turn. A question the agent opens from the review sets `done: false`, and talks again.
  *  The rail, the center, the keys, the doors and the first open all ask this one question. */
 export function talkInRail(
     f: BrainstormFile | null,
     s: { error: string | null; removed: boolean; showDesign: boolean; board: string | null; sent: SentLine | null },
     exited: boolean
 ): boolean {
-    if (f == null || exited) {
+    if (f == null || exited || (f.done && f.question == null)) {
         return false;
     }
     const view = paneView({
