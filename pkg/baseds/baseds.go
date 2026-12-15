@@ -141,6 +141,11 @@ type AgentStatusData struct {
 	// Safeguard is set while the session runs on the model Claude's safeguards moved it to. Only a report that names
 	// the model carries it, so one with a Model and no Safeguard says the session is off that model again.
 	Safeguard *AgentSafeguardSwitch `json:"safeguard,omitempty"`
+	// CompactTokens is what a compaction left in the context window, in tokens: agent-hook sets it on the SessionStart of
+	// a compaction (source compact), from the transcript's compact_boundary record, and wavesrv carries it on the reports
+	// that follow until the session's next tool call or turn end (wshserver_compacttokens.go). Claude Code's own measure
+	// still reads the size from before the compaction until then, so every context meter prefers this one while it is set.
+	CompactTokens int `json:"compacttokens,omitempty"`
 }
 
 // AgentSafeguardSwitch is a switch Claude's safeguards made to a whole Claude session: after flagging it, Claude Code

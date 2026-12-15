@@ -246,10 +246,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   needs) and let it complete held: `wsh runs show <id>` reads `land held: the final stage failed` and the dag stays
   `blocked`, not `closed`, and its lead tab closes. Fix the service and run `wsh runs rerun-final <id>`: it is accepted,
   the stage passes, and within a watchdog tick the run lands on its own.
-- [ ] (arcterm) **Context ring drops after /compact** (`chatfooter.tsx`, `agentrailmodel.ts contextPctNow`). Unit test
-  and typecheck only. In an agent's Chat with a large context, type `/compact`: once the Compacted divider shows
-  "N → M tokens", the ring under the input reads M's percent (hover: M tokens), not the old one; after the next reply
-  it follows the statusLine again.
 - [ ] (arcterm) **A question shows as its own card in Chat** (`chataskcard.tsx`). Typecheck and unit tests only, no
   live pass. Have an agent ask an AskUserQuestion between two tool calls: while it waits, the conversation shows no
   "asked a question" in a fold, only the dock's choices; answer with an option: a card lands in the conversation
@@ -513,10 +509,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   needs) and let it complete held: `wsh runs show <id>` reads `land held: the final stage failed` and the dag stays
   `blocked`, not `closed`, and its lead tab closes. Fix the service and run `wsh runs rerun-final <id>`: it is accepted,
   the stage passes, and within a watchdog tick the run lands on its own.
-- [ ] (arcterm) **Context ring drops after /compact** (`chatfooter.tsx`, `agentrailmodel.ts contextPctNow`). Unit test
-  and typecheck only. In an agent's Chat with a large context, type `/compact`: once the Compacted divider shows
-  "N → M tokens", the ring under the input reads M's percent (hover: M tokens), not the old one; after the next reply
-  it follows the statusLine again.
 - [ ] (arcterm) **A question shows as its own card in Chat** (`chataskcard.tsx`). Typecheck and unit tests only, no
   live pass. Have an agent ask an AskUserQuestion between two tool calls: while it waits, the conversation shows no
   "asked a question" in a fold, only the dock's choices; answer with an option: a card lands in the conversation

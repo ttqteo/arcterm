@@ -7,7 +7,6 @@ import {
     containingWorktree,
     contextLevel,
     contextNote,
-    contextPctNow,
     contextTokens,
     filesSummary,
     linkedWorktree,
@@ -15,35 +14,36 @@ import {
     railAction,
     railStatusLine,
     shortIds,
+    usageAfterCompaction,
     worktreeName,
 } from "./agentrailmodel";
 
-describe("contextPctNow", () => {
-    const compacted = { kind: "compaction" as const, trigger: "manual", preTokens: 455_000, postTokens: 14_000 };
+describe("usageAfterCompaction", () => {
+    const usage = { contextpct: 45, contextmax: 1_000_000, costusd: 2.5, fivehourpct: 30, account: "a@b.c" };
 
-    it("reads what a compaction left while no reply came after it", () => {
-        expect(contextPctNow(45, 1_000_000, [{ kind: "message", text: "a" }, compacted])).toBeCloseTo(1.4);
-        // the /compact command row and a prompt still waiting on its reply come after it
-        expect(
-            contextPctNow(45, 1_000_000, [
-                compacted,
-                { kind: "command", name: "/compact" },
-                { kind: "user", text: "next" },
-            ])
-        ).toBeCloseTo(1.4);
+    it("reads what the compaction left, the rest of the usage kept", () => {
+        const after = usageAfterCompaction(usage, 14_000);
+        expect(after?.contextpct).toBeCloseTo(1.4);
+        expect(after).toEqual({ ...usage, contextpct: after?.contextpct });
+        // the usage it was given is not touched
+        expect(usage.contextpct).toBe(45);
     });
 
-    it("keeps the statusLine reading once a reply or a tool call follows the compaction", () => {
-        expect(contextPctNow(3, 1_000_000, [compacted, { kind: "message", text: "b" }])).toBe(3);
-        expect(contextPctNow(3, 1_000_000, [compacted, { kind: "action", verb: "Read", target: "x" }])).toBe(3);
+    it("caps at the window when the compaction left as many tokens as it holds or more", () => {
+        expect(usageAfterCompaction(usage, 1_000_000)?.contextpct).toBe(100);
+        expect(usageAfterCompaction(usage, 1_200_000)?.contextpct).toBe(100);
     });
 
-    it("keeps the reading with no compaction, no token count, or no window size", () => {
-        expect(contextPctNow(45, 1_000_000, [{ kind: "message", text: "a" }])).toBe(45);
-        expect(contextPctNow(45, 1_000_000, [{ kind: "compaction", trigger: "auto" }])).toBe(45);
-        expect(contextPctNow(45, undefined, [compacted])).toBe(45);
-        expect(contextPctNow(undefined, 1_000_000, [compacted])).toBeUndefined();
-        expect(contextPctNow(45, 1_000_000, undefined)).toBe(45);
+    it("returns the usage unchanged with no window size, or no tokens", () => {
+        const noWindow = { contextpct: 45 };
+        expect(usageAfterCompaction(noWindow, 14_000)).toBe(noWindow);
+        expect(usageAfterCompaction(usage, 0)).toBe(usage);
+        expect(usageAfterCompaction(usage, undefined)).toBe(usage);
+    });
+
+    it("has nothing to say without a usage", () => {
+        expect(usageAfterCompaction(undefined, 14_000)).toBeUndefined();
+        expect(usageAfterCompaction(undefined, undefined)).toBeUndefined();
     });
 });
 
