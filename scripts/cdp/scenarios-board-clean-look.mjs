@@ -547,9 +547,23 @@ export default function (kit) {
             };
             const canvasReady = () => until(() => h.ev(`document.querySelector(${q(CANVAS)})?.dataset.boardReady === "true"`));
             const inView = () => h.ev(`document.querySelector(${q(CANVAS)})?.getAttribute("data-board-in-view") ?? null`);
+            // the view as Excalidraw holds it now: [zoom, scrollX, scrollY], null before the canvas has an app
+            const viewNow = () => canvasPage(`const s = app()?.state; return s == null ? null : [s.zoom.value, s.scrollX, s.scrollY];`);
+            // waits until the view has stopped moving: two reads about 100 ms apart are equal, within the usual deadline. The
+            // chip's ease to the whole drawing (MOTION.durMacro, 360 ms) runs on after `data-board-in-view` says the drawing
+            // is in, and it undoes a focusOn made right after it
+            const viewStill = () =>
+                until(async () => {
+                    const a = await viewNow();
+                    await polishNap(100);
+                    const b = await viewNow();
+                    return a != null && JSON.stringify(a) === JSON.stringify(b);
+                });
             const showDrawing = async (id) => {
                 await click(chip(id));
-                return until(async () => (await inView()) === id, 6000);
+                const shown = await until(async () => (await inView()) === id, 6000);
+                await viewStill();
+                return shown;
             };
             const fileElements = async () => (await boardFile(h, BOARD_ID))?.elements ?? [];
             const frameNamed = (els, title) => els.find((e) => e.type === "frame" && !e.isDeleted && e.name === title) ?? null;
@@ -610,15 +624,18 @@ export default function (kit) {
             `;
             const canvasPage = (body) => boardPage(h, `${APP} ${body}`);
             const onScreenOf = (id) => canvasPage(`return onScreen(${q(id)});`);
-            // the view moved to hold these shapes, at a size the words read at, with no ease
-            const focusOn = (ids, factor = 0.8) =>
-                canvasPage(`
+            // the view moved to hold these shapes, at a size the words read at, with no ease, once the view holds still (an ease
+            // the board is still running would undo it)
+            const focusOn = async (ids, factor = 0.8) => {
+                await viewStill();
+                return canvasPage(`
                     const a = app();
                     const els = ${q(ids)}.map(sceneEl).filter(Boolean);
                     if (a == null || els.length === 0) return false;
                     a.scrollToContent(els, { fitToViewport: true, viewportZoomFactor: ${factor}, animate: false });
                     await nap(500);
                     return true;`);
+            };
             const themeNow = () => h.ev(`document.querySelector(${q(`${CANVAS} [data-board-theme]`)})?.getAttribute("data-board-theme") ?? null`);
             const excalidrawDark = () => h.ev(`document.querySelector(${q(`${CANVAS} .excalidraw`)})?.classList.contains("theme--dark") ?? null`);
             // the sun or moon on the canvas, pressed until the board shows the theme asked for
@@ -902,13 +919,26 @@ export default function (kit) {
                 const words = box == null ? null : boundTextOf(drawing, box.id);
                 return { box, words, text: words == null ? null : textOf(words), ink: words?.strokeColor ?? null, sent: box?.customData?.sent ?? null };
             };
-            // the field opened by a double-click at the middle of the box (the box is where the view has it now)
-            const openField = async () => {
-                const at = await onScreenOf(ids.answer);
-                if (at == null) return { opened: false, at };
-                await dblclickAt({ x: (at.l + at.r) / 2, y: (at.t + at.b) / 2 });
+            // the field opened by a double-click at the middle of the box (the box is where the view has it now). `at` is the
+            // box's place read after the field opened, the one the field is compared with. With `probe`, the pointer goes onto
+            // the box first and gets a beat to draw a part label if the page would, and the part labels on the page and the
+            // view are read just before the double-click and once the field is open: what the zoomed-out open of step 5 checks
+            const openField = async ({ probe = false } = {}) => {
+                const was = await onScreenOf(ids.answer);
+                if (was == null) return { opened: false, at: was };
+                const p = { x: (was.l + was.r) / 2, y: (was.t + was.b) / 2 };
+                let labels = null;
+                let view0 = null;
+                if (probe) {
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(p.x), y: Math.round(p.y) });
+                    await polishNap(300);
+                    labels = await count("[data-board-part-hover]");
+                    view0 = await viewNow();
+                }
+                await dblclickAt(p);
                 const opened = await until(async () => (await fieldOf(ids.answer)) != null, 4000);
-                return { opened, at };
+                const view1 = probe ? await viewNow() : null;
+                return { opened, at: await onScreenOf(ids.answer), labels, view0, view1 };
             };
             const sends = () => boardCalls(h, "BoardAnswerSendCommand");
             const answerTurns = () =>
@@ -916,12 +946,14 @@ export default function (kit) {
 
             await run("5. a double-click on the answer box, in view mode, opens its field over it and no Excalidraw text editor; 12 and Enter put 12 in dark ink and send one answer, `sent` becomes 12; opened again, Enter sends nothing; cleared, the hint comes back and nothing is sent", async (name) => {
                 await setTheme("dark");
+                // the first open is made with the whole drawing in view, zoomed out, where part labels show (boardparts.ts
+                // READ_ZOOM 0.7, labels below 0.7 × 0.95): a label over the box took its double-click before the fix
                 await showDrawing(ids.clean);
-                await focusOn([ids.answer], 0.5);
                 await park();
                 const sends0 = (await sends()).length;
                 const viewMode = await h.ev(`document.querySelector(${q(CANVAS)})?.getAttribute("data-board-view-mode") ?? null`);
-                const first = await openField();
+                const first = await openField({ probe: true });
+                const zoom0 = first.view0?.[0] ?? null;
                 const field0 = await fieldOf(ids.answer);
                 const editor0 = await count(WYSIWYG);
                 await focusField(ids.answer);
@@ -965,8 +997,11 @@ export default function (kit) {
 
                 const c = checks();
                 c.eq("the canvas is a viewer, as a board opens", viewMode, "true");
+                c.is("the first open is made zoomed out, where the part labels show: the zoom is under 0.665", zoom0 != null && zoom0 < 0.7 * 0.95, zoom0);
+                c.eq("no part label is on the page with the pointer on the box", first.labels, 0);
                 c.is("a double-click opened the answer box's field", first.opened, first.at);
-                c.is("the field is over the box", field0 != null && first.at != null && field0.l < first.at.r && field0.r > first.at.l && field0.t < first.at.b && field0.b > first.at.t, { field: field0 && [field0.l, field0.t, field0.r, field0.b], box: first.at });
+                c.is("the double-click left the view where it was: the same zoom and scroll before and after", first.view0 != null && JSON.stringify(first.view1) === JSON.stringify(first.view0), { before: first.view0, after: first.view1 });
+                c.is("the field is over the box (the box as it is once the field is open)", field0 != null && first.at != null && field0.l < first.at.r && field0.r > first.at.l && field0.t < first.at.b && field0.b > first.at.t, { field: field0 && [field0.l, field0.t, field0.r, field0.b], box: first.at });
                 c.eq("Excalidraw's own text editor did not open", editor0, 0);
                 c.eq("the field took the typing: 12", typed?.value, "12");
                 c.is("one answer went: the question and the words, from the box in its drawing", sent1 && calls1.length === 1, calls1.length);
@@ -984,7 +1019,7 @@ export default function (kit) {
                 c.is("opened once more, the field was cleared", third.opened && field3?.value === "", field3?.value);
                 c.eq("cleared, the hint is back in grey", [now3.text, now3.ink], [HINT, GREY]);
                 c.eq("and nothing was sent", calls3, 1);
-                rec(name, c, { sends: [sends0, calls1.length, calls2, calls3], first: first.at, field: field0 && field0.tag, now1: [now1.text, now1.ink, now1.sent], now3: [now3.text, now3.ink, now3.sent] });
+                rec(name, c, { sends: [sends0, calls1.length, calls2, calls3], zoom: zoom0, labels: first.labels, view: [first.view0, first.view1], first: first.at, field: field0 && field0.tag, now1: [now1.text, now1.ink, now1.sent], now3: [now3.text, now3.ink, now3.sent] });
             });
 
             await run("6. a send that fails shows its reason under the box and leaves `sent`; the next commit of new words sends again and the line goes", async (name) => {
@@ -1077,7 +1112,8 @@ export default function (kit) {
                 const c = checks();
                 c.is("Chat shows the person's later messages", shown, all.map((b) => b.text));
                 c.eq("one bubble holds the answer's words, with the chip answer on <board> · to <question>", mine.map((b) => [b.text.includes(WORDS), b.chip]), [[true, `answer on ${BOARD_NAME} · to ${QUESTION}`]]);
-                c.eq("a message of yours has no chip", all.filter((b) => b.text === "thanks").map((b) => b.chip), [null]);
+                // a bubble's text ends with its time ("thanksjust now"), so the message is found by how it starts
+                c.eq("a message of yours has no chip", all.filter((b) => b.text.startsWith("thanks")).map((b) => b.chip), [null]);
                 c.is("the marker line is in the transcript and nowhere on the page", !layerText.includes("[Answer on board") && !layerText.includes(`turn ${T_ANSWER}`), layerText.slice(-200));
                 rec(name, c, { bubbles: all });
             });
