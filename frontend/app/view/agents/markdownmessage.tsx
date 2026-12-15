@@ -53,6 +53,7 @@ import type { RefKind } from "./refmention";
 import remarkBoardPhrase from "./remarkboardphrase";
 import remarkFileMention from "./remarkfilemention";
 import remarkRefMention from "./remarkrefmention";
+import remarkSectionTitle from "./remarksectiontitle";
 import { paintSelectionIn } from "./selectionpaint";
 import { trimTripleClick } from "./selectiontrim";
 
@@ -227,13 +228,16 @@ function InlineCode({ className, children }: { className?: string; children?: Re
 // a badge, and a code span that is an id (`4e6ea128`, refbadge.ts codeRef) as the badge of what it names, the code as
 // written when it names nothing. `mentions` includes `refs`. `commands` fences a bare `! cmd` line (bashlines.ts), so a
 // command an agent forgot to put in code draws as the command row it meant, not as prose Markdown rewrote, and draws a
-// `! cmd` code span in the mark's tint with its own Run (coderunaction.tsx InlineCommand).
+// `! cmd` code span in the mark's tint with its own Run (coderunaction.tsx InlineCommand). `sections` sets a long
+// reply's sections apart: space above each heading and each line that is only bold text past the first block
+// (remarksectiontitle.ts); a small card leaves it off and keeps its tight spacing.
 export interface MarkdownExtras {
     marks?: boolean;
     diagrams?: boolean;
     mentions?: boolean;
     refs?: boolean;
     commands?: boolean;
+    sections?: boolean;
 }
 
 /** True where a ==…== mark draws as plain text, its tint dropped (Chat in a bubble's window, chatpane.tsx). */
@@ -321,7 +325,13 @@ const PLUGINS_BY_EXTRAS = new Map<string, PluggableList>();
 const COMPONENTS_BY_EXTRAS = new Map<string, Components>();
 
 function extrasKey(extras: MarkdownExtras): string {
-    return `${extras.marks ? "m" : ""}${extras.diagrams ? "d" : ""}${extras.mentions ? "f" : ""}${refsOn(extras) ? "r" : ""}`;
+    return [
+        extras.marks ? "m" : "",
+        extras.diagrams ? "d" : "",
+        extras.mentions ? "f" : "",
+        refsOn(extras) ? "r" : "",
+        extras.sections ? "s" : "",
+    ].join("");
 }
 
 const refsOn = (extras: MarkdownExtras) => extras.refs === true || extras.mentions === true;
@@ -334,6 +344,8 @@ function pluginsFor(extras: MarkdownExtras): PluggableList {
             remarkGfm,
             // `$…$` and `$$…$$` as formulas (KaTeX, prosetokens.tsx); guardDollars has already escaped a `$` that is no math
             remarkMath,
+            // before the plugins that rewrite a line's words, so it reads the bold and the text as written
+            ...(extras.sections ? [remarkSectionTitle] : []),
             ...(extras.marks ? [remarkMark] : []),
             // after the marks, so a mention inside a ==mark== is found too
             ...(extras.mentions ? [remarkFileMention] : []),
@@ -396,6 +408,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
     mentions,
     refs,
     commands,
+    sections,
 }: { text: string; className?: string } & MarkdownExtras) {
     const segments = splitInsightBlocks(text);
     // the selection is drawn over the text by selectionpaint.ts, not by the engine (WebKit fills the margins)
@@ -416,10 +429,13 @@ export const MarkdownMessage = memo(function MarkdownMessage({
                 className="pointer-events-none absolute inset-0 z-[1]"
             />
             {segments.map((seg, i) =>
+                // an Insight box is small: its titles keep the tight spacing
                 seg.kind === "insight" ? (
                     <InsightCallout key={i} text={seg.text} extras={{ marks, diagrams, mentions, refs, commands }} />
                 ) : (
-                    <Fragment key={i}>{renderMd(seg.text, { marks, diagrams, mentions, refs, commands })}</Fragment>
+                    <Fragment key={i}>
+                        {renderMd(seg.text, { marks, diagrams, mentions, refs, commands, sections })}
+                    </Fragment>
                 )
             )}
         </div>

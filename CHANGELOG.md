@@ -35,6 +35,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A long agent reply now splits into sections you can see, as Claude Desktop draws one: each heading and each line
+  that is only bold text gets space above it, in Chat, the council, the pair view, the rail's side chat and the agent
+  feeds. Small cards keep their tight spacing.
 - Archiving an agent no longer asks first: its right-click menu, Ctrl+Shift+W and the × buttons close it at once. A
   toast names the agent and the keys that reopen it. It still asks when the agent is working or leads a run, and
   before closing a terminal.

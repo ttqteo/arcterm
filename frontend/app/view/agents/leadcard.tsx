@@ -981,7 +981,7 @@ function LeadTranscript({
                     className="h-full overflow-y-auto overflow-x-hidden px-5 pb-3.5"
                 >
                     <AgentPathLinks agent={lead}>
-                        <NarrationTimeline entries={entries} accentLatest active={lead.state !== "idle"} />
+                        <NarrationTimeline entries={entries} accentLatest active={lead.state !== "idle"} sections />
                     </AgentPathLinks>
                 </div>
                 <JumpToLatestPill show={!atBottom} onClick={jumpToBottom} />
