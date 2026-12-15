@@ -97,6 +97,10 @@ Why here, and only for Notification:
   it as the source.
 - PreToolUse and PermissionRequest stay out. Their hook can fire before the tool_use record reaches the file, so a real
   AskUserQuestion could still find the nudge last and be misread.
+- An open question or permission prompt is a real wait, whatever the transcript's last record: the retried reply's tool
+  call raises the dialog before its tool_use record reaches the file, and a Notification for it would find the nudge
+  last. The filter skips the rewrite while `agentask` or `agentperm` holds the oref, the registries
+  `idleWhileDialogOpen` asks (both now through `dialogOpen`).
 - `publishEvent` is an existing entry point a unit test drives (`publishStatus` in `wshserver_ask_test.go`), so the test
   fails on the old code. It sits beside the other report filters (`staleAgentStatus`, `outOfTurnStatus`,
   `idleWhileDialogOpen`), and it catches the report whatever the reporter.
