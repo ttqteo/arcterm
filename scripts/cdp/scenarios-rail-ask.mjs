@@ -1892,6 +1892,8 @@ export default function (kit) {
                 const w2Done = await turnShows(w2, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_W2)}`);
                 const after = await turnsIn(ids.w);
                 const afterHead = await head();
+                // the button folds away on the spring and stays in the DOM until that exit ends
+                await polishWaitFor(h, `(${PANE}?.querySelectorAll("[data-rail-ask-whole]").length ?? 0) === 0`, SHORT_MS);
                 const afterButtons = await h.ev(`${PANE}?.querySelectorAll("[data-rail-ask-whole]").length ?? 0`);
                 const sentAfter = await sentToAgent();
                 rec(
@@ -2004,6 +2006,9 @@ export default function (kit) {
                 await push(v2, "answering", { answer: "" }, 0);
                 await push(v2, "done", { answer: ANSWER_V2 });
                 const v2Done = await turnShows(v2, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_V2)}`);
+                // the button under V's first answer folds away on the spring once the press adds V's second turn, and stays
+                // in the DOM until that exit ends: give it the time, as one read can land mid-exit on a busy machine
+                await polishWaitFor(h, `(${WHOLE_BUTTONS}).length === 0`, SHORT_MS);
                 const after = {
                     vTurns: await turnsIn(ids.v),
                     buttons: await h.ev(WHOLE_BUTTONS),
