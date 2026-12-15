@@ -40877,6 +40877,26 @@ async function mdcSelect(h, words) {
     })()`);
 }
 
+// the document's selection, as MdDoc reads it: the lines its c, q or right-click would take (data-md-sel), else null
+const mdcSel = `(${MDC_DOC}?.querySelector("[data-md-sel]")?.dataset.mdSel ?? null)`;
+const MDC_MENU_ROWS = `[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((r) => r.dataset.menuItem)`;
+
+// right-clicks the middle of the selection's first line box (as a real press: mouse down, then up) and returns the
+// rows of the menu that opens, [] when none does
+async function mdcMenu(h) {
+    const at = await h.ev(`(() => {
+        const s = getSelection();
+        const r = s.rangeCount > 0 ? [...s.getRangeAt(0).getClientRects()].find((x) => x.width > 0) : null;
+        return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
+    })()`);
+    if (at == null) return [];
+    await railTabsMouse(h, "mouseMoved", at.x, at.y, { button: "none" });
+    await railTabsMouse(h, "mousePressed", at.x, at.y, { button: "right" });
+    await railTabsMouse(h, "mouseReleased", at.x, at.y, { button: "right" });
+    await polishWaitFor(h, `${MDC_MENU_ROWS}.length > 0`, 3000);
+    return h.ev(MDC_MENU_ROWS);
+}
+
 // types a note into the open box
 async function mdcType(h, note) {
     await h.ev(`${MDC_DOC}?.querySelector("[data-md-box] textarea")?.focus()`);
@@ -40976,12 +40996,17 @@ const mdComments = {
         await h.shot("cdp-shots/md-comments-open.png");
         rec("1. docs/guide.md:9 opens in Preview with line 9's block marked, the image rendered, and the tray's hint line", opened && hit === "9-9" && img && front && tray1.includes("Select text and press"), JSON.stringify({ opened, hit, img, front, tray1 }));
 
-        // 2. a selection, c, a note: while the first note is unsaved the tray reads No comments yet with Copy and Send
-        // disabled and the reason (board Compose); Ctrl+Enter adds it
+        // 2. a selection floats nothing; a right-click on it opens Comment, Quote in chat (the agent has a chat box) and
+        // Copy; the menu's Comment, then a note: while the first note is unsaved the tray reads No comments yet with Copy
+        // and Send disabled and the reason (board Compose); Ctrl+Enter adds it
         await mdcSelect(h, "the one the link names");
-        const floated = await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        const selected = await polishWaitFor(h, `${mdcSel} === "9-9"`, 5000);
+        // what floats in the content column is the gutter +, an image's Comment, and nothing for the selection
+        const floats = await h.ev(`[...(${MDC_DOC}?.firstElementChild?.children ?? [])].filter((e) => e.tagName === "BUTTON" || e.matches("div[data-md-overlay]:not([aria-hidden])")).map((e) => Object.keys(e.dataset).filter((k) => k !== "mdOverlay").join(","))`);
+        const menu2 = await mdcMenu(h);
         await h.shot("cdp-shots/md-comments-select.png");
-        await railTabsKey(h, "c", "KeyC", 67);
+        await h.ev(`document.querySelector("[data-context-menu] [data-md-menu-comment]")?.click()`);
+        await railTabsNap(300);
         const boxRef = await h.ev(`${MDC_DOC}?.querySelector("[data-md-box]")?.innerText ?? ""`);
         await mdcType(h, "Name the link's target.");
         const draft2 = await polishWaitFor(h, `${mdcTray}.includes("No comments yet") && ${mdcTray}.includes("Add or cancel the open comment first") && !!${MDC_ASIDE}?.querySelector("[data-md-send]")?.disabled && !!${MDC_ASIDE}?.querySelector("[data-md-copy]")?.disabled`, 3000);
@@ -40989,14 +41014,44 @@ const mdComments = {
         await railTabsKey(h, "Enter", "Enter", 13, 2);
         const card1 = await polishWaitFor(h, `${MDC_DOC}?.querySelectorAll("[data-md-card]").length === 1`, 5000);
         const bar1 = await h.ev(`[...(${MDC_DOC}?.querySelectorAll("[data-md-bar]") ?? [])].map((b) => b.dataset.lines)`);
-        rec("2. a selection floats Comment; c opens the box at :9; the unsaved note blocks the tray (No comments yet, Copy and Send disabled, the reason); Ctrl+Enter adds card 1 with a gutter bar", floated && boxRef.includes("docs/guide.md:9") && draft2 && card1 && JSON.stringify(bar1) === JSON.stringify(["9-9"]), JSON.stringify({ floated, boxRef, draft2, card1, bar1 }));
+        const floats2 = floats.every((k) => k === "mdImageComment" || k === "mdPlus");
+        rec("2. a selection floats no button; a right-click on it opens Comment, Quote in chat and Copy, and Comment opens the box at :9; the unsaved note blocks the tray (No comments yet, Copy and Send disabled, the reason); Ctrl+Enter adds card 1 with a gutter bar", selected && floats2 && JSON.stringify(menu2) === JSON.stringify(["Comment", "Quote in chat", "Copy"]) && boxRef.includes("docs/guide.md:9") && draft2 && card1 && JSON.stringify(bar1) === JSON.stringify(["9-9"]), JSON.stringify({ selected, floats, menu2, boxRef, draft2, card1, bar1 }));
 
-        // 3. a selection inside the card is not a comment target
+        // 3. a selection inside the card is not a comment target: no lines, and a right-click on it opens no menu
         await h.ev(`(() => { const n = ${MDC_DOC}.querySelector("[data-md-card] .whitespace-pre-wrap").firstChild; const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 4); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()`);
         await railTabsNap(300);
-        const noFloat = await h.ev(`!${MDC_DOC}?.querySelector("[data-md-comment]")`);
+        const noTarget = await h.ev(`${mdcSel} === null`);
+        const menu3 = await mdcMenu(h);
         await h.ev(`getSelection().removeAllRanges()`);
-        rec("3. selecting a card's own text floats no Comment button", noFloat, JSON.stringify({ noFloat }));
+        rec("3. selecting a card's own text is no comment target, and a right-click on it opens no menu", noTarget && menu3.length === 0, JSON.stringify({ noTarget, menu3 }));
+
+        // 3b. a click in the Preview focuses it, and Ctrl+A there selects the document alone (both ends inside its body);
+        // a copy of it holds the document and leaves card 1's note out. The copy is a constructed event on its own
+        // DataTransfer, so the machine's clipboard is not touched
+        const pc = await mdcCenter(h, `${MDC_DOC}?.querySelector('[data-src-start="9"]')`);
+        if (pc != null) {
+            await railTabsMouse(h, "mousePressed", pc.x, pc.y);
+            await railTabsMouse(h, "mouseReleased", pc.x, pc.y);
+            await railTabsNap(200);
+        }
+        const focused = await h.ev(`document.activeElement === ${MDC_DOC}`);
+        await railTabsKey(h, "a", "KeyA", 65, 2);
+        const all = await h.ev(`(() => {
+            const s = getSelection(), body = ${MDC_DOC}?.querySelector("[data-md-doc-body]");
+            const r = s.rangeCount > 0 ? s.getRangeAt(0) : null;
+            const t = s.toString();
+            return { inBody: r != null && body != null && body.contains(r.startContainer) && body.contains(r.endContainer), first: t.includes("First paragraph line one,"), last: t.includes("The notes close the guide.") };
+        })()`);
+        const copy3 = await h.ev(`(() => {
+            const dt = new DataTransfer();
+            const ev = new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true });
+            ${MDC_DOC}?.querySelector("[data-md-doc-body] p")?.dispatchEvent(ev);
+            const t = dt.getData("text/plain"), html = dt.getData("text/html");
+            return { taken: ev.defaultPrevented, doc: t.includes("Second paragraph, the one the link names.") && t.includes("The notes close the guide."), noCard: !t.includes("Name the link's target.") && !html.includes("Name the link's target.") };
+        })()`);
+        await h.shot("cdp-shots/md-comments-select-all.png");
+        await h.ev(`getSelection().removeAllRanges()`);
+        rec("3b. a click focuses the Preview; Ctrl+A selects the document alone, and its copy leaves card 1's note out", focused && all.inBody && all.first && all.last && copy3.taken && copy3.doc && copy3.noCard, JSON.stringify({ focused, all, copy3 }));
 
         // 4. + on the first body row, Shift+click on the last (downward): one box after the table; while it holds
         // text, Send is disabled with the reason
@@ -41039,7 +41094,7 @@ const mdComments = {
         await h.ev(`[...${MDC_DOC}.querySelectorAll("a")].find((a) => a.textContent === "the other doc").click()`);
         const other = await polishWaitFor(h, `(${MDC_DOC}?.innerText ?? "").includes("The other doc's only paragraph.")`, 8000);
         await mdcSelect(h, "only paragraph");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "Say more here.");
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-rail-file] button[aria-label="Back"]')?.click()`);
@@ -41092,7 +41147,7 @@ const mdComments = {
         await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${MDC_AGENT}"]')`, 15000);
         await mdcOpenGuide(h);
         await mdcSelect(h, "the one the link names");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "Again.");
         const disabled = await h.ev(`!!${MDC_ASIDE}?.querySelector("[data-md-send]")?.disabled`);
@@ -41115,7 +41170,7 @@ const mdComments = {
         await ahReload(h);
         const opened12 = await mdcOpenGuide(h);
         await mdcSelect(h, "the one the link names");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "Copy me.");
         const noSend = await polishWaitFor(h, `!!${MDC_ASIDE}?.querySelector("[data-md-copy]") && !${MDC_ASIDE}?.querySelector("[data-md-send]")`, 3000);
@@ -41151,7 +41206,7 @@ const mdComments = {
         await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${MDC_AGENT}"]')`, 15000);
         const opened14 = await mdcOpenGuide(h);
         await mdcSelect(h, "the one the link names");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "First note.");
         await mdcPlus(h, mdcRow("Quick"), false);
@@ -41176,7 +41231,7 @@ const mdComments = {
         await mdcPlus(h, mdcRow("Goal"), false);
         await mdcType(h, "Half a thought");
         await mdcSelect(h, "the one the link names");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         const mdcKeptBox = `(() => { const b = ${MDC_DOC}?.querySelectorAll("[data-md-box]") ?? []; const t = b[0]?.querySelector("textarea"); return b.length === 1 && b[0].innerText.includes("docs/guide.md:14") && t?.value === "Half a thought" && document.activeElement === t; })()`;
         const kept = await polishWaitFor(h, mdcKeptBox, 3000);
@@ -41194,7 +41249,7 @@ const mdComments = {
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-rail-file] button[aria-label="Back"]')?.click()`);
         await polishWaitFor(h, `(${MDC_DOC}?.innerText ?? "").includes("The other doc's only paragraph.")`, 8000);
         await mdcSelect(h, "only paragraph");
-        await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         const viaComment = await polishWaitFor(h, mdcKeptBox, 8000);
         await railTabsKey(h, "Escape", "Escape", 27);
@@ -41408,40 +41463,33 @@ const fileQuote = {
             rec("0. the fixture agent is in the roster", false, ctx.arrangeError ?? "not in the roster");
             return steps;
         }
-        const quoteBtn = `${MDC_DOC}?.querySelector("[data-md-quote]")`;
+        const quotable = `${MDC_DOC}?.querySelector("[data-md-sel]")?.hasAttribute("data-md-quotable") === true`;
 
-        // 1. a selection in Preview floats Quote beside Comment
+        // 1. a Preview selection floats nothing; its right-click menu holds Quote in chat, with its q key
         const opened = await mdcOpenGuide(h);
         const boxed = await fqRegisterBox(h);
         await mdcSelect(h, "the one the link names");
-        const floated = await polishWaitFor(h, `!!${quoteBtn} && !!${MDC_DOC}?.querySelector("[data-md-comment]")`, 5000);
-        const side = await h.ev(`(() => {
-            const q = ${quoteBtn}?.getBoundingClientRect(), c = ${MDC_DOC}?.querySelector("[data-md-comment]")?.getBoundingClientRect();
-            return q && c ? { beside: Math.abs(q.top - c.top) <= 1 && q.left >= c.right, kbd: ${quoteBtn}.innerText } : null;
-        })()`);
+        const selected = await polishWaitFor(h, `${mdcSel} === "9-9" && ${quotable}`, 5000);
+        const menu1 = await mdcMenu(h);
+        const qKey = await h.ev(`document.querySelector("[data-context-menu] [data-md-menu-quote]")?.innerText ?? ""`);
         await h.shot("cdp-shots/file-quote-preview.png");
-        rec("1. a Preview selection floats Quote (with its q key) beside Comment", opened && boxed && floated && side?.beside === true && /q/i.test(side?.kbd ?? ""), JSON.stringify({ opened, boxed, floated, side }));
+        rec("1. a right-click on a Preview selection offers Comment, Quote in chat (with its q key) and Copy", opened && boxed && selected && JSON.stringify(menu1) === JSON.stringify(["Comment", "Quote in chat", "Copy"]) && /q/i.test(qKey), JSON.stringify({ opened, boxed, selected, menu1, qKey }));
 
-        // 2. q puts the location line and the quote into the box, the caret line under it, and clears the selection
+        // 2. q in the open menu runs its Quote in chat: the location line and the quote go into the box, the caret line
+        // under it, and the selection is cleared
         await railTabsKey(h, "q", "KeyQ", 81);
         const box2 = await h.ev(FQ_BOX);
-        const cleared2 = await h.ev(`getSelection().isCollapsed && !${quoteBtn}`);
+        const cleared2 = await h.ev(`getSelection().isCollapsed && ${mdcSel} === null && ${MDC_MENU_ROWS}.length === 0`);
         const want2 = "docs/guide.md:9\n> the one the link names\n\n";
-        rec("2. q quotes it as docs/guide.md:9 then > lines, a blank line under it, the selection cleared", box2.text === want2 && box2.replaced === 1 && cleared2, JSON.stringify({ box2, cleared2 }));
+        rec("2. the menu's Quote in chat (its q) quotes it as docs/guide.md:9 then > lines, a blank line under it, the selection cleared and the menu closed", box2.text === want2 && box2.replaced === 1 && cleared2, JSON.stringify({ box2, cleared2 }));
 
-        // 3. the Quote button on a two-line paragraph names its lines, under the first quote
+        // 3. q on a selection, with no menu open, quotes a two-line paragraph under its lines, under the first quote
         await mdcSelect(h, "still the first paragraph.");
-        await polishWaitFor(h, `!!${quoteBtn}`, 5000);
-        const at = await mdcCenter(h, quoteBtn);
-        if (at != null) {
-            await railTabsMouse(h, "mouseMoved", at.x, at.y, { button: "none" });
-            await railTabsMouse(h, "mousePressed", at.x, at.y);
-            await railTabsMouse(h, "mouseReleased", at.x, at.y);
-            await railTabsNap(300);
-        }
+        await polishWaitFor(h, `${mdcSel} !== null`, 5000);
+        await railTabsKey(h, "q", "KeyQ", 81);
         const box3 = await h.ev(FQ_BOX);
         const want3 = want2 + "docs/guide.md:6-7\n> still the first paragraph.\n\n";
-        rec("3. the Quote button quotes a paragraph's span (:6-7) under the first quote", box3.text === want3, JSON.stringify({ box3 }));
+        rec("3. q quotes a paragraph's span (:6-7) under the first quote", box3.text === want3, JSON.stringify({ box3 }));
 
         // 4. Source: Alt+Q on a selection quotes its lines and text; the action is in the editor's menu
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-md-mode="source"]')?.click()`);
@@ -41461,12 +41509,14 @@ const fileQuote = {
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-md-mode="preview"]')?.click()`);
         await polishWaitFor(h, `!!${MDC_DOC}`, 8000);
         await mdcSelect(h, "the one the link names");
-        const commentOnly = await polishWaitFor(h, `!!${MDC_DOC}?.querySelector("[data-md-comment]") && !${quoteBtn}`, 5000);
+        const unquotable = await polishWaitFor(h, `${mdcSel} !== null && !${quotable}`, 5000);
         await railTabsKey(h, "q", "KeyQ", 81);
         const box5 = await h.ev(FQ_BOX);
+        const menu5 = await mdcMenu(h);
         await h.shot("cdp-shots/file-quote-no-box.png");
+        await railTabsKey(h, "Escape", "Escape", 27);
         await h.ev(`getSelection().removeAllRanges()`);
-        rec("5. with no chat box, a selection floats Comment only, and q / Alt+Q quote nothing", gone && commentOnly && box5.text === want4, JSON.stringify({ gone, commentOnly, box5 }));
+        rec("5. with no chat box, q / Alt+Q quote nothing, and the right-click menu has no Quote in chat", gone && unquotable && box5.text === want4 && JSON.stringify(menu5) === JSON.stringify(["Comment", "Copy"]), JSON.stringify({ gone, unquotable, box5, menu5 }));
         return steps;
     },
     async teardown(h, ctx) {

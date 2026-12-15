@@ -2,21 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The File tab's Preview of a markdown file and the gestures that comment on it
-// (docs/superpowers/specs/2026-10-06-md-comments-design.md): a selection's floating Comment (or c), the gutter + with
-// Shift+click for a range, and an image's Comment. It reads the rendered blocks' line stamps (rehype-srclines.ts),
-// measures them for the marks and buttons, and hosts cards through MdDocContext; which lines a gesture means and
-// which block a card hangs after is mdcomments.ts. Beside Comment, Quote (or q) puts the selection into the agent's chat
-// box under its file and lines (chatquote.ts quoteFileInChat), while the agent has a chat box. A board's panel
+// (docs/superpowers/specs/2026-10-06-md-comments-design.md): a selection's c, the gutter + with Shift+click for a range,
+// and an image's Comment. It reads the rendered blocks' line stamps (rehype-srclines.ts), measures them for the marks
+// and buttons, and hosts cards through MdDocContext; which lines a gesture means and which block a card hangs after is
+// mdcomments.ts. Beside c, q puts the selection into the agent's chat box under its file and lines (chatquote.ts
+// quoteFileInChat), while the agent has a chat box. Nothing floats over a selection: a right-click on it opens a menu
+// of Comment, Quote in chat (while there is a chat box) and Copy, which shows the two keys. A board's panel
 // (railowner.ts) is no agent's: its document reads, links and ticks task boxes, and takes no comment or quote.
 // The reading itself (the scroller, the frontmatter card, the rendered text, the saved place) is MdDocCore, which the
 // file window's Preview uses without any of this; MdDoc renders it and hangs the comments, the outline rail and Focus
 // read on its seams.
 
+import { contextMenuAtom } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
-import { formatChordString } from "@/util/keysym";
+import { isMacOS } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { MessageSquarePlus, Plus, TextQuote } from "lucide-react";
+import { Copy, MessageSquarePlus, Plus, TextQuote } from "lucide-react";
 import {
     useCallback,
     useEffect,
@@ -53,19 +55,45 @@ import {
     type MdTarget,
 } from "./mdcomments";
 import { mdCommentAtom, openBox, setBoxRange } from "./mdcommentstore";
-import { MD_GUTTER, MD_OWN_NODES, MdDocCore, toBlock } from "./mddoccore";
+import { docSelectionText, MD_GUTTER, MD_OWN_NODES, MdDocCore, toBlock } from "./mddoccore";
 
-const FLOAT_BTN_BASE =
-    "flex cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-0 bg-accent px-[10px] py-[5px] text-[12.5px] font-semibold leading-[1.2] text-background shadow-popover-sm hover:bg-accenthover";
-const FLOAT_BTN = "absolute z-10 " + FLOAT_BTN_BASE;
-const KBD = "rounded-[4px] bg-background/20 px-[5px] font-mono text-[10.5px]";
-// the floating Comment button's height (FLOAT_BTN's padding and line), to set it above the selection
-const SEL_BTN_H = 26;
+// an image's Comment, in its top-right corner
+const FLOAT_BTN =
+    "absolute z-10 flex cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-0 bg-accent px-[10px] py-[5px] text-[12.5px] font-semibold leading-[1.2] text-background shadow-popover-sm hover:bg-accenthover";
+// how far off a selection's line box a right-click still lands on it
+const ON_SEL_PAD = 4;
 
 interface Overlay {
     top: number;
     height: number;
     lines: string;
+}
+
+// the selection a comment or a quote acts on: `text` exactly what was selected (docSelectionText), `quotable` the agent
+// has a chat box to take it
+interface Picked {
+    target: MdTarget;
+    text: string;
+    quotable: boolean;
+}
+
+// the current selection's text, when a press at `at` lands on one of its line boxes; with no press (the menu key, whose
+// point is the browser's guess), wherever it is
+function selectedAt(root: HTMLElement, at: { x: number; y: number } | null): string | null {
+    const s = window.getSelection();
+    if (s == null || s.isCollapsed || s.rangeCount === 0) {
+        return null;
+    }
+    const on =
+        at == null ||
+        Array.from(s.getRangeAt(0).getClientRects()).some(
+            (r) =>
+                at.x >= r.left - ON_SEL_PAD &&
+                at.x <= r.right + ON_SEL_PAD &&
+                at.y >= r.top - ON_SEL_PAD &&
+                at.y <= r.bottom + ON_SEL_PAD
+        );
+    return on ? docSelectionText(root, s) : null;
 }
 
 // Shows the agent's open comment box with the caret in it (spec item 11): `shownAbs` is the file the File tab shows.
@@ -123,14 +151,10 @@ export function MdDoc({
     const blocks = useMemo(() => els.map(toBlock), [els]);
     const [hover, setHover] = useState<{ index: number; top: number } | null>(null);
     const [hoverImg, setHoverImg] = useState<number | null>(null);
-    // `text`: exactly what was selected, for a quote; `quotable`: the agent has a chat box to take it
-    const [sel, setSel] = useState<{
-        target: MdTarget;
-        text: string;
-        quotable: boolean;
-        top: number;
-        left: number;
-    } | null>(null);
+    // the selection's target, while the document holds one; its text is read when a gesture takes it
+    const [sel, setSel] = useState<Omit<Picked, "text"> | null>(null);
+    const selRef = useRef(sel);
+    selRef.current = sel;
     const [geo, setGeo] = useState<{
         marks: (Overlay & { kind: string })[];
         bars: Overlay[];
@@ -192,8 +216,8 @@ export function MdDoc({
         return () => ro.disconnect();
     }, [els, blocks, hitIndex, box, fileComments]);
 
-    // the selection's target (mdcomments.ts selectionTarget, from the body's blocks it touches) and where its Comment
-    // button floats. A selection inside a card or the box (copying your own note) is not one.
+    // the selection's target (mdcomments.ts selectionTarget, from the body's blocks it touches). A selection inside a
+    // card or the box (copying your own note) is not one.
     useEffect(() => {
         if (!talks) {
             return;
@@ -213,26 +237,8 @@ export function MdDoc({
                 return;
             }
             const touched = els.flatMap((el, i) => (range.intersectsNode(el) ? [i] : []));
-            const selected = s.toString();
-            const target = selectionTarget(blocks, touched, selected);
-            if (target == null) {
-                setSel(null);
-                return;
-            }
-            // above the selection's first line, at its start (top-left); under its last line when the document has
-            // no room above
-            const r = range.getBoundingClientRect();
-            const first = Array.from(range.getClientRects()).find((x) => x.width > 0) ?? r;
-            const base = root.getBoundingClientRect();
-            const above = first.top - base.top - SEL_BTN_H - 6;
-            const quotable = hasChatBox(owner);
-            setSel({
-                target,
-                text: selected,
-                quotable,
-                top: above >= 0 ? above : r.bottom - base.top + 6,
-                left: Math.min(Math.max(first.left - base.left, 8), base.width - (quotable ? 240 : 150)),
-            });
+            const target = selectionTarget(blocks, touched, s.toString());
+            setSel(target == null ? null : { target, quotable: hasChatBox(owner) });
         };
         document.addEventListener("selectionchange", update);
         return () => document.removeEventListener("selectionchange", update);
@@ -248,26 +254,89 @@ export function MdDoc({
     };
     const at = { file: fileRef.abs, root: fileRef.root };
 
-    const commentSelection = () => {
-        if (sel == null) {
-            return;
-        }
-        opened(openBox(owner, { ...at, ...sel.target }));
+    const commentOn = (p: Omit<Picked, "text">) => {
+        opened(openBox(owner, { ...at, ...p.target }));
         window.getSelection()?.removeAllRanges();
         setSel(null);
     };
 
     // the lines are the touched blocks' span (half a paragraph names the paragraph), the text exactly what was selected
-    const quoteSelection = () => {
-        if (sel == null || !sel.quotable) {
+    const quoteOn = (p: Picked) => {
+        if (!p.quotable) {
             return;
         }
-        const from = { path: quotePath(fileRef, cwd), startLine: sel.target.startLine, endLine: sel.target.endLine };
-        if (quoteFileInChat(owner, sel.text, from)) {
+        const from = { path: quotePath(fileRef, cwd), startLine: p.target.startLine, endLine: p.target.endLine };
+        if (quoteFileInChat(owner, p.text, from)) {
             window.getSelection()?.removeAllRanges();
             setSel(null);
         }
     };
+
+    // the right-click menu reads them when it opens, so it acts with this render's file and box
+    const actRef = useRef({ commentOn, quoteOn });
+    actRef.current = { commentOn, quoteOn };
+
+    // A right-click on the selection opens Comment, Quote in chat and Copy, each acting on the selection as it was at
+    // the press: WebKit selects the word under a right-click before the menu opens, so a press off the selection must
+    // not read as one on it. A press off it opens nothing (the cockpit drops the native menu).
+    useEffect(() => {
+        const root = contentRef.current;
+        if (!talks || root == null) {
+            return;
+        }
+        // undefined: no press seen (the menu key), so the selection as it is now counts, wherever it is
+        let held: Picked | null | undefined;
+        const pickAt = (at: { x: number; y: number } | null): Picked | null => {
+            const cur = selRef.current;
+            const text = cur != null ? selectedAt(root, at) : null;
+            return cur != null && text != null && text.trim() !== "" ? { ...cur, text } : null;
+        };
+        const onDown = (e: globalThis.MouseEvent) => {
+            const opens = e.button === 2 || (e.button === 0 && e.ctrlKey && isMacOS());
+            held = opens ? pickAt({ x: e.clientX, y: e.clientY }) : undefined;
+        };
+        const onMenu = (e: globalThis.MouseEvent) => {
+            const p = held !== undefined ? held : pickAt(null);
+            held = undefined;
+            if (p == null) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            const items: ContextMenuItem[] = [
+                {
+                    label: "Comment",
+                    accel: "c",
+                    icon: <MessageSquarePlus size={15} />,
+                    click: () => actRef.current.commentOn(p),
+                    attrs: { "data-md-menu-comment": "" },
+                },
+            ];
+            if (p.quotable) {
+                items.push({
+                    label: "Quote in chat",
+                    accel: "q",
+                    icon: <TextQuote size={15} />,
+                    click: () => actRef.current.quoteOn(p),
+                    attrs: { "data-md-menu-quote": "" },
+                });
+            }
+            items.push({
+                label: "Copy",
+                accel: "Cmd:c",
+                icon: <Copy size={15} />,
+                click: () => void navigator.clipboard.writeText(p.text),
+                attrs: { "data-md-menu-copy": "" },
+            });
+            globalStore.set(contextMenuAtom, { items, x: e.clientX, y: e.clientY, compact: true });
+        };
+        root.addEventListener("mousedown", onDown, true);
+        root.addEventListener("contextmenu", onMenu);
+        return () => {
+            root.removeEventListener("mousedown", onDown, true);
+            root.removeEventListener("contextmenu", onMenu);
+        };
+    }, [talks]);
 
     const plus = (index: number, shift: boolean) => {
         const from = state.box?.file === fileRef.abs ? state.box.anchor : undefined;
@@ -319,14 +388,16 @@ export function MdDoc({
         if (e.ctrlKey || e.metaKey || e.altKey || sel == null || e.target instanceof HTMLTextAreaElement) {
             return;
         }
+        const s = window.getSelection();
+        const root = contentRef.current;
         if (e.key === "c") {
             e.preventDefault();
             e.stopPropagation();
-            commentSelection();
-        } else if (e.key === "q" && sel.quotable) {
+            commentOn(sel);
+        } else if (e.key === "q" && sel.quotable && s != null && root != null) {
             e.preventDefault();
             e.stopPropagation();
-            quoteSelection();
+            quoteOn({ ...sel, text: docSelectionText(root, s) });
         }
     };
 
@@ -399,7 +470,14 @@ export function MdDoc({
                 onKeyDown={onKeyDown}
                 onBlocks={setEls}
                 overlay={
-                    <div data-md-overlay aria-hidden className="pointer-events-none absolute inset-0">
+                    // data-md-sel: the lines a selection's c, q or right-click would take, while there is one
+                    <div
+                        data-md-overlay
+                        data-md-sel={sel != null ? `${sel.target.startLine}-${sel.target.endLine}` : undefined}
+                        data-md-quotable={sel?.quotable === true ? "" : undefined}
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0"
+                    >
                         {geo.marks.map((m) => (
                             <div
                                 key={m.kind}
@@ -461,40 +539,6 @@ export function MdDoc({
                                 Comment
                             </button>
                         ))}
-                        {sel != null ? (
-                            <div
-                                data-md-overlay
-                                className="absolute z-10 flex gap-1.5"
-                                style={{ top: sel.top, left: sel.left }}
-                                // keep the selection: a press would otherwise collapse it before the click
-                                onMouseDown={(e) => e.preventDefault()}
-                            >
-                                <button
-                                    type="button"
-                                    data-md-comment
-                                    title={`Comment on the selection (${formatChordString("c")})`}
-                                    onClick={commentSelection}
-                                    className={FLOAT_BTN_BASE}
-                                >
-                                    <MessageSquarePlus size={13} strokeWidth={2.2} aria-hidden />
-                                    Comment
-                                    <span className={KBD}>{formatChordString("c")}</span>
-                                </button>
-                                {sel.quotable ? (
-                                    <button
-                                        type="button"
-                                        data-md-quote
-                                        title={`Quote the selection in the chat box (${formatChordString("q")})`}
-                                        onClick={quoteSelection}
-                                        className={FLOAT_BTN_BASE}
-                                    >
-                                        <TextQuote size={13} strokeWidth={2.2} aria-hidden />
-                                        Quote
-                                        <span className={KBD}>{formatChordString("q")}</span>
-                                    </button>
-                                ) : null}
-                            </div>
-                        ) : null}
                     </>
                 }
             >

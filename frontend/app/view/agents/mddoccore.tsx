@@ -8,15 +8,21 @@
 // seams below (`overlay`, `floating`, `children`, the handlers, `onBlocks`, `blockAfter`). It must not import the
 // agents view or chat (the file window's page walks its static imports and fails on them), so keep it to the renderer,
 // the frontmatter pieces, filescroll.ts and the pure parts of mdcomments.ts.
+//
+// Ctrl+A (⌘A on a Mac) in a focused Preview selects the document alone, not the whole app; a copy of a selection that
+// runs over what MdDoc hangs on the document (a comment card, the open box, a button) leaves those out
+// (docSelectionText), so a copied document is the document.
 
 import { Markdown } from "@/app/element/markdown";
 import { splitFrontmatter } from "@/app/view/code/codefrontmatter";
 import { FrontmatterCard } from "@/app/view/code/frontmattercard";
+import { isMacOS } from "@/util/platformutil";
 import {
     useLayoutEffect,
     useMemo,
     useRef,
     useState,
+    type ClipboardEvent,
     type KeyboardEvent,
     type MouseEvent,
     type ReactNode,
@@ -38,6 +44,44 @@ function lineOf(el: Element): { start: number; end: number } {
 export function toBlock(el: Element): MdBlock {
     const src = el.getAttribute("data-md-src");
     return { kind: blockKind(el.tagName), ...lineOf(el), ...(src != null ? { src } : {}) };
+}
+
+// what the File tab hung on the document that the range runs over, unless the range lies wholly inside it (copying a
+// card's own note is copying the note)
+function ownNodesIn(root: HTMLElement, range: Range): HTMLElement[] {
+    return [...root.querySelectorAll<HTMLElement>(MD_OWN_NODES)].filter(
+        (el) => range.intersectsNode(el) && !el.contains(range.commonAncestorContainer)
+    );
+}
+
+/** The selected text of the document under `root`, as the browser would copy it, without the cards, box and buttons
+ *  the File tab hung on it: they are hidden while the selection is read (one synchronous read, nothing paints), and
+ *  the scroller is put back where it was, since a shorter document clamps it near the end. */
+export function docSelectionText(root: HTMLElement, s: Selection): string {
+    const own = s.rangeCount > 0 ? ownNodesIn(root, s.getRangeAt(0)) : [];
+    if (own.length === 0) {
+        return s.toString();
+    }
+    const scroller = root.closest<HTMLElement>("[data-md-doc]");
+    const top = scroller?.scrollTop;
+    const was = own.map((el) => el.style.display);
+    own.forEach((el) => (el.style.display = "none"));
+    try {
+        return s.toString();
+    } finally {
+        own.forEach((el, i) => (el.style.display = was[i]));
+        if (scroller != null && top != null) {
+            scroller.scrollTop = top;
+        }
+    }
+}
+
+function editableTarget(t: EventTarget | null): boolean {
+    return (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+    );
 }
 
 export interface MdDocCoreProps {
@@ -183,13 +227,49 @@ export function MdDocCore({
         scrolledTo.current = fileRef;
     }, [hitIndex, els, fileRef, line]);
 
+    // Ctrl+A selects the document's own text (the rendered body, under its frontmatter card), never a box being typed in
+    const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+        const mod = isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+        if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a" && !editableTarget(e.target)) {
+            const body = content.current?.querySelector("[data-md-doc-body]");
+            if (body != null) {
+                e.preventDefault();
+                e.stopPropagation();
+                window.getSelection()?.selectAllChildren(body);
+                return;
+            }
+        }
+        onKeyDown?.(e);
+    };
+
+    // a copy over a card or a button takes the document's text without them; any other copy is the browser's own
+    const onCopy = (e: ClipboardEvent<HTMLDivElement>) => {
+        const root = content.current;
+        const s = window.getSelection();
+        if (root == null || s == null || s.isCollapsed || s.rangeCount === 0) {
+            return;
+        }
+        const range = s.getRangeAt(0);
+        if (ownNodesIn(root, range).length === 0) {
+            return;
+        }
+        const frag = range.cloneContents();
+        frag.querySelectorAll(MD_OWN_NODES).forEach((n) => n.remove());
+        const html = document.createElement("div");
+        html.append(frag);
+        e.preventDefault();
+        e.clipboardData.setData("text/plain", docSelectionText(root, s));
+        e.clipboardData.setData("text/html", html.innerHTML);
+    };
+
     return (
         <div ref={frameRef} className="relative flex min-h-0 flex-1 flex-col">
             <div
                 ref={scroller}
                 tabIndex={-1}
                 data-md-doc
-                onKeyDown={onKeyDown}
+                onKeyDown={keyDown}
+                onCopy={onCopy}
                 onScroll={onScroll}
                 className="min-h-0 flex-1 overflow-y-auto bg-background outline-none focus:ring-1 focus:ring-inset focus:ring-accent/40"
             >
