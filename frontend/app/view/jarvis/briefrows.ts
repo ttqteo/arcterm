@@ -31,6 +31,7 @@ import { CONDUCTOR_MARK, conductorReviewing, conductorWord } from "./conductorba
 import { headline, noteBody } from "./effortfeed";
 import type { ChunkTone, EffortCardModel } from "./effortmodel";
 import { unlistedProposals } from "./runreview";
+import type { ProjectGroup } from "./sessionideasmodel";
 
 export type LineTone = "ok" | "active" | "running" | "asking" | "error" | "muted" | "faint";
 export type LineTarget = { queue: QueueOpenTarget } | { oref: string } | { runQueue: string } | null;
@@ -1006,6 +1007,12 @@ export function sessionScanMeta(data: SessionIdeasData): string {
         scan != null && scan.tokens > 0 ? `${formatTokens(scan.tokens)} tokens` : "",
         data.nextscants > 0 ? `next by ${dayName(data.nextscants)}` : "",
     ]);
+}
+
+/** A project group's head in the region, after its name: how many ideas wait in it ("1397 ideas") and the day its newest
+ *  was found ("newest Dec 14"). */
+export function ideaGroupHead(group: ProjectGroup): { count: string; newest: string } {
+    return { count: plural(group.rows.length, "idea"), newest: `newest ${dayName(group.newest)}` };
 }
 
 /** The progress of a scan that runs: the session being read (done + 1, never past the total) and the bar's percent. */
