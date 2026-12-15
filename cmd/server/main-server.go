@@ -184,18 +184,18 @@ func startConfigWatcher() error {
 	return nil
 }
 
-// devTelegramAPIBase is the Bot API address the CDP scenario's fake server answers on. Only the test harnesses'
-// dev app (ARC_DEV_NO_GLOBAL_INSTALL) reads ARC_TELEGRAM_API_BASE: a packaged build never does, so a stray variable
-// cannot send an ask, or the bot token, anywhere but Telegram.
-func devTelegramAPIBase() string {
+// devEndpoint is the address of a fake server a CDP scenario answers on, read from envVar. Only the test harnesses'
+// dev app (ARC_DEV_NO_GLOBAL_INSTALL) reads it: a packaged build never does, so a stray variable cannot send an ask,
+// a bot token or a Claude token anywhere but where it belongs. what names the endpoint in the log line.
+func devEndpoint(envVar, what string) string {
 	if !wavebase.NoGlobalInstall() {
 		return ""
 	}
-	base := os.Getenv("ARC_TELEGRAM_API_BASE")
-	if base != "" {
-		log.Printf("telegram: Bot API base is %s (ARC_TELEGRAM_API_BASE)\n", base)
+	u := os.Getenv(envVar)
+	if u != "" {
+		log.Printf("%s is %s (%s)\n", what, u, envVar)
 	}
-	return base
+	return u
 }
 
 // startTelebot builds the Telegram bot (pkg/telebot): it sends a pending ask to the paired chat and delivers the
@@ -244,7 +244,7 @@ func startTelebot() {
 				"telegram:chatid": strconv.FormatInt(chatID, 10), "telegram:chatname": name,
 			})
 		},
-		APIBase: devTelegramAPIBase(),
+		APIBase: devEndpoint("ARC_TELEGRAM_API_BASE", "telegram: Bot API base"),
 		Tick:    2 * time.Second,
 	})
 }
@@ -479,6 +479,10 @@ func grabAndRemoveEnvVars() error {
 	}
 	// before the config hook's first ApplyEnv, so Default can put back what wavesrv was started with
 	claudeaccount.CaptureInherited()
+	// after CacheAndRemoveEnvVars, which fills the NoGlobalInstall cache the helper reads
+	if u := devEndpoint("ARC_CLAUDE_TOKEN_CHECK_URL", "claude account: token check endpoint"); u != "" {
+		claudeaccount.SetCheckEndpoint(u)
+	}
 
 	// Remove WAVETERM env vars that leak from prod => dev
 	os.Unsetenv("WAVETERM_CLIENTID")
