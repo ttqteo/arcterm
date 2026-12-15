@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- The panel icon of the Agent list button in the app bar sits centered in its focus ring and hover.
+
 ## 1.18.30 — 2026-12-15
 
 ### Changed
