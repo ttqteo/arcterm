@@ -19,6 +19,7 @@ type BoardCommands interface {
 	BoardRerouteCommand(ctx context.Context, data CommandBoardTurnData) error
 	BoardAnswerInboxCommand(ctx context.Context, data CommandBoardRefData) ([]BoardAnswer, error)
 	BoardAnswerAckCommand(ctx context.Context, data CommandBoardAnswerAckData) error
+	BoardAnswerSendCommand(ctx context.Context, data CommandBoardAnswerSendData) error
 	BoardUndoBeginCommand(ctx context.Context, data CommandBoardRefData) (*BoardUndo, error)
 	BoardUndoDoneCommand(ctx context.Context, data CommandBoardUndoDoneData) error
 	BoardAgentDrawCommand(ctx context.Context, data CommandBoardAgentDrawData) (*BoardAgentDrawRtnData, error)
@@ -107,6 +108,18 @@ type CommandBoardAskData struct {
 	On          string   `json:"on,omitempty"` // the selected shapes' labels
 	SelectedIds []string `json:"selectedids,omitempty"`
 	DrawingId   string   `json:"drawingid,omitempty"` // the drawing in view when the line was asked
+}
+
+// CommandBoardAnswerSendData is an answer the person typed into an answer box on the board (BoardAnswerSendCommand): the
+// box (ShapeId) in its drawing (DrawingId), the question it asked and the person's words. It goes to the board's agent as a
+// board turn; no drawer turn runs.
+type CommandBoardAnswerSendData struct {
+	Project   string `json:"project"`
+	BoardId   string `json:"boardid"`
+	ShapeId   string `json:"shapeid"`
+	DrawingId string `json:"drawingid,omitempty"`
+	Question  string `json:"question"`
+	Words     string `json:"words"`
 }
 
 type CommandBoardAnswerAckData struct {
@@ -233,12 +246,14 @@ type BoardUndo struct {
 }
 
 // BoardTurn is one line and what became of it. Kind: ask (yours: drawn or forwarded) | request (the agent's
-// wsh board draw: drawn or failed). State: waiting | answering | answered | forwarded | failed | stopped.
+// wsh board draw: drawn or failed) | answer (yours, typed into an answer box: forwarded to the agent, never drawn).
+// State: waiting | answering | answered | forwarded | failed | stopped.
 type BoardTurn struct {
 	ID          string        `json:"id"`
 	Ts          int64         `json:"ts"`
 	Kind        string        `json:"kind"`
-	Question    string        `json:"question,omitempty"`
+	Question    string        `json:"question,omitempty"` // an answer turn: the person's words
+	AnswerTo    string        `json:"answerto,omitempty"` // an answer turn: the question its answer box asked; empty on every other turn
 	On          string        `json:"on,omitempty"`
 	SelectedIds []string      `json:"selectedids,omitempty"`
 	DrawingId   string        `json:"drawingid,omitempty"` // kept for Retry, Draw instead and Send to agent
@@ -282,6 +297,9 @@ type BoardAnswer struct {
 	// Title is a new drawing's frame name; DrawingId is the frame an edit changes, empty for a new drawing.
 	Title     string `json:"title,omitempty"`
 	DrawingId string `json:"drawingid,omitempty"`
+	// Style is the look the drawing lands in: "clean" | "hand-drawn". Empty: a new drawing is hand-drawn, an edit keeps its
+	// frame's.
+	Style string `json:"style,omitempty"`
 	// Model marks the frame this answer lands in (new or edited) as the board's model frame: set when the turn asked for
 	// it and the board has none.
 	Model bool  `json:"model,omitempty"`

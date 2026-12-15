@@ -39,6 +39,7 @@ const (
 	// BoardTurn.Kind
 	KindAsk     = "ask"     // the person's line: drawn, or flagged as a question for the agent
 	KindRequest = "request" // the agent's own request (wsh board draw): drawn, or failed
+	KindAnswer  = "answer"  // the person's answer typed into an answer box: forwarded to the agent, never drawn
 
 	// BoardTurn.State
 	StateWaiting   = "waiting"   // queued behind the turn that is running
