@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
   Brainstorm tab. Before, Chat showed only a line that sent you to the tab.
 - In the Agent list, a row's checkbox shows only when you point at the row's left end. Pointing at the rest of the
   row keeps the agent's status mark in view.
+- arcterm's backend holds much less memory while Usage is open: about 190 MB for the all-time view, down from about
+  610 MB, and its 60-second refresh makes far less work for the garbage collector.
 
 ### Fixed
 
