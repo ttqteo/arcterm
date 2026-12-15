@@ -274,6 +274,65 @@ describe("historyRows: the History menu", () => {
         );
         expect(other.map((r) => r.undoable)).toEqual([false]);
     });
+
+    describe("marks: the shapes a press shows", () => {
+        const marksOf = (t: BoardTurn) => historyRows(talk([t]), drawings, NOW)[0].marks;
+
+        it("gives a new-format edit turn its added and changed shapes, untagged none", () => {
+            const edit = turn({
+                title: "wavesrv startup",
+                drawingid: "f1",
+                added: 2,
+                changed: 1,
+                shapeids: ["n", "n2", "b"],
+                marks: { added: ["n", "n2"], changed: ["b"] },
+            });
+            expect(marksOf(edit)).toEqual({ added: ["n", "n2"], changed: ["b"], untagged: [] });
+        });
+
+        it("reads a missing list of marks as empty", () => {
+            const addOnly = turn({ title: "wavesrv startup", drawingid: "f1", marks: { added: ["n"] } });
+            expect(marksOf(addOnly)).toEqual({ added: ["n"], changed: [], untagged: [] });
+            const changeOnly = turn({ title: "wavesrv startup", drawingid: "f1", marks: { changed: ["b"] } });
+            expect(marksOf(changeOnly)).toEqual({ added: [], changed: ["b"], untagged: [] });
+        });
+
+        it("gives a turn that marked nothing (`marks: {}`, a new drawing or a move) none, shapeids or not", () => {
+            const made = turn({ title: "Results", drawingid: "f2", added: 4, shapeids: ["a", "b"], marks: {} });
+            expect(marksOf(made)).toBeNull();
+            const both = turn({ title: "Results", drawingid: "f2", marks: { added: [], changed: [] } });
+            expect(marksOf(both)).toBeNull();
+        });
+
+        it("gives a turn from before the landing told them apart its shapeids, untagged", () => {
+            const old = turn({ title: "wavesrv startup", drawingid: "f1", added: 1, shapeids: ["a"] });
+            expect(marksOf(old)).toEqual({ added: [], changed: [], untagged: ["a"] });
+        });
+
+        it("gives a turn from before with no shapeids none", () => {
+            expect(marksOf(turn({ title: "wavesrv startup", drawingid: "f1", added: 1 }))).toBeNull();
+            expect(marksOf(turn({ title: "wavesrv startup", drawingid: "f1", shapeids: [] }))).toBeNull();
+        });
+
+        it("gives an undone turn none", () => {
+            const undone = turn({
+                title: "wavesrv startup",
+                drawingid: "f1",
+                undonets: NOW - 60_000,
+                shapeids: ["n"],
+                marks: { added: ["n"] },
+            });
+            expect(marksOf(undone)).toBeNull();
+        });
+
+        it("gives a turn that is not drawn none, and one whose drawing is gone none", () => {
+            const shape = { shapeids: ["n"], marks: { added: ["n"] } };
+            for (const state of ["waiting", "answering", "forwarded", "failed", "stopped"]) {
+                expect(marksOf(turn({ state, title: "wavesrv startup", drawingid: "f1", ...shape }))).toBeNull();
+            }
+            expect(marksOf(turn({ title: "Gone drawing", drawingid: "gone", ...shape }))).toBeNull();
+        });
+    });
 });
 
 describe("undoableTurn: the turn Undo takes back", () => {

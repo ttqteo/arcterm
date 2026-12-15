@@ -3,7 +3,8 @@
 
 // History in a board's header (the board cell's and Library → Boards'): a clock with the turn count that opens the
 // board's talk as a list, newest first, what each turn drew or asked, when, and how it went (historyRows). A press on a
-// drawn turn eases the canvas to its drawing, as its chip in the drawings row does, and closes the list; a row's tooltip
+// drawn turn eases the canvas to its drawing, as its chip in the drawings row does, and closes the list; it also asks the
+// canvas to mark the shapes the turn added or changed there (boardMarkAskAtom), when the row has some; a row's tooltip
 // holds the whole request. The board's latest drawn turn also has an Undo, which takes the whole turn back (boardapplier.ts
 // undoBoardTurn) and leaves the row reading "undone". Stop and Retry are the status line's (boardstatus.tsx).
 
@@ -15,6 +16,7 @@ import { ChevronLeft, History, Undo2 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { undoBoardTurn } from "./boardapplier";
 import { useMenu } from "./boardheader";
+import { boardMarkAskAtom } from "./boardpointerstore";
 import { boardBackAtom, boardDrawingsAtom, boardPickAtom, goBack } from "./boardstore";
 import { historyRows, type TurnShown } from "./boardtalkmodel";
 
@@ -137,10 +139,17 @@ export function BoardHistory({ boardId, talk }: { boardId: string; talk: BoardTa
                                                     return;
                                                 }
                                                 setOpen(false);
-                                                globalStore.set(boardPickAtom(boardId), {
-                                                    drawingId: r.drawingId,
-                                                    ts: Date.now(),
-                                                });
+                                                const ts = Date.now();
+                                                // the ask first, so it is there when the canvas takes the pick: the
+                                                // canvas matches it to the pick by `ts`
+                                                if (r.marks != null) {
+                                                    globalStore.set(boardMarkAskAtom(boardId), {
+                                                        drawingId: r.drawingId,
+                                                        req: r.marks,
+                                                        ts,
+                                                    });
+                                                }
+                                                globalStore.set(boardPickAtom(boardId), { drawingId: r.drawingId, ts });
                                             }}
                                             className="flex min-w-0 flex-1 gap-2 px-3 py-1.5 text-left text-[12px] enabled:cursor-pointer"
                                         >

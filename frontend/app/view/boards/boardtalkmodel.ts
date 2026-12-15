@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What a board's talk says, for the board cell, Library → Boards and Chat's board card: a turn's shown state, the one
-// turn the status line under the canvas shows, the header's facts, and the one turn Undo can take back. Pure: no
-// React, no RPC.
+// turn the status line under the canvas shows, the header's facts, the one turn Undo can take back, and the shapes a
+// press on a History row marks (turnMarks). Pure: no React, no RPC.
+
+import { turnMarks, type MarkRequest } from "./boardmarks";
 
 // Past this long answering, a turn reads "Still answering" and offers Stop.
 export const SLOW_MS = 45_000;
@@ -115,6 +117,7 @@ export interface HistoryRow {
     drawingId: string | null; // the drawing a press on the row eases to, null when none on the board is its
     undoable: boolean; // the row Undo takes back: the board's latest drawn turn (undoableTurn)
     undone: boolean; // the turn was taken back
+    marks: MarkRequest | null; // the shapes a press marks on its drawing (turnMarks); null for a row that marks none
 }
 
 const HISTORY_STATE: Record<TurnShown, string> = {
@@ -169,6 +172,7 @@ export function historyRows(
     return [...(talk?.turns ?? [])].reverse().map((turn) => {
         const view = turnView(turn, now);
         const drawn = view.state === "drawn";
+        const drawingId = drawn ? turnDrawing(turn, drawings) : null;
         return {
             id: turn.id,
             time: talkTime(turn.answeredts || turn.ts, now),
@@ -178,9 +182,10 @@ export function historyRows(
             state: view.state,
             stateText: HISTORY_STATE[view.state],
             detail: drawn ? counts(turn) : view.state === "failed" ? (turn.reason ?? "") : "",
-            drawingId: drawn ? turnDrawing(turn, drawings) : null,
+            drawingId,
             undoable: undoable === turn.id,
             undone: !!turn.undonets,
+            marks: drawingId != null ? turnMarks(turn) : null,
         };
     });
 }
