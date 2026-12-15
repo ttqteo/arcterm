@@ -31,6 +31,13 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   rail's side chat answer, the compact transcript, an agent card's feed and the Jarvis lead's transcript. Each title has
   clear space above it (20px), the first line of a reply none; a memory card or a plan preview keeps its tight gaps.
   While a reply streams in, a bold line drops into place once its closing `**` arrives (no motion, by design).
+- [ ] (arcterm) **A markdown Preview's right-click menu and Ctrl+A** (`mddoc.tsx`, `mddoccore.tsx`, branch
+  `feat/md-select-menu`; typecheck and lint only, the `md-comments`, `file-quote`, `board-panel` and `file-window`
+  scenarios were updated but stopped before they ran). On an agent showing Chat, open a markdown file in its File tab
+  and select a phrase: nothing floats over it. Right-click the selection: a menu of Comment (c), Quote in chat (q) and
+  Copy; each does what it says. Right-click off the selection: no menu. Click the Preview, press Ctrl+A: only the
+  document is selected, not the tray or the rail; with a comment card in it, Ctrl+C pastes the document without the
+  card's note.
 - [ ] (arcterm) **Listen alone under a study reply, and its switch** (`StudyReply` in `chatstudyview.tsx`,
   `chatListenOnAtom` in `studylistenstore.ts`, `markArrivals` in `chatstudy.ts`, branch `feat/study-listen-only`; end
   state seen in the study-chat scenario, motion not traced). With English only on, send a message and wait for a reply

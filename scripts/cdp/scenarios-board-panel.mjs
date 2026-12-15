@@ -237,8 +237,9 @@ export default function (kit) {
                         rows: [...(board?.querySelectorAll("[data-rail-tree-row]") ?? [])].map((r) => r.getAttribute("data-rail-tree-row")),
                         file: board?.querySelector("[data-rail-file]")?.getAttribute("data-rail-file") ?? null,
                         agentOnly: {
-                            comment: inBoard("[data-md-comment]"),
-                            quote: inBoard("[data-md-quote]"),
+                            // an agent's panel marks a selection it takes for Comment (and Quote, with a chat box)
+                            comment: inBoard("[data-md-sel]"),
+                            quote: inBoard("[data-md-quotable]"),
                             plus: inBoard("[data-md-plus]"),
                             tray: inBoard("[data-md-tray]"),
                         },
@@ -399,7 +400,7 @@ export default function (kit) {
                     return row != null;
                 })()`);
                 await until(async () => (await state()).file != null);
-                // a selection in the Preview, which offers Comment and Quote on an agent's panel
+                // a selection in the Preview, which an agent's panel takes for Comment and Quote (c, q, right-click)
                 await until(async () =>
                     h.ev(`(() => {
                         const p = document.querySelector(${q(`${BOARD_PANEL} [data-md-doc-body] p`)});

@@ -305,8 +305,9 @@ const PREVIEW_PROBE = `(() => {
         heading: ${GUIDE_DRAWN},
         box: box ? { disabled: box.disabled, checked: box.checked } : null,
         plus: !!document.querySelector("[data-md-plus]"),
-        comment: !!document.querySelector("[data-md-comment]"),
-        quote: !!document.querySelector("[data-md-quote]"),
+        // the File tab's Preview marks a selection it takes for Comment and Quote; this one takes none
+        comment: !!document.querySelector("[data-md-sel]"),
+        quote: !!document.querySelector("[data-md-quotable]"),
         outline: !!document.querySelector("[data-outline-rail]"),
         focusRead: !!document.querySelector("[data-chat-focus-read-group], [data-chat-focus-read-toggle]"),
     };
@@ -612,8 +613,8 @@ export default function (kit) {
                 await run(S.preview, async () => {
                     const probe = () => win.ev(PREVIEW_PROBE);
                     const before = await probe();
-                    // a click on the box, and a selection over a paragraph (a Preview in Code or the File tab floats Comment
-                    // and Quote over it)
+                    // a click on the box, and a selection over a paragraph (the File tab's Preview takes one for Comment
+                    // and Quote)
                     await win.ev(`(() => {
                         const doc = ${DOC};
                         doc?.querySelector('input[type="checkbox"]')?.click();
