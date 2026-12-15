@@ -1,5 +1,7 @@
 # Ask in side chat ở right rail
 
+> **2026-12-15:** hai quyết định dưới đây bị thay bởi `2026-12-15-btw-side-chat-design.md`: transcript cắt 4.000 ký tự thành fork của session (sonnet chỉ còn khi không có fork), và một thread mỗi agent thành một chat mỗi câu hỏi.
+
 Hỏi riêng về một đoạn đang đọc trong Chat, ở một tab của right rail, mà agent chính không nhận thêm
 message nào.
 
