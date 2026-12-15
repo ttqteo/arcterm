@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **An Agent list row's checkbox shows only on the row's left end** (`PickSlot` in `agenttree.tsx`;
+  not run in the app). Point at an agent row's name: the status mark stays and no checkbox shows. Point at the row's
+  left end: the checkbox shows on a tinted square, and a click there picks the row. In select mode every row shows it.
+- [ ] (arcterm) **The Agent list button's panel icon sits centered** (`railmodebutton.tsx`; not run in the app). On
+  Agent, Tab to the panel icon right of the project filter: the focus ring and hover sit evenly around the icon.
 - [ ] (arcterm) **Chat keeps the Confirm the design card with the rail on Brainstorm** (`railPointerLine` in
   `chatbrainstorm.ts`; unit tests only, scenarios `chat-brainstorm-review` 1c and `brainstorm-rail-chat` 4 were updated
   but not run). Finish a brainstorm's design with the rail on its Brainstorm tab: Chat should show the Confirm card, not
