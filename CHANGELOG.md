@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- When a brainstorm's design is done, Chat shows the Confirm the design card again, even with the right rail on the
+  Brainstorm tab. Before, Chat showed only a line that sent you to the tab.
+
 ### Fixed
 
 - The panel icon of the Agent list button in the app bar sits centered in its focus ring and hover.

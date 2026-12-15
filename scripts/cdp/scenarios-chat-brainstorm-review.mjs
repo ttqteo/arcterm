@@ -30,12 +30,12 @@
 // A sub-step (2b, 4b, 9b…) is a button the lead's review asked to be clicked and its record asserted; it has its own shot
 // and its own assert, and starts by writing the state it needs, so a failed step does not take the next with it.
 //
-// The right rail: Chat draws the question card and the Confirm the design card only while the rail is closed or on another tab.
+// The right rail: Chat draws the question card only while the rail is closed or on another tab.
 // The first question of a brainstorm opens the rail on its Brainstorm tab, once, and while the rail shows that tab Chat draws one
-// line that points to it in place of those two cards ([data-chat-bscard-rail="question|confirm"]; docs/superpowers/specs/2026-12-14-
-// brainstorm-in-right-rail-design.md decisions 5 to 7, P7). The check card and the run card are never a line. So the steps keep
+// line that points to it in place of the card ([data-chat-bscard-rail="question"]; docs/superpowers/specs/2026-12-14-
+// brainstorm-in-right-rail-design.md decisions 5 to 7, P7). The Confirm, check and run cards are never a line. So the steps keep
 // reading the cards with the rail off Brainstorm (put() closes the rail once step 1's question has opened it), and step 1c is the
-// one that has the rail on Brainstorm and reads the line.
+// one that has the rail on Brainstorm and reads the line (and the Confirm card that stays).
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -708,8 +708,9 @@ export default function (kit) {
                 );
             });
 
-            // 1c. the rail on Brainstorm: Chat gives the question card and the Confirm the design card way to one line that points
-            // to the tab, and draws the cards again once the rail is closed or on another tab (decisions 5 and 6, P7)
+            // 1c. the rail on Brainstorm: Chat gives the question card way to one line that points to the tab, and draws the card
+            // again once the rail is closed or on another tab (decision 5, P7). The Confirm the design card stays a card beside
+            // the tab's Review the design (decision 6 as changed 2026-12-15)
             await run("1c. rail on Brainstorm: the pointer line", async (name) => {
                 const LINE = (kind) => `${layerOf(A)}?.querySelector('[data-chat-bscard-rail="${kind}"]')`;
                 const readLine = () =>
@@ -735,22 +736,22 @@ export default function (kit) {
                 const questionBack = await waitCard("question", "waiting");
                 await polishNap(400);
                 const questionAfter = await readLine();
-                // the design done with guesses to confirm (F2): the same rule for the Confirm the design card. The rail is put
-                // back on Brainstorm before F2 is written, so the Confirm card is never drawn on the way to its line: a card that
-                // mounts and leaves marks the guesses seen (chatbrainstormconfirm.tsx), and step 2 reads New on the unseen one
+                // the design done with guesses to confirm (F2): with the rail on Brainstorm the Confirm the design card is drawn
+                // and no line is. The card mounts once and stays into step 2: a card that mounts and leaves marks the guesses
+                // seen (chatbrainstormconfirm.tsx), and step 2 reads New on the unseen one
                 await showRailBrainstorm();
                 await writeBrainstorm(h, ctx, F2);
-                const confirmUp = await polishWaitFor(h, `${LINE("confirm")} != null`, WAIT_MS);
+                const confirmUp = await waitCard("confirm", "waiting");
                 await polishNap(600);
                 await scrollEnd();
                 const confirm = await readLine();
-                await shot("1c-pointer-line-confirm");
+                await shot("1c-confirm-card-rail-on-brainstorm");
                 await setRail(false);
                 const confirmBack = await waitCard("confirm", "waiting");
                 await polishNap(400);
                 const confirmAfter = await readLine();
                 rec(
-                    `${name}: with the rail on Brainstorm Chat draws [data-chat-bscard-rail="question"] ("Question 1 is open in the Brainstorm tab") and no question card, then [data-chat-bscard-rail="confirm"] ("The design is done: review it from the Brainstorm tab") and no Confirm card; with the rail closed each card is back and its line is gone`,
+                    `${name}: with the rail on Brainstorm Chat draws [data-chat-bscard-rail="question"] ("Question 1 is open in the Brainstorm tab") and no question card, and with the rail closed the card is back and the line is gone; once the design is done Chat draws the Confirm card and no line, with the rail on Brainstorm and closed`,
                     onTab &&
                         questionUp &&
                         question.tab === "brainstorm" &&
@@ -761,10 +762,9 @@ export default function (kit) {
                         questionBack &&
                         questionAfter.lines.length === 0 &&
                         confirmUp &&
-                        confirm.lines.length === 1 &&
-                        confirm.lines[0].kind === "confirm" &&
-                        confirm.lines[0].text.includes("The design is done: review it from the Brainstorm tab") &&
-                        !confirm.cards.includes("confirm") &&
+                        confirm.tab === "brainstorm" &&
+                        confirm.lines.length === 0 &&
+                        confirm.cards.includes("confirm") &&
                         confirmBack &&
                         confirmAfter.lines.length === 0,
                     { onTab, question, questionBack, questionAfter, confirm, confirmBack, confirmAfter }

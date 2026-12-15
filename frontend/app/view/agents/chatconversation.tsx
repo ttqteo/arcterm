@@ -1430,9 +1430,9 @@ export function ChatConversation({
     const convRuns = useConversationRuns(agent?.transcriptPath);
     const brainstormCard = brainstorm?.card;
     const brainstormRun = brainstormCard?.kind === "run" ? brainstormCard.runId : null;
-    // While the rail shows this agent's Brainstorm tab, a question that is the rail's (the talk phase, talkInRail) and the
-    // Confirm the design card give way to one line that points to it (railPointerLine); the check and run cards, and a
-    // card of an agent that exited, are drawn as ever
+    // While the rail shows this agent's Brainstorm tab, a question that is the rail's (the talk phase, talkInRail) gives
+    // way to one line that points to it (railPointerLine); the Confirm the design, check and run cards, and a card of an
+    // agent that exited, are drawn as ever
     const railOnBrainstorm = useRailShowsBrainstorm(agent?.id ?? "");
     const brainstormTalking =
         brainstorm?.state != null && talkInRail(shownBrainstormFile(brainstorm.state), brainstorm.state, exited);
