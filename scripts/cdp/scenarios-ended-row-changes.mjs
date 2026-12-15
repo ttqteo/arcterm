@@ -1,7 +1,8 @@
 // ended-row-changes: a finished row's Changes read the commit its work landed as (docs/superpowers/specs/
 // 2026-12-06-kael-sync-run-tab-picks-design.md, pick 5; Kael 37888e759 folded into the rail). kits is scenarios.mjs's
-// KAEL_KITS plus `run`: RUN_KIT, the dag seeding helpers; the fixture-run helpers are kits.jarvis's, the temp-repo `git`
-// kits.files's.
+// KAEL_KITS plus `run`: RUN_KIT, the dag seeding helpers; the fixture-run helpers (arrangeFixtureRun, waitForDispatch,
+// teardownFixtureRun and focusFixtureLead, which reloads onto the roster and clicks the lead's row) are kits.jarvis's, the
+// temp-repo `git` kits.files's.
 //
 // On a fixture run in a temp git repo: one squash commit M lands the two-task lane t-2 -> t-3 (t-2's counters.go, t-3's
 // stats.go), a later commit F adds docs. The tasks and their child runs are seeded (done and merged, each child run with
@@ -173,33 +174,6 @@ export default function (kits) {
         return created.run.id;
     }
 
-    // the lead's row once its run has nested it; clicked, so the Agent surface and its rail show the run
-    async function focusLead(h, ctx) {
-        await h.ev(`localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, "true")`);
-        await h.ev(`localStorage.removeItem(${JSON.stringify(RAIL_SECTIONS_KEY)})`);
-        await h.ev(`localStorage.removeItem(${JSON.stringify(TREE_COLLAPSED_KEY)})`);
-        await h.ev("location.reload()");
-        await polishWaitFor(h, `!!window.TabRpcClient && !!document.querySelector("nav button")`, 30000);
-        await h.goto("agent");
-        ctx.leadFocused = await h.ev(`(async () => {
-            const leadRow = () => {
-                const tree = document.querySelector("[data-agent-tree]");
-                const name = tree && [...tree.querySelectorAll("*")].find((d) => d.textContent.trim() === ${JSON.stringify(LEAD)} && d.children.length === 0);
-                return name ? name.closest("[data-agent-row]") : null;
-            };
-            for (let i = 0; i < 40; i++) {
-                const row = leadRow();
-                if (row && row.firstElementChild?.firstElementChild?.tagName.toLowerCase() === "svg") {
-                    row.click();
-                    return true;
-                }
-                await new Promise((r) => setTimeout(r, 250));
-            }
-            return false;
-        })()`);
-        await polishNap(1200);
-    }
-
     // focuses a row by its id, as the page's own model does, and opens the rail's Changes tab on it
     async function showChanges(h, id, until) {
         await focusAgent(h, id);
@@ -278,7 +252,8 @@ export default function (kits) {
                     { "t-2": done("t-2"), "t-3": done("t-3"), "t-4": done("t-4"), "t-5": { state: "verify-failed", attempts: 1 } }
                 );
                 ctx.runBase = (await waveService(h, "object", "GetObject", [`run:${ctx.runId}`]))?.basecommit ?? "";
-                await focusLead(h, ctx);
+                // the lead's row once its run has nested it, clicked so the Agent surface and its rail show the run
+                await kits.jarvis.focusFixtureLead(h, ctx, LEAD);
                 // the digest records M on the lane's tip, t-3, and none on t-4; it is read again once patched
                 ctx.patched = await patchDigest(
                     h,
