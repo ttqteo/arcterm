@@ -61,7 +61,7 @@ import {
     type MouseEvent as ReactMouseEvent,
     type PointerEvent as ReactPointerEvent,
 } from "react";
-import { answerBoxAt, commitAnswer, markSent, type AnswerSend } from "./boardanswerbox";
+import { answerBoxAt, commitAnswer, markSent, partUnder, type AnswerSend } from "./boardanswerbox";
 import { AnswerInput, type AnswerError } from "./boardanswerinput";
 import "./boardcanvas.css";
 import {
@@ -111,7 +111,6 @@ import {
     boardParts,
     lerpViewport,
     needsParts,
-    partAt,
     partOnView,
     partViewport,
     READ_ZOOM,
@@ -1704,7 +1703,14 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 {theme === "dark" ? <Sun size={14} strokeWidth={2} /> : <Moon size={14} strokeWidth={2} />}
             </button>
             <BoardBack boardId={boardId} />
-            {ready && part == null && !selecting ? <PartHover parts={parts} views={views} onPick={setPart} /> : null}
+            {ready && part == null && !selecting ? (
+                <PartHover
+                    parts={parts}
+                    views={views}
+                    elements={() => apiRef.current?.getSceneElements() ?? []}
+                    onPick={setPart}
+                />
+            ) : null}
             {ready ? (
                 <PointerGlow
                     boardId={boardId}
@@ -1735,17 +1741,25 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
 // through the view store, without re-rendering the canvas. Only the drawing itself (Excalidraw's canvas) or the label
 // counts as over a part: over the toolbar, the zoom buttons or a shape's style panel the label would cover the control.
 // While a shape is selected there is no label at all (BoardCanvas), as its style panel holds the corner it clamps to.
+// Over a live answer box there is none either (partUnder): on a small box the label would cover it and take the
+// double-click that opens its field, and its first press would ease the view away. The part stays readable from any other
+// point of it, and by the arrow keys.
 function PartHover({
     parts,
     views,
+    elements,
     onPick,
 }: {
     parts: readonly BoardPart[];
     views: ViewStore;
+    elements: () => readonly ExcalidrawElement[];
     onPick: (part: number) => void;
 }) {
     const vp = useSyncExternalStore(views.subscribe, views.get);
     const root = useRef<HTMLDivElement>(null);
+    // the scene getter as of the last render, so the listeners below are not set again each time the canvas renders
+    const sceneRef = useRef(elements);
+    sceneRef.current = elements;
     const [hover, setHover] = useState<number | null>(null);
     const small = vp != null && parts.length > 0 && vp.zoom < READ_ZOOM * 0.95;
     useEffect(() => {
@@ -1765,7 +1779,7 @@ function PartHover({
             }
             const r = wrap.getBoundingClientRect();
             const p = viewToScene(at, e.clientX - r.left, e.clientY - r.top);
-            setHover(partAt(parts, p.x, p.y));
+            setHover(partUnder(parts, sceneRef.current(), p.x, p.y));
         };
         const onLeave = () => setHover(null);
         wrap.addEventListener("pointermove", onMove, { passive: true });

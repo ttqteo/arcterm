@@ -1,7 +1,8 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { describe, expect, it } from "vitest";
-import { answerBoxAt, answerParts, commitAnswer, markSent } from "./boardanswerbox";
+import { answerBoxAt, answerParts, commitAnswer, markSent, partUnder } from "./boardanswerbox";
 import { GREY, INK } from "./boardgrid";
+import type { BoardPart } from "./boardparts";
 
 function el(over: Record<string, unknown>): ExcalidrawElement {
     return {
@@ -117,6 +118,44 @@ describe("answerBoxAt", () => {
         ];
         expect(answerBoxAt([...els, ...second], 150, 50)?.id).toBe("box2");
         expect(answerBoxAt([...els, ...second], 10, 50)?.id).toBe("box");
+    });
+});
+
+describe("partUnder", () => {
+    // one part around the whole scene's question and box (the frame's 400x200 at -40,-40), another far off to the right
+    const parts: BoardPart[] = [
+        { id: "p0", label: "Answers", x: -40, y: -40, w: 400, h: 200, ids: ["q", "box", "words"] },
+        { id: "p1", label: "Elsewhere", x: 1000, y: 0, w: 100, h: 100, ids: [] },
+    ];
+    const els = scene();
+
+    it("gives null on a live answer box inside a part: the part's label would cover the box and take the double-click", () => {
+        expect(partUnder(parts, els, 160, 50)).toBeNull();
+        // the edges count as on the box, as answerBoxAt decides
+        expect(partUnder(parts, els, 0, 28)).toBeNull();
+        expect(partUnder(parts, els, 320, 72)).toBeNull();
+    });
+
+    it("gives the part at a point of it off the box: on the question, in the gap, on the part's margin", () => {
+        expect(partUnder(parts, els, 50, 10)).toBe(0);
+        expect(partUnder(parts, els, 50, 24)).toBe(0);
+        expect(partUnder(parts, els, 340, 100)).toBe(0);
+        expect(partUnder(parts, els, 1050, 50)).toBe(1);
+    });
+
+    it("gives null at a point in no part", () => {
+        expect(partUnder(parts, els, 600, 600)).toBeNull();
+        expect(partUnder(parts, els, 160, 400)).toBeNull();
+        expect(partUnder([], els, 160, 50)).toBeNull();
+    });
+
+    it("does not count a box with no live bound text, a deleted box or a card as an answer box, as answerBoxAt decides", () => {
+        const noText = els.map((e) => (e.id === "words" ? el({ ...e, isDeleted: true }) : e));
+        expect(partUnder(parts, noText, 160, 50)).toBe(0);
+        const gone = scene({ box: { isDeleted: true } });
+        expect(partUnder(parts, gone, 160, 50)).toBe(0);
+        const plain = scene({ box: { customData: { role: "card" } } });
+        expect(partUnder(parts, plain, 160, 50)).toBe(0);
     });
 });
 

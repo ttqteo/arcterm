@@ -14,6 +14,7 @@
 
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { GREY, INK } from "./boardgrid";
+import { partAt, type BoardPart } from "./boardparts";
 
 /** What a box holds: the box, its bound text, and the words and notes kept on the box. */
 export interface AnswerParts {
@@ -83,6 +84,22 @@ export function answerBoxAt(elements: readonly ExcalidrawElement[], x: number, y
         }
     }
     return null;
+}
+
+/** The part whose "Read <part>" label shows under scene point (x, y): partAt, except null on a live answer box (answerBoxAt).
+ *  Below the read zoom that label sits at the part's top-left and takes pointer events, so on a small answer box it would
+ *  cover the box and take the double-click that opens its field (and ease the view away on the first press). The part stays
+ *  readable from any other point of it, and by the arrow keys. */
+export function partUnder(
+    parts: readonly BoardPart[],
+    elements: readonly ExcalidrawElement[],
+    x: number,
+    y: number
+): number | null {
+    if (answerBoxAt(elements, x, y) != null) {
+        return null;
+    }
+    return partAt(parts, x, y);
 }
 
 /** The parts of the live answer box `boxId`; null when it is none (a text, a deleted box, a box with no bound text). */
