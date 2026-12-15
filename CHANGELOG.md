@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- In a Claude agent's Chat, the row of buttons under a message now says when it was sent, such as "3 minutes ago".
+  Point at it to see the full date and time.
+
 ### Changed
 
 - When a brainstorm's design is done, Chat shows the Confirm the design card again, even with the right rail on the
