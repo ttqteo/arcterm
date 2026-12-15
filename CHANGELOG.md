@@ -38,6 +38,12 @@ and a picture given to a line that is not big.
 - A pinned app on the rail can now have its own icon, so two pins no longer look the same. Right-click it and choose
   **Change icon…**, then pick one of 18 icons, the page's own favicon, or the first letter of its name.
 
+### Fixed
+
+- An idle agent that arcterm was about to put to sleep no longer loses the message you send it then, and no longer
+  falls asleep right after. Its compaction before sleep could wait unseen for minutes, then run in place of your
+  message; now it runs at once or not at all, and a message to the agent calls the sleep off and restarts its idle time.
+
 ## 1.18.28 — 2026-12-15
 
 ### Added
