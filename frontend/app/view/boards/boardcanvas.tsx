@@ -77,6 +77,7 @@ import { boardKey } from "./boardentries";
 import { BoardBack } from "./boardhistory";
 import { goAt, linkDrawing, linkGo, linkHoverAt, sceneAt, type BackSpot, type LinkGo } from "./boardlinks";
 import { facesToLoad, parseBoardFile, serializeBoard, withReadableFont, type BoardScene } from "./boardmodel";
+import { clearNewShapes, keepLiveNewShapes, landNewShapes, readNewShapes } from "./boardnewshapes";
 import {
     boardParts,
     lerpViewport,
@@ -118,7 +119,7 @@ import {
 } from "./boardstore";
 import { undoTurn } from "./boardundo";
 import { addUnread, clearUnread, keepLive, turnDrawings } from "./boardunread";
-import { updateBoardUnread } from "./boardunreadstore";
+import { updateBoardNewShapes, updateBoardUnread } from "./boardunreadstore";
 
 const AUTOSAVE_MS = 500;
 const SAVE_TRIES = 3;
@@ -622,6 +623,12 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             const live = keepLive(state, unreadKey, ids);
             return isSeen ? clearUnread(live, unreadKey, [inView]) : live;
         });
+        // and its new shapes: a drawing gone loses them, and the read of a drawing that was new drops its entry (it has
+        // nothing to mark); the shapes of an edited one wait for their marks
+        updateBoardNewShapes((state) => {
+            const live = keepLiveNewShapes(state, unreadKey, ids);
+            return isSeen ? readNewShapes(live, unreadKey, inView) : live;
+        });
         const sized = partsSizeRef.current;
         if (drawingChanged) {
             // another drawing in view reads from its own parts; a part open in the one left is closed, the view stays
@@ -645,6 +652,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     function readInView(): void {
         if (seen()) {
             updateBoardUnread((state) => clearUnread(state, unreadKey, [inViewRef.current]));
+            updateBoardNewShapes((state) => readNewShapes(state, unreadKey, inViewRef.current));
         }
     }
 
@@ -823,7 +831,11 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 const beforeIds = drawingsOf(before.elements).map((d) => d.id);
                 const following = followingRef.current;
                 const inView = inViewRef.current;
-                const { scene, shapeIds, undo, spread, overlaps } = landAnswer(before, answer, Date.now());
+                const { scene, shapeIds, marks, renamed, undo, spread, overlaps } = landAnswer(
+                    before,
+                    answer,
+                    Date.now()
+                );
                 api.updateScene({
                     elements: scene.elements,
                     captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY,
@@ -838,11 +850,14 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 const unread = landed.unread;
                 if (unread != null) {
                     updateBoardUnread((state) => addUnread(state, unreadKey, unread));
+                    // a drawing the board did not have is new: kept fresh, with no shape to mark
+                    const isNew = !beforeIds.includes(unread);
+                    updateBoardNewShapes((state) => landNewShapes(state, unreadKey, unread, isNew, marks, renamed));
                 }
                 updateParts();
                 await save();
                 refitText(false).catch((e) => console.warn("boards: refitting the text failed", boardId, e));
-                return { shapeIds, undo, spread, overlaps };
+                return { shapeIds, marks, undo, spread, overlaps };
             },
             // a drawn turn taken back (History's and the Chat card's Undo): one Excalidraw step, saved. A shape edited
             // since stays as it is, and the count of those comes back for the toast.
@@ -857,8 +872,11 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 api.updateScene({ elements, captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY });
                 // the drawings it took back are as you last saw them, and the ones it removed are gone
                 const live = drawingsOf(elements).map((d) => d.id);
-                updateBoardUnread((state) =>
-                    clearUnread(keepLive(state, unreadKey, live), unreadKey, turnDrawings(before, turn))
+                const taken = turnDrawings(before, turn);
+                updateBoardUnread((state) => clearUnread(keepLive(state, unreadKey, live), unreadKey, taken));
+                // the new shapes follow the dots
+                updateBoardNewShapes((state) =>
+                    clearNewShapes(keepLiveNewShapes(state, unreadKey, live), unreadKey, taken)
                 );
                 updateParts();
                 await save();
