@@ -23,14 +23,12 @@ func TestDaysCountAddsUpAndPersists(t *testing.T) {
 	mustCount(t, v, today, FieldEnglish, 2)
 	mustCount(t, v, today, FieldMistakes, 5)
 	mustCount(t, v, today, FieldReplies, 3)
-	mustCount(t, v, today, FieldViOpened, 1)
-	mustCount(t, v, today, FieldShortOpened, 2)
 	mustCount(t, v, today, FieldLookups, 4)
 	mustCount(t, v, today, FieldPractice, 3)
 
 	again := Vault{Dir: v.Dir, Now: clock.Now}
 	got := again.Day(today)
-	want := Day{Messages: 3, English: 2, Mistakes: 5, Replies: 3, ViOpened: 1, ShortOpened: 2, Lookups: 4, Practice: 3}
+	want := Day{Messages: 3, English: 2, Mistakes: 5, Replies: 3, Lookups: 4, Practice: 3}
 	if got != want {
 		t.Errorf("Day = %+v, want %+v", got, want)
 	}

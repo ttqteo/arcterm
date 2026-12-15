@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **Listen alone under a study reply, and its switch** (`StudyReply` in `chatstudyview.tsx`,
+  `chatListenOnAtom` in `studylistenstore.ts`, `markArrivals` in `chatstudy.ts`, branch `feat/study-listen-only`; end
+  state seen in the study-chat scenario, motion not traced). With English only on, send a message and wait for a reply
+  that took over 15 s: Listen should open under it on the spring, not snap in, and no In short / Tóm tắt tiếng Việt
+  rows show. Then Settings → Appearance → Chat → Listen under replies off: every Listen row closes on the spring; on
+  again: they open the same way. Press the switch twice fast: the rows end open, at full height.
 - [ ] (arcterm) **A message sent while the sleep loop compacts an agent is kept, and the agent stays awake**
   (`wshserver_agentsleeploop.go`, `agentctl.NoteSubmit`, the arc mod's `compactnow`; Go and mod tests only, the
   refusal that queued the compaction was not reproduced). After this build, watch waveapp.log for `agent sleep:

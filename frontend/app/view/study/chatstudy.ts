@@ -31,13 +31,13 @@ export interface StudyTarget {
     text: string;
 }
 
-/** A turn with this many tool steps or more is work, not an answer: its reply's "In short" and Vietnamese summary are
- *  neither drawn nor asked for, unless the reply is long. The mod skips the call by the same rule
- *  (claude/arc-mod/hooks/study-core.ts WORK_TURN_TOOLS); keep the two equal. */
+/** A turn with this many tool steps or more is work, not an answer: its reply gets no Listen and no note is asked for
+ *  it, unless the reply is long. The mod skips the call by the same rule (claude/arc-mod/hooks/study-core.ts
+ *  WORK_TURN_TOOLS); keep the two equal. */
 export const WORK_TURN_TOOLS = 5;
 
-/** A work turn's reply longer than this many words keeps its summary: a long report is as hard to read as an answer.
- *  Equal to study-core.ts LONG_REPLY_WORDS. */
+/** A work turn's reply longer than this many words is studied all the same: a long report is as hard to read as an
+ *  answer. Equal to study-core.ts LONG_REPLY_WORDS. */
 export const LONG_REPLY_WORDS = 200;
 
 /** Pure: the tool steps of a turn: every action of its work stretches. */
@@ -45,15 +45,15 @@ export function turnToolSteps(parts: readonly AgentPart[]): number {
     return parts.reduce((n, p) => (p.kind === "work" ? n + p.work.actions.length : n), 0);
 }
 
-/** Pure: whether a reply is worth its summary: an answer (fewer than WORK_TURN_TOOLS tool steps in its turn), or a work
- *  turn's reply of more than LONG_REPLY_WORDS words. */
-export function replyWorthSummary(toolSteps: number, reply: string): boolean {
+/** Pure: whether a reply is worth studying (its Listen, its note): an answer (fewer than WORK_TURN_TOOLS tool steps in
+ *  its turn), or a work turn's reply of more than LONG_REPLY_WORDS words. */
+export function replyWorthStudy(toolSteps: number, reply: string): boolean {
     return toolSteps < WORK_TURN_TOOLS || reply.split(/\s+/).filter((w) => w !== "").length > LONG_REPLY_WORDS;
 }
 
 /** Pure: the items study can have a note for. A command, arcterm's own switch note and a blank message are not
  *  corrected, a reply that is still being written has no final text to key, and a work turn's short reply is not worth
- *  a summary (replyWorthSummary). */
+ *  studying (replyWorthStudy). */
 export function studyTargets(items: readonly ChatItem[]): StudyTarget[] {
     const out: StudyTarget[] = [];
     for (const item of items) {
@@ -67,7 +67,7 @@ export function studyTargets(items: readonly ChatItem[]): StudyTarget[] {
             if (last == null || last.kind !== "prose" || last.live === true || last.text.trim() === "") {
                 continue;
             }
-            if (!replyWorthSummary(turnToolSteps(item.parts), last.text)) {
+            if (!replyWorthStudy(turnToolSteps(item.parts), last.text)) {
                 continue;
             }
             out.push({ itemKey: item.key, role: "reply", text: last.text });
@@ -83,6 +83,24 @@ export const FRESH_MS = 15_000;
 /** Pure: whether a note made at `ts` is fresh at `now`. */
 export function isFresh(ts: number, now: number): boolean {
     return now - ts < FRESH_MS;
+}
+
+/** Records which replies' Listen rows arrived while Chat was open, so a reply that just ended opens its row on the spring
+ *  however long its turn took (a reply with no note yet has only its message's time, which isFresh would call old).
+ *  `seen` keeps each reply's verdict from the first match it was in, so a render run twice reads the same. `first`: this
+ *  is the first match with every key made, whose replies are history. After it, only the conversation's last reply can
+ *  arrive: an older one showing up later is history read in, not a reply that ended. */
+export function markArrivals(
+    seen: Map<string, boolean>,
+    first: boolean,
+    replies: Iterable<string>,
+    last: string | undefined
+): void {
+    for (const key of replies) {
+        if (!seen.has(key)) {
+            seen.set(key, !first && key === last);
+        }
+    }
 }
 
 /** Pure: the same targets as before, so a render that changed the items for something else (a reply being written draws
@@ -108,8 +126,9 @@ export interface StudyWant {
 export interface StudyMatch {
     /** the note under each message of yours, by item key (a correction or a Reading card, in any state) */
     you: Map<string, StudyNote>;
-    /** the note under each reply, by item key */
-    reply: Map<string, StudyNote>;
+    /** the replies to a study message, which draw Listen under them, by item key, with the time their row began: the
+     *  reply's note's, else the message's */
+    replies: Map<string, number>;
     /** the toggle line over a message, by item key, with the time of the note it rides on */
     marks: Map<string, { label: string; ts: number }>;
     /** the notes Chat may have to ask for */
@@ -136,7 +155,7 @@ export function matchStudy(
         byKey.set(n.key, kinds);
     }
     const you = new Map<string, StudyNote>();
-    const reply = new Map<string, StudyNote>();
+    const replies = new Map<string, number>();
     const marks = new Map<string, { label: string; ts: number }>();
     const wants: StudyWant[] = [];
     const marked = new Set<string>();
@@ -177,9 +196,12 @@ export function matchStudy(
                 });
             }
         } else {
+            // a reply note is made only for a reply to a study message, so either one says this reply is studied. The
+            // note adds the reply's words to the notebook and draws nothing
             const mine = kinds?.get("reply");
-            if (mine != null) {
-                reply.set(t.itemKey, mine);
+            const since = mine?.ts ?? owner?.ts;
+            if (since != null) {
+                replies.set(t.itemKey, since);
             }
             if (key != null && t.itemKey === lastReply && owner != null && (mine == null || mine.state === "pending")) {
                 // pending: the note's own time starts the wait; none made at all: the message's does
@@ -194,7 +216,7 @@ export function matchStudy(
             }
         }
     }
-    return { you, reply, marks, wants };
+    return { you, replies, marks, wants };
 }
 
 /** Pure: whether Chat should ask wavesrv for this note now. `firstSeen` is when Chat first drew the wait (undefined before
@@ -289,8 +311,7 @@ export type StudyDraw =
           short: string | null;
           vi: string | null;
           tip: ReadTipDraw | null;
-      }
-    | { kind: "summary"; short: string | null; vi: string | null };
+      };
 
 const text = (s: string | undefined): string | null => (s != null && s.trim() !== "" ? s : null);
 
@@ -415,15 +436,15 @@ function readTip(tip: StudyReadTip | undefined): ReadTipDraw | null {
     };
 }
 
-/** Pure: what a note draws under its message (or, for a reply's, under the reply). Nothing for a note that failed, one
- *  with nothing to show, a mark's own note, and a pending note that has outlived any call; the muted line for one that
- *  is still being made (a reply's pending note draws nothing: its rows are closed folds with nothing in them yet). */
+/** Pure: what a note draws under its message. Nothing for a note that failed, one with nothing to show, a mark's own
+ *  note, a reply's (it only adds the reply's words to the notebook), and a pending note that has outlived any call; the
+ *  muted line for one that is still being made. */
 export function noteDraw(note: StudyNote | undefined, now: number): StudyDraw | null {
-    if (note == null || note.kind === "mark" || note.state === "failed") {
+    if (note == null || note.kind === "mark" || note.kind === "reply" || note.state === "failed") {
         return null;
     }
     if (note.state === "pending") {
-        return note.kind !== "reply" && now - note.ts <= PENDING_LIFE_MS ? { kind: "checking" } : null;
+        return now - note.ts <= PENDING_LIFE_MS ? { kind: "checking" } : null;
     }
     if (note.kind === "user") {
         const rows = boxRows(note);
@@ -438,11 +459,6 @@ export function noteDraw(note: StudyNote | undefined, now: number): StudyDraw | 
         return own != null || words.length > 0 || short != null || vi != null || tip != null
             ? { kind: "reading", own, words, short, vi, tip }
             : null;
-    }
-    if (note.kind === "reply") {
-        const short = text(note.short);
-        const vi = text(note.vi);
-        return short != null || vi != null ? { kind: "summary", short, vi } : null;
     }
     return null;
 }
