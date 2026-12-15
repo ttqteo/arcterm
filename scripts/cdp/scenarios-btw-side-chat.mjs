@@ -82,9 +82,10 @@ const setRail = (h, visible) =>
 const centerOf = (expr) =>
     `(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
 
-// Chat's box (a Lexical editor) and what it holds, as scenarios-agent-start-failed.mjs reads it
+// Chat's box (a Lexical editor) and what it holds. A /btw at its start is the command badge, which draws `btw` without the
+// slash, so the text is read by the shared reader that puts the `/name` back (acVal), then collapsed and trimmed
 const chatBox = (id) => `document.querySelector('[data-agent-chat="${id}"] [data-agent-chat-composer] [data-chat-input]')`;
-const boxText = (id) => `((e) => (e ? e.innerText.replace(/\\s+/g, " ").trim() : null))(${chatBox(id)})`;
+const boxText = (id) => `((v) => (v == null ? null : v.replace(/\\s+/g, " ").trim()))(${AC.acVal(chatBox(id))})`;
 const pendingBubbles = (id) => `(${layerOf(id)})?.querySelectorAll("[data-chat-pending]").length ?? -1`;
 
 // the chips of the Ask tab's head, in the order drawn
@@ -817,7 +818,9 @@ export default function (kit) {
                 await AC.focusAgent(h, C.tabId);
                 await setRail(h, true);
                 const tabUp = await polishWaitFor(h, `!!${TAB}`, WAIT_MS);
-                await mouse(h, await h.ev(centerOf(TAB)));
+                // a DOM click, as scenarios-rail-ask.mjs presses the tab: the rail is still sliding in, so a press at the tab's
+                // centre read a moment ago can land where the tab no longer is
+                await h.ev(`${TAB}?.click()`);
                 const askUp = await polishWaitFor(h, `!!${PANE} && (${SELECTED_TAB}) === "ask"`, SHORT_MS);
                 await polishNap(400);
                 const chips = await h.ev(CHIPS);
