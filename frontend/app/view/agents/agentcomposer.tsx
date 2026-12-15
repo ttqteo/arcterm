@@ -7,8 +7,8 @@ import { cn, fireAndForget } from "@/util/util";
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { getControllerStatusAtom, restartAgentProcess, seedControllerStatus } from "./agentcontrollerstore";
 import { wakeAgent, wakeErrorToast } from "./agentsleep";
-import { askBtw, logLine, submitToAgent } from "./agentsubmit";
-import type { AgentState, AgentVM } from "./agentsviewmodel";
+import { logLine, submitToAgent } from "./agentsubmit";
+import type { AgentEntry, AgentState, AgentVM } from "./agentsviewmodel";
 import { answerAgentAsk, type AskModel } from "./askanswer";
 import { withBoardRef } from "./chatboardref";
 import { exitedBeforeSession, harnessLabel } from "./chatempty";
@@ -28,6 +28,9 @@ import {
 import { mergeTaken } from "./chattakeback";
 import { messageWithAttachments, type Attachment } from "./composerattachments";
 import { useFallingAsleep, type FallAsleepPhase } from "./fallasleepstore";
+import { liveEntriesFor } from "./livetranscriptatoms";
+import { btwAnchor, turnLines } from "./sidechatmodel";
+import { askSideChat } from "./sidechatstore";
 import { bumpAgentInTree } from "./treeviewstore";
 import { setWakeDraft, useWakeDraft, useWaking, wakeDraftsAtom } from "./wakingstore";
 
@@ -106,7 +109,9 @@ export interface AgentSend {
      *  fails after it was taken (submitToAgent rejects) is toasted, and its text put back ahead of what the box holds
      *  when none of it reached Claude Code (chatpending.ts sendFailure); `onFailed` then tells the caller, which puts back
      *  what it let go of (the pending bubble, the attachments, the result lines). `onDelivered` is told once the Enter
-     *  went (an awake send only: a wake's delivery is onWoken's). */
+     *  went (an awake send only: a wake's delivery is onWoken's). A `/btw <question>` is none of these: it is asked of the
+     *  side chat (useAgentSend's onBtwAsked), types nothing into the terminal and wakes nobody; when the ask fails its text
+     *  is put back and `onFailed` is told, with `restore` set. */
     send: (lines?: readonly string[], onFailed?: (f: SendFailure) => void, onDelivered?: () => void) => boolean;
 }
 
@@ -123,8 +128,15 @@ export function useAgentSend(
     attachments?: Attachment[],
     // keepDraft: the text lives in the drafts store under the agent's id awake too (the chat box), so switching to
     // another agent or surface, which unmounts the box, keeps it; asleep it always does (the wake draft).
-    // onBtwTyped: a /btw goes to the session's mod to answer on the side (askBtw); this runs, with the text sent, when
-    // no mod took it and it was typed into the terminal instead
+    // A `/btw <question>` is caught first, ahead of the kept-question and wake branches (so a sleeping agent is not
+    // woken), and asked of the block's side chats (sidechatstore.ts askSideChat) with the agent's recent turns and the
+    // anchor Chat draws its link at. It reaches no terminal and pends no bubble.
+    // entries: the conversation that /btw reads its turns and its anchor from; without it the agent's live stream
+    // (liveEntriesFor). With none at all (no stream open, so no entries) the turns are [] and sonnet answers from the
+    // question alone and says what it lacks, and the anchor is "" so the link sits at the head of Chat.
+    // onBtwAsked: runs with the chat once it is asked: the composers that sit beside the Ask tab (Chat's box, a sleeping
+    // agent's transcript) show it there (sidechatstore.ts showSideChat); without it (an agent row, the idle section, a lead
+    // card, which have no rail) the chat is started in the agent's Ask tab and a toast says so
     // onWoken: a wake this send started took its message (the agent is back and has it), so the caller can let go of
     // what rode along; a wake that failed keeps the draft, and the caller keeps its attachments too
     // wakeClears: a wake send empties the box at the press, as an awake send does (Chat, whose pending bubble shows the
@@ -136,7 +148,8 @@ export function useAgentSend(
     // without it the text wakes the agent, as before
     {
         keepDraft = false,
-        onBtwTyped,
+        entries,
+        onBtwAsked,
         onWoken,
         wakeClears = false,
         onWakeFailed,
@@ -145,8 +158,9 @@ export function useAgentSend(
     }: {
         askModel?: AskModel;
         boardRef?: string;
+        entries?: readonly AgentEntry[];
         keepDraft?: boolean;
-        onBtwTyped?: (sent: string) => void;
+        onBtwAsked?: (chat: SideChatThread) => void;
         onWoken?: () => void;
         wakeClears?: boolean;
         onWakeFailed?: () => void;
@@ -173,6 +187,62 @@ export function useAgentSend(
             setLocalText((cur) => mergeTaken([t], cur));
         }
     };
+    // A /btw: asked of the block's side chats, never typed into the terminal and never waking the agent. The box lets go
+    // of the text as a send does (a failed ask puts it back, ahead of what was typed since) and the agent's row stays
+    // where it is: nothing was said to the agent.
+    const askAside = (target: string, question: string, onFailed?: (f: SendFailure) => void): boolean => {
+        // the same /btw again right after it went is the one send repeated (as for any message below)
+        const now = Date.now();
+        const last = lastSends.get(target);
+        if (repeatsSend(last, message, now)) {
+            logLine(
+                `[chat-send] repeat-dropped block=${target.slice(0, 8)} len=${Array.from(message).length} after=${now - last!.at}ms`
+            );
+            setText("");
+            return false;
+        }
+        const sentNow: LastSend = { text: message, at: now };
+        lastSends.set(target, sentNow);
+        const own = text.trim();
+        const name = agent?.name;
+        // read now, as the person presses: a stream that goes on while the ask is in flight changes nothing of it
+        const list = entries ?? (agent != null ? liveEntriesFor(agent.id) : undefined) ?? [];
+        fireAndForget(async () => {
+            let chat: SideChatThread;
+            try {
+                chat = await askSideChat(target, {
+                    question,
+                    turns: turnLines(list),
+                    btw: true,
+                    anchor: btwAnchor(list),
+                });
+            } catch (e) {
+                const reason = e instanceof Error ? e.message : String(e);
+                logLine(`[chat-send] btw-failed block=${target.slice(0, 8)} reason="${reason}"`);
+                // it lets go again at once: the text is back in the box to resend
+                if (lastSends.get(target) === sentNow) {
+                    lastSends.delete(target);
+                }
+                if (own !== "") {
+                    putBack(own);
+                }
+                pushToast({ title: "Couldn't ask on the side", message: reason, level: "error" });
+                onFailed?.({ stage: "type", reason, restore: true, message: reason });
+                return;
+            }
+            if (onBtwAsked != null) {
+                onBtwAsked(chat);
+            } else {
+                pushToast({
+                    title: "Asked on the side",
+                    message: `${name ?? "The agent"}'s Ask tab has the answer`,
+                    level: "info",
+                });
+            }
+        });
+        setText("");
+        return true;
+    };
     const send = (
         lines?: readonly string[],
         onFailed?: (f: SendFailure) => void,
@@ -180,6 +250,11 @@ export function useAgentSend(
     ): boolean => {
         if (!canSend) {
             return false;
+        }
+        // a /btw is the side chat's, ahead of the kept question and the wake below: a sleeping agent stays asleep
+        const aside = btwQuestion(message);
+        if (aside != null) {
+            return askAside(blockId!, aside, onFailed);
         }
         // a kept question of one: the words answer it, wavesrv holds them for the wake, and the agent sleeps on
         if (
@@ -247,72 +322,61 @@ export function useAgentSend(
                 lastSends.delete(target);
             }
         };
-        const question = btwQuestion(message);
-        if (question != null) {
-            fireAndForget(async () => {
-                if (!(await askBtw(target, question))) {
-                    onBtwTyped?.(message);
-                }
-            });
-        } else {
-            // the wire text carries the result lines; `message` stays the person's own (a /btw never has any)
-            const own = text.trim();
-            const name = agent?.name;
-            const wire = withResultLines(lines ?? [], message);
-            fireAndForget(async () => {
-                try {
-                    await submitToAgent(target, wire);
-                    onDelivered?.();
-                } catch (e) {
-                    let f = sendFailure(e);
-                    if (agent != null && processGone(f)) {
-                        // the status events before a reload are lost, and only Chat seeds the status as it mounts: a
-                        // composer elsewhere reads it from the backend first, so it decides as Chat would
-                        await seedControllerStatus(target);
-                        if (exitedBeforeSession(agent, globalStore.get(getControllerStatusAtom(target)))) {
-                            // it ended before it ever reported a session: wavesrv's roster does not list it, so a wake
-                            // cannot bring it back, and it most often died at launch. The text goes back to the box
-                            // and the toast offers Restart (in Chat its empty area does too, once the bubble is gone)
-                            logLine(
-                                `[chat-send] exited-before-session block=${target.slice(0, 8)} after="${f.reason}"`
-                            );
-                            f = exitedFailure(f, harnessLabel(agent.agent));
-                        } else {
-                            // the agent's process is gone (it exited: /exit, a crash), so nothing was typed: start it
-                            // again on its session, as a wake does, and the message goes in once it is back
-                            logLine(`[chat-send] restart block=${target.slice(0, 8)} after="${f.reason}"`);
-                            try {
-                                await wakeAgent(agent.id, { message: wire });
-                                onDelivered?.();
-                                return;
-                            } catch (we) {
-                                f = wakeFailure(f, we instanceof Error ? we.message : String(we));
-                            }
+        // the wire text carries the result lines; `message` stays the person's own
+        const own = text.trim();
+        const name = agent?.name;
+        const wire = withResultLines(lines ?? [], message);
+        fireAndForget(async () => {
+            try {
+                await submitToAgent(target, wire);
+                onDelivered?.();
+            } catch (e) {
+                let f = sendFailure(e);
+                if (agent != null && processGone(f)) {
+                    // the status events before a reload are lost, and only Chat seeds the status as it mounts: a
+                    // composer elsewhere reads it from the backend first, so it decides as Chat would
+                    await seedControllerStatus(target);
+                    if (exitedBeforeSession(agent, globalStore.get(getControllerStatusAtom(target)))) {
+                        // it ended before it ever reported a session: wavesrv's roster does not list it, so a wake
+                        // cannot bring it back, and it most often died at launch. The text goes back to the box
+                        // and the toast offers Restart (in Chat its empty area does too, once the bubble is gone)
+                        logLine(`[chat-send] exited-before-session block=${target.slice(0, 8)} after="${f.reason}"`);
+                        f = exitedFailure(f, harnessLabel(agent.agent));
+                    } else {
+                        // the agent's process is gone (it exited: /exit, a crash), so nothing was typed: start it
+                        // again on its session, as a wake does, and the message goes in once it is back
+                        logLine(`[chat-send] restart block=${target.slice(0, 8)} after="${f.reason}"`);
+                        try {
+                            await wakeAgent(agent.id, { message: wire });
+                            onDelivered?.();
+                            return;
+                        } catch (we) {
+                            f = wakeFailure(f, we instanceof Error ? we.message : String(we));
                         }
                     }
-                    if (f.restore) {
-                        forget();
-                    }
-                    if (f.restore && own !== "") {
-                        putBack(own);
-                    }
-                    const tabId = agent?.id;
-                    pushToast({
-                        title: name ? `Message to ${name} not sent` : "Message not sent",
-                        message: f.message,
-                        level: "error",
-                        action:
-                            f.restart && tabId != null
-                                ? {
-                                      label: "Restart",
-                                      run: () => fireAndForget(() => restartAgentProcess(tabId, target)),
-                                  }
-                                : undefined,
-                    });
-                    onFailed?.(f);
                 }
-            });
-        }
+                if (f.restore) {
+                    forget();
+                }
+                if (f.restore && own !== "") {
+                    putBack(own);
+                }
+                const tabId = agent?.id;
+                pushToast({
+                    title: name ? `Message to ${name} not sent` : "Message not sent",
+                    message: f.message,
+                    level: "error",
+                    action:
+                        f.restart && tabId != null
+                            ? {
+                                  label: "Restart",
+                                  run: () => fireAndForget(() => restartAgentProcess(tabId, target)),
+                              }
+                            : undefined,
+                });
+                onFailed?.(f);
+            }
+        });
         setText("");
         // a message you sent brings its agent's row to the top of its block, folder or list
         if (agent != null) {
@@ -333,12 +397,18 @@ export const AgentComposer = forwardRef<
         onEscape?: () => void;
         // answers a sleeping agent's kept question with what is typed (useAgentSend's askModel)
         model?: AskModel;
+        // the conversation a /btw reads its turns and anchor from, and what to do with the side chat it starts
+        // (useAgentSend's entries and onBtwAsked): a box beside the rail's Ask tab shows the chat there
+        entries?: readonly AgentEntry[];
+        onBtwAsked?: (chat: SideChatThread) => void;
     }
->(function AgentComposer({ blockId, agent, placeholder, className, onEscape, model }, ref) {
+>(function AgentComposer({ blockId, agent, placeholder, className, onEscape, model, entries, onBtwAsked }, ref) {
     // the agent's one draft, shared with its Chat box: what is typed here waits there too, and outlives a close
     const { text, setText, canSend, waking, send } = useAgentSend(blockId, agent, undefined, {
         keepDraft: true,
         askModel: model,
+        entries,
+        onBtwAsked,
     });
     const draftId = agent?.id;
     // a long paste Chat folded into a chip stays out of this box's text and rides along when it sends

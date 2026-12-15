@@ -15,11 +15,28 @@ import (
 //go:embed sidechat-prompt.md
 var systemPromptFile string
 
-// SystemPrompt is the call's system prompt (sidechat-prompt.md, without the file's trailing newline: it is one
-// command-line argument): it answers about the passage from what it is given and nothing else, proposes no edits,
-// answers in the question's language, stays short for a 300px pane, reads the "person:", "agent:" and "ran:" labels of
-// the turns, and says so when what it was given does not show enough.
+//go:embed fork-prompt.md
+var forkRulesFile string
+
+// SystemPrompt is sonnet's system prompt (sidechat-prompt.md, without the file's trailing newline: it is one
+// command-line argument): it answers from what it is given and nothing else (about the passage, when the person selected
+// one), proposes no edits, answers in the question's language, stays short for a 300px pane, reads the "person:",
+// "agent:" and "ran:" labels of the turns, and says so when what it was given does not show enough.
 var SystemPrompt = strings.TrimSpace(systemPromptFile)
+
+// ForkRules are the rules a session's fork is told (fork-prompt.md): Claude Code's own /btw rules (one answer from the
+// conversation, no tools, the main work goes on unaware), adapted to a side chat whose text may open with a passage and
+// hold earlier exchanges. They moved here from the arc mod's btwPrompt, so the mod's fork and the resumed fork of a
+// sleeping agent's session file share one copy.
+var ForkRules = strings.TrimSpace(forkRulesFile)
+
+// ForkPrompt is the whole text a session's fork answers, which the mod forks verbatim: the rules in a system-reminder
+// (the fork copies the turn still running too, whose request has no answer yet: told nothing, it would answer that
+// request as well), then BuildPrompt with no turns (the fork reads the whole session already): the passage, this chat's
+// earlier answered exchanges, and the question last.
+func ForkPrompt(earlier []wshrpc.SideChatMessage, quote, question string) string {
+	return "<system-reminder>" + ForkRules + "</system-reminder>\n\n" + BuildPrompt(nil, earlier, quote, question)
+}
 
 // CapTurns is the agent's turns that are sent: the last MaxTurns, then whole lines dropped from the front until the
 // lines joined with newlines are within MaxTurnChars characters (runes, not bytes). A line is never kept in part,

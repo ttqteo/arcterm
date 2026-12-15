@@ -1,25 +1,42 @@
-// The Ask tab of the Agent panel (docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md, canvas rail-ask-side-chat),
-// one scenario:
+// The Ask tab of the Agent panel (docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md and
+// 2026-12-15-btw-side-chat-design.md, canvas rail-ask-side-chat), one scenario:
 //
-//   rail-ask-side-chat: a fixture Claude agent on Chat whose rail shows the Ask tab, the side chat on the right rail. The
-//   steps cover the pane: a question sent with its quote, the answer arriving in pieces with "Answering · N s" and the
-//   green dot on the tab while the person is on another rail tab (step 2), a question held by the limiter showing
-//   "Waiting for a slot" with no clock (3), an answered message with exactly one button that puts the answer into the
-//   agent's chat box (4), a failed turn drawing the red line with no Retry and the box ready (5), and the tab coming back
-//   after a page reload with the thread wavesrv answers the rail's read with (6). Step 1 is the way in, which comes first:
-//   a passage selected in Chat gives the floating bar three buttons (↩ q, Copy c, Ask a) and the right-click menu an Ask
-//   privately item under Copy, and the Ask button and the `a` key (with the rail folded away) open the Ask tab with the
-//   passage above the box and the caret in it, writing no thread, and Esc is the way back out: with words in the box it is
-//   the box's own, with the box empty it takes the passage back (and with no thread the tab with it). Step 4 also checks
-//   the pane's drawing against the canvas (an icon on the insert button, a turn's quote in the full column) and step 5 the
-//   alert icon of the failed line. Step 7 is last: a second passage, asked from the
-//   right-click menu, joins the same thread (one thread, no list), and the tab survives a trip to Overview.
+//   rail-ask-side-chat: a fixture Claude agent on Chat whose rail shows the Ask tab, the side chats on the right rail. The
+//   tab draws every chat of the agent in one scroll, oldest first, a faint rule where a chat starts after another; the box
+//   at its foot adds to the newest chat, or starts a new one while a passage is staged. The steps cover the pane: a
+//   question about a passage starting its chat, sent with its quote, the answer arriving in pieces with "Answering · N s"
+//   and the green dot on the tab while the person is on another rail tab (step 2), a follow-up landing in the newest chat
+//   and held by the limiter showing "Waiting for a slot" with no clock (3), an answered message with exactly one button
+//   that puts the answer into the agent's chat box (4), a failed turn drawing the red line with no Retry and the box ready
+//   (5), and the tab and its chat coming back after a page reload with the chats wavesrv answers the rail's read with, the
+//   scroll opening at its end (6). Step 1 is the way in, which comes first: a passage selected in Chat
+//   gives the floating bar three buttons (↩ q, Copy c, Ask a) and the right-click menu an Ask privately item under Copy,
+//   and the Ask button and the `a` key (with the rail folded away) open the Ask tab with the passage above the box and
+//   the caret in it, writing no chat, and Esc is the way back out: with words in the box it is the box's own, with the box
+//   empty it takes the passage back (and with no chat the tab with it). Step 4 also checks the pane's drawing against the
+//   canvas (an icon on the insert button, a turn's quote in the full column) and step 5 the alert icon of the failed line.
+//   Step 7: a second passage, asked from the right-click menu, is staged above the box with the earlier chat still drawn
+//   (the box says "Ask about this passage…", a link to the earlier chat leaves the passage staged), and its question starts
+//   a second chat at the end of the scroll, a rule above it; a link to the first chat scrolls to where it starts. Step 8
+//   folds a long passage. Step 9: enough chats make one long scroll, oldest first, newest at its end; a link to an early
+//   chat scrolls up so that the chat starts at the top (a wheel turn scrolls it vertically too), and a /btw chat's first
+//   question wears the /btw tag. Step 10 is who answered: the head names the newest chat's engine (sonnet with its fallback
+//   on a tooltip, then "session fork"), a session fork shows "Answering · N s" and no streamed text or caret, and an answer
+//   by another engine wears its own label. Step 10b: a fork that fails and falls back to sonnet shows sonnet waiting
+//   ("Waiting for a slot", no clock of the fork's, the head naming sonnet with the fork's reason on its tooltip) until
+//   sonnet starts and answers. Step 11: a follow-up typed while the scroll is parked at an earlier chat still goes into the
+//   newest chat, the box is locked while that chat's turn runs, and the feed follows the new turn to its end. Step 12: an
+//   asleep fallback answer offers "Ask the whole session", whose press asks the same question again in the same chat with
+//   engine "resumed". Step 12b: that press on an earlier chat, with a passage staged, asks into that chat's own wrapper
+//   (no new chat, the passage still staged, the box free). Step 13: Esc in the empty box puts the caret in Chat's box (with
+//   words typed it is the box's own).
 //
 // No model runs: the side chat's two commands are answered by the DEV-only window.__sideChatFake (sidechatstore.ts), and
-// the states of a turn are driven by window.__sideChatPush, the stand-in for a sidechat:update event. The thread the fake
-// keeps is what wavesrv would have stored, so a reload (step 6) installs it again and the rail's own read gets it back.
-// The RPC mock records what is typed into the agent's block, to show that nothing of the side chat reaches the agent.
-// Keys are real CDP input events.
+// the states of a turn are driven by window.__sideChatPush, the stand-in for a sidechat:update event. The chats the fake
+// keeps are what wavesrv would have stored, so a reload (step 6) installs them again and the rail's own read gets them
+// back. The fake answers an ask with the engine `window.__raFake.next` names ("session" or "sonnet", with a fallback) and
+// then forgets it. The RPC mock records what is typed into the agent's block, to show that nothing of the side chat
+// reaches the agent. Keys are real CDP input events.
 //
 // A fixture Claude agent over a real tab and the page's dev mock roster, as scenarios-chat-judge.mjs makes them.
 
@@ -77,11 +94,61 @@ const ANSWER_4 = "Guarding stops the crash; rejecting an empty frame up front al
 const RAW_ERROR = "exit status 1";
 // the sentence a failed turn shows (railaskpane.tsx FAILED_LINE)
 const FAILED_LINE = "claude exited before it answered. Ask again in the box below; if it keeps failing, this agent is out of quota.";
+// the box's words: with a passage staged (a new chat), otherwise a follow-up into the newest chat, and while the newest
+// chat runs a turn
 const PLACEHOLDER = "Ask about this passage…";
+const FOLLOW_UP = "Follow up…";
 // Ask widens with File's grip (wideTabOf), so the pane opens at the remembered wide width, never Overview's 300px.
 // The exact number depends on the window (clampWideWidth against wideWidthMax), so the steps only check it is wide.
 const WIDE_MIN = 360;
 const LOCKED = "Waiting for the answer…";
+// "at the end of the scroll": within the pane's own NEAR_END_PX (railaskpane.tsx), since a label or a button opening under
+// the last answer grows the feed after it was scrolled
+const END_PX = 48;
+// "starts at the top of the scroll": a chat's wrapper within this many px of the feed's top edge. The first chat of a feed
+// that does not overflow cannot go further than the feed's own top padding (pt-[10px]), which FIRST_TOP_PX allows.
+const TOP_PX = 3;
+const FIRST_TOP_PX = 12;
+// the /btw chats of step 9, enough of them (with step 7's two) that the scroll is far taller than the pane's feed, which
+// scrolls vertically
+const BTWS = [
+    "which tests cover the TTL change in the runner",
+    "where would a TTL test go in this package",
+    "does the resume flag change the cache key",
+    "how long is a pause before the cache expires",
+    "who calls parseFrame besides the reader loop",
+    "what does an empty frame return today",
+    "is the length prefix big or little endian",
+    "why is the second check kept for one byte",
+];
+// step 10's chat E: sonnet answers its first question because the fork could not, the fork its second
+const FORK_WHY = "fork: nothing-to-fork";
+// what sidechatmodel.ts fallbackText says of that fallback and of "asleep" (the head's and a turn's label's tooltip)
+const FORK_TIP = "The session fork could not answer (nothing-to-fork), so sonnet did, from the agent's recent turns.";
+const ASLEEP_TIP = "This agent is asleep, so sonnet answered from its recent turns. It was not woken.";
+const QE1 = "does the fork see the tool results too";
+const ANSWER_E1 = "Only what the session wrote down, so a tool's output is there if the agent read it.";
+const QE2 = "and what about a file it never opened";
+const ANSWER_E2 = "No: the fork answers from the conversation, with no tools to go and read it.";
+// step 10b's chat F: the fork is answering and then fails, so sonnet takes the same message over
+const FALLBACK_529 = "fork: the API answered an error (529)";
+// what sidechatmodel.ts fallbackText says of that fallback
+const FALLBACK_529_TIP = "The session fork could not answer (the API answered an error (529)), so sonnet did, from the agent's recent turns.";
+const QF = "what did the fork read before it failed";
+const ANSWER_F = "Sonnet answers from the agent's recent turns: the fork's call failed before it read the session.";
+// step 11: a follow-up typed while the scroll is parked at an earlier chat, which goes into the newest chat all the same
+const QY = "and does the same hold for a pause under a minute";
+// step 12's chat W, answered by sonnet because the agent sleeps, and what its question is asked again as
+const QW = "what did the agent change in the runner so far";
+const ANSWER_W1 = "From its recent turns: the cache TTL flag, and the runner now passes it on resume.";
+const ANSWER_W2 = "From the whole session: the TTL flag, the resume path and two tests it added along the way.";
+// step 12b's chat V, answered by sonnet because the agent sleeps like W, the chat U asked after it (so V is an earlier chat,
+// in the middle of the scroll), and what V's question is asked again as
+const QV = "which flag did the agent add to the runner";
+const ANSWER_V1 = "From its recent turns: a --cache-ttl flag, passed on when the session resumes.";
+const ANSWER_V2 = "From the whole session: --cache-ttl, set in the runner and read again on resume, with a test of its default.";
+const QU = "and was that flag tested";
+const ANSWER_U = "Not yet: only the flags passed to claude have a test.";
 
 // --- page expressions -------------------------------------------------------------------------------------------------
 
@@ -94,16 +161,23 @@ const TAB_SELECTED = `${TAB}?.getAttribute("aria-selected") === "true"`;
 const TAB_DOT = `(${TAB}?.querySelector("[data-rail-tab-dot]")?.className ?? "").includes("bg-working")`;
 const SELECTED_TAB = `${ASIDE}?.querySelector('[role="tab"][aria-selected="true"]')?.dataset.railTab ?? null`;
 
-// The turns of the pane as drawn, oldest first: what each says (the quote, the question, the answer text), its state line,
-// whether that line wears the green dot, the streaming caret, the failure line, and the buttons under it.
+// The turns of the pane as drawn, every chat's, in the scroll's order (the oldest chat first, each chat's turns oldest first):
+// the chat whose wrapper holds it, what each says (the quote, the question, the answer text), the /btw tag over the question,
+// its state line, whether that line wears the green dot, the streaming caret, the failure line, the label of the engine that
+// answered when it is not the head's (and its tooltip), and the buttons under it.
 const TURNS = `(() => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
     return [...(${PANE}?.querySelectorAll("[data-rail-ask-turn]") ?? [])].map((t) => {
         const state = t.querySelector("[data-rail-ask-state]");
         const error = t.querySelector("[data-rail-ask-error]");
+        const model = t.querySelector("[data-rail-ask-turn-model]");
         return {
             id: t.getAttribute("data-rail-ask-turn"),
+            chat: t.closest("[data-rail-ask-chat]")?.getAttribute("data-rail-ask-chat") ?? null,
             state: t.getAttribute("data-state"),
+            tag: t.querySelector("[data-rail-ask-btw]") ? flat(t.querySelector("[data-rail-ask-btw]")) : null,
+            model: model ? flat(model) : null,
+            modelTitle: model?.getAttribute("title") ?? null,
             quote: t.querySelector("[data-rail-ask-turn-quote]") ? flat(t.querySelector("[data-rail-ask-turn-quote]")) : null,
             question: flat(t.querySelector("[data-rail-ask-question]")),
             text: t.querySelector("[data-rail-ask-text]") ? flat(t.querySelector("[data-rail-ask-text]")) : null,
@@ -142,6 +216,53 @@ const QUOTE_GEOMETRY = `(() => {
     };
 })()`;
 const turnOf = (id) => `(${TURNS}).find((t) => t.id === ${JSON.stringify(id)}) ?? null`;
+// the turns of one chat of the scroll
+const turnsOf = (chatId) => `(${TURNS}).filter((t) => t.chat === ${JSON.stringify(chatId)})`;
+// The scroll as drawn: every chat of the block in the one feed, oldest first. Each chat's wrapper: its id, how many turns it
+// holds, its first question (what Chat's link names it by), whether the /btw tag is over that question, whether a rule is
+// drawn above it (every wrapper but the first), where its top stands against the feed's own top edge, and whether its first
+// question is wholly in the feed's view. And how far the feed is scrolled, whether it scrolls vertically, whether it has
+// anything to scroll to, and whether it overflows sideways (it must not).
+const FEED = `(() => {
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const feed = ${PANE}?.querySelector("[data-rail-ask-feed]");
+    if (!feed) return null;
+    const f = feed.getBoundingClientRect();
+    const style = getComputedStyle(feed);
+    return {
+        scrollTop: Math.round(feed.scrollTop),
+        fromEnd: Math.round(feed.scrollHeight - feed.scrollTop - feed.clientHeight),
+        overflows: feed.scrollHeight > feed.clientHeight + 1,
+        sideways: feed.scrollWidth > feed.clientWidth + 1,
+        scrollsY: style.overflowY === "auto" || style.overflowY === "scroll",
+        chats: [...feed.querySelectorAll("[data-rail-ask-chat]")].map((w) => {
+            const q = w.querySelector("[data-rail-ask-question]");
+            const qr = q?.getBoundingClientRect();
+            return {
+                id: w.getAttribute("data-rail-ask-chat"),
+                turns: w.querySelectorAll("[data-rail-ask-turn]").length,
+                first: flat(q),
+                btw: !!w.querySelector("[data-rail-ask-btw]"),
+                rule: parseFloat(getComputedStyle(w).borderTopWidth) > 0,
+                top: Math.round(w.getBoundingClientRect().top - f.top),
+                shown: !!qr && qr.top >= f.top - 1 && qr.bottom <= f.bottom + 1,
+            };
+        }),
+    };
+})()`;
+// the chat with this id in the scroll, or null: for a wait on where its wrapper stands
+const chatAt = (id) => `((${FEED})?.chats.find((c) => c.id === ${JSON.stringify(id)}) ?? null)`;
+// the head's line: the newest chat's engine (its latest message's), with why sonnet answered on its tooltip; null model while
+// the block has no chat
+const HEAD = `(() => {
+    const m = ${PANE}?.querySelector("[data-rail-ask-model]");
+    const head = ${PANE}?.querySelector("[data-rail-ask-head]");
+    return {
+        model: m ? (m.textContent ?? "").trim() : null,
+        why: m?.getAttribute("title") ?? null,
+        note: (head?.textContent ?? "").includes("Nothing is sent to the agent"),
+    };
+})()`;
 const BOX = `(() => {
     const el = ${PANE}?.querySelector("[data-rail-ask-input]");
     return el == null ? null : { disabled: el.disabled, placeholder: el.placeholder, value: el.value, focused: document.activeElement === el };
@@ -167,6 +288,23 @@ const QUOTE_ABOVE_BOX = `(() => {
     const el = ${PANE}?.querySelector("[data-rail-ask-quote]");
     return el == null ? null : (el.textContent ?? "").replace(/\\s+/g, " ").trim();
 })()`;
+// where the staged passage stands: outside the scroll, under it and wholly above the box
+const QUOTE_PLACE = `(() => {
+    const q = ${PANE}?.querySelector("[data-rail-ask-quote]");
+    const feed = ${PANE}?.querySelector("[data-rail-ask-feed]");
+    const box = ${PANE}?.querySelector("[data-rail-ask-input]");
+    if (!q || !feed || !box) return null;
+    const qr = q.getBoundingClientRect();
+    return {
+        outsideFeed: !feed.contains(q),
+        belowFeed: qr.top >= feed.getBoundingClientRect().bottom - 1,
+        aboveBox: qr.bottom <= box.getBoundingClientRect().top + 1,
+    };
+})()`;
+// whether the pane draws its empty-scroll line (a passage staged and no chat yet)
+const EMPTY_LINE = `!!${PANE}?.querySelector("[data-rail-ask-empty]")`;
+// the "Ask the whole session" buttons of the pane: how many, and which chat's wrapper each is in
+const WHOLE_BUTTONS = `[...(${PANE}?.querySelectorAll("[data-rail-ask-whole]") ?? [])].map((b) => b.closest("[data-rail-ask-chat]")?.getAttribute("data-rail-ask-chat") ?? null)`;
 
 // --- the way in (steps 1 and 7): the selection in Chat, its floating bar and its right-click menu ---------------------------
 
@@ -228,14 +366,16 @@ const MENU = `(() => {
     const ask = ${ASK_ITEM};
     return { items, askAccel: ask ? /ask privately\\s*a$/i.test((ask.textContent ?? "").trim()) : null };
 })()`;
-// what the side chat holds: the threads by block and the staged passages, with no thread made by pressing a
+// what the side chat holds: the blocks that have chats, each block's chats (newest first, with their message counts), the
+// chat each block has open and the staged passages; a staged passage makes no chat
 const STORE = `(async () => {
     ${AC.PAGE_LIB}
     const S = await mod("app/view/agents/sidechatstore.ts");
-    const threads = globalStore.get(S.sideChatAtom);
+    const all = globalStore.get(S.sideChatAtom);
     return {
-        threads: Object.keys(threads),
-        messages: Object.fromEntries(Object.entries(threads).map(([k, t]) => [k, (t.messages ?? []).length])),
+        blocks: Object.keys(all),
+        chats: Object.fromEntries(Object.entries(all).map(([k, list]) => [k, list.map((c) => ({ id: c.id, n: (c.messages ?? []).length, btw: c.btw === true }))])),
+        open: globalStore.get(S.openChatIdsAtom),
         pending: globalStore.get(S.pendingQuotesAtom),
     };
 })()`;
@@ -247,35 +387,85 @@ const RAIL_OPEN = `(async () => {
 const SELECTED_TEXT = `window.getSelection().toString()`;
 
 // the fake the page answers the side chat's two commands with, and what it kept: every ask (as the command got it), every
-// read, and the thread as wavesrv would store it. `preset` is that thread, from before a reload.
+// read, and the chats as wavesrv would store them, newest first. `preset` is those chats, from before a reload. An ask
+// into `chatid` adds to that chat, any other starts one (a /btw's carries btw and anchor); the message is made with the
+// engine `next` names ({ model, fallback }, once), else sonnet, and the resumed engine when the ask says so. A session
+// message is answering from the start, as wavesrv's is; the rest are queued. `lastId` and `lastChat` are the message and
+// the chat the newest ask made or joined.
 const FAKES = (preset) => `(() => {
-    const F = (window.${FAKE_KEY} = { asked: [], gets: [], thread: ${JSON.stringify(preset ?? null)}, n: ${preset?.messages?.length ?? 0} });
+    const F = (window.${FAKE_KEY} = {
+        asked: [],
+        lists: [],
+        chats: ${JSON.stringify(preset ?? [])},
+        n: ${(preset ?? []).reduce((n, c) => n + c.messages.length, 0)},
+        k: ${(preset ?? []).length},
+        clock: Date.now(),
+        next: null,
+        lastId: null,
+        lastChat: null,
+    });
     const copy = (t) => (t == null ? null : JSON.parse(JSON.stringify(t)));
+    // strictly rising, so two chats asked in one millisecond still sort the way they were asked
+    const tick = () => (F.clock = Math.max(F.clock + 1, Date.now()));
     window.__sideChatFake = (cmd, data) => {
-        if (cmd === "get") {
-            F.gets.push(data);
-            return copy(F.thread);
+        if (cmd === "list") {
+            F.lists.push(data);
+            return copy(F.chats.filter((c) => c.blockid === data.blockid));
         }
         F.asked.push(data);
         F.n += 1;
-        const msg = { id: "m" + F.n, question: data.question, state: "queued", model: "sonnet", ts: Date.now() };
+        const next = F.next ?? {};
+        F.next = null;
+        const model = data.engine === "resumed" ? "resumed" : next.model ?? "sonnet";
+        const ts = tick();
+        const msg = { id: "m" + F.n, question: data.question, state: model === "session" ? "answering" : "queued", model, ts };
+        if (model === "session") msg.startts = ts;
+        if (next.fallback) msg.fallback = next.fallback;
         if (data.quote) msg.quote = data.quote;
-        F.thread = { blockid: data.blockid, messages: [...(F.thread?.messages ?? []), msg], ts: Date.now() };
-        return copy(F.thread);
+        let chat = data.chatid ? F.chats.find((c) => c.id === data.chatid) : null;
+        if (chat == null) {
+            F.k += 1;
+            chat = { id: "c" + F.k, blockid: data.blockid, messages: [], ts };
+            if (data.btw) chat.btw = true;
+            if (data.anchor) chat.anchor = data.anchor;
+            F.chats.unshift(chat);
+        }
+        chat.messages.push(msg);
+        chat.ts = ts;
+        F.lastId = msg.id;
+        F.lastChat = chat.id;
+        return copy(chat);
     };
     return true;
 })()`;
 
-// a sidechat:update for message `msgid`: kept in the fake's thread too (what a read would answer), then pushed through the
+// a sidechat:update for message `msgid`: kept in the fake's chat too (what a read would answer), then pushed through the
 // store's seam. `startAgo`: the call began that many ms ago.
 const PUSH = (msgid, state, extra = {}, startAgo = null) => `(() => {
     const F = window.${FAKE_KEY};
-    const u = { blockid: F.thread.blockid, msgid: ${JSON.stringify(msgid)}, state: ${JSON.stringify(state)}, ...${JSON.stringify(extra)} };
+    const chat = F.chats.find((c) => c.messages.some((x) => x.id === ${JSON.stringify(msgid)}));
+    const u = { blockid: chat.blockid, chatid: chat.id, msgid: ${JSON.stringify(msgid)}, state: ${JSON.stringify(state)}, ...${JSON.stringify(extra)} };
     if (${startAgo == null ? "false" : "true"}) u.startts = Date.now() - ${startAgo ?? 0};
     if (${state === "done" || state === "failed" ? "true" : "false"}) u.endts = Date.now();
-    const m = F.thread.messages.find((x) => x.id === u.msgid);
+    const m = chat.messages.find((x) => x.id === u.msgid);
     Object.assign(m, { state: u.state, answer: u.answer, error: u.error }, u.startts ? { startts: u.startts } : {}, u.endts ? { endts: u.endts } : {});
+    for (const k of ["model", "fallback", "tokens"]) if (u[k] != null) m[k] = u[k];
     window.__sideChatPush(u);
+    return true;
+})()`;
+// every message of the fake's chats that has not ended ends as done, through the store's seam: what the answers do while
+// the scenario is looking at something else
+const SETTLE = `(() => {
+    const F = window.${FAKE_KEY};
+    for (const chat of F.chats) {
+        for (const m of chat.messages) {
+            if (m.state === "done" || m.state === "failed") continue;
+            m.state = "done";
+            m.answer = "Settled: " + m.id;
+            m.endts = Date.now();
+            window.__sideChatPush({ blockid: chat.blockid, chatid: chat.id, msgid: m.id, state: "done", answer: m.answer, endts: m.endts });
+        }
+    }
     return true;
 })()`;
 
@@ -401,7 +591,7 @@ export default function (kit) {
                 at = "making the tab";
                 ctx.tab = await makeTab(h, ctx, { label: NAME });
 
-                // installed before the roster, so the rail's first read of the thread is answered by the fake
+                // installed before the roster, so the rail's first read of the chats is answered by the fake
                 at = "installing the fake and the RPC mock";
                 await h.ev(FAKES(null));
                 await installMock(h, ctx.tab.blockId);
@@ -463,9 +653,39 @@ export default function (kit) {
                 await polishNap(150);
                 await key(h, KEYS.enter);
             }
-            // the live thread's newest message id, which the fake made when it answered the ask
-            const newestId = () => h.ev(`window.${FAKE_KEY}.thread?.messages?.at(-1)?.id ?? null`);
+            // the message the newest ask made, and the chat it went into, which the fake made when it answered the ask
+            const newestId = () => h.ev(`window.${FAKE_KEY}.lastId`);
+            const newestChat = () => h.ev(`window.${FAKE_KEY}.lastChat`);
             const turnShows = (id, test) => polishWaitFor(h, `(() => { const t = ${turnOf(id)}; return t != null && (${test}); })()`, SHORT_MS);
+            // the chats the steps name, as the fake made them: c1 the passage's, c2 the second passage's, e, f, w, v and u step
+            // 10's, 10b's, 12's and 12b's (v the chat whose whole-session press is tested, u the chat asked after it)
+            const ids = { c1: null, c2: null, e: null, f: null, w: null, v: null, u: null };
+            const scroll = () => h.ev(FEED);
+            const turnsIn = (chatId) => h.ev(turnsOf(chatId));
+            const head = () => h.ev(HEAD);
+            // the app's tip host borrows a title while the pointer rests on its element: the pointer goes to a corner before a
+            // step reads one
+            const park = () => h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
+            // what a link in Chat does to the pane, without the link: the chat is opened in the store, and the pane scrolls to
+            // where it starts (the store's own open, as sidechatstore.ts openSideChat; showSideChat adds the Ask tab and the
+            // caret, which these steps already have)
+            const openChat = (id) =>
+                AC.agentPage(h, `const S = await mod("app/view/agents/sidechatstore.ts"); S.openSideChat(${JSON.stringify(B)}, ${JSON.stringify(id)}); return true;`);
+            // the whole of Chat's link: showSideChat, which also opens the tab, scrolls the feed on the next frame and takes the caret
+            const showChat = (id) =>
+                AC.agentPage(h, `const S = await mod("app/view/agents/sidechatstore.ts"); S.showSideChat(${JSON.stringify(A)}, ${JSON.stringify(B)}, ${JSON.stringify(id)}); return true;`);
+            // true once the chat's wrapper stands at the feed's top edge (the feed scrolled to it) or, with `first`, as near as
+            // the feed's own top padding lets the oldest chat get
+            const atTop = (id, first = false) =>
+                polishWaitFor(h, `(() => { const c = ${chatAt(id)}; return c != null && c.top >= -${TOP_PX} && c.top <= ${first ? FIRST_TOP_PX : TOP_PX}; })()`, SHORT_MS);
+            // a /btw as a composer asks it: a new chat in the store (a btw ask, no passage), which opens
+            const askBtw = (question) =>
+                AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/agents/sidechatstore.ts");
+                    await S.askSideChat(${JSON.stringify(B)}, { question: ${JSON.stringify(question)}, turns: [], btw: true, anchor: "" });
+                    return true;`
+                );
 
             // the agent's own Chat is up with its reply, which the questions are about, and its chat box is mounted
             const ready = await polishWaitFor(
@@ -480,8 +700,8 @@ export default function (kit) {
             // 1. The way in, and the only way in. With a passage selected in Chat the floating bar has three buttons, ↩ q,
             // Copy c and Ask a, side by side, and the right-click menu lists Ask privately right after Copy. The Ask button
             // opens the Ask tab with the passage above the box and the caret in it; with the rail folded away the a key
-            // shows it again and opens the tab the same way. Neither writes a thread (nothing is asked), so taking the
-            // passage back (Esc in the empty box) leaves no tab, and the step ends as it began: no staged passage, no thread,
+            // shows it again and opens the tab the same way. Neither writes a chat (nothing is asked), so taking the
+            // passage back (Esc in the empty box) leaves no tab, and the step ends as it began: no staged passage, no chat,
             // on Overview.
             await run("1. Ask privately from the selection", async (name) => {
                 // nothing focused, so the a key is not taken by a box
@@ -513,7 +733,7 @@ export default function (kit) {
                 await key(h, KEYS.escape);
                 const menuGone = await polishWaitFor(h, `document.querySelector("[data-context-menu]") == null`, SHORT_MS);
 
-                // the Ask button: the passage is staged and the Ask tab opens, caret in the box, no thread made
+                // the Ask button: the passage is staged and the Ask tab opens, caret in the box, no chat made
                 await clean();
                 const sel2 = await h.ev(SELECT(proseWith(A, PASSAGE), PASSAGE));
                 await polishWaitFor(h, `!!${ASK_BUTTON}`, SHORT_MS);
@@ -526,7 +746,7 @@ export default function (kit) {
 
                 // the person changes their mind, with the caret still in the box. Esc with words in it is the box's own: the
                 // passage stays staged, the words stay and the tab stays. With the box emptied again Esc takes the passage back
-                // and, with no thread, the tab goes with it. (The box is emptied the way an edit empties it, the textarea's own
+                // and, with no chat, the tab goes with it. (The box is emptied the way an edit empties it, the textarea's own
                 // value setter and an input event, so React's onChange sees it as typing; the key itself is a real press.)
                 await h.cdp("Input.insertText", { text: WORD });
                 await polishNap(150);
@@ -576,12 +796,12 @@ export default function (kit) {
 
                 const gaps = bar?.buttons.slice(1).map((b, i) => b.left - bar.buttons[i].right) ?? [];
                 rec(
-                    `${name} (the bar): with a passage of Chat selected the floating bar has three buttons side by side, ↩ q, Copy and Ask a (each an icon, the two bare keys hinted, Copy's c only while Ctrl is held; ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window`,
+                    `${name} (the bar): with a passage of Chat selected the floating bar has three buttons side by side, ↩ q, Copy and Ask a (each an icon, the three keys hinted, q, c and a; ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window`,
                     sel &&
                         barUp &&
                         bar != null &&
                         bar.buttons.map((b) => b.label).join() === "Reply,Copy,Ask privately" &&
-                        bar.buttons.map((b) => b.hint).join() === "q,,a" &&
+                        bar.buttons.map((b) => b.hint).join() === "q,c,a" &&
                         bar.buttons.every((b) => b.icon && b.width === BTN_W && b.top === bar.buttons[0].top) &&
                         gaps.length === 2 &&
                         gaps.every((g) => Math.abs(g - BTN_GAP) < 0.6) &&
@@ -598,7 +818,7 @@ export default function (kit) {
                     { menuUp, menu, menuGone }
                 );
                 rec(
-                    `${name} (the Ask button): pressing it opens the Ask tab at the rail's wide width with the passage above the box (${JSON.stringify(PASSAGE.slice(0, 24))}…) and the caret in the empty box; the selection and the bar are gone, no thread was made (the passage is only staged) and nothing was asked or sent to the agent`,
+                    `${name} (the Ask button): pressing it opens the Ask tab at the rail's wide width with the passage above the box (${JSON.stringify(PASSAGE.slice(0, 24))}…) and the caret in the empty box; the selection and the bar are gone, no chat was made (the passage is only staged) and nothing was asked or sent to the agent`,
                     sel2 &&
                         byButton &&
                         afterButton.tab === "ask" &&
@@ -608,7 +828,7 @@ export default function (kit) {
                         afterButton.box.value === "" &&
                         afterButton.selected === "" &&
                         afterButton.barGone === true &&
-                        afterButton.store.threads.length === 0 &&
+                        afterButton.store.blocks.length === 0 &&
                         afterButton.store.pending?.[B] === PASSAGE &&
                         afterButton.w >= WIDE_MIN &&
                         nothingAsked &&
@@ -616,9 +836,9 @@ export default function (kit) {
                     { sel2, byButton, afterButton, nothingAsked, nothingSent, inputs: await sentInputs() }
                 );
                 rec(
-                    `${name} (the a key): with the rail folded away and the passage selected, a shows the rail and opens the Ask tab the same way (the passage above the box, the caret in it, still no thread)`,
+                    `${name} (the a key): with the rail folded away and the passage selected, a shows the rail and opens the Ask tab the same way (the passage above the box, the caret in it, still no chat)`,
                     tabGone &&
-                        afterClear.store.threads.length === 0 &&
+                        afterClear.store.blocks.length === 0 &&
                         Object.keys(afterClear.store.pending).length === 0 &&
                         folded &&
                         railBefore === false &&
@@ -632,13 +852,13 @@ export default function (kit) {
                         afterKey.box.value === "" &&
                         afterKey.selected === "" &&
                         afterKey.barGone === true &&
-                        afterKey.store.threads.length === 0 &&
+                        afterKey.store.blocks.length === 0 &&
                         afterKey.store.pending?.[B] === PASSAGE &&
                         afterKey.w >= WIDE_MIN,
                     { tabGone, afterClear, folded, railBefore, sel3, upFolded, byKey, afterKey }
                 );
                 rec(
-                    `${name} (Esc): with words (${JSON.stringify(WORD)}) in the box Esc is the box's own, so the passage, the words and the Ask tab stay and the caret stays in the box; with the box emptied again Esc takes the passage back, and with no thread yet the Ask tab and its pane go with it and the panel falls back to Overview; the staged passage is gone and no thread was made`,
+                    `${name} (Esc): with words (${JSON.stringify(WORD)}) in the box Esc is the box's own, so the passage, the words and the Ask tab stay and the caret stays in the box; with the box emptied again Esc takes the passage back, and with no chat yet the Ask tab and its pane go with it and the panel falls back to Overview; the staged passage is gone and no chat was made`,
                     byButton &&
                         typedBox?.value === WORD &&
                         afterEscWords.quote === PASSAGE &&
@@ -653,15 +873,15 @@ export default function (kit) {
                         overview &&
                         afterClear.quote == null &&
                         afterClear.tab === "overview" &&
-                        afterClear.store.threads.length === 0 &&
+                        afterClear.store.blocks.length === 0 &&
                         Object.keys(afterClear.store.pending).length === 0,
                     { byButton, typedBox, afterEscWords, emptied, tabGone, overview, afterClear }
                 );
                 rec(
-                    `${name} (changing your mind): taking the passage back with Esc, here after the a key, leaves no Ask tab, no staged passage and no thread, and the panel on Overview, as the step began; nothing was asked and the agent was sent nothing`,
+                    `${name} (changing your mind): taking the passage back with Esc, here after the a key, leaves no Ask tab, no staged passage and no chat, and the panel on Overview, as the step began; nothing was asked and the agent was sent nothing`,
                     goneAgain &&
                         end.tab === "overview" &&
-                        end.store.threads.length === 0 &&
+                        end.store.blocks.length === 0 &&
                         Object.keys(end.store.pending).length === 0 &&
                         end.railOpen === true &&
                         nothingAsked &&
@@ -685,15 +905,33 @@ export default function (kit) {
                 );
                 const opened = await polishWaitFor(h, `!!${PANE} && (${TAB_SELECTED})`, SHORT_MS);
                 await polishNap(400);
-                const staged = { quote: await h.ev(QUOTE_ABOVE_BOX), box: await box(), tabs: await h.ev(`${SELECTED_TAB}`), w: await width() };
+                const staged = {
+                    quote: await h.ev(QUOTE_ABOVE_BOX),
+                    box: await box(),
+                    tabs: await h.ev(`${SELECTED_TAB}`),
+                    w: await width(),
+                    scroll: await scroll(),
+                    empty: await h.ev(EMPTY_LINE),
+                    place: await h.ev(QUOTE_PLACE),
+                    head: await head(),
+                };
                 await shot(h, "2-staged");
 
                 await ask(Q1);
                 const sent = await polishWaitFor(h, `window.${FAKE_KEY}.asked.length === 1`, SHORT_MS);
                 const ask1 = (await asked())[0] ?? null;
                 const id = await newestId();
+                ids.c1 = await newestChat();
                 const drawn = await turnShows(id, `t.question === ${JSON.stringify(Q1)}`);
-                const afterSend = { quote: await h.ev(QUOTE_ABOVE_BOX), turn: await turn(id), box: await box() };
+                const afterSend = {
+                    quote: await h.ev(QUOTE_ABOVE_BOX),
+                    turn: await turn(id),
+                    box: await box(),
+                    scroll: await scroll(),
+                    empty: await h.ev(EMPTY_LINE),
+                    head: await head(),
+                    store: await h.ev(STORE),
+                };
 
                 // the call starts four seconds ago (so the clock must count from there, not from the question) and says its first piece
                 await push(id, "answering", { answer: PIECES[0] }, 4000);
@@ -728,7 +966,7 @@ export default function (kit) {
                 await h.whatsnewShot("rail-ask", { selector: 'aside[aria-label="Agent details"]', version: "1.17.0" }).catch((e) => console.log(`whatsnew shot rail-ask: ${e.message}`));
 
                 rec(
-                    `${name} (staged): with no question asked the strip has no Ask tab; once the passage is staged and openRailAsk ran, the Ask tab is selected, the pane shows the passage above its box (${JSON.stringify(PASSAGE.slice(0, 24))}…) and the caret is in the box, empty and enabled, and the rail is at its wide width`,
+                    `${name} (staged): with no question asked the strip has no Ask tab; once the passage is staged and openRailAsk ran, the Ask tab is selected, the pane shows the passage above its box (${JSON.stringify(PASSAGE.slice(0, 24))}…), under a scroll that holds no chat yet and says so, and the caret is in the box, empty and enabled, and the rail is at its wide width`,
                     ready &&
                         noTabYet === true &&
                         opened &&
@@ -738,26 +976,47 @@ export default function (kit) {
                         staged.box.disabled === false &&
                         staged.box.value === "" &&
                         staged.box.placeholder === PLACEHOLDER &&
-                        staged.w >= WIDE_MIN,
+                        staged.w >= WIDE_MIN &&
+                        // a passage and no chat yet: the scroll holds no chat and says what to do, the passage stands under it
+                        // and above the box, no engine in the head, only its one-line note
+                        staged.scroll?.chats.length === 0 &&
+                        staged.empty === true &&
+                        staged.place?.outsideFeed === true &&
+                        staged.place.belowFeed === true &&
+                        staged.place.aboveBox === true &&
+                        staged.head?.model === null &&
+                        staged.head.note === true,
                     { ready, noTabYet, opened, staged }
                 );
                 rec(
-                    `${name} (sent): Enter sends the question once, with the passage as its quote and the agent's own turns as they are now (the person's ${JSON.stringify(REQUEST)} and the agent's reply); the passage leaves the box and the turn draws the quote and the question`,
+                    `${name} (sent): Enter sends the question once, with the passage as its quote and the agent's own turns as they are now (the person's ${JSON.stringify(REQUEST)} and the agent's reply), asking no chat by id (the passage makes it a new one, and it is no /btw); the passage leaves the box, the turn draws the quote and the question, and the scroll holds that one chat (its first question the one asked, no rule above it, no empty-scroll line), open`,
                     sent &&
                         ask1?.blockid === B &&
                         ask1.question === Q1 &&
                         ask1.quote === PASSAGE &&
+                        ask1.chatid === undefined &&
+                        ask1.btw === undefined &&
                         Array.isArray(ask1.turns) &&
                         ask1.turns.some((t) => t.startsWith("person: ") && t.includes(REQUEST)) &&
                         ask1.turns.some((t) => t.startsWith("agent: ") && t.includes("Found it.")) &&
                         drawn &&
                         afterSend.quote == null &&
                         afterSend.turn?.quote === PASSAGE &&
-                        afterSend.turn.question === Q1,
+                        afterSend.turn.question === Q1 &&
+                        afterSend.turn.tag === null &&
+                        afterSend.scroll?.chats.length === 1 &&
+                        afterSend.scroll.chats[0].id === ids.c1 &&
+                        afterSend.scroll.chats[0].first === Q1 &&
+                        afterSend.scroll.chats[0].turns === 1 &&
+                        afterSend.scroll.chats[0].btw === false &&
+                        afterSend.scroll.chats[0].rule === false &&
+                        afterSend.scroll.fromEnd <= END_PX &&
+                        afterSend.empty === false &&
+                        afterSend.store.open[B] === ids.c1,
                     { sent, ask1, drawn, afterSend }
                 );
                 rec(
-                    `${name} (answering): the first piece draws with the green dot, the streaming caret and "Answering · N s" counted from the call's start (4 s ago: N is ${n1}, a second behind at most since the pane's clock ticks once a second, then ${n2} a second and a bit later), and the box is locked ("${LOCKED}")`,
+                    `${name} (answering): the first piece draws with the green dot, the streaming caret and "Answering · N s" counted from the call's start (4 s ago: N is ${n1}, a second behind at most since the pane's clock ticks once a second, then ${n2} a second and a bit later), and the box is locked ("${LOCKED}"); the head names sonnet, which is answering`,
                     first &&
                         t1?.state === "answering" &&
                         t1.dot === true &&
@@ -767,8 +1026,9 @@ export default function (kit) {
                         n2 > n1 &&
                         t1.buttons.length === 0 &&
                         afterSend.box?.disabled === true &&
-                        afterSend.box.placeholder === LOCKED,
-                    { first, t1, n1, n2, box: afterSend.box }
+                        afterSend.box.placeholder === LOCKED &&
+                        afterSend.head?.model === "sonnet",
+                    { first, t1, n1, n2, box: afterSend.box, head: afterSend.head }
                 );
                 rec(
                     `${name} (on another tab): on Overview the Ask tab wears the green dot, the pane is gone and the rail is back to Overview's 300px; the answer went on arriving meanwhile, so coming back shows the second piece, then the third, and a done turn has no state line, no caret and no dot on the tab`,
@@ -785,14 +1045,15 @@ export default function (kit) {
                 );
             });
 
-            // 3. A second question while a slot is not free: the limiter holds it, and the turn says "Waiting for a slot" with
-            // no clock and no dot, instead of seconds that stand still; the box stays locked. Then it gets its slot and
-            // answers.
-            await run("3. a held question waits for a slot", async (name) => {
+            // 3. A follow-up lands in the newest chat (no passage is staged, so it asks the chat by id and no new chat starts),
+            // and a slot is not free: the limiter holds it, and the turn says "Waiting for a slot" with no clock and no dot,
+            // instead of seconds that stand still; the box stays locked. Then it gets its slot and answers.
+            await run("3. a follow-up waits for a slot in the newest chat", async (name) => {
                 await ask(Q2);
                 const sent = await polishWaitFor(h, `window.${FAKE_KEY}.asked.length === 2`, SHORT_MS);
                 const ask2 = (await asked())[1] ?? null;
                 const id = await newestId();
+                const joined = await newestChat();
                 const queued = await turnShows(id, `t.state === "queued"`);
                 const t1 = await turn(id);
                 const b1 = await box();
@@ -805,11 +1066,19 @@ export default function (kit) {
                 await turnShows(id, `t.state === "answering"`);
                 await push(id, "done", { answer: ANSWER_2 });
                 const done = await turnShows(id, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_2)}`);
+                const after = { scroll: await scroll(), turns: await turns(), box: await box() };
                 rec(
-                    `${name}: the second question goes out with no quote (none was staged), its turn reads exactly "Waiting for a slot" with no seconds, no green dot and no caret, and still does a second later; the box is locked ("${LOCKED}"); when the call starts and ends the turn answers`,
+                    `${name}: the second question goes out with no quote (none was staged) into the newest chat (its id), its turn reads exactly "Waiting for a slot" with no seconds, no green dot and no caret, and still does a second later; the box is locked ("${LOCKED}"); when the call starts and ends the turn answers, in the same chat: one chat still in the scroll, holding two turns, and the box says "${FOLLOW_UP}"`,
                     sent &&
                         ask2?.question === Q2 &&
                         ask2.quote === undefined &&
+                        ask2.chatid === ids.c1 &&
+                        joined === ids.c1 &&
+                        after.scroll?.chats.length === 1 &&
+                        after.scroll.chats[0].id === ids.c1 &&
+                        after.scroll.chats[0].turns === 2 &&
+                        after.turns.length === 2 &&
+                        after.box?.placeholder === FOLLOW_UP &&
                         queued &&
                         t1?.line === "Waiting for a slot" &&
                         t1.dot === false &&
@@ -902,7 +1171,7 @@ export default function (kit) {
                 const w = await width();
                 await shot(h, "5-failed");
                 rec(
-                    `${name}: the failed turn draws the red line (an alert icon, then "${FAILED_LINE}") with the raw error ("${RAW_ERROR}") as its tooltip, no state line, no caret and no button at all (no Retry), the box is enabled with "${PLACEHOLDER}" and the caret in it, and the pane is at its wide width`,
+                    `${name}: the failed turn draws the red line (an alert icon, then "${FAILED_LINE}") with the raw error ("${RAW_ERROR}") as its tooltip, no state line, no caret and no button at all (no Retry), the box is enabled with "${FOLLOW_UP}" and the caret in it, and the pane is at its wide width`,
                     sent &&
                         failed &&
                         t?.error === FAILED_LINE &&
@@ -913,21 +1182,21 @@ export default function (kit) {
                         t.text === null &&
                         t.buttons.length === 0 &&
                         open &&
-                        b?.placeholder === PLACEHOLDER &&
+                        b?.placeholder === FOLLOW_UP &&
                         b.value === "" &&
                         w >= WIDE_MIN,
                     { sent, failed, t, open, b, w }
                 );
             });
 
-            // 6. After a page reload the app has forgotten the thread, but wavesrv has it: the rail asks SideChatGet for its
-            // agent and draws the thread that answer carries, and the Ask tab is back. (The fake stands for wavesrv here, so
-            // what this shows is the rail's own read and what it draws from it; that the thread outlives a restart is the
-            // store's Go tests.) The fake is installed on the new document before the app runs, so the rail's first read
-            // is the one it answers.
-            await run("6. the tab and the thread after a reload", async (name) => {
-                const kept = await h.ev(`window.${FAKE_KEY}.thread`);
-                const before = (kept?.messages ?? []).map((m) => ({ id: m.id, state: m.state, question: m.question }));
+            // 6. After a page reload the app has forgotten the chats, but wavesrv has them: the rail asks SideChatList for its
+            // agent and draws the chat that answer carries, in the scroll, and the Ask tab is back, the scroll open at its end.
+            // (The fake stands for wavesrv here, so what this shows is the rail's own read and what it draws from it; that a
+            // chat outlives a restart is the store's Go tests.) The fake is installed on the new document before the app runs,
+            // so the rail's first read is the one it answers.
+            await run("6. the tab and its chat after a reload", async (name) => {
+                const kept = await h.ev(`window.${FAKE_KEY}.chats`);
+                const before = (kept?.[0]?.messages ?? []).map((m) => ({ id: m.id, state: m.state, question: m.question }));
                 const added = await h.cdp("Page.addScriptToEvaluateOnNewDocument", { source: FAKES(kept) });
                 ctx.fakeScriptId = added?.identifier;
                 const reloaded = await ahReload(h);
@@ -935,7 +1204,7 @@ export default function (kit) {
                 await AC.setRoster(h, roster(ctx));
                 await AC.focusAgent(h, A);
                 const tab = await polishWaitFor(h, `!!${TAB}`, WAIT_MS);
-                const read = await h.ev(`window.${FAKE_KEY}?.gets ?? null`);
+                const read = await h.ev(`window.${FAKE_KEY}?.lists ?? null`);
                 const onOverview = await h.ev(SELECTED_TAB);
                 const w0 = await width();
                 await h.ev(`${TAB}?.click()`);
@@ -943,9 +1212,11 @@ export default function (kit) {
                 const drawn = await polishWaitFor(h, `(${TURNS}).length === ${before.length}`, SHORT_MS);
                 const all = await turns();
                 const w = await width();
+                const afterScroll = await scroll();
+                const afterHead = await head();
                 await shot(h, "6-reload");
                 rec(
-                    `${name}: after the reload the rail asked SideChatGet once for this agent's block (${B.slice(0, 8)}…), the Ask tab is in the strip (the panel is back on Overview, which the read does not change), and opening it draws the three turns as they were: ${before.map((m) => m.state).join(", ")}, with their questions, the answers and the failure line, at the rail's wide width`,
+                    `${name}: after the reload the rail asked SideChatList once for this agent's block (${B.slice(0, 8)}…), the Ask tab is in the strip (the panel is back on Overview, which the read does not change), and opening it draws the chat's three turns as they were: ${before.map((m) => m.state).join(", ")}, with their questions, the answers and the failure line, at the rail's wide width, as the one chat of the scroll (its first question the one asked), the scroll open at its end, with sonnet in the head`,
                     reloaded &&
                         tab &&
                         Array.isArray(read) &&
@@ -955,6 +1226,12 @@ export default function (kit) {
                         Math.abs(w0 - 300) <= 2 &&
                         shown &&
                         drawn &&
+                        afterScroll?.chats.length === 1 &&
+                        afterScroll.chats[0].id === ids.c1 &&
+                        afterScroll.chats[0].first === Q1 &&
+                        afterScroll.chats[0].turns === before.length &&
+                        afterScroll.fromEnd <= END_PX &&
+                        afterHead?.model === "sonnet" &&
                         all.map((t) => t.id).join() === before.map((m) => m.id).join() &&
                         all.map((t) => t.state).join() === before.map((m) => m.state).join() &&
                         all.map((t) => t.question).join("|") === before.map((m) => m.question).join("|") &&
@@ -963,19 +1240,22 @@ export default function (kit) {
                         all[1]?.text === ANSWER_2 &&
                         all[2]?.error === FAILED_LINE &&
                         w >= WIDE_MIN,
-                    { reloaded, tab, gets: read?.length ?? null, onOverview, w0, shown, drawn, before, all, w }
+                    { reloaded, tab, lists: read?.length ?? null, onOverview, w0, shown, drawn, before, all, w, afterScroll, afterHead }
                 );
             });
 
-            // 7. A second passage joins the same thread. After the reload the Ask pane holds step 6's three turns; a second
-            // passage of Chat's reply, asked from the right-click menu, is staged above the box (the thread still has three
-            // messages: nothing is made until a question is sent), and the question sent with it becomes the fourth message
-            // of the same thread: one thread, no thread list. The tab survives a trip to Overview.
-            await run("7. a second passage joins the same thread", async (name) => {
+            // 7. A second passage starts a second chat. After the reload the Ask pane holds step 6's chat, three turns in the
+            // scroll; a second passage of Chat's reply, asked from the right-click menu, is staged above the box and the box
+            // asks about the passage (nothing is made until a question is sent: the chat keeps its three messages and stays
+            // drawn, the empty-scroll line stays away, the head still names its engine). A link to the first chat pressed
+            // meanwhile (showSideChat, what Chat's link calls) leaves the passage staged. The question sent with it starts a
+            // second chat at the end of the scroll: two chats oldest first, a rule above the new one, the scroll at its end, the
+            // first chat's three turns still drawn above. A link to the first chat scrolls to where it starts, the box adds to
+            // the newest chat all the same, and the tab and the scroll survive a trip to Overview.
+            await run("7. a second passage starts a second chat at the end of the scroll", async (name) => {
                 const chatUp = await polishWaitFor(h, `(${layerOf(A)}?.textContent ?? "").includes(${JSON.stringify(PASSAGE_2)})`, WAIT_MS);
                 const before = (await turns()).map((t) => ({ id: t.id, state: t.state, question: t.question }));
                 const storeBefore = await h.ev(STORE);
-                const threadsOf = (s) => s.threads.join();
 
                 // the second passage, asked from the right-click menu: Ask privately is the third row
                 await h.ev(`document.activeElement?.blur()`);
@@ -991,88 +1271,165 @@ export default function (kit) {
                     box: await box(),
                     tab: await h.ev(SELECTED_TAB),
                     store: await h.ev(STORE),
-                    turns: (await turns()).length,
+                    turns: (await turns()).map((t) => t.id),
+                    empty: await h.ev(EMPTY_LINE),
+                    place: await h.ev(QUOTE_PLACE),
+                    scroll: await scroll(),
+                    head: await head(),
                     menuGone: await h.ev(`document.querySelector("[data-context-menu]") == null`),
                     selected: await h.ev(SELECTED_TEXT),
                 };
                 await shot(h, "7-staged");
 
-                // the question sent with it: the fourth message of the same thread, quoting the second passage
+                // a link to the first chat pressed with the passage staged (Chat's own link is showSideChat): the first chat is
+                // opened, and the passage stays staged, the box still asking about it
+                await showChat(ids.c1);
+                await polishNap(500);
+                const afterLink = {
+                    quote: await h.ev(QUOTE_ABOVE_BOX),
+                    box: await box(),
+                    store: await h.ev(STORE),
+                    scroll: await scroll(),
+                    empty: await h.ev(EMPTY_LINE),
+                };
+
+                // the question sent with it: no chat named, so a new one, quoting the second passage
                 const askedBefore = (await asked()).length;
                 await ask(Q4);
                 const sent = await polishWaitFor(h, `window.${FAKE_KEY}.asked.length === ${askedBefore + 1}`, SHORT_MS);
                 const ask4 = (await asked())[askedBefore] ?? null;
                 const id = await newestId();
+                ids.c2 = await newestChat();
                 const drawn = await turnShows(id, `t.question === ${JSON.stringify(Q4)} && t.quote === ${JSON.stringify(PASSAGE_2)}`);
                 await push(id, "answering", { answer: "" }, 0);
                 await turnShows(id, `t.state === "answering"`);
                 await push(id, "done", { answer: ANSWER_4 });
                 const done = await turnShows(id, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_4)}`);
-                const after = await turns();
+                const after = await turnsIn(ids.c2);
+                // the new chat joined the scroll at its end: the feed follows it there
+                const atEnd = await polishWaitFor(h, `(${FEED})?.fromEnd <= ${END_PX}`, SHORT_MS);
                 const storeAfter = await h.ev(STORE);
-                const oneThread = await h.ev(
+                const scrollAfter = await scroll();
+                const firstAfter = await turnsIn(ids.c1);
+                const panes = await h.ev(
                     `({ panes: document.querySelectorAll("[data-rail-ask]").length, feeds: document.querySelectorAll("[data-rail-ask-feed]").length, tabs: ${ASIDE}?.querySelectorAll('[data-rail-tab="ask"]').length ?? 0 })`
                 );
-                await shot(h, "7-joined");
+                await shot(h, "7-second-chat");
 
-                // the tab is still there after switching to Overview and back, with the four turns
+                // a link to the first chat, now that no passage is staged: the pane scrolls to where that chat starts and all
+                // the turns stay drawn; the box still adds to the newest chat (its placeholder is the follow-up's), with the caret
+                await park();
+                await showChat(ids.c1);
+                const linked = await atTop(ids.c1, true);
+                await polishNap(300);
+                const linkedScroll = await scroll();
+                const linkedTurns = await turns();
+                const linkedBox = await box();
+                const linkedStore = await h.ev(STORE);
+                await shot(h, "7-first-chat");
+
+                // the tab is still there after switching to Overview and back, the scroll with it
                 await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="overview"]')?.click()`);
                 const away = await polishWaitFor(h, `!${PANE} && !!${TAB}`, SHORT_MS);
                 await h.ev(`${TAB}?.click()`);
                 const back = await polishWaitFor(h, `!!${PANE} && (${TAB_SELECTED}) && (${TURNS}).length === ${before.length + 1}`, SHORT_MS);
                 const again = await turns();
                 const w = await width();
+                const againScroll = await scroll();
 
+                const idsOf = (list) => list.map((c) => c.id).join();
+                const allIds = [...before.map((m) => m.id), id].join();
                 rec(
-                    `${name} (staged): the second passage (${JSON.stringify(PASSAGE_2)}) asked from the right-click menu closes the menu, clears the selection and is staged above the empty box with the caret in it, while the thread still holds its ${before.length} messages: the staged passage makes no message and no second thread`,
+                    `${name} (staged): the second passage (${JSON.stringify(PASSAGE_2)}) asked from the right-click menu closes the menu, clears the selection and is staged under the scroll and above the box, with the caret in the box (it asks "${PLACEHOLDER}"); the first chat stays drawn (its ${before.length} turns, no empty-scroll line) and the head still names its engine, sonnet; the store still holds its one chat of ${before.length} messages, since a staged passage makes no message and no chat; a link to the first chat pressed meanwhile (showSideChat) opens it and leaves the passage staged: the passage, the empty box asking "${PLACEHOLDER}" and the staged state all as they were`,
                     chatUp &&
                         before.length === 3 &&
-                        threadsOf(storeBefore) === B &&
+                        idsOf(storeBefore.chats[B] ?? []) === ids.c1 &&
                         sel &&
                         menuUp &&
                         staged &&
                         afterMenu.quote === PASSAGE_2 &&
                         afterMenu.box?.focused === true &&
                         afterMenu.box.value === "" &&
+                        afterMenu.box.placeholder === PLACEHOLDER &&
                         afterMenu.tab === "ask" &&
                         afterMenu.menuGone === true &&
                         afterMenu.selected === "" &&
-                        afterMenu.turns === before.length &&
-                        threadsOf(afterMenu.store) === B &&
-                        afterMenu.store.messages[B] === before.length &&
-                        afterMenu.store.pending?.[B] === PASSAGE_2,
-                    { chatUp, before, storeBefore, sel, menuUp, staged, afterMenu }
+                        afterMenu.turns.join() === before.map((m) => m.id).join() &&
+                        afterMenu.empty === false &&
+                        afterMenu.place?.outsideFeed === true &&
+                        afterMenu.place.belowFeed === true &&
+                        afterMenu.place.aboveBox === true &&
+                        afterMenu.scroll?.chats.length === 1 &&
+                        afterMenu.scroll.chats[0].id === ids.c1 &&
+                        afterMenu.scroll.chats[0].turns === before.length &&
+                        afterMenu.head?.model === "sonnet" &&
+                        idsOf(afterMenu.store.chats[B] ?? []) === ids.c1 &&
+                        afterMenu.store.chats[B][0].n === before.length &&
+                        afterMenu.store.pending?.[B] === PASSAGE_2 &&
+                        afterLink.store.open[B] === ids.c1 &&
+                        afterLink.store.pending?.[B] === PASSAGE_2 &&
+                        afterLink.quote === PASSAGE_2 &&
+                        afterLink.box?.placeholder === PLACEHOLDER &&
+                        afterLink.box.value === "" &&
+                        afterLink.empty === false &&
+                        afterLink.scroll?.chats.length === 1 &&
+                        afterLink.scroll.chats[0].top <= FIRST_TOP_PX,
+                    { chatUp, before, storeBefore, sel, menuUp, staged, afterMenu, afterLink }
                 );
                 rec(
-                    `${name} (sent): the question goes out for this block with the second passage as its quote; the answer adds a fourth turn to the same pane (the three before it unchanged, the new one under its own quote), the store still holds exactly one thread of ${before.length + 1} messages, and there is one pane, one list and one Ask tab: no thread list`,
+                    `${name} (sent): the question goes out for this block with the second passage as its quote and no chat named (a new one, no /btw) although the first chat was the one opened last; its chat joins the scroll after the first, with the one turn under its own quote, answered, and the passage is gone from the box; the scroll holds two chats oldest first (${Q1.slice(0, 20)}…, then ${Q4.slice(0, 20)}…), a rule above the new one and none above the first, the first still of its ${before.length} turns, and the feed follows the new chat to its end with its question in view; the store holds two chats, the first still of ${before.length} messages; there is one pane, one list and one Ask tab`,
                     sent &&
                         ask4?.blockid === B &&
                         ask4.question === Q4 &&
                         ask4.quote === PASSAGE_2 &&
+                        ask4.chatid === undefined &&
+                        ask4.btw === undefined &&
+                        ids.c2 != null &&
+                        ids.c2 !== ids.c1 &&
                         drawn &&
                         done &&
-                        after.length === before.length + 1 &&
-                        after.slice(0, before.length).map((t) => `${t.id}:${t.state}:${t.question}`).join("|") === before.map((m) => `${m.id}:${m.state}:${m.question}`).join("|") &&
-                        after[before.length]?.quote === PASSAGE_2 &&
-                        after[before.length]?.text === ANSWER_4 &&
-                        threadsOf(storeAfter) === B &&
-                        storeAfter.messages[B] === before.length + 1 &&
+                        after.length === 1 &&
+                        after[0].quote === PASSAGE_2 &&
+                        after[0].text === ANSWER_4 &&
+                        after[0].tag === null &&
+                        firstAfter.map((t) => t.id).join() === before.map((m) => m.id).join() &&
+                        idsOf(scrollAfter?.chats ?? []) === `${ids.c1},${ids.c2}` &&
+                        scrollAfter.chats[0].first === Q1 &&
+                        scrollAfter.chats[1].first === Q4 &&
+                        scrollAfter.chats[0].turns === before.length &&
+                        scrollAfter.chats[1].turns === 1 &&
+                        scrollAfter.chats[0].rule === false &&
+                        scrollAfter.chats[1].rule === true &&
+                        atEnd &&
+                        scrollAfter.chats[1].shown === true &&
+                        scrollAfter.sideways === false &&
+                        idsOf(storeAfter.chats[B] ?? []) === `${ids.c2},${ids.c1}` &&
+                        storeAfter.chats[B][0].n === 1 &&
+                        storeAfter.chats[B][1].n === before.length &&
+                        storeAfter.open[B] === ids.c2 &&
                         Object.keys(storeAfter.pending).length === 0 &&
-                        oneThread?.panes === 1 &&
-                        oneThread.feeds === 1 &&
-                        oneThread.tabs === 1,
-                    { sent, ask4, drawn, done, before, after: after.map((t) => ({ id: t.id, state: t.state, quote: t.quote })), storeAfter, oneThread }
+                        panes?.panes === 1 &&
+                        panes.feeds === 1 &&
+                        panes.tabs === 1,
+                    { sent, ask4, drawn, done, after: after.map((t) => ({ id: t.id, state: t.state, quote: t.quote })), scrollAfter, storeAfter, panes }
                 );
                 rec(
-                    `${name} (the tab stays): on Overview the Ask tab is still in the strip, and coming back to it shows the same ${before.length + 1} turns, the last one quoting the second passage, at the rail's wide width`,
-                    away &&
+                    `${name} (the first chat's link): pressing the link to the first chat (no passage staged now) scrolls the pane to where that chat starts (its wrapper at the top of the feed, as near as the feed's top padding allows), all ${before.length + 1} turns still drawn in order (the new chat's turn is not gone from the scroll), the caret in the box asking "${FOLLOW_UP}" (it still adds to the newest chat), and the store's open chat is the first; on Overview the Ask tab is still in the strip, and coming back to it shows the same ${before.length + 1} turns and the same two chats, the scroll open at the first chat again, at the rail's wide width`,
+                    linked &&
+                        linkedTurns.map((t) => t.id).join() === allIds &&
+                        idsOf(linkedScroll?.chats ?? []) === `${ids.c1},${ids.c2}` &&
+                        linkedScroll.chats[0].top <= FIRST_TOP_PX &&
+                        linkedBox?.focused === true &&
+                        linkedBox.disabled === false &&
+                        linkedBox.placeholder === FOLLOW_UP &&
+                        linkedStore.open[B] === ids.c1 &&
+                        away &&
                         back &&
-                        again.length === before.length + 1 &&
-                        again[before.length]?.quote === PASSAGE_2 &&
-                        again[before.length]?.question === Q4 &&
-                        again[before.length]?.text === ANSWER_4 &&
+                        again.map((t) => t.id).join() === allIds &&
+                        idsOf(againScroll?.chats ?? []) === `${ids.c1},${ids.c2}` &&
+                        againScroll.chats[0].top <= FIRST_TOP_PX &&
                         w >= WIDE_MIN,
-                    { away, back, again: again.map((t) => ({ id: t.id, state: t.state, quote: t.quote })), w }
+                    { linked, linkedScroll, linkedTurns: linkedTurns.map((t) => ({ id: t.id, chat: t.chat, state: t.state })), linkedBox, linkedStore, away, back, again: again.map((t) => ({ id: t.id, state: t.state })), againScroll, w }
                 );
             });
 
@@ -1128,6 +1485,649 @@ export default function (kit) {
                 );
             });
 
+            // 9. Enough chats make one long scroll. Eight /btw chats, each asked the way a composer asks one, join step 7's two:
+            // ten chats in the one feed, oldest first, each new chat joining at the end where the feed follows it. The feed scrolls
+            // vertically (nothing sideways), a rule starts every chat after the first, the newest chat's question is in view and
+            // the oldest is scrolled away above. A link to an early chat (as a link in Chat does, the store's own open) scrolls up
+            // so that the chat starts at the top of the feed, and a turn of the wheel over the feed scrolls it too; a link to the
+            // newest chat takes it back to the end. A /btw chat's first question wears the /btw tag; the passage chats' do not.
+            await run("9. many chats are one scroll, oldest first, ending at the newest", async (name) => {
+                await park();
+                for (const q of BTWS) await askBtw(q);
+                await h.ev(SETTLE);
+                const total = 2 + BTWS.length;
+                const grown = await polishWaitFor(h, `(${FEED})?.chats.length === ${total}`, SHORT_MS);
+                // the last ask opened its chat, which is settled now, and the box unlocks and takes the caret
+                const free = await polishWaitFor(h, `(() => { const b = ${BOX}; return b != null && b.disabled === false && b.focused === true; })()`, SHORT_MS);
+                // the feed follows the new text to its end: measure once the answers have settled
+                await polishNap(900);
+                // the fake keeps its chats newest first, as the store does; the scroll draws them the other way round
+                const fakeIds = await h.ev(`window.${FAKE_KEY}.chats.map((c) => c.id)`);
+                const oldestFirst = fakeIds.slice().reverse();
+                const newestChatId = fakeIds[0];
+                const end = await scroll();
+                const endTurns = await turnsIn(newestChatId);
+                const endHead = await head();
+                const endStore = await h.ev(STORE);
+                await shot(h, "9-scroll");
+
+                // a link to the second chat, in the middle of the scroll, from outside the pane: the feed scrolls up until that
+                // chat starts at its top edge, the caret goes to the box, and the feed is no longer at its end
+                await openChat(ids.c2);
+                const atSecond = await atTop(ids.c2);
+                await polishNap(300);
+                const second = await scroll();
+                const secondBox = await box();
+                const secondStore = await h.ev(STORE);
+                await shot(h, "9-second");
+
+                // a turn of the wheel over the feed (deltaY only, as a mouse sends it) scrolls it down, vertically
+                const feedAt = await h.ev(centerOf(`${PANE}?.querySelector("[data-rail-ask-feed]")`));
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(feedAt?.x ?? 0), y: Math.round(feedAt?.y ?? 0), deltaX: 0, deltaY: 160 });
+                const wheeled = await polishWaitFor(h, `(${FEED})?.scrollTop > ${second?.scrollTop ?? 0}`, SHORT_MS);
+                const afterWheel = await scroll();
+                await park();
+
+                // the oldest chat: the feed scrolls to the very top, and its three turns are there, with no /btw tag (a passage chat)
+                await openChat(ids.c1);
+                const atOldest = await atTop(ids.c1, true);
+                await polishNap(300);
+                const oldest = await scroll();
+                const oldestTurns = await turnsIn(ids.c1);
+                await shot(h, "9-oldest");
+
+                // and the newest again: back at the end of the scroll, its question in view
+                await openChat(newestChatId);
+                const atNewest = await polishWaitFor(h, `(${FEED})?.fromEnd <= ${END_PX}`, SHORT_MS);
+                await polishNap(300);
+                const newest = await scroll();
+                const newestBox = await box();
+                await park();
+                const texts = [Q1, Q4, ...BTWS];
+                rec(
+                    `${name} (the scroll): ${total} chats in one feed, oldest first (${Q1.slice(0, 16)}…, ${Q4.slice(0, 16)}…, then the eight /btw questions, the newest last), the first two passage chats (no /btw tag, ${oldestTurns.length} and 1 turns), the eight /btw chats each with its tag and one turn, a rule above every chat but the first; the feed scrolls vertically and overflows, nothing scrolls sideways, it sits at its end with the newest chat's question in view and the oldest chat scrolled away above its top edge; the store's open chat is the newest`,
+                    grown &&
+                        free &&
+                        end?.chats.map((c) => c.id).join() === oldestFirst.join() &&
+                        end.chats.map((c) => c.first).join("|") === texts.join("|") &&
+                        end.chats.every((c, i) => c.rule === (i > 0)) &&
+                        end.chats[0].btw === false &&
+                        end.chats[1].btw === false &&
+                        end.chats.slice(2).every((c) => c.btw === true && c.turns === 1) &&
+                        end.chats[0].turns === 3 &&
+                        end.chats[1].turns === 1 &&
+                        end.scrollsY === true &&
+                        end.overflows === true &&
+                        end.sideways === false &&
+                        end.fromEnd <= END_PX &&
+                        end.chats[end.chats.length - 1].shown === true &&
+                        end.chats[0].top < 0 &&
+                        endStore.open[B] === newestChatId,
+                    { grown, free, end, endStore, oldestFirst, texts }
+                );
+                rec(
+                    `${name} (the links): a link to the second chat, in the middle of the scroll, scrolls the feed up until that chat starts at its top edge (within ${TOP_PX}px; ${second?.scrollTop} px down from the top, ${second?.fromEnd} px from the end), with the caret in the free box and the store's open chat the second; a turn of the wheel over the feed scrolls it down (${second?.scrollTop} → ${afterWheel?.scrollTop} px); a link to the oldest chat brings the feed to its top with that chat's three turns and no /btw tag; a link to the newest takes the scroll back to its end with its question in view and the caret in the free box`,
+                    atSecond &&
+                        Math.abs(second?.chats.find((c) => c.id === ids.c2)?.top ?? 9999) <= TOP_PX &&
+                        second.fromEnd > END_PX &&
+                        second.scrollTop < end.scrollTop &&
+                        secondBox?.focused === true &&
+                        secondBox.disabled === false &&
+                        secondStore.open[B] === ids.c2 &&
+                        wheeled &&
+                        afterWheel.scrollTop > second.scrollTop &&
+                        afterWheel.sideways === false &&
+                        atOldest &&
+                        oldest.chats[0].id === ids.c1 &&
+                        oldest.chats[0].top <= TOP_PX &&
+                        oldest.scrollTop <= FIRST_TOP_PX &&
+                        oldestTurns.length === 3 &&
+                        oldestTurns.every((t) => t.tag === null) &&
+                        atNewest &&
+                        newest.chats[newest.chats.length - 1].id === newestChatId &&
+                        newest.chats[newest.chats.length - 1].shown === true &&
+                        newestBox?.focused === true &&
+                        newestBox.disabled === false,
+                    { atSecond, second, secondBox, secondStore, wheeled, afterWheel, atOldest, oldest, oldestTurns: oldestTurns.map((t) => ({ id: t.id, tag: t.tag })), atNewest, newest, newestBox }
+                );
+                rec(
+                    `${name} (the /btw tag): the newest chat, a /btw, is the last of the scroll and shows its one question (${JSON.stringify(BTWS[BTWS.length - 1])}) with the mono /btw tag over it; sonnet is named in the head, which names the newest chat's engine`,
+                    endTurns.length === 1 &&
+                        endTurns[0].question === BTWS[BTWS.length - 1] &&
+                        endTurns[0].tag === "/btw" &&
+                        endTurns[0].state === "done" &&
+                        endHead?.model === "sonnet" &&
+                        endHead.note === true,
+                    { endTurns, endHead }
+                );
+            });
+
+            // 10. Who answered. The head names the newest chat's engine (its latest message's), with why sonnet answered on its
+            // tooltip; an answer by another engine wears its own small label. Chat E starts as a /btw that the fork could not
+            // answer, so sonnet did and says why: it joins the end of the scroll, the head reads "sonnet" and the turn, being the
+            // head's engine, wears no label. Its follow-up (the box adds to the newest chat) goes to the session fork, which does
+            // not stream: the turn is "Answering · N s" and nothing else, no text and no caret, until the answer lands whole; the
+            // head now reads "session fork", and the first answer, sonnet's, wears its own label with the fallback on its tooltip.
+            await run("10. the head names who answered, and a fork does not stream", async (name) => {
+                await park();
+                await h.ev(`window.${FAKE_KEY}.next = { model: "sonnet", fallback: ${JSON.stringify(FORK_WHY)} }`);
+                await askBtw(QE1);
+                ids.e = await newestChat();
+                const e1 = await newestId();
+                await push(e1, "answering", { answer: "" }, 0);
+                await push(e1, "done", { answer: ANSWER_E1, tokens: 1234 });
+                const e1Done = await turnShows(e1, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_E1)}`);
+                const sonnetHead = await head();
+                const sonnetTurn = await turn(e1);
+                const sonnetScroll = await scroll();
+                const sonnetStore = await h.ev(STORE);
+                await shot(h, "10-sonnet");
+
+                // the follow-up, on the fork: wavesrv makes the message answering from the start
+                await h.ev(`window.${FAKE_KEY}.next = { model: "session" }`);
+                const n0 = (await asked()).length;
+                await ask(QE2);
+                const sent = await polishWaitFor(h, `window.${FAKE_KEY}.asked.length === ${n0 + 1}`, SHORT_MS);
+                const ask2 = (await asked())[n0] ?? null;
+                const e2 = await newestId();
+                const answering = await turnShows(e2, `t.state === "answering" && t.line != null`);
+                const f1 = await turn(e2);
+                const n1 = Number(/^Answering · (\d+) s$/.exec(f1?.line ?? "")?.[1] ?? NaN);
+                await polishNap(1400);
+                const f2 = await turn(e2);
+                const n2 = Number(/^Answering · (\d+) s$/.exec(f2?.line ?? "")?.[1] ?? NaN);
+                const forkHead = await head();
+                const forkBox = await box();
+                const e1During = await turn(e1);
+                await shot(h, "10-fork");
+
+                await push(e2, "done", { answer: ANSWER_E2, tokens: 5678 });
+                const e2Done = await turnShows(e2, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_E2)} && !t.caret && t.line == null`);
+                const doneHead = await head();
+                const e2Turn = await turn(e2);
+                const e1After = await turn(e1);
+                await shot(h, "10-done");
+
+                rec(
+                    `${name} (sonnet's fallback): E starts as a /btw whose fork could not answer; its answer is drawn, the head reads "sonnet" with why on its tooltip (${JSON.stringify(FORK_TIP)}), and the turn, answered by the head's own engine, wears no label; E is the last chat of the scroll (after the ${BTWS.length + 2} before it, with a rule above it, its /btw question the first of its wrapper), the store's open chat, and the scroll sits at its end`,
+                    e1Done &&
+                        sonnetHead.model === "sonnet" &&
+                        sonnetHead.why === FORK_TIP &&
+                        sonnetTurn?.model === null &&
+                        sonnetTurn.tag === "/btw" &&
+                        sonnetScroll?.chats.length === BTWS.length + 3 &&
+                        sonnetScroll.chats[sonnetScroll.chats.length - 1].id === ids.e &&
+                        sonnetScroll.chats[sonnetScroll.chats.length - 1].first === QE1 &&
+                        sonnetScroll.chats[sonnetScroll.chats.length - 1].btw === true &&
+                        sonnetScroll.chats[sonnetScroll.chats.length - 1].rule === true &&
+                        sonnetScroll.fromEnd <= END_PX &&
+                        sonnetStore.open[B] === ids.e,
+                    { e1Done, sonnetHead, sonnetTurn, sonnetScroll, sonnetStore }
+                );
+                rec(
+                    `${name} (the fork): the follow-up goes into E by its id (no engine asked for, no /btw); the fork's turn is "Answering · N s" (${n1}, then ${n2} a second and a bit later) with the green dot and no text and no streaming caret, the box locked ("${LOCKED}"), the head reads "session fork" with no tooltip (it was no fallback), and the first answer now wears its own "sonnet" label with the fallback on its tooltip`,
+                    sent &&
+                        ask2?.chatid === ids.e &&
+                        ask2.question === QE2 &&
+                        ask2.engine === undefined &&
+                        ask2.btw === undefined &&
+                        answering &&
+                        f1?.state === "answering" &&
+                        f1.dot === true &&
+                        f1.text === null &&
+                        f1.caret === false &&
+                        f1.tag === null &&
+                        f2?.text === null &&
+                        f2.caret === false &&
+                        n2 >= 1 &&
+                        n2 >= n1 &&
+                        forkBox?.disabled === true &&
+                        forkBox.placeholder === LOCKED &&
+                        forkHead.model === "session fork" &&
+                        forkHead.why === null &&
+                        e1During?.model === "sonnet" &&
+                        e1During.modelTitle === FORK_TIP,
+                    { sent, ask2, answering, f1, f2, n1, n2, forkHead, forkBox, e1During }
+                );
+                rec(
+                    `${name} (answered): the fork's answer lands whole, drawn as markdown with no caret and no state line, the head still reads "session fork" and the turn, the head's own engine, has no label; the first answer keeps its "sonnet" label and its fallback tooltip`,
+                    e2Done &&
+                        e2Turn?.text === ANSWER_E2 &&
+                        e2Turn.caret === false &&
+                        e2Turn.line === null &&
+                        e2Turn.model === null &&
+                        e2Turn.buttons.length === 0 &&
+                        doneHead.model === "session fork" &&
+                        e1After?.model === "sonnet" &&
+                        e1After.modelTitle === FORK_TIP &&
+                        e1After.buttons.length === 0,
+                    { e2Done, e2Turn, doneHead, e1After }
+                );
+            });
+
+            // 10b. A fork that falls back to sonnet shows sonnet waiting. A /btw is answered by the session fork, which counts
+            // "Answering · N s"; the fork's call fails, and wavesrv turns the same message into a sonnet call: it publishes it
+            // queued, by sonnet, with the fork's reason and no start. The turn then reads "Waiting for a slot" (no seconds, no
+            // green dot, and no clock still running on the fork's start), and the head reads "sonnet" with the reason on its
+            // tooltip, until sonnet starts: then the turn counts from sonnet's own start and the answer lands.
+            await run("10b. a fork that falls back to sonnet shows sonnet waiting for a slot", async (name) => {
+                await park();
+                await h.ev(`window.${FAKE_KEY}.next = { model: "session" }`);
+                await askBtw(QF);
+                ids.f = await newestChat();
+                const f1 = await newestId();
+                await push(f1, "answering", { model: "session", answer: "" }, 0);
+                const forkUp = await turnShows(f1, `t.state === "answering" && t.line != null && t.line.startsWith("Answering")`);
+                const forking = await turn(f1);
+                const forkHead = await head();
+                await shot(h, "10b-fork");
+
+                // the fork failed: the same message, queued, by sonnet, with the reason and no start
+                await push(f1, "queued", { model: "sonnet", fallback: FALLBACK_529 });
+                const waitUp = await turnShows(f1, `t.state === "queued" && t.line === "Waiting for a slot"`);
+                const waiting = await turn(f1);
+                const waitHead = await head();
+                const waitBox = await box();
+                await polishNap(1400);
+                const waitingLater = await turn(f1);
+                await shot(h, "10b-waiting");
+
+                // sonnet gets a slot: the clock counts from its own start, and the answer lands
+                await push(f1, "answering", { model: "sonnet", fallback: FALLBACK_529, answer: "" }, 0);
+                const sonnetUp = await turnShows(f1, `t.state === "answering" && t.line != null && t.line.startsWith("Answering")`);
+                const sonnetTurn = await turn(f1);
+                const sonnetHead = await head();
+                await push(f1, "done", { model: "sonnet", fallback: FALLBACK_529, answer: ANSWER_F });
+                const doneUp = await turnShows(f1, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_F)} && t.line == null`);
+                const doneTurn = await turn(f1);
+                const doneHead = await head();
+                await shot(h, "10b-done");
+
+                rec(
+                    `${name} (the fork): the fork's first turn of a /btw is "Answering · N s" with the green dot and the head reads "session fork" with no tooltip`,
+                    forkUp &&
+                        forking?.state === "answering" &&
+                        forking.dot === true &&
+                        /^Answering · \d+ s$/.test(forking.line ?? "") &&
+                        forking.tag === "/btw" &&
+                        forkHead.model === "session fork" &&
+                        forkHead.why === null,
+                    { forkUp, forking, forkHead }
+                );
+                rec(
+                    `${name} (waiting): after the fallback the turn reads exactly "Waiting for a slot" with no seconds, no green dot, no text and no caret, and still does a second later (the fork's clock does not run on); the head reads "sonnet" with the fork's reason on its tooltip (${JSON.stringify(FALLBACK_529_TIP)}); the box stays locked ("${LOCKED}")`,
+                    waitUp &&
+                        waiting?.state === "queued" &&
+                        waiting.line === "Waiting for a slot" &&
+                        waiting.dot === false &&
+                        waiting.text === null &&
+                        waiting.caret === false &&
+                        waitingLater?.line === "Waiting for a slot" &&
+                        waitingLater.dot === false &&
+                        waitHead.model === "sonnet" &&
+                        waitHead.why === FALLBACK_529_TIP &&
+                        waitBox?.disabled === true &&
+                        waitBox.placeholder === LOCKED,
+                    { waitUp, waiting, waitingLater, waitHead, waitBox }
+                );
+                rec(
+                    `${name} (sonnet answers): when sonnet starts, the turn is "Answering · N s" with the green dot, the head still reads "sonnet" with the reason; the answer then lands whole with no state line and no caret, the head still reads "sonnet" with the reason`,
+                    sonnetUp &&
+                        sonnetTurn?.state === "answering" &&
+                        sonnetTurn.dot === true &&
+                        /^Answering · \d+ s$/.test(sonnetTurn.line ?? "") &&
+                        sonnetHead.model === "sonnet" &&
+                        sonnetHead.why === FALLBACK_529_TIP &&
+                        doneUp &&
+                        doneTurn?.text === ANSWER_F &&
+                        doneTurn.caret === false &&
+                        doneTurn.line === null &&
+                        doneTurn.model === null &&
+                        doneHead.model === "sonnet" &&
+                        doneHead.why === FALLBACK_529_TIP,
+                    { sonnetUp, sonnetTurn, sonnetHead, doneUp, doneTurn, doneHead }
+                );
+            });
+
+            // 11. The box adds to the newest chat wherever the scroll is parked, and locks only for that chat's own turn. A link
+            // to the second passage's chat (the store's own open) scrolls the feed up to it, with the box free and the caret in
+            // it; a follow-up typed there goes into the newest chat all the same (chat F, the last of the scroll), not into the
+            // chat the feed shows: the new turn is drawn at the end of the scroll, the feed follows it there, and the box is
+            // locked while that turn runs; when its answer lands the box is free and has the caret. (The other direction, a
+            // turn running in an earlier chat leaving the box free, is step 12b.)
+            await run("11. the box adds to the newest chat wherever the scroll is parked", async (name) => {
+                await park();
+                await openChat(ids.c2);
+                const parked = await atTop(ids.c2);
+                await polishNap(300);
+                const parkedScroll = await scroll();
+                const parkedBox = await box();
+                const n0 = (await asked()).length;
+                await ask(QY);
+                const sent = await polishWaitFor(h, `window.${FAKE_KEY}.asked.length === ${n0 + 1}`, SHORT_MS);
+                const ask3 = (await asked())[n0] ?? null;
+                const y = await newestId();
+                const yChat = await newestChat();
+                await push(y, "answering", { answer: "" }, 0);
+                await turnShows(y, `t.state === "answering"`);
+                // the feed follows the new turn from where it was parked to the end
+                const followed = await polishWaitFor(h, `(${FEED})?.fromEnd <= ${END_PX}`, SHORT_MS);
+                await polishNap(300);
+                const lockedBox = await box();
+                const lockedScroll = await scroll();
+                const yTurns = await turnsIn(ids.f);
+                const c2Turns = await turnsIn(ids.c2);
+                await shot(h, "11-locked");
+
+                await push(y, "done", { answer: "Held for now." });
+                const unlocked = await polishWaitFor(h, `(() => { const b = ${BOX}; return b != null && b.disabled === false && b.focused === true; })()`, SHORT_MS);
+                const freeBox = await box();
+                const doneScroll = await scroll();
+                await shot(h, "11-free");
+                rec(
+                    `${name}: with the feed parked at the second passage's chat (its wrapper at the top edge, the feed ${parkedScroll?.fromEnd} px from its end) the box is free ("${FOLLOW_UP}") with the caret in it; a follow-up typed there goes in by the id of the newest chat, not of the chat shown (so the second passage's chat keeps its ${c2Turns.length} turn), and runs; the feed follows it to the end of the scroll, where the newest chat now holds ${yTurns.length} turns, the last answering, and the box is locked ("${LOCKED}", disabled); when that answer lands the box is free ("${FOLLOW_UP}"), has the caret, and the scroll is still at its end`,
+                    parked &&
+                        parkedScroll?.fromEnd > END_PX &&
+                        parkedBox?.focused === true &&
+                        parkedBox.disabled === false &&
+                        parkedBox.placeholder === FOLLOW_UP &&
+                        sent &&
+                        ask3?.chatid === ids.f &&
+                        ask3.chatid !== ids.c2 &&
+                        ask3.question === QY &&
+                        ask3.quote === undefined &&
+                        yChat === ids.f &&
+                        followed &&
+                        lockedBox?.disabled === true &&
+                        lockedBox.placeholder === LOCKED &&
+                        lockedScroll?.chats[lockedScroll.chats.length - 1].id === ids.f &&
+                        lockedScroll.chats[lockedScroll.chats.length - 1].turns === 2 &&
+                        lockedScroll.chats[lockedScroll.chats.length - 1].shown === true &&
+                        yTurns.length === 2 &&
+                        yTurns[1].state === "answering" &&
+                        c2Turns.length === 1 &&
+                        unlocked &&
+                        freeBox?.disabled === false &&
+                        freeBox.placeholder === FOLLOW_UP &&
+                        doneScroll?.fromEnd <= END_PX,
+                    { parked, parkedScroll, parkedBox, sent, ask3, yChat, followed, lockedBox, lockedScroll, yTurns: yTurns.map((t) => t.state), c2Turns: c2Turns.map((t) => t.state), unlocked, freeBox, doneScroll }
+                );
+            });
+
+            // 12. A sonnet answer given because the agent sleeps offers "Ask the whole session", under the answer and only on the
+            // chat's last turn. Pressing it asks the same question in the same chat with engine "resumed" (no passage, nothing
+            // typed into the agent), the new turn is drawn under the old one in that chat's wrapper, the button is gone (the
+            // answer is no longer the last), the head reads "resumed session" (this chat is the newest), and the sonnet answer
+            // wears its own label with why on its tooltip.
+            await run("12. an asleep answer offers the whole session", async (name) => {
+                await park();
+                await h.ev(`window.${FAKE_KEY}.next = { model: "sonnet", fallback: "asleep" }`);
+                await askBtw(QW);
+                ids.w = await newestChat();
+                const w1 = await newestId();
+                await push(w1, "answering", { answer: "" }, 0);
+                await push(w1, "done", { answer: ANSWER_W1 });
+                const w1Done = await turnShows(w1, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_W1)}`);
+                const offered = await turn(w1);
+                const offeredHead = await head();
+                const button = await h.ev(`(() => { const b = ${PANE}?.querySelector("[data-rail-ask-whole]"); return b == null ? null : { text: (b.textContent ?? "").trim(), disabled: b.disabled, count: ${PANE}.querySelectorAll("[data-rail-ask-whole]").length }; })()`);
+                await shot(h, "12-offered");
+                const sentBefore = await sentToAgent();
+                const n0 = (await asked()).length;
+                // the button opens under the answer after the feed followed the answer to its end: bring it into view to press it
+                await h.ev(`${PANE}?.querySelector("[data-rail-ask-whole]")?.scrollIntoView({ block: "nearest" })`);
+                await polishNap(300);
+                await mouse(h, await h.ev(centerOf(`${PANE}?.querySelector("[data-rail-ask-whole]")`)), "left");
+                const sent = await polishWaitFor(h, `window.${FAKE_KEY}.asked.length === ${n0 + 1}`, SHORT_MS);
+                const ask5 = (await asked())[n0] ?? null;
+                const w2 = await newestId();
+                const drawn = await turnShows(w2, `t.question === ${JSON.stringify(QW)}`);
+                await park();
+                const during = await turnsIn(ids.w);
+                const duringHead = await head();
+                const duringBox = await box();
+                await shot(h, "12-resumed");
+                await push(w2, "answering", { answer: "" }, 0);
+                await push(w2, "done", { answer: ANSWER_W2 });
+                const w2Done = await turnShows(w2, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_W2)}`);
+                const after = await turnsIn(ids.w);
+                const afterHead = await head();
+                const afterButtons = await h.ev(`${PANE}?.querySelectorAll("[data-rail-ask-whole]").length ?? 0`);
+                const sentAfter = await sentToAgent();
+                rec(
+                    `${name} (offered): a /btw answered by sonnet because the agent sleeps shows exactly one "Ask the whole session" button under its answer, enabled, the head reads "sonnet" with the asleep reason on its tooltip, and the turn (the head's engine) wears no label`,
+                    w1Done &&
+                        offered?.buttons.join("|") === "Ask the whole session" &&
+                        button?.text === "Ask the whole session" &&
+                        button.disabled === false &&
+                        button.count === 1 &&
+                        offered.model === null &&
+                        offeredHead.model === "sonnet" &&
+                        offeredHead.why === ASLEEP_TIP,
+                    { w1Done, offered, offeredHead, button }
+                );
+                rec(
+                    `${name} (pressed): the press asks the same question (${JSON.stringify(QW)}) in the same chat by its id with engine "resumed", no passage, and sends the agent nothing; the new turn is drawn under the old one while the box is locked, the head reads "resumed session", the old answer wears its "sonnet" label with the asleep reason on its tooltip and no button, and when the new answer lands the chat has two turns and no button at all`,
+                    sent &&
+                        ask5?.chatid === ids.w &&
+                        ask5.question === QW &&
+                        ask5.engine === "resumed" &&
+                        ask5.quote === undefined &&
+                        ask5.btw === undefined &&
+                        sentBefore === 0 &&
+                        sentAfter === 0 &&
+                        drawn &&
+                        during.length === 2 &&
+                        during[0].id === w1 &&
+                        during[1].id === w2 &&
+                        during[0].model === "sonnet" &&
+                        during[0].modelTitle === ASLEEP_TIP &&
+                        during[0].buttons.length === 0 &&
+                        duringHead.model === "resumed session" &&
+                        duringBox?.disabled === true &&
+                        w2Done &&
+                        after.length === 2 &&
+                        after[1].text === ANSWER_W2 &&
+                        after[1].model === null &&
+                        afterHead.model === "resumed session" &&
+                        afterButtons === 0,
+                    { sent, ask5, sentBefore, sentAfter, drawn, during: during.map((t) => ({ id: t.id, model: t.model, buttons: t.buttons })), duringHead, duringBox, w2Done, after: after.map((t) => ({ id: t.id, model: t.model, buttons: t.buttons })), afterHead, afterButtons }
+                );
+            });
+
+            // 12b. "Ask the whole session" pressed on an earlier chat, with a passage staged. Chat V is a /btw answered by sonnet
+            // because the agent sleeps, and a newer chat U is asked after it, so V sits before U in the scroll and U is the
+            // newest. A passage is staged meanwhile: the box asks about it. V's button is still under its answer; pressing it asks
+            // V's question again in V by its id with engine "resumed" and takes no passage: no chat is added, the new turn is
+            // drawn in V's own wrapper (V's, not at the end of the scroll after U's), the passage stays staged, and the head
+            // still names the newest chat's engine. With the passage taken back, the box is free (it adds to the newest chat,
+            // which is idle) while V's turn still runs, and V's answer wears its "resumed session" label once it lands.
+            await run("12b. the whole session asked again in an earlier chat, with a passage staged", async (name) => {
+                await park();
+                await h.ev(`window.${FAKE_KEY}.next = { model: "sonnet", fallback: "asleep" }`);
+                await askBtw(QV);
+                ids.v = await newestChat();
+                const v1 = await newestId();
+                await push(v1, "answering", { answer: "" }, 0);
+                await push(v1, "done", { answer: ANSWER_V1 });
+                const v1Done = await turnShows(v1, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_V1)}`);
+                // a newer chat after it, answered by sonnet with no fallback (no button under it): V is no longer the newest
+                await askBtw(QU);
+                ids.u = await newestChat();
+                const u1 = await newestId();
+                await push(u1, "answering", { answer: "" }, 0);
+                await push(u1, "done", { answer: ANSWER_U });
+                const u1Done = await turnShows(u1, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_U)}`);
+                // the passage, staged as the quote menu's `a` stages it
+                await AC.agentPage(h, `const S = await mod("app/view/agents/sidechatstore.ts"); S.setPendingQuote(${JSON.stringify(B)}, ${JSON.stringify(PASSAGE_2)}); return true;`);
+                const staged = await polishWaitFor(h, `(${QUOTE_ABOVE_BOX}) === ${JSON.stringify(PASSAGE_2)}`, SHORT_MS);
+                await polishNap(300);
+                const offered = {
+                    scroll: await scroll(),
+                    buttons: await h.ev(WHOLE_BUTTONS),
+                    box: await box(),
+                    head: await head(),
+                    store: await h.ev(STORE),
+                };
+                const chatsBefore = (offered.scroll?.chats ?? []).map((c) => c.id);
+                await shot(h, "12b-offered");
+
+                // V's button is in V's wrapper, which may be out of the feed's view: bring it there, then press it
+                const BUTTON = `${PANE}?.querySelector('[data-rail-ask-chat="${ids.v}"] [data-rail-ask-whole]')`;
+                await h.ev(`${BUTTON}?.scrollIntoView({ block: "center" })`);
+                await polishNap(300);
+                const sentBefore = await sentToAgent();
+                const n0 = (await asked()).length;
+                await mouse(h, await h.ev(centerOf(BUTTON)), "left");
+                const sent = await polishWaitFor(h, `window.${FAKE_KEY}.asked.length === ${n0 + 1}`, SHORT_MS);
+                const ask6 = (await asked())[n0] ?? null;
+                const v2 = await newestId();
+                const askedChat = await newestChat();
+                const drawn = await turnShows(v2, `t.question === ${JSON.stringify(QV)}`);
+                await park();
+                const during = {
+                    scroll: await scroll(),
+                    vTurns: await turnsIn(ids.v),
+                    uTurns: await turnsIn(ids.u),
+                    box: await box(),
+                    head: await head(),
+                    store: await h.ev(STORE),
+                    quote: await h.ev(QUOTE_ABOVE_BOX),
+                };
+                await shot(h, "12b-resumed");
+
+                // the passage taken back, while V's turn is still queued: the box is free, the newest chat being idle
+                await AC.agentPage(h, `const S = await mod("app/view/agents/sidechatstore.ts"); S.clearPendingQuote(${JSON.stringify(B)}); return true;`);
+                const freed = await polishWaitFor(h, `(() => { const b = ${BOX}; return b != null && b.disabled === false && b.placeholder === ${JSON.stringify(FOLLOW_UP)}; })()`, SHORT_MS);
+                const freeBox = await box();
+                const v2Running = await turn(v2);
+                await push(v2, "answering", { answer: "" }, 0);
+                await push(v2, "done", { answer: ANSWER_V2 });
+                const v2Done = await turnShows(v2, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_V2)}`);
+                const after = {
+                    vTurns: await turnsIn(ids.v),
+                    buttons: await h.ev(WHOLE_BUTTONS),
+                    scroll: await scroll(),
+                    store: await h.ev(STORE),
+                };
+                const sentAfter = await sentToAgent();
+                rec(
+                    `${name} (offered): with V (a /btw answered by sonnet because the agent sleeps) followed by the newer chat U, and a passage staged, the scroll ends with V then U, the box asks "${PLACEHOLDER}", the head names the newest chat's engine (sonnet, U's: no fallback, so no tooltip) and V's button is the only "Ask the whole session" button in the pane, in V's wrapper`,
+                    v1Done &&
+                        u1Done &&
+                        staged &&
+                        chatsBefore.slice(-2).join() === `${ids.v},${ids.u}` &&
+                        offered.buttons.join() === ids.v &&
+                        offered.box?.placeholder === PLACEHOLDER &&
+                        offered.head.model === "sonnet" &&
+                        offered.head.why === null &&
+                        offered.store.pending?.[B] === PASSAGE_2,
+                    { v1Done, u1Done, staged, chatsBefore, offered }
+                );
+                rec(
+                    `${name} (pressed): the press asks V's question (${JSON.stringify(QV)}) again in V by its id with engine "resumed", no passage even though one is staged, and sends the agent nothing; no chat is added (the scroll holds the same ${chatsBefore.length} chats in the same order), the new turn is drawn in V's own wrapper (V holds two turns, U still one), the passage stays staged above the box asking "${PLACEHOLDER}", and the head still names the newest chat's engine, sonnet, not the resumed session`,
+                    sent &&
+                        ask6?.chatid === ids.v &&
+                        ask6.question === QV &&
+                        ask6.engine === "resumed" &&
+                        ask6.quote === undefined &&
+                        ask6.btw === undefined &&
+                        askedChat === ids.v &&
+                        sentBefore === 0 &&
+                        sentAfter === 0 &&
+                        drawn &&
+                        during.scroll?.chats.map((c) => c.id).join() === chatsBefore.join() &&
+                        during.vTurns.length === 2 &&
+                        during.vTurns[1].id === v2 &&
+                        during.uTurns.length === 1 &&
+                        during.store.chats[B]?.length === offered.store.chats[B]?.length &&
+                        during.store.pending?.[B] === PASSAGE_2 &&
+                        during.quote === PASSAGE_2 &&
+                        during.box?.placeholder === PLACEHOLDER &&
+                        during.head.model === "sonnet",
+                    { sent, ask6, askedChat, drawn, during: { ...during, vTurns: during.vTurns.map((t) => t.id), uTurns: during.uTurns.map((t) => t.id) }, sentBefore, sentAfter }
+                );
+                rec(
+                    `${name} (free): with the passage taken back and V's turn still waiting for a slot, the box is free ("${FOLLOW_UP}", enabled: a turn of an earlier chat does not lock it, the newest chat being idle); when V's answer lands V holds two answered turns, the second wearing its "resumed session" label (the head names sonnet), and no "Ask the whole session" button is left in the pane`,
+                    freed &&
+                        freeBox?.disabled === false &&
+                        freeBox.placeholder === FOLLOW_UP &&
+                        v2Running?.state === "queued" &&
+                        v2Done &&
+                        after.vTurns.length === 2 &&
+                        after.vTurns[0].model === null &&
+                        after.vTurns[1].text === ANSWER_V2 &&
+                        after.vTurns[1].model === "resumed session" &&
+                        after.buttons.length === 0 &&
+                        Object.keys(after.store.pending).length === 0,
+                    { freed, freeBox, v2Running, v2Done, after: { ...after, vTurns: after.vTurns.map((t) => ({ id: t.id, model: t.model, text: t.text })) } }
+                );
+            });
+
+            // 13. Esc in the empty box is the way back to Chat: the caret goes to the agent's chat box and the Ask tab stays
+            // where it is. With words in the box Esc is the box's own, so the words, the box's caret and the tab all stay.
+            await run("13. Esc in the empty box goes back to Chat", async (name) => {
+                const CHAT_FOCUSED = `(() => { const el = document.activeElement; const box = ${layerOf(A)}?.querySelector("[data-chat-input]"); return !!el && !!box && (el === box || box.contains(el)); })()`;
+                await h.ev(`${PANE}?.querySelector("[data-rail-ask-input]")?.focus()`);
+                await polishNap(150);
+                const startBox = await box();
+                const startChat = await h.ev(CHAT_FOCUSED);
+                const startScroll = await scroll();
+                const startTurns = (await turns()).map((t) => t.id);
+                await h.cdp("Input.insertText", { text: WORD });
+                await polishNap(150);
+                const typedBox = await box();
+                await key(h, KEYS.escape);
+                const afterWords = { box: await box(), chat: await h.ev(CHAT_FOCUSED), tab: await h.ev(SELECTED_TAB) };
+                // the box is emptied the way an edit empties it (step 1 does the same), so React's onChange sees it
+                await h.ev(`(() => {
+                    const el = ${PANE}?.querySelector("[data-rail-ask-input]");
+                    if (!el) return false;
+                    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "");
+                    el.dispatchEvent(new Event("input", { bubbles: true }));
+                    return true;
+                })()`);
+                await polishNap(150);
+                const emptied = await box();
+                await key(h, KEYS.escape);
+                const inChat = await polishWaitFor(h, CHAT_FOCUSED, SHORT_MS);
+                const after = {
+                    paneBox: await box(),
+                    tab: await h.ev(SELECTED_TAB),
+                    pane: await h.ev(`!!${PANE}`),
+                    scroll: await scroll(),
+                    turns: (await turns()).map((t) => t.id),
+                    store: await h.ev(STORE),
+                    chatBoxText: await AC.agentPage(h, `const C = await mod("app/view/agents/chatinsert.ts"); return C.chatBoxText(${JSON.stringify(A)});`),
+                };
+                await shot(h, "13-esc");
+                const nothingSent = (await sentToAgent()) === 0;
+                rec(
+                    `${name}: with the caret in the Ask box and the box empty, no passage staged (the caret is in the pane's box, not Chat's); with ${JSON.stringify(WORD)} typed Esc is the box's own (the word and the caret stay in the pane's box, the caret is not in Chat), and with the box emptied again Esc puts the caret in the agent's chat box; the Ask tab, its pane and the scroll (the same chats and turns, the newest chat last) stay as they were, the chat box has no text of its own put there, and the agent was sent nothing`,
+                    startBox?.focused === true &&
+                        startBox.value === "" &&
+                        startChat === false &&
+                        typedBox?.value === WORD &&
+                        afterWords.box?.value === WORD &&
+                        afterWords.box.focused === true &&
+                        afterWords.chat === false &&
+                        afterWords.tab === "ask" &&
+                        emptied?.value === "" &&
+                        inChat &&
+                        after.paneBox?.focused === false &&
+                        after.tab === "ask" &&
+                        after.pane === true &&
+                        startScroll?.chats.length === BTWS.length + 7 &&
+                        after.scroll?.chats.map((c) => c.id).join() === startScroll.chats.map((c) => c.id).join() &&
+                        after.scroll.chats[after.scroll.chats.length - 1].id === ids.u &&
+                        after.turns.join() === startTurns.join() &&
+                        Object.keys(after.store.pending).length === 0 &&
+                        after.chatBoxText === "" &&
+                        nothingSent,
+                    { startBox, startChat, typedBox, afterWords, emptied, inChat, after, nothingSent }
+                );
+            });
+
             return steps;
         },
 
@@ -1142,7 +2142,7 @@ export default function (kit) {
             await step("remove the fake's new-document script", async () => {
                 if (ctx.fakeScriptId != null) await h.cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: ctx.fakeScriptId });
             });
-            await step("remove the fake and forget the threads", () =>
+            await step("remove the fake and forget the chats", () =>
                 h.ev(`(() => { delete window.__sideChatFake; delete window.${FAKE_KEY}; window.__sideChatReset?.(); return true; })()`)
             );
             await step("remove the RPC mock", () => removeMock(h));
