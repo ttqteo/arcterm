@@ -416,7 +416,7 @@ func (ws *WshServer) BoardAnswerAckCommand(ctx context.Context, data wshrpc.Comm
 		return boardDrawer.LandFailed(b, data.TurnId, data.Error)
 	}
 	return boardDrawer.Answered(b, data.TurnId, boarddrawer.Landing{
-		ShapeIds: data.ShapeIds, Undo: data.Undo, Spread: data.Spread, Overlaps: data.Overlaps,
+		ShapeIds: data.ShapeIds, Undo: data.Undo, Spread: data.Spread, Overlaps: data.Overlaps, Marks: data.Marks,
 	})
 }
 

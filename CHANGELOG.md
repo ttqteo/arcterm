@@ -61,6 +61,14 @@ and a picture given to a line that is not big.
 
 - A pinned app on the rail can now have its own icon, so two pins no longer look the same. Right-click it and choose
   **Change icon…**, then pick one of 18 icons, the page's own favicon, or the first letter of its name.
+- When the drawer adds to a drawing you haven't looked at yet, opening that drawing now shows where: the new shapes
+  blink, then keep an outline tagged **New** (or **Changed** for ones it changed) until you click, scroll or leave.
+  Pressing a drawn turn in a board's History does the same for that turn's shapes.
+
+### Fixed
+
+- A double-click on the row of a board's bubble that is not the agent in focus now shows that agent alone with its Chat
+  at the end, as it does for the one in focus. Before, the board stayed in front and the Chat stayed folded.
 
 ### Changed
 

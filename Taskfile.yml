@@ -410,6 +410,7 @@ tasks:
             - frontend/app/view/agents/transcriptprojection.ts
             - frontend/app/view/agents/webresult.ts
             - frontend/app/view/boards/boardforwardmarker.ts
+            - frontend/app/view/boards/boardmarks.ts
             - frontend/app/view/boards/boardtalkmodel.ts
             - frontend/app/view/jarvis/finalshotsmodel.ts
             - frontend/util/paths.ts
