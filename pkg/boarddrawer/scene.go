@@ -35,6 +35,19 @@ type Scene struct {
 	// scene comes from the file and cannot know it, so the drawer sets it from the turn, and the prompt and the answer
 	// checks read it from here, the one thing both see.
 	ModelTurn bool
+	// Grids, GridOf and Cards are what SceneSummary reads of the lane boards, tables and answer boxes on the board (each
+	// laid out by Arc from one add entry): the grid by its holder's id, the grid every member id (holder included) belongs
+	// to, and the ids of the lane-board cards, which are what an update may give a kind. Empty on a board with none.
+	Grids  map[string]Grid
+	GridOf map[string]string
+	Cards  map[string]bool
+}
+
+// Grid is a lane board, a table or an answer box on the board: the shapes one add entry laid out, read as one line.
+type Grid struct {
+	Type    string   // "lanes" | "table" | "answer"
+	X, Y    float64  // its holder's top-left, in board coordinates
+	Members []string // its live elements, holder included, bound text left out (it goes with its container)
 }
 
 // ModelBoard says the turn is drawn under model rules (no cap on what it adds, the assembly rule): the board has a model

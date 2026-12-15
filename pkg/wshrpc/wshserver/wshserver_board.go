@@ -420,6 +420,12 @@ func (ws *WshServer) BoardAnswerAckCommand(ctx context.Context, data wshrpc.Comm
 	})
 }
 
+// BoardAnswerSendCommand is an answer the person typed into an answer box on the board, sent to the board's agent as a
+// board turn. Not wired yet: the stub only holds the command's place on the interface.
+func (ws *WshServer) BoardAnswerSendCommand(ctx context.Context, data wshrpc.CommandBoardAnswerSendData) error {
+	return errors.New("answers on boards are not wired yet")
+}
+
 // BoardUndoBeginCommand starts an Undo: it takes the board from the drawer and returns the snapshot to undo from, read
 // under that hold, so no drawing can land and replace it before the undo is over. The frontend takes the turn back from
 // this snapshot, then ends the hold with BoardUndoDoneCommand (the drawer lets go by itself after a minute). Refused,

@@ -297,6 +297,12 @@ func BoardAnswerInboxCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardRefData,
 	return resp, err
 }
 
+// command "boardanswersend", wshserver.BoardAnswerSendCommand
+func BoardAnswerSendCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardAnswerSendData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "boardanswersend", data, opts)
+	return err
+}
+
 // command "boardask", wshserver.BoardAskCommand
 func BoardAskCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardAskData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "boardask", data, opts)
