@@ -25,6 +25,41 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A run lands with no hold and no link after main and its branch were rewritten in the same pass**
+  (`findBaseReplay` in `pkg/orchestrate/landrewrite.go`; Go tests rewrite real repos with one old-to-new commit map, as
+  `git filter-branch -- --branches` does, but no live run has landed this way). The next time you rewrite main with
+  `-- --branches` while a branch-landed run is open, its run-finished wake should list no conflict, and its land should
+  land with no hold and no link commit, both before and after you purge the old objects (delete `refs/original`, expire
+  the reflog, `git gc --prune=now`). Check that `git grep` of a scrubbed path on main finds nothing.
+- [ ] (arcterm) **A run lands by itself after main's history was rewritten under it** (`linkRewrittenBase` in
+  `pkg/orchestrate/landrewrite.go`; Go tests rewrite a real repo's main, but no live run has landed across a rewrite
+  yet). The next time you rewrite main alone (a path scrub, with the run's branch left as it is) while a branch-landed
+  run is open, its run-finished wake should not list a conflict per base commit, and its land should land. Check main's
+  log for `Merge main's copy of the run's base into wave/<run> before landing`. Only a rewrite of main alone makes it;
+  a same-pass rewrite (`-- --branches`) makes none. Check that `git grep` of a scrubbed path on main finds nothing.
+- [ ] (arcterm) **The lead offers One more round after a failed last Final round** (`finalFailedWake` / `grantedRoundOption`
+  in `pkg/orchestrate/queue.go`, the final-stage-failed rule in `pkg/jarvis/leadprompt.go`; Go tests read the wake's and
+  the rules' text and drive `AppendRound` with a grant, but no lead was ever asked and no one answered it). On the next
+  Ask-me orchestrator run whose Final fails in round 3, the lead's question to you should offer `One more round`
+  beside `Land anyway` and `Keep the land held`. Pick One more round: the lead writes a fix plan and submits it with
+  `wsh jarvis dag submit --round --granted "<your words>" --plan <fix plan>`, the dag runs a round 4 and its Final
+  runs again, and the run's next wake carries `the human granted round 4, past the last: <your words>`. If round 4
+  fails too, the lead asks you again the same way. On an Autonomous run the lead completes held instead and offers no
+  such choice.
+- [ ] (arcterm) **A run you resume by hand is not paused again for 30 minutes** (`runregulator` `decidePause`,
+  `runpause.Resume` sets `Run.NoAutoPauseUntil`; unit tests only, memory pressure never staged). With memory tight
+  enough that the regulator pauses a run (`runregulator: pausing run <id>` in waveapp.log), press Resume on it: it
+  keeps running, waveapp.log shows no second pause of that run for 30 minutes, and a resumed worker's first turn says
+  the pause stopped its background shells.
+- [ ] (arcterm) **dag status says why a worker's exit failed its task** (`HandleChildOutcome`'s task-failed row,
+  `failureDetailOf`; unit tests only). When a task fails `worker-exit-unreported`, `wsh jarvis dag status t-N` shows a
+  line `t-N failed (worker-exit-unreported): exited with code … ; its terminal ended: …`, the lead's wake carries the
+  same, and the task's worker time is not 0 s.
+- [ ] (arcterm) **A failed Final's error starts with its failing steps** (`failingFinalSteps` in
+  `pkg/orchestrate/finalshots.go`, f9fa60dce; Go tests only, never seen in the app). On the next run whose Final fails
+  on a scenario step: the run sheet's Final stage error and the lead's `the final stage failed` wake open with
+  `N steps failed in shots.json:` and one `- <scenario>: <step>` line per failing step, its broken checks under it,
+  before the output's tail. The pane should still read well with that block on top.
 - [ ] (arcterm) **Decided so far beside the agent opens wider and keeps a drag** (`brainstormrail.tsx`
   `SLOT_WIDTH_KEY`; scenario `brainstorm-rail-chat` step 4 checks the opening width only, so no real drag, no reload
   and no switch was watched). With the details rail open, show an agent's brainstorm past its talk (a kickoff, a

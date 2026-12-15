@@ -16,6 +16,8 @@ import (
 )
 
 const wantPausedNudgeBase = "Arc paused this run and has now resumed it; carry on from where you stopped. " +
+	"The pause ended every process you had started, background shells and dev servers included: start again any you " +
+	"still need, and do not wait on one from before the pause. " +
 	"If you were waiting on an answer that is not below, ask again."
 
 func TestPausedNudgeSaysThePauseAndAsksAgainForAnUnansweredQuestion(t *testing.T) {

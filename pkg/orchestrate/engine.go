@@ -383,7 +383,7 @@ func autoRetryStalled(ctx context.Context, dagID string, s stalledTask) bool {
 	if err != nil {
 		log.Printf("schedule dag %s task %s: auto-retry of stalled task: %v", dagID, s.taskID, err)
 		if g != nil && s.hung != "" {
-			PostWake(ctx, g.ChannelId, g.RunID, s.hung)
+			PostTaskWake(ctx, g, s.taskID, s.runID, s.hung)
 		}
 		return false
 	}
@@ -648,10 +648,10 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 		// the failure scan needs a transcript; the lead judges, the engine does not act.
 		if t.State == TaskState_Running {
 			if reason, detail, flagged := checkProgress(ctx, t, runs[t.RunID], now); flagged {
-				taskID := t.ID
+				taskID, runID := t.ID, t.RunID
 				afterCommit = append(afterCommit, func() {
 					appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskSuspect, nil, detail)
-					PostWake(ctx, g.ChannelId, g.RunID, taskSuspectWake(taskID, reason))
+					PostTaskWake(ctx, g, taskID, runID, taskSuspectWake(taskID, reason))
 				})
 			}
 		}
@@ -773,7 +773,7 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 			})
 		}
 		if t.State == TaskState_Stalled && prevStates[t.ID] == TaskState_Running {
-			taskID := t.ID
+			taskID, runID := t.ID, t.RunID
 			// silence runs from the last write, or from spawn for a child that never wrote (the first-token stall)
 			since := t.LastActivity
 			if since == 0 {
@@ -795,7 +795,7 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 				publishDagEvent(DagEventTaskStalled, g, taskID)
 				appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskStalled, nil, map[string]any{"taskid": taskID})
 				if !retry && hung != "" {
-					PostWake(ctx, g.ChannelId, g.RunID, hung)
+					PostTaskWake(ctx, g, taskID, runID, hung)
 				}
 			})
 		}
@@ -834,7 +834,7 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 			}
 			afterCommit = append(afterCommit, func() {
 				appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskFailed, nil, map[string]any{"taskid": taskID, "runid": childRunID, "lastfailurekind": kind, "attempts": attempts})
-				PostWake(ctx, g.ChannelId, g.RunID, taskFailedWake(taskID, kind, why))
+				PostTaskWake(ctx, g, taskID, childRunID, taskFailedWake(taskID, kind, why))
 			})
 		}
 	}
@@ -917,9 +917,10 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 		return cleanupScheduleFailure(ctx, spawnCtx, g, recorded, spawned, err)
 	}
 	// registered once the claims are stored, still under the lock: an entry for a task the store never read as
-	// preparing would outlive a failed commit
-	for _, job := range claimed {
-		registerTreePrep(job.dagID, job.taskID)
+	// preparing would outlive a failed commit. Still under the action lock too, so a skip finds each prepare marked
+	// from here on (registerTreePrep)
+	for i := range claimed {
+		claimed[i].mark = registerTreePrep(claimed[i].dagID, claimed[i].taskID)
 	}
 	*jobs = append(*jobs, claimed...)
 	wcore.SendWaveObjUpdate(waveobj.MakeORef(waveobj.OType_Dag, g.OID))
@@ -1205,8 +1206,10 @@ func workerContract(g *waveobj.TaskGroup, task *waveobj.TaskNode, runtime, tree 
 		fmt.Fprintf(&b, " Don't run the plan's full Verify (`%s`), a whole package or the full suite, even when your task says to: the engine runs Verify after your task merges and again on the merged result. Run the tests your task names alone (for Go, `-run '<names>'`).", g.Verify)
 	}
 	if g.FinalCmd != "" {
-		// first-round workers wrote scenarios they never ran, so Final was their first run (5 of 13 runs failed it, 2026-10-07 review)
-		fmt.Fprintf(&b, " The plan's Final command (`%s`) checks the running app, and the engine runs it only after every task has merged: when your task adds or changes a scenario it runs, or the view or interaction one of its steps checks, run that one scenario yourself (the Final command narrowed to it) and get its steps passing before you complete.", g.FinalCmd)
+		// The Final is the run's one live pass, as an agent a run started runs no app of its own (AGENTS.md, the
+		// ux-check skill): the old "run that one scenario yourself" made every task that added a scenario ask which text
+		// wins (runs b5d2e58f, 78b0b34c). A project whose Final is cheap names the run in the task's steps.
+		fmt.Fprintf(&b, " The plan's Final command (`%s`) is the run's live check of the app: the engine runs it once, on the merged result after every task has merged, and starts the app it needs itself. Don't start the app or run the Final, whole or narrowed to one scenario, yourself unless your task's steps say to. When your task adds or changes a scenario the Final runs, or the view or interaction one of its steps checks, write that step against the code (the hooks, names and text it reads), check what runs without the app, and name the step under Not verified: the Final is its first run.", g.FinalCmd)
 	}
 	b.WriteString(" To reproduce a flake, run the one failing test alone (for Go, `-run '^TestX$' -count=N`), never `-count=N` on a whole package.")
 	b.WriteString(" Don't pipe a test into `tail`, `head` or `grep`: a pipe exits with its last command's status, so a failing test reads as passing. If you must pipe, run `set -o pipefail` first.")

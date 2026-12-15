@@ -38,6 +38,7 @@ export const BROWSER_COMMANDS: readonly string[] = [
     "file_window_pids",
     "app_frame_action",
     "clipboard_text",
+    "drag_pasteboard_paths",
     ...NO_OPS,
 ];
 
@@ -87,6 +88,9 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
             // a page reads the clipboard only behind a prompt, so nothing is ever copied; a scenario stands in for a copy
             // with window.__arcClipboardStub (translatestore.ts)
             return { change: 0, text: null, blocked: false } as T;
+        case "drag_pasteboard_paths":
+            // a page has no drag pasteboard: it gets the host's answer for a drag that holds no file, so the drop is copied
+            return [] as T;
 
         case "fe_log":
             console.log(`[fe-log] ${String(args?.msg)}`);

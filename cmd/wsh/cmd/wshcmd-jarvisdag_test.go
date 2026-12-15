@@ -325,7 +325,7 @@ func TestDagSubmitExposesPlanFlag(t *testing.T) {
 func TestDagSubmitRoundSendsRound(t *testing.T) {
 	flags := dagSubmitCmd.Flags()
 	t.Cleanup(func() {
-		for _, name := range []string{"plan", "round", "channel", "runid"} {
+		for _, name := range []string{"plan", "round", "granted", "channel", "runid"} {
 			f := flags.Lookup(name)
 			f.Value.Set(f.DefValue)
 			f.Changed = false
@@ -340,10 +340,24 @@ func TestDagSubmitRoundSendsRound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !data.Round || !filepath.IsAbs(data.PlanPath) || !strings.HasSuffix(data.PlanPath, "f.md") || data.ChannelId != "ch-1" || data.RunId != "run-1" {
+	if !data.Round || !filepath.IsAbs(data.PlanPath) || !strings.HasSuffix(data.PlanPath, "f.md") || data.ChannelId != "ch-1" || data.RunId != "run-1" || data.Granted != "" {
 		t.Fatalf("`dag submit --round --plan f.md` sends %+v", data)
 	}
+	// the human's words ride with the round
+	if err := flags.Set("granted", "one more"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := dagSubmitData(dagSubmitCmd); err != nil || !data.Round || data.Granted != "one more" {
+		t.Fatalf("`dag submit --round --granted` sends the human's words, got %+v, %v", data, err)
+	}
 	if err := flags.Set("round", "false"); err != nil {
+		t.Fatal(err)
+	}
+	// a grant with no round would be dropped without a word
+	if _, err := dagSubmitData(dagSubmitCmd); err == nil || !strings.Contains(err.Error(), "--granted goes with --round") {
+		t.Fatalf("--granted without --round is refused, got %v", err)
+	}
+	if err := flags.Set("granted", ""); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := dagSubmitData(dagSubmitCmd); err != nil || data.Round {
@@ -394,6 +408,35 @@ func TestDagStatusLinesCarriesTheReportAndVerifyFailure(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("status must show %q, got:\n%s", want, joined)
 		}
+	}
+}
+
+// Run 40bd8364's t-1: its worker died mid-command, and status said only "failed"; the lead retried it blind and its
+// report could give no reason. The task-failed row's detail is printed under the task, as a failed Verify's is.
+func TestDagTaskStatusLinesSayWhyAWorkerExitFailedTheTask(t *testing.T) {
+	const why = "exited with code 1 without reporting complete; its terminal ended: ⎿ $ docker run --rm python:3.11 sh -c 'sh tools.sh kind'"
+	g := &waveobj.TaskGroup{
+		ID: "dag-1", Status: "blocked", Parallelism: 1,
+		Tasks: []waveobj.TaskNode{
+			{ID: "t-1", Label: "Test harness", State: "failed", LastFailureKind: "worker-exit-unreported"},
+			{ID: "t-2", Label: "Charts", State: "pending"},
+		},
+	}
+	rtn := &wshrpc.CommandDagStatusRtnData{Group: g, Digest: wshrpc.DagStatusDigest{Tasks: []wshrpc.DagTaskDigest{
+		{TaskId: "t-1", FailureDetail: why}, {TaskId: "t-2", FailureDetail: "stale"},
+	}}}
+	lines, err := dagTaskStatusLines(rtn, 0, "t-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(lines, "\n")
+	if want := "t-1 failed (worker-exit-unreported): " + why; !strings.Contains(joined, want) {
+		t.Fatalf("status must show %q, got:\n%s", want, joined)
+	}
+	// a task that is not failed shows no failure line, whatever its digest carries
+	all := strings.Join(dagStatusLines(rtn, 0), "\n")
+	if strings.Contains(all, "t-2 failed") {
+		t.Fatalf("a pending task shows no failure line, got:\n%s", all)
 	}
 }
 

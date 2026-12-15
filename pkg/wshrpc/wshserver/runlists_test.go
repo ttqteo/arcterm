@@ -89,7 +89,7 @@ basecommit endcommit principles status phases createdts statusts completedts can
 verificationackts parentleadoref origintabid origintranscript specpath afterrunid originnotify originnotifiedts effortref
 dagoref sessionid leadsessionids taskid review stagerole branch workerroute reviewerpicks reviewerroute
 lightreviewerroute autonomous orchestration parallelism prototype plangatepending planfeedback workflowscan
-consultsessions brainstormlead pause pausedunder lastresumedts meta`
+consultsessions brainstormlead pause pausedunder lastresumedts noautopauseuntil meta`
 
 // cutRunEvidenceKeys are the keys of a list row's evidence: its totals and verification, none of the sections.
 const cutRunEvidenceKeys = `capturedts hash addtotal deltotal runtimems durationms harness model verification`
@@ -132,7 +132,8 @@ func TestCutRunCarriesTheListFields(t *testing.T) {
 }
 
 func TestRunsInLandLine(t *testing.T) {
-	land := func(state string) *waveobj.RunLand { return &waveobj.RunLand{State: state} }
+	// The store outlives the test, so the land driver must never take these lands: a Fixture land is skipped by its scan.
+	land := func(state string) *waveobj.RunLand { return &waveobj.RunLand{State: state, Fixture: true} }
 	runs := []*waveobj.Run{
 		{ID: "queued", Land: land("queued")},
 		{ID: "pending", Land: land("pending")},

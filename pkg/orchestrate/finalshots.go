@@ -106,6 +106,78 @@ func shotPathInside(p string) (string, bool) {
 	return p, true
 }
 
+// failingStepTextLen clips each line of a failing step's entry: a scenario step can run to a paragraph, and a check's
+// got to a whole JSON state.
+const failingStepTextLen = 240
+
+// failingFinalSteps names every step the Final's manifest marks failed, each with the checks that broke, or else the
+// first line of its detail, within MaxFailureBlocksLen. The stage keeps only its output's tail, which a long Final
+// pushes its FAIL lines out of, so naming the failing steps took a rerun (run 69a69bfc); the manifest keeps every
+// step. "" when it marks none.
+func failingFinalSteps(shots []waveobj.FinalShot) string {
+	var entries []string
+	for _, s := range shots {
+		for _, st := range s.Steps {
+			if st.State != "fail" {
+				continue
+			}
+			var entry strings.Builder
+			entry.WriteString("- " + clipStepText(s.Name+": "+st.Step))
+			broke := false
+			for _, c := range st.Checks {
+				if !c.Ok {
+					broke = true
+					entry.WriteString("\n    ✗ " + clipStepText(shotCheckLine(c)))
+				}
+			}
+			if detail, _, _ := strings.Cut(strings.TrimSpace(st.Detail), "\n"); !broke && detail != "" {
+				entry.WriteString("\n    " + clipStepText(detail))
+			}
+			entries = append(entries, entry.String())
+		}
+	}
+	if len(entries) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	if len(entries) == 1 {
+		fmt.Fprintf(&b, "1 step failed in %s:", shotsManifestName)
+	} else {
+		fmt.Fprintf(&b, "%d steps failed in %s:", len(entries), shotsManifestName)
+	}
+	for i, entry := range entries {
+		if b.Len()+1+len(entry) > MaxFailureBlocksLen {
+			fmt.Fprintf(&b, "\n… and %d more in %s", len(entries)-i, shotsManifestName)
+			break
+		}
+		b.WriteString("\n" + entry)
+	}
+	return b.String()
+}
+
+// shotCheckLine is a failed check as the CDP report prints it: `count: want 3, got null`, or its name alone.
+func shotCheckLine(c waveobj.FinalShotCheck) string {
+	var parts []string
+	if c.Want != "" {
+		parts = append(parts, "want "+c.Want)
+	}
+	if c.Got != "" {
+		parts = append(parts, "got "+c.Got)
+	}
+	if len(parts) == 0 {
+		return c.Name
+	}
+	return c.Name + ": " + strings.Join(parts, ", ")
+}
+
+func clipStepText(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= failingStepTextLen {
+		return s
+	}
+	return strings.ToValidUTF8(s[:failingStepTextLen], "") + "…"
+}
+
 // listFinalShots is every PNG under outDir, sorted by path, as one shot each with no steps.
 func listFinalShots(dagID, outDir string) []waveobj.FinalShot {
 	var files []string

@@ -678,8 +678,12 @@ func TestAFinishedRunWithNoLeadLaunchesNoneUnlessTheFinalStageFailed(t *testing.
 
 func TestFinalFailedWakeAfterTheLastRoundGoesToTheHuman(t *testing.T) {
 	w := finalFailedWake(MaxFinalRounds, "run-1", "Final failed (exit 1):\nFAIL board", true, false)
-	if !strings.Contains(w, "the last") || !strings.Contains(w, "Put it to the human") || strings.Contains(w, "--round") {
+	if !strings.Contains(w, "the last") || !strings.Contains(w, "Put it to the human") || strings.Contains(w, "submit --round --plan") {
 		t.Fatalf("after the last round the lead forwards, got %q", w)
+	}
+	// only the human grants a round past the last
+	if !strings.Contains(w, "`One more round`") || !strings.Contains(w, `--round --granted "<the human's words>"`) {
+		t.Fatalf("the last-round wake must offer the human one more round, got %q", w)
 	}
 	// the land runs after complete closes the lead's tab, so only the lead can warn the human first
 	if !strings.Contains(w, "completing will not merge the branch") || !strings.Contains(w, "wsh runs land run-1 --force") {
@@ -701,6 +705,10 @@ func TestFinalFailedWakeAutonomous(t *testing.T) {
 	if strings.Contains(strings.ToLower(w), "put it to the human") || !strings.HasSuffix(w, detail) {
 		t.Fatalf("an autonomous last round never goes to the human and carries the detail whole, got %q", w)
 	}
+	// nobody is at the cockpit to grant a round, and the engine refuses one on an autonomous run
+	if strings.Contains(w, "One more round") || strings.Contains(w, "--granted") {
+		t.Fatalf("an autonomous last round offers no grant, got %q", w)
+	}
 	w = finalFailedWake(1, "run-1", detail, false, true)
 	if !strings.Contains(w, "--round") || strings.Contains(strings.ToLower(w), "put it to the human") || !strings.HasSuffix(w, detail) {
 		t.Fatalf("an autonomous earlier round writes a fix plan and decides product calls itself, got %q", w)
@@ -714,7 +722,7 @@ func TestFinalFailedWakeAutonomous(t *testing.T) {
 	if got, want := finalFailedWake(1, "run-1", detail, false, false), "wake: the final stage failed on the merged result in round 1. Write a fix plan and run `wsh jarvis dag submit --round --plan <fix plan>`. "+fixEveryFailure+" Put it to the human if the fix is a product call:\n"+detail; got != want {
 		t.Fatalf("off, round 1:\n got %q\nwant %q", got, want)
 	}
-	if got, want := finalFailedWake(2, "run-1", detail, true, false), "wake: the final stage failed on the merged result in round 2, the last. Put it to the human, and say that completing will not merge the branch: a failed final stage holds the land, and only `wsh runs land run-1 --force`, the human's call once the run is done, lands it:\n"+detail; got != want {
+	if got, want := finalFailedWake(MaxFinalRounds, "run-1", detail, true, false), fmt.Sprintf("wake: the final stage failed on the merged result in round %d, the last. Put it to the human, and say that completing will not merge the branch: a failed final stage holds the land, and only `wsh runs land run-1 --force`, the human's call once the run is done, lands it. %s:\n%s", MaxFinalRounds, grantedRoundOption, detail); got != want {
 		t.Fatalf("off, last round:\n got %q\nwant %q", got, want)
 	}
 }
@@ -840,6 +848,10 @@ func TestALateTailDoesNotLandOnTheNextStep(t *testing.T) {
 // the engine says whether a round is left, so the lead never guesses; the first line stays the finished line
 // a lead-free run keys on (Review Focus)
 func TestRunFinishedWakeSaysWhetherARoundIsLeft(t *testing.T) {
+	// with three rounds, two can be left: the line must not say "one"
+	if !strings.HasPrefix(roundLeftLine, "A round is left") {
+		t.Fatalf("the line says a round is left, not how many, got %q", roundLeftLine)
+	}
 	cases := []struct {
 		name  string
 		final *waveobj.FinalStage

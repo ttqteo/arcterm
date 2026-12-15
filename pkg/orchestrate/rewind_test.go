@@ -379,6 +379,46 @@ func TestARetrysEvidenceKeepsWhatTheFailedAttemptCommitted(t *testing.T) {
 	}
 }
 
+// run b1bd5733 (2026-12-09 17:26): after an app restart every working lane stalled, and the lead's `dag retry` started
+// t-2 and t-3 on trees checked out clean from their branches, so their uncommitted work (t-2's 7 new test files) read as
+// lost. The retry's rebuild saves the lane's whole diff, new files and edits included, to a recovery patch first, and
+// the new worker's brief names the patch, so nothing of the stalled attempt is lost.
+func TestARetryOfAStalledLaneSavesItsUncommittedWorkForTheNewWorker(t *testing.T) {
+	f := newMergeFixture(t, []waveobj.TaskNode{{ID: "t-0", Label: "first"}})
+	var spawned []string
+	stubSpawn(t, &spawned)
+	stubStopWorkers(t)
+	if err := Schedule(f.ctx, f.dagID); err != nil {
+		t.Fatal(err)
+	}
+	key := TaskWorktreeKey(f.ownerID, "t-0")
+	wt := worktreeDir(f.project, key)
+	commitInTree(t, wt, "partial.txt")
+	writeFile(t, filepath.Join(wt, "study_test.go"), "package study // new, untracked\n")
+	writeFile(t, filepath.Join(wt, "partial.txt"), "edited after the commit\n")
+	f.setTaskState(t, "t-0", TaskState_Stalled)
+
+	if err := ApplyActionBy(f.ctx, f.dagID, "t-0", "retry", ActionByLead, waveobj.RoutePin{}); err != nil {
+		t.Fatal(err)
+	}
+	if task := taskByID(f.dag(t), "t-0"); task.State != TaskState_Running || len(spawned) != 2 {
+		t.Fatalf("the retry starts a new worker: %s, %d spawns", task.State, len(spawned))
+	}
+	patchPath := filepath.Join(f.project, ".waveterm", "recovery", key+".patch")
+	patch := readFile(t, patchPath)
+	for _, want := range []string{"study_test.go", "package study // new, untracked", "edited after the commit"} {
+		if !strings.Contains(patch, want) {
+			t.Fatalf("the recovery patch lacks %q:\n%s", want, patch)
+		}
+	}
+	if !strings.Contains(spawned[1], patchPath) {
+		t.Fatalf("the new worker's brief does not name the recovery patch %s:\n%s", patchPath, spawned[1])
+	}
+	if _, err := os.Stat(filepath.Join(wt, "partial.txt")); err != nil {
+		t.Fatalf("the lane's commit is kept in the new tree: %v", err)
+	}
+}
+
 // a rollback retried after a removal that git unregistered but could not finish meets such a directory
 func TestRecoveryPatchLeavesTheProjectIndexAloneForAStrayDirectory(t *testing.T) {
 	dir := newGitRepo(t)
