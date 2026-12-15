@@ -6,12 +6,20 @@
 // the boards of its part under it; boards whose part is not decided yet list after it as Open parts. Pure.
 
 import type { BandBoard, BrainstormBandModel } from "./brainstormband";
-import { paneBack, type BrainstormFile, type MainView, type PaneView } from "./brainstormmodel";
+import {
+    decisionParts,
+    paneBack,
+    partGist,
+    partView,
+    type BrainstormFile,
+    type MainView,
+    type PaneView,
+} from "./brainstormmodel";
 
 /** What the wide Brainstorm tab draws (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P8): `talk` while
  *  the agent asks its design questions (the question, the judge's wait or the writing note, with Decided so far and Boards
- *  folded under it), `review` once the design is done and the center is not on it (a Review the design button over the
- *  timeline), and `timeline` for everything else: reading, the check, the run, an exited agent, an error, a removed file. */
+ *  folded under it), `review` once the design is done and the center is not on it (a Review the design button and the
+ *  decisions it waits on, over the timeline), and `timeline` for everything else: reading, the check, the run, an exited agent, an error, a removed file. */
 export type RailBrainstormBody = "talk" | "review" | "timeline";
 
 /** Pure. `talk` is talkInRail (brainstormmodel.ts); `view` is the pane's step (paneView); `main` is what the design's main
@@ -27,7 +35,27 @@ export function railBrainstormBody(i: {
     if (i.talk) {
         return "talk";
     }
-    return i.view === "design" && i.main === "design" && i.done && !i.centerOnBrainstorm ? "review" : "timeline";
+    // the agent writing up a press in the review (main "working") is still the review: the button stays, rather than the
+    // tab flipping to the timeline and back for the turn
+    const review = i.main === "design" || i.main === "working";
+    return i.view === "design" && review && i.done && !i.centerOnBrainstorm ? "review" : "timeline";
+}
+
+/** One decision the review waits on, as the tab's review body lists it over the timeline: the agent's guess to confirm, or
+ *  a decision changed since the user confirmed it, to keep or put back. */
+export type RailWaitingRow = { id: string; title: string; gist: string; view: "guess" | "changed" };
+
+/** The decisions Review the design waits on (notes left out), newest first as the review's Decisions list draws them: the
+ *  rows the review body lists, each a link to that row in the review, since the timeline lists only the decisions already
+ *  the user's. Pure. */
+export function railWaitingRows(f: BrainstormFile | null): RailWaitingRow[] {
+    if (f == null) {
+        return [];
+    }
+    return [...decisionParts(f)].reverse().flatMap((p) => {
+        const view = partView(f, p);
+        return view === "guess" || view === "changed" ? [{ id: p.id, title: p.title, gist: partGist(f, p), view }] : [];
+    });
 }
 
 /** What Esc does in the tab (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P4): `board` closes the

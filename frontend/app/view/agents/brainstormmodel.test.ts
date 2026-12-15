@@ -2878,6 +2878,19 @@ describe("talkInRail", () => {
         expect(talkInRail(file({ done: true }), s, false)).toBe(false);
     });
 
+    it("is false while the agent writes up a press in the review: the review stays in the center", () => {
+        // That's right or Keep the change sends a line; the file as the views draw it reads as the agent writing
+        const review = file({ done: true, parts: [part("a", "guess")] });
+        expect(talkInRail(shownFile(review, sent), { ...s, sent }, false)).toBe(false);
+        expect(talkInRail(file({ done: true, working: "Rewriting a part." }), s, false)).toBe(false);
+    });
+
+    it("talks again once the agent opens a question from the review (done goes false)", () => {
+        expect(talkInRail(file({ done: false, question: q }), s, false)).toBe(true);
+        // a question open in a file still marked done is the talk's too: it is drawn only in the rail
+        expect(talkInRail(file({ done: true, question: q }), s, false)).toBe(true);
+    });
+
     it("is false once a check or a run is in the file: the center owns that phase", () => {
         expect(talkInRail(file({ question: q, check }), s, false)).toBe(false);
         expect(talkInRail(file({ working: "w", check }), s, false)).toBe(false);

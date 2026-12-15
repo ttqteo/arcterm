@@ -25,6 +25,14 @@ Older parts: [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **A press in a brainstorm's review keeps the review, and the Brainstorm tab lists what waits on you**
+  (`talkInRail` in `brainstormmodel.ts`, `WaitingRows` in `railbrainstormpane.tsx`, branch `fix/rail-review-double`;
+  `brainstorm-rail-chat` steps 4b and 4c check the end states, not yet run). With a done design that has an agent's
+  guess and a changed decision, put Chat in the center and the rail on Brainstorm: under Review the design, "Waiting on
+  you · 2" lists both, newest first, as the review does. Hover a row: it fills. Click it: the review opens in the center
+  with that row open and in view. Press That's right there: the review stays as it was while the agent writes (its
+  working note shows; no Close the design chip; Decided so far and Boards show once). Back in Chat, the list shows only
+  what is left, and goes when nothing is.
 - [ ] (arcterm) **A pinned app's Page favicon shows a real dev server's icon** (`pkg/pagefavicon`, `railiconpicker.tsx`;
   the `services-rail-icon` scenario uses a fixture page with one SVG `<link rel="icon">`, and Go tests cover
   `/favicon.ico` and an SPA that answers every path with its index page). Pin one of your own apps (a Vite app names
