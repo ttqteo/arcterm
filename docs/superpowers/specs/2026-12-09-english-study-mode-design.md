@@ -57,6 +57,8 @@ dưới bong bóng, căn phải theo bong bóng (board `Chat.dc.html`, mục 1-4
 - Dưới mỗi reply có hai dòng **gập sẵn**, bấm mới mở: `In short` (2-3 câu tiếng Anh rất đơn giản) và `Tóm tắt tiếng
   Việt` (2-3 câu). Gập sẵn để người dùng đọc tiếng Anh trước, rồi mới mở ra đối chiếu, nhất là khi agent hỏi quyết
   định (xoá, merge, chọn cách làm). Board: `Chat.dc.html` mục 5-6.
+  *(2026-12-15: bỏ hai dòng này. Dưới reply chỉ còn Listen, tắt được ở Settings → Appearance → Chat; cuộc gọi cho reply
+  chỉ còn lấy từ đáng học.)*
 - Từ đáng học trong reply (kỹ thuật và văn phòng: flaky, regression, rollback, workaround, edge case, trade-off, out
   of scope, heads-up, blocker…) được tự nhặt vào sổ, mỗi từ kèm chính câu trong reply làm ví dụ.
 
@@ -250,7 +252,9 @@ One call per message, returning a small line-tagged format (not JSON, which haik
   - Native: "write as you would to a fluent English speaker".
 - Over last week (Monday to Sunday, local time): E = study messages in English, M = mistakes in them, R = study
   replies, V = Vietnamese summaries opened, L = lookups. Fewer than 10 study messages: keep, reason "too few messages".
-  Up one level when M/E ≤ 0.5 and V/R ≤ 0.2 and L/R ≤ 0.2; down one when M/E ≥ 1.5 or V/R ≥ 0.6; else keep. Runs at
+  Up one level when M/E ≤ 0.5 and V/R ≤ 0.2 and L/R ≤ 0.2; down one when M/E ≥ 1.5 or V/R ≥ 0.6; else keep.
+  *(2026-12-15: the summaries under a reply are gone, so V is no longer counted and the rule reads up when M/E ≤ 0.5
+  and L/R ≤ 0.2, down when M/E ≥ 1.5; a week with no English message keeps the level.)* Runs at
   the first `StudyState` call on or after Monday 00:00 whose week has no recap yet (so a closed Monday runs at the next
   open), and does nothing when that week's `recaps/YYYY-Www.json` already exists, so two machines whose vault has
   not synced `state.json` yet do not move the level twice. A manual level change (`Keep <old>` / `Change level`) is just `StudySet{level}`.

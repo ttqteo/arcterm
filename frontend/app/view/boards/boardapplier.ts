@@ -24,6 +24,7 @@ import { afterLanding, drawingsOf } from "./boarddrawings";
 import { wrapEarlierIfDrawn } from "./boardearlier";
 import { boardKey } from "./boardentries";
 import { BoardFileError, parseBoardFile, serializeBoard } from "./boardmodel";
+import { clearNewShapes, keepLiveNewShapes, landNewShapes } from "./boardnewshapes";
 import { openBoard, type BoardOpenModel } from "./boardsplitstore";
 import {
     boardListAtom,
@@ -36,7 +37,7 @@ import {
 import { KIND_REQUEST, agentAlive, plural } from "./boardtalkmodel";
 import { undoTurn, type TurnUndo } from "./boardundo";
 import { addUnread, clearUnread, keepLive, turnDrawings } from "./boardunread";
-import { updateBoardUnread } from "./boardunreadstore";
+import { updateBoardNewShapes, updateBoardUnread } from "./boardunreadstore";
 
 const SAVE_TRIES = 3;
 const ACK_TRIES = 3;
@@ -49,7 +50,8 @@ function errorText(e: unknown): string {
 }
 
 // read, land, save under the rev read; a save that lost to another writer re-reads and lands again. Nobody sees a board
-// that is not open, so the drawing the answer added or changed is unread (afterLanding).
+// that is not open, so the drawing the answer added or changed is unread (afterLanding), and the shapes it added or
+// changed wait for the marks beside it (boardnewshapes.ts).
 async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
     const ref = { project: answer.project, boardid: answer.boardid };
     // loaded on the first answer: the shell mounts this at boot, and Excalidraw's runtime is ~2 MB
@@ -63,7 +65,7 @@ async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
         const now = Date.now();
         const board = wrapEarlierIfDrawn(parseBoardFile(read.data), read.info, now);
         // no canvas has loaded the board's faces here: measured before they load, its text would clip once drawn
-        const { scene, shapeIds, undo, spread, overlaps } = await landAnswerInFaces(board, answer, now);
+        const { scene, shapeIds, marks, renamed, undo, spread, overlaps } = await landAnswerInFaces(board, answer, now);
         const saved = await RpcApi.BoardSaveCommand(TabRpcClient, {
             ...ref,
             data: serializeBoard(scene),
@@ -82,8 +84,11 @@ async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
             if (unread != null) {
                 const key = boardKey({ project: answer.project, boardId: answer.boardid });
                 updateBoardUnread((state) => addUnread(state, key, unread));
+                // a drawing the board did not have is new: it is kept fresh, with no shape to mark
+                const isNew = !beforeIds.includes(unread);
+                updateBoardNewShapes((state) => landNewShapes(state, key, unread, isNew, marks, renamed));
             }
-            return { shapeIds, undo, spread, overlaps };
+            return { shapeIds, marks, undo, spread, overlaps };
         }
     }
     throw new Error(`the board changed under ${SAVE_TRIES} saves in a row`);
@@ -110,9 +115,10 @@ async function undoInFile(project: string, boardId: string, undo: TurnUndo): Pro
         if (!saved?.conflict) {
             const live = drawingsOf(elements).map((d) => d.id);
             const key = boardKey({ project, boardId });
-            updateBoardUnread((state) =>
-                clearUnread(keepLive(state, key, live), key, turnDrawings(scene.elements, undo))
-            );
+            const taken = turnDrawings(scene.elements, undo);
+            updateBoardUnread((state) => clearUnread(keepLive(state, key, live), key, taken));
+            // the new shapes follow the dots
+            updateBoardNewShapes((state) => clearNewShapes(keepLiveNewShapes(state, key, live), key, taken));
             return kept;
         }
     }
@@ -243,7 +249,7 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
     // Answers that are on their board whose ack did not get through. wavesrv holds the board busy until every answer
     // is acked, so the next read of the inbox acks these again without landing them a second time.
     // with the undo it sent: an answer already on the board has no second landing to compute it from
-    type Acked = Pick<CommandBoardAnswerAckData, "shapeids" | "undo" | "spread" | "overlaps">;
+    type Acked = Pick<CommandBoardAnswerAckData, "shapeids" | "marks" | "undo" | "spread" | "overlaps">;
     const landed = new Map<string, Acked>();
 
     // true once the turn has its outcome told to wavesrv: the answer is on the board, or the turn is failed
@@ -265,6 +271,8 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
                 const live = liveBoard(answer.boardid);
                 const landing = live != null ? await live.apply(answer) : await saveToFile(answer);
                 ack.shapeids = landing.shapeIds;
+                // always sent, empty lists included: the turn keeps it, and a turn with none reads as one from before
+                ack.marks = landing.marks;
                 // opaque text to wavesrv, which keeps it for Undo; only this module reads it back
                 ack.undo = JSON.stringify(landing.undo);
                 // the landing's last check, when it did something, which `wsh board draw` tells the agent
@@ -294,6 +302,7 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
         if (ack.error == null) {
             landed.set(answer.id, {
                 shapeids: ack.shapeids ?? [],
+                marks: ack.marks,
                 undo: ack.undo,
                 spread: ack.spread,
                 overlaps: ack.overlaps,

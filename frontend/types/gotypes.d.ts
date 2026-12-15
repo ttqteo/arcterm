@@ -482,6 +482,12 @@ declare global {
         conflict?: boolean;
     };
 
+    // wshrpc.BoardShapeMarks
+    type BoardShapeMarks = {
+        added?: string[];
+        changed?: string[];
+    };
+
     // wshrpc.BoardTalk
     type BoardTalk = {
         project: string;
@@ -518,6 +524,7 @@ declare global {
         undonets?: number;
         spread?: number;
         overlaps?: string[];
+        marks?: BoardShapeMarks;
     };
 
     // wshrpc.BoardUndo
@@ -1177,6 +1184,7 @@ declare global {
         undo?: string;
         spread?: number;
         overlaps?: string[];
+        marks?: BoardShapeMarks;
     };
 
     // wshrpc.CommandBoardAskData
@@ -3658,7 +3666,6 @@ declare global {
     // wshrpc.CommandStudyCountData
     type CommandStudyCountData = {
         event: string;
-        session?: string;
         key?: string;
     };
 
@@ -7160,7 +7167,6 @@ declare global {
         englishpctlast: number;
         mistakespermsg: number;
         mistakespermsglast: number;
-        viopened: number;
         replies: number;
         practicedays: number;
         weeks: StudyWeekPoint[];

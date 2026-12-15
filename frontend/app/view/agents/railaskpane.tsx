@@ -562,6 +562,7 @@ function Turn({
                                 <MarkdownMessage
                                     text={answer}
                                     className="min-w-0 break-words text-[12.5px] leading-[18px] text-primary [&_p]:whitespace-pre-wrap"
+                                    sections
                                 />
                             </div>
                         ))}

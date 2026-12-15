@@ -352,17 +352,20 @@ export function CouncilAvatar({
 /** What a seat wrote, as a message: Markdown, so the table, list or ```mermaid diagram the prompts ask for when one
  *  reads better than prose (visualRule in pkg/council/prompts.go) draws as one, its must-read sentence (==…==)
  *  highlighted. A line break stays a line break, as the plain text it replaces kept it. `className` sets its size.
- *  `refs` and `commands` are MarkdownMessage's (an agent's reply in Chat takes both). */
+ *  `refs`, `commands` and `sections` are MarkdownMessage's (an agent's reply in Chat takes all three; a seat's long
+ *  message takes `sections`). */
 export function CouncilText({
     text,
     className,
     refs,
     commands,
+    sections,
 }: {
     text: string;
     className?: string;
     refs?: boolean;
     commands?: boolean;
+    sections?: boolean;
 }) {
     return (
         <MarkdownMessage
@@ -371,6 +374,7 @@ export function CouncilText({
             diagrams
             refs={refs}
             commands={commands}
+            sections={sections}
             className={cn(
                 "min-w-0 break-words text-ink-hi [&_p]:whitespace-pre-wrap [&_.mermaid]:my-2 [&_.mermaid_svg]:max-w-full",
                 className
@@ -1062,7 +1066,7 @@ function IdeaMessage({
                         it is quoted (a reply's ↳, the thread's header, the report) */}
                     {/* always whole: a long idea shows all of its text in every round */}
                     <div data-council-idea-body>
-                        <CouncilText text={item.text} className="text-[14.5px] leading-[1.6]" />
+                        <CouncilText text={item.text} className="text-[14.5px] leading-[1.6]" sections />
                     </div>
                     <EvidenceCrops {...item.claim} source={{ councilId, owner: item.id, title: item.title }} />
                 </div>
@@ -1624,7 +1628,7 @@ function ReplyMessage({
                     {item.mine ? (
                         <PersonText councilId={councilId} item={item} />
                     ) : (
-                        <CouncilText text={item.text} className="text-[14px] leading-[1.6]" />
+                        <CouncilText text={item.text} className="text-[14px] leading-[1.6]" sections />
                     )}
                     {item.attachments.length > 0 && (
                         // the paths stay out of the text: the images show as thumbnails, a click opens one full size
@@ -1731,7 +1735,7 @@ function DraftCard({ c, item, acts }: { c: Council; item: DraftPost; acts: Actio
                         )}
                     </>
                 ) : (
-                    <CouncilText text={item.text} className="text-[13.5px] leading-[1.5]" />
+                    <CouncilText text={item.text} className="text-[13.5px] leading-[1.5]" sections />
                 )}
                 <EvidenceChips
                     {...item.claim}
@@ -3034,7 +3038,7 @@ function ThreadIdea({ c, thread, acts }: { c: Council; thread: Extract<ChatThrea
                 <PostTime at={idea.at} when={idea.when} />
                 {idea.edited && <span>edited</span>}
             </div>
-            <CouncilText text={idea.text} className="text-[13.5px] leading-[1.55]" />
+            <CouncilText text={idea.text} className="text-[13.5px] leading-[1.55]" sections />
             <EvidenceCrops {...idea.claim} source={{ councilId: c.id, owner: idea.id, title: idea.title }} />
             <IdeaSignals c={c} idea={idea} acts={acts} />
         </article>

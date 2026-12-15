@@ -53,6 +53,38 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   into view. When a fork cannot answer and sonnet takes over, or a follow-up is answered by another engine, the head's
   label changes in place (from "session fork" to "sonnet") with no jump in the feed; an earlier answer gains its small
   engine label, and "Ask the whole session" opens under a sleeping agent's sonnet answer and closes when the chat goes on.
+- [ ] (arcterm) **The marks on new shapes wait until the view is still for about 0.4 s** (`boardcanvas.tsx`
+  `MARKS_STILL_MS`; the `board-new-shapes` scenario presses chips and History rows, but no step pans by hand, and nobody
+  watched the wait). Let the drawer add a shape to a drawing you are not looking at, then pan or zoom by hand onto that
+  drawing and stop: the blink should start about 0.4 s after the view comes to rest, not during the pan. Keep panning
+  across it without stopping: nothing should blink until you stop.
+- [ ] (arcterm) **The marks on new shapes blink, then fade in an outline and tags, and fade out when you press or scroll**
+  (`boardpointerglow.tsx` mark layer; the `board-new-shapes` scenario finds the outlines, tags and blink in the DOM, but
+  nobody watched the motion, and a test app has no reduced-motion setting). Open a drawing with an unread dot after the
+  drawer added a shape and changed another: once the view is still, the marked shapes should blink twice in the
+  accent (the click flash's look), and as the blink ends a quieter outline should fade in around each, with a "New" or
+  "Changed" tag sitting on its top-left corner at any zoom (zoom out and in to see it stay the same size). A wheel, a
+  press or a key on the canvas should fade the outlines and tags out together, not pop them. With the system's reduced
+  motion on, the outlines and tags should show at once with no blink.
+- [ ] (arcterm) **A long reply's sections stand apart outside Chat** (`remarksectiontitle.ts`, MarkdownMessage
+  `sections`; Chat is the `chat-sections` scenario, the other places were not opened). Find a reply with a `**Checks**`
+  line or a `##` heading in each: a council seat's message and the Summary's final proposal, a pair's relay row, the
+  rail's side chat answer, the compact transcript, an agent card's feed and the Jarvis lead's transcript. Each title has
+  clear space above it (20px), the first line of a reply none; a memory card or a plan preview keeps its tight gaps.
+  While a reply streams in, a bold line drops into place once its closing `**` arrives (no motion, by design).
+- [ ] (arcterm) **A markdown Preview's right-click menu and Ctrl+A** (`mddoc.tsx`, `mddoccore.tsx`, branch
+  `feat/md-select-menu`; typecheck and lint only, the `md-comments`, `file-quote`, `board-panel` and `file-window`
+  scenarios were updated but stopped before they ran). On an agent showing Chat, open a markdown file in its File tab
+  and select a phrase: nothing floats over it. Right-click the selection: a menu of Comment (c), Quote in chat (q) and
+  Copy; each does what it says. Right-click off the selection: no menu. Click the Preview, press Ctrl+A: only the
+  document is selected, not the tray or the rail; with a comment card in it, Ctrl+C pastes the document without the
+  card's note.
+- [ ] (arcterm) **Listen alone under a study reply, and its switch** (`StudyReply` in `chatstudyview.tsx`,
+  `chatListenOnAtom` in `studylistenstore.ts`, `markArrivals` in `chatstudy.ts`, branch `feat/study-listen-only`; end
+  state seen in the study-chat scenario, motion not traced). With English only on, send a message and wait for a reply
+  that took over 15 s: Listen should open under it on the spring, not snap in, and no In short / Tóm tắt tiếng Việt
+  rows show. Then Settings → Appearance → Chat → Listen under replies off: every Listen row closes on the spring; on
+  again: they open the same way. Press the switch twice fast: the rows end open, at full height.
 - [ ] (arcterm) **A message sent while the sleep loop compacts an agent is kept, and the agent stays awake**
   (`wshserver_agentsleeploop.go`, `agentctl.NoteSubmit`, the arc mod's `compactnow`; Go and mod tests only, the
   refusal that queued the compaction was not reproduced). After this build, watch waveapp.log for `agent sleep:
@@ -280,3 +312,22 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   path), and a folder click shows it in Files. Open `⋯`: it grows from the button as other menus do, Wrap shows `Alt+Z`
   and a tick when on, Blame shows `B` (press `b` with the menu open), Pin ticks. In the agent panel's File tab at 300 px
   the name never cuts below a few letters; Esc in its menu closes only the menu, not the file.
+- [ ] (arcterm) **Archive asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `archiveAsks`;
+  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Archive, press Ctrl+Shift+W on
+  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
+  with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
+  their dialog.
+- [ ] (arcterm) **Chat reads in a wider column** (`--container-read` 880px, `--container-readbox` 840px in
+  `tailwindsetup.css`; not tried in the app). In a wide Chat the text and the message box are wider, the box 20px in
+  from the text on each side. Skim and Focus read sit side by side from a 1032px pane and stack below it, and the text
+  never runs under the stacked pill as the pane narrows. A sleeping agent, Sessions, Pair, Peer and Held match Chat.
+- [ ] (arcterm) **New agent with a task starts in the background** (`launchfocus.ts`, `launchermodal.tsx`; the CDP
+  scenario `new-agent-background` drives it with a node stand-in, not a real harness). With an agent in view, start
+  Claude Code from New agent with a task: you stay on that agent, a toast reads `Started "<task's first line>"` with
+  Open, and the new row works on the task. Open it a minute later: its conversation shows the task taken and answered.
+  Start one with an empty Task: it opens at once, the cursor in its terminal.
+- [ ] (arcterm) **Brainstorm leaves the header switch while the agent asks** (`agentheader.tsx`,
+  `switchListsBrainstorm`; end state in CDP, motion not traced). Start a brainstorm: the switch stays Chat · Terminal
+  from the start, with no Brainstorm showing for a moment and going. A part link in the rail's Brainstorm tab opens the
+  design in the center: Brainstorm joins the switch, pressed, and the fill slides to it; Esc takes it away again, the
+  fill back on Chat. Once the design is done, Brainstorm is back, not pressed; a click puts the review in the center.

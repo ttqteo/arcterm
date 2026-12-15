@@ -130,7 +130,7 @@ Project mới được chọn làm bộ lọc hiện tại. Nếu chưa có proj
 1. Bấm **+ New** trên app bar, hoặc `Ctrl+N`. Hộp thoại **New agent** mở ra.
 2. Cột **Start**: chọn agent bằng phím số (ví dụ `1` cho Claude Code). Chỉ những CLI đã cài mới hiện, cùng **Terminal** nếu bạn chỉ cần một shell.
 3. `Tab` sang cột **Project** (gõ để lọc, hoặc bấm số) và chọn project vừa đăng ký.
-4. Ô **Task** là tùy chọn: nội dung được gửi làm prompt đầu tiên. Để trống thì chỉ mở session.
+4. Ô **Task** là tùy chọn: nội dung được gửi làm prompt đầu tiên. Để trống thì chỉ mở session. Về sau, khi bạn đang xem một agent khác, agent mới có Task chạy nền và bạn ở lại agent đó (toast **Started “…”** có nút **Open**).
 5. Muốn agent làm trên nhánh riêng, bật **Isolated git worktree** và chọn nhánh.
 6. Bấm **Launch agent** hoặc `Ctrl+Enter`.
 

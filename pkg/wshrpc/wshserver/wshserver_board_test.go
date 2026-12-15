@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -622,6 +623,58 @@ func TestBoardAnswerAckStoresTheUndo(t *testing.T) {
 	w.drawTurn(info.ID, "and the token", "")
 	if got := w.talk(info.ID).Undo; got != nil {
 		t.Errorf("an ack with no undo must drop the snapshot: %+v", got)
+	}
+}
+
+// what the ack says the landing marked is kept on the turn: its added and changed ids, an empty non-nil marks as
+// `"marks":{}`, and nothing when the ack carries none (a turn from before this change)
+func TestBoardAnswerAckKeepsTheMarks(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	drawWith := func(question string, marks *wshrpc.BoardShapeMarks) wshrpc.BoardTurn {
+		t.Helper()
+		if err := w.ask(info.ID, question); err != nil {
+			t.Fatal(err)
+		}
+		taken := w.waitAnswer()
+		err := w.ws.BoardAnswerAckCommand(w.ctx, wshrpc.CommandBoardAnswerAckData{
+			Project: w.project, BoardId: taken.BoardId, AnswerId: taken.ID, TurnId: taken.TurnId, ShapeIds: []string{"s1"}, Marks: marks,
+		})
+		if err != nil {
+			t.Fatalf("ack: %v", err)
+		}
+		turn := w.waitTurn(info.ID, taken.TurnId, boarddrawer.StateAnswered)
+		waitFor(t, func() bool { return !boardDrawer.Busy(boarddrawer.Board{Project: w.project, BoardId: info.ID}) }, "the board to be free")
+		return turn
+	}
+	stored := func(turnId string) wshrpc.BoardTurn {
+		t.Helper()
+		for _, turn := range w.talk(info.ID).Turns {
+			if turn.ID == turnId {
+				return turn
+			}
+		}
+		t.Fatalf("turn %s is not on the talk", turnId)
+		return wshrpc.BoardTurn{}
+	}
+
+	marked := drawWith("draw the login", &wshrpc.BoardShapeMarks{Added: []string{"n1"}, Changed: []string{"b"}})
+	if got := stored(marked.ID); got.Marks == nil || !slices.Equal(got.Marks.Added, []string{"n1"}) || !slices.Equal(got.Marks.Changed, []string{"b"}) {
+		t.Errorf("an ack with marks left the turn with %+v, want added [n1] changed [b]", got.Marks)
+	}
+
+	nothing := drawWith("and the logout", &wshrpc.BoardShapeMarks{})
+	got := stored(nothing.ID)
+	if got.Marks == nil {
+		t.Fatalf("an ack with empty marks left the turn with none: %+v", got)
+	}
+	if blob, err := json.Marshal(got); err != nil || !strings.Contains(string(blob), `"marks":{}`) {
+		t.Errorf("an ack with empty marks stored the turn as %s (%v), want it to carry \"marks\":{}", blob, err)
+	}
+
+	unmarked := drawWith("and the token", nil)
+	if got := stored(unmarked.ID); got.Marks != nil {
+		t.Errorf("an ack without marks left the turn with %+v, want none", got.Marks)
 	}
 }
 

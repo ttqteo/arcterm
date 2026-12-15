@@ -64,6 +64,23 @@ export function archiveAgentMessage(
         : `Archive "${vm.name}"? It stops the agent. ${keep}`;
 }
 
+// Archive (a menu, the close chord, a × button) asks only where the dialog tells something the reopen chord cannot undo:
+// a working agent loses its turn, and a terminal's shell ends for good. Every other agent closes at once, and
+// archivedToast says how to bring it back.
+export function archiveAsks(vm: { kind?: string; state?: string }): boolean {
+    return vm.kind === "terminal" || vm.state === "working";
+}
+
+export function archivedToast(
+    vm: { name: string; transcriptPath?: string },
+    reopenKeys: string
+): { title: string; message: string } {
+    return {
+        title: `Archived "${vm.name}"`,
+        message: vm.transcriptPath ? `${reopenKeys} reopens it.` : "",
+    };
+}
+
 export function deleteAgentMessage(name: string): string {
     return `Stop "${name}" and delete its conversation? The transcript moves to ~/.arc/trash and is purged after 7 days. It leaves History and claude --resume.`;
 }

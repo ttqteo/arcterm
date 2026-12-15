@@ -931,6 +931,7 @@ export default function (kit) {
                 await until(async () => (await count(`${STAGE(B1)} [data-board-switch-item]`)) === 2);
                 const items = await h.ev(`[...document.querySelectorAll(${q(`${STAGE(B1)} [data-board-switch-item]`)})].map((i) => ({ id: i.getAttribute("data-board-switch-item"), name: i.textContent.replace(/\\s+/g, " ").trim(), current: i.getAttribute("aria-current") }))`);
                 await shot("7-switcher");
+                const stateBefore = await state();
                 const to2 = await click(`${STAGE(B1)} [data-board-switch-item="${B2}"]`);
                 const switched = await until(async () => (await state()).split?.boardId === B2);
                 const shown2 = await until(async () => (await box(STAGE(B2))) != null);
@@ -943,20 +944,22 @@ export default function (kit) {
                     cell: await count(`[data-board-cell="${B1}"]`),
                     rowOpen: await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`),
                 };
-                // the stage is the other board's, alone in the one grid cell, the agent its bubble now
+                // the stage is the other board's, alone in the one grid cell. The switch opens it as any opener does and attaches
+                // no agent (boardsplitstore.ts switchBoard → openBoard): the bubbles stay the first board's, the second has
+                // none, and the focus stays on the agent that holds the stage, so the board shows with no bubble in its corner
                 const stillState = await state();
                 const still = {
                     open: stillState.open,
                     stage: stillState.stage,
                     bubbles: stillState.bubbles,
+                    focus: stillState.focus,
                     cells: await gridCount(),
                     stages: await count(BOARD),
                     boardCells: await count("[data-board-cell]"),
                     bubble: await count(BUBBLE(A)),
                 };
                 await shot("7-switched");
-                // back: the first board on the stage, the second closed
-                await foldWindows();
+                // back: the first board on the stage, the second closed (the second has no bubble, so no window of a chat is open)
                 const back = (await click(`${STAGE(B2)} [data-board-switcher]`)) && (await click(`${STAGE(B2)} [data-board-switch-item="${B1}"]`));
                 const switchedBack = await until(async () => (await state()).split?.boardId === B1);
                 await canvasReady(B1);
@@ -983,14 +986,19 @@ export default function (kit) {
                         still.cells === "1" &&
                         still.stages === 1 &&
                         still.boardCells === 1 &&
-                        still.bubble === 1 &&
-                        (still.bubbles[KEY(B2)] ?? []).join() === A &&
+                        // no agent attached: the agent is no bubble of the second board, the first board keeps it, the focus stays
+                        still.bubble === 0 &&
+                        (still.bubbles[KEY(B2)] ?? []).length === 0 &&
+                        (still.bubbles[KEY(B1)] ?? []).join() === (stateBefore.bubbles[KEY(B1)] ?? []).join() &&
+                        (stateBefore.bubbles[KEY(B1)] ?? []).join() === A &&
+                        stateBefore.focus != null &&
+                        still.focus === stateBefore.focus &&
                         back &&
                         switchedBack &&
                         backState.open.join() === KEY(B1) &&
                         backState.stage === KEY(B1) &&
                         (await count(STAGE_OF(B2))) === 0,
-                    { items, title2, gone1, left, still, backOpen: backState.open, backStage: backState.stage }
+                    { items, title2, gone1, left, still, before: { bubbles: stateBefore.bubbles, focus: stateBefore.focus }, backOpen: backState.open, backStage: backState.stage }
                 );
             });
 
@@ -1516,8 +1524,9 @@ export default function (kit) {
                 );
             });
 
-            // --- 13c. a double-click on a bubble's tree row shows its chat alone, a second puts it back over the board ---
-            await run("13c. a double-click on a bubble's tree row shows the agent alone, its chat the whole stage, the board still open and the agent still its bubble; a second double-click puts it back over the board", async (name) => {
+            // --- 13c. a double-click on a bubble's tree row shows its chat alone, a second keeps it alone, the board's own row brings the board back ---
+            // (boardbubbles.ts aloneOnDoubleClick: an agent already alone stays so, its chat taken to the end; the board comes back from its own row or the chat's board chip)
+            await run("13c. a double-click on a bubble's tree row shows the agent alone, its chat the whole stage, the board still open and the agent still its bubble; a second double-click keeps it alone; the board's own tree row brings the board back over it, the agent its bubble again", async (name) => {
                 await openBoardOn(B1);
                 await until(async () => (await shownCells(STAGE(B1))) === 1);
                 const ROW = `[data-agent-row="${A}"]`;
@@ -1540,9 +1549,19 @@ export default function (kit) {
                 const st1 = await state();
                 const look1 = await lookOf(A);
                 await shot("13c-alone");
+                // a second double-click on the agent shown alone keeps it alone: the board does not come back over it. A put-back
+                // would be at once (the click's own write), so a short wait is enough to see that none comes
                 const second = await dbl();
-                const back = await until(async () => (await state()).stage === KEY(B1) && (await shownCells(STAGE(B1))) === 1);
+                await polishNap(700);
                 const st2 = await state();
+                const look2 = await lookOf(A);
+                const boardCells2 = await shownCells(STAGE(B1));
+                await shot("13c-still-alone");
+                // the board comes back from its own tree row (openBoard): in front again, the agent its bubble over it
+                const rowClicked = await click(TREE_ROW(B1));
+                const back = await until(async () => (await state()).stage === KEY(B1) && (await shownCells(STAGE(B1))) === 1);
+                const bubbleBack = await until(async () => (await count(BUBBLE(A))) === 1);
+                const st3 = await state();
                 await shot("13c-back");
                 rec(
                     name,
@@ -1554,9 +1573,31 @@ export default function (kit) {
                         st1.open.includes(KEY(B1)) &&
                         (st1.bubbles[KEY(B1)] ?? []).includes(A) &&
                         second &&
+                        st2.stage == null &&
+                        st2.focus === A &&
+                        look2 === "cell" &&
+                        boardCells2 === 0 &&
+                        st2.open.includes(KEY(B1)) &&
+                        rowClicked &&
                         back &&
-                        st2.focus === A,
-                    { before: before.stage, first, alone, st1: { stage: st1.stage, focus: st1.focus, open: st1.open }, look1, second, back, st2: { stage: st2.stage, focus: st2.focus } }
+                        bubbleBack &&
+                        st3.focus === A &&
+                        (st3.bubbles[KEY(B1)] ?? []).includes(A),
+                    {
+                        before: before.stage,
+                        first,
+                        alone,
+                        st1: { stage: st1.stage, focus: st1.focus, open: st1.open },
+                        look1,
+                        second,
+                        st2: { stage: st2.stage, focus: st2.focus, open: st2.open },
+                        look2,
+                        boardCells2,
+                        rowClicked,
+                        back,
+                        bubbleBack,
+                        st3: { stage: st3.stage, focus: st3.focus, bubbles: st3.bubbles },
+                    }
                 );
             });
 

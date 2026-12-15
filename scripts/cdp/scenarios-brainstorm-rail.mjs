@@ -254,6 +254,8 @@ export default function (kit) {
         BS_TYPED_INSTALL,
         BS_TYPED_REMOVE,
         BS_SWITCH,
+        BS_VIEWS,
+        BS_CHIP,
         bsShowTalk,
         bsOpenDesignFromTab,
         bsCloseRail,
@@ -902,8 +904,8 @@ export default function (kit) {
                 );
             });
 
-            // 12. the other doors: the header's option and the tree's chip
-            await run("12. with a question open and the center on Chat, the header's Brainstorm option and the tree's brainstorm chip each leave the center on Chat and focus the Brainstorm tab", async (name) => {
+            // 12. the other door, the tree's chip; the header lists no Brainstorm while the agent asks (switchListsBrainstorm)
+            await run("12. with a question open and the center on Chat, the header's switch lists Chat and Terminal and no Brainstorm, and the tree's brainstorm chip leaves the center on Chat and focuses the Brainstorm tab", async (name) => {
                 // a door that has to show the tab: the rail is put on Overview first, so the tab is not already there
                 const toOverview = async () => {
                     await clickRailTab(h, "overview");
@@ -918,13 +920,12 @@ export default function (kit) {
                 };
                 const doorOk = (d) => d.shown && d.focused && !d.pane && d.chat && d.mode === "chat" && d.store === "terminal";
 
-                const o1 = await toOverview();
-                const header = await bsClick(h, BS_SWITCH, "Brainstorm");
-                const viaHeader = await landed();
+                const views = await h.ev(`[...(${BS_VIEWS}?.querySelectorAll("button") ?? [])].map((b) => (b.textContent || b.title).trim())`);
+                const noOption = views.length === 2 && !views.some((v) => v.startsWith("Brainstorm"));
                 const o2 = await toOverview();
-                const chip = await bsMouseClick(h, `document.querySelector('[data-agent-brainstorm="${A}"]')`);
+                const chip = await bsMouseClick(h, BS_CHIP(A));
                 const viaTree = await landed();
-                rec(name, o1 && header === "clicked" && doorOk(viaHeader) && o2 && chip !== false && doorOk(viaTree), { toOverview: [o1, o2], header, viaHeader, chip, viaTree });
+                rec(name, noOption && o2 && chip !== false && doorOk(viaTree), { views, toOverview: o2, chip, viaTree });
             });
 
             // 12b. Alt+C from Chat never reaches the brainstorm: the rail holds it during the talk phase
@@ -1037,11 +1038,17 @@ export default function (kit) {
             });
 
             // 4. the design done: the tab's Review the design, Chat's line in place of Confirm, Confirm on Overview
-            await run("4. a done design with guesses to confirm: the tab shows Review the design and Chat shows the line, not Confirm; on Overview Confirm shows; back on Brainstorm, Review the design puts the review in the center with the rail slot in the rail's place, its rail at a third of the pane rather than the details rail's 300px", async (name) => {
+            await run("4. a done design with guesses to confirm: the tab shows Review the design and Chat shows the line, not Confirm, and the header's switch lists Brainstorm again, not pressed; on Overview Confirm shows; back on Brainstorm, Review the design puts the review in the center with the rail slot in the rail's place, its rail at a third of the pane rather than the details rail's 300px, and Brainstorm pressed in the switch", async (name) => {
+                // the header's switch as labels and pressed states, a crowded header's iconic segment named by its title
+                const views = () =>
+                    h.ev(`[...(${BS_VIEWS}?.querySelectorAll("button") ?? [])].map((b) => ({ label: (b.textContent || b.title).trim().replace(/ \\(.*$/, ""), pressed: b.getAttribute("aria-pressed") }))`);
+                const bsPressed = (vs) => vs.find((v) => v.label === "Brainstorm")?.pressed ?? null;
                 await write(DONE_FILE);
                 await bsShowTalk(h, ctx);
                 const review = await polishWaitFor(h, `!!${REVIEW_BTN}`, WAIT_MS);
                 const onBrainstorm = await waitChat((c) => c.line && !c.confirm);
+                const listed = await polishWaitFor(h, `!!${BS_SWITCH}`, 4000);
+                const viewsDone = await views();
                 await clickRailTab(h, "overview");
                 const overview = await waitRail(h, "overview");
                 const confirm = await waitChat((c) => c.confirm && !c.line);
@@ -1058,11 +1065,12 @@ export default function (kit) {
                     return { rail: rail?.offsetWidth ?? null, pane: rail != null && row != null ? row.clientWidth + rail.offsetWidth : null };
                 })()`);
                 const wide = widths.rail != null && widths.pane != null && Math.abs(widths.rail - slotRailDefault(widths.pane)) <= 2;
+                const viewsReview = await views();
                 await shot("4-review-in-center");
                 rec(
                     name,
-                    review && onBrainstorm.ok && /review/i.test(onBrainstorm.lineText) && overview && confirm.ok && clicked !== false && inCenter && slot && tabGone && wide,
-                    { review, onBrainstorm, overview, confirm, clicked, inCenter, slot, tabGone, widths, want: widths.pane != null ? Math.round(slotRailDefault(widths.pane)) : null }
+                    review && onBrainstorm.ok && /review/i.test(onBrainstorm.lineText) && listed && bsPressed(viewsDone) === "false" && overview && confirm.ok && clicked !== false && inCenter && slot && tabGone && wide && bsPressed(viewsReview) === "true",
+                    { review, onBrainstorm, listed, viewsDone, overview, confirm, clicked, inCenter, slot, tabGone, widths, want: widths.pane != null ? Math.round(slotRailDefault(widths.pane)) : null, viewsReview }
                 );
             });
 

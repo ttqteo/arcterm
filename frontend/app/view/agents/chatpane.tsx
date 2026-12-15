@@ -977,9 +977,10 @@ function SkimToggle() {
 
 // Chat's focus read toggle, under Skim on a narrow pane and beside it on a wide one: one block at a time, the rest dimmed
 // (chatfocusreadview.ts). Each agent's own, remembered (chatfocusreadstore.ts); the pill itself is focusreadpill.tsx,
-// shared with the markdown Preview. The pane's own width decides (the @container on the scroller's wrapper): from 912px
-// the centred 760px column leaves room for the two side by side; narrower, they stack in one 26px column on the right
-// edge, the pill's steps growing down from under Skim, and the scroller's right padding keeps only that column clear.
+// shared with the markdown Preview. The pane's own width decides (the @container on the scroller's wrapper): from 1032px
+// the centred 880px column (--container-read, 76px a side) leaves room for the two side by side; narrower, they stack
+// in one 26px column on the right edge, the pill's steps growing down from under Skim, and the scroller's right padding
+// keeps only that column clear. A container query takes no var(): the 1032 is read's width + 152, by hand.
 function FocusReadToggle({ agentId, scrollRef }: { agentId: string; scrollRef: RefObject<HTMLDivElement | null> }) {
     const [on, setOn] = useAtom(chatFocusReadOnAtom(agentId));
     return (
@@ -990,7 +991,7 @@ function FocusReadToggle({ agentId, scrollRef }: { agentId: string; scrollRef: R
             scrollRef={scrollRef}
             onTitle={(keys) => `Focus read: on for this agent (${keys} or click to turn off)`}
             offTitle={(keys) => `Focus read: read this agent's Chat one block at a time (${keys})`}
-            className="right-3 top-10 @min-[912px]:right-[42px] @min-[912px]:top-2"
+            className="right-3 top-10 @min-[1032px]:right-[42px] @min-[1032px]:top-2"
         />
     );
 }
@@ -1647,18 +1648,20 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         fills the scroller, so the space under a short conversation is its too.
                         The bottom padding is the dock's (useDockPadding). The right padding keeps the column (and the
                         pinned prompt card, which spans it) clear of the Skim and Focus read controls floating in the
-                        corner. From a 912px pane they sit side by side (68px of corner, 76 with a gap), which the centred
-                        760px column already leaves free, so 22px is enough; narrower they stack in one column (right-3 +
-                        26px = 38px, 46 with a gap), which the column leaves free down to an 874px pane, the padding growing
-                        to 46px as the pane narrows (874px less the pane's width, 100cqw of the @container above), so the
-                        text never runs under the stacked pill. In a bubble window there are no toggles, so the column has
-                        the pane's width less 22px a side. */}
+                        corner. From a 1032px pane they sit side by side (68px of corner, 76 with a gap), which the centred
+                        880px column (--container-read) already leaves free, so 22px is enough; narrower they stack in one
+                        column (right-3 + 26px = 38px, 46 with a gap), which the column leaves free down to a 994px pane
+                        (read + 114), the padding growing to 46px as the pane narrows (read + 114px less the pane's width,
+                        100cqw of the @container above), so the text never runs under the stacked pill. In a bubble window
+                        there are no toggles, so the column has the pane's width less 22px a side. */}
                     <div
                         ref={scrollContentRef}
                         data-chat-scroll-content
                         className={cn(
                             "flex min-h-full flex-none flex-col pl-[22px]",
-                            inBubble ? "pr-[22px]" : "pr-[clamp(22px,calc(874px_-_100cqw),46px)]"
+                            inBubble
+                                ? "pr-[22px]"
+                                : "pr-[clamp(22px,calc(var(--container-read)_+_114px_-_100cqw),46px)]"
                         )}
                     >
                         {opening ? (
@@ -1705,7 +1708,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         )}
                         {/* always drawn, so it is one of the scroller's children from the first render: the scroll stays at
                         the end when a card arrives or the working line changes its height */}
-                        <div data-chat-tail className="mx-auto flex w-full max-w-[760px] flex-none flex-col gap-3 pb-2">
+                        <div data-chat-tail className="mx-auto flex w-full max-w-read flex-none flex-col gap-3 pb-2">
                             {/* its own provider: a pill or card in a pending bubble opens as it will in the transcript's copy */}
                             <AgentPathLinks agent={agent}>
                                 {pending.map((p) =>
@@ -1872,7 +1875,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         inBubble ? "inset-x-3 bottom-3" : "inset-x-6 bottom-5"
                     )}
                 >
-                    <div className="pointer-events-auto relative mx-auto w-full max-w-[720px]">
+                    <div className="pointer-events-auto relative mx-auto w-full max-w-readbox">
                         {/* Chat's own jump-to-latest: a ↓ pill naming its key, centred just above the box while the reader is scrolled
                             up; it pops in and out on the spring (the wrapper carries the centring, so the pop's scale is the
                             button's alone). A key that is itself an arrow (⌘↓ on a Mac) would say ↓ twice: the round ↓
