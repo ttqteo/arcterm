@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/wavetermdev/waveterm/pkg/boardkind"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc/wshclient"
 )
@@ -26,19 +28,27 @@ label inside it, the id of a drawing ("[drawing]" in the list) sets its title.
 Only the text changes: every shape keeps its place, size, color, arrows and links, and every other shape stays as it is.
 An id the board does not list changes nothing: the command names it and exits 1.
 
+--kind <done|bad|active|waiting> also marks the card each text is in, on a lane board: every id of the call must be
+the title, status or detail text of a card, and that card's box takes the kind's fill and kind. It is how a card's
+status changes without drawing the lane board again. A text in no card, or a kind that is none of the four, changes
+nothing.
+
+An answer box's row is the person's own answer, typed into the box on the board: set-text refuses it and changes
+nothing.
+
 The board's file is written directly, so the text is not wrapped again to its box, and a board open beside a Chat
 shows the new text once it is opened again (an edit on the open board before then saves over it). For a change that
 needs the drawing laid out again, use "wsh board draw --ask".
 
-  wsh board set-text --board board:4e0f9655 rect0001 "Retry path" text0002 "Done"`
+  wsh board set-text --board board:4e0f9655 rect0001 "Retry path" text0002 "Done"
+  wsh board set-text --board board:4e0f9655 --kind done text0003 "Xong"`
 
 var boardSetTextCmd = &cobra.Command{
-	Use:   `set-text --board board:<id> <shape-id> "<text>" [<shape-id> "<text>" ...]`,
+	Use:   `set-text --board board:<id> [--kind <kind>] <shape-id> "<text>" [<shape-id> "<text>" ...]`,
 	Short: "set the text of shapes by the ids `wsh board shapes` lists, with no drawer and no model call",
 	Long:  boardSetTextLong,
 	PreRunE: func(cmd *cobra.Command, args []string) error {
-		board, _ := cmd.Flags().GetString("board")
-		if _, _, err := boardSetTextArgs(board, args); err != nil {
+		if _, _, _, err := boardSetTextRead(cmd, args); err != nil {
 			return err
 		}
 		return preRunSetupRpcClient(cmd, args)
@@ -48,12 +58,35 @@ var boardSetTextCmd = &cobra.Command{
 
 func init() {
 	boardSetTextCmd.Flags().String("board", "", "the board as board:<id>, as Chat's @ picker writes it (or pass it as the first argument)")
+	boardSetTextCmd.Flags().String("kind", "", "also mark the card of each text: "+strings.Join(boardkind.Kinds, "|")+" (the texts must be a lane-board card's title, status or detail)")
 	boardCmd.AddCommand(boardSetTextCmd)
 }
 
+// boardSetTextRead reads the board, the kind and the pairs of the call, checking them before any RPC. A --kind that is
+// given and empty is as wrong as an unknown one: it would otherwise set only the text and leave the card as it was.
+func boardSetTextRead(cmd *cobra.Command, args []string) (board, kind string, edits []boardTextEdit, err error) {
+	board, _ = cmd.Flags().GetString("board")
+	kind, _ = cmd.Flags().GetString("kind")
+	if cmd.Flags().Changed("kind") {
+		if err := boardKindCheck(kind); err != nil {
+			return "", "", nil, err
+		}
+	}
+	board, edits, err = boardSetTextArgs(board, kind, args)
+	return board, kind, edits, err
+}
+
+// boardKindCheck is nil for one of boardkind.Kinds, else an error that names them
+func boardKindCheck(kind string) error {
+	if _, ok := boardkind.Fill(kind); ok {
+		return nil
+	}
+	last := len(boardkind.Kinds) - 1
+	return fmt.Errorf("unknown kind %q: use %s or %s", kind, strings.Join(boardkind.Kinds[:last], ", "), boardkind.Kinds[last])
+}
+
 func boardSetTextRun(cmd *cobra.Command, args []string) error {
-	board, _ := cmd.Flags().GetString("board")
-	board, edits, err := boardSetTextArgs(board, args)
+	board, kind, edits, err := boardSetTextRead(cmd, args)
 	if err != nil {
 		return err
 	}
@@ -69,7 +102,7 @@ func boardSetTextRun(cmd *cobra.Command, args []string) error {
 		if read.Info.LoadError != "" {
 			return fmt.Errorf("the board's file won't open: %s", read.Info.LoadError)
 		}
-		data, err := boardSetTexts(read.Data, edits, time.Now().UnixMilli())
+		data, err := boardSetTexts(read.Data, edits, kind, time.Now().UnixMilli())
 		if err != nil {
 			return fmt.Errorf("%w; nothing changed (wsh board shapes board:%s lists its shapes)", err, ref.BoardId)
 		}
@@ -83,7 +116,11 @@ func boardSetTextRun(cmd *cobra.Command, args []string) error {
 			continue
 		}
 		for _, e := range edits {
-			fmt.Printf("Set text on shape %s\n", e.id)
+			if kind != "" {
+				fmt.Printf("Set text on shape %s and marked its card %s\n", e.id, kind)
+			} else {
+				fmt.Printf("Set text on shape %s\n", e.id)
+			}
 		}
 		if len(edits) > 1 {
 			fmt.Printf("Set text on %d shapes.\n", len(edits))
@@ -95,8 +132,14 @@ func boardSetTextRun(cmd *cobra.Command, args []string) error {
 
 type boardTextEdit struct{ id, text string }
 
-// boardSetTextArgs reads the board (--board, else a first argument board:<id>) and the <shape-id> "<text>" pairs
-func boardSetTextArgs(board string, args []string) (string, []boardTextEdit, error) {
+// boardSetTextArgs reads the board (--board, else a first argument board:<id>) and the <shape-id> "<text>" pairs. A kind
+// ("" for none) must be one boardkind knows.
+func boardSetTextArgs(board, kind string, args []string) (string, []boardTextEdit, error) {
+	if kind != "" {
+		if err := boardKindCheck(kind); err != nil {
+			return "", nil, err
+		}
+	}
 	if board == "" && len(args) > 0 {
 		if _, ok := boardRefID(args[0]); ok {
 			board, args = args[0], args[1:]
@@ -131,15 +174,22 @@ func boardSetTextArgs(board string, args []string) (string, []boardTextEdit, err
 // one (wsh board shapes lists ids cut short), matched against the shapes that list holds. A label's text element gets
 // text and originalText, a drawing's frame its name; either gets its version bumped and updated set to now. Every other
 // element, and every other key, is left as the file has it, in its order (the arc record stays the first key). An id
-// that names no shape, or more than one, is an error and nothing is written.
-func boardSetTexts(data string, edits []boardTextEdit, now int64) (string, error) {
-	_, rows, err := boardShapeRows(data)
+// that names no shape, or more than one, is an error and nothing is written. So is an id that names an answer box (its
+// words are the person's, typed into the box).
+//
+// With a kind ("" for none) every id must be a title, status or detail text of a lane-board card, and the card's box (the
+// rectangle of the text's group with the same lane and card) takes the kind's fill as backgroundColor and the kind in its
+// customData, its version bumped once and updated set like the text's. A text in no card, or a card with no box, is an
+// error and nothing is written.
+func boardSetTexts(data string, edits []boardTextEdit, kind string, now int64) (string, error) {
+	live, rows, err := boardShapeRows(data)
 	if err != nil {
 		return "", err
 	}
 	byElem := map[string]boardTextEdit{}
 	frames := map[string]bool{}
-	var missing, ambiguous []string
+	var targets []boardShapeRow // the rows the edits name, in the edits' order
+	var missing, ambiguous, answers []string
 	for _, e := range edits {
 		row, n := boardShapeRowFor(rows, e.id)
 		switch {
@@ -147,12 +197,15 @@ func boardSetTexts(data string, edits []boardTextEdit, now int64) (string, error
 			missing = append(missing, e.id)
 		case n > 1:
 			ambiguous = append(ambiguous, e.id)
+		case row.answer:
+			answers = append(answers, e.id)
 		default:
 			if _, dup := byElem[row.elem]; dup {
 				return "", fmt.Errorf("two ids name the shape %s", row.id)
 			}
 			byElem[row.elem] = e
 			frames[row.elem] = row.frame
+			targets = append(targets, row)
 		}
 	}
 	if len(missing) > 0 {
@@ -160,6 +213,15 @@ func boardSetTexts(data string, edits []boardTextEdit, now int64) (string, error
 	}
 	if len(ambiguous) > 0 {
 		return "", fmt.Errorf("the id %s names more than one shape: give more of it", strings.Join(ambiguous, ", "))
+	}
+	if len(answers) > 0 {
+		return "", fmt.Errorf("%s is an answer box: its words are the person's, typed into the box on the board, and set-text leaves them alone", strings.Join(answers, ", "))
+	}
+	var cardBoxes map[string]bool
+	if kind != "" {
+		if cardBoxes, err = boardCardBoxes(live, targets, byElem); err != nil {
+			return "", err
+		}
 	}
 
 	top, err := decodeJSONObject([]byte(data))
@@ -184,17 +246,26 @@ func boardSetTexts(data string, edits []boardTextEdit, now int64) (string, error
 		if err := json.Unmarshal(raw, &head); err != nil {
 			return "", errors.New("the board file does not read as a board")
 		}
-		e, ok := byElem[head.ID]
-		if !ok || head.IsDeleted {
+		e, edited := byElem[head.ID]
+		if head.IsDeleted || (!edited && !cardBoxes[head.ID]) {
 			continue
 		}
 		el, err := decodeJSONObject(raw)
 		if err != nil {
 			return "", err
 		}
-		if frames[head.ID] {
+		switch {
+		case !edited: // a card's box: its fill and kind
+			fill, _ := boardkind.Fill(kind)
+			el = setJSONField(el, "backgroundColor", fill)
+			custom, err := decodeJSONObject(jsonField(el, "customData"))
+			if err != nil {
+				return "", err
+			}
+			el = setJSONField(el, "customData", encodeJSONObject(setJSONField(custom, "kind", kind)))
+		case frames[head.ID]:
 			el = setJSONField(el, "name", e.text)
-		} else {
+		default:
 			el = setJSONField(el, "text", e.text)
 			el = setJSONField(el, "originalText", e.text)
 		}
@@ -213,6 +284,44 @@ func boardSetTexts(data string, edits []boardTextEdit, now int64) (string, error
 		return "", err
 	}
 	return out.String(), nil
+}
+
+// boardCardBoxes is the ids of the card boxes the named rows' cards have, for `set-text --kind`: every row must be a
+// card's title, status or detail text, and its box is the live rectangle in the text's group (its first) with role card
+// and the text's lane and card. A row that is no card text, or a card with no box, fails the whole call.
+func boardCardBoxes(live []boardShapeElement, targets []boardShapeRow, edits map[string]boardTextEdit) (map[string]bool, error) {
+	byID := make(map[string]boardShapeElement, len(live))
+	for _, e := range live {
+		byID[e.ID] = e
+	}
+	var notCard, noBox []string
+	boxes := map[string]bool{}
+	for _, row := range targets {
+		text := byID[row.elem]
+		custom := text.custom()
+		if text.Type != "text" || !slices.Contains(boardCardTextRoles, custom.Role) || text.group() == "" {
+			notCard = append(notCard, edits[row.elem].id)
+			continue
+		}
+		found := false
+		for _, e := range live {
+			c := e.custom()
+			if c.Role == boardRoleCard && e.group() == text.group() && c.Lane == custom.Lane && c.Card == custom.Card {
+				boxes[e.ID] = true
+				found = true
+			}
+		}
+		if !found {
+			noBox = append(noBox, edits[row.elem].id)
+		}
+	}
+	if len(notCard) > 0 {
+		return nil, fmt.Errorf("--kind marks a lane-board card, and %s is in no card: give the id of a card's title, status or detail text", strings.Join(notCard, ", "))
+	}
+	if len(noBox) > 0 {
+		return nil, fmt.Errorf("the card of %s has no box on the board", strings.Join(noBox, ", "))
+	}
+	return boxes, nil
 }
 
 // boardShapeRowFor is the row an id names, the whole id or a prefix, and how many rows it names (a row listed twice
