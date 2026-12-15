@@ -96,8 +96,8 @@ and a picture given to a line that is not big.
 - When a brainstorm's design is done, the Brainstorm tab now lists the decisions that still wait on you under
   **Review the design**: the agent's guesses and the ones it changed. Click one to open the review at that decision.
 - A `/btw` typed in Chat now opens a side chat of its own in the Ask tab on the right, answered from the whole session,
-  and you can follow up in it. Each `/btw` gets its own chat, and Chat keeps a one-line link where you typed it. An
-  agent that sleeps is not woken for it. <!-- big --> <!-- shot: 1.19.0-btw-side-chat.webp -->
+  and you can follow up in it. Every side question reads as one scrolling chat, and Chat keeps a one-line link where
+  you typed each `/btw`. An agent that sleeps is not woken for it. <!-- big --> <!-- shot: 1.19.0-btw-side-chat.webp -->
 
 ### Fixed
 

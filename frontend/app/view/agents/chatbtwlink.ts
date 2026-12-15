@@ -12,7 +12,7 @@
 // whether an item is the last of the conversation skip it (lastItemKey, itemAfter). Pure; chatconversation.tsx draws it.
 
 import type { ChatItem } from "./chatmodel";
-import { chipTitle } from "./sidechatmodel";
+import { chatTitle } from "./sidechatmodel";
 
 /** The link to a side chat, as an item of the conversation. */
 export type BtwLinkItem = Extract<ChatItem, { kind: "you"; command: string }> & {
@@ -38,7 +38,7 @@ interface Link {
 function linksOf(chats: readonly SideChatThread[]): Link[] {
     const out: Link[] = [];
     for (const chat of chats) {
-        const question = chipTitle(chat);
+        const question = chatTitle(chat);
         if (chat.btw === true && chat.id !== "" && question !== "") {
             out.push({ chatId: chat.id, question, anchor: chat.anchor ?? "", at: chat.messages[0]?.ts ?? chat.ts });
         }

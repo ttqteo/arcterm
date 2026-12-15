@@ -106,8 +106,8 @@ export function fallbackText(fallback: string | null | undefined): string {
     return fallback;
 }
 
-/** Pure: a chat's name on its chip: its first question on one line (the chip's CSS cuts it to its width). */
-export function chipTitle(chat: SideChatThread | null | undefined): string {
+/** Pure: a chat's name: its first question on one line (Chat's link to the chat shows it, and its CSS cuts it). */
+export function chatTitle(chat: SideChatThread | null | undefined): string {
     return oneLine(chat?.messages?.[0]?.question ?? "");
 }
 
