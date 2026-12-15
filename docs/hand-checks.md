@@ -25,6 +25,13 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
+- [ ] (arcterm) **From your sessions: groups open and fold on the spring, and Jarvis opens without a freeze**
+  (`IdeaGroup`, `GroupRows` in `sessionideasregion.tsx`; unit tests and the typecheck only, scenario
+  `sessionideas-brief` steps 1 and 15 were written but not run, and no motion was watched). With your real ideas in
+  review, leave Jarvis and open it: no long pause, and the region shows one folded row per project, newest first. Click
+  a project: its chevron turns and its first 20 ideas open on the spring; Show 20 more springs the next 20 in one by
+  one. Keep or Drop one: its row folds away and the next idea opens at the bottom. Leave Jarvis and come back: the
+  project is open again, at 20. Click its head: the group folds on the spring.
 - [ ] (arcterm) **An Agent list row's checkbox shows only on the row's left end** (`PickSlot` in `agenttree.tsx`;
   not run in the app). Point at an agent row's name: the status mark stays and no checkbox shows. Point at the row's
   left end: the checkbox shows on a tinted square, and a click there picks the row. In select mode every row shows it.
