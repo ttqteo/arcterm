@@ -57,7 +57,6 @@ declare global {
         compact?: string;
         compactnow?: boolean;
         midturn?: boolean;
-        btw?: string;
         sidekey?: string;
         sideprompt?: string;
         measure?: boolean;
@@ -839,12 +838,6 @@ declare global {
         report?: string;
         holdland?: boolean;
         forceland?: boolean;
-    };
-
-    // wshrpc.CommandAgentBtwData
-    type CommandAgentBtwData = {
-        blockid: string;
-        question: string;
     };
 
     // wshrpc.CommandAgentControlData

@@ -20,6 +20,7 @@ import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { AskRow } from "./channelsprimitives";
 import { CompactTranscript } from "./compacttranscript";
 import { AgentPathLinks } from "./pathlinkcontext";
+import { showSideChat } from "./sidechatstore";
 import { ChatHeldAnswer, useHeldAnswer } from "./sleepheldview";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
 import { useTranscriptRead } from "./transcriptread";
@@ -91,6 +92,8 @@ export function SleepingTranscript({
                     agent={agent}
                     placeholder={`message ${agent.name} to wake it… (Enter)`}
                     className="mx-auto w-full max-w-[760px] px-0"
+                    entries={entries ?? undefined}
+                    onBtwAsked={(chat) => showSideChat(agent.id, chat.blockid, chat.id)}
                 />
             </div>
         </div>
