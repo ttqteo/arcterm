@@ -4,7 +4,9 @@
 package agentobserve
 
 import (
+	"errors"
 	"os"
+	"strings"
 
 	"github.com/shirou/gopsutil/v4/process"
 )
@@ -42,22 +44,52 @@ func (p procLink) isClaude() bool {
 // the agent's claude. A `timeout 150 claude --resume … --fork-session -p … | node` an agent ran reported into its
 // block that way: the agent read idle under the nested session's title, every tool hook of its own turn was dropped
 // as out of turn, and Chat showed the nested conversation with your message stuck at Sending… (2026-11-12).
+//
+// An interactive claude gets no such shortcut, and the same broken chain hides its outer claude. What still tells it
+// apart is CLAUDE_CODE_EXECPATH: Claude Code exports it to the commands its tools run, not to its own hooks (2.1.347),
+// so a hook that has it runs under a session some claude's tool started. When the walk finds no outer claude, such a
+// session is nested if its chain ended on a parent pid that no longer exists (a walk that reached pid 1 or the depth
+// limit ended normally, as an orphan does on Unix) and no process in it is wavesrv: an agent's own claude, a run worker
+// or one the person starts in a block always has wavesrv above it, and a person's own shell has no EXECPATH, because
+// shellenv.rs scrubs it.
 func NestedSession() bool {
-	return nestedSession(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), func() []procLink {
+	return nestedSession(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), os.Getenv("CLAUDE_CODE_EXECPATH"), func() ([]procLink, bool) {
 		return ancestors(int32(os.Getppid()), maxNestedAncestors)
 	})
 }
 
-// nestedSession is NestedSession over the caller's CLAUDE_CODE_ENTRYPOINT and a walk taken only when it is needed.
-func nestedSession(entrypoint string, chain func() []procLink) bool {
+// nestedSession is NestedSession over the caller's CLAUDE_CODE_ENTRYPOINT and CLAUDE_CODE_EXECPATH and a walk taken
+// only when it is needed. The walk returns the chain, nearest first, and whether it ended on a gone parent pid.
+func nestedSession(entrypoint, execPath string, walk func() ([]procLink, bool)) bool {
 	if IsHeadlessEntrypoint(entrypoint) {
 		return true
 	}
-	return nestedIn(chain())
+	chain, gone := walk()
+	switch outerOf(chain) {
+	case outerAgent:
+		return true
+	case outerHost:
+		return false
+	}
+	return execPath != "" && gone && !hasWavesrv(chain)
 }
 
-// nestedIn is NestedSession over the chain of processes above the caller, nearest first.
+// nestedIn is NestedSession over the chain of processes above the caller, nearest first, whatever its environment.
 func nestedIn(chain []procLink) bool {
+	return outerOf(chain) == outerAgent
+}
+
+// outer is what the nearest claude above the session the caller belongs to is.
+type outer int
+
+const (
+	outerNone  outer = iota // no claude above the session: the chain may still have been cut short
+	outerHost               // the daemon or its pty host, which run no conversation
+	outerAgent              // another session, whose block this one inherited
+)
+
+// outerOf classifies the first claude above the session the caller belongs to, which is the first claude in chain.
+func outerOf(chain []procLink) outer {
 	inSession := false
 	for _, p := range chain {
 		if !p.isClaude() {
@@ -68,18 +100,32 @@ func nestedIn(chain []procLink) bool {
 			continue
 		}
 		if PtyHostKey(p.cmdline) != "" || isDaemon(cmdTokens(p.cmdline)) {
-			return false
+			return outerHost
 		}
-		return true
+		return outerAgent
+	}
+	return outerNone
+}
+
+// hasWavesrv reports whether a process in chain is arcterm's backend (wavesrv.x64.exe, wavesrv.arm64): a session whose
+// chain passes it runs in an arcterm block as the agent, not under one.
+func hasWavesrv(chain []procLink) bool {
+	for _, p := range chain {
+		if strings.HasPrefix(strings.ToLower(p.name), "wavesrv") {
+			return true
+		}
 	}
 	return false
 }
 
-func ancestors(pid int32, max int) []procLink {
-	var chain []procLink
+// ancestors walks up from pid, nearest first, for at most max processes. gone reports that the walk ended on a pid
+// whose process no longer exists, as a Git Bash fork stub's parent does once the stub has exited, and not at pid 1, at
+// a process whose parent it could not read, or at the limit.
+func ancestors(pid int32, max int) (chain []procLink, gone bool) {
 	for range max {
 		p, err := process.NewProcess(pid)
 		if err != nil {
+			gone = errors.Is(err, process.ErrorProcessNotRunning)
 			break
 		}
 		name, _ := p.Name()
@@ -91,5 +137,5 @@ func ancestors(pid int32, max int) []procLink {
 		}
 		pid = ppid
 	}
-	return chain
+	return chain, gone
 }

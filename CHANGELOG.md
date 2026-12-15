@@ -46,6 +46,9 @@ and a picture given to a line that is not big.
 - With Auto sort on in By work, an agent the model keeps leaving out of every block is now asked about at most six
   times, then stays in Other until arcterm restarts. Before, it cost a model call every half hour for as long as the
   agent was on screen. A missing Background AI key does not count toward the six.
+- On Windows, a Claude session an agent opens inside its own terminal, through a pipe or `timeout`, no longer takes over
+  that agent's row and Chat. Before, the agent could read idle under the other session's title, and Chat showed the
+  other conversation in place of the agent's own.
 ### Changed
 
 - A file pill for a file or folder outside the agent's project now shows its path (`~/Downloads`, `D:\data\x.pdf`),
