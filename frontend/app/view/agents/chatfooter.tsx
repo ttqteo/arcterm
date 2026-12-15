@@ -42,10 +42,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useAccountBadge } from "./agentaccountstore";
-import { contextLevel, contextNote, contextPctNow, contextTokens } from "./agentrailmodel";
+import { contextLevel, contextNote, contextTokens } from "./agentrailmodel";
 import { liveBranches } from "./agentsidebarmodel";
 import { submitToAgent } from "./agentsubmit";
-import type { AgentEntry, AgentVM } from "./agentsviewmodel";
+import type { AgentVM } from "./agentsviewmodel";
 import { ChatContextPopover } from "./chatcontextpopover";
 import {
     chipEffort,
@@ -831,14 +831,11 @@ function ContextRing({ pct, max, dim, m }: { pct: number; max?: number; dim: boo
     );
 }
 
-// `entries`: the conversation, so a compaction no reply has followed yet shows what it left (contextPctNow)
 export function ChatFooter({
     agent,
-    entries,
     compact,
 }: {
     agent: AgentVM;
-    entries?: AgentEntry[];
     /** leave out the account and the branch and total at the left (a bubble's narrow window) */
     compact?: boolean;
 }) {
@@ -926,7 +923,8 @@ export function ChatFooter({
             }
         });
     };
-    const pct = contextPctNow(agent.usage?.contextpct, agent.usage?.contextmax, entries);
+    // a compaction no reply has followed yet is already in agent.usage (usageAfterCompaction, liveagents.ts)
+    const pct = agent.usage?.contextpct;
     const hasModel = agent.model != null && agent.model !== "";
     // the Claude account it runs on, left of the model (agentaccountbadge.ts)
     const badge = useAccountBadge(agent.id);
