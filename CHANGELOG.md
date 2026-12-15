@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.28 — 2026-12-15
+
 ### Added
 
 - In the Agent list's By work view you can now drag a block onto the middle of another block's header to put it inside
