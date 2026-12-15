@@ -311,6 +311,67 @@ describe("the sidechat:update event", () => {
     });
 });
 
+describe("a fork that falls back to sonnet", () => {
+    const WHY = "fork: the API answered an error (529)";
+    const forking = () => msg({ id: "m1", state: "answering", model: "session", startts: 5_000, answer: "" });
+    const fallback = (over: Partial<SideChatMessage> = {}) =>
+        msg({ id: "m1", state: "queued", model: "sonnet", fallback: WHY, ...over });
+    const upd = (over: Partial<SideChatUpdateData>): SideChatUpdateData => ({
+        blockid: "b1",
+        chatid: "c1",
+        msgid: "m1",
+        state: "answering",
+        ...over,
+    });
+    const first = () => chatById("b1", "c1")?.messages[0];
+
+    beforeEach(async () => {
+        rpc.SideChatListCommand.mockResolvedValue([chat("c1", "b1", forking())]);
+        await loadSideChats("b1");
+    });
+
+    it("shows sonnet waiting for a slot, with no clock of the fork's, until sonnet starts; the fork's late news does not bring it back", () => {
+        pushUpdate(upd({ state: "queued", model: "sonnet", fallback: WHY }));
+        expect(first()).toMatchObject({ state: "queued", model: "sonnet", fallback: WHY });
+        expect(first()?.startts).toBeUndefined();
+        pushUpdate(upd({ state: "answering", model: "session", startts: 6_000, answer: "x" }));
+        expect(first()).toMatchObject({ state: "queued", model: "sonnet" });
+        expect(first()?.startts).toBeUndefined();
+        pushUpdate(upd({ state: "answering", model: "sonnet", fallback: WHY, startts: 8_000 }));
+        expect(first()).toMatchObject({ state: "answering", model: "sonnet", startts: 8_000 });
+        pushUpdate(upd({ state: "done", model: "sonnet", fallback: WHY, answer: "Be", tokens: 12 }));
+        expect(first()).toMatchObject({ state: "done", model: "sonnet", fallback: WHY, answer: "Be", startts: 8_000 });
+    });
+
+    it("keeps a held sonnet fallback when a read answers with the fork's copy of the message", async () => {
+        pushUpdate(upd({ state: "queued", model: "sonnet", fallback: WHY }));
+        // a read made before the fallback, answered after it
+        forgetLoaded();
+        rpc.SideChatListCommand.mockResolvedValueOnce([chat("c1", "b1", forking())]);
+        await loadSideChats("b1");
+        expect(first()).toMatchObject({ state: "queued", model: "sonnet", fallback: WHY });
+        expect(first()?.startts).toBeUndefined();
+    });
+
+    it("replaces a held fork message with the sonnet fallback a read answers with", async () => {
+        forgetLoaded();
+        rpc.SideChatListCommand.mockResolvedValueOnce([chat("c1", "b1", fallback())]);
+        await loadSideChats("b1");
+        expect(first()).toMatchObject({ state: "queued", model: "sonnet", fallback: WHY });
+        expect(first()?.startts).toBeUndefined();
+    });
+
+    it("applies the fallback an update brought before the chat landed, over the fork's copy the answer carries", async () => {
+        rpc.SideChatAskCommand.mockImplementation(async () => {
+            pushUpdate(upd({ chatid: "c7", msgid: "m7", state: "queued", model: "sonnet", fallback: WHY }));
+            return chat("c7", "b1", msg({ id: "m7", ts: 3_000, state: "answering", model: "session", startts: 3_000 }));
+        });
+        await askSideChat("b1", { question: "why?", turns: [] });
+        expect(chatById("b1", "c7")?.messages[0]).toMatchObject({ state: "queued", model: "sonnet", fallback: WHY });
+        expect(chatById("b1", "c7")?.messages[0].startts).toBeUndefined();
+    });
+});
+
 describe("the pending quote", () => {
     it("holds one passage per block: a second selection replaces the first", () => {
         setPendingQuote("b1", "first passage");
@@ -374,17 +435,111 @@ describe("askSideChat", () => {
         expect(chatById("b1", "c1")?.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
     });
 
-    it("sends a staged passage with the question, takes it back at once, and makes the ask a new chat even when a chat is named", async () => {
+    it("sends a staged passage with the question, and makes the ask a new chat even when a chat is named", async () => {
         setPendingQuote("b1", "the passage");
         const c = chat("c2", "b1", msg({ id: "m1", quote: "the passage" }));
         rpc.SideChatAskCommand.mockResolvedValue(c);
-        const p = askSideChat("b1", { question: "why this?", turns: ["person: go"], chatId: "c1" });
-        // the pill goes at once, not when the answer lands
-        expect(globalStore.get(pendingQuoteAtom("b1"))).toBeUndefined();
-        await p;
+        await askSideChat("b1", { question: "why this?", turns: ["person: go"], chatId: "c1" });
         const sent = rpc.SideChatAskCommand.mock.calls[0][1];
         expect(sent).toEqual({ blockid: "b1", question: "why this?", quote: "the passage", turns: ["person: go"] });
         expect(sent.chatid).toBeUndefined();
+    });
+
+    describe("a passage chat's first question", () => {
+        // a block that already has a chat, which is the open one: the case where the pane used to show it for a moment
+        const older = chat("c1", "b1", msg({ id: "m1", ts: 1_000, state: "done", answer: "a" }));
+        const asked = chat("c2", "b1", msg({ id: "m2", ts: 2_000, quote: "the passage" }));
+
+        async function stagedWithChats(): Promise<void> {
+            rpc.SideChatListCommand.mockResolvedValue([older]);
+            await loadSideChats("b1");
+            setPendingQuote("b1", "the passage");
+        }
+
+        /** the open chat's id each time the pane's atom changes value, from now on (undefined for new-chat mode) */
+        function watchOpen(): { seen: (string | undefined)[]; stop: () => void } {
+            const seen: (string | undefined)[] = [];
+            const stop = globalStore.sub(openSideChatAtom("b1"), () => seen.push(openOf("b1")?.id));
+            return { seen, stop };
+        }
+
+        it("stays staged while the ask is out, so the pane stays in new-chat mode and does not show the chat opened before", async () => {
+            await stagedWithChats();
+            expect(openOf("b1")).toBeUndefined();
+            let answer: (c: SideChatThread) => void = () => {};
+            rpc.SideChatAskCommand.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+            const p = askSideChat("b1", { question: "why this?", turns: [], chatId: "c1" });
+            expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
+            expect(openOf("b1")).toBeUndefined();
+            answer(asked);
+            await p;
+        });
+
+        it("is cleared when the ask returns, in the step that opens the new chat: new-chat mode, then the new chat, nothing between", async () => {
+            await stagedWithChats();
+            rpc.SideChatAskCommand.mockResolvedValue(asked);
+            const { seen, stop } = watchOpen();
+            await askSideChat("b1", { question: "why this?", turns: [] });
+            stop();
+            expect(globalStore.get(pendingQuoteAtom("b1"))).toBeUndefined();
+            expect(openOf("b1")?.id).toBe("c2");
+            expect(globalStore.get(openChatIdsAtom).b1).toBe("c2");
+            // the pane never showed the chat opened before (c1): it went from no chat straight to the new one
+            expect(seen).toEqual(["c2"]);
+        });
+
+        it("is left staged by a rejected ask, and the open chat is as it was", async () => {
+            await stagedWithChats();
+            openSideChat("b1", "c1");
+            setPendingQuote("b1", "the passage");
+            rpc.SideChatAskCommand.mockRejectedValue(new Error("no slot"));
+            const { seen, stop } = watchOpen();
+            await expect(askSideChat("b1", { question: "why this?", turns: [] })).rejects.toThrow("no slot");
+            stop();
+            expect(seen).toEqual([]);
+            expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
+            expect(openOf("b1")).toBeUndefined();
+            expect(globalStore.get(openChatIdsAtom).b1).toBe("c1");
+            // taking the passage back shows the chat that was open
+            clearPendingQuote("b1");
+            expect(openOf("b1")?.id).toBe("c1");
+        });
+
+        it("keeps a passage staged meanwhile: only the one that was sent is taken", async () => {
+            await stagedWithChats();
+            let answer: (c: SideChatThread) => void = () => {};
+            rpc.SideChatAskCommand.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+            const p = askSideChat("b1", { question: "why this?", turns: [] });
+            setPendingQuote("b1", "another passage");
+            answer(asked);
+            await p;
+            expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("another passage");
+            expect(globalStore.get(openChatIdsAtom).b1).toBe("c2");
+            expect(openOf("b1")).toBeUndefined();
+        });
+
+        it("is never taken by a /btw, while the ask is out or when it returns", async () => {
+            await stagedWithChats();
+            let answer: (c: SideChatThread) => void = () => {};
+            rpc.SideChatAskCommand.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+            const p = askSideChat("b1", { question: "by the way?", turns: [], btw: true });
+            expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
+            answer(chat("c3", "b1", msg({ id: "m3", ts: 3_000 })));
+            await p;
+            expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
+            expect(openOf("b1")).toBeUndefined();
+        });
+
+        it("changes nothing for a follow-up with no passage staged: it opens the chat it went into", async () => {
+            rpc.SideChatListCommand.mockResolvedValue([older]);
+            await loadSideChats("b1");
+            rpc.SideChatAskCommand.mockResolvedValue(
+                chat("c1", "b1", older.messages[0], msg({ id: "m2", ts: 2_000, question: "and?" }))
+            );
+            await askSideChat("b1", { question: "and?", turns: [], chatId: "c1" });
+            expect(openOf("b1")?.id).toBe("c1");
+            expect(globalStore.get(pendingQuotesAtom)).toEqual({});
+        });
     });
 
     it("sends only its own block's passage", async () => {
@@ -475,7 +630,7 @@ describe("askSideChat", () => {
         expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
     });
 
-    it("rejects with the error and puts the passage back when the call fails", async () => {
+    it("rejects with the error and leaves the passage staged when the call fails", async () => {
         setPendingQuote("b1", "the passage");
         rpc.SideChatAskCommand.mockRejectedValue(new Error("no slot"));
         await expect(askSideChat("b1", { question: "why?", turns: [] })).rejects.toThrow("no slot");
@@ -483,7 +638,7 @@ describe("askSideChat", () => {
         expect(chatsOf("b1")).toEqual([]);
     });
 
-    it("does not put the old passage back over one selected while the call was out", async () => {
+    it("leaves the passage selected while the call was out when the call fails", async () => {
         setPendingQuote("b1", "old passage");
         let fail: (e: Error) => void = () => {};
         rpc.SideChatAskCommand.mockReturnValue(new Promise((_, reject) => (fail = reject)));
@@ -502,7 +657,7 @@ describe("askSideChat", () => {
         expect(chatsOf("b1")).toEqual([]);
     });
 
-    it("rejects, and puts the passage back, when wavesrv answers with no chat", async () => {
+    it("rejects, and leaves the passage staged, when wavesrv answers with no chat", async () => {
         setPendingQuote("b1", "the passage");
         rpc.SideChatAskCommand.mockResolvedValue(null);
         await expect(askSideChat("b1", { question: "why?", turns: [] })).rejects.toThrow();

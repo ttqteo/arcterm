@@ -26,6 +26,11 @@ const FALLBACK_FORK = "fork";
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
+/** "fork" or "fork: <why>": the fallback sonnet wears when the session fork could not answer (the others say the agent
+ *  sleeps or has no mod, and sonnet was the engine from the start). */
+const isForkFallback = (fallback: string | null | undefined): boolean =>
+    fallback != null && (fallback === FALLBACK_FORK || fallback.startsWith(`${FALLBACK_FORK}:`));
+
 /** Pure: the agent's recent turns as Chat draws them, oldest first and one line each: what the person said, what the
  *  agent said and its tool calls ("ran: read auth.ts"). The side chat reads these in place of the transcript, so an
  *  agent of any runtime can be asked about. What a picture or a paste brought along, a slash command, a notice and an
@@ -92,7 +97,7 @@ export function fallbackText(fallback: string | null | undefined): string {
     if (fallback === FALLBACK_NOMOD) {
         return "This agent has no session mod running, so sonnet answered from its recent turns.";
     }
-    if (fallback === FALLBACK_FORK || fallback.startsWith(`${FALLBACK_FORK}:`)) {
+    if (isForkFallback(fallback)) {
         const why = fallback.slice(FALLBACK_FORK.length).replace(/^:/, "").trim();
         return why === ""
             ? "The session fork could not answer, so sonnet did, from the agent's recent turns."
@@ -164,13 +169,40 @@ export function isBeyond(msg: SideChatMessage, state: string): boolean {
     return stepOf(msg.state) > stepOf(state);
 }
 
+/** What an update or a message of a read says of a message: where it is and who is answering it. */
+type News = Pick<SideChatMessage, "state" | "model" | "fallback">;
+
+/** Pure: `news` is the fork's fallback for `msg`: the session fork was answering it (its model is "session") and the news
+ *  says sonnet took it over because the fork could not answer. A message takes this one step back, from the fork's
+ *  answering (or whatever state it was in) to sonnet's queued, with sonnet's own start and none of the fork's. */
+export function takesForkFallback(msg: SideChatMessage, news: News): boolean {
+    return msg.model === ENGINE_SESSION && news.model === ENGINE_SONNET && isForkFallback(news.fallback);
+}
+
+/** Pure: `news` is older than what `msg` already is, so it changes nothing: one rule for an update (applyUpdate) and for
+ *  a message a read brings back (the store's merge). A message only goes forward through its steps (isBeyond), with one
+ *  exception, the fork's fallback: that is newer than the fork's message whatever the two states, and once the message
+ *  is that fallback, news that names the session is older whatever its state (a fork's update, or a read answered before
+ *  the fallback, must not bring the fork back). News that names no engine is judged by the steps alone. */
+export function isOlderNews(msg: SideChatMessage, news: News): boolean {
+    if (takesForkFallback(msg, news)) {
+        return false;
+    }
+    if (msg.model === ENGINE_SONNET && isForkFallback(msg.fallback) && news.model === ENGINE_SESSION) {
+        return true;
+    }
+    return isBeyond(msg, news.state);
+}
+
 /** Pure: the message after one sidechat:update. The update carries the message's whole state (the answer so far, never
  *  a delta), so the answer and the error are replaced, and what it leaves out is kept: the start and end times, and the
  *  engine, the fallback and the tokens (an update names who is answering, which can change on the same message when a
  *  fork fails and sonnet takes over, and the tokens come with the end). The question and the quote are not in an update
- *  and stay. An update that is behind the message changes nothing: the message itself comes back. */
+ *  and stay. An update that is older than the message changes nothing: the message itself comes back (isOlderNews).
+ *  The fork's fallback starts the message over under sonnet: its start time is the update's as given, none included, so
+ *  the turn waits for a slot instead of counting on from the fork's clock. */
 export function applyUpdate(msg: SideChatMessage, upd: SideChatUpdateData): SideChatMessage {
-    if (isBeyond(msg, upd.state)) {
+    if (isOlderNews(msg, upd)) {
         return msg;
     }
     return {
@@ -181,7 +213,7 @@ export function applyUpdate(msg: SideChatMessage, upd: SideChatUpdateData): Side
         model: upd.model ?? msg.model,
         fallback: upd.fallback ?? msg.fallback,
         tokens: upd.tokens ?? msg.tokens,
-        startts: upd.startts ?? msg.startts,
+        startts: takesForkFallback(msg, upd) ? upd.startts : (upd.startts ?? msg.startts),
         endts: upd.endts ?? msg.endts,
     };
 }

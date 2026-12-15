@@ -18,7 +18,9 @@
 //   turns again. Step 8 folds a long passage. Step 9: enough chats overflow the head, which scrolls sideways (a wheel turn
 //   too) and keeps the open chip in view, and a /btw chat's first question wears the /btw tag. Step 10 is who answered: the
 //   head names the engine (sonnet with its fallback on a tooltip, then "session fork"), a session fork shows "Answering ·
-//   N s" and no streamed text or caret, and an answer by another engine wears its own label. Step 11: the box is locked
+//   N s" and no streamed text or caret, and an answer by another engine wears its own label. Step 10b: a fork that fails
+//   and falls back to sonnet shows sonnet waiting ("Waiting for a slot", no clock of the fork's, the head naming sonnet
+//   with the fork's reason on its tooltip) until sonnet starts and answers. Step 11: the box is locked
 //   while the open chat's turn runs and free while only another chat's runs. Step 12: an asleep fallback answer offers
 //   "Ask the whole session", whose press asks the same question again in the same chat with engine "resumed". Step 13:
 //   Esc in the empty box puts the caret in Chat's box (with words typed it is the box's own).
@@ -116,6 +118,12 @@ const QE1 = "does the fork see the tool results too";
 const ANSWER_E1 = "Only what the session wrote down, so a tool's output is there if the agent read it.";
 const QE2 = "and what about a file it never opened";
 const ANSWER_E2 = "No: the fork answers from the conversation, with no tools to go and read it.";
+// step 10b's chat F: the fork is answering and then fails, so sonnet takes the same message over
+const FALLBACK_529 = "fork: the API answered an error (529)";
+// what sidechatmodel.ts fallbackText says of that fallback
+const FALLBACK_529_TIP = "The session fork could not answer (the API answered an error (529)), so sonnet did, from the agent's recent turns.";
+const QF = "what did the fork read before it failed";
+const ANSWER_F = "Sonnet answers from the agent's recent turns: the fork's call failed before it read the session.";
 // step 11: a follow-up into another chat while the open one is idle
 const QY = "and does the same hold for a pause under a minute";
 // step 12's chat W, answered by sonnet because the agent sleeps, and what its question is asked again as
@@ -601,8 +609,8 @@ export default function (kit) {
             const newestId = () => h.ev(`window.${FAKE_KEY}.lastId`);
             const newestChat = () => h.ev(`window.${FAKE_KEY}.lastChat`);
             const turnShows = (id, test) => polishWaitFor(h, `(() => { const t = ${turnOf(id)}; return t != null && (${test}); })()`, SHORT_MS);
-            // the chats the steps name, as the fake made them: c1 the passage's, c2 the second passage's, e and w step 10's and 12's
-            const ids = { c1: null, c2: null, e: null, w: null };
+            // the chats the steps name, as the fake made them: c1 the passage's, c2 the second passage's, e, f and w step 10's, 10b's and 12's
+            const ids = { c1: null, c2: null, e: null, f: null, w: null };
             const chips = () => h.ev(CHIPS);
             const head = () => h.ev(HEAD);
             // the app's tip host borrows a title while the pointer rests on its element: the pointer goes to a corner before a
@@ -1560,6 +1568,90 @@ export default function (kit) {
                         e1After.modelTitle === FORK_TIP &&
                         e1After.buttons.length === 0,
                     { e2Done, e2Turn, doneHead, e1After }
+                );
+            });
+
+            // 10b. A fork that falls back to sonnet shows sonnet waiting. A /btw is answered by the session fork, which counts
+            // "Answering · N s"; the fork's call fails, and wavesrv turns the same message into a sonnet call: it publishes it
+            // queued, by sonnet, with the fork's reason and no start. The turn then reads "Waiting for a slot" (no seconds, no
+            // green dot, and no clock still running on the fork's start), and the head reads "sonnet" with the reason on its
+            // tooltip, until sonnet starts: then the turn counts from sonnet's own start and the answer lands.
+            await run("10b. a fork that falls back to sonnet shows sonnet waiting for a slot", async (name) => {
+                await park();
+                await h.ev(`window.${FAKE_KEY}.next = { model: "session" }`);
+                await askBtw(QF);
+                ids.f = await newestChat();
+                const f1 = await newestId();
+                await push(f1, "answering", { model: "session", answer: "" }, 0);
+                const forkUp = await turnShows(f1, `t.state === "answering" && t.line != null && t.line.startsWith("Answering")`);
+                const forking = await turn(f1);
+                const forkHead = await head();
+                await shot(h, "10b-fork");
+
+                // the fork failed: the same message, queued, by sonnet, with the reason and no start
+                await push(f1, "queued", { model: "sonnet", fallback: FALLBACK_529 });
+                const waitUp = await turnShows(f1, `t.state === "queued" && t.line === "Waiting for a slot"`);
+                const waiting = await turn(f1);
+                const waitHead = await head();
+                const waitBox = await box();
+                await polishNap(1400);
+                const waitingLater = await turn(f1);
+                await shot(h, "10b-waiting");
+
+                // sonnet gets a slot: the clock counts from its own start, and the answer lands
+                await push(f1, "answering", { model: "sonnet", fallback: FALLBACK_529, answer: "" }, 0);
+                const sonnetUp = await turnShows(f1, `t.state === "answering" && t.line != null && t.line.startsWith("Answering")`);
+                const sonnetTurn = await turn(f1);
+                const sonnetHead = await head();
+                await push(f1, "done", { model: "sonnet", fallback: FALLBACK_529, answer: ANSWER_F });
+                const doneUp = await turnShows(f1, `t.state === "done" && t.text === ${JSON.stringify(ANSWER_F)} && t.line == null`);
+                const doneTurn = await turn(f1);
+                const doneHead = await head();
+                await shot(h, "10b-done");
+
+                rec(
+                    `${name} (the fork): the fork's first turn of a /btw is "Answering · N s" with the green dot and the head reads "session fork" with no tooltip`,
+                    forkUp &&
+                        forking?.state === "answering" &&
+                        forking.dot === true &&
+                        /^Answering · \d+ s$/.test(forking.line ?? "") &&
+                        forking.tag === "/btw" &&
+                        forkHead.model === "session fork" &&
+                        forkHead.why === null,
+                    { forkUp, forking, forkHead }
+                );
+                rec(
+                    `${name} (waiting): after the fallback the turn reads exactly "Waiting for a slot" with no seconds, no green dot, no text and no caret, and still does a second later (the fork's clock does not run on); the head reads "sonnet" with the fork's reason on its tooltip (${JSON.stringify(FALLBACK_529_TIP)}); the box stays locked ("${LOCKED}")`,
+                    waitUp &&
+                        waiting?.state === "queued" &&
+                        waiting.line === "Waiting for a slot" &&
+                        waiting.dot === false &&
+                        waiting.text === null &&
+                        waiting.caret === false &&
+                        waitingLater?.line === "Waiting for a slot" &&
+                        waitingLater.dot === false &&
+                        waitHead.model === "sonnet" &&
+                        waitHead.why === FALLBACK_529_TIP &&
+                        waitBox?.disabled === true &&
+                        waitBox.placeholder === LOCKED,
+                    { waitUp, waiting, waitingLater, waitHead, waitBox }
+                );
+                rec(
+                    `${name} (sonnet answers): when sonnet starts, the turn is "Answering · N s" with the green dot, the head still reads "sonnet" with the reason; the answer then lands whole with no state line and no caret, the head still reads "sonnet" with the reason`,
+                    sonnetUp &&
+                        sonnetTurn?.state === "answering" &&
+                        sonnetTurn.dot === true &&
+                        /^Answering · \d+ s$/.test(sonnetTurn.line ?? "") &&
+                        sonnetHead.model === "sonnet" &&
+                        sonnetHead.why === FALLBACK_529_TIP &&
+                        doneUp &&
+                        doneTurn?.text === ANSWER_F &&
+                        doneTurn.caret === false &&
+                        doneTurn.line === null &&
+                        doneTurn.model === null &&
+                        doneHead.model === "sonnet" &&
+                        doneHead.why === FALLBACK_529_TIP,
+                    { sonnetUp, sonnetTurn, sonnetHead, doneUp, doneTurn, doneHead }
                 );
             });
 
