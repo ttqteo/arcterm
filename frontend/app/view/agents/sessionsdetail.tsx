@@ -252,7 +252,7 @@ function ResumeComposer({ model, session }: { model: AgentsViewModel; session: L
         // the transcript's own column (CompactTranscript), so the box lines up under the last message
         <div
             data-agent-session-composer
-            className="mx-auto flex w-full max-w-[760px] flex-none items-end gap-2 border-t border-edge-faint pt-2.5"
+            className="mx-auto flex w-full max-w-read flex-none items-end gap-2 border-t border-edge-faint pt-2.5"
         >
             <textarea
                 value={text}

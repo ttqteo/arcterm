@@ -417,6 +417,11 @@
        own colours don't change with the theme, so neither does the matte (not mirrored in themes.ts). */
     --color-imagematte: #e9ecef;
 
+    /* the column a conversation reads in (Chat, a sleeping or ended agent's transcript, Sessions, Pair, Peer, Held:
+       max-w-read), and the message box centred under it (max-w-readbox), 40px narrower. Chat's corner toggles are laid
+       out against read's width (chatpane.tsx): change the two together with them. */
+    --container-read: 880px;
+    --container-readbox: 840px;
     --container-w600: 600px;
     --container-w450: 450px;
     --container-w350: 350px;

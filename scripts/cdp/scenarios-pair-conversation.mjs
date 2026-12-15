@@ -39,7 +39,7 @@ const readPane = `(() => {
     const pane = ${PANE};
     if (!pane) return null;
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
-    // the messages sit in Chat's 760px column, centred in the timeline: lean and width are read against that column
+    // the messages sit in Chat's 880px column (--container-read), centred in the timeline: lean and width are read against that column
     const tl = (pane.querySelector("[data-pair-column]") ?? ${TIMELINE}).getBoundingClientRect();
     // the scroller's content box, its scrollbar left out, which the column is centred in
     const sc = ${TIMELINE};
@@ -284,12 +284,12 @@ export default function (kit) {
                 await narrow(h, null);
                 await h.ev(`(() => { const t = ${TIMELINE}; t.scrollTop = t.scrollHeight; })()`);
                 rec(
-                    "conversation: five messages in time order, in Chat's centred column of at most 760px, the working agent's on the left and the judge's on the right (70% of it, each with a head of who and the time), the judge's answers quoting what they answer with the quoted author, the held command as one dashed line with Run now, one composer reading its placeholder, the agent header kept over it with its Pair button lit (no back button of the pane's own), the pair's line naming the judge and its state, and no round counter",
+                    "conversation: five messages in time order, in Chat's centred column of at most 880px, the working agent's on the left and the judge's on the right (70% of it, each with a head of who and the time), the judge's answers quoting what they answer with the quoted author, the held command as one dashed line with Run now, one composer reading its placeholder, the agent header kept over it with its Pair button lit (no back button of the pane's own), the pair's line naming the judge and its state, and no round counter",
                     convo != null &&
                         convo.msgs.map((m) => m.id).join() === "pm-opening,pm-three-points,pm-checked,pm-pilot-first,pm-accept" &&
                         convo.msgs.map((m) => `${m.side}/${m.leans}`).join() === "left/left,right/right,left/left,right/right,left/left" &&
                         convo.msgs.every((m) => m.widthPct >= 40 && m.widthPct <= 75) &&
-                        convo.column.width <= 760 &&
+                        convo.column.width <= 880 &&
                         convo.column.centred === true &&
                         /^Plan oracle-tightening \d\d:\d\d/.test(byId["pm-opening"].head) &&
                         /^Judge \d\d:\d\d/.test(byId["pm-three-points"].head) &&

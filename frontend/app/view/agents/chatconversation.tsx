@@ -2935,7 +2935,7 @@ export function ChatConversation({
             // reads the quote under the pointer once, so the hand shows only on one that goes somewhere (quoteAt)
             onMouseOver={(e) => quoteAt(e.target)}
             className={cn(
-                "mx-auto flex w-full max-w-[760px] flex-col gap-4 pb-2 pt-4 leading-relaxed tracking-[-0.01em]",
+                "mx-auto flex w-full max-w-read flex-col gap-4 pb-2 pt-4 leading-relaxed tracking-[-0.01em]",
                 className
             )}
         >
