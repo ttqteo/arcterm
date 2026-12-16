@@ -138,6 +138,7 @@ import { openFold as openTurnFold, toggleFold as toggleTurnFold, useOpenFolds } 
 import { canForkInChat, forkPointOfProse, forkPointOfYou, type ForkPoint } from "./chatfork";
 import { forkFromChat } from "./chatforkaction";
 import { ChatHandoffCard, ChatHandoffDone } from "./chathandoffcard";
+import { holdScroll, noteHold, type Hold } from "./chathold";
 import { ChatInitiativeHost, InitiativeMessageCards } from "./chatinitiativecard";
 import { openMessageCard, useMessageCards } from "./chatinitiativestore";
 import { sameChatItem, samePart } from "./chatitemeq";
@@ -1243,6 +1244,9 @@ function cardKey(card: Exclude<ChatCard, { kind: "run" }>): string {
 // an item's element as last drawn, and what it was drawn from (ChatConversation's drawnItems)
 interface DrawnItem {
     item: ChatItem;
+    // the keyOffset it was drawn at: the React keys inside the element name entries as of it (stableKey), so a render at
+    // another offset draws the item again, whatever the element kept under its raw key held
+    offset: number;
     last: boolean;
     active: boolean;
     live: boolean;
@@ -2103,9 +2107,11 @@ export function ChatConversation({
               );
           })()
         : undefined;
-    // the scroll before "Show earlier" drew items in front, and the entry that was first then (entryKey: its index less
-    // keyOffset, which names it across the load; the raw key of an item drawn from a prompt is "you:0" before and after)
-    const heightBeforeGrow = useRef<{ top: number; height: number; first: number | undefined } | null>(null);
+    // the place before "Show earlier" draws items in front (chathold.ts): the rows in view with their tops, the scroll and the
+    // page's height, and the entry that was first then (entryKey: its index less keyOffset, which names it across the load;
+    // the raw key of an item drawn from a prompt is "you:0" before and after). It is noted at the press, at each commit while
+    // a place is drawn back to (`win.reach`) and at each scroll while it waits, and written back by the rows
+    const hold = useRef<Hold | null>(null);
     const placedFor = useRef<string | undefined>(undefined); // the placeId whose kept place was looked up
     const live = useRef(drawnVisible);
     live.current = drawnVisible;
@@ -2113,8 +2119,9 @@ export function ChatConversation({
     offsetRef.current = keyOffset;
 
     // `shown` is what the stretch drew when it was pressed (its default included), so the press flips what the person sees.
-    // `key` is the part's raw key, kept under its stableKey at the keyOffset of now (offsetRef: an element React kept from an
-    // earlier render holds that render's `toggle`, but its raw key is its item's now, which the keyOffset since then names)
+    // `key` is the part's raw key as of the render that drew the part, kept under its stableKey at the keyOffset of that
+    // render (offsetRef, set in each). A render at another keyOffset draws every item and part again (DrawnItem.offset, and
+    // the keyOffset in a part's `from`), so no element React kept holds a `toggle` whose raw key names another entry now
     const toggle = (key: string, shown: boolean) =>
         setOpened((prev) => new Map(prev).set(stableKey(key, offsetRef.current), !shown));
 
@@ -2123,11 +2130,15 @@ export function ChatConversation({
     const firstVisible = visible.find((it) => startsAtEntry(it.key))?.key;
     const firstEntry = firstVisible != null ? entryKey(firstVisible, keyOffset) : undefined;
 
+    // the place now, for the hold to put back once the items are drawn in front (null with no scroller to read it from)
+    const noteHere = (): Hold | null => {
+        const root = rootRef.current;
+        const scroller = scrollParent(root);
+        return root != null && scroller != null ? noteHold(scroller, root, firstEntry) : null;
+    };
+
     const showEarlier = () => {
-        const scroller = scrollParent(rootRef.current);
-        heightBeforeGrow.current = scroller
-            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstEntry }
-            : null;
+        hold.current = noteHere();
         // the turns are counted above the first item drawn; fewer loaded there, earlier lines are read first
         const start = earlierTurnStart(items, hidden, CHAT_EARLIER_TURNS, isTurn);
         if (start != null || onLoadEarlier == null) {
@@ -2140,18 +2151,37 @@ export function ChatConversation({
         }
     };
 
-    // items drawn in front push what the reader is looking at down by their height: scroll by it, so it stays put. Only
+    // items drawn in front push what the reader is looking at down: scroll so the first row of those they were looking at
+    // that is still drawn is back at its top (holdScroll; the old rule by the page's height only when none is left). Only
     // once the first drawn entry changed, so entries arriving at the end after a load that gave nothing move nothing
     const firstKey = visible[0]?.key;
     useLayoutEffect(() => {
-        const before = heightBeforeGrow.current;
+        const before = hold.current;
         const scroller = scrollParent(rootRef.current);
         if (before == null || scroller == null || before.first === firstEntry) {
             return;
         }
-        heightBeforeGrow.current = null;
-        scroller.scrollTop = before.top + (scroller.scrollHeight - before.height);
+        hold.current = null;
+        holdScroll(scroller, before);
     }, [firstEntry]);
+    // A scroll while the lines are read notes the place again, from where the reader is now, and keeps the `first` it waits
+    // for: without it the reader's scroll between the press and the load would be undone. With no place waiting a scroll
+    // reads nothing here
+    useEffect(() => {
+        const root = rootRef.current;
+        const scroller = scrollParent(root);
+        if (root == null || scroller == null) {
+            return;
+        }
+        const again = () => {
+            const waiting = hold.current;
+            if (waiting != null) {
+                hold.current = noteHold(scroller, root, waiting.first);
+            }
+        };
+        scroller.addEventListener("scroll", again, { passive: true });
+        return () => scroller.removeEventListener("scroll", again);
+    }, []);
 
     // How far up the reader drew it, which a mount again draws back to (transcriptplace.ts drawnFrom): kept only once
     // they chose it, so a Chat they never drew further up opens on its default part. The effect runs when the first drawn
@@ -2171,10 +2201,7 @@ export function ChatConversation({
         if (win.reach == null) {
             return;
         }
-        const scroller = scrollParent(rootRef.current);
-        heightBeforeGrow.current = scroller
-            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstEntry }
-            : null;
+        hold.current = noteHere();
     });
     useEffect(() => {
         if (win.reach == null || catchingUp) {
@@ -2938,11 +2965,14 @@ export function ChatConversation({
         const arrive = !still && drawnBefore.has(itemKey) && !lastDrawn.current.folds.has(fold.key);
         const lifted = fold.steps != null ? stepLists.get(fold.steps) : null;
         const storeKey = foldStoreKey(fold, keyOffset);
+        // React names the line and its step list by the fold's stableKey (data-chat-fold-steps and data-chat-turn-fold keep
+        // the raw one): the same element across a load in front, so the list does not mount and spring again
+        const named = stableKey(fold.key, keyOffset);
         return [
             ...(lifted != null
                 ? [
                       <Arriving
-                          key={`fold-steps:${fold.key}`}
+                          key={`fold-steps:${named}`}
                           gap={PART_GAP}
                           arrive={arrive}
                           className="min-w-0"
@@ -2952,7 +2982,7 @@ export function ChatConversation({
                       </Arriving>,
                   ]
                 : []),
-            <Arriving key={`fold:${fold.key}`} gap={PART_GAP} arrive={arrive} className="min-w-0">
+            <Arriving key={`fold:${named}`} gap={PART_GAP} arrive={arrive} className="min-w-0">
                 <WorkedLine
                     time={fold.time}
                     edits={fold.edits}
@@ -3065,7 +3095,7 @@ export function ChatConversation({
                             const element =
                                 node == null ? null : (
                                     <Arriving
-                                        key={key}
+                                        key={stableKey(key, keyOffset)}
                                         gap={PART_GAP}
                                         arrive={arrive}
                                         className="min-w-0"
@@ -3138,7 +3168,8 @@ export function ChatConversation({
     // An item that is the same as the one drawn for its key last time keeps that element: React skips an element it has
     // already seen, so a block landing at the end of a long conversation renders the last item and not every one before it
     // (chat-redesign step 16 reads that cost as frame time). The keep is by what the item draws from: its content
-    // (sameChatItem), whether it is the last, whether the session is live, the folds opened inside it, whether there is
+    // (sameChatItem), the keyOffset it was drawn at (the React keys inside it are named as of it, so a load in front draws
+    // every item again), whether it is the last, whether the session is live, the folds opened inside it, whether there is
     // a terminal to open, whether it can fork (the transcript path arrives after the first rows are drawn), whether it
     // offers Add to initiative…, which of its parts carry ⚖ Judge this reply and with what `from` (DrawnItem.judge; that
     // the agent is paired reaches the buttons through JudgeReplyContext), the brainstorm answer it stands for, if any, the
@@ -3236,8 +3267,10 @@ export function ChatConversation({
         const turnFolds = foldState(item);
         const others = othersOf.get(item.key) ?? NO_ITEMS;
         const kept = drawnItems.current.get(item.key);
-        // everything an item's element is kept by but the item itself, as one string: what a part's element is kept by
+        // everything an item's element is kept by but the item itself, as one string: what a part's element is kept by. The
+        // keyOffset is in it: a part's element holds its React key, named at the offset it was drawn at (stableKey)
         const from = [
+            keyOffset,
             last,
             !!active,
             toolsLive,
@@ -3254,6 +3287,7 @@ export function ChatConversation({
         ].join("\u0001");
         const reuse =
             kept != null &&
+            kept.offset === keyOffset &&
             kept.last === last &&
             kept.active === !!active &&
             kept.live === toolsLive &&
@@ -3273,6 +3307,7 @@ export function ChatConversation({
             ? kept
             : {
                   item,
+                  offset: keyOffset,
                   last,
                   active: !!active,
                   live: toolsLive,
@@ -3309,9 +3344,13 @@ export function ChatConversation({
         // a row a fold hides whole (a compaction or interruption inside the turn, a /btw and its link, an agent item all of
         // whose parts fold): the row itself closes and opens, with its fold's key on it
         const rowFold = chatFolds.byItem.get(item.key);
+        // React names everything drawn for the item by its stableKey, the row and what sits beside it: the same element
+        // across a load in front, which gives every raw key to another entry. data-chat-item (itemKey) stays the raw key,
+        // which the quote jump, the pinned prompt, the unread count and study look a row up by
+        const named = stableKey(item.key, keyOffset);
         const row = (
             <Arriving
-                key={item.key}
+                key={named}
                 itemKey={item.key}
                 gap={ITEM_GAP}
                 arrive={(item.kind !== "you" || ownArrives === true || isBtwLink(item)) && arrived.has(item.key)}
@@ -3341,7 +3380,7 @@ export function ChatConversation({
             foldedRounds.has(line.pairId) && (roundFold.foldable.get(line.pairId) ?? 0) > 0;
         const roundLine = (line: PairMarkLine, embedded: boolean) => (
             <ChatPairMarkLine
-                key={`pairmark:${item.key}:${line.pairId}`}
+                key={`pairmark:${named}:${line.pairId}`}
                 line={line}
                 vi={markVi}
                 model={model!}
@@ -3357,13 +3396,13 @@ export function ChatConversation({
         );
         return [
             ...ruleBefore(item),
-            ...(paired == null ? chatStudyBefore(study, item.key, ITEM_GAP) : []),
+            ...(paired == null ? chatStudyBefore(study, item.key, named, ITEM_GAP) : []),
             row,
-            ...(paired == null ? chatStudyAfter(study, item.key, ITEM_GAP, model) : []),
+            ...(paired == null ? chatStudyAfter(study, item.key, named, ITEM_GAP, model) : []),
             ...(judgeKey != null && agent != null
                 ? [
                       <ChatJudgeLine
-                          key={`judge:${item.key}`}
+                          key={`judge:${named}`}
                           agentId={agent.id}
                           recKey={judgeKey}
                           live={judgeKey === liveJudgeKey}
@@ -3398,7 +3437,7 @@ export function ChatConversation({
                 </div>
             )),
             ...(cardAnchors.has(item.key) && agent != null
-                ? [<InitiativeMessageCards key={`${item.key}:initiative`} agentId={agent.id} anchor={item.key} />]
+                ? [<InitiativeMessageCards key={`${named}:initiative`} agentId={agent.id} anchor={item.key} />]
                 : []),
             ...endedAfter(item.key),
         ];
@@ -3470,7 +3509,9 @@ export function ChatConversation({
                       </div>
                   ))
                 : null}
-            {/* one wrapper per item, keyed by its first entry: the place kept and restored is found by it */}
+            {/* one wrapper per item, found by its first entry's raw key (data-chat-item: the place kept and restored, the
+                quote jump, the unread count) and named for React by its stableKey, so it is the same element across a load
+                in front (the key of each row of the item and of what sits beside it is named the same way) */}
             {rows}
             {/* Reply, Save as idea, Save for later and Add note on the right-click menu of selected text: only a live
                 agent has a box to quote it into. Save for later goes into the initiative the agent is linked to */}
@@ -3489,7 +3530,11 @@ export function ChatConversation({
             {hasQueuedStart ? <RunQueueFeed /> : null}
             {agent != null
                 ? endAnchors.map((anchor) => (
-                      <InitiativeMessageCards key={`${anchor}:initiative`} agentId={agent.id} anchor={anchor} />
+                      <InitiativeMessageCards
+                          key={`${stableKey(anchor, keyOffset)}:initiative`}
+                          agentId={agent.id}
+                          anchor={anchor}
+                      />
                   ))
                 : null}
             {/* The card the brainstorm ends with (the question it waits on, Confirm the design, the builder check, the
