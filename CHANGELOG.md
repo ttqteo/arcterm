@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.33 — 2026-12-16
+
 ### Changed
 
 - Chat's replies are easier to scan: lines in a paragraph sit closer, and paragraphs stand further apart.
