@@ -44,15 +44,27 @@ and a picture given to a line that is not big.
   answered at once. Closing a tab keeps its chat: reopen it from the `⌄` menu or from its link in Chat.
 - The side chat (`/btw` and Ask privately) looks like the main Chat: the same text size and spacing, the same message
   bubble, and the same box with a Send button. The box grows as you type more lines.
+- Right-click an agent: the menu is shorter, and Archive is called Close again, here and everywhere else an agent or a
+  run is closed. Close still keeps the conversation in History. Duplicate, Copy name, Copy id and the red Delete are now
+  under More, so Delete is no longer right beside Close.
 - An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
 - In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
   picked.
 - The "Edited N files" card at the end of a Chat turn starts folded to one line with its totals. Click it to see each file.
 - An app pinned on the rail opens in the agent's right panel, beside its Chat, instead of taking the whole window. Its
   Open full size button, or Open full size in the pin's menu, still opens it alone.
+- A click on Jarvis's hologram in the window's corner opens its panel right above the hologram again, instead of at the
+  top right of the window.
+- In a narrower window, the agent's right panel folds by itself so Chat keeps its room. Open it there with `d` or its
+  arrow and it stays open at that size; a wide window keeps its own choice.
+- When the usage limit and the context both warn over Chat's box, they share one row: the context warning, with a +1 that
+  opens the usage one.
+- The agent header leaves the model and context to the right panel while its Overview shows them.
 
 ### Fixed
 
+- A submenu opened near the bottom of the window now moves up to fit, so its last rows are not cut off.
+- The branch under Chat's box no longer shrinks to a single letter: with no room for it, it steps aside.
 - New agent's Resume step no longer draws the project, account and model over each other: long names are cut with "…"
   and show whole on hover. The buttons at the bottom fit on one line.
 - In a medium-width window, the top bar no longer pushes the Close button off its edge or squeezes the

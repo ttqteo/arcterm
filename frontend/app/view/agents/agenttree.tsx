@@ -34,7 +34,6 @@ import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import {
     AppWindow,
-    Archive,
     ArrowDown,
     ArrowRight,
     ArrowUp,
@@ -116,13 +115,7 @@ import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "../library/boarddelete";
 import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/boardrename";
 import { showLibraryBoard } from "../library/librarystore";
 import { activeNavRows } from "./activenav";
-import {
-    confirmCloseAgents,
-    confirmCloseProject,
-    confirmCloseRun,
-    confirmCloseSession,
-    confirmDeleteAgent,
-} from "./agentactions";
+import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
 import {
     blockDropTarget,
     canPlaceBlock,
@@ -160,6 +153,7 @@ import {
     runGroupingTurn,
     syncBlockLinks,
 } from "./agentgroupstore";
+import { moreMenuItems } from "./agentmoremenu";
 import { agentOwnRamAtom, agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
@@ -398,7 +392,7 @@ import {
     subagentExpanded,
     visibleSubagents,
 } from "./session-models/sessionviewmodel";
-import { ARCHIVE_LABEL, canDeleteAgent, DELETE_AGENT_LABEL } from "./sessiondelete";
+import { CLOSE_AGENT_LABEL } from "./sessiondelete";
 import { sessionsArchiveAtom } from "./sessionsarchivestore";
 import { openSettingsSection } from "./settingsstore";
 import { startingMeta, type StartingRun } from "./startingrunsmodel";
@@ -780,37 +774,32 @@ function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMe
     ];
 }
 
-// An open agent's way out, last in its menus: Archive (a plain row: the conversation stays in History and the reopen chord
-// brings it back; it closes with no dialog unless the agent is working or leads a run), then a red Delete for a Claude
-// agent outside a run (canDeleteAgent). A run's worker passes noDelete: it shares its run with the others. `from` names
-// the menu in the [close] lines.
-function archiveMenuItems(model: AgentsViewModel | undefined, agent: AgentVM, from: string): ContextMenuItem[] {
-    return [
-        {
-            label: ARCHIVE_LABEL,
-            icon: <Archive size={15} />,
-            // not while a wake relaunches it (confirmCloseSession refuses then too)
-            enabled: !isWaking(agent.id),
-            click: () => confirmCloseSession(agent, model, from),
-        },
-        ...(canDeleteAgent(agent)
-            ? [
-                  {
-                      label: DELETE_AGENT_LABEL,
-                      icon: <Trash2 size={15} />,
-                      danger: true,
-                      enabled: !isWaking(agent.id),
-                      click: () => confirmDeleteAgent(agent, from),
-                  },
-              ]
-            : []),
-    ];
+// An open agent's way out, last in its menus: Close (a plain row: the conversation stays in History and the reopen chord
+// brings it back; it closes with no dialog unless the agent is working or leads a run). Delete is under More
+// (agentmoremenu.tsx). `from` names the menu in the [close] lines.
+function closeMenuItem(model: AgentsViewModel | undefined, agent: AgentVM, from: string): ContextMenuItem {
+    return {
+        label: CLOSE_AGENT_LABEL,
+        icon: <X size={15} />,
+        // not while a wake relaunches it (confirmCloseSession refuses then too)
+        enabled: !isWaking(agent.id),
+        click: () => confirmCloseSession(agent, model, from),
+    };
 }
 
-// An agent's row menu, which ParentRow and the agent's cell in a split row (SplitCell) share. A lead's row is also its
-// run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Archive. The lead's terminal is
-// the row itself. `later` is whether its transcript is marked to read later. `selection` is what the row's menu offers for
-// the agents picked with it (Discuss together, from two).
+function copyNameItem(agent: AgentVM): ContextMenuItem {
+    return {
+        label: "Copy name",
+        icon: <Copy size={15} />,
+        click: () => void navigator.clipboard.writeText(agent.name),
+    };
+}
+
+// An agent's row menu, which ParentRow and the agent's cell in a split row (SplitCell) share: its marks and its place in
+// the list, then what is done to it, with the rare items and Delete under More, and Close alone at the end. A lead's row
+// is also its run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Close. The lead's terminal
+// is the row itself. `later` is whether its transcript is marked to read later. `selection` is what the row's menu offers
+// for the agents picked with it (Discuss together, from two).
 function agentRowMenuItems(
     model: AgentsViewModel,
     agent: AgentVM,
@@ -823,30 +812,29 @@ function agentRowMenuItems(
     return [
         ...selection,
         { label: "Rename", icon: <Pencil size={15} />, click: () => startRowRename(agent.id) },
-        { label: "Duplicate", icon: <CopyPlus size={15} />, click: () => duplicateSession(model, agent.id) },
-        ...splitMenuItem(model, agent),
-        {
-            label: "Copy name",
-            icon: <Copy size={15} />,
-            click: () => void navigator.clipboard.writeText(agent.name),
-        },
-        idMenuItem(agent),
         ...(lead == null ? [pinMenuItem(model, agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
         ...unreadMenuItems(model, agent),
         ...moveToBlockMenuItems(model, agent),
+        { type: "separator" },
+        ...splitMenuItem(model, agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
+        ...moreMenuItems(agent, "tree menu", [
+            { label: "Duplicate", icon: <CopyPlus size={15} />, click: () => duplicateSession(model, agent.id) },
+            copyNameItem(agent),
+            idMenuItem(agent),
+        ]),
         ...(runMenu != null ? [{ type: "separator" } as const, ...runMenu.items] : []),
         { type: "separator" },
         ...(runMenu?.danger ?? []),
-        ...archiveMenuItems(model, agent, "tree menu"),
+        closeMenuItem(model, agent, "tree menu"),
     ];
 }
 
 // A board bubble's right-click menu (chatbubbleview.tsx BubbleStack): its chat window first (open or fold it, show the agent
 // alone off the board), then the agent's own items that make sense away from its tree row (no Rename: its box is the
-// row's), Remove from board, and Archive (and Delete) last.
+// row's), Remove from board, More with the two copies and Delete, and Close last.
 export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
     const open = globalStore.get(bubbleOpenAtom).has(agent.id);
     return [
@@ -861,28 +849,23 @@ export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): Context
             click: () => dockBubble(model, agent.id),
         },
         { type: "separator" },
-        {
-            label: "Copy name",
-            icon: <Copy size={15} />,
-            click: () => void navigator.clipboard.writeText(agent.name),
-        },
-        idMenuItem(agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
+        ...moreMenuItems(agent, "bubble menu", [copyNameItem(agent), idMenuItem(agent)]),
         { type: "separator" },
-        ...archiveMenuItems(model, agent, "bubble menu"),
+        closeMenuItem(model, agent, "bubble menu"),
     ];
 }
 
 // The short menu of a run's worker or stage row (WorkerRow, StageRow) and of its cell in a split row: the split items
-// (none once the task is `ended`, whose transcript has no terminal to split), a separator, Archive. No Delete: a worker
+// (none once the task is `ended`, whose transcript has no terminal to split), a separator, Close. No Delete: a worker
 // shares its run (canDeleteAgent says no for any agent with a runId).
 function taskRowMenuItems(model: AgentsViewModel, agent: AgentVM, ended = false): ContextMenuItem[] {
     const split = ended ? [] : splitMenuItem(model, agent);
     return [
         ...split,
         ...(split.length > 0 ? [{ type: "separator" as const }] : []),
-        ...archiveMenuItems(undefined, agent, "tree menu"),
+        closeMenuItem(undefined, agent, "tree menu"),
     ];
 }
 
@@ -2637,8 +2620,8 @@ function RunRow({
             { type: "separator" },
             ...runMenu.danger,
             {
-                label: "Archive run",
-                icon: <Archive size={15} />,
+                label: "Close run",
+                icon: <X size={15} />,
                 click: () => confirmCloseRun(run.title, tabIds),
             },
         ];
@@ -3033,8 +3016,7 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
         if (agent == null) {
             return;
         }
-        const items: ContextMenuItem[] = archiveMenuItems(undefined, agent, "tree menu");
-        ContextMenuModel.getInstance().showContextMenu(items, e);
+        ContextMenuModel.getInstance().showContextMenu([closeMenuItem(undefined, agent, "tree menu")], e);
     };
     return (
         <div
@@ -3279,8 +3261,8 @@ function SleepingCloseButton({
                 confirmCloseSession(agent, model, "tree sleeping ×");
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            title="Archive this sleeping agent"
-            aria-label={`Archive ${agent.name}`}
+            title="Close this sleeping agent"
+            aria-label={`Close ${agent.name}`}
             className={cn(
                 "pointer-events-none absolute top-1/2 flex h-[18px] -translate-y-1/2 w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
                 marked ? "right-[4px]" : "right-0",
@@ -6109,11 +6091,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     click: () => showCouncilSetupWithAgents(seats, model),
                 });
             }
-            // from two on: one row's own menu has Archive
+            // from two on: one row's own menu has Close
             if (picked.length >= 2 && closable.agents.length + closable.runs.length > 0) {
                 items.push({
                     label: closePickedLabel(closable.agents, closable.runs),
-                    icon: <Archive size={15} />,
+                    icon: <X size={15} />,
                     click: () => closePicked(closable),
                 });
             }

@@ -63,6 +63,37 @@ describe("railVisibleAtom", () => {
         const { DEFAULT_RAIL_VISIBLE } = await import("./railstore");
         expect(DEFAULT_RAIL_VISIBLE).toBe(true);
     });
+
+    async function atWidth() {
+        vi.resetModules();
+        const { createStore } = await import("jotai");
+        const rail = await import("./railstore");
+        return { store: createStore(), rail };
+    }
+
+    it("folds in a narrow window and comes back in a wide one", async () => {
+        const { store, rail } = await atWidth();
+        store.set(rail.windowWidthAtom, 1242);
+        expect(store.get(rail.railVisibleAtom)).toBe(false);
+        store.set(rail.windowWidthAtom, 1440);
+        expect(store.get(rail.railVisibleAtom)).toBe(true);
+    });
+    it("keeps a choice for each width", async () => {
+        const { store, rail } = await atWidth();
+        store.set(rail.windowWidthAtom, 1242);
+        store.set(rail.railVisibleAtom, true);
+        store.set(rail.windowWidthAtom, 1440);
+        store.set(rail.railVisibleAtom, false);
+        expect(store.get(rail.railVisibleAtom)).toBe(false);
+        store.set(rail.windowWidthAtom, 1242);
+        expect(store.get(rail.railVisibleAtom)).toBe(true);
+    });
+    it("gives a profile that turned the rail off no open rail in a narrow window either", async () => {
+        lsMock.store.set(KEY, "false");
+        const { store, rail } = await atWidth();
+        store.set(rail.windowWidthAtom, 1242);
+        expect(store.get(rail.railVisibleAtom)).toBe(false);
+    });
 });
 
 describe("the terminal panel", () => {

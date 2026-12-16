@@ -172,7 +172,7 @@ Mỗi hàng có:
 
 - **tên agent**: bấm để đóng bảng và mở agent đó;
 - **→ Sonnet** (chỉ với agent Claude đang chạy Opus): chuyển session sang Sonnet bằng `/model sonnet`. Nếu agent đang giữa một lượt, toast ghi rằng nó đổi từ lượt kế tiếp;
-- **Stop**: kết thúc session của agent, có hỏi xác nhận (hộp thoại **Archive agent** như khi bạn archive agent thường). Với worker của run, **Stop** hỏi "Stop worker": task dừng và không được thử lại, các task phía sau chờ cho đến khi bạn **Retry** hoặc **Skip** nó trong run.
+- **Stop**: kết thúc session của agent, có hỏi xác nhận (hộp thoại **Close agent** như khi bạn đóng agent thường). Với worker của run, **Stop** hỏi "Stop worker": task dừng và không được thử lại, các task phía sau chờ cho đến khi bạn **Retry** hoặc **Skip** nó trong run.
 
 **Đóng nhiều agent một lần.** Rê chuột lên một hàng, chấm trạng thái (hoặc mặt trăng của agent đang ngủ) thành ô tick; tick một ô là ô tick hiện ở mọi hàng. Ô tick cạnh nhãn **Sleeping** chọn hết các agent đang ngủ, bấm lần nữa để bỏ chọn. Khi có hàng được tick, thanh dưới danh sách ghi `N selected` kèm **Clear** và **Close N agents**. Nếu trong đó có agent đang working, nút ghi thêm `· 1 working` và hỏi xác nhận trước; còn không thì đóng luôn. Conversation của các agent đã đóng vẫn nằm dưới **Conversations** để resume. Lead và worker của một run không có ô tick: chúng đóng cùng run.
 
