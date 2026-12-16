@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
 
 - A quick `sed` piped into `cut` or `head` no longer waits in Heavy jobs behind check:ts runs when it always ran light
   in this project.
+- An agent's command that Heavy jobs measured under 0.5 GB in this project runs at once instead of waiting for a
+  slot; one heavy run makes it wait again.
 - The Diff surface's commit list shows when a commit was written, as other git tools do: a rebased commit no longer
   reads "20m" for a week-old change.
 - A run's Final no longer reports the last round's failed step again when its scenarios could not start: it comes back
