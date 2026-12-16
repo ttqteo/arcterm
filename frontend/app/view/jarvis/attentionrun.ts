@@ -14,6 +14,7 @@ import { modalsModel } from "@/app/store/modalmodel";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { loadAttention } from "@/app/view/agents/attentionstore";
+import { loadConductorSummaries } from "@/app/view/agents/conductorsummarystore";
 import { fireAndForget } from "@/util/util";
 import {
     conductorActionOf,
@@ -168,8 +169,10 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
             }
             await RpcApi.EffortConductorActCommand(TabRpcClient, { effortoid, action });
             // the initiative row's word (check-in, paused, done) is read from the briefing's snapshot, which nothing else
-            // reloads on a change made here
+            // reloads on a change made here; the Agent tree's conductor row reads the summaries store, which an idle
+            // conductor's own turns do not move either
             void loadBriefingAsync();
+            void loadConductorSummaries();
             return;
         }
         case "conductor-merge": {
@@ -178,8 +181,10 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
                 throw new Error("This item names no initiative to merge");
             }
             const held = await mergeInitiative(effortoid);
-            // the row's word (review, then done) and the band's Merge are read from the briefing's snapshot
+            // the row's word (review, then done) and the band's Merge are read from the briefing's snapshot, and the Agent
+            // tree's conductor row (its mark and count) from the summaries store
             void loadBriefingAsync();
+            void loadConductorSummaries();
             if (held != null) {
                 // the server kept the hold on the record: the item's why says it once the list is read again
                 await loadAttention();

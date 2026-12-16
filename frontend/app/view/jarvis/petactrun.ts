@@ -15,6 +15,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { agentAnswer, markAskSent, noteAnswerAccepted } from "@/app/view/agents/askanswer";
 import { loadAttention } from "@/app/view/agents/attentionstore";
+import { loadConductorSummaries } from "@/app/view/agents/conductorsummarystore";
 import { fireAndForget } from "@/util/util";
 import { confirmMerge, confirmStopConductor, mergeInitiative, START_NOW_TIMEOUT_MS } from "./attentionrun";
 import { loadBriefingAsync } from "./briefingstore";
@@ -99,8 +100,10 @@ function settleInPlace(act: PetAct): Promise<void> | null {
                         effortoid: act.effortOid,
                         action: act.action,
                     });
-                    // the initiative row's word is read from the briefing's snapshot, which nothing else reloads on this
+                    // the initiative row's word is read from the briefing's snapshot, which nothing else reloads on this;
+                    // the Agent tree's conductor row reads the summaries store, which an idle conductor's turns do not move
                     void loadBriefingAsync();
+                    void loadConductorSummaries();
                 });
             // Stop has the conductor finish for good, so it asks first and runs on the confirm; the rest settle at once
             if (act.action === "stop") {
@@ -116,8 +119,10 @@ function settleInPlace(act: PetAct): Promise<void> | null {
             const call = () =>
                 settle(act, async () => {
                     const held = await mergeInitiative(act.effortOid);
-                    // the initiative row's word is read from the briefing's snapshot, which nothing else reloads on this
+                    // the initiative row's word is read from the briefing's snapshot, which nothing else reloads on this;
+                    // the Agent tree's conductor row (its mark and count) reads the summaries store
                     void loadBriefingAsync();
+                    void loadConductorSummaries();
                     if (held != null) {
                         await loadAttention();
                         throw new Error(held);
