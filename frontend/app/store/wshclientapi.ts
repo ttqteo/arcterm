@@ -2802,18 +2802,6 @@ export class RpcApiType {
         return client.wshRpcCall("xmastree", null, opts);
     }
 
-    // command "zedfind" [call]
-    ZedFindCommand(client: WshClient, opts?: RpcOpts): Promise<CommandZedFindRtnData> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "zedfind", null, opts);
-        return client.wshRpcCall("zedfind", null, opts);
-    }
-
-    // command "zedopen" [call]
-    ZedOpenCommand(client: WshClient, data: CommandZedOpenData, opts?: RpcOpts): Promise<CommandZedOpenRtnData> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "zedopen", data, opts);
-        return client.wshRpcCall("zedopen", data, opts);
-    }
-
 }
 
 export const RpcApi = new RpcApiType();

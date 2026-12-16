@@ -23,13 +23,14 @@ import { jobQueueAtom, toggleJobQueue } from "./jobqueuestore";
 // without an event to say so
 const LONG_WAIT_CHECK_MS = 15_000;
 
-// The app bar's Jobs chip: how many heavy shell jobs run and how many wait their turn; a click opens the Jobs popover.
+// The Jobs chip, on a wide window's app bar and Float's ledge (a narrow app bar draws the queue only as its warning chip,
+// compactalert.ts): how many heavy
+// shell jobs run and how many wait their turn; a click opens the Jobs popover.
 // Nothing while the queue is empty, unless it is held ("held") or a pause is on: then it counts the pause down; or, for RECENT_BYPASS_MS after
 // a command ran without a slot, "N ran unqueued" in the warning tone. It takes the warning tone
 // once a job has waited past LONG_WAIT_MS.
 // compact (Float's ledge): the icon and how many jobs, the words in the tooltip, so the chip showing barely moves the ledge.
-// className: the app bar hides it below its breakpoint (app-bar.tsx WIDE_ONLY)
-export function JobQueueChip({ compact = false, className }: { compact?: boolean; className?: string } = {}) {
+export function JobQueueChip({ compact = false }: { compact?: boolean } = {}) {
     const data = useAtomValue(jobQueueAtom);
     const now = Date.now();
     const waiting = data?.jobs.some((j) => !j.running) ?? false;
@@ -65,8 +66,7 @@ export function JobQueueChip({ compact = false, className }: { compact?: boolean
             onClick={(e) => toggleJobQueue(e.currentTarget)}
             className={cn(
                 "flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11.5px] font-semibold tabular-nums hover:bg-surface-hover",
-                warn ? "text-warning" : "text-muted",
-                className
+                warn ? "text-warning" : "text-muted"
             )}
         >
             <Icon data-job-queue-warn={warn ? "" : undefined} size={12} aria-hidden />

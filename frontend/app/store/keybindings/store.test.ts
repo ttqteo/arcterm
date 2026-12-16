@@ -762,7 +762,6 @@ describe("keybinding conflict invariant", () => {
         }
     });
 
-
     it("global + cockpit-grid documentation bindings do not conflict", () => {
         const model = stubModel();
         globalStore.set(listNavAtom, null);
@@ -802,7 +801,11 @@ describe("keybinding conflict invariant", () => {
         const model = stubModel();
         globalStore.set(listNavAtom, { surface: "jarvis", navigableIds: [], cursorId: undefined, setCursor() {} });
         expect(() =>
-            assertNoConflicts([...buildGlobalBindings(model), ...buildListNavBindings(model), ...buildJarvisBindings(model)])
+            assertNoConflicts([
+                ...buildGlobalBindings(model),
+                ...buildListNavBindings(model),
+                ...buildJarvisBindings(model),
+            ])
         ).not.toThrow();
         globalStore.set(listNavAtom, null);
     });

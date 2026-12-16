@@ -10,7 +10,7 @@ Mới bắt đầu thì đọc [Bắt đầu với arcterm](getting-started.md):
 
 | Trang | Nội dung |
 |---|---|
-| [Cockpit và khung ứng dụng](cockpit.md) | Thẻ mọi agent, dải **Needs you**, app bar, footer, command palette, thông báo, con vật Jarvis |
+| [Cockpit và khung ứng dụng](cockpit.md) | Thẻ mọi agent, dải **Needs you**, app bar (quota, RAM, chip cảnh báo), footer, command palette (Servers, báo lỗi, phím tắt, phiên bản), thông báo, con vật Jarvis |
 | [Jarvis](jarvis.md) | Brief, initiative, run sheet, trả lời câu hỏi, hộp Spec / Plan review, profile của run |
 | [Agent](agent.md) | Terminal thật của từng agent, cây project và Conversations, Overview của project, grid, rail chi tiết (Files, Changes, Transcript), lịch sử hội thoại |
 | [Council](council.md) | Nhóm agent chuyên gia review hay brainstorm một câu hỏi: ghế ngồi, chat, đính kèm, báo cáo, `wsh council` |

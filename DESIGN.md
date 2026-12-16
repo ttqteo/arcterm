@@ -378,8 +378,15 @@ on-demand case, and reuse an existing header control before adding a region.
 "chiếm nhiều thứ quá"; the compact one was taken.)
 
 - **App bar** — fixed 38px row, `data-tauri-drag-region` for window drag;
-  left logo + switchers, center search (max 360px), right primary CTA +
-  window controls.
+  left logo + switchers, an empty middle that is drag room (no search box:
+  Ctrl+P opens the palette), on the right the status, the primary CTA and
+  window controls. From 1536 CSS px (`widewindow.ts`) the status is the Jobs
+  chip, the free RAM and every plan meter; below it only each provider's 5h
+  figure and one warning chip (shown only when something warns). Below 1200px
+  the bar drops its words.
+- **Hints footer** — 28px, from 1536 CSS px only: live key hints on the left,
+  remote, servers, bug report, shortcuts and version on the right. A narrower
+  window ends at the surface.
 - **Nav rail** — fixed 78px wide (56px on narrow windows via
   `navRailCollapsed(windowWidth)` in `navrailwidth.ts`).
 - **Agent surface tree** — a "Conversation History" row and a "Canvas gallery" row

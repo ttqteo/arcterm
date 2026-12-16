@@ -25,6 +25,7 @@ import { answerAgentAsk } from "./askanswer";
 import { withBrainstorm } from "./brainstormmodel";
 import { brainstormsAtom, shownBrainstormFile } from "./brainstormstore";
 import { withExitedBeforeSession } from "./chatempty";
+import { hiddenTabsAtom } from "./closingstore";
 import { CockpitSurface } from "./cockpitsurface";
 import { devRosterAtom, loadDevMockRoster } from "./devmock";
 import { diffScopeAtom } from "./diffscopeatom";
@@ -190,7 +191,10 @@ export class AgentsViewModel implements ViewModel {
             // launch) or the exit event already made it idle with a fresh stamp, which the Cockpit's idle grace would
             // hide with its empty card: it parks in the Idle list at once, with its composer, instead of on no list
             // (chatempty.ts withExitedBeforeSession)
-            return mergePendingLaunches(get(base), get(pendingAtom), now).map((agent) =>
+            // a launch closed while it boots goes at once too (closingstore.ts)
+            const hidden = get(hiddenTabsAtom);
+            const pending = get(pendingAtom).filter((p) => !hidden.has(p.tabId));
+            return mergePendingLaunches(get(base), pending, now).map((agent) =>
                 withBrainstorm(
                     agent.blockId
                         ? withExitedBeforeSession(

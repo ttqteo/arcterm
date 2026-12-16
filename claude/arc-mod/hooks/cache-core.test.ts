@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TranscriptEntry } from "./cache-core";
-import { cacheMissNotice, transcriptEntries } from "./cache-core";
+import { cacheMissFromLines, cacheMissNotice, transcriptEntries } from "./cache-core";
 
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
@@ -186,5 +186,34 @@ describe("transcriptEntries", () => {
     it("drops blank lines and a half-written last line", () => {
         const text = `${JSON.stringify(prompt())}\n\n${JSON.stringify(request("a", 0, 0, 10))}\n{"type":"assis`;
         expect(transcriptEntries(text)).toEqual([prompt(), request("a", 0, 0, 10)]);
+    });
+});
+
+describe("cacheMissFromLines", () => {
+    const lines = (entries: unknown[]) => entries.map((e) => JSON.stringify(e));
+    const toolResult = { type: "user", message: { content: [{ type: "tool_result", content: "ok" }] } };
+
+    it("names the last turn's miss, a tool's result in the turn or not", () => {
+        const entries = [prompt(), request("a", 0, 0, 51_000), prompt("stop dev"), request("b", 133, 0, 52_000)];
+        expect(cacheMissFromLines(lines([...entries, toolResult, request("c", 133, 52_000, 300)]))).toEqual(
+            "Cache miss: 51k re-billed, 133m idle"
+        );
+    });
+
+    it("is null once a new prompt lands, after a compaction, and for lines with no Claude usage", () => {
+        const missed = [prompt(), request("a", 0, 0, 100_000), request("b", 12, 0, 101_000)];
+        expect(cacheMissFromLines(lines(missed))).not.toBeNull();
+        expect(cacheMissFromLines(lines([...missed, prompt()]))).toBeNull();
+        expect(
+            cacheMissFromLines(
+                lines([missed[0], missed[1], { type: "system", subtype: "compact_boundary" }, missed[2]])
+            )
+        ).toBeNull();
+        expect(cacheMissFromLines(['{"type":"message"}', "", '{"type":"assistant","mess'])).toBeNull();
+    });
+
+    it("takes a prompt that quotes a tool result for a prompt", () => {
+        const missed = [prompt(), request("a", 0, 0, 100_000), request("b", 12, 0, 101_000)];
+        expect(cacheMissFromLines(lines([...missed, prompt('what is {"type":"tool_result"}?')]))).toBeNull();
     });
 });

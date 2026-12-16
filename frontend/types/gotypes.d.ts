@@ -3974,25 +3974,6 @@ declare global {
         keep?: boolean;
     };
 
-    // wshrpc.CommandZedFindRtnData
-    type CommandZedFindRtnData = {
-        bin: string;
-    };
-
-    // wshrpc.CommandZedOpenData
-    type CommandZedOpenData = {
-        kind: string;
-        folder?: string;
-        path?: string;
-        line?: number;
-    };
-
-    // wshrpc.CommandZedOpenRtnData
-    type CommandZedOpenRtnData = {
-        notrepo?: boolean;
-        refused?: boolean;
-    };
-
     // wconfig.ConfigError
     type ConfigError = {
         file: string;
@@ -5224,9 +5205,18 @@ declare global {
         step?: string;
         stepts?: number;
         output?: string;
+        stepspassed?: FinalStepPass[];
         shots?: FinalShot[];
         shotsmanifest?: boolean;
         endreview?: FinalEndReview;
+    };
+
+    // waveobj.FinalStepPass
+    type FinalStepPass = {
+        step: string;
+        cmd: string;
+        commit: string;
+        flaky?: string[];
     };
 
     // wconfig.FullConfigType

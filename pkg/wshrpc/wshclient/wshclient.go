@@ -2792,15 +2792,3 @@ func XmasTreeCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.XmasTreeD
 	resp, err := sendRpcRequestCallHelper[*wshrpc.XmasTreeData](w, "xmastree", nil, opts)
 	return resp, err
 }
-
-// command "zedfind", wshserver.ZedFindCommand
-func ZedFindCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandZedFindRtnData, error) {
-	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandZedFindRtnData](w, "zedfind", nil, opts)
-	return resp, err
-}
-
-// command "zedopen", wshserver.ZedOpenCommand
-func ZedOpenCommand(w *wshutil.WshRpc, data wshrpc.CommandZedOpenData, opts *wshrpc.RpcOpts) (*wshrpc.CommandZedOpenRtnData, error) {
-	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandZedOpenRtnData](w, "zedopen", data, opts)
-	return resp, err
-}

@@ -1,10 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Where one member of a folded turn starts and ends when its fold closes or opens (chatconversation.tsx moveFold; the spec's
+// Where one member of a folded turn starts and ends when its fold closes or opens (chatfoldrun.ts moveFold; the spec's
 // decision 10: the answer under the fold never jumps). The member's height, its gap (a negative margin that takes the
-// column's gap back while it is closed) and its opacity each run from a start to an end. Pure: moveFold measures the member
-// and writes the styles, this decides the numbers.
+// column's gap back while it is closed) and its opacity each run from a start to an end. And which members of a commit
+// move at all, and where the reader's view is (2026-12-16-chat-fold-follow-ups-design.md decisions 3-6). Pure: chatfoldrun.ts
+// measures the members and writes the styles, this decides the numbers and the choices.
 
 import { ARRIVAL_CAP_PX, arrivalFrom } from "./chatarrival";
 
@@ -63,4 +64,65 @@ export function foldSpan({
  */
 export function foldFrom(run: { over: boolean } | null, read: () => FoldFrom): FoldFrom | null {
     return run != null && !run.over ? read() : null;
+}
+
+/** A member's box in the open layout, in the viewport's coordinates, with what its commit does to it. */
+export interface FoldBox {
+    top: number;
+    bottom: number;
+    /** its fold closes (else it opens) */
+    shut: boolean;
+    /** it is drawn now, before the commit draws every member to measure it */
+    drawn: boolean;
+}
+
+/** What one member does: `move` runs on the spring, `now` is drawn or hidden at once, `wait` stays hidden until the movers are over. */
+export type FoldChoice = "move" | "now" | "wait";
+
+/** The part of the layout the reader ends up looking at. */
+export interface FoldView {
+    top: number;
+    bottom: number;
+}
+
+/**
+ * Pure: the choice for every member of one commit, from their boxes in the open layout and the view (the spec's decisions
+ * 4 and 6). Opening: the members within ARRIVAL_CAP_PX of the view move, the others wait, hidden, and are drawn once the
+ * last spring is over; with none near the view every member is drawn at once, so none waits for nothing. Closing: the
+ * members in the view move and the others are gone at once, and one that is not drawn (it was still waiting when the fold
+ * closed) stays hidden. A member with no height has nothing to move.
+ */
+export function foldChoices(boxes: readonly FoldBox[], view: FoldView): FoldChoice[] {
+    const moves = boxes.map((box) => {
+        if (box.bottom - box.top <= 0 || (box.shut && !box.drawn)) {
+            return false;
+        }
+        const reach = box.shut ? 0 : ARRIVAL_CAP_PX;
+        return box.bottom > view.top - reach && box.top < view.bottom + reach;
+    });
+    // an opening with no member to move draws them all at once, not one after another for nothing
+    const nothingMoves = !boxes.some((box, i) => !box.shut && moves[i]);
+    return boxes.map((box, i): FoldChoice => {
+        if (moves[i]) {
+            return "move";
+        }
+        return box.shut || box.bottom - box.top <= 0 || nothingMoves ? "now" : "wait";
+    });
+}
+
+/**
+ * Pure: where the reader ends up. Usually the scroll does not move and that is the scroller's `box`. While the scroller
+ * follows its tail (`tail`: its scroll, content and box heights, read with every member drawn) the pin takes the scroll to
+ * the end of the open layout, so the view is its last screenful: in the coordinates the boxes were read in, the scroller's
+ * box moved down by the distance the pin will scroll. `tail` is null while it does not follow.
+ */
+export function foldView(
+    box: FoldView,
+    tail: { scrollTop: number; scrollHeight: number; clientHeight: number } | null
+): FoldView {
+    if (tail == null) {
+        return box;
+    }
+    const shift = Math.max(0, tail.scrollHeight - tail.clientHeight - tail.scrollTop);
+    return { top: box.top + shift, bottom: box.bottom + shift };
 }

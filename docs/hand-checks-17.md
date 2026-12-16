@@ -168,13 +168,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   zoom it. (3) With two file windows open, close the main window: both close with it, and starting arcterm again opens
   no file window. (4) Make the What's new picture with a file window open (`node scripts/whatsnew-shot.mjs file-window`)
   and replace `<!-- shot: none -->` on the CHANGELOG's Open in new window line with the comment it prints.
-- [ ] (arcterm) **Zed opens from a file link** (`pkg/zed`, `pathlinkcontext.tsx`; scenario `zed-file-link` reads the menu
-  rows and what each asks wavesrv, with Zed stubbed, so Zed itself never starts there). With Zed installed, right-click a
-  file link in an agent's Chat. Open in Zed opens the file at its line in a Zed window on the agent's folder, and a second
-  link of that agent reuses the window. Open folder in Zed goes to the same window. Show change in Zed opens Zed's diff
-  view: an edited file against HEAD, a file the agent committed against the copy before its newest commit, and a new
-  file against an empty side, each old side colored as the file is. Quit arcterm: Zed stays open. On a Mac, check the
-  same, Zed staying open included (`detach_other.go` starts it in a session of its own).
 - [ ] (arcterm) **Opening the design from the Brainstorm tab keeps the details rail** (`agentsurface.tsx` swaps
   `BrainstormRailSlot` and `AgentDetailsRail`, `RailRow` in `brainstormpane.tsx`; scenario `brainstorm-rail-tab` steps 4
   to 6 read the end states, not the swap). With a question open, press a part's link in the Brainstorm tab so the design

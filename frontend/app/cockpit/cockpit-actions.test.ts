@@ -48,6 +48,7 @@ vi.mock("@/app/store/wos", () => ({
 }));
 
 import { atoms } from "@/app/store/global-atoms";
+import { hideClosing, noteTabClosed } from "@/app/view/agents/closingstore";
 import { launchAgent } from "./cockpit-actions";
 
 function fakeModel(agents: any[] = []) {
@@ -326,6 +327,21 @@ describe("launchAgent", () => {
             expect(globalStore.get(model.focusIdAtom)).toBe("tab-held");
             // its terminal is still empty while the resume loads, so the toast says it is starting, not just "open"
             expect(toast.mock.calls[0][0].title).toBe("arcterm is still starting");
+        });
+
+        it("waits for the holder's close to finish, then opens a tab of its own", async () => {
+            storeHolds({ "cmd:args": ["--resume", "s1"] });
+            controllerStatus.mockResolvedValue({ shellprocstatus: "running" });
+            hideClosing(["tab-held"]);
+            const model = fakeModel();
+            const resumed = resume(model);
+            await new Promise((r) => setTimeout(r, 0));
+            expect(createTab).not.toHaveBeenCalled();
+            delete stored["tab:tab-held"];
+            noteTabClosed("tab-held");
+            await resumed;
+            expect(createTab).toHaveBeenCalledTimes(1);
+            expect(toast).not.toHaveBeenCalled();
         });
 
         it("goes to a tab the store says holds the session asleep", async () => {
