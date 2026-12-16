@@ -162,7 +162,6 @@ export function moveFolds(members: readonly FoldMember[], readView: () => FoldVi
         drawn: m.el.style.display !== "none",
     }));
     // a run that is over holds no motion: a waiting hold, or one that ended by itself
-    // a run that is over holds no motion: a waiting hold, or one that ended by itself
     for (const m of members) {
         if (m.run.current?.over) {
             m.run.current.stop();
