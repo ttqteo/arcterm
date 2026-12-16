@@ -90,8 +90,36 @@ prompt, or any coincidence of offsets), the effect does not run and what the rea
    done but not landed; this change touches neither its rule nor the catching up it fixes. It runs in the done line's
    last Final on main.
 
+## Rounds 2 and 3 (what the Finals showed)
+
+Round 1's Final passed 131 of 135 steps; round 2's 135 of 135; round 3's 136 of 136 (`final-shots/682da901-…/1..3`).
+
+9. **The unread rule names its turn by entry** (round 2). In round 1, back on the agent with one turn unread, the earlier
+   turns came back (132 items from Question 26) and the jump put the rule at the top, but the reach then read earlier
+   lines in front and the rule's raw key named no item (`rule: null`). The rule holds `entry: number | null`, and
+   `itemAtEntry` finds its item.
+10. **No row arrives in a render where `keyOffset` moved** (round 2, `chatarrival.ts` `drawnStill`). In round 1 the
+    second press of step 4 moved Question 16 by 3,950 px. `tailArrivals` compared raw keys, and a press from a window
+    that starts on a prompt loads whole turns (300 entries, 30 a turn), which realign every raw key: the last 10 turns'
+    rows read as arrivals and opened from 0 or their last 320 px, so the page was ~4,000 px short when the hold measured
+    it (a vitest replay of the fixture: 0 arrivals on press 1, 20 on press 2). This was the old out-of-scope note.
+11. **chat-judge-reply's band reads wait for the band**, up to 5 s after the 600 ms nap; the assertions are unchanged. In
+    round 1 the band was read during frames 1.2–1.6 s apart (`[stall]` lines), and the shot just after showed the
+    expected band.
+12. **agent-chat step 15's arrange seeds t-1 done** on its stand-in run, re-seeding until it holds, instead of waiting
+    for the engine's 30 s tick to move it (round 1: "the engine left t-1 running after 240000ms"); the step asserts what
+    it did.
+13. **Opened stretches and the quote jump are named by `stableKey`** (the index less `keyOffset`, kind and suffix kept),
+    `keyIndex` reads `you:N.ran<k>` as N, and an item with no index (`you:btw:…`, `you:lost:…`) is passed over wherever
+    an entry is named (`startsAtEntry`) (round 3). A stretch the reader opened closed across a load of whole turns, and
+    the same stretch ten turns up opened; chat-switch-back step 6 shows it fixed.
+
 ## Out of scope (noted, not fixed)
 
-- Rows are keyed by the raw entry index, so every row mounts again after a load in front, and `tailArrivals` compares raw
-  keys across it: after a Show earlier, rows at the tail may read as arrived and open on the spring. Pre-existing since
-  the keys were indexes; not what the failing steps show; not verified live.
+- Rows are still keyed by the raw entry index. After a load of whole turns React keeps a row's element for another
+  entry, so a stretch open below the turn heading the view opens anew in another element, and the hold (which measures
+  `scrollHeight`) can fall short by about its height: step 6's shot shows the view on turns 3–4 after the press, with
+  turn 6 heading it before. No step asserts that press's hold. Keying rows by `stableKey`, or holding by the head row's
+  offset, would fix it.
+- A kept place over a "Ran while asleep" row (`you:N.ran<k>`) comes back on the message's bubble below it: a place
+  names an entry and an offset, and those rows share their message's entry.
