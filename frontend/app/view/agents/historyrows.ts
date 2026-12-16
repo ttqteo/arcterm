@@ -114,15 +114,18 @@ function ageLabel(ts: number, now: number): string {
 // One commit -> one row, with no scope-anchor decoration. buildRows layers divider/before on top;
 // comparerows.ts reuses it unchanged, so the history pane and the compare column classify refs and
 // format ages through exactly one code path.
+// The row's time is the author's, as git GUIs show it: a rebase resets the commit time, so by it a week-old commit
+// replayed onto the branch would read "20m".
 export function toRow(c: HistoryCommit, now: number): HistoryRow {
+    const ts = c.authorts || c.ts;
     return {
         hash: c.hash,
         parents: c.parents ?? [],
         subject: c.subject,
         author: c.author,
         email: c.email,
-        ts: c.ts,
-        when: ageLabel(c.ts, now),
+        ts,
+        when: ageLabel(ts, now),
         refs: (c.refs ?? []).map(classifyRef).filter((r): r is RefChip => r != null),
         before: false,
     };
