@@ -47,6 +47,8 @@ and a picture given to a line that is not big.
 
 - The folded Agent list in By work shows its blocks again: the card lists agents under each block's name, and the dots leave a gap between blocks.
 - Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
+- Chat comes back to where you were in a turn you had read only part way for agents whose transcripts carry no record ids (Pi, Codex and others, or an older Claude session), instead of jumping back up to that turn each time.
+- Pressing a judge round's first line over Chat's pinned band scrolls to the turn's folded line when the reply it names is folded away, instead of an unrelated spot.
 
 ## 1.18.34 — 2026-12-16
 
