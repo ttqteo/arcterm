@@ -1162,6 +1162,148 @@ describe("slideFrom", () => {
     it("has nothing to slide from on the first frame", () => expect(slideFrom(null, 300)).toBe(0));
 });
 
+// The window's bottom edge on Agent, as the Final measured it (2026-12-16, 1455x864): no footer under the terminal any
+// more, so the ledge is the window's bottom (78..1447) and the .xterm, which runs to the window's bottom, and the composer
+// above it cover everything right of the rail's gutter. The one clear spot is left edges 78..314.
+describe("the window's bottom edge on Agent: a terminal over all of it but the left end", () => {
+    const AGENT: Ledge = { left: 78, right: 1447 };
+    const COVERED: [number, number][] = [
+        [362, 1453.5],
+        [1118.5, 1438.5],
+    ];
+    const CLEAR_END = 314;
+    const agent = (over: Partial<WalkerInput> = {}) => input({ ledge: AGENT, avoid: COVERED, quick: true, ...over });
+
+    it("has one clear stretch, 78..314", () => {
+        expect(clearSpot(1243, AGENT, COVERED)).toBe(CLEAR_END);
+        expect(clearSpot(100, AGENT, COVERED)).toBe(100);
+        expect(clearSpot(315, AGENT, COVERED)).toBe(CLEAR_END);
+    });
+
+    it("walks off a blocked spot at its normal pace, both walk poses showing, and rests on the clear one", () => {
+        // the Final's walker: at 1243, on the terminal, walking (step 3 saw 3px in a second and only walk2)
+        const start = walker({ name: "walk", x: 1243, target: 1300, due: T0 });
+        const { step, now, steps } = drive(start, agent(), T0, half, (s) => s.state.name === "rest");
+
+        expect(step.state.name).toBe("rest");
+        expect(step.x).toBe(CLEAR_END);
+        expect(overlaps(step.x, COVERED)).toBe(false);
+
+        // a cell every frame, never faster or slower: the first second is 8 frames from the first
+        for (let i = 1; i < steps.length - 1; i++) {
+            expect(steps[i - 1].x - steps[i].x).toBe(STEP_PX);
+        }
+        expect(steps[0].x - steps[8].x).toBe(8 * STEP_PX);
+        const firstSecond = steps.filter((_, i) => i * FRAME_MS <= 1000).map((s) => s.pose);
+        expect(firstSecond).toContain("walk1");
+        expect(firstSecond).toContain("walk2");
+        expect(steps.slice(0, 9).every((s) => s.state.flip)).toBe(true);
+
+        // 929 px at 24 px/s: about 39 s, which is why a step that starts here is started on a clear spot instead
+        expect(now - T0).toBe(Math.ceil((1243 - CLEAR_END) / STEP_PX - 1) * FRAME_MS);
+        expect(now - T0).toBeLessThan(40_000);
+    });
+
+    it("boots at its home on the terminal and walks to the clear stretch the same way", () => {
+        const booted = initialWalker(agent({ home: 0.9 }), T0, half);
+        expect(booted.name).toBe("walk");
+        expect(booted.target).toBe(CLEAR_END);
+        const { step } = drive(booted, agent({ home: 0.9 }), T0, half, (s) => s.state.name === "rest");
+        expect(step.state.name).toBe("rest");
+        expect(step.x).toBe(CLEAR_END);
+    });
+
+    it("roams inside the clear stretch once there, turning both ways, never resting on the terminal", () => {
+        const seen = new Set<boolean>();
+        const rests: number[] = [];
+        let state = walker({ name: "rest", x: CLEAR_END, due: T0 });
+        let now = T0;
+        const rand = seeded(11);
+        for (let i = 0; i < 6_000; i++) {
+            const step = stepWalker(state, agent(), now, rand);
+            if (step.state.name === "walk") {
+                seen.add(step.state.flip);
+            }
+            if (step.state.name === "rest" && state.name !== "rest") {
+                rests.push(step.x);
+            }
+            expect(overlaps(step.x, COVERED) && step.state.name === "rest").toBe(false);
+            state = step.state;
+            if (step.delayMs == null) {
+                break;
+            }
+            now += step.delayMs;
+        }
+        expect(rests.length).toBeGreaterThan(3);
+        expect(rests.every((x) => x >= 78 && x <= CLEAR_END)).toBe(true);
+        expect([...seen].sort()).toEqual([false, true]);
+    });
+
+    it("takes a forced posture only once it stands clear: off the terminal first, then the hop and the mark", () => {
+        const onTerminal = walker({ name: "rest", x: 1243, due: T0 + 60_000 });
+        const first = stepWalker(onTerminal, agent({ posture: "review-gate" }), T0, half);
+        // the arrival is a hop in place, then the walk off the span
+        expect(first.state.name).toBe("hop");
+        const { step, now } = drive(
+            first.state,
+            agent({ posture: "review-gate" }),
+            T0,
+            half,
+            (s) => s.state.name === "hold"
+        );
+        expect(step.state.name).toBe("hold");
+        expect(step.x).toBe(CLEAR_END);
+        expect(step.pose).toBe("stand");
+        expect(step.marks).toEqual(["gate"]);
+        expect(now - T0).toBeLessThan(40_000);
+    });
+
+    it("takes every forced state at once on the clear stretch (steps 5, 12, 16 to 18 stand there)", () => {
+        const at = walker({ name: "rest", x: 200, due: T0 + 60_000, restPose: "stand" });
+        const hop = stepWalker(at, agent({ posture: "escalation" }), T0, half);
+        expect(hop.state.name).toBe("hop");
+        expect(hop.x).toBe(200);
+        const held = drive(hop.state, agent({ posture: "escalation" }), T0, half, (s) => s.state.name === "hold");
+        expect(held.step.x).toBe(200);
+        expect(held.step.marks).toEqual(["escalation"]);
+        expect(held.now - T0).toBe(2 * FRAME_MS);
+
+        const speaking = stepWalker(at, agent({ speaking: true }), T0, half);
+        expect(speaking.state.name).toBe("hold");
+        expect(speaking.pose).toBe("speak");
+        expect(speaking.x).toBe(200);
+
+        const tired = stepWalker(at, agent({ expression: "tired" }), T0, half);
+        expect(tired.state.name).toBe("rest");
+        expect(tired.pose).toBe("tired");
+        expect(tired.marks).toContain("drop");
+
+        const idle = stepWalker(at, agent({ lastActivityAt: 0 }), T0, half);
+        expect(idle.state.name).toBe("sleep");
+        expect(idle.pose).toBe("sleep");
+        expect(idle.marks).toContain("z");
+        expect(idle.x).toBe(200);
+    });
+
+    it("hangs from the bar wherever it stands, and walks off the terminal when the hang is over", () => {
+        // step 20 drops Spider-Man at the ledge's right end, over the terminal, and forces a hang there
+        const dropped = walker({ name: "rest", x: 1399, due: T0 + 60_000 });
+        const hang = startHang(dropped, agent({ hangs: true }), T0, half);
+        const during = stepWalker(hang, agent({ hangs: true }), T0 + HANG_UP_MS + 100, half);
+        expect(during.state.restPose).toBe("hang");
+        expect(during.hang).toBe("crawl");
+        const { step } = drive(
+            during.state,
+            agent({ hangs: true }),
+            T0 + HANG_UP_MS + 100,
+            half,
+            (s) => s.state.name === "rest" && s.state.restPose !== "hang"
+        );
+        expect(step.state.name).toBe("rest");
+        expect(overlaps(step.x, COVERED)).toBe(false);
+    });
+});
+
 describe("keepOnFloor", () => {
     const floor = (left: number, right: number) => ({ ...LEDGE, left, right });
     it("stays put while the floor still holds it", () => {

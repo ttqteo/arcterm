@@ -320,7 +320,7 @@ export function toggleReviewRow(agentId: string, id: string): void {
     }));
 }
 
-// read through the per-agent atom, the one watchFocusedCanvas (whenstate.ts) subscribes for the key predicates
+// read through the per-agent atom, the one the key predicates read from globalStore
 export function focusedBrainstorm(model: AgentsViewModel): BrainstormState | null {
     const id = globalStore.get(model.focusIdAtom);
     return id ? globalStore.get(brainstormAtom(id)) : null;

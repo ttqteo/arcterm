@@ -14,7 +14,7 @@
 // ResizeObserver hears it. Neither forces a layout. A ResizeObserver reports a new element only when its size is not
 // 0x0, so `hasBox` starts false and an element that never has a box is never on screen.
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { whileShown, type VisibilityDoc } from "./pagehidden";
 
 export interface OnScreenEnv {
@@ -123,16 +123,63 @@ export function whileOnScreen(el: Element, start: () => () => void, env?: OnScre
     };
 }
 
-/** Whether the element in `ref` is on screen (observeOnScreen): false until it is first seen. The element must be
- * in the ref when the component mounts. */
+/** observeOnScreen on whatever element `ref` holds, moved when that changes: `sync` after each commit. A component that
+ * draws nothing until its first measure (the pet walker, which renders null until its first step) puts its element in
+ * the ref one commit after the hook's first effect has run, so an observer attached once, at mount, never saw it: the
+ * walker's timer stayed off and the creature stepped only when an input changed. `report(false)` goes out when the
+ * element changes, since a disposed observer reports nothing. */
+export function followOnScreen(
+    ref: RefObject<Element | null>,
+    onChange: (onScreen: boolean) => void,
+    env: OnScreenEnv = browserOnScreenEnv()
+): { sync: () => void; dispose: () => void } {
+    let watched: Element | null = null;
+    let stop: (() => void) | null = null;
+    let reported = false;
+    const report = (on: boolean) => {
+        if (on !== reported) {
+            reported = on;
+            onChange(on);
+        }
+    };
+    return {
+        sync() {
+            const el = ref.current;
+            if (el === watched) {
+                return;
+            }
+            stop?.();
+            stop = null;
+            watched = el;
+            report(false);
+            if (el != null) {
+                stop = observeOnScreen(el, report, env);
+            }
+        },
+        dispose() {
+            stop?.();
+            stop = null;
+            watched = null;
+        },
+    };
+}
+
+/** Whether the element in `ref` is on screen (observeOnScreen): false until it is first seen. The element may mount
+ * after the component does (followOnScreen). */
 export function useOnScreen(ref: RefObject<Element | null>): boolean {
     const [onScreen, setOnScreen] = useState(false);
+    const follow = useRef<ReturnType<typeof followOnScreen> | null>(null);
+    // after every commit, for an element that came with this one; a no-op while it is the one already watched
     useEffect(() => {
-        const el = ref.current;
-        if (el == null) {
-            return;
-        }
-        return observeOnScreen(el, setOnScreen);
-    }, [ref]);
+        follow.current ??= followOnScreen(ref, setOnScreen);
+        follow.current.sync();
+    });
+    useEffect(
+        () => () => {
+            follow.current?.dispose();
+            follow.current = null;
+        },
+        []
+    );
     return onScreen;
 }

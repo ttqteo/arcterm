@@ -1,8 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Christmas theme's lights in the app bar: a swag of wire in each gap between the bar's boxes (the search, the
-// chips, New, the fold button), hooked to their top corners, with bulbs only along the swags (canvas
+// The Christmas theme's lights in the app bar: a swag of wire in each gap between the bar's boxes (the chips, New, the
+// fold button; the empty middle is one long swag from the left group to the first of them), hooked to their top corners,
+// with bulbs only along the swags (canvas
 // xmas-lights-wrap, option B2; the geometry is christmasswag.ts). They first hung below the bar, over the top of every
 // surface's header, then ran as one long string along the bar's bottom edge behind its controls; hung in the gaps,
 // no bulb sits on a box, so none makes a button look disabled. Rendered first in the bar and unpositioned in z, so the
@@ -82,10 +83,11 @@ export function ChristmasLights({ model }: { model: AgentsViewModel }) {
     );
 }
 
-// The swags across the bar this row sits in. The boxes are the search (data-xmas-post) and every child of the right
-// group (data-xmas-posts) but the window controls; the first swag starts after the left group (data-xmas-start), and
-// the last ends at the bar's right edge unless window controls sit there. A box moves only when one of these groups
-// or the bar changes size, so observing them catches every move; the swags are set again only when they change.
+// The swags across the bar this row sits in. The boxes are every child of the right group (data-xmas-posts) but the
+// window controls; the first swag starts after the left group (data-xmas-start) and hangs across the bar's empty middle
+// to the first box, and the last ends at the bar's right edge unless window controls sit there. A box moves only when
+// one of these groups or the bar changes size, so observing them catches every move; the swags are set again only when
+// they change.
 function useBarSwags(ref: RefObject<HTMLDivElement | null>): Swag[] {
     const [swags, setSwags] = useState<Swag[]>([]);
     useEffect(() => {
@@ -97,12 +99,12 @@ function useBarSwags(ref: RefObject<HTMLDivElement | null>): Swag[] {
         let last = "";
         const measure = () => {
             const o = row.getBoundingClientRect();
-            const posts: Post[] = [
-                ...bar.querySelectorAll("[data-xmas-post], [data-xmas-posts] > :not([data-window-controls])"),
-            ].map((el) => {
-                const r = el.getBoundingClientRect();
-                return { left: r.left - o.left, right: r.right - o.left, top: r.top - o.top };
-            });
+            const posts: Post[] = [...bar.querySelectorAll("[data-xmas-posts] > :not([data-window-controls])")].map(
+                (el) => {
+                    const r = el.getBoundingClientRect();
+                    return { left: r.left - o.left, right: r.right - o.left, top: r.top - o.top };
+                }
+            );
             const startEl = bar.querySelector("[data-xmas-start]");
             const start = startEl == null ? null : startEl.getBoundingClientRect().right - o.left + START_GAP;
             const end = bar.querySelector("[data-window-controls]") == null ? o.width - END_GAP : null;
@@ -115,7 +117,7 @@ function useBarSwags(ref: RefObject<HTMLDivElement | null>): Swag[] {
         };
         const ro = new ResizeObserver(measure);
         ro.observe(bar);
-        bar.querySelectorAll("[data-xmas-start], [data-xmas-post], [data-xmas-posts]").forEach((el) => {
+        bar.querySelectorAll("[data-xmas-start], [data-xmas-posts]").forEach((el) => {
             ro.observe(el);
             if (el.parentElement != null && el.parentElement !== bar) {
                 ro.observe(el.parentElement);
