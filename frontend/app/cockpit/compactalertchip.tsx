@@ -31,6 +31,9 @@ export function CompactAlertChip({ model, className }: { model: AgentsViewModel;
         cap: useWorkerCapacity(),
         arc: useAtomValue(resmonSnapshotAtom),
         jobs: useAtomValue(jobQueueAtom),
+        // not read here yet, so the remote and servers warnings never raise
+        remote: null,
+        serversNoOwner: 0,
         // the 1s clock the meters already tick on: a waiting job turns to its warning without an event to say so
         now: useAtomValue(model.nowAtom),
     });
@@ -63,9 +66,13 @@ function AlertButton({ alert }: { alert: CompactAlert }) {
             aria-haspopup="dialog"
             title={tipPlain(alert.tip)}
             data-tip={alert.tip}
-            onClick={(e) =>
-                alert.open === "jobs" ? toggleJobQueue(e.currentTarget) : toggleConsumers(alert.open, e.currentTarget)
-            }
+            onClick={(e) => {
+                if (alert.open === "jobs") {
+                    toggleJobQueue(e.currentTarget);
+                } else if (alert.open !== "servers" && alert.open !== "remote") {
+                    toggleConsumers(alert.open, e.currentTarget);
+                }
+            }}
             className="ml-2.5 flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded border border-edge-mid bg-transparent px-2.5 text-[11.5px] font-semibold tabular-nums hover:border-edge-strong hover:bg-surface-raised"
         >
             <TriangleAlert size={12} aria-hidden className={tone} />
