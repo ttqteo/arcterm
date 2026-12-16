@@ -120,14 +120,14 @@ export function FloatBar({ model }: { model: AgentsViewModel }) {
                 <button
                     type="button"
                     data-float-close
-                    aria-label={agent.kind === "terminal" ? "Close terminal" : "Archive"}
+                    aria-label={agent.kind === "terminal" ? "Close terminal" : "Close"}
                     title={
                         agent.kind === "terminal"
                             ? `Close terminal — ends its shell (${formatChordString(closeAgentChord())})`
-                            : `Archive — stops the agent; reopen it from History (${formatChordString(closeAgentChord())})`
+                            : `Close — stops the agent; reopen it from History (${formatChordString(closeAgentChord())})`
                     }
                     onClick={() => confirmCloseSession(agent, model, "float bar")}
-                    // an agent's Archive keeps the conversation, so only a shell's close turns red
+                    // an agent's Close keeps the conversation, so only a shell's close turns red
                     className={cn(ICON_BTN, agent.kind === "terminal" && "hover:bg-error/15 hover:text-error")}
                 >
                     <X size={15} strokeWidth={1.9} />

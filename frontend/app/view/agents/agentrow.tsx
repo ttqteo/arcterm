@@ -12,10 +12,10 @@ import { REGION_LABEL } from "@/app/view/jarvis/briefstyle";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue, type Atom } from "jotai";
 import {
-    Archive,
     ArrowUpRight,
     Check,
     Copy,
+    Ellipsis,
     GitCompare,
     Hash,
     Minimize2,
@@ -306,9 +306,10 @@ export const AgentRow = memo(function AgentRow({
             terminal: <SquareTerminal size={15} />,
             diff: <GitCompare size={15} />,
             mute: <Minimize2 size={15} />,
+            more: <Ellipsis size={15} />,
             copy: <Copy size={15} />,
             id: <Hash size={15} />,
-            close: <Archive size={15} />,
+            close: <X size={15} />,
             delete: <Trash2 size={15} />,
         };
         const clicks: Record<string, () => void> = {
@@ -321,21 +322,23 @@ export const AgentRow = memo(function AgentRow({
             close: () => confirmCloseSession(agent, undefined, "row menu"),
             delete: () => confirmDeleteAgent(agent, "row menu"),
         };
-        const items: ContextMenuItem[] = agentRowMenuItems({
-            hasDiff: !!diff,
-            hasMute: !!muteAction,
-            hasDelete: canDeleteAgent(agent),
-        }).map((it: AgentRowMenuItem) =>
+        const sublabels: Record<string, string> = { id: shortTabId(agent.id), delete: "to trash" };
+        const toMenu = (it: AgentRowMenuItem): ContextMenuItem =>
             "separator" in it
                 ? { type: "separator" }
                 : {
                       label: it.label,
-                      sublabel: it.key === "id" ? shortTabId(agent.id) : undefined,
+                      sublabel: sublabels[it.key],
                       icon: icons[it.key],
                       click: clicks[it.key],
                       danger: it.danger,
-                  }
-        );
+                      submenu: it.items?.map(toMenu),
+                  };
+        const items = agentRowMenuItems({
+            hasDiff: !!diff,
+            hasMute: !!muteAction,
+            hasDelete: canDeleteAgent(agent),
+        }).map(toMenu);
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
 

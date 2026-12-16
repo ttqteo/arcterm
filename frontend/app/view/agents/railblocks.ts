@@ -344,6 +344,56 @@ export function foldBlocks<R extends FoldRow>(
     return marked.filter((_, i) => !shut[i]);
 }
 
+// the rows that end a folder's items: what comes after them is its terminals and apps, which a fold always hides
+const ENDS_FOLDER_ITEMS = new Set(["group", "divider", "service", "terminal"]);
+
+/** Pure: what a folded By project folder keeps drawn under its row, out of its `rows` (projectTree's body of it): the
+ *  whole items a By work fold keeps (foldMarks: one holding an agent asking you or working, or one of `keptAgents`, the
+ *  one open and the unread ones; of a paused run only an agent of it waiting on you, or the one open, `open`), and the
+ *  pinned agents' items (`pinnedAgents`, by the head row's agent id). Every other row goes: the items not kept, the
+ *  divider, the terminals and the apps. */
+export function foldedFolderRows<R extends FoldRow>(
+    rows: readonly R[],
+    keptAgents: ReadonlySet<string> | undefined,
+    pinnedAgents: ReadonlySet<string> | undefined,
+    open?: string | null
+): R[] {
+    const out: R[] = [];
+    let item: R[] = [];
+    let kept = false;
+    let pausedKept = false;
+    let paused = false;
+    const closeItem = () => {
+        if (item.length > 0 && (paused ? pausedKept : kept)) {
+            out.push(...item);
+        }
+        item = [];
+        kept = false;
+        pausedKept = false;
+        paused = false;
+    };
+    for (const r of rows) {
+        if (ENDS_FOLDER_ITEMS.has(r.kind)) {
+            break;
+        }
+        if (headsItem(r) || item.length === 0) {
+            closeItem();
+            // a pinned agent is kept whatever it does, its run's pause too
+            const pinned = r.kind === "parent" && r.agent?.id != null && pinnedAgents?.has(r.agent.id) === true;
+            kept = pinned;
+            pausedKept = pinned;
+        }
+        item.push(r);
+        paused ||= headsPausedRun(r);
+        if (r.agent != null) {
+            kept ||= keepsOpen(r, keptAgents);
+            pausedKept ||= keepsPausedOpen(r, open);
+        }
+    }
+    closeItem();
+    return out;
+}
+
 /** A dragged item as the drop gaps read it: its key, whether it is a pinned agent, its folder, in By work the session id
  *  that files it (`session`: absent for an item with no transcript yet, a run with no lead, a board), and the block it is
  *  drawn under (`block`: absent for a pinned item and for one drawn in no block; a board's is its Boards divider's, in

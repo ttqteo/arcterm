@@ -33,15 +33,55 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Click the command at the top of a background task's quick view to see it whole, wrapped over several lines. Click again to fold it.
+- The project switcher can show a project under a name you choose and file projects under groups: hover a project and press the pencil. The project itself keeps its name, so agents and runs are not touched. <!-- big --> <!-- shot: 1.19.0-project-groups.webp -->
+
 ### Changed
 
+- Chat's text has more room: lines sit further apart and letters are no longer squeezed, so Vietnamese accents stop
+  crowding the line above.
+- A folded project folder in By project still shows its pinned agents, the ones asking you or working, the one open
+  and those with a reply you have not read, as a folded block in By work already does. Only the quiet rows fold away.
+- Side chats are tabs now: each `/btw` or private question opens its own tab, `+` starts a new one, and two can be
+  answered at once. Closing a tab keeps its chat: reopen it from the `⌄` menu or from its link in Chat.
+- The side chat (`/btw` and Ask privately) looks like the main Chat: the same text size and spacing, the same message
+  bubble, and the same box with a Send button. The box grows as you type more lines.
+- Right-click an agent: the menu is shorter, and Archive is called Close again, here and everywhere else an agent or a
+  run is closed. Close still keeps the conversation in History. Duplicate, Copy name, Copy id and the red Delete are now
+  under More, so Delete is no longer right beside Close.
+- An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
+- In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
+  picked.
 - A finished turn in Chat folds its tool lines and short updates into one "Worked for 3m 12s +225 −118" line over the
   agent's final answer, and the files it changed sit as a light line under the answer. Click the line to open the turn
   as it was; the turn still under way shows as before.
+- An app pinned on the rail opens in the agent's right panel, beside its Chat, instead of taking the whole window. Its
+  Open full size button, or Open full size in the pin's menu, still opens it alone.
+- A click on Jarvis's hologram in the window's corner opens its panel right above the hologram again, instead of at the
+  top right of the window.
+- In a narrower window, the agent's right panel folds by itself so Chat keeps its room. Open it there with `d` or its
+  arrow and it stays open at that size; a wide window keeps its own choice.
+- When the usage limit and the context both warn over Chat's box, they share one row: the context warning, with a +1 that
+  opens the usage one.
+- The agent header leaves the model and context to the right panel while its Overview shows them.
 
 ### Fixed
 
+- A submenu opened near the bottom of the window now moves up to fit, so its last rows are not cut off.
+- The branch under Chat's box no longer shrinks to a single letter: with no room for it, it steps aside.
+- New agent's Resume step no longer draws the project, account and model over each other: long names are cut with "…"
+  and show whole on hover. The buttons at the bottom fit on one line.
+- In a medium-width window, the top bar no longer pushes the Close button off its edge or squeezes the
+  search to nothing. The usage bars and the key hints step aside there; hover the usage to see them.
 - The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.
+- A small command such as `sed -n 1,60p` no longer waits in the job queue because one run in another project read
+  heavy: where its own runs stayed under 0.5 GB, it runs at once.
+- Opening a run from Jarvis no longer waits 1–2 seconds the first time in a project with thousands of past runs.
+- With the design open, the agent panel's Brainstorm tab folds its Decided so far, which the design already shows.
+- Opening Changes on a branch with thousands of changed files no longer freezes arcterm: the tab shows the first 200
+  files and a line with View diff for the rest, and the branch's files are only read while Branch is chosen.
 
 ## 1.18.33 — 2026-12-16
 

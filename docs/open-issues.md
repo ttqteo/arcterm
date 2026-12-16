@@ -160,6 +160,8 @@ Harnesses:
 
 Cockpit and surfaces:
 
+- **(arcterm) Remove the Cockpit Office and the Sprout fold** (2026-12-16) — agreed, do it later. Minimize to the taskbar
+  by default can go first; Office and the tree game from 2027-01-02, then the fold. Notes in `docs/deferred.md`.
 - **(arcterm) A wake that meets Claude Code's cold-resume quota dialog** (2026-11-11) — on `--resume` of a conversation
   whose cache is cold, Claude Code 2.1.304+ may ask "Resume this conversation? … Resuming it will use about P% of
   your 5-hour usage limit" (Resume / Start a new conversation / Resume from summary) when P reaches `minPercent` of

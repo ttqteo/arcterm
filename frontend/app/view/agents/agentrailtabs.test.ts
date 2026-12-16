@@ -30,6 +30,7 @@ import {
     panelFor,
     previewFile,
     quotePath,
+    RAIL_APP_DEFAULT_PX,
     RAIL_BORDER_PX,
     RAIL_BRAINSTORM_DEFAULT_PX,
     RAIL_FILES_DEFAULT_PX,
@@ -60,6 +61,7 @@ const has = (o: Partial<RailHas> = {}): RailHas => ({
     initiative: false,
     decided: false,
     study: false,
+    app: false,
     ...o,
 });
 // the three booleans the older tests pass: a worktree, a transcript, a council
@@ -1032,5 +1034,34 @@ describe("railShows", () => {
     });
     it("is false while no rail is drawn", () => {
         expect(railShows(null, true, "a1", "brainstorm")).toBe(false);
+    });
+});
+
+describe("the App tab (a pinned app's page)", () => {
+    const p = panelFor({}, "a", "overview");
+    it("comes after every tab of the agent's own, Study included, while an app is open in the rail", () => {
+        expect(visibleTabs(p, has())).not.toContain("app");
+        expect(visibleTabs(p, has({ study: true, app: true }))).toEqual(["overview", "changes", "study", "app"]);
+    });
+    it("is selected from any tab and falls back to Overview once the app closes, keeping the stored tab", () => {
+        const on = selectTab(p, "app", has({ app: true }));
+        expect(on).toMatchObject({ tab: "app", prevTab: "overview" });
+        expect(shownTab(on, has({ app: true }))).toBe("app");
+        expect(shownTab(on, has())).toBe("overview");
+        expect(on.tab).toBe("app");
+        expect(selectTab(p, "app", has())).toBe(p);
+    });
+    it("is never an unseen agent's first tab", () => {
+        expect(panelFor({}, "a", "app").tab).toBe("overview");
+        expect(contextPanel(undefined, "overview", has({ app: true }))).toBeNull();
+    });
+    it("keeps a dragged width of its own, wider by default, and leaves Chat its min-width", () => {
+        expect(wideTabOf("app")).toBe("app");
+        expect(RAIL_WIDTHS.app).toEqual({ min: RAIL_WIDE_MIN_PX, def: RAIL_APP_DEFAULT_PX });
+        expect(clampWideWidth(Number.NaN, 2000, "app")).toBe(RAIL_APP_DEFAULT_PX);
+        expect(clampWideWidth(100, 2000, "app")).toBe(RAIL_WIDE_MIN_PX);
+        const max = wideWidthMax(1400, 78);
+        expect(clampWideWidth(5000, max, "app")).toBe(max);
+        expect(1400 - 78 - max).toBeGreaterThanOrEqual(CHAT_MIN_PX);
     });
 });

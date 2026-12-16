@@ -10,7 +10,7 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { atom, type Atom, type PrimitiveAtom } from "jotai";
+import { atom, type Atom, type PrimitiveAtom, type SetStateAction } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { showTerminal } from "./agentcenter";
 import { readAgentChanges } from "./agentchanges";
@@ -21,6 +21,9 @@ import { linkedWorktree } from "./agentrailmodel";
 import { ensureSessionStart } from "./agentsessionstore";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
 import { parseGitChanges, type GitChanges } from "./gitstatus";
+import { navRailLabelsAtom } from "./navrailstore";
+import { navRailNarrow } from "./navrailwidth";
+import { railNarrow } from "./railnarrow";
 import { isFinishedRowId } from "./runlineage";
 import { recentTabsAtom } from "./tabswitcherstore";
 import { DOCK_DEFAULT_PX, dockHostId } from "./terminaldock";
@@ -54,7 +57,8 @@ export interface RailGitState {
 export interface BranchDiff {
     base: string; // the default branch it is measured against, e.g. "main"
     ref: string; // the merge base the changes are measured from
-    changes: GitChanges;
+    // null until the Branch view is chosen: the rail reads only the base while it shows the session's list
+    changes: GitChanges | null;
 }
 
 // which changes the rail's Files changed lists: this session's, or everything on the agent's branch. One choice for
@@ -72,9 +76,33 @@ export const railChangesRangeAtom = atomWithStorage<RailChangesRange>("agent.rai
 // storage arrives.
 export const DEFAULT_RAIL_VISIBLE = true;
 
-export const railVisibleAtom = atomWithStorage("agent.rail.visible", DEFAULT_RAIL_VISIBLE, undefined, {
+export const railWideVisibleAtom = atomWithStorage("agent.rail.visible", DEFAULT_RAIL_VISIBLE, undefined, {
     getOnInit: true,
 }) as PrimitiveAtom<boolean>;
+
+// The choice for a window too narrow for Chat and the rail side by side (railnarrow.ts): folded until the person opens
+// it there, and then kept, so someone who always works in a small window opens it once.
+export const railNarrowVisibleAtom = atomWithStorage("agent.rail.narrowVisible", false, undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<boolean>;
+
+export const windowWidthAtom = atom(typeof window === "undefined" ? 0 : (window.innerWidth ?? 0));
+if (typeof window !== "undefined") {
+    window.addEventListener?.("resize", () => globalStore.set(windowWidthAtom, window.innerWidth));
+}
+
+export const railNarrowAtom = atom((get) => {
+    const width = get(windowWidthAtom);
+    return railNarrow(width, navRailNarrow(get(navRailLabelsAtom), width) ? 56 : 78);
+});
+
+// Whether the rail is open now: the choice for the window's width, and a write changes that one alone. So the rail folds
+// by itself as the window narrows and comes back as it widens.
+export const railVisibleAtom: PrimitiveAtom<boolean> = atom(
+    (get) => get(get(railNarrowAtom) ? railNarrowVisibleAtom : railWideVisibleAtom),
+    (get, set, next: SetStateAction<boolean>) =>
+        set(get(railNarrowAtom) ? railNarrowVisibleAtom : railWideVisibleAtom, next)
+);
 
 // Terminal-fullscreen toggle for the Agent surface: when on, the AgentTree (and the rail) are
 // hidden so the focused agent's live terminal fills the surface. Session-scoped UI, not persisted.
@@ -222,11 +250,13 @@ export async function loadRailForAgent(
         // the same list as the card pill and the Diff tab: a Claude agent's own edits, any other's changed files vs the
         // session-start commit (a null ts degrades to the live working-tree-vs-HEAD diff)
         // the worktree list only names the worktree, so a failure there leaves the line out rather than the rail
-        // the branch view is extra: a failure there leaves the session's list standing
+        // the branch view is extra: a failure there leaves the session's list standing. Its list is read only while
+        // Branch is chosen; Session reads just its base, to offer it (a branch off an old base lists thousands of files)
+        const listBranch = globalStore.get(railChangesRangeAtom) === "branch";
         const [{ ch, end }, wts, br] = await Promise.all([
             readAgentChanges(cwd, { transcriptPath, runtime: agent.agent }, startTs),
             RpcApi.GitListWorktreesCommand(TabRpcClient, { cwd }).catch(() => null),
-            RpcApi.GitChangesCommand(TabRpcClient, { cwd, branchbase: true }).catch(() => null),
+            RpcApi.GitChangesCommand(TabRpcClient, { cwd, branchbase: true, baseonly: !listBranch }).catch(() => null),
         ]);
         if (current.id !== id) {
             return;
@@ -241,7 +271,7 @@ export async function loadRailForAgent(
             worktree,
             ref: ch.ref ?? "",
             end,
-            branchDiff: ch.isrepo ? branchDiffOf(br) : undefined,
+            branchDiff: ch.isrepo ? branchDiffOf(br, listBranch) : undefined,
         });
     } catch (e) {
         if (current.id === id) {
@@ -287,13 +317,14 @@ async function finishedRailState(id: string, read: FinishedRead): Promise<RailGi
     }
 }
 
-// a branch read is a branch view only when it found a base and the branch is not that base itself
-export function branchDiffOf(br: CommandGitChangesRtnData | null): BranchDiff | undefined {
+// a branch read is a branch view only when it found a base and the branch is not that base itself. listed: the read
+// listed the branch's changes (Branch chosen); a base-only read leaves them null
+export function branchDiffOf(br: CommandGitChangesRtnData | null, listed: boolean): BranchDiff | undefined {
     if (br == null || !br.isrepo || !br.basebranch || !br.ref) {
         return undefined;
     }
     if (br.basebranch.replace(/^origin\//, "") === br.branch) {
         return undefined;
     }
-    return { base: br.basebranch, ref: br.ref, changes: parseGitChanges(br.statusz, br.numstat) };
+    return { base: br.basebranch, ref: br.ref, changes: listed ? parseGitChanges(br.statusz, br.numstat) : null };
 }

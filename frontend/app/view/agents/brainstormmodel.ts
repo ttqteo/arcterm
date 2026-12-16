@@ -1094,6 +1094,18 @@ export function historyRows(f: BrainstormFile, unseen: Unseen = NOTHING_UNSEEN):
     return [...rows.filter((r) => r.kind === "recon"), ...rows.filter((r) => r.kind === "question")];
 }
 
+// each answered question's row by its number, for Chat's ✓ row to open into the question as it was asked: the options,
+// the one picked and the agent's pick. A number asked twice (the first dropped after pushback) keeps the answered one
+export function answeredRowsByNumber(f: BrainstormFile): Map<number, HistoryRow> {
+    const byN = new Map<number, HistoryRow>();
+    f.history.forEach((h, i) => {
+        if (h.kind === "question" && h.superseded !== true && h.n != null) {
+            byN.set(h.n, historyRow(f, h, i, NOTHING_UNSEEN));
+        }
+    });
+    return byN;
+}
+
 export const OPTION_KEYS = ["a", "b", "c", "d"] as const;
 
 // the question carries the agent's reasons, which the pane draws under each answer behind one toggle

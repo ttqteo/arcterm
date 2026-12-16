@@ -13,7 +13,7 @@ import { useAtom, useAtomValue } from "jotai";
 import { Folder, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { startupMenuEntries, startupSurfaceAtom, vaultPathError } from "../cockpitprefsstore";
-import { railVisibleAtom } from "../railstore";
+import { railWideVisibleAtom } from "../railstore";
 import { vaultStatusLine, vaultSyncButton, vaultSyncFailureNote } from "../settingsmodel";
 import {
     CardFooter,
@@ -46,7 +46,7 @@ export function GeneralPage() {
 
 function StartupRows() {
     const [startup, setStartup] = useAtom(startupSurfaceAtom);
-    const [railVisible, setRailVisible] = useAtom(railVisibleAtom);
+    const [railVisible, setRailVisible] = useAtom(railWideVisibleAtom);
     const usageWarm = (useAtomValue(getSettingsKeyAtom("usage:warmcache")) as boolean | undefined) ?? false;
     const items: ContextMenuItem[] = startupMenuEntries(startup).map((e) =>
         "divider" in e

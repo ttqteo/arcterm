@@ -145,16 +145,24 @@ export default function (kit) {
             const header = document.querySelector("[data-agent-header]");
             const row = document.querySelector('[data-agent-row="${ctx.tabId}"]');
             const rail = document.querySelector('aside[aria-label="Agent details"] [data-rail-status]');
+            const railText = flat(rail) || null;
+            // the header leaves its context to the rail while its Overview is open (agentheader.tsx), so it is read with
+            // the rail folded for a moment
+            const { railVisibleAtom } = await mod("app/view/agents/railstore.ts");
+            globalStore.set(railVisibleAtom, false);
+            await until(() => document.querySelector("[data-agent-header] [data-header-model]") != null, 600);
+            const headerContext = flat(document.querySelector('[data-agent-header] [data-header-model] [title^="context:"]')) || null;
+            globalStore.set(railVisibleAtom, true);
             return {
                 status: status(),
                 usage: usage(),
                 header: flat(header?.querySelector("[data-agent-state-pill]")) || null,
-                headerContext: flat(header?.querySelector('[data-header-model] [title^="context:"]')) || null,
+                headerContext,
                 rowFound: row != null,
                 rowWaits: row?.hasAttribute("data-agent-waits") ?? null,
                 rowTint: row?.classList.contains("asking-tint") ?? null,
                 rowNote: flat(row?.querySelector("[data-agent-ask-note]")) || null,
-                rail: flat(rail) || null,
+                rail: railText,
             };`
         ).then((s) => ({ ...s, railTokens: /(\S+) in context/.exec(s.rail ?? "")?.[1] ?? null }));
 

@@ -22,7 +22,6 @@ import {
     hologramRetry,
     hologramSize,
     hologramWaitMs,
-    peekFromTop,
     petForm,
     scrollRoomAboveHologram,
     stepMix,
@@ -84,21 +83,6 @@ describe("scrollRoomAboveHologram", () => {
         for (const px of Object.values(HOLOGRAM_SIZE_PX)) {
             expect(scrollRoomAboveHologram(px)).toBeGreaterThanOrEqual(HOLOGRAM_BOTTOM_PX + px);
         }
-    });
-});
-
-describe("peekFromTop", () => {
-    const corner = { hologram: true, floating: false, inOffice: false, docked: false };
-
-    it("drops the peek from the top while Jarvis is the hologram in the window's corner", () => {
-        expect(peekFromTop(corner)).toBe(true);
-    });
-
-    it("keeps the peek by Jarvis everywhere else", () => {
-        expect(peekFromTop({ ...corner, hologram: false })).toBe(false);
-        expect(peekFromTop({ ...corner, floating: true })).toBe(false);
-        expect(peekFromTop({ ...corner, inOffice: true })).toBe(false);
-        expect(peekFromTop({ ...corner, docked: true })).toBe(false);
     });
 });
 

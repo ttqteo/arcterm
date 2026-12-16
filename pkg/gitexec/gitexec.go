@@ -20,8 +20,10 @@
 package gitexec
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -291,6 +293,48 @@ func Output(ctx context.Context, args ...string) (string, error) {
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+}
+
+// OutputCapped runs git with args and returns at most max bytes of its stdout. Past max it stops git and says cut, so a
+// read whose answer is cut anyway never waits for, or holds, the rest: a branch off an old base made `git diff` write
+// 213 MB over 30 s, of which the Changes tab keeps 2 MB. It never joins or shares a run, since its answer is a prefix
+// no other caller asked for. A failure is git's *exec.ExitError with stderr in it, as Output's is; git stopped by the
+// cap is no failure.
+func OutputCapped(ctx context.Context, max int, args ...string) (out string, cut bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	cmd := Command(ctx, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", false, err
+	}
+	if err := cmd.Start(); err != nil {
+		return "", false, err
+	}
+	var b bytes.Buffer
+	n, rerr := io.Copy(&b, io.LimitReader(stdout, int64(max)+1))
+	cut = n > int64(max)
+	if cut {
+		_ = cmd.Process.Kill()
+	}
+	werr := cmd.Wait()
+	if cut {
+		return b.String()[:max], true, nil
+	}
+	if werr != nil {
+		var ee *exec.ExitError
+		if errors.As(werr, &ee) {
+			ee.Stderr = stderr.Bytes()
+		}
+		return b.String(), false, werr
+	}
+	if rerr != nil {
+		return b.String(), false, rerr
+	}
+	return b.String(), false, nil
 }
 
 // run runs the flight's command line on a context that outlives its starter's cancel (others may be waiting) but

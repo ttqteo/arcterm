@@ -9,6 +9,7 @@ type ProjectCommands interface {
 	CreateProjectCommand(ctx context.Context, data CommandCreateProjectData) error
 	DeleteProjectCommand(ctx context.Context, data CommandDeleteProjectData) error
 	SetProjectClaudeAccountCommand(ctx context.Context, data CommandSetProjectClaudeAccountData) error // "" follows the active account
+	SetProjectDisplayCommand(ctx context.Context, data CommandSetProjectDisplayData) error             // the switcher's label and group
 	CreateWorktreeCommand(ctx context.Context, data CommandCreateWorktreeData) (CommandCreateWorktreeRtnData, error)
 	ListBranchesCommand(ctx context.Context, data CommandListBranchesData) (CommandListBranchesRtnData, error)
 	GitChangesCommand(ctx context.Context, data CommandGitChangesData) (*CommandGitChangesRtnData, error)
@@ -33,6 +34,13 @@ type CommandDeleteProjectData struct {
 type CommandSetProjectClaudeAccountData struct {
 	Name    string `json:"name"`
 	Account string `json:"account"` // a claude account id; "" follows the active account
+}
+
+// CommandSetProjectDisplayData sets both fields at once: "" clears one, and a Label equal to Name clears it too.
+type CommandSetProjectDisplayData struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Group string `json:"group"`
 }
 
 type CommandCreateWorktreeData struct {
@@ -76,6 +84,11 @@ type CommandGitChangesData struct {
 	// precedence over SessionStartTs and Ref; the response echoes the base in Ref and names the
 	// default branch in BaseBranch. No resolvable default falls through to the live HEAD diff.
 	BranchBase bool `json:"branchbase,omitempty"`
+	// BaseOnly, with BranchBase, answers only where the branch is measured from: Branch, IsRepo, Ref (the merge base)
+	// and BaseBranch, without listing the changes. The rail asks this while it shows the session's list, to offer the
+	// Branch view, and lists the branch only once that view is chosen: on a branch off an old base the list is
+	// thousands of files and a numstat of seconds.
+	BaseOnly bool `json:"baseonly,omitempty"`
 	// End, with Ref, lists only the commits in Ref..End. Branch and Head stay the checkout's.
 	End string `json:"end,omitempty"`
 	// CountsOnly, with Ref and End, answers only the list of Ref..End: Branch, Head and the upstream stay empty, which

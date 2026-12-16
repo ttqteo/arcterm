@@ -77,7 +77,7 @@ export function LandedClose({
                 data-run-landed-close={run.runId}
                 onClick={onClick}
                 title={title}
-                aria-label="Archive run"
+                aria-label="Close run"
                 className={`flex h-[16px] w-[16px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-success hover:bg-surface-hover ${FOCUS_RING}`}
             >
                 <Check size={12} strokeWidth={2.4} aria-hidden />
@@ -93,7 +93,7 @@ export function LandedClose({
             className={`flex flex-none cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border border-success/45 px-[9px] py-[3px] text-[12px] font-semibold text-success hover:border-success ${FOCUS_RING}`}
         >
             <Check size={14} strokeWidth={2.2} aria-hidden />
-            Archive run
+            Close run
             <span className="font-normal tabular-nums text-muted">· {tabIds.length} open</span>
         </button>
     );

@@ -85,6 +85,7 @@ import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
 import railBlocksScenarios from "./scenarios-rail-blocks.mjs";
 import subBlocksScenarios from "./scenarios-sub-blocks.mjs";
 import railModeScenarios from "./scenarios-rail-mode.mjs";
+import projectGroupsScenarios from "./scenarios-project-groups.mjs";
 import railPinnedScenarios from "./scenarios-rail-pinned.mjs";
 import agentStreamsScenarios from "./scenarios-agent-streams.mjs";
 import chatBgTasksScenarios from "./scenarios-chat-bg-tasks.mjs";
@@ -134,6 +135,7 @@ import laterSectionScenarios from "./scenarios-later-section.mjs";
 import laterSheetScenarios from "./scenarios-later-sheet.mjs";
 import chatVerdictHandoffScenarios from "./scenarios-chat-verdict-handoff.mjs";
 import chatCouncilScenarios from "./scenarios-chat-council.mjs";
+import chatNarrowScenarios from "./scenarios-chat-narrow.mjs";
 import chatSuggestCardScenarios from "./scenarios-chat-suggest-card.mjs";
 import sidebarReviewScenarios from "./scenarios-sidebar-review.mjs";
 import studyToggleScenarios from "./scenarios-study-toggle.mjs";
@@ -193,6 +195,7 @@ import kael1113PickScenarios from "./scenarios-kael1113-pick.mjs";
 import kael1113TimelineScenarios from "./scenarios-kael1113-timeline.mjs";
 import endedRowChangesScenarios from "./scenarios-ended-row-changes.mjs";
 import railChangesReviewScenarios from "./scenarios-rail-changes-review.mjs";
+import railChangesBigScenarios from "./scenarios-rail-changes-big.mjs";
 import kael1125LabelScenarios from "./scenarios-kael1125-label.mjs";
 import kael1125ViewsScenarios from "./scenarios-kael1125-views.mjs";
 import modalFocusHomeScenarios from "./scenarios-modal-focus-home.mjs";
@@ -29370,6 +29373,47 @@ const launcherResume = {
             JSON.stringify({ newFooter, picked: s.footer })
         );
 
+        // a second account with a long email puts the account picker beside the crumbs: the title row's parts truncate,
+        // none is drawn over the next, and the footer's routes and buttons fit on one line
+        const longEmail = "verify.launcher.long.account.name@example.com";
+        await agentPageFixtures.agentPage(
+            h,
+            `const R = await mod("app/view/agents/ratelimitstore.ts");
+            window.__launcherResumePrevIdentity = globalStore.get(R.claudeIdentityAtom);
+            globalStore.set(R.claudeIdentityAtom, { ...window.__launcherResumePrevIdentity, loginEmail: ${JSON.stringify(longEmail)}, accounts: [{ id: "averify", label: ${JSON.stringify(longEmail)} }] });
+            return true;`
+        );
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('button[data-launcher-footer="account"]')`, 3000);
+        await polishNap(200);
+        const fit = await h.ev(`(() => {
+            const d = ${LAUNCHER};
+            const q = (sel) => d.querySelector(sel);
+            const edge = (el) => {
+                const r = el?.getBoundingClientRect();
+                return r == null ? null : { l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height) };
+            };
+            const routes = q('[data-launcher-routes]');
+            return {
+                title: [q('h2'), q('[data-launcher-crumb="start"]'), q('[data-launcher-crumb="project"]'), q('button[data-launcher-footer="account"]'), q('[data-launcher-model]'), q('[aria-label="Close"]')].map(edge),
+                routesCut: routes.scrollWidth - routes.clientWidth,
+                footer: [routes, q('[data-launcher-back]'), q('[data-launcher-primary]')].map(edge),
+            };
+        })()`);
+        await h.shot("cdp-shots/launcher-resume-2b-long-account.png");
+        await agentPageFixtures.agentPage(
+            h,
+            `const R = await mod("app/view/agents/ratelimitstore.ts");
+            globalStore.set(R.claudeIdentityAtom, window.__launcherResumePrevIdentity);
+            delete window.__launcherResumePrevIdentity;
+            return true;`
+        );
+        const inOrder = (parts) => parts.every((p, i) => p != null && p.r > p.l && (i === 0 || p.l >= parts[i - 1].r));
+        rec(
+            "1f. with a long account name no part of the step's title row is drawn over another, and the footer's routes and buttons are whole, each on one line",
+            inOrder(fit.title) && fit.title[0].h < 30 && inOrder(fit.footer) && fit.routesCut <= 0 && fit.footer[1].h < 40 && fit.footer[2].h < 40,
+            JSON.stringify(fit)
+        );
+
         const cmdShown = await launcherOpenCommand(h);
         s = await state();
         rec(
@@ -35513,20 +35557,30 @@ const brainstormMode = {
             { ...bsBrief(s1), talk: s1.talk, terminal: s1.terminal, phase: s1d.phase, progress: s1d.progress, question: s1.question, skipNote: s1.skipNote, reviewShown: s1d.reviewShown, guessFor: s1.guessFor, designBtn: s1.designBtn, folds: folds1, track: s1.track }
         );
         const asked1 = bsPart(s1d, "intent");
+        // the design's own column lists Decided so far, so the tab's fold of it is closed while the design is open
+        await polishNap(400);
+        const foldsOver = await bsFolds(h);
         rec(
-            "1b. The design opens over the terminal from the tab's Open the design: its one part Asked now · question 1, More parts appear, Close the design",
+            "1b. The design opens over the terminal from the tab's Open the design: its one part Asked now · question 1, More parts appear, Close the design; the tab's Decided so far fold closes, the design's column showing it",
             opened1 &&
                 s1d.back === "Close the design" &&
                 s1d.text.includes("More parts appear as the conversation finds them.") &&
                 s1d.parts.length === 1 &&
                 asked1?.state === "asked" &&
                 asked1.text.includes("Asked now · question 1") &&
-                asked1.text.includes("Written from your answer to question 1."),
-            { opened1, back: s1d.back, parts: s1d.parts }
+                asked1.text.includes("Written from your answer to question 1.") &&
+                folds1.decided?.expanded === "true" &&
+                foldsOver.decided?.expanded === "false",
+            { opened1, back: s1d.back, parts: s1d.parts, foldsBefore: folds1, foldsOver }
         );
         const closed1 = await bsCloseDesign(h);
         const s1c = await bsUntil(h, ctx, (s) => s.view == null && s.terminal === true && s.question.includes(BS_Q1.text), 3000);
-        rec("1c. Close the design leaves it: the terminal is the center again and the tab still shows question 1", closed1 && s1c.ok, { closed1, view: s1c.view, terminal: s1c.terminal });
+        const foldsBack = await bsFolds(h);
+        rec(
+            "1c. Close the design leaves it: the terminal is the center again, the tab still shows question 1 and its Decided so far fold is open again",
+            closed1 && s1c.ok && foldsBack.decided?.expanded === "true",
+            { closed1, view: s1c.view, terminal: s1c.terminal, foldsBack }
+        );
         ctx.agentName = (await h.ev(BS_ROW_READ))?.name ?? "";
 
         // 2. mid-conversation
@@ -45485,7 +45539,7 @@ const CONSUMERS_STOP_WORKER =
     "Stop worker t-3 of run 85548d0b? Its task stops and is not retried; tasks after it wait until you Retry or Skip it in the run.";
 // → Sonnet on a working worker re-runs its task on Sonnet (sonnetRerunMessage): /model would wait for its turn
 const CONSUMERS_SONNET_RERUN = "Re-run worker t-3 of run 85548d0b on Sonnet?";
-// Archive's confirm (archiveAgentMessage): its words depend on the agent's state, so the dialog is found by the quoted name
+// Close's confirm (closeAgentMessage): its words depend on the agent's state, so the dialog is found by the quoted name
 const CONSUMERS_STOP_MINE = `"${CONSUMERS_MINE}"`;
 const CONSUMERS_STOP_LIVE = `"${CONSUMERS_LIVE}"`;
 
@@ -45806,7 +45860,7 @@ const consumersPopover = {
         await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_MINE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Cancel"))?.click()`);
         const cancelled = await polishWaitFor(h, `!${consumersDialogExpr(CONSUMERS_STOP_MINE)} && !!${consumersRowExpr("fx-consumers-mine")}`, 3000);
         rec(
-            "9. Stop on an agent you opened asks the Archive confirm; Cancel keeps it",
+            "9. Stop on an agent you opened asks the Close confirm; Cancel keeps it",
             mineConfirm && cancelled,
             JSON.stringify({ mineConfirm, cancelled })
         );
@@ -45907,14 +45961,14 @@ const consumersPopover = {
         await polishWaitFor(h, `!!${consumersRowExpr(ctx.liveTabId)}`, 5000);
         await h.ev(`${consumersRowExpr(ctx.liveTabId)}?.querySelector("[data-consumer-stop]")?.click()`);
         const liveConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_LIVE)}`, 3000);
-        await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_LIVE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Archive"))?.click()`);
+        await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_LIVE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Close"))?.click()`);
         const liveTabOpen = async () =>
             (await h.rpc("workspacelist", null)).some((w) => (w.workspacedata?.tabids ?? []).includes(ctx.liveTabId));
         let liveGone = false;
         for (let i = 0; i < 25 && !(liveGone = !(await liveTabOpen())); i++) await settle(200);
         if (liveGone) ctx.liveTabClosed = true;
         rec(
-            "18. Stop on a live agent asks the Archive confirm, and Archive ends it: its tab leaves the workspace",
+            "18. Stop on a live agent asks the Close confirm, and Close ends it: its tab leaves the workspace",
             liveConfirm && liveGone,
             JSON.stringify({ liveConfirm, liveGone, tab: ctx.liveTabId })
         );
@@ -46156,7 +46210,7 @@ const consumersClosePicked = {
         rec("2. hovering a row shows its tick and only its", hover.idle && !hover.work, JSON.stringify({ at, ...hover }));
 
         await h.ev(`${cpProjectTick("notes")}?.click()`);
-        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 1 agent")`, 2000);
+        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 1 agent")`, 2000);
         const notes = await h.ev(`({
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z3: ${cpTick("fx-cp-z3")}?.getAttribute("aria-checked"),
@@ -46173,7 +46227,7 @@ const consumersClosePicked = {
         );
 
         await h.ev(`${CP_SLEEP_TICK}?.click()`);
-        const allSleeping = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 3 agents")`, 2000);
+        const allSleeping = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 3 agents")`, 2000);
         const picked = await h.ev(`({
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z2: ${cpTick("fx-cp-z2")}?.getAttribute("aria-checked"),
@@ -46184,14 +46238,14 @@ const consumersClosePicked = {
         })`);
         await h.shot("cdp-shots/consumers-close-picked-sleeping.png");
         rec(
-            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Archive 3 agents",
+            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Close 3 agents",
             allSleeping && picked.z1 === "true" && picked.z2 === "true" && picked.z3 === "true" && picked.head === "true" &&
                 picked.shown === 5 && /3 selected/.test(picked.bar ?? ""),
             JSON.stringify(picked)
         );
 
         await h.ev(`${cpTick("fx-cp-work")}?.click()`);
-        const withWork = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 4 agents · 1 working")`, 2000);
+        const withWork = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 4 agents · 1 working")`, 2000);
         await h.ev(`document.querySelector("[data-consumers-close-picked]")?.click()`);
         const asked = await polishWaitFor(h, `!!${consumersDialogExpr("Lumen is working")}`, 2000);
         await h.shot("cdp-shots/consumers-close-picked-confirm.png");
@@ -46206,9 +46260,9 @@ const consumersClosePicked = {
         );
 
         await h.ev(`${cpTick("fx-cp-work")}?.click()`);
-        await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 3 agents")`, 2000);
+        await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 3 agents")`, 2000);
         await h.ev(`document.querySelector("[data-consumers-close-picked]")?.click()`);
-        const toast = await polishWaitFor(h, consumersToastExpr("Archived 3 agents"), 3000);
+        const toast = await polishWaitFor(h, consumersToastExpr("Closed 3 agents"), 3000);
         const calls = await closed();
         const after = await h.ev(`({ bar: !!${CP_BAR}, dialog: !!${consumersDialogExpr("Closing stops")} })`);
         rec(
@@ -46427,11 +46481,11 @@ const agentSleep = {
         );
         rec(
             "1b. the sleeping row holds a hidden × named for it; the awake row has none",
-            row.close?.label === `Archive ${AS_SLEEPING_NAME}` && row.close?.opacity === "0" && !row.awakeClose,
+            row.close?.label === `Close ${AS_SLEEPING_NAME}` && row.close?.opacity === "0" && !row.awakeClose,
             JSON.stringify({ close: row.close, awakeClose: row.awakeClose })
         );
 
-        // 1c. hovered, the row shows its ×; a click asks first (Archive agent), and Escape leaves the agent where it was
+        // 1c. hovered, the row shows its ×; a click asks first (Close agent), and Escape leaves the agent where it was
         const AS_CLOSE = `document.querySelector('[data-agent-sleep-close="${AS_SLEEPING_ID}"]')`;
         const slBox = await h.ev(`(() => {
             const r = ${asRow(AS_SLEEPING_ID)}?.getBoundingClientRect();
@@ -46455,7 +46509,7 @@ const agentSleep = {
                 return { inside: r.left >= n.left - 0.5 && r.right <= n.right + 0.5, close: Math.round(r.right), box: Math.round(n.right) };
             })()`);
             await h.ev(`${AS_CLOSE}?.click()`);
-            const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Archive agent")`;
+            const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Close agent")`;
             closeAsked = await polishWaitFor(h, dialogUp, 3000);
             await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
             await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -58718,14 +58772,39 @@ const capacityWarn = {
 // dev hooks in harnessupdatestore.ts stand in a newer release for claude, each update state, and an empty install list.
 // The app bar at a 1000px window: every part fits inside it, so the window's own buttons stay on screen. On 2026-11-05
 // the usage meters (5h and wk bars, the countdown) pushed Close past the right edge and "All projects" wrapped onto two
-// lines. Below 1200px the meters keep their label and percent only (usagemeters.tsx).
+// lines. Below 1536px the meters keep their label and percent only (usagemeters.tsx). On 2026-12-16 a 1366px window (1242
+// CSS px at the app's 1.1 zoom) lost Close again and the search shrank to its chip: the bar went compact only below
+// 1200px. So the widths between are walked too, in CSS px (the page's own width, the zoom taken out), with a saved plan
+// reading so the meters draw.
 const APP_BAR_NARROW = { width: 1000, height: 950, deviceScaleFactor: 1, mobile: false };
+const APP_BAR_WIDTHS = [1200, 1242, 1366, 1535, 1536];
+// the search keeps at least its icon and a few words
+const APP_BAR_SEARCH_MIN = 150;
 const appBarNarrow = {
     name: "app-bar-narrow",
     surface: "agent",
     async arrange(h) {
+        const prevRate = await h.ev(`localStorage.getItem("wave:ratelimits")`);
+        const now = Date.now();
+        const nowSec = Math.floor(now / 1000);
+        const rate = {
+            "claude:default": {
+                fivehourpct: 5,
+                fivehourreset: nowSec + 4.5 * 3600,
+                weekpct: 80,
+                weekreset: nowSec + 14 * 3600,
+                capturedAt: now,
+            },
+        };
+        await h.ev(`localStorage.setItem("wave:ratelimits", ${JSON.stringify(JSON.stringify(rate))})`);
+        // the snapshot seeds an atom at module load
+        await ahReload(h);
         await h.cdp("Emulation.setDeviceMetricsOverride", APP_BAR_NARROW);
-        return {};
+        return { prevRate };
+    },
+    async teardown(h, ctx) {
+        await h.ev(restoreStorageKey("wave:ratelimits", ctx.prevRate));
+        await ahReload(h);
     },
     async assert(h) {
         const steps = [];
@@ -58765,6 +58844,39 @@ const appBarNarrow = {
             step: "the usage meters, when there are any, show no bar at this width (label and percent only)",
             ok: bar != null && (bar.meters == null || bar.bars === 0),
             detail: JSON.stringify({ meters: bar?.meters, bars: bar?.bars }),
+        });
+        const walked = [];
+        // the app's zoom: the override is in window px, the bar's breakpoints in CSS px
+        const zoom = APP_BAR_NARROW.width / bar.width;
+        for (const width of APP_BAR_WIDTHS) {
+            await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
+            await h.ev(`new Promise((r) => setTimeout(r, 400))`);
+            walked.push(
+                await h.ev(`(() => {
+                    const bar = document.querySelector("[data-app-bar]");
+                    const search = bar.querySelector("[data-xmas-post]");
+                    const meters = bar.querySelector("[data-usage-meters]");
+                    return {
+                        width: window.innerWidth,
+                        overflow: bar.scrollWidth - bar.clientWidth,
+                        lastRight: Math.round(Math.max(...[...bar.querySelectorAll("button")].map((b) => b.getBoundingClientRect().right))),
+                        search: Math.round(search.getBoundingClientRect().width),
+                        searchSpill: search.scrollWidth - search.clientWidth,
+                        meters: meters ? meters.textContent.replace(/\\s+/g, " ").trim() : null,
+                    };
+                })()`)
+            );
+            if (width === 1242) await h.shot("cdp-shots/app-bar-1242.png");
+        }
+        steps.push({
+            step: "from 1200 to 1536 CSS px, with the plan meters drawn, every button ends inside the window",
+            ok: walked.every((w) => w.meters != null && w.overflow <= 0 && w.lastRight <= w.width),
+            detail: JSON.stringify(walked),
+        });
+        steps.push({
+            step: `at those widths the search keeps ${APP_BAR_SEARCH_MIN}px or more and nothing spills out of it`,
+            ok: walked.every((w) => w.search >= APP_BAR_SEARCH_MIN && w.searchSpill <= 0),
+            detail: JSON.stringify(walked.map((w) => [w.width, w.search, w.searchSpill])),
         });
         return steps;
     },
@@ -63640,6 +63752,35 @@ const jarvisHide = {
             JSON.stringify({ atRest, hovered, rightMenu })
         );
 
+        // 1c. the peek rises from the hologram: it stands just above it, its right edges in line, and opens over several
+        // frames rather than in one
+        const rise = await h.ev(`(async () => {
+            const holo = document.querySelector("[data-pet-hologram]");
+            const seen = new Set();
+            holo.click();
+            const start = performance.now();
+            while (performance.now() - start < 1200) {
+                await new Promise((r) => requestAnimationFrame(r));
+                const box = document.querySelector("[data-pet-peek]")?.parentElement;
+                if (box) seen.add(getComputedStyle(box).opacity);
+            }
+            const panel = document.querySelector("[data-pet-peek]")?.parentElement?.getBoundingClientRect();
+            const anchor = holo.getBoundingClientRect();
+            if (!panel) return null;
+            return {
+                gap: Math.round(anchor.top - panel.bottom),
+                rightOff: Math.round(anchor.right - panel.right),
+                top: Math.round(panel.top),
+                opacities: seen.size,
+            };
+        })()`);
+        await h.shot("cdp-shots/jarvis-hide-0b-peek.png");
+        rec(
+            "1c. a click on the corner hologram opens the peek just above it, in line with its right edge, over several frames",
+            rise != null && rise.gap >= 0 && rise.gap <= 24 && Math.abs(rise.rightOff) <= 12 && rise.top >= 0 && rise.opacities > 2,
+            JSON.stringify(rise)
+        );
+
         // 2. a click opens the peek, and its header's Hide opens a menu: an hour, till 8:00, and a box for a typed time
         const menuUp = await jhOpenHide(h);
         const rows = await h.ev(jhMenuRows);
@@ -63962,13 +64103,13 @@ const jobqueueRunTag = {
 // --- tree-multi-close: Close on the Agent tree's multi-selection. agent-tree-rail's fixture roster (a run's lead, two
 // askers, a scribe here made working) with the lead focused; Ctrl/Cmd+click picks rows, and the right-click menu of a
 // picked row offers one Close for them all, the picked lead's run whole (docs/superpowers/specs/
-// 2026-11-29-bulk-close-runs-design.md): "Archive 1 run and 2 agents". The confirm is only read and cancelled: the
+// 2026-11-29-bulk-close-runs-design.md): "Close 1 run and 2 agents". The confirm is only read and cancelled: the
 // fixture's tabs are not real, so nothing is closed. A pick turns select mode on: the select bar heads the tree, every
 // row shows its checkbox, Done or Escape leaves it, and a row's checkbox (shown on hover) picks that row alone.
 const TMC_TREE = `document.querySelector("[data-agent-tree]")`;
 const tmcRow = (id) => `${TMC_TREE}?.querySelector('[data-agent-row="${id}"]')`;
 // the picked lead's run (its lead alone open, working) and the wave asker and the scribe (made working)
-const TMC_CLOSE = "Archive 1 run and 2 agents · 2 working";
+const TMC_CLOSE = "Close 1 run and 2 agents · 2 working";
 
 const treeMultiClose = {
     name: "tree-multi-close",
@@ -64058,13 +64199,13 @@ const treeMultiClose = {
             const open2 = await polishWaitFor(h, menuOpen, 3000);
             const menu2 = await h.ev(`(() => {
                 const items = [...document.querySelectorAll("[data-context-menu] [data-menu-item]")];
-                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Archive 1 run"));
+                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Close 1 run"));
                 return { items: items.map((el) => el.getAttribute("data-menu-item")), close: close?.textContent.trim() ?? null };
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-menu.png");
             rec(
-                "2. the picked row's menu offers `Archive 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
+                "2. the picked row's menu offers `Close 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
                 c2 && open2 && menu2.items.includes(TMC_CLOSE) && !/in a run stay/.test(menu2.close ?? ""),
                 { c2, open2, menu2 }
             );
@@ -64076,18 +64217,18 @@ const treeMultiClose = {
                 el?.click();
                 return !!el;
             })()`);
-            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, 3000);
+            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
             const dialog3 = await h.ev(`(() => {
-                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Archive runs"));
+                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close runs"));
                 return d ? { text: d.textContent.replace(/\\s+/g, " ").trim(), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) } : null;
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-confirm.png");
             await escape();
-            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, 3000);
+            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
             const picked3 = await picked();
             rec(
-                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Archive 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
+                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Close 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
                 pressed3 &&
                     asked3 &&
                     /idle scribe and .+ are working, and ".+" is still going/.test(dialog3?.text ?? "") &&
@@ -64097,7 +64238,7 @@ const treeMultiClose = {
                 { pressed3, asked3, dialog3, gone3, picked3 }
             );
 
-            // 4. a row's menu with no multi-selection has no Close N (one row's own menu has Archive). Done leaves select
+            // 4. a row's menu with no multi-selection has no Close N (one row's own menu has Close). Done leaves select
             // mode first: in it a plain click picks
             const done4 = await h.ev(`(() => { const b = document.querySelector("[data-agent-select-done]"); b?.click(); return !!b; })()`);
             const barGone4 = await polishWaitFor(h, `!document.querySelector("[data-agent-select-bar]")`, 3000);
@@ -64106,11 +64247,35 @@ const treeMultiClose = {
             const c4 = await clickRow("fx-ask-siem", { button: "right" });
             const open4 = await polishWaitFor(h, menuOpen, 3000);
             const menu4 = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((el) => el.getAttribute("data-menu-item"))`);
+            // hovered, More opens its submenu, which stays inside the window
+            const more4 = await h.ev(caCenter(`document.querySelector("[data-agent-menu-more]")`));
+            if (more4 != null) {
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(more4.x), y: Math.round(more4.y) });
+            }
+            await polishWaitFor(h, `!!document.querySelector("[data-context-submenu]")`, 3000);
+            await polishNap(300);
+            const sub4 = await h.ev(`(() => {
+                const sub = document.querySelector("[data-context-submenu]");
+                const r = sub?.getBoundingClientRect();
+                return r == null ? null : {
+                    items: [...sub.querySelectorAll("[data-menu-item]")].map((el) => el.getAttribute("data-menu-item")),
+                    fits: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+                };
+            })()`);
+            await h.shot("cdp-shots/tree-agent-menu-more.png");
             await escape();
             rec(
-                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Archive and no Archive N agents",
-                done4 && barGone4 && c4 && open4 && menu4.includes("Archive") && !menu4.some((x) => /^Archive \d+ agents/.test(x ?? "")),
+                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Close and no Close N agents",
+                done4 && barGone4 && c4 && open4 && menu4.includes("Close") && !menu4.some((x) => /^Close \d+ agents/.test(x ?? "")),
                 { done4, barGone4, c4, open4, menu4 }
+            );
+            rec(
+                "4b. that row's menu ends with More then Close, with no Duplicate, copy or Delete at its first level; More opens them inside the window, Delete last when the agent has one",
+                menu4.slice(-2).join() === "More,Close" &&
+                    !menu4.some((x) => ["Duplicate", "Copy name", "Copy id", "Delete"].includes(x)) &&
+                    sub4?.fits === true &&
+                    ["Duplicate,Copy name,Copy id", "Duplicate,Copy name,Copy id,Delete"].includes(sub4.items.join()),
+                { menu4, sub4 }
             );
 
             // 5. a row's checkbox shows on hover and picks that row alone (the focused row is not seeded); Escape leaves
@@ -68742,7 +68907,7 @@ const servicesTree = {
 };
 
 // --- services-rail: a service pinned to the nav rail opens as the app surface (spec 2026-10-20-rail-apps-design.md;
-// boards RailAppSurface and RailAppCrashed). The page is the same frame Agent shows, moved over the surface's slot and
+// boards RailAppSurface and RailAppCrashed) from a terminal, and on the details rail's App tab from an agent (4b). The page is the same frame Agent shows, moved over the surface's slot and
 // back without a reload; a crashed service shows the card and a sleeping one (a Stop on screen, or a pin not yet shown) the
 // waiting card, which showing the app ends; the rail holds three, in the person's order, and keeps only the icon on a
 // narrow window. Surface-scoped queries read inside [data-app-surface]: the Agent surface stays mounted under it, with its
@@ -68945,14 +69110,17 @@ const servicesRail = {
         const logSurface = await h.activeSurfaceLabel();
         rec("3. Log opens Agent with svc-ok's terminal focused in its Log view", logged && inLog && logSurface === "Agent", JSON.stringify({ logged, inLog, logSurface }));
 
-        // 4. Stop leaves the app asleep on screen: the waiting card, no stopped card; the header's Start brings the page back
+        // 4. Stop leaves the app stopped on screen (wavesrv's Off): the stopped card with its Start, no waiting card, and
+        // its pin no dot; the header's Start brings the page back
         await ttMouse(h, RAIL_ITEM("svc-ok"));
         await polishWaitFor(h, railSurfaceUp("svc-ok"), 8000);
         const stoppedClick = await ttClick(h, '[data-app-surface="svc-ok"] [data-app-stop]');
         const asleep4 = await svcWait(h, { "svc-ok": "sleeping" }, 15000);
-        const cardUp = await polishWaitFor(h, `!!document.querySelector('[data-app-surface="svc-ok"] [data-app-waiting]')`, 15000);
-        const waitTitle = await h.ev(railSurfaceText("svc-ok", "[data-app-waiting]"));
-        const noCard = await h.ev(`!document.querySelector('[data-app-surface="svc-ok"] [data-app-card]')`);
+        const cardUp = await polishWaitFor(h, `!!document.querySelector('[data-app-surface="svc-ok"] [data-app-card]')`, 15000);
+        const cardText = await h.ev(railSurfaceText("svc-ok", "[data-app-card]"));
+        const cardStart = await h.ev(`!!document.querySelector('[data-app-surface="svc-ok"] [data-app-card-action="start"]')`);
+        const noWaiting = await h.ev(`!document.querySelector('[data-app-surface="svc-ok"] [data-app-waiting]')`);
+        const stoppedDot = await h.ev(`document.querySelector(${JSON.stringify(RAIL_ITEM("svc-ok") + " [data-nav-app-dot]")})?.getAttribute("data-nav-app-dot") ?? null`);
         // its surface stays on screen, so nothing starts it again
         await polishNap(2000);
         const stillAsleep4 = (await status())["svc-ok"]?.state === "sleeping";
@@ -68962,18 +69130,88 @@ const servicesRail = {
         const back = await svcWait(h, { "svc-ok": "running" }, 30000);
         const pageBack = await polishWaitFor(h, `(${railFrameExpr(slotSel)}).shown === "true"`, 15000);
         rec(
-            "4. Stop leaves svc-ok asleep with the waiting card `svc-ok is asleep` and no stopped card, and the header's Start brings the page back",
+            "4. Stop leaves svc-ok with the stopped card `svc-ok is stopped` and its Start, no waiting card and no dot on its pin, and the header's Start brings the page back",
             stoppedClick &&
                 asleep4.ok &&
                 cardUp &&
-                waitTitle === "svc-ok is asleep" &&
-                noCard &&
+                cardText.startsWith("svc-ok is stopped") &&
+                cardStart &&
+                noWaiting &&
+                stoppedDot === null &&
                 stillAsleep4 &&
                 startBtn &&
                 back.ok &&
                 pageBack,
-            JSON.stringify({ stoppedClick, asleep4: asleep4.ok, cardUp, waitTitle, noCard, stillAsleep4, startBtn, back: back.ok, pageBack })
+            JSON.stringify({ stoppedClick, asleep4: asleep4.ok, cardUp, cardText, cardStart, noWaiting, stoppedDot, stillAsleep4, startBtn, back: back.ok, pageBack })
         );
+
+        // 4b. with an agent in focus (it has a details rail; a terminal has none, and the steps around this one open the
+        // pin full size from one) the pin opens on the rail's App tab beside the agent, the page over the tab's slot at no
+        // less than the rail's wide min-width and the pin pressed; Open full size takes it to the surface, Agent brings it
+        // back to the rail, and the tab's x closes it
+        const prevRailVisible = await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`);
+        const railSlot = '[data-app-place="rail"] [data-app-slot]';
+        let inRailStep = {};
+        try {
+            await h.goto("agent");
+            const agentFocused =
+                (await ttMouse(h, `[data-agent-row="${TT_AGENT_ID}"]`)) && (await polishWaitFor(h, `(${TT_CENTRE}) === "agent"`, 8000));
+            await ttMouse(h, RAIL_ITEM("svc-ok"));
+            const inRail = await polishWaitFor(
+                h,
+                `!!document.querySelector('[data-rail-tab="app"][aria-selected="true"]') && (${railFrameExpr(railSlot)}).shown === "true" && (${railFrameExpr(railSlot)}).slot?.[2] > 0`,
+                8000
+            );
+            await polishNap(500);
+            const railFrame = await h.ev(railFrameExpr(railSlot));
+            const railSurface = await h.activeSurfaceLabel();
+            const centre = await h.ev(TT_CENTRE);
+            const pressed = await h.ev(`document.querySelector(${JSON.stringify(RAIL_ITEM("svc-ok"))}).className.includes("text-accent-soft")`);
+            const widths = await h.ev(`(() => {
+                const w = (sel) => Math.round(document.querySelector(sel)?.getBoundingClientRect().width ?? 0);
+                return { pane: w('[data-app-place="rail"]'), header: w("[data-agent-header]"), window: window.innerWidth };
+            })()`);
+            await h.shot("cdp-shots/services-rail-in-details-rail.png");
+            await ttClick(h, '[data-app-place="rail"] [data-app-full]');
+            const surfaceSlot = '[data-app-place="surface"] [data-app-slot]';
+            const full = await polishWaitFor(
+                h,
+                `!!document.querySelector('[data-app-place="surface"][data-app-surface="svc-ok"]') && (${railFrameExpr(surfaceSlot)}).shown === "true"`,
+                8000
+            );
+            await h.goto("agent");
+            const backInRail = await polishWaitFor(h, `(${railFrameExpr(railSlot)}).shown === "true" && (${railFrameExpr(railSlot)}).slot?.[2] > 0`, 8000);
+            await ttClick(h, "[data-rail-app-close]");
+            const closed = await polishWaitFor(
+                h,
+                `!document.querySelector('[data-rail-tab="app"]') && !document.querySelector("[data-app-place]") && !document.querySelector("[data-app-frame-shown]")`,
+                5000
+            );
+            inRailStep = { agentFocused, inRail, railFrame, railSurface, centre, pressed, widths, full, backInRail, closed };
+        } finally {
+            await h.ev(
+                prevRailVisible == null
+                    ? `localStorage.removeItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`
+                    : `localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, ${JSON.stringify(prevRailVisible)})`
+            );
+        }
+        const r4b = inRailStep;
+        rec(
+            "4b. with an agent in focus the pin opens on its details rail's App tab beside it, at least 360px wide, pressed; Open full size and back keep it, and the tab's x closes it",
+            r4b.agentFocused === true &&
+                r4b.inRail === true &&
+                railOver(r4b.railFrame) &&
+                r4b.railSurface === "Agent" &&
+                r4b.centre === "agent" &&
+                r4b.pressed === true &&
+                r4b.widths.pane >= 359 &&
+                r4b.full === true &&
+                r4b.backInRail === true &&
+                r4b.closed === true,
+            JSON.stringify(r4b)
+        );
+        // the steps after this one open the pins from svc-ok's terminal, which has no details rail: full size
+        await svcClickRow(h, "svc-ok", okTab);
 
         // 5. a crashed pin: the red dot, the card, the log
         const pinnedCrash = await railPinFromTree(h, "svc-crash");
@@ -69025,10 +69263,12 @@ const servicesRail = {
         const sleepPage = await polishWaitFor(h, `(${railFrameExpr(slotSel)}).shown === "true"`, 15000);
         await polishNap(500);
         const sleepFrame = await h.ev(railFrameExpr(slotSel));
+        // once it runs its pin says it is live: the green dot
+        const liveDot = await polishWaitFor(h, `document.querySelector(${JSON.stringify(RAIL_ITEM("svc-sleep") + " [data-nav-app-dot]")})?.getAttribute("data-nav-app-dot") === "live"`, 5000);
         rec(
-            "6. a sleeping pin (made from its Setup → Tools page, it has no tree row) has no dot and reads `sleeping`; opening it shows the waiting card, then the page over the surface's slot",
-            asleep && noRow && pinnedSleep && sleepDot === null && sleepTitle === "svc-sleep: sleeping" && stillAsleep && waiting && woke.ok && sleepPage && railOver(sleepFrame),
-            JSON.stringify({ asleep, noRow, pinnedSleep, sleepDot, sleepTitle, stillAsleep, waiting, woke: woke.ok, sleepPage, sleepFrame })
+            "6. a sleeping pin (made from its Setup → Tools page, it has no tree row) has no dot and reads `sleeping`; opening it shows the waiting card, then the page over the surface's slot, and its pin the green live dot",
+            asleep && noRow && pinnedSleep && sleepDot === null && sleepTitle === "svc-sleep: sleeping" && stillAsleep && waiting && woke.ok && sleepPage && railOver(sleepFrame) && liveDot,
+            JSON.stringify({ asleep, noRow, pinnedSleep, sleepDot, sleepTitle, stillAsleep, waiting, woke: woke.ok, sleepPage, sleepFrame, liveDot })
         );
 
         // 7. the rail is full: a fourth is refused in the menu
@@ -82171,6 +82411,7 @@ export const SCENARIOS = [
     ...kael1113PickScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...endedRowChangesScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...railChangesReviewScenarios(RCR_KIT),
+    ...railChangesBigScenarios(RCR_KIT),
     ...kael1125LabelScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1125ViewsScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...codeImageZoomScenarios(CODE_KIT),
@@ -82202,6 +82443,7 @@ export const SCENARIOS = [
     ...railBlocksScenarios(RT_KIT),
     ...subBlocksScenarios(RT_KIT),
     ...railModeScenarios(RT_KIT),
+    ...projectGroupsScenarios(RT_KIT),
     ...railPinnedScenarios(RT_KIT),
     ...agentStreamsScenarios(RT_KIT),
     ...chatBgTasksScenarios(RT_KIT),
@@ -82282,6 +82524,7 @@ export const SCENARIOS = [
     ...brainstormNarrowScenarios(CBR_KIT),
     ...chatVerdictHandoffScenarios(CBR_KIT),
     ...chatCouncilScenarios(CR_KIT),
+    ...chatNarrowScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),
     ...sidebarReviewScenarios(CR_KIT),
     ...studyToggleScenarios(CR_KIT),
