@@ -12,10 +12,13 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast: (...a: unknown[]) => pushToast(...a) }));
 vi.mock("./briefingstore", async () => {
     const { atom } = await import("jotai");
+    const state = atom({ snapshot: null, loading: false, error: null });
     return {
         loadBriefingAsync: () => loadBriefing(),
         stateRpcTimeoutMs: 1000,
-        briefingStateAtom: atom({ snapshot: null, loading: false, error: null }),
+        briefingStateAtom: state,
+        fetchedBriefingStateAtom: state,
+        fetchedArchivedAtom: atom({ efforts: [], askedAt: 0 }),
     };
 });
 

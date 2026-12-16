@@ -26,7 +26,7 @@ import { contextMenuAtom, ContextMenuModel } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
 import * as WOS from "@/app/store/wos";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
-import { briefingStateAtom, loadBriefingIfNone } from "@/app/view/jarvis/briefingstore";
+import { briefingStateAtom, fetchedBriefingStateAtom, loadBriefingIfNone } from "@/app/view/jarvis/briefingstore";
 import { openTarget, peekTarget } from "@/app/view/jarvis/openref";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
@@ -5204,14 +5204,15 @@ const effortSummariesAtom = selectAtom(briefingStateAtom, (s) => s.snapshot?.sta
 // What the links' prune (syncBlockLinks) reads, as strings so the tree redraws for it only when a block could change:
 // the roster, one line per agent with the two things that decide its block (its session and its initiative:
 // agentblocks.ts blockKeyOf); and the oids of the initiatives the Brief last loaded, sorted, one per line, or null while
-// the Brief has not loaded them in full (sources.efforts), when no initiative's link may be pruned.
+// the Brief has not loaded them in full (sources.efforts), when no initiative's link may be pruned. As the server gave
+// them: a link is not given up for an archive it may still refuse.
 const blockRosterKeyAtom = atom((get) =>
     get(devRosterAtom)
         .map((a) => `${laterKey(a.transcriptPath) ?? ""}\t${a.effortId ?? ""}`)
         .join("\n")
 );
 const blockEffortsKeyAtom = atom((get): string | null => {
-    const state = get(briefingStateAtom).snapshot?.state;
+    const state = get(fetchedBriefingStateAtom).snapshot?.state;
     return state?.sources?.efforts === true ? [...effortTitleMap(state.efforts).keys()].sort().join("\n") : null;
 });
 
