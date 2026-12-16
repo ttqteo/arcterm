@@ -46,6 +46,8 @@ const restore = (h, names) =>
     AC.agentPage(h, `const { RpcApi } = await mod("app/store/wshclientapi.ts"); for (const n of ${q(names)}) delete RpcApi[n]; return true;`);
 
 const TITLE = "verify-initiative-press";
+// a second pinned card, so the grid outlives the one that leaves and its way out is drawn
+const COMPANION = "verify-initiative-companion";
 const HELD = ["EffortMutateCommand", "EffortPinCommand", "JarvisStateCommand"];
 
 export default function (kit) {
@@ -62,6 +64,9 @@ export default function (kit) {
             const ctx = {};
             try {
                 await briefDeleteEfforts(h, TITLE);
+                await briefDeleteEfforts(h, COMPANION);
+                const other = await briefSeedInitiative(h, COMPANION, ["One", "Two"], [{ op: "setChunkStatus", chunk: "One", status: "active" }]);
+                await h.rpc("effortpin", { effortoid: other, pin: true });
                 ctx.id = await briefSeedInitiative(h, TITLE, ["One", "Two"], [{ op: "setChunkStatus", chunk: "One", status: "active" }]);
             } catch (e) {
                 ctx.arrangeError = String(e?.message ?? e);
@@ -102,12 +107,13 @@ export default function (kit) {
                     it.click();
                     return await watch(reads, t0, before);
                     async function watch(reads, t0, before) {
-                        const out = { before, at: null, backAt: null };
+                        const out = { before, at: null, backAt: null, unmounted: null };
                         for (;;) {
                             await new Promise((res) => requestAnimationFrame(res));
                             const t = Math.round(performance.now() - t0);
                             const on = reads();
                             if (on && out.at == null) out.at = t;
+                            if (out.unmounted == null && row() == null) out.unmounted = t;
                             if (!on && out.at != null && out.backAt == null) out.backAt = t;
                             if (t > ${WRITE_MS + RELOAD_MS + 1_500}) break;
                         }
@@ -128,6 +134,8 @@ export default function (kit) {
                 c.eq("it never goes back", r.backAt, null);
             };
             const slow = { EffortMutateCommand: { ms: WRITE_MS }, EffortPinCommand: { ms: WRITE_MS }, JarvisStateCommand: { ms: RELOAD_MS } };
+            // on its way out (the card's exit fades it) or gone
+            const LEFT = `e == null || Number(getComputedStyle(e).opacity) < 0.99`;
             const PAUSED = `e != null && /paused/i.test(e.innerText)`;
             const PINNED = `e != null && e.querySelector('[aria-label^="Unpin"]') != null`;
             try {
@@ -148,7 +156,7 @@ export default function (kit) {
                 rec("2. Pause shows at the press", c1.ok, pause, c1.list);
 
                 await hold(h, { ...slow, EffortMutateCommand: { ms: 600, refuse: "EC-VERIFY: refused by the scenario" } });
-                const refused = await press("Archive", `e == null`);
+                const refused = await press("Archive", LEFT);
                 const c2 = checks();
                 c2.is("the row leaves at the press", refused.at != null && refused.at <= PRESS_MS + 300, refused.at);
                 c2.is("and comes back once the write is refused", refused.backAt != null && refused.backAt >= refused.written - 20, [refused.backAt, refused.written]);
@@ -159,10 +167,11 @@ export default function (kit) {
                 rec("3. a refused Archive brings the row back and says why", c2.ok, refused, c2.list);
 
                 await hold(h, slow);
-                const archive = await press("Archive", `e == null`);
+                const archive = await press("Archive", LEFT);
                 const c3 = checks();
                 c3.is("the row leaves before the write is answered", archive.at != null && archive.at < archive.written, [archive.at, archive.written]);
                 c3.eq("it never comes back", archive.backAt, null);
+                c3.is("it fades out rather than vanishing in one frame", archive.unmounted != null && archive.unmounted - archive.at >= 60, [archive.at, archive.unmounted]);
                 c3.eq("wavesrv holds it archived", (await stored())?.status, "archived");
                 rec("4. Archive takes the row at the press", c3.ok, archive, c3.list);
             } catch (e) {
@@ -173,6 +182,7 @@ export default function (kit) {
         async teardown(h) {
             await restore(h, HELD);
             await briefDeleteEfforts(h, TITLE);
+            await briefDeleteEfforts(h, COMPANION);
         },
     };
 
