@@ -25,6 +25,7 @@ import {
     finalManifest,
     finalOutDir,
     copyRunShots,
+    finalAppEnv,
     finalMode,
     hostOnlyScenarios,
     inUse,
@@ -502,6 +503,21 @@ describe("finalMode", () => {
         expect(finalMode("linux", {})).toBe("browser");
         expect(finalMode("darwin", { ARC_FINAL_BROWSER: "0" })).toBe("tauri");
         expect(finalMode("win32", { ARC_FINAL_BROWSER: "1" })).toBe("browser");
+    });
+});
+
+describe("finalAppEnv", () => {
+    const base = { port: 9230, profile: "P", target: "T" };
+    it("opens the Tauri app's window off screen, with its page kept shown", () => {
+        const env = finalAppEnv({ ...base, env: {} });
+        expect(env.ARC_WINDOW_OFFSCREEN).toBe("1");
+        expect(env.ARC_KEEP_PAGE_SHOWN).toBe("1");
+        expect(env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toContain("--remote-debugging-port=9230");
+        expect(env.WEBVIEW2_USER_DATA_FOLDER).toBe("P");
+        expect(env.CARGO_TARGET_DIR).toBe("T");
+    });
+    it("puts it on a screen when ARC_FINAL_SHOW_WINDOW=1", () => {
+        expect(finalAppEnv({ ...base, env: { ARC_FINAL_SHOW_WINDOW: "1" } }).ARC_WINDOW_OFFSCREEN).toBe("0");
     });
 });
 
