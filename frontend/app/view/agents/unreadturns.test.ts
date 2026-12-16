@@ -156,6 +156,26 @@ describe("sinceYourLast", () => {
         const items = [you("y1"), agent("a1"), command("b1", "! ls"), agent("a2")];
         expect(sinceYourLast(items, chatTurns(items)).map((t) => t.start)).toEqual(["y1"]);
     });
+
+    // chat-unread-unfocused step C: the two turns that end while the agent is off screen are your question and the wake
+    // of a finished task after its reply. Both are unread, and the rule opens over the question
+    it("keeps your question and the wake after its reply: both turns, the rule over the question", () => {
+        const items = [you("q10"), agent("a10"), notification("n1"), agent("a11")];
+        const since = sinceYourLast(items, chatTurns(items));
+        expect(since).toEqual([
+            { start: "q10", end: "a10" },
+            { start: "n1", end: "a11" },
+        ]);
+        expect(unreadTurns(since, 2).map((t) => t.start)).toEqual(["q10", "n1"]);
+    });
+
+    // the window as it was left, before those two turns were read, ends at the turn before: only one turn is found, so a
+    // rule fixed on it counts 1 and stands over the turn already read. Chat waits for the read instead (catchingUp)
+    it("finds one turn on the window as it was left, which is why the rule waits for the read", () => {
+        const items = [you("q9"), agent("a9")];
+        const since = sinceYourLast(items, chatTurns(items));
+        expect(unreadTurns(since, 2).map((t) => t.start)).toEqual(["q9"]);
+    });
 });
 
 describe("turnsRead", () => {

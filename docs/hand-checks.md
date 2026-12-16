@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Rows written while away land at once on the return** (`railtranscript.tsx` `useTranscriptWindow`'s
+  `live`, `chatpane.tsx` `streaming`; commit 228f8e890; no scenario step watches the motion). With an agent's Chat open
+  on the Agent surface, go to another surface (Cockpit) while the agent ends one or two turns, then come back: the rows
+  written while you were away appear at once, with no spring or slide-in. Chat opens under the "N new turns" rule over
+  the first of those turns, and the view does not move again after.
 - [ ] (arcterm) **A fix round's Final runs what failed first** (`final-verify.mjs`, `verify.mjs` ARC_VERIFY_FIRST,
   `final.go` ARC_FINAL_PREV; unit tests only, no live Final ran the new path, and wavesrv needs a build). In a run
   whose Final failed one scenario, let the fix round's Final run: its `final.txt` says "failed last round, run first:
