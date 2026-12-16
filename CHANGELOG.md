@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In the Agent tree a conductor's row now holds the runs it started, nested under it, and shows its progress: a runs
+  chip (`3 runs`) that folds them, and under it the initiative's chunk count (`48/59 chunks`), which opens the
+  initiative.
+
 ## 1.19.2 — 2026-12-17
 
 ### Changed

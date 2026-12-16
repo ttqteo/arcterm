@@ -97,6 +97,9 @@ func TestCreateRunConductorOrigin(t *testing.T) {
 		if got.EffortRef == nil || effortstore.BareOID(got.EffortRef.EffortOID) != oid || got.EffortRef.ChunkLabel != "a1" {
 			t.Fatalf("effortref = %+v, want %s / a1", got.EffortRef, oid)
 		}
+		if got.ConductorEffort != oid {
+			t.Fatalf("conductoreffort = %q, want the conductor's initiative %q", got.ConductorEffort, oid)
+		}
 	})
 
 	t.Run("an explicit orchestrator mode and effort pass as sent", func(t *testing.T) {
@@ -162,6 +165,10 @@ func TestCreateRunConductorOrigin(t *testing.T) {
 		if got.EffortRef == nil || effortstore.BareOID(got.EffortRef.EffortOID) != oid || got.EffortRef.ChunkLabel != "a1" {
 			t.Fatalf("effortref = %+v, want %s / a1", got.EffortRef, oid)
 		}
+		// two levels below the conductor, the stamp is still the conductor's initiative
+		if got.ConductorEffort != oid {
+			t.Fatalf("conductoreffort = %q, want the conductor's initiative %q", got.ConductorEffort, oid)
+		}
 		ch, _, err = crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{OriginTabId: worker, Mode: jarvis.RunMode_Quick, ChunkLabel: "a2"})
 		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-MODE") {
 			t.Fatalf("a worker's quick run: err = %v, want EC-CONDUCTOR-MODE", err)
@@ -186,8 +193,13 @@ func TestCreateRunConductorOrigin(t *testing.T) {
 		if err != nil {
 			t.Fatalf("with the effort sent: %v", err)
 		}
-		if got := mustRun(t, ctx, ch.OID, run.ID); got.Mode != jarvis.RunMode_Orchestrator || !got.Autonomous {
+		got := mustRun(t, ctx, ch.OID, run.ID)
+		if got.Mode != jarvis.RunMode_Orchestrator || !got.Autonomous {
 			t.Fatalf("run = mode %q, autonomous %v", got.Mode, got.Autonomous)
+		}
+		// the tab names no initiative, so the stamp is the sent effort's
+		if got.ConductorEffort != oid {
+			t.Fatalf("conductoreffort = %q, want the sent effort %q", got.ConductorEffort, oid)
 		}
 	})
 }
@@ -221,6 +233,26 @@ func TestCreateRunConductorOriginLeavesOthersAlone(t *testing.T) {
 		}
 		if mustRun(t, ctx, ch.OID, run.ID).Autonomous {
 			t.Fatal("an ordinary tab's run was made autonomous")
+		}
+	})
+
+	// a person's own Autonomous run on an initiative is linked to it (effortref) but is not the conductor's: it carries
+	// no conductoreffort, so it stays a top-level row in the Agent tree
+	t.Run("a person's own autonomous run on an initiative is not stamped", func(t *testing.T) {
+		rc := rcEffort(t, "a1") // its own initiative: a run holds its chunk (EC-CHUNK-BUSY)
+		own := crTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_SessionEffort: waveobj.OType_Effort + ":" + rc})
+		ch, run, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{
+			OriginTabId: own, Mode: jarvis.RunMode_Orchestrator, EffortOID: rc, ChunkLabel: "a1", Autonomous: boolPtr(true),
+		})
+		if err != nil {
+			t.Fatalf("CreateRunCommand: %v", err)
+		}
+		got := mustRun(t, ctx, ch.OID, run.ID)
+		if !got.Autonomous || got.EffortRef == nil || effortstore.BareOID(got.EffortRef.EffortOID) != rc || got.EffortRef.ChunkLabel != "a1" {
+			t.Fatalf("run = autonomous %v, effortref %+v; want an autonomous run linked to %s / a1", got.Autonomous, got.EffortRef, rc)
+		}
+		if got.ConductorEffort != "" {
+			t.Fatalf("conductoreffort = %q on a person's own run, want it empty", got.ConductorEffort)
 		}
 	})
 

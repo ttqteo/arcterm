@@ -63,8 +63,10 @@ export function pinRefusedMessage(marks: PinMarks, agents: NamedPinRoster): stri
 type BodyRow = Exclude<AgentTreeRow, { kind: "group" }>;
 
 /** Pure: a folder's agent rows with the pinned ones (`ids`) moved to the top, each with what nests under it (its
- *  waiters, the runs it started, its check rows), in the order they had. Only a plain agent at the top level moves: a
- *  pinned agent nested under another stays under it, and a run's rows never move. */
+ *  waiters, the runs a conductor started, its check rows), in the order they had. Only a plain agent at the top level
+ *  moves: a pinned agent nested under another stays under it, and a top-level run's rows never move. Every row of a run
+ *  nested under a conductor (a row's own `depth` above 0) goes with the conductor. It reads `depth` and not `rowDepth`: a
+ *  top-level run's nested extra tab carries `nested` and no `depth`, and stays where it is. */
 export function pinAgentRows<T extends BodyRow>(rows: readonly T[], ids: ReadonlySet<string>): T[] {
     if (ids.size === 0) {
         return [...rows];
@@ -73,7 +75,8 @@ export function pinAgentRows<T extends BodyRow>(rows: readonly T[], ids: Readonl
     const rest: T[] = [];
     let into = rest;
     for (const r of rows) {
-        const nestedUnder = (r.kind === "parent" && rowDepth(r) > 0) || r.kind === "check";
+        const nestedUnder =
+            (r.kind === "parent" && rowDepth(r) > 0) || r.kind === "check" || (r.depth != null && r.depth > 0);
         if (!nestedUnder) {
             into = r.kind === "parent" && ids.has(r.agent.id) ? top : rest;
         }

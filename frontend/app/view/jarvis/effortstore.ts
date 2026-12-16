@@ -8,6 +8,7 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { loadConductorSummaries } from "@/app/view/agents/conductorsummarystore";
 import { atom, type PrimitiveAtom } from "jotai";
 import { briefingStateAtom, loadBriefingAsync, stateRpcTimeoutMs } from "./briefingstore";
 import { chunkTone, type ChunkTone } from "./effortmodel";
@@ -62,6 +63,9 @@ async function mutateEffort(oref: string, ops: EffortOp[]): Promise<void> {
     cache.set(oref, rtn.effort);
     globalStore.set(effortDetailAtom, cache);
     void loadBriefingAsync(); // summary leg refresh; failure degrades to the next load
+    // the Agent tree's conductor row reads its count and mark from the summaries store, and an idle conductor starts no
+    // turn on a person's edit, so nothing else would move it
+    void loadConductorSummaries();
     // archive and unarchive move a row between the Brief's two initiative lists
     void loadArchivedEfforts().catch(() => {});
 }

@@ -290,6 +290,10 @@ type Run struct {
 	// EffortRef links a run to the effort chunk it executes (set by the composer's effort picker or
 	// `wsh effort chunk attach --run`). Advisory: the run never ticks the chunk automatically.
 	EffortRef *RunEffortRef `json:"effortref,omitempty"`
+	// ConductorEffort is the bare oid of the autonomous initiative whose conductor, or a worker under it, started the
+	// run; empty for any other run. Set once at creation and never changed; the Agent tree nests the run under that
+	// conductor by it.
+	ConductorEffort string `json:"conductoreffort,omitempty"`
 	// DagORef links an orchestrator run to its TaskGroup by the group's bare OID (no "dag:" prefix); set by
 	// DagSubmitCommand (wstore.CreateDagForRun), copied onto child runs and stage sessions so the engine can
 	// resolve the group from any run in the DAG.

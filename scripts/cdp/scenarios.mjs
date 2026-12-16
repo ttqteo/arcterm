@@ -211,6 +211,7 @@ import conductorStartScenarios from "./scenarios-conductor-start.mjs";
 import conductorBandScenarios from "./scenarios-conductor-band.mjs";
 import conductorWaitingScenarios from "./scenarios-conductor-waiting.mjs";
 import conductorCardScenarios from "./scenarios-conductor-card.mjs";
+import conductorTreeScenarios from "./scenarios-conductor-tree.mjs";
 import conductorReviewScenarios from "./scenarios-conductor-review.mjs";
 import cockpitLeadStreamScenarios from "./scenarios-cockpit-lead-stream.mjs";
 import cockpitRunPicksScenarios from "./scenarios-cockpit-run-picks.mjs";
@@ -83525,6 +83526,7 @@ export const SCENARIOS = [
     ...conductorBandScenarios(JARVIS_KIT),
     ...conductorWaitingScenarios(JARVIS_KIT),
     ...conductorCardScenarios(JARVIS_KIT),
+    ...conductorTreeScenarios(JARVIS_KIT),
     ...conductorReviewScenarios(JARVIS_KIT),
     ...cockpitRunPicksScenarios(RUN_PICKS_KIT),
     ...cockpitLeadStreamScenarios(RUN_PICKS_KIT),
