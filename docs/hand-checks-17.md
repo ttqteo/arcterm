@@ -13,14 +13,15 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   new size, then double-click it: the right panel's wide tabs go to their default width, the Diff panel to 340 px and its
   log split back to its default, the brainstorm rail to its first width, the Code sidebar to 280 px, the Code side column
   to half. Each stays after a reload. A double-click does not leave a half-drag behind.
-- [ ] (arcterm) **Archive and Delete for an open agent** (`agentactions.ts` confirmDeleteAgent, `sessiondelete.ts`
+- [ ] (arcterm) **Close and Delete for an open agent** (`agentactions.ts` confirmDeleteAgent, `sessiondelete.ts`
   canDeleteAgent; `agent-sleep` and `tree-multi-close` passed, but no fixture agent has a transcript, so none shows
-  Delete). On a Claude agent with a few turns, open the header's More menu: Archive (plain, Ctrl+Shift+W), then a red
-  Delete with "to trash". Delete asks, then the agent's tab goes, its row leaves the sidebar, and the session is gone
-  from History and in `~/.arc/trash`. The same Delete is in its sidebar row menu and its board bubble menu. A run's lead
-  or worker, a Pi agent and a terminal show no Delete. Archive's dialog is blue; Ctrl+Shift+T brings the agent back.
-  Once a run lands, its ✓ row in Chat reads `✓ Archive run · N open` and asks a blue Archive run; a lead-less run row's
-  menu has Archive run (plain, not red). A committed agent's Chat chip reads "archive agent" ("lưu trữ agent" in VI).
+  Delete). On a Claude agent with a few turns, open the header's … menu: Close (plain, Ctrl+Shift+W) is last, and More
+  above it holds a red Delete with "to trash". Delete asks, then the agent's tab goes, its row leaves the sidebar, and the
+  session is gone from History and in `~/.arc/trash`. The same Delete is under More in its sidebar row menu and its board
+  bubble menu. A run's lead or worker, a Pi agent and a terminal show no Delete. A working agent's Close dialog is blue;
+  Ctrl+Shift+T brings the agent back. Once a run lands, its ✓ row in Chat reads `✓ Close run · N open` and asks a blue
+  Close run; a lead-less run row's menu has Close run (plain, not red). A committed agent's Chat chip reads "close agent"
+  ("đóng agent" in VI).
 - [ ] (arcterm) **Drag Boards and Other in By work** (`agentblocks.ts` insertInOrder, `agenttree.tsx` BlockDivider;
   `rail-blocks` passed but drags neither). Drag the Boards divider above a work block, then Other to the top: each lands
   where the accent line showed and stays after a reload. Drag another block below Other: it lands there. A block that asks
