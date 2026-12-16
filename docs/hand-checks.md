@@ -25,6 +25,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **The Edited N files card opens and folds on the spring** (`chatturnfiles.tsx` `ManyFiles`): in Chat,
+  at the end of a turn that edited 2+ files, the card is one line, "Edited N files +N −N ›". Click it: the rows and See
+  all slide open, no snap. Click again fast twice: it ends folded or open, never half-way. Branch `turn-files-fold`.
 - [ ] (arcterm) **A background task's quick view folds its whole command open** (`backgroundtaskpeek.tsx` title
   button, `springFoldHeight`). Open a detached command's row with a long command (an `ssh -N -o …` tunnel) and click
   its title: the full command slides open under the header, wrapped, and you can select it. Click again: it slides shut.
