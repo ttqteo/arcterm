@@ -117,10 +117,11 @@ describe("Excalidraw font overrides", () => {
         }
     });
 
-    it("serve Be Vietnam Pro for Liberation Sans, the clean face of a board", () => {
+    it("serve Shantell Sans for Liberation Sans, the clean face of a board, from one file of its own", () => {
         expect(LIBERATION_FILE).toBe("Liberation/LiberationSans-Regular.woff2");
         expect(EXCALIDRAW_FONT_OVERRIDES[LIBERATION_FILE]).toBe(CLEAN_FACE_FILE);
-        expect(basename(dirname(CLEAN_FACE_FILE))).toBe("BeVietnamPro");
+        expect(basename(dirname(CLEAN_FACE_FILE))).toBe("ShantellSans");
+        expect(basename(CLEAN_FACE_FILE)).toBe("shantell-sans-400-normal.woff2");
     });
 
     it("serve Shantell Sans for the five Nunito subsets, as before", () => {

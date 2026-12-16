@@ -15,7 +15,8 @@ import { isFrame } from "./boarddrawings";
 
 export type DrawStyle = "clean" | "hand-drawn";
 
-/** Excalidraw's family 9 ("Liberation Sans"), which the app serves as Be Vietnam Pro: a plain sans with Vietnamese.
+/** Excalidraw's family 9 ("Liberation Sans"), which the app serves as Shantell Sans, the face hand-drawn text
+ *  draws in too (Nunito's files): a clean drawing differs by its shapes, not its letters.
  *  boardgrid.ts lays its parts out in the same face (a test holds the two together). */
 export const CLEAN_FACE = 9;
 /** Excalifont, Excalidraw's own hand-drawn face and the default of a new text. */
