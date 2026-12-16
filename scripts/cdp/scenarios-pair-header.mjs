@@ -283,6 +283,19 @@ export default function (kit) {
         return true;
     }
 
+    // the fold line of the turn that holds a reply, pressed when it is closed (a finished turn folds its mid-turn replies under
+    // its "Worked for" line): false when the reply is not drawn or sits in no fold
+    async function openFoldOf(h, needle) {
+        return h.ev(`(() => {
+            const p = ${proseOf(needle)};
+            const key = p?.closest("[data-chat-folded]")?.getAttribute("data-chat-folded") ?? null;
+            const line = key == null ? null : (${LAYER})?.querySelector('[data-chat-turn-fold="' + CSS.escape(key) + '"]');
+            if (line == null) return false;
+            if (line.getAttribute("aria-expanded") !== "true") line.click();
+            return true;
+        })()`);
+    }
+
     // where the ⚖ under a reply has its middle now, or null when the reply has none
     const judgeBox = (h, needle) =>
         h.ev(`(() => {
@@ -403,6 +416,13 @@ export default function (kit) {
                     await polishNap(400);
                     const older = await h.ev(readReply(NEEDLE.older));
                     await shot(h, "reply-judge-hover");
+                    // the first turn is finished and read a file between `early` and `older`, so it is one "Worked for" line over
+                    // `older` and `early` is folded away under it (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md): the
+                    // line is pressed to draw it, and the pointer goes over it there
+                    const earlyShut = await h.ev(`(${proseOf(NEEDLE.early)})?.getClientRects().length === 0`);
+                    await openFoldOf(h, NEEDLE.early);
+                    const earlyOpen = await polishWaitFor(h, `((${proseOf(NEEDLE.early)})?.getClientRects().length ?? 0) > 0`, WAIT_MS);
+                    await polishNap(450);
                     await hoverReply(h, NEEDLE.early);
                     await polishNap(300);
                     const early = await h.ev(readReply(NEEDLE.early));
@@ -410,7 +430,7 @@ export default function (kit) {
                     await polishNap(300);
                     const latest = await h.ev(readReply(NEEDLE.latest));
                     rec(
-                        "reply-judge-hover: the header of an agent in no pair has no Add judge (no button, no words); hovering an older reply shows ⚖ \"Judge this reply\" in its row after Copy and Fork; the earlier prose part of the same turn (split by a tool call) has no ⚖, and the newest reply has one",
+                        "reply-judge-hover: the header of an agent in no pair has no Add judge (no button, no words); hovering an older reply shows ⚖ \"Judge this reply\" in its row after Copy and Fork; the earlier prose part of the same turn (split by a tool call, so folded away under the turn's \"Worked for\" line until that is pressed) has no ⚖, and the newest reply has one",
                         drawn === true &&
                             header?.labels === "words" &&
                             header.add == null &&
@@ -422,10 +442,12 @@ export default function (kit) {
                             older.kids[0] === "copy" &&
                             older.kids.at(-2) === "fork" &&
                             older.kids.at(-1) === "judge" &&
+                            earlyShut === true &&
+                            earlyOpen === true &&
                             early?.row === true &&
                             early.judge === null &&
                             latest?.judge?.label === "Judge this reply",
-                        { drawn, header, older, early, latest }
+                        { drawn, header, older, earlyShut, earlyOpen, early, latest }
                     );
                 });
 

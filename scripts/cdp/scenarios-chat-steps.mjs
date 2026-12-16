@@ -1,10 +1,13 @@
 // chat-steps: Chat's step checklist (docs/superpowers/specs/2026-11-13-chat-task-checklist-design.md,
 // frontend/app/view/agents/chatsteplist.ts / chatsteplistview.tsx). One fixture Claude agent over a real tab, whose
 // transcript (a temp file) holds two turns. The first, finished turn wrote three ```arc-steps blocks across three replies
-// and a compaction: one list, at the first block, showing the last (all ticked), and the later blocks draw nothing. The
-// second turn, under way, wrote one block with a step in progress: its list pulses that step while the agent works,
-// keeps the green ring still while it asks, and draws it as not started once the agent is idle. The agent card's
-// done/total list (tasksByIdAtom) reads the latest block. Nothing runs and nothing is written into ~/.claude/projects.
+// and a tool call: one list, showing the last block (all ticked), and the later blocks draw nothing. A finished turn folds
+// into one "Worked for" line (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md decision 7), so the list is lifted
+// out of the reply it was cut from and drawn once above that line, in [data-chat-fold-steps]. The second turn, under way,
+// wrote one block with a step in progress: its list pulses that step while the agent works (in its reply, the turn being
+// live and unfolded), keeps the green ring still while it asks, and draws it as not started once the agent is idle, when the
+// turn is over and its list is lifted above its line too. The agent card's done/total list (tasksByIdAtom) reads the latest
+// block. Nothing runs and nothing is written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -24,23 +27,31 @@ const block = (...lines) => ["```arc-steps", ...lines, "```"].join("\n");
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 
-// what the agent's Chat shows of its step lists, read in one call: each list's phase, rows, where it sits, and the
-// arc-steps code blocks left (none should be)
+// what the agent's Chat shows of its step lists, read in one call: each list's phase, rows, where it sits (in a reply, or
+// lifted above its turn's folded line), and the arc-steps code blocks left (none should be)
 const seen = (id) => `(() => {
     const layer = ${layerOf(id)};
     const proses = [...(layer?.querySelectorAll("[data-chat-prose]") ?? [])];
     const lists = [...(layer?.querySelectorAll("[data-chat-steps]") ?? [])];
     return {
-        lists: lists.map((l) => ({
-            phase: l.getAttribute("data-chat-steps"),
-            prose: proses.findIndex((p) => p.contains(l)),
-            rows: [...l.querySelectorAll("[data-chat-step]")].map((r) => ({
-                state: r.getAttribute("data-chat-step"),
-                text: r.textContent.trim(),
-                label: r.querySelector('[role="img"]')?.getAttribute("aria-label") ?? null,
-                pulse: r.querySelector(".pulse-soft") != null,
-            })),
-        })),
+        lists: lists.map((l) => {
+            // a finished turn's list is lifted into [data-chat-fold-steps="<fold key>"], just above that fold's line
+            const box = l.closest("[data-chat-fold-steps]");
+            const key = box?.getAttribute("data-chat-fold-steps") ?? null;
+            const line = key == null ? null : layer.querySelector('[data-chat-turn-fold="' + CSS.escape(key) + '"]');
+            return {
+                lifted: box != null,
+                aboveLine: box != null && line != null && (box.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+                phase: l.getAttribute("data-chat-steps"),
+                prose: proses.findIndex((p) => p.contains(l)),
+                rows: [...l.querySelectorAll("[data-chat-step]")].map((r) => ({
+                    state: r.getAttribute("data-chat-step"),
+                    text: r.textContent.trim(),
+                    label: r.querySelector('[role="img"]')?.getAttribute("aria-label") ?? null,
+                    pulse: r.querySelector(".pulse-soft") != null,
+                })),
+            };
+        }),
         proses: proses.length,
         stepCode: [...(layer?.querySelectorAll("[data-code-head]") ?? [])].filter((c) => c.textContent.includes("arc-steps")).length,
     };
@@ -135,8 +146,8 @@ export default function (kit) {
                     await h.shot("cdp-shots/chat-steps-1-finished-turn.png");
                     const first = s.lists[0];
                     rec(
-                        `${name}: the first turn draws one list, in its first reply (where it first wrote a block), showing its last block: the three steps ticked in muted, each labelled Done; the two later blocks draw nothing and no arc-steps block is left as code`,
-                        s.lists.length === 2 && first.prose === 0 && first.phase === "over" &&
+                        `${name}: the finished first turn draws one list, lifted out of its replies and above the turn's folded "Worked for" line (it is in none of them, so an opened turn never shows it twice), showing its last block: the three steps ticked in muted, each labelled Done; the two later blocks draw nothing and no arc-steps block is left as code`,
+                        s.lists.length === 2 && first.lifted && first.aboveLine && first.prose === -1 && first.phase === "over" &&
                             states(first) === "done,done,done" && JSON.stringify(texts(first)) === JSON.stringify(FIRST) &&
                             first.rows.every((r) => r.label === "Done") && s.stepCode === 0,
                         s
@@ -150,8 +161,8 @@ export default function (kit) {
                     await h.shot("cdp-shots/chat-steps-2-in-progress.png");
                     const second = s.lists[1];
                     rec(
-                        `${name}: the turn under way draws its own list in its reply: a ticked step, the step in progress with the pulsing green ring (In progress), and one not started in a dashed ring (Not started)`,
-                        second != null && second.phase === "live" && states(second) === "done,working,pending" &&
+                        `${name}: the turn under way (live, so unfolded) draws its own list in its reply: a ticked step, the step in progress with the pulsing green ring (In progress), and one not started in a dashed ring (Not started)`,
+                        second != null && second.phase === "live" && !second.lifted && states(second) === "done,working,pending" &&
                             JSON.stringify(texts(second)) === JSON.stringify(SECOND) &&
                             second.rows[1].pulse && !second.rows[0].pulse && !second.rows[2].pulse &&
                             JSON.stringify(second.rows.map((r) => r.label)) === JSON.stringify(["Done", "In progress", "Not started"]),
@@ -196,8 +207,8 @@ export default function (kit) {
                     await h.shot("cdp-shots/chat-steps-5-idle.png");
                     const second = s.lists[1];
                     rec(
-                        `${name}: once the agent is idle, the step it left in progress draws as not started (dashed ring, Not started)`,
-                        ok && states(second) === "done,pending,pending" && second.rows[1].label === "Not started" && !second.rows[1].pulse,
+                        `${name}: once the agent is idle the turn is over: the step it left in progress draws as not started (dashed ring, Not started), and the list is lifted above the turn's folded line like the first turn's`,
+                        ok && second.lifted && second.aboveLine && states(second) === "done,pending,pending" && second.rows[1].label === "Not started" && !second.rows[1].pulse,
                         s
                     );
                 });

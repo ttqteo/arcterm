@@ -25,6 +25,13 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **A finished Chat turn folds and opens on the spring** (`chatconversation.tsx` with `chatfold.ts`,
+  `workedline.tsx`; the `chat-calm-work` scenario reads the end states and that no node is redrawn, but nobody watched
+  the motion). Watch an agent's Chat while its turn ends: the step lines and short updates close up into one "Worked
+  for …" line with no jump of the answer under it, and the file line arrives softly under the answer. Click the line:
+  the updates and step lines open in order, a little muted, with no flicker, and a second click closes them again;
+  the same on a turn cut by a question card (a line before the card, a line after it). Press the line again mid-motion:
+  it settles on the state you pressed, with no jump.
 - [ ] (arcterm) **A new file's diff in the File tab has no green** (`filetabdiff.tsx` `newFile`,
   `[data-diff-new-file]` in `tailwindsetup.css`). Open an untracked `.md` in an agent's File tab and switch to Diff:
   no green bands, no `+` signs, no `1 —` row on top. Then a modified file still shows its green and red as before.
