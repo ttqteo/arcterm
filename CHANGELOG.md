@@ -48,6 +48,7 @@ and a picture given to a line that is not big.
 - The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.
 - A small command such as `sed -n 1,60p` no longer waits in the job queue because one run in another project read
   heavy: where its own runs stayed under 0.5 GB, it runs at once.
+- Opening a run from Jarvis no longer waits 1–2 seconds the first time in a project with thousands of past runs.
 - With the design open, the agent panel's Brainstorm tab folds its Decided so far, which the design already shows.
 
 ## 1.18.33 — 2026-12-16
