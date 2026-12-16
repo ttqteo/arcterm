@@ -33,6 +33,7 @@ import {
     renamedBlockKey,
     shownBlockKeys,
     type DraggedItem,
+    type FoldRow,
 } from "./railblocks";
 import type { DropGap } from "./treeorder";
 
@@ -646,6 +647,89 @@ describe("foldMarks with a paused run", () => {
     });
 });
 
+describe("foldMarks with runs nested under a conductor", () => {
+    type TRow = FoldRow & { id?: string };
+    const paused = { status: "paused" };
+    const running = { status: "executing" };
+    // a conductor's item: its own row, then the rows of the runs it started, each at the `depth` the tree gives it
+    const conductor = (state: string, over: object = {}): TRow => ({
+        kind: "parent",
+        id: "cond",
+        agent: { id: "cond", state, ...over },
+    });
+    const nested = (run: { status: string }, workerState = "idle", leadState = "idle"): TRow[] => [
+        { kind: "lead", id: "nlead", agent: { id: "nlead", state: leadState }, run, depth: 1 },
+        { kind: "worker", id: "nw", agent: { id: "nw", state: workerState }, run, depth: 2 },
+        { kind: "run", id: "nrun", run, depth: 1 },
+        { kind: "worker", id: "nw2", agent: { id: "nw2", state: "idle" }, run, depth: 2 },
+    ];
+    const closed = (rs: TRow[], folded: string[], kept?: ReadonlySet<string>, open?: string) => {
+        const { shut } = foldMarks(rs, folded, kept, undefined, open);
+        return rs.filter((_, i) => shut[i]).map((r) => r.id);
+    };
+    const label: TRow = { kind: "divider", block: { key: "label:A" } };
+    const other: TRow = { kind: "divider", block: { key: OTHER_BLOCK } };
+
+    it("keeps a nested run's rows in the conductor's item: shut together, kept together", () => {
+        const quiet: TRow[] = [
+            label,
+            conductor("idle"),
+            ...nested(running),
+            { kind: "parent", id: "after", agent: {} },
+        ];
+        // nothing in the conductor's item is awake or asked for: the conductor and every nested row shut as one
+        expect(closed(quiet, ["label:A"])).toEqual(["cond", "nlead", "nw", "nrun", "nw2", "after"]);
+        // a worker of the nested run working keeps the conductor's whole item, not only the run's rows
+        const busy: TRow[] = [label, conductor("idle"), ...nested(running, "working")];
+        expect(closed(busy, ["label:A"])).toEqual([]);
+    });
+    it("keeps the conductor's item when its working conductor holds a paused nested run, in a block and in Other", () => {
+        const rows = (head: TRow): TRow[] => [
+            head,
+            conductor("working"),
+            ...nested(paused),
+            { kind: "parent", id: "x" },
+        ];
+        expect(closed(rows(label), ["label:A"])).toEqual(["x"]);
+        expect(closed(rows(other), [OTHER_BLOCK])).toEqual([]);
+    });
+    it("keeps the item of an idle conductor with an unread turn, whatever its nested run's status", () => {
+        const rows: TRow[] = [label, conductor("idle"), ...nested(paused), { kind: "parent", id: "x", agent: {} }];
+        const unread = agentsKept(undefined, new Map([["cond", 1]]));
+        expect(closed(rows, ["label:A"], unread)).toEqual(["x"]);
+        expect(closed(rows, ["label:A"])).toEqual(["cond", "nlead", "nw", "nrun", "nw2", "x"]);
+    });
+    it("counts no paused run in Other for a conductor's item, and still counts one at the top level", () => {
+        const sleeping = { sleeping: {} };
+        const rows: TRow[] = [
+            other,
+            conductor("idle", sleeping),
+            { kind: "lead", id: "nlead", agent: { id: "nlead", state: "idle", ...sleeping }, run: paused, depth: 1 },
+            { kind: "run", id: "nrun", run: paused, depth: 1 },
+            { kind: "lead", id: "top", agent: { id: "top", state: "idle", ...sleeping }, run: paused },
+        ];
+        const { rows: out, shut } = foldMarks(rows, [OTHER_BLOCK]);
+        // the sleeping conductor with its paused nested runs counts as one sleeper; the paused top-level run is the one
+        // paused run
+        expect(out[0].block).toEqual({ key: OTHER_BLOCK, folded: true, asleep: 1, paused: 1 });
+        expect(rows.filter((_, i) => shut[i]).map((r) => r.id)).toEqual(["cond", "nlead", "nrun", "top"]);
+    });
+    it("a paused nested run keeps the agents' last reported state, so a working one keeps its conductor drawn", () => {
+        // the agents of a paused nested run count by the state they last reported (the spec's D6): a fold shows too much
+        // here, never too little
+        const rows: TRow[] = [label, conductor("idle"), ...nested(paused, "working")];
+        expect(closed(rows, ["label:A"])).toEqual([]);
+    });
+    it("leaves a paused top-level run shut by its own head row, as before", () => {
+        const rows: TRow[] = [
+            label,
+            { kind: "lead", id: "top", agent: { id: "top", state: "idle" }, run: paused },
+            { kind: "worker", id: "tw", agent: { id: "tw", state: "working" }, run: paused, depth: 1 },
+        ];
+        expect(closed(rows, ["label:A"])).toEqual(["top", "tw"]);
+    });
+});
+
 describe("foldMarks", () => {
     it("keeps every row, marks the folded divider and shuts the rows under it up to the next divider", () => {
         const rows = [
@@ -1148,5 +1232,45 @@ describe("foldedFolderRows", () => {
     });
     it("keeps nothing when no agent is kept", () => {
         expect(foldedFolderRows(rows.slice(0, 2), undefined, undefined)).toEqual([]);
+    });
+
+    describe("with runs nested under a conductor", () => {
+        const paused = { status: "paused" };
+        const conductor = (state: string, id = "cond") => ({ kind: "parent", id, agent: { id, state } });
+        const nested = (workerState = "idle") => [
+            { kind: "lead", id: "nlead", agent: { id: "nlead", state: "idle" }, run: paused, depth: 1 },
+            { kind: "worker", id: "nw", agent: { id: "nw", state: workerState }, run: paused, depth: 2 },
+            { kind: "run", id: "nrun", run: paused, depth: 1 },
+        ];
+
+        it("keeps a working conductor's whole item, its paused nested run included", () => {
+            const rows = [conductor("working"), ...nested(), { kind: "parent", id: "quiet", agent: { state: "idle" } }];
+            expect(ids(foldedFolderRows(rows, undefined, undefined))).toEqual(["cond", "nlead", "nw", "nrun"]);
+        });
+        it("keeps an idle conductor with an unread turn, its paused nested run included", () => {
+            const rows = [conductor("idle"), ...nested(), conductor("idle", "other")];
+            expect(ids(foldedFolderRows(rows, new Set(["cond"]), undefined))).toEqual(["cond", "nlead", "nw", "nrun"]);
+        });
+        it("keeps a pinned conductor with every row of its nested run", () => {
+            const rows = [conductor("idle"), ...nested(), conductor("idle", "other")];
+            expect(ids(foldedFolderRows(rows, undefined, new Set(["cond"])))).toEqual(["cond", "nlead", "nw", "nrun"]);
+        });
+        it("judges the conductor's item as one: a working worker of the nested run keeps it, all quiet drops it", () => {
+            expect(ids(foldedFolderRows([conductor("idle"), ...nested("working")], undefined, undefined))).toEqual([
+                "cond",
+                "nlead",
+                "nw",
+                "nrun",
+            ]);
+            expect(ids(foldedFolderRows([conductor("idle"), ...nested()], undefined, undefined))).toEqual([]);
+        });
+        it("still judges a paused run at the top level by its head row", () => {
+            const rows = [
+                { kind: "lead", id: "top", agent: { id: "top", state: "idle" }, run: paused },
+                { kind: "worker", id: "tw", agent: { id: "tw", state: "working" }, run: paused, depth: 1 },
+            ];
+            expect(ids(foldedFolderRows(rows, undefined, undefined))).toEqual([]);
+            expect(ids(foldedFolderRows(rows, undefined, undefined, "tw"))).toEqual(["top", "tw"]);
+        });
     });
 });
