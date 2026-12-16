@@ -41,6 +41,8 @@ and a picture given to a line that is not big.
 
 - Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
 - Coming back to the Agent surface after turns ended there, Chat opens at the first of them under the new-turns rule and counts them all; it used to open at a turn you had already read and count one too few.
+- Chat comes back to where you were in a turn you had read only part way for agents whose transcripts carry no record ids (Pi, Codex and others, or an older Claude session), instead of jumping back up to that turn each time.
+- Pressing a judge round's first line over Chat's pinned band scrolls to the turn's folded line when the reply it names is folded away, instead of an unrelated spot.
 
 ## 1.18.34 — 2026-12-16
 
