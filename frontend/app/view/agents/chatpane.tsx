@@ -1046,7 +1046,11 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     const inBubble = useAtomValue(bubbleOpenAtom).has(agent.id);
     const ownPath = agent.transcriptPath ?? "";
     const surface = useAtomValue(model.surfaceAtom);
-    const own = useTranscriptWindow(ownPath, agent.agent);
+    // Chat reads its transcript only while the Agent surface is the one seen (it stays mounted under another surface). The
+    // same value is `live` of its own window, so one back on the Agent surface is behind until it has read what was
+    // written meanwhile (catchingUp), and the stream below follows it
+    const streaming = surface === "agent";
+    const own = useTranscriptWindow(ownPath, agent.agent, streaming);
     // a fork shows the transcript it resumes until its own holds a message (chatfork.ts forkShowsSource): Claude Code
     // writes the history it copies only at the fork's first message. The live stream stays on its own file, which
     // says when that happens.
@@ -1266,7 +1270,6 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     useFocusRead(agent.id, scrollRef, focusTickRef, focusRead, agentWorking && atBottom, focusReadSize, agentWorking);
     // false while ChatLayer's exit plays: the pane is still drawn (fading) but already gone as far as input goes
     const present = useIsPresent();
-    const streaming = surface === "agent";
     const streamId = ownPath ? `chat:${agent.id}:${ownPath}` : "";
     useEffect(() => {
         if (!streaming || !streamId) {
