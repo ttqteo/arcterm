@@ -360,6 +360,23 @@ func TestLightHere(t *testing.T) {
 	}
 }
 
+// LearnedIn drops only the patterns light in the project: one heavy here, or never run here, stays learned
+func TestLearnedIn(t *testing.T) {
+	s := newEnv(t).open()
+	s.Record("sed 1,25p", "/cv", false, 2*gb)
+	s.Record("sed 1,25p", "/arc", false, 9*mb)
+	s.Record("make build", "/arc", false, 2*gb)
+	if got := s.LearnedIn("/arc"); len(got) != 1 || !got["make build"] {
+		t.Errorf("LearnedIn(/arc) = %v, want only make build", got)
+	}
+	if got := s.LearnedIn("/never"); len(got) != 2 {
+		t.Errorf("LearnedIn(/never) = %v, want both patterns", got)
+	}
+	if got := (*Store)(nil).LearnedIn("/arc"); len(got) != 0 {
+		t.Errorf("a nil store learned %v", got)
+	}
+}
+
 func TestRecordKnownRunIsAlwaysKept(t *testing.T) {
 	e := newEnv(t)
 	s := e.open()
