@@ -41,6 +41,23 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   that each carries a hat, not where it sits). With the Christmas decor on, open New agent: each agent chip's mark
   wears the hat as the nav rail's icons do, and each footer route wears a small one on its top-left corner, clear of
   its label and not cut off by the footer's edge, at the default width and at 640px.
+- [ ] (arcterm) **A long "Worked for" line opens with only the rows near the view moving** (`chatfoldrun.ts` `moveFolds`,
+  `chatfoldmotion.ts` `foldChoices`, `chatconversation.tsx` `Arriving`; chat-calm-work steps 10 and 11 check the end
+  states and sample every frame, the feel nobody watched). In a long finished turn (dozens of tool lines), scroll the
+  "Worked for …" line to near the top of the view and press it: the first rows under it spring open from nothing, one
+  after another within the screen, and the answer under them slides down once; no row flashes in under the line and
+  slides away, and the line stays where it was. Press it again: the rows in view fold up and the answer slides back,
+  the rest are gone at once. Go to the end of Chat (the pill, or scroll down) and press the line there: the rows nearest
+  the answer open and the answer stays at the bottom of the view; the rows far above are drawn with no motion, out of
+  sight. Press the line twice quickly while it opens: the rows go on from where they were and fold, and no hidden row
+  appears. Scroll down while it opens: the rows still opening finish, and what was waiting is drawn below the view with
+  no flash.
+- [ ] (arcterm) **Show earlier leaves the end of a long Chat still** (`chatarrival.ts` `drawnStill`,
+  `chatconversation.tsx`; positions checked in CDP by chat-switch-back, motion not traced; 5e5f24d7b, d4302db4c). In a
+  long Chat read to the end, scroll to the top and press Show earlier a few times, then scroll back down: the rows at
+  the end did not open again on the spring. A turn that ends afterwards still opens on the spring. Open a "Worked"
+  stretch in the top turn and press Show earlier: the stretch stays open on its turn, and the turn stays where it was
+  (the last may move by the stretch's height: the spec's out-of-scope note).
 - [ ] (arcterm) **Selecting text in Chat copies it** (`chatquotemenu.tsx` copy on select; commit "feat(chat): selecting text copies it"; the
   `chat-quote` scenario's step 3d stubs the clipboard). In an agent's Chat, drag over a passage, then paste it in
   another app: it is the passage, and the selection bar's Copy shows its check for a moment. A right-click on the

@@ -22965,23 +22965,39 @@ const leadCardMergeGate = {
             ctx.dagId = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group?.oid;
             // over whatever the engine dispatched first: teardown deletes a real worker's block with the channel's
             const runOf = { "t-1": ctx.gateRun, "t-2": ctx.liveRun };
-            await seedDag(
-                h,
-                ctx,
-                (dag) => ({
-                    ...dag,
-                    mergerequired: true,
-                    tasks: dag.tasks.map((t) => ({ ...t, state: "running", runid: runOf[t.id] })),
-                }),
-                (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
-            );
+            const seedLanes = () =>
+                seedDag(
+                    h,
+                    ctx,
+                    (dag) => ({
+                        ...dag,
+                        mergerequired: true,
+                        tasks: dag.tasks.map((t) => ({ ...t, state: "running", runid: runOf[t.id] })),
+                    }),
+                    (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
+                );
+            ctx.gateSeeds = 1;
+            await seedLanes();
             await fstWriteRun(h, ctx.gateRun, (r) => ({ ...r, status: "done", completedts: Date.now() }));
-            // the merge gate needs t-1 done by the engine (its task-done event) and the merge held
+            // the merge gate needs t-1 done by the engine (its task-done event) and the merge held. A tick that read the
+            // dag before the seed commits it whole over the seed and puts t-1 back on the worker the engine dispatched,
+            // which never finishes: the lanes are seeded again whenever t-1 reads another run
             const start = Date.now();
             while (Date.now() - start < MERGE_GATE_WAIT_MS) {
                 const group = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group;
-                ctx.gateState = group?.tasks?.find((t) => t.id === "t-1")?.state;
-                if (ctx.gateState === "done") break;
+                const t1 = group?.tasks?.find((t) => t.id === "t-1");
+                ctx.gateState = t1?.state;
+                ctx.gateSeen = t1?.runid;
+                if (t1?.runid !== ctx.gateRun) {
+                    ctx.gateSeeds++;
+                    try {
+                        await seedLanes();
+                    } catch (e) {
+                        ctx.gateSeedError = String(e?.message ?? e);
+                    }
+                } else if (t1.state === "done") {
+                    break;
+                }
                 await new Promise((r) => setTimeout(r, 1000));
             }
             ctx.doneMs = Date.now() - start;
@@ -23014,8 +23030,9 @@ const leadCardMergeGate = {
         const shown = ctx.shown ?? {};
         rec(
             "0. the engine finishes t-1 and the lead card draws its row",
-            ctx.arrangeError == null && ctx.gateState === "done" && shown.row === true,
-            ctx.arrangeError ?? `t-1 ${ctx.gateState} after ${ctx.doneMs}ms; ${JSON.stringify(shown)}`
+            ctx.arrangeError == null && ctx.gateState === "done" && ctx.gateSeen === ctx.gateRun && shown.row === true,
+            ctx.arrangeError ??
+                `t-1 ${ctx.gateState} (on run ${ctx.gateSeen}, want ${ctx.gateRun}) after ${ctx.doneMs}ms and ${ctx.gateSeeds} seed(s)${ctx.gateSeedError ? `; the last re-seed failed: ${ctx.gateSeedError}` : ""}; ${JSON.stringify(shown)}`
         );
         await h.shot("cdp-shots/lead-card-merge-gate.png");
         rec(
@@ -47282,9 +47299,12 @@ const AC_TASKS = [
     ["t-1", AC_ENDED_LABEL],
     ["t-2", AC_LIVE_LABEL],
 ].map(([id, label]) => ({ id, label, description: "do nothing, stop immediately", deps: [], gate: false, state: "" }));
-// the engine ticks a dag at most every 30 seconds
-// the engine's tick holds the dag lock 5 to 15 s on a loaded machine (every git launch is scanned), so t-1 can need minutes
-const AC_ENDED_WAIT_MS = 240_000;
+// t-1 is seeded done (acArrangeRun), not left for the engine's tick: the tick holds the dag lock 5 to 15 s on a loaded
+// machine (every git launch is scanned) and can be a minute behind, and a tick that began before the seed persists the dag
+// whole after it. So these two bound how long the arrange keeps putting the seed back and reading it, not a wait on the engine:
+// t-1 must read done on its stand-in run for AC_ENDED_SETTLE_MS running, within AC_ENDED_WAIT_MS of the first seed
+const AC_ENDED_WAIT_MS = 60_000;
+const AC_ENDED_SETTLE_MS = 15_000;
 const AC_WAIT_MS = 8000;
 // what the mocked ListClaudeCommandsCommand answers: a skill the `/` menu lists beside its built-ins
 const AC_COMMANDS = [{ name: "arc:council", description: "Ask a council of viewpoints", source: "skill" }];
@@ -47503,8 +47523,14 @@ function withLongRpc(h0) {
     return h;
 }
 
-// A real orchestrator run (held by deferstart) with two lanes. t-1's stand-in child run is marked done and the engine moves
-// the task to done by itself; the staged file keeps the engine from merging the lane, so the task stays an ended worker.
+// A real orchestrator run (held by deferstart) with two lanes. t-1's stand-in child run is marked done and the task is
+// seeded done on it: what the engine's own transition leaves (DeriveTaskStates sets the state and nothing else for a run
+// that committed nothing), without waiting for the watchdog's tick to make it. The engine dispatches a real worker for t-1
+// when the dag is submitted (run 7d966e4f's Final: block 3816fa49 started before the seed and was alive for the whole 240 s
+// wait, with t-1 reading running), and seedDag writes without the dag lock, so a tick that read the dag before the seed can
+// persist it whole over the seed and put t-1 back on that worker, running. So the seed is read back until it has held for
+// AC_ENDED_SETTLE_MS, and put back when it has not. The staged file keeps the engine from merging the lane, so the task
+// stays an ended worker; t-2 stays running on its own stand-in.
 async function acArrangeRun(h0, ctx) {
     const h = withLongRpc(h0);
     ctx.cwd = mkdtempSync(join(tmpdir(), "verify-agent-chat-run-"));
@@ -47540,22 +47566,45 @@ async function acArrangeRun(h0, ctx) {
     });
     ctx.dagId = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group?.oid;
     const runOf = { "t-1": ctx.endedRun, "t-2": ctx.liveRun };
-    await seedDag(
-        h,
-        ctx,
-        (dag) => ({
-            ...dag,
-            mergerequired: true,
-            tasks: dag.tasks.map((t) => ({ ...t, state: "running", runid: runOf[t.id] })),
-        }),
-        (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
-    );
+    const stateOf = { "t-1": "done", "t-2": "running" };
+    // the ended worker's run first: the dag never names an open run as done
     await fstWriteRun(h, ctx.endedRun, (r) => ({ ...r, status: "done", completedts: Date.now() }));
+    // over whatever the engine dispatched first: teardown deletes a real worker's block with the channel's
+    const seedLanes = () =>
+        seedDag(
+            h,
+            ctx,
+            (dag) => ({
+                ...dag,
+                mergerequired: true,
+                tasks: dag.tasks.map((t) => ({ ...t, state: stateOf[t.id] ?? t.state, runid: runOf[t.id] })),
+            }),
+            (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
+        );
+    ctx.endedSeeds = 1;
+    await seedLanes();
     const start = Date.now();
-    while (Date.now() - start < AC_ENDED_WAIT_MS) {
+    let heldSince = 0;
+    for (;;) {
         const group = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group;
-        ctx.endedState = group?.tasks?.find((t) => t.id === "t-1")?.state;
-        if (ctx.endedState === "done") break;
+        const t1 = group?.tasks?.find((t) => t.id === "t-1");
+        ctx.endedState = t1?.state;
+        ctx.endedSeen = t1?.runid;
+        const now = Date.now();
+        if (t1?.state === "done" && t1.runid === ctx.endedRun) {
+            heldSince ||= now;
+            if (now - heldSince >= AC_ENDED_SETTLE_MS) break;
+        } else {
+            // a tick landed over the seed (or the seed never took): put it back, until the wait is spent
+            heldSince = 0;
+            if (now - start >= AC_ENDED_WAIT_MS) break;
+            ctx.endedSeeds++;
+            try {
+                await seedLanes();
+            } catch (e) {
+                ctx.endedSeedError = String(e?.message ?? e);
+            }
+        }
         await new Promise((r) => setTimeout(r, 1000));
     }
 }
@@ -49034,7 +49083,11 @@ const agentChat = {
             // 15. a run's ended Claude worker, read in the centre, draws bubbles
             const endedId = `ended:${ctx.runId}:t-1`;
             if (ctx.endedState !== "done") {
-                rec("15. a run's ended Claude worker, read in the centre, draws bubbles", false, `the engine left t-1 ${ctx.endedState} after ${AC_ENDED_WAIT_MS}ms`);
+                rec(
+                    "15. a run's ended Claude worker, read in the centre, draws bubbles",
+                    false,
+                    `the engine left t-1 ${ctx.endedState} (on run ${ctx.endedSeen}, want ${ctx.endedRun}) after ${AC_ENDED_WAIT_MS}ms and ${ctx.endedSeeds} seed(s)${ctx.endedSeedError ? `; the last re-seed failed: ${ctx.endedSeedError}` : ""}`
+                );
             } else {
                 await AC.focusAgent(h, endedId);
                 const endedUp = await polishWaitFor(h, `!!document.querySelector("[data-chat-conversation] [data-chat-you]") && document.body.innerText.includes("the worker's finished report")`, 15000);

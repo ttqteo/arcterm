@@ -33,6 +33,14 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- The agent header's buttons (Chat, Terminal, Pair, Close) turned into icons although there was room once the right panel left its Overview tab, and stayed so until the window got wider; they keep their words now.
+- Chat keeps the turns you drew with Show earlier: back on the agent they are all drawn again, a new turn no longer drops one from the top, and each press leaves the turn you were reading where it was.
+- A stretch of tools you opened in Chat stays open when you press Show earlier, and a click on a quote still goes to its own turn while earlier turns load; before, the stretch closed and the same one ten turns up opened.
+- A turn in Chat that ended on a tool after a compaction no longer leaves a blank gap under its "Worked for …" line.
+- Opening a long "Worked for …" line in Chat no longer springs every row at once: only the rows near your view move, and the rest are drawn when they are done.
+
 ### Changed
 
 - The app bar always shows your 5-hour quota, at every width, and the footer and the search box are gone: Ctrl+P opens
@@ -57,6 +65,8 @@ and a picture given to a line that is not big.
 - New agent's agent chips wear the Christmas hat again while the Christmas decor shows.
 - Cancelling a run also closes its plan reviewer and final verifier, and a lead that had no tasks yet; their rows used
   to stay under the cancelled run.
+- A run's final stage no longer starts over when arcterm restarts in the middle of it: a Check and Verify that already
+  passed on the same commit are kept, and only the step that was cut off runs again.
 
 ## 1.18.36 — 2026-12-16
 
