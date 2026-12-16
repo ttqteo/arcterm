@@ -4,13 +4,18 @@
 // Inside an agent's terminal it reports the run to wavesrv as it goes (`wsh verify report`, report.mjs's makeRunReporter),
 // for the agent's Verify tile.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { attach } from "./attach.mjs";
+import { SHOT_TIMEOUT_ERROR, attach } from "./attach.mjs";
+import { notDrawingReason, probeDrawing } from "./drawrate.mjs";
+import { publishShots } from "./finalshots.mjs";
 import {
+    EXIT_NOT_DRAWING,
     EXIT_UNVERIFIED,
     contactSheetHtml,
     exitCode,
     formatResults,
+    NOT_REACHED_STEP,
     makeRunReporter,
+    progressManifest,
     renderWait,
     shotsManifest,
     shotsUnder,
@@ -123,7 +128,41 @@ reporter.start(
     chosen.map((s) => s.name),
     only.length ? `task verify:ui -- ${only.join(" ")}` : "task verify:ui"
 );
+// the manifest as the run stands, written before and after each scenario: a run killed mid-way (a Final past its time
+// limit) leaves the scenarios it finished, the one it was in and those it never reached. In a Final (ARC_VERIFY_OUT, set
+// by final-verify.mjs) it goes into the out dir the engine reads at once, since final-verify's own copy never runs then
+const finalOut = process.env.ARC_VERIFY_OUT;
+function saveProgress(opts) {
+    try {
+        mkdirSync(SHOTS_DIR, { recursive: true });
+        writeFileSync(`${SHOTS_DIR}/shots.json`, JSON.stringify(progressManifest(results, shotsByScenario, opts), null, 2));
+        if (finalOut) publishShots(SHOTS_DIR, finalOut);
+    } catch (e) {
+        console.log(`could not save the run's progress: ${e?.message ?? e}`);
+    }
+}
+const notYetRun = () => chosen.map((s) => s.name).filter((n) => !(n in shotsByScenario));
+
+// a page that is not drawing (its window covered or minimized) answers no screenshot, and every scenario would wait out
+// each shot's time limit: measured before the first one, the run stops at once with the reason (drawrate.mjs). Only the
+// dev app's WebView2 stops drawing so; the browser app's headless Chrome has no window to cover, and is not measured
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const draw = inBrowser ? { fps: null, drawing: true } : await probeDrawing(h.ev, sleep);
+if (!inBrowser) console.log(`the page draws ${draw.fps} frames a second`);
+if (!draw.drawing) {
+    const reason = notDrawingReason(draw.fps, "before the first scenario");
+    saveProgress({ pending: notYetRun(), stopReason: reason });
+    reporter.unverified(reason);
+    h.close();
+    console.log(reason);
+    process.exit(EXIT_NOT_DRAWING);
+}
+// set when a screenshot timed out and the page then measured as not drawing: the scenarios left are not run
+let stoppedDrawing = null;
+
 for (const scenario of chosen) {
+    if (stoppedDrawing) break;
+    saveProgress({ running: scenario.name, pending: notYetRun().filter((n) => n !== scenario.name) });
     if (inBrowser && scenario.host) {
         results.push({ name: scenario.name, steps: [{ step: "needs the Tauri host, which the browser app has not: run it on Windows", ok: false, skip: true }] });
         shotsByScenario[scenario.name] = [];
@@ -164,6 +203,13 @@ for (const scenario of chosen) {
         // a slow scenario, or one that ran out every wait after a failed step, shows here
         console.log(`${scenario.name}: ${((Date.now() - scenarioStart) / 1000).toFixed(1)}s`);
         reporter.scenarioDone(results.at(-1), shotsByScenario[scenario.name]);
+        // a shot that timed out is the sign of a page that stopped drawing mid-run: measure it before the next scenario
+        if (JSON.stringify(results.at(-1)).includes(SHOT_TIMEOUT_ERROR)) {
+            const again = await probeDrawing(h.ev, sleep);
+            console.log(`a screenshot of ${scenario.name} timed out; the page now draws ${again.fps} frames a second`);
+            if (!again.drawing) stoppedDrawing = { fps: again.fps, after: scenario.name };
+        }
+        saveProgress({ pending: notYetRun() });
     }
 }
 await h.cdp("Emulation.clearDeviceMetricsOverride").catch(() => {});
@@ -180,6 +226,27 @@ h.close();
 console.log(formatResults(results));
 mkdirSync(SHOTS_DIR, { recursive: true });
 writeFileSync(`${SHOTS_DIR}/index.html`, contactSheetHtml(h.shots, SHOTS_DIR));
+if (stoppedDrawing) {
+    const reason = notDrawingReason(stoppedDrawing.fps, `after ${stoppedDrawing.after}`);
+    const left = notYetRun();
+    writeFileSync(`${SHOTS_DIR}/shots.json`, JSON.stringify(progressManifest(results, shotsByScenario, { pending: left, stopReason: reason }), null, 2));
+    for (const name of left) shotsByScenario[name] = [];
+    reporter.end(
+        [...results, ...left.map((name) => ({ name, steps: [{ step: NOT_REACHED_STEP, ok: false, skip: true, detail: reason }] }))],
+        shotsByScenario,
+        SHOTS_DIR
+    );
+    console.log(`\ncontact sheet: ${SHOTS_DIR}/index.html`);
+    console.log(`${left.length} scenario(s) not run: ${left.join(", ")}`);
+    // a scenario that failed before the page stopped drawing is a real failure, the one that ran into it is not
+    const failedBefore = results.filter((r) => r.name !== stoppedDrawing.after && exitCode([r]) !== 0);
+    if (failedBefore.length) {
+        console.log(`the page stopped drawing, and ${failedBefore.map((r) => r.name).join(", ")} failed before it did`);
+        process.exit(1);
+    }
+    console.log(reason);
+    process.exit(EXIT_NOT_DRAWING);
+}
 writeFileSync(`${SHOTS_DIR}/shots.json`, JSON.stringify(shotsManifest(results, shotsByScenario), null, 2));
 reporter.end(results, shotsByScenario, SHOTS_DIR);
 console.log(`\ncontact sheet: ${SHOTS_DIR}/index.html`);

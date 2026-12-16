@@ -519,15 +519,17 @@ describe("hostOnlyScenarios", () => {
 
 describe("verifyEnv", () => {
     it("gives verify.mjs the dev app's port and its own store, over a process-wide ARC_DEV_DATA_DIR", () => {
-        const env = verifyEnv(9301, "C:/short/store", "run-1", "node scripts/cdp/final-verify.mjs a", {
+        const env = verifyEnv(9301, "C:/short/store", "run-1", "node scripts/cdp/final-verify.mjs a", "C:/out", {
             PATH: "p",
             ARC_DEV_DATA_DIR: "C:/the/persons/own/dev/app",
         });
         expect(env).toMatchObject({ PATH: "p", CDP_PORT: "9301", ARC_DEV_DATA_DIR: "C:/short/store" });
+        // verify.mjs saves its progress there after each scenario, so a Final killed at its time limit shows how far it got
+        expect(env.ARC_VERIFY_OUT).toBe("C:/out");
     });
 
     it("hands verify.mjs this Final's run id and command, over any the environment already holds", () => {
-        const env = verifyEnv(9301, "C:/short/store", "run-1", "node scripts/cdp/final-verify.mjs a", {
+        const env = verifyEnv(9301, "C:/short/store", "run-1", "node scripts/cdp/final-verify.mjs a", "C:/out", {
             ARC_VERIFY_RUNID: "an-outer-run",
             ARC_VERIFY_COMMAND: "an outer command",
         });

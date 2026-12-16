@@ -193,6 +193,33 @@ func TestFailingFinalStepsNamesEachWithWhatBroke(t *testing.T) {
 	}
 }
 
+func TestFinalStopSummary(t *testing.T) {
+	step := func(name, state string) []waveobj.FinalShotStep {
+		return []waveobj.FinalShotStep{{Step: name, State: state}}
+	}
+	shots := []waveobj.FinalShot{
+		{Name: "a", Steps: step("open", "pass")},
+		{Name: "b", Steps: append(step("open", "pass"), waveobj.FinalShotStep{Step: "close", State: "fail"})},
+		{Name: "c", Steps: step("open", "skip")},
+		{Name: "d", Steps: step(finalRunningStep, "fail")},
+		{Name: "e", Steps: step(finalNotReachedStep, "skip")},
+	}
+	want := "Before it was stopped, the Final finished 3 of 5 scenarios: 2 passed, 1 failed (b). It was running d. Not reached: e."
+	if got := finalStopSummary(shots); got != want {
+		t.Fatalf("want\n%s\ngot\n%s", want, got)
+	}
+	if got := finalStopSummary(nil); got != "" {
+		t.Fatalf("no manifest entry says nothing, got %q", got)
+	}
+	var many []waveobj.FinalShot
+	for i := range 10 {
+		many = append(many, waveobj.FinalShot{Name: string(rune('a' + i)), Steps: step(finalNotReachedStep, "skip")})
+	}
+	if got := finalStopSummary(many); !strings.HasSuffix(got, "Not reached: a, b, c, d, e, f, g, h and 2 more.") {
+		t.Fatalf("a long list names the first %d and counts the rest, got %q", finalStopNamesShown, got)
+	}
+}
+
 // run 69a69bfc's Final failed 5 steps early in a long scenario, and the stage kept only the passing ones at its end:
 // naming the failing steps took a rerun
 func TestAFailedFinalNamesItsFailingStepsPastTheTail(t *testing.T) {

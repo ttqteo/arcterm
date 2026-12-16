@@ -51,6 +51,23 @@ export async function waitFor(ev, expr, ms, pollMs = NAV_POLL_MS) {
 // (a Final beside other builds, the app's first scan of every transcript on disk) createrun, cancelrun and the sessions
 // scan took over 30 s, which failed agent-chat's arrange and teardown and launcher-resume's Conversations row.
 const CMD_TIMEOUT_MS = Number(process.env.CDP_CMD_TIMEOUT_MS) || 120_000;
+// A screenshot waits for the page's next frame and asks no RPC: a drawing page answers in well under a second, even a
+// clip at scale 4. One that does not answer in this time is not drawing (a covered or minimized window, ~1 frame a
+// second): run 0b3a8217's round 2 Final waited out the 120 s limit on every shot and spent its 30 minutes that way.
+const SHOT_TIMEOUT_MS = Number(process.env.CDP_SHOT_TIMEOUT_MS) || 30_000;
+// the start of the error a screenshot that timed out throws: verify.mjs looks for it to check whether the page stopped drawing
+export const SHOT_TIMEOUT_ERROR = "CDP Page.captureScreenshot timed out";
+
+// How long one CDP command may take before it fails, by its method.
+export function commandTimeoutMs(method) {
+    return method === "Page.captureScreenshot" ? SHOT_TIMEOUT_MS : CMD_TIMEOUT_MS;
+}
+
+// The error a command that ran out its time throws.
+export function commandTimeoutMessage(method, ms) {
+    const msg = `CDP ${method} timed out after ${ms}ms`;
+    return method === "Page.captureScreenshot" ? `${msg}: the page drew no frame (is its window covered or minimized?)` : msg;
+}
 
 function connect(wsUrl) {
     if (typeof WebSocket === "undefined") {
@@ -73,10 +90,11 @@ function connect(wsUrl) {
                     const msgId = ++id;
                     ws.send(JSON.stringify({ id: msgId, method, params }));
                     return new Promise((res, rej) => {
+                        const ms = commandTimeoutMs(method);
                         const timer = setTimeout(() => {
                             pending.delete(msgId);
-                            rej(new Error(`CDP ${method} timed out after ${CMD_TIMEOUT_MS}ms`));
-                        }, CMD_TIMEOUT_MS);
+                            rej(new Error(commandTimeoutMessage(method, ms)));
+                        }, ms);
                         pending.set(msgId, {
                             method,
                             resolve: (v) => {
