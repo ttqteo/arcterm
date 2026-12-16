@@ -140,3 +140,16 @@ export function cacheMissNotice(entries: readonly TranscriptEntry[]): string | n
         ? `Cache miss: ${total} re-billed${cause(first)}`
         : `${misses.length} cache misses: ${total} re-billed`;
 }
+
+// the notice from raw transcript lines, for arcterm's Chat, which draws it under the turn's reply. a tool's result is
+// neither a prompt nor a request and can be large, so its line is not parsed; a prompt that quotes one has its quotes
+// escaped and still is
+export function cacheMissFromLines(lines: readonly string[]): string | null {
+    const read = lines.filter(
+        (line) =>
+            line.includes('"type":"assistant"') ||
+            line.includes('"compact_boundary"') ||
+            (line.includes('"type":"user"') && !line.includes('"type":"tool_result"'))
+    );
+    return cacheMissNotice(transcriptEntries(read.join("\n")));
+}

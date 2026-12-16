@@ -93,6 +93,7 @@ import chatUnreadTurnsScenarios from "./scenarios-chat-unread-turns.mjs";
 import chatUnreadUnfocusedScenarios from "./scenarios-chat-unread-unfocused.mjs";
 import chatSwitchBackScenarios from "./scenarios-chat-switch-back.mjs";
 import chatStepsScenarios from "./scenarios-chat-steps.mjs";
+import chatCacheMissScenarios from "./scenarios-chat-cache-miss.mjs";
 import chatCalmWorkScenarios from "./scenarios-chat-calm-work.mjs";
 import chatPairBlocksScenarios from "./scenarios-chat-pair-blocks.mjs";
 import chatSectionsScenarios from "./scenarios-chat-sections.mjs";
@@ -83573,6 +83574,7 @@ export const SCENARIOS = [
     ...chatUnreadUnfocusedScenarios(RT_KIT),
     ...chatSwitchBackScenarios(RT_KIT),
     ...chatStepsScenarios(RT_KIT),
+    ...chatCacheMissScenarios(RT_KIT),
     ...chatCalmWorkScenarios(RT_KIT),
     ...chatPairBlocksScenarios(RT_KIT),
     ...chatJudgeCardScenarios(RT_KIT),
