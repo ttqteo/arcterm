@@ -21,9 +21,9 @@ vi.mock("./sessionsarchivestore", () => ({
 }));
 
 import {
-    archiveAgentMessage,
-    archiveAsks,
-    archivedToast,
+    closeAgentMessage,
+    closeAsks,
+    closedToast,
     canDeleteAgent,
     canDeleteSession,
     confirmDeleteSession,
@@ -85,45 +85,45 @@ describe("canDeleteAgent", () => {
     });
 });
 
-describe("archiveAgentMessage", () => {
+describe("closeAgentMessage", () => {
     it("says a working agent loses its turn, and how to reopen it", () => {
         expect(
-            archiveAgentMessage({ name: "fix-build", state: "working", transcriptPath: "/t.jsonl" }, "Ctrl+Shift+T")
+            closeAgentMessage({ name: "fix-build", state: "working", transcriptPath: "/t.jsonl" }, "Ctrl+Shift+T")
         ).toBe(
-            '"fix-build" is working. Archiving stops its turn now. The conversation stays in History, and Ctrl+Shift+T reopens it.'
+            '"fix-build" is working. Closing stops its turn now. The conversation stays in History, and Ctrl+Shift+T reopens it.'
         );
     });
     it("asks plainly for an idle agent, and promises nothing without a transcript", () => {
-        expect(archiveAgentMessage({ name: "a", state: "idle", transcriptPath: "/t.jsonl" }, "K")).toBe(
-            'Archive "a"? It stops the agent. The conversation stays in History, and K reopens it.'
+        expect(closeAgentMessage({ name: "a", state: "idle", transcriptPath: "/t.jsonl" }, "K")).toBe(
+            'Close "a"? It stops the agent. The conversation stays in History, and K reopens it.'
         );
-        expect(archiveAgentMessage({ name: "a", state: "idle" }, "K")).toBe(
-            'Archive "a"? It stops the agent. It has no conversation to keep yet.'
+        expect(closeAgentMessage({ name: "a", state: "idle" }, "K")).toBe(
+            'Close "a"? It stops the agent. It has no conversation to keep yet.'
         );
     });
 });
 
-describe("archiveAsks", () => {
+describe("closeAsks", () => {
     it("asks for a working agent and for a terminal", () => {
-        expect(archiveAsks({ state: "working" })).toBe(true);
-        expect(archiveAsks({ kind: "terminal", state: "idle" })).toBe(true);
+        expect(closeAsks({ state: "working" })).toBe(true);
+        expect(closeAsks({ kind: "terminal", state: "idle" })).toBe(true);
     });
     it("does not ask for an agent that is not working", () => {
-        expect(archiveAsks({ state: "idle" })).toBe(false);
-        expect(archiveAsks({ state: "ask" })).toBe(false);
-        expect(archiveAsks({ kind: "background" })).toBe(false);
+        expect(closeAsks({ state: "idle" })).toBe(false);
+        expect(closeAsks({ state: "ask" })).toBe(false);
+        expect(closeAsks({ kind: "background" })).toBe(false);
     });
 });
 
-describe("archivedToast", () => {
+describe("closedToast", () => {
     it("names the agent and the reopen keys when there is a conversation to reopen", () => {
-        expect(archivedToast({ name: "fix-build", transcriptPath: "/t.jsonl" }, "Ctrl+Shift+T")).toEqual({
-            title: 'Archived "fix-build"',
+        expect(closedToast({ name: "fix-build", transcriptPath: "/t.jsonl" }, "Ctrl+Shift+T")).toEqual({
+            title: 'Closed "fix-build"',
             message: "Ctrl+Shift+T reopens it.",
         });
     });
     it("promises no reopen without a transcript", () => {
-        expect(archivedToast({ name: "a" }, "K")).toEqual({ title: 'Archived "a"', message: "" });
+        expect(closedToast({ name: "a" }, "K")).toEqual({ title: 'Closed "a"', message: "" });
     });
 });
 

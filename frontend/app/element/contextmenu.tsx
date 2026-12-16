@@ -12,6 +12,7 @@ import {
     type MenuPath,
     moveHighlight,
     openSubmenu,
+    submenuTop,
     visibleItems,
     type ContextMenuState,
 } from "@/app/store/contextmenu";
@@ -164,6 +165,7 @@ function MenuRow({
     const hasSub = item.submenu != null;
     const host = useContext(MenuHost);
     const compact = useContext(Compact);
+    const subRef = useRef<HTMLDivElement>(null);
     // where the open submenu stands in the host: `top` 5px above the row (the panel's border and padding, so its first row
     // lines up with this one) and `edge` 4px off the row's near side, measured when it opens
     const [at, setAt] = useState<{ top: number; edge: number } | null>(null);
@@ -185,6 +187,18 @@ function MenuRow({
         const h = host.getBoundingClientRect();
         setAt({ top: r.top - h.top - 5, edge: flipLeft ? h.right - r.left + 4 : r.right - h.left + 4 });
     }, [submenuOpen, flipLeft, host]);
+    // once it is drawn and its height is known, a submenu that would run past the window's bottom is lifted into it, before
+    // the paint: a row near the menu's end (an agent's More) opens over the window's edge otherwise
+    useLayoutEffect(() => {
+        const sub = subRef.current;
+        if (at == null || sub == null || host == null) {
+            return;
+        }
+        const top = submenuTop(at.top, sub.offsetHeight, host.getBoundingClientRect().top, window.innerHeight);
+        if (top !== at.top) {
+            setAt({ ...at, top });
+        }
+    }, [at, host]);
 
     const onEnter = () => {
         if (disabled) {
@@ -241,6 +255,7 @@ function MenuRow({
             {submenuOpen && at != null && host != null
                 ? createPortal(
                       <div
+                          ref={subRef}
                           data-context-submenu=""
                           style={{ top: at.top, ...(flipLeft ? { right: at.edge } : { left: at.edge }) }}
                           className={cn(PANEL, compact ? PANEL_MIN_COMPACT : PANEL_MIN, "absolute z-[1000]")}

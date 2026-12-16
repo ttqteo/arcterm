@@ -29,7 +29,7 @@ export function ReviewButton({ model }: { model: AgentsViewModel }) {
                     ? "Close the review"
                     : session != null
                       ? "Back to the review of the sidebar, with your picks"
-                      : "Review the sidebar: archive or keep each agent"
+                      : "Review the sidebar: close or keep each agent"
             }
             onClick={() => (shown ? cancelReview() : openReview(model))}
             className={cn(

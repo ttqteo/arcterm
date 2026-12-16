@@ -77,7 +77,7 @@ Thẻ của một agent thường (không thuộc run) có, từ trên xuống:
 | Khung trả lời | Khi agent hỏi: các lựa chọn đánh số `1`–`9`, ô "or type your own answer…". |
 | Dòng nhắn | `message <tên>…` với phím `R`: mở ô soạn để nhắn thêm cho agent mà không rời Cockpit. |
 
-Chuột phải vào thẻ mở menu: **Open**, **Open terminal**, **Review changes**, **Move to background**, **Copy name**, **Archive**, **Delete** (agent Claude không thuộc run).
+Chuột phải vào thẻ mở menu: **Open**, **Open terminal**, **Review changes**, **Move to background**, **More ›** (**Copy name**, **Copy id**, **Delete** với agent Claude không thuộc run), **Close**.
 
 Một agent Claude đang làm mà terminal im lặng từ 3 phút trở lên được coi là treo: dòng hoạt động đổi thành `quiet · no output Nm` kèm nút **Nudge** (gõ `continue` vào terminal của nó).
 

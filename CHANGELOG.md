@@ -40,6 +40,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Right-click an agent: the menu is shorter, and Archive is called Close again, here and everywhere else an agent or a
+  run is closed. Close still keeps the conversation in History. Duplicate, Copy name, Copy id and the red Delete are now
+  under More, so Delete is no longer right beside Close.
 - An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
 - In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
   picked.
@@ -51,6 +54,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A submenu opened near the bottom of the window now moves up to fit, so its last rows are not cut off.
 - New agent's Resume step no longer draws the project, account and model over each other: long names are cut with "…"
   and show whole on hover. The buttons at the bottom fit on one line.
 - In a medium-width window, the top bar no longer pushes the Close button off its edge or squeezes the

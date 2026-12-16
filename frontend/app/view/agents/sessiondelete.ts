@@ -38,9 +38,9 @@ export function deleteSessionMessage(task: string): string {
     return `Delete session '${taskLabel(task)}'? Its transcript moves to ~/.arc/trash and is purged after 7 days; the session will no longer be in claude --resume.`;
 }
 
-// An open agent's two ways out (agentactions.ts): Archive stops it and keeps its conversation in History, where the reopen
+// An open agent's two ways out (agentactions.ts): Close stops it and keeps its conversation in History, where the reopen
 // chord brings it back; Delete stops it and moves its transcript to the trash, as Delete session does an ended one.
-export const ARCHIVE_LABEL = "Archive";
+export const CLOSE_AGENT_LABEL = "Close";
 export const DELETE_AGENT_LABEL = "Delete";
 
 type DeletableAgent = { kind?: string; agent?: string; transcriptPath?: string; runId?: string };
@@ -51,8 +51,8 @@ export function canDeleteAgent(vm: DeletableAgent): boolean {
     return vm.kind !== "terminal" && vm.agent === "claude" && (vm.transcriptPath ?? "") !== "" && vm.runId == null;
 }
 
-// what Archive's confirm says: a working agent loses its turn, and only a transcript can come back
-export function archiveAgentMessage(
+// what Close's confirm says: a working agent loses its turn, and only a transcript can come back
+export function closeAgentMessage(
     vm: { name: string; state?: string; transcriptPath?: string },
     reopenKeys: string
 ): string {
@@ -60,23 +60,23 @@ export function archiveAgentMessage(
         ? `The conversation stays in History, and ${reopenKeys} reopens it.`
         : "It has no conversation to keep yet.";
     return vm.state === "working"
-        ? `"${vm.name}" is working. Archiving stops its turn now. ${keep}`
-        : `Archive "${vm.name}"? It stops the agent. ${keep}`;
+        ? `"${vm.name}" is working. Closing stops its turn now. ${keep}`
+        : `Close "${vm.name}"? It stops the agent. ${keep}`;
 }
 
-// Archive (a menu, the close chord, a × button) asks only where the dialog tells something the reopen chord cannot undo:
+// Close (a menu, the close chord, a × button) asks only where the dialog tells something the reopen chord cannot undo:
 // a working agent loses its turn, and a terminal's shell ends for good. Every other agent closes at once, and
-// archivedToast says how to bring it back.
-export function archiveAsks(vm: { kind?: string; state?: string }): boolean {
+// closedToast says how to bring it back.
+export function closeAsks(vm: { kind?: string; state?: string }): boolean {
     return vm.kind === "terminal" || vm.state === "working";
 }
 
-export function archivedToast(
+export function closedToast(
     vm: { name: string; transcriptPath?: string },
     reopenKeys: string
 ): { title: string; message: string } {
     return {
-        title: `Archived "${vm.name}"`,
+        title: `Closed "${vm.name}"`,
         message: vm.transcriptPath ? `${reopenKeys} reopens it.` : "",
     };
 }

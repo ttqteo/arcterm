@@ -444,11 +444,11 @@ export default function (kit) {
 
                 // 8. Close the finished runs (docs/superpowers/specs/2026-11-29-bulk-close-runs-design.md): a third run the
                 // plain session started, cancelled (finished, so the chip neither counts nor lists it), with a working
-                // session still open in it. The plain session's run menu offers "Archive the finished run"; with that
+                // session still open in it. The plain session's run menu offers "Close the finished run"; with that
                 // session working it asks first, naming it, and Escape cancels (the fixture's tabs are not real, so
                 // nothing is closed); with no open session left in the run the entry is gone.
                 const LOGS = { id: "fx-hdr-logs", name: "logs worker", project: "mit-thesis", task: "Tidy the logs", state: "working", agent: "claude", model: "sonnet 4.5", activeMs: 60_000, blockId: "fx-blk-hdr-logs", previousInfo: [] };
-                const ENTRY = "Archive the finished run";
+                const ENTRY = "Close the finished run";
                 // the menu is built as it opens, from runs that load and change status in the background: reopen until it reads right
                 const menuUntil = async (want) => {
                     const deadline = Date.now() + WAIT_MS;
@@ -480,14 +480,14 @@ export default function (kit) {
                     el?.click();
                     return !!el;
                 })()`);
-                const asked = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, WAIT_MS);
+                const asked = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, WAIT_MS);
                 const dialog = await h.ev(`(() => {
-                    const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Archive runs"));
+                    const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close runs"));
                     return d ? { text: d.textContent.replace(/\\s+/g, " ").trim(), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) } : null;
                 })()`);
                 await shot(h, "8-close-finished-runs-confirm");
                 await closeMenu(h);
-                const cancelled = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, WAIT_MS);
+                const cancelled = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, WAIT_MS);
                 await setRoster(h, ctx.roster);
                 const after = await menuUntil((t) => !t.includes(ENTRY));
                 await closeMenu(h);
