@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A file link's right-click menu no longer has Open in Zed, Open folder in Zed and Show change in Zed.
+
 ## 1.19.1 — 2026-12-16
 
 ### Changed

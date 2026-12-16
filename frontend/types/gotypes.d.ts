@@ -3974,25 +3974,6 @@ declare global {
         keep?: boolean;
     };
 
-    // wshrpc.CommandZedFindRtnData
-    type CommandZedFindRtnData = {
-        bin: string;
-    };
-
-    // wshrpc.CommandZedOpenData
-    type CommandZedOpenData = {
-        kind: string;
-        folder?: string;
-        path?: string;
-        line?: number;
-    };
-
-    // wshrpc.CommandZedOpenRtnData
-    type CommandZedOpenRtnData = {
-        notrepo?: boolean;
-        refused?: boolean;
-    };
-
     // wconfig.ConfigError
     type ConfigError = {
         file: string;
