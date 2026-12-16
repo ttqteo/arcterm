@@ -3,7 +3,15 @@
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { jobQueueAtom, jobQueueFocusAtom, jobQueueOpenAtom, startJobQueueFeed, toggleJobQueue } from "./jobqueuestore";
+import {
+    jobQueueAtom,
+    jobQueueFocusAtom,
+    jobQueueOpenAtom,
+    jobQueueOpenerAtom,
+    openJobQueue,
+    startJobQueueFeed,
+    toggleJobQueue,
+} from "./jobqueuestore";
 
 const reads: { resolve: (d: JobQueueData) => void }[] = [];
 let handler: ((e: { data: unknown }) => void) | null = null;
@@ -101,5 +109,20 @@ describe("toggleJobQueue", () => {
         expect(globalStore.get(jobQueueOpenAtom)).toBe(false);
         toggleJobQueue(null);
         expect(globalStore.get(jobQueueFocusAtom)).toEqual([]);
+    });
+});
+
+describe("openJobQueue", () => {
+    afterEach(() => globalStore.set(jobQueueOpenAtom, false));
+
+    it("opens hanging from its opener, and a second open keeps it open", () => {
+        const bar = {} as Element;
+        openJobQueue(bar);
+        expect(globalStore.get(jobQueueOpenAtom)).toBe(true);
+        expect(globalStore.get(jobQueueOpenerAtom)).toBe(bar);
+        expect(globalStore.get(jobQueueFocusAtom)).toEqual([]);
+        openJobQueue(null);
+        expect(globalStore.get(jobQueueOpenAtom)).toBe(true);
+        expect(globalStore.get(jobQueueOpenerAtom)).toBeNull();
     });
 });
