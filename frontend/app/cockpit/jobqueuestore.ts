@@ -27,12 +27,20 @@ export const jobQueueFocusAtom = atom<readonly string[]>([]) as PrimitiveAtom<re
 /** The chip's or a tag's click: opens the popover from it, its jobs (`focus`) selected, or closes it when it is open. It
  * closes the Consumers and Servers popovers, so only one of them is open. */
 export function toggleJobQueue(opener: Element | null = null, focus: readonly string[] = []): void {
-    globalStore.set(machineServersOpenAtom, false);
-    globalStore.set(consumersOpenAtom, null);
     if (globalStore.get(jobQueueOpenAtom)) {
+        globalStore.set(machineServersOpenAtom, false);
+        globalStore.set(consumersOpenAtom, null);
         globalStore.set(jobQueueOpenAtom, false);
         return;
     }
+    openJobQueue(opener, focus);
+}
+
+/** Opens the popover from `opener`, or keeps it open and moves it there: a palette command opens and never closes. It
+ * closes the Consumers and Servers popovers, so only one of them is open. */
+export function openJobQueue(opener: Element | null = null, focus: readonly string[] = []): void {
+    globalStore.set(machineServersOpenAtom, false);
+    globalStore.set(consumersOpenAtom, null);
     globalStore.set(jobQueueOpenerAtom, opener);
     globalStore.set(jobQueueFocusAtom, focus);
     globalStore.set(jobQueueOpenAtom, true);

@@ -3254,20 +3254,48 @@ function SleepingCloseButton({
     marked: boolean;
 }) {
     return (
+        <RowCloseButton
+            data-agent-sleep-close={agent.id}
+            title="Close this sleeping agent"
+            name={agent.name}
+            selected={selected}
+            className={marked ? "right-[4px]" : "right-0"}
+            onClose={() => confirmCloseSession(agent, model, "tree sleeping ×")}
+        />
+    );
+}
+
+// The × itself, a sleeping agent's and a plain terminal's: it needs a `relative` box to sit at the end of and a row that
+// is `group/agentrow`.
+function RowCloseButton({
+    name,
+    selected,
+    onClose,
+    className,
+    ...rest
+}: {
+    name: string;
+    selected: boolean;
+    onClose: () => void;
+    className?: string;
+    title: string;
+    "data-agent-sleep-close"?: string;
+    "data-terminal-close"?: string;
+}) {
+    return (
         <button
             type="button"
-            data-agent-sleep-close={agent.id}
+            {...rest}
             onClick={(e) => {
                 e.stopPropagation();
-                confirmCloseSession(agent, model, "tree sleeping ×");
+                onClose();
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            title="Close this sleeping agent"
-            aria-label={`Close ${agent.name}`}
+            aria-label={`Close ${name}`}
             className={cn(
                 "pointer-events-none absolute top-1/2 flex h-[18px] -translate-y-1/2 w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
-                marked ? "right-[4px]" : "right-0",
-                selected ? "bg-surface-selected" : "bg-surface-hover"
+                selected ? "bg-surface-selected" : "bg-surface-hover",
+                className
             )}
         >
             <X size={12} strokeWidth={2} aria-hidden />
@@ -3643,7 +3671,8 @@ function useTerminalStatusLine(blockId: string | undefined): TerminalStatusLine 
 // A click gives it the centre, as an agent's row does. It drags onto the grid and takes an Alt digit like one, and its
 // menu (showTerminalMenu) can open it in a split or move it to the panel. An install terminal reads installing, or
 // install failed once it exited non-zero; one whose folder was removed (worktreegone.ts) strikes its folder through and
-// reads removed. Under the name, a second line says what its shell runs (useTerminalStatusLine): a dot, the command and
+// reads removed. A × at the end of its name closes it (RowCloseButton), while the row is hovered or the × has the
+// keyboard. Under the name, a second line says what its shell runs (useTerminalStatusLine): a dot, the command and
 // its run time or "idle", and a chip with the TCP port its processes listen on; none while the sample cannot say.
 function TerminalRow({
     model,
@@ -3685,7 +3714,7 @@ function TerminalRow({
                 onContextMenu={(e) => showTerminalMenu(model, terminal, e, name)}
                 {...dragSource(terminal, true)}
                 className={cn(
-                    "relative flex cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
+                    "group/agentrow relative flex cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
                     selected ? "bg-surface-selected" : "hover:bg-surface-hover"
                 )}
             >
@@ -3699,32 +3728,46 @@ function TerminalRow({
                 </span>
                 <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-[9px]">
-                        {renaming ? (
-                            <RenameBox tabId={terminal.id} shown={name} />
-                        ) : (
-                            <span
-                                title={name}
-                                className={cn(
-                                    "truncate text-[13px]",
-                                    // the name takes the row unless a branch chip shares it
-                                    chip == null ? "min-w-0 flex-1" : "min-w-0 shrink-0 max-w-[60%]",
-                                    selected ? "text-primary" : "text-secondary"
-                                )}
-                            >
-                                {name}
-                            </span>
-                        )}
-                        {chip != null ? (
-                            <span
-                                data-terminal-branch
-                                data-tree-row-project={place != null ? flatProject : undefined}
-                                title={removed ? `${chip} was removed` : `Runs in ${chip}`}
-                                className="flex min-w-0 flex-1 items-center gap-[3px] overflow-hidden text-[11px] text-muted"
-                            >
-                                <GitBranch size={10} aria-hidden className="flex-none" />
-                                <span className={cn("truncate", removed && "line-through")}>{chip}</span>
-                            </span>
-                        ) : null}
+                        {/* the name and its branch chip share the box that holds the ×, so the × covers their end and
+                            never the marks after them (the dot, the ports, where it shows) */}
+                        <span className="relative flex min-w-0 flex-1 items-center gap-[9px]">
+                            {renaming ? (
+                                <RenameBox tabId={terminal.id} shown={name} />
+                            ) : (
+                                <span
+                                    title={name}
+                                    className={cn(
+                                        "truncate text-[13px]",
+                                        // the name takes the row unless a branch chip shares it
+                                        chip == null ? "min-w-0 flex-1" : "min-w-0 shrink-0 max-w-[60%]",
+                                        selected ? "text-primary" : "text-secondary"
+                                    )}
+                                >
+                                    {name}
+                                </span>
+                            )}
+                            {chip != null ? (
+                                <span
+                                    data-terminal-branch
+                                    data-tree-row-project={place != null ? flatProject : undefined}
+                                    title={removed ? `${chip} was removed` : `Runs in ${chip}`}
+                                    className="flex min-w-0 flex-1 items-center gap-[3px] overflow-hidden text-[11px] text-muted"
+                                >
+                                    <GitBranch size={10} aria-hidden className="flex-none" />
+                                    <span className={cn("truncate", removed && "line-through")}>{chip}</span>
+                                </span>
+                            ) : null}
+                            {renaming ? null : (
+                                <RowCloseButton
+                                    data-terminal-close={terminal.id}
+                                    title="Close terminal"
+                                    name={name}
+                                    selected={selected}
+                                    className="right-0"
+                                    onClose={() => confirmCloseSession(terminal, undefined, "tree terminal ×")}
+                                />
+                            )}
+                        </span>
                         {state === "installing" || state === "failed" ? <InstallState state={state} /> : null}
                         {removed ? (
                             <span className="flex-none whitespace-nowrap text-[11px] text-muted">removed</span>

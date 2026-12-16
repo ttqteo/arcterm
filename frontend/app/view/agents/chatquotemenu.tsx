@@ -15,6 +15,9 @@
 // selection as the conversation scrolls. QuoteMenu is the same over any box (a council's chat, councilchat.tsx): the
 // box is named by `target`, given the selection.
 //
+// A selection made with the mouse is copied as soon as the button is let go (copy on select), the copy button showing
+// its check, so c and Copy are only needed again after the clipboard has changed.
+//
 // Ask privately (chatquoteask.ts, the side chat on the right rail) is Chat's alone: ChatQuoteMenu gives QuoteMenu an
 // `ask` for an agent that has a block, which adds a third button (the a key) and an item under Copy; the QuoteMenu of a
 // council's chat and the File tab gets none, so it stays as it was. Asking stages the passage as the side chat's pending
@@ -706,6 +709,27 @@ export function QuoteMenu({
         );
         return true;
     }, [rootRef, target]);
+    // copy on select: a selection made with the mouse (a drag, a double or triple click) goes to the clipboard when the
+    // button is let go, and the copy button shows its check. Read on the next frame: a click inside a selection collapses
+    // it only after the release, and a collapsed one copies nothing. A right-click's release is not a selection's end
+    useEffect(() => {
+        const onUp = (e: MouseEvent) => {
+            const root = rootRef.current;
+            // Ctrl+click opens the menu on a Mac
+            if (
+                e.button !== 0 ||
+                e.ctrlKey ||
+                root == null ||
+                !(e.target instanceof Node) ||
+                !root.contains(e.target)
+            ) {
+                return;
+            }
+            requestAnimationFrame(() => void copy());
+        };
+        document.addEventListener("mouseup", onUp, true);
+        return () => document.removeEventListener("mouseup", onUp, true);
+    }, [rootRef, copy]);
     // q replies, c copies and (where it is offered) a asks, bare, while the buttons show: never from a box being typed in,
     // which takes the key. Ctrl+C (⌘C on a Mac) copies as well, with the button's check, as the system's chord would
     const shown = at != null;

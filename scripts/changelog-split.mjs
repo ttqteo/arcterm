@@ -20,7 +20,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// the fewest lines a release a split makes holds (MIN_RELEASE_LINES); a section of twice as many or more is split
+// the fewest lines a release a split makes holds; a section of twice as many or more is split
 export const PER_RELEASE = 60;
 
 const SECTIONS = ["Added", "Changed", "Fixed"];

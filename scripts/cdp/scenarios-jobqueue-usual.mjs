@@ -3,7 +3,7 @@
 // its tooltip, and "longer than usual" in the warning ink once it ran past 1.5× that; the head of the queue says "turn in
 // ~Ns" only while it waits on a busy slot (waitsonjob), never on memory. The times come from wavesrv's jobpeaks after
 // real runs, which take minutes, so the snapshots are set through the dev hook window.__jobQueueInject; no job runs.
-// kit is scenarios.mjs's RT_KIT (polishWaitFor).
+// kit is scenarios.mjs's RT_KIT (polishWaitFor, widenForAppBarChips).
 
 const NAME = "jobqueue-usual";
 const q = JSON.stringify;
@@ -50,7 +50,7 @@ function snapshot({ ranMs, reason, waitsonjob, label }) {
     })()`;
 }
 
-export default function ({ polishWaitFor }) {
+export default function ({ polishWaitFor, widenForAppBarChips }) {
     return [
         {
             name: NAME,
@@ -61,6 +61,8 @@ export default function ({ polishWaitFor }) {
             async assert(h) {
                 const steps = [];
                 const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+                // the Jobs chip, which the popover opens from, draws only in a wide window
+                await widenForAppBarChips(h);
                 const inject = (opts) => h.ev(`(window.__jobQueueInject(${snapshot(opts)}), true)`);
                 const rows = async () => h.ev(ROWS);
                 const row = (all, id) => all.find((r) => r.id === id) ?? null;

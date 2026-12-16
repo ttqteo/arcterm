@@ -46,12 +46,12 @@ it, and names the installer `<commit>-fast`. Vite (about 4 minutes) is the same 
 commit the bump. An agent that builds for the person to install passes `BUMP=auto` unasked (`--bump auto --dry-run` on
 `scripts/release-build.mjs` previews the pick).
 
-- `auto` reads the built commit's `CHANGELOG.md` Unreleased lines (`scripts/release-bump.mjs`). It makes a minor
-  release when the Unreleased section holds 60 lines or more (`MIN_RELEASE_LINES`), whatever their sections, or 5
-  `<!-- big -->` lines (What's new's cards are full). With fewer lines it makes a patch release, so every build the
-  person installs has its own number (their ask, 2026-12-10; from 2026-11-19 until then it built with no bump and the
-  lines waited for the next minor). With no lines at all it builds with no bump. The minor's bar was raised from one
-  big line or 20 lines on 2026-11-22, after 1.0.0 to 1.9.0 came out in 18 days.
+- `auto` reads the built commit's `CHANGELOG.md` (`scripts/release-bump.mjs`). It counts the lines since the last minor
+  release: the Unreleased section and the patch releases under it. At 200 lines (`MIN_RELEASE_LINES`), whatever their
+  sections, or 10 `<!-- big -->` lines (`MIN_RELEASE_BIG`) it makes a minor release, about one a week. With fewer it
+  makes a patch release, so every build the person installs has its own number (their ask, 2026-12-10). With nothing
+  Unreleased it builds with no bump. Until 2026-12-16 it counted the Unreleased lines alone (60, or 5 big), which each
+  patch build empties: 36 patch builds with 222 lines never reached 1.19.
 - Major is always by hand, for a release that breaks something for the person (a feature removed, a config or
   `wsh`/hook contract changed without migrating). A hand-picked bump smaller than the lines call for stops the build
   unless `FORCE=1`.
@@ -321,6 +321,9 @@ over with `wsh jarvis dag submit --plan`) follow `jarvis.PlanFormat` (`pkg/jarvi
   and under 10 frames a second it stops with that reason, unverified (`scripts/cdp/drawrate.mjs`). It saves its
   manifest into `ARC_FINAL_OUT` before and after each scenario, so a Final stopped at its 30 minutes still says which
   scenarios passed, failed, ran last or were never reached.
+  CDP can answer before the app's page is listed: `verify.mjs` waits for it up to `LOAD_WAIT_MS` (`attach`'s `waitMs`),
+  and a page never listed ends unverified. A Final first clears the tree's `cdp-shots/`, so a run that never started
+  reports none of an earlier run's steps; shots a hand run left there go with it.
 - **Scenarios:** name a scenario (`scripts/cdp/scenarios.mjs`) for each UI the plan changes, and have each task that
   builds a view, visual state or interaction name the step that shows it, adding the step if none does (opening the
   surface it sits on does not count; with a Prototype, every board in its folder needs one). Final starts its own dev

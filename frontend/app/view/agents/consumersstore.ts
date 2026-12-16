@@ -47,11 +47,18 @@ export async function loadConsumers(
  * opened it (RAM and tokens are one view). The panel hangs from `opener`. It closes the Servers popover, so only one
  * of them is open. */
 export function toggleConsumers(sort: ConsumersSort, opener: Element | null = null): void {
-    globalStore.set(machineServersOpenAtom, false);
     if (globalStore.get(consumersOpenAtom) != null) {
+        globalStore.set(machineServersOpenAtom, false);
         globalStore.set(consumersOpenAtom, null);
         return;
     }
+    openConsumers(sort, opener);
+}
+
+/** Opens the panel ranked by `sort`, hanging from `opener`, or keeps it open and moves it there: a palette command opens
+ * and never closes. It closes the Servers popover, so only one of them is open. */
+export function openConsumers(sort: ConsumersSort, opener: Element | null = null): void {
+    globalStore.set(machineServersOpenAtom, false);
     globalStore.set(consumersOpenerAtom, opener);
     globalStore.set(consumersOpenAtom, sort);
 }

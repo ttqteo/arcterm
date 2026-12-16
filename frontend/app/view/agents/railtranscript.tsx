@@ -52,14 +52,27 @@ const NO_ENTRIES: AgentEntry[] = [];
 
 type Load = "loaded" | "reread" | "stale" | "failed";
 
-// exported: the chat pane (chatpane.tsx) reads the same windowed transcript, there is no second reader
-export function useTranscriptWindow(path: string, runtime: string | undefined) {
+// exported: the chat pane (chatpane.tsx) reads the same windowed transcript, there is no second reader.
+// `live` is whether its reader reads the agent now (Chat's own window: the Agent surface is the shown one; it stays mounted
+// while another shows and stops reading then). The render in which it turns true marks the window behind on what the agent
+// wrote meanwhile, until a read that started since then has landed: catchingUp is true for that stretch too, so Chat does
+// not fix its unread rule on the window as it was left. A window whose reader never leaves keeps the default
+export function useTranscriptWindow(path: string, runtime: string | undefined, live = true) {
     const [view, setView] = useState<TranscriptView | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [noEarlier, setNoEarlier] = useState(false);
     // the transcript whose first read since it was shown has landed (or failed): until then a kept window is behind on
     // what the agent wrote meanwhile, and Chat draws a skeleton rather than open those rows one by one as they catch up
     const [caughtUp, setCaughtUp] = useState<string | null>(null);
+    // The reader came back (`live` turned true) and no read that started since has landed. Set in the render itself, not
+    // in an effect, so the conversation sees catchingUp in that very render, before its rule can be fixed. A window with
+    // no path is never behind, and leaving clears it
+    const [wasLive, setWasLive] = useState(live);
+    const [behind, setBehind] = useState(false);
+    if (wasLive !== live) {
+        setWasLive(live);
+        setBehind(live && path !== "");
+    }
     const viewRef = useRef<TranscriptView | null>(null);
     const ctx = useRef({ path, runtime });
     ctx.current = { path, runtime };
@@ -74,6 +87,16 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
     const stepping = useRef(false);
     const lastShown = useRef<number | null>(null); // the key (entry index less keyOffset) of the marker the last press showed
     const latest = useRef<() => void>(() => {});
+    const reads = useRef(0); // the reads (an append or a tail) started so far, numbered
+    // the number of reads started when the reader came back: the first one past it, once it lands or fails, ends `behind`.
+    // A read in flight from before is numbered at or below it and does not count. Null: not waiting on one
+    const returnedAt = useRef<number | null>(null);
+    const readEnded = (started: number) => {
+        if (returnedAt.current != null && started > returnedAt.current) {
+            returnedAt.current = null;
+            setBehind(false);
+        }
+    };
 
     const commit = (next: TranscriptView | null) => {
         viewRef.current = next;
@@ -94,6 +117,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         const { path: at, runtime: rt } = ctx.current;
         tailing.current = true;
         lastReadAt.current = performance.now();
+        const started = ++reads.current;
         try {
             const rtn = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, {
                 path: at,
@@ -114,6 +138,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         } finally {
             if (mine === token.current) {
                 tailing.current = false;
+                readEnded(started);
                 if (stamped.current) {
                     stamped.current = false;
                     latest.current();
@@ -231,6 +256,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         }
         appending.current = true;
         lastReadAt.current = performance.now();
+        const started = ++reads.current;
         try {
             const rtn = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, { path: cur.path, frombyte: cur.win.end });
             const now = viewRef.current;
@@ -252,6 +278,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         } finally {
             if (mine === token.current) {
                 appending.current = false;
+                readEnded(started);
                 if (stamped.current) {
                     stamped.current = false;
                     latest.current();
@@ -368,12 +395,34 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         };
     }, [path, runtime]);
 
+    // The reader came back: read at once, not on the next stamp nor in up to APPEND_INTERVAL_MS. The throttle is reset and
+    // the read goes through requestAppend, which starts it now or, with one in flight, right after it (never beside it).
+    // Only a read that starts after this ends `behind`. After the effect above, so a path that changed in the same commit
+    // has already started its own read here. The first run (mount) is no return: the kept window's first read is the
+    // effect above's
+    const wasLiveSeen = useRef(live);
+    useEffect(() => {
+        const returned = live && !wasLiveSeen.current;
+        wasLiveSeen.current = live;
+        if (!live) {
+            returnedAt.current = null;
+            return;
+        }
+        if (!returned || !path) {
+            return;
+        }
+        returnedAt.current = reads.current;
+        lastReadAt.current = null;
+        latest.current();
+    }, [live]);
+
     return {
         // the window belongs to its own transcript: right after a switch the old one is not shown, the new one's kept
         // window is (until the effect above has put it in state), so a switch back draws no skeleton frame
         view: view != null && view.path === path ? view : path ? (viewCache.get(path, runtime) ?? null) : null,
-        // the view shown is a kept window still reading what was written since it was left
-        catchingUp: path !== "" && caughtUp !== path,
+        // the view shown is a kept window still reading what was written since it was left, or a window whose reader came
+        // back and is yet to read what was written meanwhile
+        catchingUp: path !== "" && (caughtUp !== path || behind),
         error,
         noEarlier,
         loadEarlier,

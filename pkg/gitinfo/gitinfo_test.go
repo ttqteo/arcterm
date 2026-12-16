@@ -1295,6 +1295,26 @@ func TestHistoryLogParentsAndOrder(t *testing.T) {
 	}
 }
 
+// A rebase or amend gives a commit a new commit time and keeps its author time: the row shows the author's.
+func TestHistoryLogCarriesAuthorTime(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-b", "main")
+	commitAt(t, dir, "a.txt", "1\n", 1000)
+	cmd := exec.Command("git", "-C", dir, "commit", "--amend", "--no-edit")
+	cmd.Env = append(os.Environ(), "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
+		"GIT_COMMITTER_DATE="+time.Unix(5000, 0).UTC().Format(time.RFC3339))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("amend: %v\n%s", err, out)
+	}
+	h, err := HistoryLog(context.Background(), dir, HistoryOpts{})
+	if err != nil || len(h.Commits) != 1 {
+		t.Fatalf("HistoryLog: %v, %+v", err, h)
+	}
+	if c := h.Commits[0]; c.Ts != 5000*1000 || c.AuthorTs != 1000*1000 {
+		t.Fatalf("Ts %d AuthorTs %d, want commit time 5000s and author time 1000s", c.Ts, c.AuthorTs)
+	}
+}
+
 func TestHistoryLogDecoratesRefs(t *testing.T) {
 	dir := repoBranchMerge(t)
 	h, err := HistoryLog(context.Background(), dir, HistoryOpts{})

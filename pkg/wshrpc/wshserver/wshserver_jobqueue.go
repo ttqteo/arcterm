@@ -54,12 +54,11 @@ func (ws *WshServer) JobSlotCommand(ctx context.Context, data wshrpc.CommandJobS
 			return
 		}
 		project := jobProject(ctx, data.BlockId)
-		// a learned command (one unknown step, heavy only because some project measured it so) whose every kept run in
-		// this project stayed light runs at once: the learned set is shared, and one bad reading elsewhere must not
-		// queue `sed -n 1,60p` here. The meter still measures it, so a heavy run here queues it again.
-		if !data.Protect {
-			if pattern, known, ok := memgate.Pattern(data.Command); ok && !known && pattern == job.Name &&
-				jobpeaks.Default.LightHere(pattern, project) {
+		// a learned step whose every kept run in this project stayed light reads light here, alone or in a pipeline:
+		// the learned set is shared, and one bad reading elsewhere must not queue `sed -n 1,60p` here. The command is
+		// classified again on this project's set; the meter still measures it, so a heavy run here queues it again.
+		if !data.Protect && heavy {
+			if job, heavy = memgate.ClassifyWith(data.Command, jobpeaks.Default.LearnedIn(project)); !heavy {
 				send(wshrpc.JobSlotUpdate{Run: &yes})
 				return
 			}
@@ -91,6 +90,10 @@ func (ws *WshServer) JobSlotCommand(ctx context.Context, data wshrpc.CommandJobS
 		// in another one, else the table's; every caller gets it, pi's included. A heavy command queues whatever the
 		// figure comes to: a small one only means it fits sooner
 		bytes, basis := jobpeaks.Default.Estimate(job.Name, project, job.Bytes)
+		if !data.Protect && basis.Measured && bytes < jobpeaks.RunFree {
+			send(wshrpc.JobSlotUpdate{Run: &yes})
+			return
+		}
 		req := jobqueue.Request{Name: job.Name, Bytes: bytes, Basis: basis, Source: src, Protect: data.Protect}
 		slot, err := q.Acquire(ctx, req, func(w jobqueue.Wait) {
 			// runs under the queue's lock: a full buffer drops the line, and the next place supersedes it

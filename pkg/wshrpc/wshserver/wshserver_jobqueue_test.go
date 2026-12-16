@@ -612,6 +612,54 @@ func TestJobSlotLearnedPatternLightHereRunsAtOnce(t *testing.T) {
 	}
 }
 
+// the light-here check reads each step, not only a command of one step: `sed -n 1,25p f | cut -c1-220` and
+// `sed -n 125,175p f; sed -n 1,25p f | head -25` waited behind two check:ts runs in a project where sed 1,25p never
+// read past 9 MB (2026-12-16). A step still heavy here keeps the compound queued.
+func TestJobSlotLearnedPatternLightHereRunsAtOnceInACompound(t *testing.T) {
+	q := installQueue(t, 4)
+	store := installPeaks(t)
+	cv, arc := repoAt(t), repoAt(t)
+	store.Record("sed 1,25p", cv, false, 2*testGB)
+	store.Record("sed 1,25p", arc, false, 9<<20)
+	store.Record("make build", arc, false, 2*testGB)
+
+	for _, cmd := range []string{
+		"sed -n 1,25p docs/hand-checks.md | cut -c1-220",
+		"sed -n 125,175p a.ts; sed -n 1,25p a.ts | head -25",
+	} {
+		ch := openJobSlotIn(context.Background(), cmd, blockWithCwd(t, arc))
+		requireRun(t, nextSlotUpdate(t, ch))
+		requireStreamClosed(t, ch)
+		if n := len(q.Snapshot().Jobs); n != 0 {
+			t.Fatalf("%d jobs queued for %q, whose only learned step ran light here", n, cmd)
+		}
+	}
+	if job := holdJobSlot(t, q, "sed -n 1,25p a.ts && make build", blockWithCwd(t, arc)); job.Name != "make build" {
+		t.Fatalf("job = %+v, want make build, the step still heavy here", job)
+	}
+}
+
+// a heavy command whose measured figure here is under jobpeaks.RunFree runs at once, a table job included: the person
+// asked that a job the popover shows under 0.5 GB never wait (2026-12-16). A figure at the line, or a table figure
+// nothing measured (the other tests' table jobs), still queues.
+func TestJobSlotMeasuredUnderRunFreeRunsAtOnce(t *testing.T) {
+	q := installQueue(t, 4)
+	store := installPeaks(t)
+	small, big := repoAt(t), repoAt(t)
+	store.Record("task check:ts", small, true, 300<<20) // 360 MB with the margin
+	store.Record("task check:ts", big, true, jobpeaks.RunFree)
+
+	ch := openJobSlotIn(context.Background(), "task check:ts", blockWithCwd(t, small))
+	requireRun(t, nextSlotUpdate(t, ch))
+	requireStreamClosed(t, ch)
+	if n := len(q.Snapshot().Jobs); n != 0 {
+		t.Fatalf("%d jobs queued for a check:ts measured at 360 MB", n)
+	}
+	if job := holdJobSlot(t, q, "task check:ts", blockWithCwd(t, big)); job.Name != "task check:ts" {
+		t.Fatalf("job = %+v, want task check:ts queued at its 0.6 GB figure", job)
+	}
+}
+
 func TestJobSlotLearnedPatternQueuesAfterAHeavyRunHere(t *testing.T) {
 	q := installQueue(t, 4)
 	store := installPeaks(t)
