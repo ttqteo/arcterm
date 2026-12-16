@@ -12,6 +12,7 @@ import {
     parseRailIconKey,
     parseRailIcons,
     parseRailPins,
+    pinnedAppOwner,
     RAIL_GLYPH_LABELS,
     RAIL_GLYPHS,
     RAIL_PICKER_H,
@@ -146,6 +147,17 @@ describe("movedRailPin", () => {
 
     it("swaps with the neighbour that shows, past a gone pin", () => {
         expect(movedRailPin(["a", "gone", "b"], "b", -1, list)).toEqual(["b", "a"]);
+    });
+});
+
+describe("pinnedAppOwner", () => {
+    it("opens the app in the details rail drawn now", () => {
+        expect(pinnedAppOwner("a1", "tab-svc")).toBe("a1");
+        expect(pinnedAppOwner("a1", null)).toBe("a1");
+    });
+    it("goes full size with no details rail drawn (a terminal in focus), or on the app's own terminal", () => {
+        expect(pinnedAppOwner(null, "tab-svc")).toBeNull();
+        expect(pinnedAppOwner("tab-svc", "tab-svc")).toBeNull();
     });
 });
 

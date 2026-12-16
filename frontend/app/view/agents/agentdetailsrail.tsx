@@ -103,6 +103,7 @@ import { bgTaskRamAtom } from "./agentramstore";
 import type { AgentsViewModel } from "./agents";
 import { displayAgeMs, formatAgeShort, type AgentVM } from "./agentsviewmodel";
 import { setAgentView } from "./agentview";
+import { AppView } from "./appsurface";
 import { BackgroundTaskTail } from "./backgroundtaskpeek";
 import { backgroundActivity, shownState } from "./bgactivity";
 import { brainstormTabDot } from "./brainstormband";
@@ -128,6 +129,8 @@ import { machineServersReadingAtom } from "./machineserversstore";
 import { prettyModel } from "./modellabel";
 import { usePairOf, usePairView, useRelayPairs } from "./pairstore";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
+import { appSurfaceService } from "./railapps";
+import { railAppAtom, railPinsAtom } from "./railappsstore";
 import { artifactsView } from "./railartifacts";
 import { RailAskPane, useAskSending } from "./railaskpane";
 import { RailBrainstormPane } from "./railbrainstormpane";
@@ -169,6 +172,7 @@ import { useAgentCouncil } from "./railcouncilstore";
 import { decidedPair, waitsOnYou } from "./raildecided";
 import { RailDecidedPane } from "./raildecidedpane";
 import { RailFilesView } from "./railfilesview";
+import { RailAppIcon } from "./railiconpicker";
 import { RAIL_ICON } from "./railicons";
 import { RailInitiativePane } from "./railinitiativepane";
 import { RailJarvisSlot } from "./railjarvisslot";
@@ -191,6 +195,7 @@ import { agentProject, endedRowRunId, isFinishedRowId, roleRunId } from "./runli
 import { useRunInfo } from "./runlineagestore";
 import { NeedsYouSection, RunSection, TaskSection, useRunAsks } from "./runrailsections";
 import { SubLabel } from "./sectionlabel";
+import { servicesAtom } from "./servicesstore";
 import { SUBAGENT_STATE_COLOR } from "./session-models/sessionviewmodel";
 import { SessionSection } from "./sessionsection";
 import { spendHeadline } from "./sessionusage";
@@ -1027,6 +1032,13 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     // rail's icon both need whichever tab is on show, so the read is made here
     const hasStudy = hasStudyTab(agent);
     const studyDotClass = useStudyTabDot(hasStudy) ? RAIL_DOT.new : null;
+    // the pinned app open in the rail (railappopen.ts): one for every agent's panel, there while it stays pinned. Not on
+    // the app's own terminal, whose centre already shows its page: one page cannot sit in two places
+    const railAppId = useAtomValue(railAppAtom);
+    const railPins = useAtomValue(railPinsAtom);
+    const services = useAtomValue(servicesAtom);
+    const railApp = services == null ? null : appSurfaceService(railAppId, railPins, services);
+    const appService = railApp != null && railApp.tabid !== agent.id ? railApp : null;
     const has: RailHas = {
         agent: true,
         tree: hasTree,
@@ -1037,6 +1049,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         initiative: agent.effortId != null,
         decided: shownPair != null,
         study: hasStudy,
+        app: appService != null,
     };
     // only a live pair opens the panel on Decided: an agent whose pair ended long ago keeps its own tab
     const contextHas: RailHas = { ...has, decided: inPair != null };
@@ -2038,6 +2051,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         initiativeDot={initiativeDotClass}
                         decidedDot={decidedDotClass}
                         studyDot={studyDotClass}
+                        app={appService}
                     />
                     <RailStats
                         stats={planRailStats(railInput)}
@@ -2122,6 +2136,15 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     <RailInitiativePane model={model} agent={agent} />
                 ) : shown === "summary" ? (
                     <RailCompactionPane agentId={agent.id} now={now} />
+                ) : shown === "app" && appService != null ? (
+                    // the page sits over the pane's slot only while the Agent surface and the rail are on screen, so
+                    // the app surface's slot holds it while that shows
+                    <AppView
+                        model={model}
+                        service={appService}
+                        place="rail"
+                        active={surface === "agent" && railVisible}
+                    />
                 ) : shown === "study" ? (
                     // the practice and the notebook are the person's, not this agent's: nothing here is keyed by agent
                     <StudyRail model={model} />
@@ -2268,6 +2291,19 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                               dot: studyDotClass ?? undefined,
                               onClick: () => {
                                   selectRailTab(agent.id, "study", has);
+                                  showRail();
+                              },
+                          },
+                      ]
+                    : []),
+                ...(appService != null
+                    ? [
+                          {
+                              key: "app",
+                              icon: <RailAppIcon s={appService} size={17} />,
+                              ariaLabel: appService.name,
+                              onClick: () => {
+                                  selectRailTab(agent.id, "app", has);
                                   showRail();
                               },
                           },

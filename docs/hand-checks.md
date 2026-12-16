@@ -42,6 +42,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   `decidedOverDesign`). With a question in the rail's Brainstorm tab, press Open the design: the tab's Decided so far
   folds shut (the design's column shows the list). Close the design: it opens again. Opening it by hand while the
   design is open works, and does not change how it is over Chat.
+- [ ] (arcterm) **A pinned app opens in the agent's right panel** (`railappopen.ts`, `AppView` in `appsurface.tsx`,
+  the App tab in `agentrailpanel.tsx`). With an agent focused and its panel folded, click a pinned app on the nav rail:
+  the panel slides open on the App tab, and the page rides the slide with no gap or jump; the tab's icon fades in.
+  Drag the panel to its narrowest (360px): the header's name truncates, every button stays in view. Click the pin
+  twice fast, and click it during the slide: the panel ends open once, the page over it. From a terminal the pin still
+  opens full size.
 - [ ] (arcterm) **A new file's diff in the File tab has no green** (`filetabdiff.tsx` `newFile`,
   `[data-diff-new-file]` in `tailwindsetup.css`). Open an untracked `.md` in an agent's File tab and switch to Diff:
   no green bands, no `+` signs, no `1 —` row on top. Then a modified file still shows its green and red as before.

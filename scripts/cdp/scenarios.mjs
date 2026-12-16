@@ -68622,7 +68622,7 @@ const servicesTree = {
 };
 
 // --- services-rail: a service pinned to the nav rail opens as the app surface (spec 2026-10-20-rail-apps-design.md;
-// boards RailAppSurface and RailAppCrashed). The page is the same frame Agent shows, moved over the surface's slot and
+// boards RailAppSurface and RailAppCrashed) from a terminal, and on the details rail's App tab from an agent (4b). The page is the same frame Agent shows, moved over the surface's slot and
 // back without a reload; a crashed service shows the card and a sleeping one (a Stop on screen, or a pin not yet shown) the
 // waiting card, which showing the app ends; the rail holds three, in the person's order, and keeps only the icon on a
 // narrow window. Surface-scoped queries read inside [data-app-surface]: the Agent surface stays mounted under it, with its
@@ -68859,6 +68859,74 @@ const servicesRail = {
                 pageBack,
             JSON.stringify({ stoppedClick, asleep4: asleep4.ok, cardUp, cardText, cardStart, noWaiting, stoppedDot, stillAsleep4, startBtn, back: back.ok, pageBack })
         );
+
+        // 4b. with an agent in focus (it has a details rail; a terminal has none, and the steps around this one open the
+        // pin full size from one) the pin opens on the rail's App tab beside the agent, the page over the tab's slot at no
+        // less than the rail's wide min-width and the pin pressed; Open full size takes it to the surface, Agent brings it
+        // back to the rail, and the tab's x closes it
+        const prevRailVisible = await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`);
+        const railSlot = '[data-app-place="rail"] [data-app-slot]';
+        let inRailStep = {};
+        try {
+            await h.goto("agent");
+            const agentFocused =
+                (await ttMouse(h, `[data-agent-row="${TT_AGENT_ID}"]`)) && (await polishWaitFor(h, `(${TT_CENTRE}) === "agent"`, 8000));
+            await ttMouse(h, RAIL_ITEM("svc-ok"));
+            const inRail = await polishWaitFor(
+                h,
+                `!!document.querySelector('[data-rail-tab="app"][aria-selected="true"]') && (${railFrameExpr(railSlot)}).shown === "true" && (${railFrameExpr(railSlot)}).slot?.[2] > 0`,
+                8000
+            );
+            await polishNap(500);
+            const railFrame = await h.ev(railFrameExpr(railSlot));
+            const railSurface = await h.activeSurfaceLabel();
+            const centre = await h.ev(TT_CENTRE);
+            const pressed = await h.ev(`document.querySelector(${JSON.stringify(RAIL_ITEM("svc-ok"))}).className.includes("text-accent-soft")`);
+            const widths = await h.ev(`(() => {
+                const w = (sel) => Math.round(document.querySelector(sel)?.getBoundingClientRect().width ?? 0);
+                return { pane: w('[data-app-place="rail"]'), header: w("[data-agent-header]"), window: window.innerWidth };
+            })()`);
+            await h.shot("cdp-shots/services-rail-in-details-rail.png");
+            await ttClick(h, '[data-app-place="rail"] [data-app-full]');
+            const surfaceSlot = '[data-app-place="surface"] [data-app-slot]';
+            const full = await polishWaitFor(
+                h,
+                `!!document.querySelector('[data-app-place="surface"][data-app-surface="svc-ok"]') && (${railFrameExpr(surfaceSlot)}).shown === "true"`,
+                8000
+            );
+            await h.goto("agent");
+            const backInRail = await polishWaitFor(h, `(${railFrameExpr(railSlot)}).shown === "true" && (${railFrameExpr(railSlot)}).slot?.[2] > 0`, 8000);
+            await ttClick(h, "[data-rail-app-close]");
+            const closed = await polishWaitFor(
+                h,
+                `!document.querySelector('[data-rail-tab="app"]') && !document.querySelector("[data-app-place]") && !document.querySelector("[data-app-frame-shown]")`,
+                5000
+            );
+            inRailStep = { agentFocused, inRail, railFrame, railSurface, centre, pressed, widths, full, backInRail, closed };
+        } finally {
+            await h.ev(
+                prevRailVisible == null
+                    ? `localStorage.removeItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`
+                    : `localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, ${JSON.stringify(prevRailVisible)})`
+            );
+        }
+        const r4b = inRailStep;
+        rec(
+            "4b. with an agent in focus the pin opens on its details rail's App tab beside it, at least 360px wide, pressed; Open full size and back keep it, and the tab's x closes it",
+            r4b.agentFocused === true &&
+                r4b.inRail === true &&
+                railOver(r4b.railFrame) &&
+                r4b.railSurface === "Agent" &&
+                r4b.centre === "agent" &&
+                r4b.pressed === true &&
+                r4b.widths.pane >= 359 &&
+                r4b.full === true &&
+                r4b.backInRail === true &&
+                r4b.closed === true,
+            JSON.stringify(r4b)
+        );
+        // the steps after this one open the pins from svc-ok's terminal, which has no details rail: full size
+        await svcClickRow(h, "svc-ok", okTab);
 
         // 5. a crashed pin: the red dot, the card, the log
         const pinnedCrash = await railPinFromTree(h, "svc-crash");

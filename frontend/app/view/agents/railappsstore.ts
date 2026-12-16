@@ -48,8 +48,16 @@ export const railPinsAtom = atom(
     }
 );
 
-// the service the app surface shows: the id of the rail item last opened
+// the service the app surface shows: the id of the rail item last opened full size
 export const appSurfaceIdAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+// the service the details rail's App tab shows (railappopen.ts): one for every agent's panel, null once its x closes it.
+// A service no longer pinned takes the tab away.
+export const railAppAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+export function closeRailApp(): void {
+    globalStore.set(railAppAtom, null);
+}
 
 // Both writers wait for the first read of the services: the model drops a pin whose service is gone, and until then
 // none is known to be.

@@ -106,6 +106,14 @@ export function appSurfaceService(id: string | null, pins: string[], services: S
     return railPins(pins, services).find((s) => s.id === id) ?? null;
 }
 
+/** Whose details rail takes a pinned app when its pin is clicked (railappopen.ts), or null for the app surface: the owner
+ *  of the details rail drawn now (railShownAtom, set while it is open or folded to its strip). None (a terminal in focus,
+ *  which has no details rail; a board's panel), or the app's own terminal (its tab id is its agent id, and its centre
+ *  already shows the page), goes full size. */
+export function pinnedAppOwner(shownOwner: string | null, appTabId: string | null): string | null {
+    return shownOwner == null || shownOwner === appTabId ? null : shownOwner;
+}
+
 export type AppSurfaceBody = "page" | "waiting" | "card";
 
 export function appSurfaceBody(s: ServiceStatus): AppSurfaceBody {
