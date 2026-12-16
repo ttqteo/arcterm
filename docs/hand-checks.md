@@ -31,6 +31,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   the chip folds in and out on the spring, and New and Sidecar slide aside rather than jump, at both widths. Then walk
   every surface (Cockpit in Cards and Office, Jarvis, Agent, Usage, Library, Code, Diff, Setup, Settings): the window's
   bottom edge reads cleanly, with no footer strip, no gap and nothing cut off, and Sprout walks that bottom edge.
+- [ ] (arcterm) **New agent's Christmas hats sit right on the route buttons** (`launchermodal.tsx`: the agent chips'
+  marks and the footer's Quick run, Orchestrate, Tool and Council buttons; the `christmas-theme` step 8c checks only
+  that each carries a hat, not where it sits). With the Christmas decor on, open New agent: each agent chip's mark
+  wears the hat as the nav rail's icons do, and each footer route wears a small one on its top-left corner, clear of
+  its label and not cut off by the footer's edge, at the default width and at 640px.
 - [ ] (arcterm) **Selecting text in Chat copies it** (`chatquotemenu.tsx` copy on select; commit "feat(chat): selecting text copies it"; the
   `chat-quote` scenario's step 3d stubs the clipboard). In an agent's Chat, drag over a passage, then paste it in
   another app: it is the passage, and the selection bar's Copy shows its check for a moment. A right-click on the
