@@ -134,6 +134,7 @@ import laterSectionScenarios from "./scenarios-later-section.mjs";
 import laterSheetScenarios from "./scenarios-later-sheet.mjs";
 import chatVerdictHandoffScenarios from "./scenarios-chat-verdict-handoff.mjs";
 import chatCouncilScenarios from "./scenarios-chat-council.mjs";
+import chatNarrowScenarios from "./scenarios-chat-narrow.mjs";
 import chatSuggestCardScenarios from "./scenarios-chat-suggest-card.mjs";
 import sidebarReviewScenarios from "./scenarios-sidebar-review.mjs";
 import studyToggleScenarios from "./scenarios-study-toggle.mjs";
@@ -82391,6 +82392,7 @@ export const SCENARIOS = [
     ...brainstormNarrowScenarios(CBR_KIT),
     ...chatVerdictHandoffScenarios(CBR_KIT),
     ...chatCouncilScenarios(CR_KIT),
+    ...chatNarrowScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),
     ...sidebarReviewScenarios(CR_KIT),
     ...studyToggleScenarios(CR_KIT),

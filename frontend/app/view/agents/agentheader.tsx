@@ -62,8 +62,8 @@ import {
     Wrench,
     X,
 } from "lucide-react";
-import { motion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { boardCellRef } from "../boards/boardcell";
 import { closeAgentChord, confirmCloseAgents, confirmCloseSession, interruptAgent } from "./agentactions";
 import { centerModeAtom, pairSelAtom, showTerminal } from "./agentcenter";
@@ -72,7 +72,8 @@ import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
 import { pruneMissing } from "./agentgrid";
 import { moreMenuItems } from "./agentmoremenu";
 import { contextLevel, contextTokens } from "./agentrailmodel";
-import { openRailInitiative } from "./agentrailstore";
+import { openRailInitiative, railShownAtom } from "./agentrailstore";
+import { railShows } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import { askingLabel, askSentKey, formatTokens, projectOf, type AgentVM } from "./agentsviewmodel";
 import { setAgentView, type AgentView } from "./agentview";
@@ -84,6 +85,7 @@ import { closeBrainstorm } from "./brainstormsend";
 import { brainstormAtom, brainstormBandAtom, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
 import { canvasStateAtom } from "./canvasstore";
+import { Fold } from "./chatfooter";
 import { canForkInChat } from "./chatfork";
 import { forkFromChat } from "./chatforkaction";
 import { cellView, cellViewOptions, chatCapable, type CellView } from "./chatmode";
@@ -142,11 +144,11 @@ import { VerifyChip } from "./railverify";
 import { remoteStatusAtom, toggleHandToPhone } from "./remotestore";
 import { agentProject, isEndedWorkerId, leadAgentOf } from "./runlineage";
 import { closeFinishedRunsLabel, finishedRun, finishedRunsToClose, startedRunsShown } from "./runorigin";
-import { safeguardNote } from "./safeguardmark";
 import { hiddenRunIdsAtom, hideStartedRuns, openRunOrigin, useRunOrigin, useRunsStartedBy } from "./runoriginstore";
 import { runQueueAtom } from "./runqueuestore";
 import { RuntimeMark } from "./runtimemark";
 import { runtimeMeta } from "./runtimemeta";
+import { safeguardNote } from "./safeguardmark";
 import { CLOSE_AGENT_LABEL } from "./sessiondelete";
 import { canShip, shipOffer } from "./shipmodel";
 import { loadShipGit, shipAgent, shipGitAtom } from "./shipstore";
@@ -540,6 +542,13 @@ export function AgentHeader({
 }) {
     const inCell = cell != null;
     const railVisible = useAtomValue(railVisibleAtom);
+    // the rail's Overview opens on this agent's context and model, so the header leaves them to it
+    const railHasModel = useAtomValue(
+        useMemo(
+            () => atom((get) => railShows(get(railShownAtom), get(railVisibleAtom), agent.id, "overview")),
+            [agent.id]
+        )
+    );
     const fullscreen = useAtomValue(terminalFullscreenAtom);
     const floating = useAtomValue(floatModeAtom);
     const brainstorm = useAtomValue(brainstormAtom(agent.id));
@@ -1072,7 +1081,8 @@ export function AgentHeader({
                     {stage ? null : <RunLinkItem model={model} agent={agent} lineage={lineage} width={width} />}
                 </span>
             </div>
-            {/* its model and context, never hidden: a narrow header shortens their words */}
+            {/* its model and context: a narrow header shortens their words, and they fold away only while the rail's
+                Overview beside it shows both */}
             <div
                 ref={clustersRef}
                 data-header-clusters
@@ -1080,36 +1090,44 @@ export function AgentHeader({
                 className="ml-[2px] flex min-w-0 shrink items-center overflow-hidden text-[11px] text-muted"
                 style={{ gap: clusterGap }}
             >
-                {stage || (!agent.model && agent.usage?.contextpct == null) ? null : (
-                    <span data-header-model className="inline-flex flex-none items-baseline gap-[6px]">
-                        {agent.model && agent.safeguard ? (
-                            // the safeguards moved the session: a shield, the version, and on a wide header the word
-                            <span
-                                data-header-safeguard
-                                title={safeguardNote(agent.safeguard)}
-                                className="inline-flex items-center gap-[4px] self-center text-secondary"
-                            >
-                                <ShieldAlert size={12} strokeWidth={2} aria-hidden className="flex-none" />
-                                <span>{modelShown(agent.model, width, true)}</span>
-                                {width === "wide" ? <span className="text-muted">· safeguards</span> : null}
+                {/* per agent: a switch swaps the words at once, where one shared fold kept the last agent's a moment longer */}
+                <AnimatePresence key={agent.id} initial={false}>
+                    {stage ||
+                    (!agent.model && agent.usage?.contextpct == null) ||
+                    // a session the safeguards moved keeps its shield, which the rail has not
+                    (railHasModel && !agent.safeguard) ? null : (
+                        <Fold key="model">
+                            <span data-header-model className="inline-flex flex-none items-baseline gap-[6px]">
+                                {agent.model && agent.safeguard ? (
+                                    // the safeguards moved the session: a shield, the version, and on a wide header the word
+                                    <span
+                                        data-header-safeguard
+                                        title={safeguardNote(agent.safeguard)}
+                                        className="inline-flex items-center gap-[4px] self-center text-secondary"
+                                    >
+                                        <ShieldAlert size={12} strokeWidth={2} aria-hidden className="flex-none" />
+                                        <span>{modelShown(agent.model, width, true)}</span>
+                                        {width === "wide" ? <span className="text-muted">· safeguards</span> : null}
+                                    </span>
+                                ) : agent.model ? (
+                                    <span title={agent.model}>{modelShown(agent.model, width)}</span>
+                                ) : null}
+                                {agent.usage?.contextpct != null ? (
+                                    <span
+                                        title={`context: ${Math.round(agent.usage.contextpct)}% of the window`}
+                                        className={cn(
+                                            "font-semibold tabular-nums",
+                                            CTX_TEXT[contextLevel(agent.usage.contextpct, agent.usage.contextmax)]
+                                        )}
+                                    >
+                                        {contextTokens(agent.usage.contextpct, agent.usage.contextmax) ??
+                                            `${Math.round(agent.usage.contextpct)}%`}
+                                    </span>
+                                ) : null}
                             </span>
-                        ) : agent.model ? (
-                            <span title={agent.model}>{modelShown(agent.model, width)}</span>
-                        ) : null}
-                        {agent.usage?.contextpct != null ? (
-                            <span
-                                title={`context: ${Math.round(agent.usage.contextpct)}% of the window`}
-                                className={cn(
-                                    "font-semibold tabular-nums",
-                                    CTX_TEXT[contextLevel(agent.usage.contextpct, agent.usage.contextmax)]
-                                )}
-                            >
-                                {contextTokens(agent.usage.contextpct, agent.usage.contextmax) ??
-                                    `${Math.round(agent.usage.contextpct)}%`}
-                            </span>
-                        ) : null}
-                    </span>
-                )}
+                        </Fold>
+                    )}
+                </AnimatePresence>
             </div>
             {agent.effortId != null ? <PlanReviewChip agent={agent} /> : null}
             <div className="flex-1" />

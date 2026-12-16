@@ -3,19 +3,21 @@
 //
 // The line over Chat's box that asks once, past the red line, whether to compact or clear the context
 // (chatcontextnudge.ts). Compact and Clear type the slash command into the terminal, as the details rail's buttons do;
-// Later only hides the line until the context next falls under 150k and crosses 200k again.
+// Later only hides the line until the context next falls under 150k and crosses 200k again. While the usage limit warns
+// too, this line stands for both and its +1 opens the limit's row over it (chatwarnings.ts).
 
 import { springReveal } from "@/app/element/motiontokens";
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, useAtomValue } from "jotai";
 import { Gauge } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { driveAgent } from "./agentactions";
 import { contextLevel } from "./agentrailmodel";
 import type { AgentVM } from "./agentsviewmodel";
 import { contextNudgeShows, contextNudgeText, stillAnswered } from "./chatcontextnudge";
-import { usePartMotion } from "./chatfooter";
+import { Fold, usePartMotion } from "./chatfooter";
+import { limitWarningAtom, setContextWarning, setWarningsOpen, warningsOpenAtom } from "./chatwarnings";
 import { canDrive } from "./consumers";
 
 // the agents whose crossing was answered: module-level, so switching surface or agent keeps the answer
@@ -59,6 +61,13 @@ export function ContextNudgeLine({ agent }: { agent: AgentVM }) {
             live: canDrive(agent),
             answered,
         });
+    // told before the paint, so the limit's row never shows with this one for a frame
+    useLayoutEffect(() => {
+        setContextWarning(agent.id, shows);
+        return () => setContextWarning(agent.id, false);
+    }, [agent.id, shows]);
+    const limit = useAtomValue(limitWarningAtom)[agent.id];
+    const both = useAtomValue(warningsOpenAtom).has(agent.id);
     const answer = (cmd: string | null) => {
         setAnswered(agent.id, true);
         if (cmd != null) {
@@ -104,6 +113,25 @@ export function ContextNudgeLine({ agent }: { agent: AgentVM }) {
                         >
                             Later
                         </button>
+                        <AnimatePresence initial={false}>
+                            {limit != null ? (
+                                <Fold key="more">
+                                    <button
+                                        type="button"
+                                        data-chat-warnings-more=""
+                                        aria-expanded={both}
+                                        aria-label={
+                                            both ? "Hide the usage limit warning" : "Show the usage limit warning"
+                                        }
+                                        title={limit}
+                                        onClick={() => setWarningsOpen(agent.id, !both)}
+                                        className="h-[20px] w-[28px] flex-none cursor-pointer rounded-full border border-warning/45 bg-transparent p-0 text-[11px] font-semibold tabular-nums text-warning hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                                    >
+                                        {both ? "−" : "+1"}
+                                    </button>
+                                </Fold>
+                            ) : null}
+                        </AnimatePresence>
                     </div>
                 </motion.div>
             ) : null}

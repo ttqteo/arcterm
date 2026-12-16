@@ -98,6 +98,16 @@ const setHeaderButtons = (h, value) =>
         return true;`
     );
 
+// the details rail open or folded; gives what it was
+const setRail = (h, on) =>
+    pageEval(
+        h,
+        `const { railVisibleAtom } = await mod("app/view/agents/railstore.ts");
+        const prev = globalStore.get(railVisibleAtom);
+        globalStore.set(railVisibleAtom, ${JSON.stringify(on)});
+        return prev;`
+    );
+
 const focused = (h) => pageEval(h, `return globalStore.get(agentsModel().focusIdAtom);`);
 
 const HEADER = `document.querySelector("[data-agent-header]")`;
@@ -175,6 +185,8 @@ export default function (kit) {
                 const ctx = { cwd: mkdtempSync(join(tmpdir(), "verify-agent-header-")), runIds: [], effortOids: [] };
                 try {
                     await h.goto("agent");
+                    // the header leaves its model and context to the rail while its Overview is open (agentheader.tsx)
+                    ctx.prevRail = await setRail(h, false);
                     const bootTab = String(await h.ev("window.TabRpcClient.routeId")).replace(/^tab:/, "");
                     const wslist = await h.rpc("workspacelist", null);
                     ctx.workspaceId = (wslist.find((w) => (w.workspacedata?.tabids ?? []).includes(bootTab)) ?? wslist[0]).workspacedata.oid;
@@ -514,6 +526,7 @@ export default function (kit) {
                         failures.push(`${what}: ${e?.message ?? e}`);
                     }
                 };
+                if (ctx.prevRail !== undefined) await attempt("restore the rail", () => setRail(h, ctx.prevRail));
                 await attempt("restore the header width", () => narrowTo(h, null));
                 await attempt("restore the header buttons", () => setHeaderButtons(h, null));
                 await attempt("drop the fixture roster", () => setRoster(h, null));
