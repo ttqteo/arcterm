@@ -36,8 +36,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { debounce } from "throttle-debounce";
 import { CompactAlertChip } from "./compactalertchip";
+import { JobQueueChip } from "./jobqueuechip";
 import { openSidecar } from "./sidecaropen";
 import { versionInfoAtom } from "./versioninfo";
+import { useWideWindow } from "./widewindow";
 
 // Handoff top app bar (38px). Replaces CockpitTitlebar + the old "+ New Agent" strip.
 // Windows adaptation (spec D1): functional min/max/close on the right; no mac traffic-lights.
@@ -102,6 +104,7 @@ export function showFoldMenu(e: React.MouseEvent): void {
 
 export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     const mac = isMacOS();
+    const wide = useWideWindow();
     // the lights hide in macOS fullscreen, so their room goes with them
     const fullscreen = useAtomValue(atoms.isFullScreen);
     const newAgentKeys = useBindingKeys("new-agent");
@@ -163,7 +166,8 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
             </div>
 
             {/* the middle holds nothing: it is the bar's drag room, and the first thing to give way. Ctrl+P opens the palette.
-                The bar is the same at every width; below 1200px only the words go (Review, the list's mode) */}
+                It gives way in two steps: below 1536px the status at rest (widewindow.ts), below 1200px the words (Review,
+                the list's mode) */}
             <div data-tauri-drag-region className="relative flex-1" />
 
             {/* data-app-bar-end: what a panel opened from code or from the palette hangs from when no chip of its own is
@@ -175,11 +179,13 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 className="relative flex h-full shrink-0 items-center gap-2.5"
             >
                 <VersionMismatchPill />
-                {/* each provider's 5h quota, always: the one thing the bar keeps in sight at rest */}
-                <HeaderUsage model={model} />
-                {/* everything else that needs the person, one chip, only while it does: low RAM, remote down, the job
-                    queue, a weekly window, Arc busy, servers with no owner (compactalert.ts) */}
-                <CompactAlertChip model={model} />
+                {/* wide: the heavy jobs, then the free RAM and every plan meter. Narrow: each provider's 5h quota, the one
+                    thing the bar keeps in sight at rest, and one chip for everything else, only while it needs the
+                    person: low RAM, remote down, the job queue, a weekly window, Arc busy, servers with no owner
+                    (compactalert.ts). A wide window has each of those on the bar or in the footer, so no chip */}
+                {wide ? <JobQueueChip /> : null}
+                <HeaderUsage model={model} full={wide} />
+                {wide ? null : <CompactAlertChip model={model} />}
                 {/* one button, one dialog: it opens on whatever the last open left picked, and the digits switch
                     between an agent and a run. Cmd+N and Cmd+Shift+R open it on an agent or a run row. The title names
                     the chord: no chip beside the word, the bar keeps its room for the quota */}
@@ -228,8 +234,8 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     );
 }
 
-/** What a panel opened from the palette hangs from: its own chip in the app bar while that is on screen (the 5h meter,
- * a warning chip), else the bar's right end, where those chips sit. Null without an app bar (Float): the panel then
+/** What a panel opened from the palette hangs from: its own chip while that is on screen (the usage button, a warning
+ * chip, the footer's Servers chip), else the bar's right end, where those chips sit. Null without an app bar (Float): the panel then
  * opens at Float's corner, as one opened from code does (panelPlacement). */
 export function appBarOpener(chip: string): Element | null {
     const shown = document.querySelector(chip);

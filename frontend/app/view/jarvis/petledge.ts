@@ -58,10 +58,10 @@ export function lowestLedge<B extends Box>(boxes: readonly B[]): B | null {
 }
 
 /**
- * The ledge: the top of the lowest shown `[data-pet-ledge]` box (the window's bottom when there is none: every surface
- * but Cockpit's Office view, and every window but Float's), running from the nav rail's right edge (0 without one) to
- * the window's right edge less 8 px — and never past the ledge box's own ends. Float's ledge spans the window, but the
- * Office bar stops at the Cockpit rail, and a creature walking past its end would stand on nothing. A ledge that
+ * The ledge: the top of the lowest shown `[data-pet-ledge]` box (the window's bottom when there is none: a narrow
+ * window has no footer, widewindow.ts, so only Cockpit's Office view and Float have one there), running from the nav rail's right edge (0 without one) to
+ * the window's right edge less 8 px — and never past the ledge box's own ends. The footer and Float's ledge span the window, but
+ * the Cockpit's hints bar and Office bar stop at the Cockpit rail, and a creature walking past its end would stand on nothing. A ledge that
  * holds the sprite (`holds`) stands it inside, LEDGE_HOLD_PAD_PX above its bottom.
  */
 export function measureLedge(

@@ -1,13 +1,13 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// The bug box: a popover under the app bar's right end (docs/superpowers/specs/2026-11-19-bug-report-design.md, "The
-// button and its box"; it hung above the footer's button until the footer went, so it follows the rule for a panel
-// opened from code). Title and the count waiting for Jarvis on one line, the window's picture beside the "Chuyện gì
+// The bug box: a popover above the footer's bug button, or under the app bar's right end in a narrow window (docs/superpowers/specs/2026-11-19-bug-report-design.md, "The
+// button and its box"; a narrow window has no footer, widewindow.ts, so there it follows the rule for a panel opened from
+// code). Title and the count waiting for Jarvis on one line, the window's picture beside the "Chuyện gì
 // sai?" text box, one line saying what goes with the report, then Huỷ and Gửi. Under the picture, Khoanh vùng lays the
 // picture over the whole window to drag a rectangle on (RegionPicker, the canvas bug-report's Region boards); the box
 // stays mounted, hidden, so its text comes back as it was, and the text box takes the focus back (hiding drops it).
-// Mounted once in the always-mounted shell (cockpit-root.tsx); Ctrl+Alt+R and the palette's "Báo lỗi arcterm" open it
+// Mounted once in the always-mounted shell (cockpit-root.tsx); the footer's button, Ctrl+Alt+R and the palette's "Báo lỗi arcterm" open it
 // through bugreportstore.ts.
 
 import { takeModalFocus } from "@/app/modals/modalfocus";
@@ -38,13 +38,21 @@ import {
     setBugReportText,
     startBugRegion,
 } from "./bugreportstore";
+import { useWideWindow } from "./widewindow";
 
 // the thumb's size in CSS px (h-[60px] w-24)
 const THUMB: Size = { w: 96, h: 60 };
 
-// where the box hangs: its right edge on the app bar's right end and its top under the bar, or the window's bottom right
-// with no app bar on screen (Float draws its own bar and ledge, neither of which carries the marker)
+// where the box hangs: above the footer's bug button while a footer is on screen (a wide window; the Cockpit surface draws
+// its own beside the global one, so the button is the one that shows), else its right edge on the app bar's right end and
+// its top under the bar, or the window's bottom right with no app bar on screen (Float draws its own bar and ledge,
+// neither of which carries the marker)
 function boxPlace(): { right: number; top: number | null } {
+    for (const b of document.querySelectorAll<HTMLElement>("[data-bug-report-button]")) {
+        if (b.checkVisibility()) {
+            return { right: anchorRight(b.getBoundingClientRect().right, window.innerWidth), top: null };
+        }
+    }
     const end = document.querySelector<HTMLElement>("[data-app-bar-end]");
     const rect = end != null && end.checkVisibility() ? end.getBoundingClientRect() : null;
     return { right: anchorRight(rect?.right ?? null, window.innerWidth), top: anchorTop(rect?.bottom ?? null) };
@@ -289,12 +297,15 @@ function OpenBox({ box }: { box: BugReportOpen }) {
         return () => window.removeEventListener("keydown", onKey, true);
     }, [boxId]);
 
-    // the window resized under the open box: the app bar's end moved, so the box follows
+    // the window resized under the open box: its anchor moved, so the box follows. Crossing the breakpoint mounts or drops
+    // the footer after the resize event, so it is measured again then
+    const wide = useWideWindow();
     useEffect(() => {
         const onResize = () => setPlace(boxPlace());
+        onResize();
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
-    }, []);
+    }, [wide]);
 
     return (
         <>

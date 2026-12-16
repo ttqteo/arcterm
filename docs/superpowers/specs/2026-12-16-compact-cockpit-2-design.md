@@ -3,6 +3,14 @@
 Date: 2026-12-16. Brainstorm: `.superpowers/brainstorm/compact-cockpit-2/brainstorm.json`.
 Follows `2026-12-16-compact-cockpit-design.md` (shipped in 1.18.36), and replaces its width split.
 
+## Amended 2026-12-16, after 1.19.0: a wide window keeps its status and its footer
+
+Seen on a maximized window, one layout at every width left too much empty. The person's call: from 1536 CSS px the full
+app bar status (Jobs chip, free RAM, every plan meter) and the footer are back; the search box stays gone at every width.
+This replaces section 4 and, for a wide window, sections 1 to 3, 6, 7 and 8; below 1536px everything here stands. The
+warning chip is the narrow window's only: a wide one draws each of those warnings on the bar or in the footer.
+`frontend/app/cockpit/widewindow.ts` is the one breakpoint. The palette rows stay at every width.
+
 ## Intent
 
 After 1.18.36 the cockpit is still not compact enough. The person wants the quota in sight more, and finds the hints

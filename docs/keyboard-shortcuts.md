@@ -26,12 +26,14 @@ Design spec: [`docs/superpowers/specs/2026-07-03-keyboard-operability-design.md`
     ("đ" for `dd`, "ư" for `w`, "á" for `a` `s`) acts as the key pressed. One that moves a tone back onto an earlier
     vowel (free tone placement) sends more than one letter, and only the last counts.
 - **Leader (`Mod`+`G`, "go").** Press `Mod`+`G`, then a letter, to teleport. It works the same everywhere,
-  inside the terminal too; a bare `g` is never a leader. Nothing is drawn after it (there is no hint bar at the bottom
-  of the window): the letters are in the table below and in the cheat sheet, and `Esc` cancels.
+  inside the terminal too; a bare `g` is never a leader. In a wide window (1536 CSS px and up) the
+  footer lists the next keys; a narrower one has no footer and draws nothing. The letters are in the table below and in
+  the cheat sheet too, and `Esc` cancels.
 - **Held modifier.** Hold `Mod` or `Alt` on its own a moment and the rail and the Agent surface's project tree number
-  their rows (`Mod`+`1`–`7`, `Alt`+`1`–`9`). That is all it draws: the full list of chords is the cheat sheet.
+  their rows (`Mod`+`1`–`7`, `Alt`+`1`–`9`). In a wide window the footer also lists every chord on
+  that key that works right now; the full list is the cheat sheet.
 - **Cheat sheet.** Press `?` (while not typing) to open a searchable modal of every shortcut. With the mouse, or
-  while typing, open it via Search (`Mod`+`P`) → Commands → "Keyboard shortcuts".
+  while typing, click the `?` at the right end of the footer (a wide window), or open it via Search (`Mod`+`P`) → Commands → "Keyboard shortcuts".
 
 ## Global (work anywhere, including inside the terminal)
 
@@ -177,7 +179,7 @@ cancelled now, in All and in Commands, so it never starts a run named "cancel".
 
 ## The avatar popup (what's waiting)
 
-Click the creature that walks the window's bottom edge, or press `Mod`+`G` `w`, to open it.
+Click the creature that walks the footer (the window's bottom edge in a narrow window), or press `Mod`+`G` `w`, to open it.
 
 | Keys | Action |
 |---|---|
@@ -695,11 +697,11 @@ underneath takes no keys while it is open.
 | Keys | Action |
 |---|---|
 | `?` (`Shift`+`/`) | Open the shortcut cheat sheet (Navigate posture) |
-| Search → Commands → "Keyboard shortcuts" | Open the cheat sheet with the mouse, or while typing (there is no `?` button on the screen) |
-| `Ctrl`+`Alt`+`R` | Report an arcterm bug: capture the window, then a box takes a line of text; works inside the terminal (`Ctrl`+`Enter` sends, `Esc` closes). The box hangs under the app bar's right end |
-| Search → Commands → "Báo lỗi arcterm" | Open the same box with the mouse, or while typing (there is no bug button on the screen) |
-| Search → Commands → "About arcterm" | Open What's new; the row shows the installed version (`v<version>`), which no longer sits at the window's corner |
-| Search → Commands → "Servers" | Open the Servers popover (every process listening on this machine, grouped by repo); it hangs from the warning chip when that shows servers with no owner, else from the app bar's right end |
+| Search → Commands → "Keyboard shortcuts" | Open the cheat sheet with the mouse, or while typing; a wide window also has a `?` button in the footer |
+| `Ctrl`+`Alt`+`R` | Report an arcterm bug: capture the window, then a box takes a line of text; works inside the terminal (`Ctrl`+`Enter` sends, `Esc` closes). The box sits above the footer's bug button, or under the app bar's right end in a window with no footer |
+| Search → Commands → "Báo lỗi arcterm" | Open the same box with the mouse, or while typing; a wide window also has a bug button in the footer |
+| Search → Commands → "About arcterm" | Open What's new; the row shows the installed version (`v<version>`), which a wide window also draws at the footer's right end |
+| Search → Commands → "Servers" | Open the Servers popover (every process listening on this machine, grouped by repo); it hangs from the footer's Servers chip in a wide window, from the warning chip when that shows servers with no owner, else from the app bar's right end |
 
 ---
 
