@@ -451,6 +451,7 @@ func TestPlanReviewVerdictsAreRefusedWhenTheyCannotApply(t *testing.T) {
 
 // the watchdog never ticks a cancelled dag, so cancel itself must stop every live plan reviewer
 func TestCancelStopsEveryPlanReviewer(t *testing.T) {
+	resetFinishedSessions(t)
 	ctx, dag := seedPlanReviewDag(t)
 	captureSpawns(t)
 	newFakeLead(t)
@@ -479,6 +480,9 @@ func TestCancelStopsEveryPlanReviewer(t *testing.T) {
 		}
 		if !strings.Contains(strings.Join(stopped, ","), r.RunID) {
 			t.Fatalf("the %s reviewer's session must be stopped, stopped %q", r.Lens, stopped)
+		}
+		if !queuedSession(r.RunID) {
+			t.Fatalf("the %s reviewer's tab must be queued to close", r.Lens)
 		}
 	}
 }

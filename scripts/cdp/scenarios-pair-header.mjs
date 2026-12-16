@@ -453,7 +453,7 @@ export default function (kit) {
                     await polishNap(300);
                     const latest = await h.ev(readReply(NEEDLE.latest));
                     rec(
-                        "reply-judge-hover: the header of an agent in no pair has no Add judge (no button, no words); hovering an older reply shows ⚖ \"Judge this reply\" in its row after Copy, Add to initiative and Fork (Mark unread between Fork and ⚖), the sent-ago stamp last; the earlier prose part of the same turn (split by a tool call, so folded away under the turn's \"Worked for\" line until that is pressed) has no ⚖, and the newest reply has one",
+                        "reply-judge-hover: the header of an agent in no pair has no Add judge (no button, no words); hovering an older reply shows ⚖ \"Judge this reply\" in its row after Copy, Add to initiative and Fork (Mark unread between Fork and ⚖), the sent-ago stamp last; the earlier prose part of the same turn (split by a tool call, so folded away under the turn's \"Worked for\" line until that is pressed) has no row of buttons, and the newest reply has one",
                         drawn === true &&
                             header?.labels === "words" &&
                             header.add == null &&
@@ -466,8 +466,8 @@ export default function (kit) {
                             older.kids.at(-1) === "stamp" &&
                             earlyShut === true &&
                             earlyOpen === true &&
-                            early?.row === true &&
-                            early.judge === null &&
+                            // only a turn's last text has the row of buttons: the earlier part has none
+                            early?.row === false &&
                             latest?.judge?.label === "Judge this reply",
                         { drawn, header, older, earlyShut, earlyOpen, early, latest }
                     );
