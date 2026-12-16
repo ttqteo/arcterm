@@ -16,14 +16,15 @@ import { springReveal } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import { atomFamily } from "jotai/utils";
-import { Check, Lightbulb, PanelRight, PanelsTopLeft } from "lucide-react";
+import { Lightbulb, PanelRight, PanelsTopLeft } from "lucide-react";
 import { motion } from "motion/react";
 import { useContext, useState } from "react";
 import { openRailBrainstorm, railShownAtom } from "./agentrailstore";
 import { railShows } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
-import { optionLetter, pickedLine, sendPickedLabel, togglePick } from "./brainstormmodel";
+import { DecidedOptions } from "./brainstormdecided";
+import { optionLetter, pickedLine, sendPickedLabel, togglePick, type HistoryRow } from "./brainstormmodel";
 import { sendBrainstorm } from "./brainstormsend";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ERROR_LINE, useAction } from "./brainstormui";
@@ -337,36 +338,43 @@ export function ChatBrainstormCard({
 
 /** An answered question as one ✓ row, drawn in place of the user's message that carried the answer, so it is never
  *  shown twice. It ends "You replied" for words the user typed (`typed`) and "You picked" for an option they clicked,
- *  which is also what a record stored before `typed` existed reads as. */
+ *  which is also what a record stored before `typed` existed reads as. With `asked`, the question as the brainstorm
+ *  file keeps it, the row opens into it: the question, why it was asked, and every option with the picked one ✓ and the
+ *  agent's pick marked, read only. A brainstorm closed or another topic's has none, and the row stays flat. */
 export function ChatBrainstormAnswered({
     n,
     part,
     text,
     typed,
+    asked,
 }: {
     n: number;
     part: string;
     text: string;
     typed?: boolean;
+    asked?: HistoryRow;
 }) {
     return (
-        <div
-            data-chat-bscard-answered
-            data-chat-bscard-n={n}
-            className="@container flex min-w-0 items-center gap-[10px] rounded-[10px] border border-edge-mid bg-surface px-[14px] py-[9px] text-[12.5px]"
-        >
-            <Check size={14} strokeWidth={2.2} className="flex-none text-muted" aria-hidden />
-            {/* head and answer both shrink, a long question part the most, so a narrow Chat cuts them and not the row;
-                below 360px the row drops its "You picked" so the answer keeps the room */}
-            <span className="min-w-0 truncate text-muted" title={questionHead(n, part)}>
-                {questionHead(n, part)}
-            </span>
-            <span className="min-w-0 truncate font-medium text-primary" title={text}>
-                {text}
-            </span>
-            <span className="ml-auto hidden flex-none text-muted @[360px]:inline">
-                {typed ? "You replied" : "You picked"}
-            </span>
+        <DoneRow
+            kind="answer"
+            n={n}
+            head={questionHead(n, part)}
+            text={text}
+            trailing={typed ? "You replied" : "You picked"}
+            detail={asked != null ? <AskedQuestion h={asked} /> : undefined}
+        />
+    );
+}
+
+// the question an answered ✓ row opens into, as it was asked
+function AskedQuestion({ h }: { h: HistoryRow }) {
+    return (
+        <div data-chat-bscard-asked className="flex flex-col gap-[10px]">
+            <div className="flex flex-col gap-[4px]">
+                <div className="text-[13.5px] font-semibold leading-[1.45] text-primary">{h.q}</div>
+                {h.why != null ? <div className="text-[12px] leading-[1.5] text-muted">{h.why}</div> : null}
+            </div>
+            <DecidedOptions h={h} details />
         </div>
     );
 }

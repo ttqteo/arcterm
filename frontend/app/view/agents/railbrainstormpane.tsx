@@ -87,12 +87,17 @@ import { SWAP_PRIMARY_BTN } from "./swapbar";
 const boardsText = (n: number) => `${n} ${n === 1 ? "board" : "boards"}`;
 
 type FoldId = "decided" | "boards";
+// Decided so far keeps two flags: one over Chat, one while the design is open in the center (decidedOverDesign)
+type FoldKey = FoldId | "decidedOverDesign";
 
-// which folds of the talk view are open, per agent: Decided so far open, Boards closed until the person opens it. Kept in
-// an atom, so a tab switch (the pane unmounts) or the question changing leaves them as they were
+// which folds of the talk view are open, per agent: Decided so far open, but closed while the design is open in the
+// center, whose column lists it already; Boards closed until the person opens it. Kept in an atom, so a tab switch (the
+// pane unmounts) or the question changing leaves them as they were
 const railBrainstormFoldsAtom = atomFamily(
     (_agentId: string) =>
-        atom<Record<FoldId, boolean>>({ decided: true, boards: false }) as PrimitiveAtom<Record<FoldId, boolean>>
+        atom<Record<FoldKey, boolean>>({ decided: true, decidedOverDesign: false, boards: false }) as PrimitiveAtom<
+            Record<FoldKey, boolean>
+        >
 );
 
 // whether a key came from a field the person types in: the letters are theirs then
@@ -305,7 +310,10 @@ function TalkView({
     const decided = history.filter((r) => r.kind === "question" && !r.dropped).length;
     const folds = useAtomValue(railBrainstormFoldsAtom(agent.id));
     const setFolds = useSetAtom(railBrainstormFoldsAtom(agent.id));
-    const toggle = (id: FoldId) => setFolds((cur) => ({ ...cur, [id]: !cur[id] }));
+    const toggle = (id: FoldKey) => setFolds((cur) => ({ ...cur, [id]: !cur[id] }));
+    // with the design open in the center, its own column already lists Decided so far: the fold here starts closed then,
+    // on a flag of its own, so opening the design never undoes how the person left the fold over Chat
+    const decidedKey: FoldKey = s.mode === "brainstorm" ? "decidedOverDesign" : "decided";
     const boards = bs != null ? railBoardsFold(bs, f) : { boards: [] as BandBoard[], scoped: false };
     // a link to a part, and the design itself, open the design in the center over Chat
     const goTo = (id: string) => openDesignAt(agent.id, [id]);
@@ -352,8 +360,8 @@ function TalkView({
                 <Fold
                     id="decided"
                     label={`Decided so far · ${decided}`}
-                    open={folds.decided}
-                    onToggle={() => toggle("decided")}
+                    open={folds[decidedKey]}
+                    onToggle={() => toggle(decidedKey)}
                 >
                     <DecidedRail
                         rows={history}

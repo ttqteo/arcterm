@@ -900,6 +900,45 @@ export default function (kit) {
                 );
             });
 
+            // 14a. the ✓ row opens into the question as it was asked: the file's history holds question 1, so the row is a
+            // toggle; open, it shows the question and every option with the picked one ticked; a second click folds it
+            await run("14a. answered row opens", async (name) => {
+                const ROW = `${layerOf(A)}?.querySelector('[data-chat-bscard-answered][data-chat-bscard-n="1"]')`;
+                const ASKED = `${layerOf(A)}?.querySelector("[data-chat-bscard-asked]")`;
+                const toggle = await h.ev(`(() => {
+                    const r = ${ROW};
+                    if (r?.tagName !== "BUTTON") return r ? "not a button" : "no row";
+                    r.click();
+                    return r.getAttribute("aria-expanded");
+                })()`);
+                const opened = await polishWaitFor(h, `!!${ASKED}`, SHORT_MS);
+                await polishNap(500);
+                const asked = await h.ev(`(() => {
+                    const flat = ${FLAT};
+                    const el = ${ASKED};
+                    return {
+                        expanded: ${ROW}?.getAttribute("aria-expanded") ?? null,
+                        text: flat(el),
+                        picked: [...(el?.querySelectorAll("li[data-picked]") ?? [])].map(flat),
+                        others: (el?.querySelectorAll("li:not([data-picked])") ?? []).length,
+                    };
+                })()`);
+                await shot(h, "14a-answered-row-open");
+                await h.ev(`${ROW}?.click()`);
+                const folded = await polishWaitFor(h, `!${ASKED}`, SHORT_MS);
+                rec(
+                    `${name}: the question 1 row is a button; open ([aria-expanded=true]) it shows [data-chat-bscard-asked] with the question and all ${OPTIONS.length} options, ${JSON.stringify(OPTIONS[0].label)} ticked; a second click folds it`,
+                    opened &&
+                        asked.expanded === "true" &&
+                        asked.text.includes(Q1.text) &&
+                        asked.picked.length === 1 &&
+                        asked.picked[0].includes(OPTIONS[0].label) &&
+                        asked.others === OPTIONS.length - 1 &&
+                        folded,
+                    { toggle, opened, asked, folded }
+                );
+            });
+
             await run("14b. brainstorm card builder check", async (name) => {
                 // the builder check: no open question, the check is a card of its own in Chat (chat-brainstorm-review reads it
                 // in full); the one-line pointer to the Brainstorm tab is gone
@@ -928,7 +967,7 @@ export default function (kit) {
                         const flat = ${FLAT};
                         return [...(${layerOf(A)}?.querySelectorAll("[data-chat-bscard-answered]") ?? [])].map((r) => ({
                             text: flat(r),
-                            label: flat(r.lastElementChild),
+                            label: flat(r.querySelector("[data-chat-bscard-trailing]")),
                         }));
                     })()`);
                 // step 14 left an answer to question 1 on record; a file written since, asking 1, brings the card back

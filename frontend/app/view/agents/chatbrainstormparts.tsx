@@ -633,13 +633,13 @@ export function OptionRows({
  *  `trailing` the muted end. `dimText` turns that round for a row whose head is the strong part (the council's): the head
  *  in the primary ink, as a node so a caller can set one word heavier, and `text` muted and cut short. The two spans are
  *  `data-chat-bscard-head` and `data-chat-bscard-text`. A builder answer is `data-chat-bscard-answered` with `data-kind="builder"`, a step
- *  `data-chat-bscard-done="<design|builder|run|verdict|handoff|council|docreview>"`; a question's answer is
- *  ChatBrainstormAnswered's. `extra` adds `data-*` attributes to that row element, beside the one above.
+ *  `data-chat-bscard-done="<design|builder|run|verdict|handoff|council|docreview>"`; a question's answer (ChatBrainstormAnswered,
+ *  kind "answer") is `data-chat-bscard-answered` with no `data-kind`. `extra` adds `data-*` attributes to that row element, beside the one above.
  *  `mark` is the glyph drawn in place of the ✓ (the council row's ■, !, –, ↺), in the ✓'s 14px box and muted unless it
  *  brings a colour of its own. `action` is a button at the row's right end (Open report, a landed run's ✓ Close run); on a
  *  row with a `detail` it sits beside the row's toggle button in one shared frame, since a button never nests in a button.
- *  With a `detail` the row is a button with a caret (`aria-expanded`) that opens the detail text under it, pre-wrapped
- *  and muted, closed by default and local to the row, since a fold is a glance; a run row's button is
+ *  With a `detail` the row is a button with a caret (`aria-expanded`) that opens the detail under it (a text pre-wrapped
+ *  and muted, a node as its caller drew it), closed by default and local to the row, since a fold is a glance; a run row's button is
  *  `data-chat-run-ended` and its text `data-chat-run-ended-text` (the `[arc] Run` message, as written). */
 export function DoneRow({
     kind,
@@ -653,12 +653,12 @@ export function DoneRow({
     extra,
     dimText,
 }: {
-    kind: "builder-answer" | "design" | "builder" | "run" | "verdict" | "handoff" | "council" | "docreview";
+    kind: "answer" | "builder-answer" | "design" | "builder" | "run" | "verdict" | "handoff" | "council" | "docreview";
     head: ReactNode;
     text?: string;
     trailing?: string;
     n?: number;
-    detail?: string;
+    detail?: ReactNode;
     mark?: ReactNode;
     action?: ReactNode;
     extra?: Record<`data-${string}`, string | number | boolean | undefined>;
@@ -666,11 +666,15 @@ export function DoneRow({
 }) {
     const [open, setOpen] = useState(false);
     const marks = {
-        ...(kind === "builder-answer"
-            ? { "data-chat-bscard-answered": "", "data-kind": "builder", "data-chat-bscard-n": n }
-            : { "data-chat-bscard-done": kind }),
+        ...(kind === "answer"
+            ? { "data-chat-bscard-answered": "", "data-chat-bscard-n": n }
+            : kind === "builder-answer"
+              ? { "data-chat-bscard-answered": "", "data-kind": "builder", "data-chat-bscard-n": n }
+              : { "data-chat-bscard-done": kind }),
         ...extra,
     };
+    // a question's ✓ row drops its trailing words ("You picked") below 360px, so the answer keeps the room
+    const narrowDrop = kind === "answer";
     const inner = (
         <>
             {mark != null ? (
@@ -691,6 +695,7 @@ export function DoneRow({
                     // a head with an answer beside it shrinks too, so a long part cannot push the row past a narrow Chat
                     dimText ? "text-primary" : text != null ? "text-muted" : "font-medium text-primary"
                 )}
+                title={typeof head === "string" ? head : undefined}
             >
                 {head}
             </span>
@@ -707,7 +712,14 @@ export function DoneRow({
                     </span>
                 </>
             ) : null}
-            {trailing != null ? <span className="ml-auto flex-none text-muted">{trailing}</span> : null}
+            {trailing != null ? (
+                <span
+                    data-chat-bscard-trailing
+                    className={cn("ml-auto flex-none text-muted", narrowDrop && "hidden @[360px]:inline")}
+                >
+                    {trailing}
+                </span>
+            ) : null}
             {detail != null ? (
                 <ChevronRight
                     size={12}
@@ -716,7 +728,8 @@ export function DoneRow({
                     style={turnTransition}
                     className={cn(
                         "flex-none text-muted transition-transform motion-reduce:transition-none",
-                        trailing == null && "ml-auto",
+                        // pushed to the end when nothing trails it, or when the trailing words were dropped
+                        trailing == null ? "ml-auto" : narrowDrop && "ml-auto @[360px]:ml-0",
                         open && "rotate-90"
                     )}
                 />
@@ -725,7 +738,7 @@ export function DoneRow({
     );
     if (detail == null) {
         return (
-            <div {...marks} className={DONE_ROW}>
+            <div {...marks} className={cn(DONE_ROW, narrowDrop && "@container")}>
                 {inner}
                 {action != null ? (
                     <span className={cn("flex flex-none items-center", trailing == null && "ml-auto")}>{action}</span>
@@ -742,6 +755,7 @@ export function DoneRow({
             onClick={() => setOpen(!open)}
             className={cn(
                 DONE_ROW,
+                narrowDrop && "@container",
                 "w-full cursor-pointer text-left",
                 // with an action the row's frame is the wrapper's, so the button is only its clickable part
                 action != null
@@ -783,12 +797,19 @@ export function DoneRow({
                         className="overflow-hidden"
                     >
                         <div className="pt-[6px]">
-                            <div
-                                {...(kind === "run" ? { "data-chat-run-ended-text": "" } : null)}
-                                className="whitespace-pre-wrap break-words rounded-[10px] border border-edge-mid bg-surface px-[14px] py-[9px] text-[12px] leading-[1.5] text-muted"
-                            >
-                                {detail}
-                            </div>
+                            {typeof detail === "string" ? (
+                                <div
+                                    {...(kind === "run" ? { "data-chat-run-ended-text": "" } : null)}
+                                    className="whitespace-pre-wrap break-words rounded-[10px] border border-edge-mid bg-surface px-[14px] py-[9px] text-[12px] leading-[1.5] text-muted"
+                                >
+                                    {detail}
+                                </div>
+                            ) : (
+                                // a detail drawn by the caller (a question's options) sets its own type
+                                <div className="break-words rounded-[10px] border border-edge-mid bg-surface px-[14px] py-[12px]">
+                                    {detail}
+                                </div>
+                            )}
                         </div>
                     </motion.div>
                 ) : null}

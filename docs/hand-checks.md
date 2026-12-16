@@ -30,6 +30,15 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   its title: the full command slides open under the header, wrapped, and you can select it. Click again: it slides shut.
   Press twice fast: it ends folded, with no box stuck half-way. On a Monitor with a `$ …` line, that line folds away
   as the full one opens.
+- [ ] (arcterm) **An answered brainstorm question's ✓ row opens in Chat** (`ChatBrainstormAnswered`, `DoneRow`
+  kind `answer`). In a Chat with a live brainstorm, click a "✓ Question N · … You picked" row: the question and every
+  option slide open under it on the spring (the picked one ✓ and bold, Agent's pick marked), the caret turns; click
+  again and it folds. Click twice fast: it ends open or closed, never half. At a narrow Chat (under 360px) "You
+  picked" goes and the caret stays at the right end.
+- [ ] (arcterm) **The Brainstorm tab folds Decided so far while the design is open** (`railbrainstormpane.tsx`
+  `decidedOverDesign`). With a question in the rail's Brainstorm tab, press Open the design: the tab's Decided so far
+  folds shut (the design's column shows the list). Close the design: it opens again. Opening it by hand while the
+  design is open works, and does not change how it is over Chat.
 - [ ] (arcterm) **A new file's diff in the File tab has no green** (`filetabdiff.tsx` `newFile`,
   `[data-diff-new-file]` in `tailwindsetup.css`). Open an untracked `.md` in an agent's File tab and switch to Diff:
   no green bands, no `+` signs, no `1 —` row on top. Then a modified file still shows its green and red as before.

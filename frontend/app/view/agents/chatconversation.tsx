@@ -101,7 +101,7 @@ import {
     type ShellResult,
 } from "./agentsviewmodel";
 import { plainText } from "./ansitext";
-import { procExited, talkInRail } from "./brainstormmodel";
+import { answeredRowsByNumber, procExited, talkInRail, type HistoryRow } from "./brainstormmodel";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
 import { arrivalFrom, tailArrivals } from "./chatarrival";
@@ -1118,8 +1118,9 @@ export interface ChatBrainstorm {
 }
 
 // the one string a paired row is drawn from, for the item's kept element to be compared by: its kind and everything the
-// row of that kind shows (a run's ✓ row shows its run-ended message, when one came: `ended`)
-function answerKey(a: PairedAnswer | undefined, ended?: RunEnded): string {
+// row of that kind shows (a run's ✓ row shows its run-ended message, when one came: `ended`; a question's ✓ row the
+// question it opens into: `asked`)
+function answerKey(a: PairedAnswer | undefined, ended?: RunEnded, asked?: HistoryRow): string {
     return a == null
         ? ""
         : [
@@ -1134,11 +1135,12 @@ function answerKey(a: PairedAnswer | undefined, ended?: RunEnded): string {
               a.runId,
               a.typed,
               ended?.text,
+              asked != null ? JSON.stringify(asked) : "",
           ].join("\n");
 }
 
 // the row a message that Arc sent draws in place of its bubble, by what the line was (a hidden line never gets here)
-function PairedRow({ answer, ended }: { answer: PairedAnswer; ended?: RunEnded }) {
+function PairedRow({ answer, ended, asked }: { answer: PairedAnswer; ended?: RunEnded; asked?: HistoryRow }) {
     switch (answer.kind) {
         case "answer":
             return (
@@ -1147,6 +1149,7 @@ function PairedRow({ answer, ended }: { answer: PairedAnswer; ended?: RunEnded }
                     part={answer.part}
                     text={answeredText(answer.text)}
                     typed={answer.typed}
+                    asked={asked}
                 />
             );
         case "builder-answer":
@@ -1512,6 +1515,14 @@ export function ChatConversation({
         const verdicts = pairAnswers(records, answerMessages(stored), VERDICT_TOPIC);
         return verdicts.size === 0 ? brainstormed : new Map([...brainstormed, ...verdicts]);
     }, [stored, sentAnswers, sentTopic, records, verdictRecords]);
+    // each answered question of the brainstorm the rows pair with, by number, for its ✓ row to open into. Only while the
+    // open brainstorm is that topic's: a closed one, or another topic's, leaves the rows flat. The file as last read (not
+    // shownBrainstormFile, a new object each render): an answer opens once the agent has written it into the history
+    const askedFile = brainstorm?.state != null && brainstorm.state.topic === sentTopic ? brainstorm.state.file : null;
+    const askedRows = useMemo(
+        () => (askedFile != null ? answeredRowsByNumber(askedFile) : new Map<number, HistoryRow>()),
+        [askedFile]
+    );
     // An agent that exited draws every card static (no ticks, no buttons, no amber dot); without an agent there is
     // nothing to answer to, so the same.
     const procExit = useAtomValue(getProcExitAtom(agent?.blockId ?? ""));
@@ -1787,6 +1798,9 @@ export function ChatConversation({
     // the run-ended message a paired `brainstorm: run` line's ✓ row carries
     const endedOf = (answer: PairedAnswer | undefined): RunEnded | undefined =>
         answer?.kind === "run" && answer.runId != null ? endedByRun.get(answer.runId) : undefined;
+    // the question a paired answer's ✓ row opens into
+    const askedOf = (answer: PairedAnswer | undefined): HistoryRow | undefined =>
+        answer?.kind === "answer" ? askedRows.get(answer.n) : undefined;
     const hiddenLine = (item: ChatItem): boolean => {
         const answer = pairedOf(item);
         return (answer != null && pairedHidden(answer, doneRuns)) || endedMessages.has(item.key);
@@ -2647,7 +2661,7 @@ export function ChatConversation({
                 if (answer != null) {
                     return (
                         <div className="min-w-0 self-stretch">
-                            <PairedRow answer={answer} ended={endedOf(answer)} />
+                            <PairedRow answer={answer} ended={endedOf(answer)} asked={askedOf(answer)} />
                         </div>
                     );
                 }
@@ -2869,7 +2883,7 @@ export function ChatConversation({
         };
         const folds = openedFor(opened, item.key);
         const judge = judgeByItem.get(item.key) ?? "";
-        const answer = answerKey(paired, endedOf(paired));
+        const answer = answerKey(paired, endedOf(paired), askedOf(paired));
         const cards = cardsOf(item, ctx);
         const newest = newestCard?.key === item.key ? newestCard.index : -1;
         const boards = boardsByItem.get(item.key) ?? "";
