@@ -711,6 +711,11 @@ export function AgentHeader({
         readFit();
         const ro = new ResizeObserver(readFit);
         ro.observe(el);
+        // the model's Fold finishes opening (or closes) inside the clusters without a draw of this header, and the fit
+        // is read again once the clusters have their final size
+        if (clustersRef.current != null) {
+            ro.observe(clustersRef.current);
+        }
         return () => ro.disconnect();
     }, [readFit]);
     useLayoutEffect(readFit);
@@ -1096,7 +1101,10 @@ export function AgentHeader({
                     (!agent.model && agent.usage?.contextpct == null) ||
                     // a session the safeguards moved keeps its shield, which the rail has not
                     (railHasModel && !agent.safeguard) ? null : (
-                        <Fold key="model">
+                        // always clipped: a Fold clips only once its motion has started, one commit after it mounts, so
+                        // the fit read in that commit (readFit) would count the model's whole width as overflow at the
+                        // Fold's 0 px start and drop the buttons' words, which then wait for the window to widen
+                        <Fold key="model" className="overflow-hidden">
                             <span data-header-model className="inline-flex flex-none items-baseline gap-[6px]">
                                 {agent.model && agent.safeguard ? (
                                     // the safeguards moved the session: a shield, the version, and on a wide header the word

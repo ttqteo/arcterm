@@ -91,7 +91,8 @@ The box is one object whose height springs between states while the contents cro
 ### 5. Type rhythm
 
 Keep Inter: the references use Inter too. Prose stays at 14px with line-height ~1.6–1.65, headings in replies at
-15px weight 600, and the Chat column takes tracking -0.01em. User bubbles get radius 16px. No new font.
+15px weight 600, and the Chat column takes tracking -0.01em. User bubbles get radius 16px. No new font. Since
+`9cf760ecb` the line is 1.65 and the column has no tracking, so Vietnamese's stacked accents do not crowd the line above.
 
 ### 6. Brainstorm question card in Chat (board `bscard-A-inline.dc.html`)
 
