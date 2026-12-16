@@ -26,10 +26,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 
 ## 2026-12-15
 - [ ] (arcterm) **A board reads in one face per style** (`excalidrawfonts.ts` `CLEAN_FACE_FILE`, `boardmodel.ts`
-  `withReadableFont`, `boardcanvas.tsx` `currentItemFontFamily`; unit tests only, no CDP run). Open a clean drawing:
-  its text is Be Vietnam Pro, not Arial, sitting centred in its boxes and cards, the Vietnamese marks whole; double-click
-  a text to edit it and the words do not jump. Open a hand-drawn board in English only: its text turns to Shantell Sans
-  as it opens, every label still inside its box. Add a text by hand: it starts in Shantell Sans.
+  `withReadableFont`, `boardcanvas.tsx` `currentItemFontFamily`). The `board-clean-look` run of 2026-12-16 showed the
+  clean text in Be Vietnam Pro, inside its cards with the Vietnamese marks whole, and a hand-drawn landing in Nunito.
+  Still to see by hand: double-click a clean text to edit it and the words do not jump. Open an old hand-drawn board in
+  English only: its text turns to Shantell Sans as it opens, every label still inside its box. Add a text by hand: it
+  starts in Shantell Sans.
 - [ ] (arcterm) **Swap `shot: none` for the clean look's What's new picture** (the CHANGELOG line on clean status boards
   ends `<!-- big --> <!-- shot: none -->` because the run's workers run no CDP, so no task could commit a picture; step 1
   of the `board-clean-look` scenario takes it with `h.whatsnewShot("board-clean-look", { selector })` on the lane board,
