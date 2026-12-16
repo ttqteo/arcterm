@@ -25,6 +25,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Delete under More, and a submenu near the window's bottom** (`agentmoremenu.tsx`, `contextmenu.tsx`
+  `submenuTop`; `tree-multi-close` step 4b saw More open with Duplicate and the two copies, but no fixture agent has a
+  transcript, so no Delete showed, and its menu was not near the bottom). Right-click a Claude agent low in a full
+  sidebar and open More: it moves up to fit, with a red Delete `to trash` last. The header's … menu has More › Delete.
 - [ ] (arcterm) **The Edited N files card opens and folds on the spring** (`chatturnfiles.tsx` `ManyFiles`): in Chat,
   at the end of a turn that edited 2+ files, the card is one line, "Edited N files +N −N ›". Click it: the rows and See
   all slide open, no snap. Click again fast twice: it ends folded or open, never half-way. Branch `turn-files-fold`.
