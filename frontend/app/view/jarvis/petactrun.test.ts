@@ -18,6 +18,7 @@ const sessionIdeasMark = vi.fn();
 const conductorAct = vi.fn();
 const merge = vi.fn();
 const loadBriefing = vi.fn();
+const loadSummaries = vi.fn();
 const pushModal = vi.fn();
 
 vi.mock("./openref", async (orig) => ({
@@ -40,6 +41,9 @@ vi.mock("@/app/store/wshclientapi", () => ({
     },
 }));
 vi.mock("./briefingstore", () => ({ loadBriefingAsync: (...a: any[]) => loadBriefing(...a) }));
+vi.mock("@/app/view/agents/conductorsummarystore", () => ({
+    loadConductorSummaries: (...a: any[]) => loadSummaries(...a),
+}));
 vi.mock("@/app/store/modalmodel", () => ({
     modalsModel: { pushModal: (...a: any[]) => pushModal(...a) },
 }));
@@ -272,6 +276,8 @@ describe("runAct — an initiative's conductor", () => {
             expect(conductorAct).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1", action });
             // the initiative row's word comes from the briefing's snapshot, which nothing else reloads on this change
             expect(loadBriefing).toHaveBeenCalledTimes(1);
+            // the Agent tree's conductor row reads the summaries store, which an idle conductor's own turns do not move
+            expect(loadSummaries).toHaveBeenCalledTimes(1);
             expect(globalStore.get(attentionAtom)).toEqual([]);
             expect(globalStore.get(petPeekOpenAtom)).toBe(true);
             expect(globalStore.get(petActStateAtom)[`initiative-checkin:e1:${action}`]).toEqual({ status: "done" });
@@ -296,6 +302,7 @@ describe("runAct — an initiative's conductor", () => {
         );
         expect(conductorAct).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1", action: "stop" });
         expect(globalStore.get(attentionAtom)).toEqual([]);
+        expect(loadSummaries).toHaveBeenCalledTimes(1);
     });
 
     it("reports a refusal on the act and keeps the row", async () => {
@@ -308,6 +315,15 @@ describe("runAct — an initiative's conductor", () => {
         });
         expect(globalStore.get(attentionAtom)).toEqual([row]);
         expect(loadBriefing).not.toHaveBeenCalled();
+        expect(loadSummaries).not.toHaveBeenCalled();
+    });
+
+    it("loads no summaries for an act that is no conductor's", async () => {
+        startNow.mockResolvedValue(undefined);
+        getAttention.mockResolvedValue({ items: [] });
+        await runAct(model, { id: "queued:q1:start", verb: "start-queued", label: "Start now", queueId: "q1" });
+        expect(startNow).toHaveBeenCalledTimes(1);
+        expect(loadSummaries).not.toHaveBeenCalled();
     });
 
     it("does not navigate, so the peek keeps focus", () => {
@@ -355,6 +371,8 @@ describe("runAct — an initiative's Merge", () => {
         expect(merge).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1" }, { timeout: MERGE_RPC_TIMEOUT_MS });
         // the initiative row's word is read from the briefing's snapshot, which nothing else reloads on this change
         expect(loadBriefing).toHaveBeenCalledTimes(1);
+        // and the Agent tree's conductor row (its mark and count) from the summaries
+        expect(loadSummaries).toHaveBeenCalledTimes(1);
         expect(globalStore.get(attentionAtom)).toEqual([]);
         expect(globalStore.get(petPeekOpenAtom)).toBe(true);
     });
@@ -373,6 +391,8 @@ describe("runAct — an initiative's Merge", () => {
         expect(globalStore.get(attentionAtom)).toEqual([row]);
         expect(getAttention).toHaveBeenCalledTimes(1);
         expect(loadBriefing).toHaveBeenCalledTimes(1);
+        // a held Merge keeps its hold on the record, so the tree's row reads it again too
+        expect(loadSummaries).toHaveBeenCalledTimes(1);
     });
 
     it("reports a refusal on the act and keeps the row", async () => {
@@ -387,6 +407,7 @@ describe("runAct — an initiative's Merge", () => {
         });
         expect(globalStore.get(attentionAtom)).toEqual([row]);
         expect(loadBriefing).not.toHaveBeenCalled();
+        expect(loadSummaries).not.toHaveBeenCalled();
     });
 
     it("does not navigate, so the peek keeps focus", () => {
