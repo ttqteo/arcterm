@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.1 — 2026-12-16
+
 ### Changed
 
 - The app bar always shows your 5-hour quota, at every width, and the footer and the search box are gone: Ctrl+P opens
