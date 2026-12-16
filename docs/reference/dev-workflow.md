@@ -77,6 +77,11 @@ the app it closes; on a Mac `scripts/install-mac.mjs`, which quits arcterm, swap
 `/Applications` and reopens it from a detached process (so it works from a terminal inside arcterm; log in
 `$TMPDIR/arcterm-install.log`, `--dry-run` to preview).
 
+It first asks the running arcterm (`scripts/install-guard.mjs`) whether a run's final stage is running, and stops and
+names the run if so: closing arcterm cuts off the command the stage is on, and a Final command starts over from its
+first scenario. `task install FORCE=1` installs anyway. With no arcterm to ask (it is closed, or the shell is not one of
+its terminals) it installs without the check and says so.
+
 It closes the running arcterm and every agent in it, so an agent never runs it, even when asked to "build and
 install": build, check the installer landed in `releases/`, finish the rest (commit, notes, what to try), then end the
 turn with the installer path and `! task install` for the person to type.
