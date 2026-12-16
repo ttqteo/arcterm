@@ -18,6 +18,7 @@ export interface CommandItem {
     key: string; // binding id, or "cmd:<slug>" for a chordless extra
     title: string;
     keys?: string; // chord descriptor for formatChord; absent for chordless extras
+    meta?: string; // a short note the row shows beside its title (About arcterm's version); a drill's own meta wins
     group: string;
     destructive?: boolean; // see Binding.destructive
     drill?: DrillId; // opens a picker instead of running
@@ -81,16 +82,23 @@ export interface ExtraDeps {
     // Jarvis is hidden for a while (pethide.ts): only then is there a Show Jarvis row
     jarvisHidden: boolean;
     showJarvis: () => void;
-    // the Consumers panel and the Jobs popover, whose chips the app bar hides in a narrow window (app-bar.tsx)
+    // the Consumers panel, the Jobs popover and the Servers popover: the app bar has no chip of its own for any of them
+    // at any width (the 5h meter opens Consumers, and the warning chip shows only while something warns)
     openUsage: () => void;
     openJobs: () => void;
+    openServers: () => void;
+    // the app's version without its "v", null while it is unknown (versioninfo.ts UNKNOWN_VERSION)
+    version: string | null;
+    // What's new, which is where the version tag took you from the footer
+    openAbout: () => void;
 }
 
 // The cockpit actions that have no chord to derive from. A drill opens a picker rather than
 // acting, so there is one "Switch theme…" row instead of one row per theme. Reload the window has no chord on
 // purpose: Ctrl+R and F5 reload a pinned app's page, or redraw, never the whole cockpit (pagekeys.rs). Show Jarvis brings
-// a hidden Jarvis back before its time, and is listed only while it is hidden. Usage & RAM and Jobs open the panels
-// behind the app bar's status chips, at any width: a narrow window hides those chips.
+// a hidden Jarvis back before its time, and is listed only while it is hidden. Usage & RAM, Jobs and Servers open the
+// panels the app bar shows no chip for while nothing is wrong. About arcterm is where the version went when the footer
+// did.
 export function buildExtraItems(deps: ExtraDeps): CommandItem[] {
     return [
         ...(deps.jarvisHidden
@@ -102,6 +110,7 @@ export function buildExtraItems(deps: ExtraDeps): CommandItem[] {
         { key: "cmd:reload-window", title: "Reload the window", group: "Global", run: deps.reloadWindow },
         { key: "cmd:usage-ram", title: "Usage & RAM", group: "Global", run: deps.openUsage },
         { key: "cmd:jobs", title: "Jobs", group: "Global", run: deps.openJobs },
+        { key: "cmd:servers", title: "Servers", group: "Global", run: deps.openServers },
         { key: "cmd:theme", title: "Switch theme…", group: "Appearance", drill: "theme", run: () => {} },
         {
             key: "cmd:resume-brainstorm",
@@ -109,6 +118,13 @@ export function buildExtraItems(deps: ExtraDeps): CommandItem[] {
             group: "Global",
             drill: "brainstorm",
             run: () => {},
+        },
+        {
+            key: "cmd:about",
+            title: "About arcterm",
+            group: "Help",
+            ...(deps.version != null ? { meta: `v${deps.version}` } : {}),
+            run: deps.openAbout,
         },
     ];
 }
