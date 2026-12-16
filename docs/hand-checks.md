@@ -161,12 +161,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   `faultFailure`, `diffBody`'s `listFailed`, `GitChangesCommand` at 15 s in `filesstore.ts`; unit tests only, a slow
   disk was not staged). While D: is busy (a big `git log` or a build), open Diff on an agent in a large repo: you should
   see the loading state, then the list, or "Couldn't read this repository" with a Retry. Never the not-a-repo panel.
-- [ ] (arcterm) **Jarvis's panel opens at the top right from the corner hologram** (`petview.tsx` `topPeek`,
-  `hologrammodel.ts` `peekFromTop`; no scenario ran it and nobody watched it open). With Jarvis as the hologram and no
-  board on screen, click the hologram: the panel should drop down from the window's top right, just under the app
-  bar, growing from its top right corner, and be whole on screen. Hide Jarvis and open the panel with its chord: same
-  place. Open a board: Jarvis moves to the rail or app bar, and the panel opens from that button as before. In Float
-  the panel still opens by the ledge.
+- [ ] (arcterm) **Jarvis's panel rises from the corner hologram again** (`petview.tsx`, undoing dbbf8877b; nobody
+  watched it open). With Jarvis as the hologram and no board on screen, click the hologram: the panel should open just
+  above it, growing from its bottom right corner, and be whole on screen. Hide Jarvis and open the panel with its chord:
+  same place. Open a board: the panel opens from Jarvis's button in the rail or app bar.
 - [ ] (arcterm) **The marks on new shapes wait until the view is still for about 0.4 s** (`boardcanvas.tsx`
   `MARKS_STILL_MS`; the `board-new-shapes` scenario presses chips and History rows, but no step pans by hand, and nobody
   watched the wait). Let the drawer add a shape to a drawing you are not looking at, then pan or zoom by hand onto that

@@ -63620,6 +63620,35 @@ const jarvisHide = {
             JSON.stringify({ atRest, hovered, rightMenu })
         );
 
+        // 1c. the peek rises from the hologram: it stands just above it, its right edges in line, and opens over several
+        // frames rather than in one
+        const rise = await h.ev(`(async () => {
+            const holo = document.querySelector("[data-pet-hologram]");
+            const seen = new Set();
+            holo.click();
+            const start = performance.now();
+            while (performance.now() - start < 1200) {
+                await new Promise((r) => requestAnimationFrame(r));
+                const box = document.querySelector("[data-pet-peek]")?.parentElement;
+                if (box) seen.add(getComputedStyle(box).opacity);
+            }
+            const panel = document.querySelector("[data-pet-peek]")?.parentElement?.getBoundingClientRect();
+            const anchor = holo.getBoundingClientRect();
+            if (!panel) return null;
+            return {
+                gap: Math.round(anchor.top - panel.bottom),
+                rightOff: Math.round(anchor.right - panel.right),
+                top: Math.round(panel.top),
+                opacities: seen.size,
+            };
+        })()`);
+        await h.shot("cdp-shots/jarvis-hide-0b-peek.png");
+        rec(
+            "1c. a click on the corner hologram opens the peek just above it, in line with its right edge, over several frames",
+            rise != null && rise.gap >= 0 && rise.gap <= 24 && Math.abs(rise.rightOff) <= 12 && rise.top >= 0 && rise.opacities > 2,
+            JSON.stringify(rise)
+        );
+
         // 2. a click opens the peek, and its header's Hide opens a menu: an hour, till 8:00, and a box for a typed time
         const menuUp = await jhOpenHide(h);
         const rows = await h.ev(jhMenuRows);

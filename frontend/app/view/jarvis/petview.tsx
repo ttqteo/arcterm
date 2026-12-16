@@ -48,7 +48,6 @@ import {
     hologramPose,
     hologramRetry,
     hologramSize,
-    peekFromTop,
     petForm,
 } from "./hologrammodel";
 import { HologramView, useAskingCount } from "./hologramview";
@@ -464,10 +463,6 @@ export function PetView({ model }: { model: AgentsViewModel }) {
     // on the app bar the peek and the bubble drop down from the button, as from the float bar's top right; at the rail's
     // foot they rise from it, as from the window's corner
     const shownCorner: PeekCorner = inAppBar ? "top-right" : inRail ? "bottom-right" : creatureCorner;
-    // the corner hologram's peek drops down from the window's top right, under the app bar, as it does from the app
-    // bar's button; the bubble still speaks from the hologram
-    const topPeek = peekFromTop({ hologram, floating, inOffice, docked });
-    const [topAnchor, setTopAnchor] = useState<HTMLDivElement | null>(null);
 
     // Push once per event (pet spec §4 decision 8). Advancing the watermark re-runs this effect, which then
     // finds nothing new — so the loop settles after one push rather than repeating it. While hidden the watermark moves
@@ -658,14 +653,6 @@ export function PetView({ model }: { model: AgentsViewModel }) {
                     style={{ width: hologramPx, height: hologramPx }}
                 />
             ) : null}
-            {topPeek ? (
-                <div
-                    ref={setTopAnchor}
-                    aria-hidden
-                    data-pet-top-anchor
-                    className="pointer-events-none fixed right-[18px] top-[38px] h-0 w-0"
-                />
-            ) : null}
             {/* Float has no nav badge: hidden, what waits and what works keep their place on the floor, where Sprout would
                 wear them */}
             {hidden && floating && !folded && (waiting > 0 || working > 0) ? (
@@ -685,14 +672,7 @@ export function PetView({ model }: { model: AgentsViewModel }) {
             )}
             {/* the peek derives its own ranked condition LIST from the same signals — expressionFor is
                 the creature's single face, and passing it here would cap the panel at one condition */}
-            {folded ? null : (
-                <PetPeek
-                    model={model}
-                    anchor={topPeek ? topAnchor : shownAnchor}
-                    corner={topPeek ? "top-right" : shownCorner}
-                    signals={signals}
-                />
-            )}
+            {folded ? null : <PetPeek model={model} anchor={shownAnchor} corner={shownCorner} signals={signals} />}
         </>
     );
 }
