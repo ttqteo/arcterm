@@ -866,7 +866,9 @@ function PetSprite({
     liveRef.current = { expression, posture, speaking, peekOpen, reduce, teleporting, character };
     // The walker steps only while the sprite is on screen (onscreen.ts): the window folded to Sprout hides PetView
     // under display:none, where each step still measured the ledge and re-rendered a sprite nobody saw. Back on screen,
-    // the effect below steps it to now.
+    // the effect below steps it to now. The root is drawn only after the first step (frame is null until then), so
+    // useOnScreen follows the ref past the first commit: attached once, at mount, it found no root, never reported on
+    // screen, and the loop below ran one step per input change.
     const rootRef = useRef<HTMLDivElement | null>(null);
     const setRoot = useCallback(
         (el: HTMLDivElement | null) => {

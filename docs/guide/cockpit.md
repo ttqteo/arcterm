@@ -321,7 +321,7 @@ Cửa sổ 5 giờ không bao giờ làm chip hiện: số `5h` trên app bar t�
 
 ### Panel Consumers
 
-Bấm số quota 5 giờ (hoặc chip cảnh báo khi nó báo RAM, Arc hay cửa sổ tuần) để mở panel **Consumers** treo ngay dưới nút bạn bấm; mở từ command palette (**Usage & RAM**) thì panel treo ở đầu phải của app bar. Panel liệt kê mọi agent đang chạy, worker của run nằm dưới nhóm `Run <id>`. Nút chuyển **RAM** / **Tokens** ở đầu panel đổi cách xem; thứ tự dòng được xếp lúc mở và giữ nguyên khi panel còn mở.
+Bấm số quota 5 giờ (hoặc chip cảnh báo khi nó báo RAM, Arc hay cửa sổ tuần) để mở panel **Consumers** treo ngay dưới nút bạn bấm; mở từ command palette (**Usage & RAM**) thì panel treo dưới số quota 5 giờ (số này luôn hiện), hoặc ở đầu phải của app bar khi không có số nào trên màn hình. Panel liệt kê mọi agent đang chạy, worker của run nằm dưới nhóm `Run <id>`. Nút chuyển **RAM** / **Tokens** ở đầu panel đổi cách xem; thứ tự dòng được xếp lúc mở và giữ nguyên khi panel còn mở.
 
 | Chế độ | Đầu panel | Mỗi dòng | Cuối panel |
 |---|---|---|---|
