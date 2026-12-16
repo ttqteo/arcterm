@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { ARRIVAL_CAP_PX } from "./chatarrival";
-import { foldFrom, foldSpan } from "./chatfoldmotion";
+import { foldChoices, foldFrom, foldSpan, foldView, type FoldBox, type FoldChoice } from "./chatfoldmotion";
 
 const GAP = 8;
 
@@ -117,5 +117,112 @@ describe("foldFrom: a finished run", () => {
         const read = vi.fn(() => where);
         expect(foldFrom(null, read)).toBeNull();
         expect(read).not.toHaveBeenCalled();
+    });
+});
+
+// A fold of `n` members of 60 px, the first at `top`, each as foldChoices reads it from the open layout
+const MEMBER_PX = 60;
+const members = (n: number, top: number, over: Partial<FoldBox> = {}): FoldBox[] =>
+    Array.from({ length: n }, (_, i) => ({
+        top: top + i * MEMBER_PX,
+        bottom: top + (i + 1) * MEMBER_PX,
+        shut: false,
+        drawn: false,
+        ...over,
+    }));
+const count = (choices: readonly FoldChoice[], choice: FoldChoice) => choices.filter((c) => c === choice).length;
+const VIEW = { top: 0, bottom: 800 };
+
+describe("foldChoices: a fold opening", () => {
+    it("moves only the members within ARRIVAL_CAP_PX of the view when the line is near the top; the rest wait", () => {
+        const choices = foldChoices(members(100, 60), VIEW);
+        // the view ends at 800 and the cap reaches 320 past it: the members that start above 1120, 60 + 60 i < 1120
+        expect(count(choices, "move")).toBe(18);
+        expect(choices.slice(0, 18).every((c) => c === "move")).toBe(true);
+        expect(choices.slice(18).every((c) => c === "wait")).toBe(true);
+        expect(count(choices, "now")).toBe(0);
+    });
+
+    it("moves the same number however long the fold is", () => {
+        expect(count(foldChoices(members(1000, 60), VIEW), "move")).toBe(18);
+        expect(count(foldChoices(members(1000, 60), VIEW), "wait")).toBe(982);
+    });
+
+    it("moves the members nearest the end, and the first ones wait, while the view is the last screenful", () => {
+        // members 60..6060, the answer under them: the open layout is 6200 px tall and the view now is at its top
+        const view = foldView(VIEW, { scrollTop: 0, scrollHeight: 6200, clientHeight: 800 });
+        const choices = foldChoices(members(100, 60), view);
+        // the view is 5400..6200: a member moves when it ends below 5080
+        expect(count(choices, "move")).toBe(17);
+        expect(choices.slice(83).every((c) => c === "move")).toBe(true);
+        expect(choices.slice(0, 83).every((c) => c === "wait")).toBe(true);
+    });
+
+    it("draws every member at once when none is near the view, and none waits", () => {
+        const choices = foldChoices(members(10, 5000), VIEW);
+        expect(choices).toEqual(Array(10).fill("now"));
+    });
+
+    it("draws a member with no height at once, with the others moving", () => {
+        const boxes = members(3, 60);
+        boxes[1] = { ...boxes[1], bottom: boxes[1].top };
+        expect(foldChoices(boxes, VIEW)).toEqual(["move", "now", "move"]);
+    });
+
+    it("moves a tall member that reaches into the near zone", () => {
+        const choices = foldChoices([{ top: 60, bottom: 3000, shut: false, drawn: false }], VIEW);
+        expect(choices).toEqual(["move"]);
+    });
+
+    it("moves a member above the view as well when it is within the cap", () => {
+        const above = { top: -300, bottom: -250, shut: false, drawn: false };
+        const far = { top: -900, bottom: -850, shut: false, drawn: false };
+        expect(foldChoices([far, above, ...members(1, 60)], VIEW)).toEqual(["wait", "move", "move"]);
+    });
+});
+
+describe("foldChoices: a fold closing", () => {
+    it("moves the members in the view and takes the others away at once", () => {
+        const choices = foldChoices(members(100, 60, { shut: true, drawn: true }), VIEW);
+        // 60 + 60 i < 800
+        expect(count(choices, "move")).toBe(13);
+        expect(choices.slice(0, 13).every((c) => c === "move")).toBe(true);
+        expect(choices.slice(13).every((c) => c === "now")).toBe(true);
+        expect(count(choices, "wait")).toBe(0);
+    });
+
+    it("takes a member that is not drawn at once, in the view or not: it stays hidden and never flashes", () => {
+        const boxes = members(3, 60, { shut: true, drawn: true });
+        boxes[1] = { ...boxes[1], drawn: false };
+        expect(foldChoices(boxes, VIEW)).toEqual(["move", "now", "move"]);
+    });
+
+    it("takes a member with no height away at once", () => {
+        const boxes = members(2, 60, { shut: true, drawn: true });
+        boxes[0] = { ...boxes[0], bottom: boxes[0].top };
+        expect(foldChoices(boxes, VIEW)).toEqual(["now", "move"]);
+    });
+
+    it("does not make a closing member wait, with an opening one moving in the same commit", () => {
+        const closing = members(1, 2000, { shut: true, drawn: true });
+        expect(foldChoices([...members(1, 60), ...closing], VIEW)).toEqual(["move", "now"]);
+    });
+});
+
+describe("foldView", () => {
+    it("is the scroller's box while the scroll stays where it is", () => {
+        expect(foldView({ top: 100, bottom: 900 }, null)).toEqual({ top: 100, bottom: 900 });
+    });
+
+    it("is the last screenful of the open layout while the scroller follows its tail", () => {
+        // 6200 px of content in an 800 px box at scrollTop 0: the pin takes it 5400 px down
+        expect(foldView({ top: 100, bottom: 900 }, { scrollTop: 0, scrollHeight: 6200, clientHeight: 800 })).toEqual({
+            top: 5500,
+            bottom: 6300,
+        });
+    });
+
+    it("is the scroller's box when it already stands at the end of the open layout", () => {
+        expect(foldView(VIEW, { scrollTop: 5400, scrollHeight: 6200, clientHeight: 800 })).toEqual(VIEW);
     });
 });

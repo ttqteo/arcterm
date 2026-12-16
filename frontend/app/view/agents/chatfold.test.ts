@@ -228,6 +228,72 @@ describe("foldTurns: turns spanning rows", () => {
         expect(t.byPart.get("agent:4#0")).toBe(t.folds[0]);
     });
 
+    it("folds the turn's last agent row whole when nothing is drawn under it, the turn still ending there", () => {
+        const items = [you(1), agent(2, prose("a"), work()), compaction(3), agent(4, work())];
+        const none = foldTurns(items, { live: false, drawsUnder: () => false });
+        const f = none.folds[0];
+        expect(f.items).toEqual(["marker:3", "agent:4"]);
+        expect(none.byItem.get("agent:4")).toBe(f);
+        expect(none.byPart.get("agent:4#0")).toBe(f);
+        // the turn's files, boards and canvas peek are still read at the last row, and it is still where the turn ends
+        expect([...none.turns.keys()]).toEqual(["agent:4"]);
+        expect(none.turns.get("agent:4")?.parts).toHaveLength(3);
+        expect(none.endOf.get("agent:2")).toBe("agent:4");
+        expect(none.endOf.get("agent:4")).toBe("agent:4");
+        // something drawn under it, or nobody asked: the row stays
+        for (const opts of [{ live: false, drawsUnder: () => true }, { live: false }]) {
+            const stays = foldTurns(items, opts);
+            expect(stays.folds[0].items).toEqual(["marker:3"]);
+            expect(stays.byItem.has("agent:4")).toBe(false);
+        }
+    });
+
+    it("never folds the last row whole when it holds the line or a part that stays, and does not ask", () => {
+        const asked: number[] = [];
+        const drawsUnder = () => {
+            asked.push(1);
+            return false;
+        };
+        // the line's own row is the turn's last: its parts fold, the row stays
+        const one = foldTurns([you(1), agent(2, work())], { live: false, drawsUnder });
+        expect(one.folds[0].items).toEqual([]);
+        expect(one.byItem.has("agent:2")).toBe(false);
+        // the answer is in the last row
+        const answer = foldTurns([you(1), agent(2, work()), compaction(3), agent(4, work(), prose("answer"))], {
+            live: false,
+            drawsUnder,
+        });
+        expect(answer.folds[0].items).toEqual(["marker:3"]);
+        expect(answer.byItem.has("agent:4")).toBe(false);
+        // a card that stays out is in the last row: it splits the turn and the row keeps it
+        const card1 = foldTurns([you(1), agent(2, work()), compaction(3), agent(4, work(), card("ask", 5))], {
+            live: false,
+            drawsUnder,
+        });
+        expect(card1.byItem.has("agent:4")).toBe(false);
+        expect(card1.byPart.get("agent:4#0")).toBe(card1.folds[0]);
+        expect(card1.byPart.has("agent:4#1")).toBe(false);
+        expect(asked).toEqual([]);
+    });
+
+    it("asks drawsUnder with the parts of every agent item of the turn, an edit before the compaction included", () => {
+        const given: (readonly AgentPart[])[] = [];
+        const edited = work([edit("/r/a.ts", 3, 1)]);
+        const items = [you(1), agent(2, prose("a"), edited), compaction(3), agent(4, work())];
+        const t = foldTurns(items, {
+            live: false,
+            drawsUnder: (parts) => {
+                given.push(parts);
+                return parts.some((part) => part.kind === "work" && part.work.actions.some((a) => a.path != null));
+            },
+        });
+        expect(given).toHaveLength(1);
+        expect(given[0]).toEqual(t.turns.get("agent:4")?.parts);
+        expect(given[0]).toContain(edited);
+        // it holds an edit, so the files line hangs under the last row, which stays
+        expect(t.byItem.has("agent:4")).toBe(false);
+    });
+
     it("starts a new turn at a notification marker, not at a side-chat link", () => {
         const two = foldTurns([you(1), agent(2, work(), prose("a")), notification(3), agent(4, work(), prose("b"))], {
             live: false,

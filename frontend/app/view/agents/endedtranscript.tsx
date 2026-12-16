@@ -29,7 +29,7 @@ export function EndedTranscript({ model, agent }: { model: AgentsViewModel; agen
     const paths = useAtomValue(runTranscriptPathsAtom);
     const entries = useAtomValue(entriesAtomFor(agent.id));
     const placeId = `ended:${agent.id}`; // where the reader left it, kept while another agent is in view
-    const { scrollRef, onScroll, atBottom, jumpToBottom } = useStickToBottom(entries, placeId);
+    const { scrollRef, onScroll, atBottom, jumpToBottom, isStuck } = useStickToBottom(entries, placeId);
     const role = lineage.roles[agent.id];
     // a done task's worker, or a plan reviewer the engine stopped after its verdict
     const leadRunId = role?.kind === "worker" || role?.kind === "stage" ? role.leadRunId : undefined;
@@ -85,7 +85,7 @@ export function EndedTranscript({ model, agent }: { model: AgentsViewModel; agen
                     {entries.length > 0 ? (
                         <AgentPathLinks agent={agent}>
                             {chat ? (
-                                <ChatConversation entries={entries} placeId={placeId} />
+                                <ChatConversation entries={entries} placeId={placeId} isStuck={isStuck} />
                             ) : (
                                 <CompactTranscript entries={entries} active={false} placeId={placeId} />
                             )}
