@@ -24,6 +24,8 @@ import {
     itemHolding,
     keyIndex,
     openWindow,
+    stableKey,
+    startsAtEntry,
     windowOnItems,
     type ChatWindow,
 } from "./chatwindow";
@@ -380,6 +382,133 @@ describe("the window names an entry by its index less keyOffset", () => {
         expect(drawnCount({ ...win, shown: 30 }, 500)).toBe(CHAT_RENDER_STEP);
         expect(drawnCount({ ...win, shown: 5, exact: true }, 12)).toBe(5);
         expect(drawnCount({ ...win, shown: 30, exact: true }, 500)).toBe(30);
+    });
+});
+
+// the agent item holding the reply of a turn of the fixture (its first line is "Turn N, point 1")
+const replyOfTurn = (turn: number) => (item: ChatItem) =>
+    item.kind === "agent" && item.parts.some((p) => p.kind === "prose" && p.text.includes(`Turn ${turn}, point 1:`));
+
+describe("an item is named by the entry it starts at, across a load in front", () => {
+    const lost = {
+        kind: "you",
+        key: "you:lost:1700000000000",
+        command: "! ls",
+        lost: "not run",
+    } as unknown as ChatItem;
+    const link = {
+        kind: "you",
+        key: "you:btw:c1",
+        command: "/btw why",
+        sideChat: { chatId: "c1", question: "why" },
+    } as ChatItem;
+
+    it("reads the entry index a key starts with, and none from a key that starts at no entry", () => {
+        expect(keyIndex("agent:12")).toBe(12);
+        expect(keyIndex("you:12.ran3")).toBe(12);
+        expect(keyIndex("agent:340#2")).toBe(340);
+        expect(keyIndex("you:btw:x")).toBeNaN();
+        // a side chat's id may be all digits: it is not an entry's index
+        expect(keyIndex("you:btw:123")).toBeNaN();
+        expect(keyIndex("you:lost:1700000000000")).toBeNaN();
+        expect(startsAtEntry("agent:12")).toBe(true);
+        expect(startsAtEntry("you:12.ran3")).toBe(true);
+        expect(startsAtEntry("you:btw:x")).toBe(false);
+        expect(startsAtEntry("you:lost:1700000000000")).toBe(false);
+    });
+
+    it("rewrites the index after the kind to the index less keyOffset, keeping the kind and the suffix", () => {
+        for (const [key, at300, at30] of [
+            ["agent:340", "agent:40", "agent:310"],
+            ["agent:340#2", "agent:40#2", "agent:310#2"],
+            ["you:312.ran1", "you:12.ran1", "you:282.ran1"],
+            ["you:btw:x", "you:btw:x", "you:btw:x"],
+            ["you:lost:1700000000000", "you:lost:1700000000000", "you:lost:1700000000000"],
+        ]) {
+            expect(stableKey(key, 0)).toBe(key);
+            expect(stableKey(key, 300)).toBe(at300);
+            expect(stableKey(key, 30)).toBe(at30);
+        }
+        // the trim on leaving moves the keyOffset the other way
+        expect(stableKey("agent:12", -10)).toBe("agent:22");
+        // the same entry as entryKey names
+        expect(stableKey("you:42", 30)).toBe("you:12");
+        expect(Number(stableKey("you:42", 30).split(":")[1])).toBe(entryKey("you:42", 30));
+    });
+
+    it("keeps the name of an item across the 10 turns a press of Show earlier puts in front, where its raw key moves", () => {
+        const file = fixture(TURNS);
+        const chat = mount(openAtEnd(file), undefined);
+        // the first press loads a window that starts on a prompt (Question 76); the second loads 10 turns before it
+        showEarlier(chat, file);
+        const before = { items: chat.items, offset: chat.view.keyOffset };
+        const reply = before.items.find(replyOfTurn(80));
+        expect(reply).toBeDefined();
+        showEarlier(chat, file);
+        const moved = chat.view.keyOffset - before.offset;
+        expect(moved).toBe(10 * 30);
+
+        const same = chat.items.find(replyOfTurn(80))!;
+        expect(same.key).toBe(`agent:${keyIndex(reply!.key) + moved}`);
+        // the raw key is another entry's now: the reply 10 turns above, which the same key named before
+        const named = chat.items.find((item) => item.key === reply!.key)!;
+        expect(replyOfTurn(70)(named)).toBe(true);
+        expect(stableKey(same.key, chat.view.keyOffset)).toBe(stableKey(reply!.key, before.offset));
+        expect(stableKey(named.key, chat.view.keyOffset)).not.toBe(stableKey(reply!.key, before.offset));
+        // a part of the reply (a fold the reader pressed is kept under it) is named as the item is
+        expect(stableKey(`${same.key}#2`, chat.view.keyOffset)).toBe(`${stableKey(reply!.key, before.offset)}#2`);
+        // and so is the question before it, whatever its raw key (a window loaded from a prompt starts at you:0 each time)
+        const ask = (items: ChatItem[]) =>
+            items.find((item) => "text" in item && item.text.startsWith("Question 80:"))!;
+        expect(stableKey(ask(chat.items).key, chat.view.keyOffset)).toBe(
+            stableKey(ask(before.items).key, before.offset)
+        );
+    });
+
+    it("holds an entry in the last item starting at or before it, passing over a lost `!` and a side chat's link", () => {
+        const items = [
+            { kind: "you", key: "you:2" },
+            lost,
+            link,
+            { kind: "agent", key: "agent:3" },
+            { ...lost, key: "you:lost:1700000000001" },
+            { kind: "you", key: "you:9.ran0", command: "! pwd" },
+            { kind: "you", key: "you:9" },
+            { kind: "agent", key: "agent:10" },
+        ] as ChatItem[];
+        expect(itemHolding(items, 1)).toBe(-1);
+        expect(itemHolding(items, 2)).toBe(0);
+        // the lost `!` and the link before the entry do not end the search
+        expect(itemHolding(items, 3)).toBe(3);
+        expect(itemHolding(items, 8)).toBe(3);
+        // a `!` run while the agent slept starts at its message's entry: the last of the items starting there holds it
+        expect(itemHolding(items, 9)).toBe(6);
+        expect(itemHolding(items, 100)).toBe(7);
+        expect(itemHolding([lost, link], 5)).toBe(-1);
+        // a lost `!` first in the window leaves the item after it found
+        expect(itemHolding([lost, { kind: "agent", key: "agent:4" } as ChatItem], 4)).toBe(1);
+    });
+
+    it("finds the item starting at an entry, never a lost `!` or a side chat's link", () => {
+        const items = [
+            { kind: "you", key: "you:2" },
+            lost,
+            link,
+            { kind: "agent", key: "agent:3" },
+            { kind: "you", key: "you:9.ran0", command: "! pwd" },
+            { kind: "you", key: "you:9" },
+        ] as ChatItem[];
+        expect(itemAtEntry(items, 2, 0)).toBe(0);
+        expect(itemAtEntry(items, 3, 0)).toBe(3);
+        // the first of the items starting at the message's entry, its `!` run over it
+        expect(itemAtEntry(items, 9, 0)).toBe(4);
+        expect(itemAtEntry(items, 4, 5)).toBe(4);
+        expect(itemAtEntry(items, 8, 0)).toBe(-1);
+        for (let entry = -3; entry < 14; entry++) {
+            for (const offset of [0, 5]) {
+                expect([1, 2]).not.toContain(itemAtEntry(items, entry, offset));
+            }
+        }
     });
 });
 
