@@ -1,7 +1,9 @@
 // chat-web-results: a web search and a page fetch in Chat's steps (frontend/app/view/agents/webresult.ts, the "web"
 // detail of ToolDetailBody in narrationtimeline.tsx, chatstepsview.tsx). One fixture Claude agent over a real tab, whose
 // transcript (a temp file) holds one finished turn: the agent searches the web, fetches a page, a second fetch fails,
-// and it answers. Opened, the stretch shows a "Searched the web" row named by its query with "· 3 links" (one with a
+// and it answers. The finished turn is one "Worked for" line over its answer (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md),
+// the stretch inside it, so the line is pressed first (a stretch out of sight has no width to truncate a title in). Then
+// the stretch, opened, shows a "Searched the web" row named by its query with "· 3 links" (one with a
 // title long enough to truncate), a "Fetched" row named by its url, and the failed fetch with its error and no chevron.
 // The search row opens to its links and the search's answer; the fetch row opens to what it read. A click on a link is
 // not made: it would open the person's browser. Nothing runs and nothing is written into ~/.claude/projects.
@@ -23,12 +25,22 @@ const LONG_TITLE =
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 
-// what the agent's Chat shows of its one stretch, read in one call
+// what the agent's Chat shows of its one stretch, read in one call: the turn's folded line, whether the stretch is drawn,
+// and the stretch's own line and rows
 const seen = (id) => `(() => {
-    const work = ${layerOf(id)}?.querySelector("[data-chat-work]");
+    const layer = ${layerOf(id)};
+    const work = layer?.querySelector("[data-chat-work]");
+    const turn = layer?.querySelector("[data-chat-turn-fold]");
     const rows = [...(work?.querySelectorAll("[data-chat-step]") ?? [])];
     const web = [...(work?.querySelectorAll("[data-tool-web]") ?? [])];
     return {
+        turn: {
+            lines: layer?.querySelectorAll("[data-chat-turn-fold]").length ?? 0,
+            expanded: turn?.getAttribute("aria-expanded") ?? null,
+            text: (turn?.textContent ?? "").replace(/\\s+/g, " ").trim(),
+            inWork: turn?.closest("[data-chat-work]") != null,
+        },
+        workShown: work != null && work.getClientRects().length > 0,
         work: work != null,
         line: work?.querySelector("[data-fold-sentence]")?.textContent.trim() ?? null,
         rows: rows.map((r) => ({
@@ -149,6 +161,12 @@ export default function (kit) {
                     h.ev(`(() => { const el = ${layerOf(id)}?.querySelectorAll("[data-chat-work] [data-chat-step]")[${n}]; el?.scrollIntoView({ block: "center" }); el?.click(); return !!el; })()`);
 
                 await run("1. rows", async (name) => {
+                    // the finished turn is one "Worked for" line with the stretch out of sight; the line opens it, then the stretch
+                    const turnUp = await until(`s.turn.lines === 1 && s.work`);
+                    const closed = await h.ev(seen(id));
+                    await h.ev(`(() => { const el = ${layerOf(id)}?.querySelector("[data-chat-turn-fold]"); el?.scrollIntoView({ block: "center" }); el?.click(); return !!el; })()`);
+                    const turnOpen = await until(`s.turn.expanded === "true" && s.workShown`);
+                    await polishNap(500);
                     await h.ev(`${layerOf(id)}?.querySelector("[data-chat-work] [data-fold]")?.click()`);
                     const ok = await until(`s.rows.length === 3`);
                     await polishNap(500);
@@ -156,8 +174,14 @@ export default function (kit) {
                     await h.shot("cdp-shots/chat-web-results-1-rows.png");
                     const [search, fetch, failed] = s.rows;
                     rec(
-                        `${name}: the search row names its query and its 3 links and opens; the fetch row names its url and opens; the failed fetch shows its error and does not open`,
-                        ok &&
+                        `${name}: the finished turn is one "Worked for" line with its stretch out of sight, and pressing it draws the stretch; opened, the search row names its query and its 3 links and opens; the fetch row names its url and opens; the failed fetch shows its error and does not open`,
+                        turnUp &&
+                            closed.turn.expanded === "false" &&
+                            closed.turn.text.startsWith("Worked") &&
+                            !closed.turn.inWork &&
+                            !closed.workShown &&
+                            turnOpen &&
+                            ok &&
                             search.verb === "Searched the web" &&
                             search.text.includes(QUERY) &&
                             search.text.includes("3 links") &&

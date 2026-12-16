@@ -9,6 +9,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtemp
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { PAGE_LIB } from "./agent-page-fixtures.mjs";
 import { SURFACE_LABEL } from "./attach.mjs";
 import { openLibraryTab } from "./scenarios-library.mjs";
 
@@ -41,8 +42,32 @@ const IMAGE_BYTES = 300_000; // a pasted image (400 KB as base64) on every 40th 
 
 // CompactTranscript's RENDER_CAP (compactwindow.ts): the most items drawn once a reader at the bottom is appended to
 const RENDER_CAP = 200;
-// transcriptviewcache.ts FILL_LINES: the lines the tab holds once its first read (FIRST_LINES) and the fill after it have landed
-const FILL_LINES = 300;
+// transcriptviewcache.ts FIRST_LINES (a switch's first read, from the end) and FILL_LINES (what the tab holds once the fill
+// after it has landed): read from the module in the page when the scenario runs (windowSizes), not written in here
+const WINDOW_SIZES = `(async () => {
+    ${PAGE_LIB}
+    const T = await mod("app/view/agents/transcriptviewcache.ts");
+    return { first: T.FIRST_LINES, fill: T.FILL_LINES };
+})()`;
+// every (start, lines) window the Transcript's scroller holds, in order, from the moment this runs: the first read and the
+// fill are two draws a poll may or may not both catch, so a MutationObserver keeps each one (window.__rtLoaded)
+const WATCH_LOADED = `(() => {
+    window.__rtObserver?.disconnect();
+    window.__rtLoaded = [];
+    const note = () => {
+        const s = document.querySelector("[data-rail-transcript]");
+        const lines = Number(s?.dataset.loadedLines ?? 0);
+        if (lines <= 0) return;
+        const start = Number(s.dataset.loadedStart ?? -1);
+        const last = window.__rtLoaded.at(-1);
+        if (last == null || last.lines !== lines || last.start !== start) window.__rtLoaded.push({ start, lines });
+    };
+    window.__rtObserver = new MutationObserver(note);
+    window.__rtObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-loaded-lines", "data-loaded-start"] });
+    note();
+    return true;
+})()`;
+const STOP_WATCHING_LOADED = `(() => { window.__rtObserver?.disconnect(); delete window.__rtObserver; const seen = window.__rtLoaded ?? []; delete window.__rtLoaded; return seen; })()`;
 // the Transcript's scroller is given this top padding by step 9, which the pinned prompt's band must cover
 const PAD_TOP = "28px";
 // a burst of appended turns: a user message and a reply each, so 2 items per turn
@@ -94,6 +119,25 @@ function turnText(cwd, at, label) {
     return (
         userRec(cwd, at, [{ type: "text", text: `APPEND-MARK-${label}` }]) +
         assistantRec(cwd, at + 1000, [{ type: "text", text: `APPEND-REPLY-${label}` }])
+    );
+}
+
+// two turns at the end of the file that each go prompt, one tool call, reply: a Read of notes.txt that took 2 s, then an
+// Edit of it that took 4 s and swapped one line for three, so their stretches' lines read "Worked for 2s" with no counts and
+// "Worked for 4s +3 −1". The prompts and replies carry `label`.
+function stretchTurns(cwd, at, label) {
+    const file = join(cwd, "notes.txt");
+    const read = `tr_${label}_read`;
+    const edit = `tr_${label}_edit`;
+    return (
+        userRec(cwd, at, [{ type: "text", text: `APPEND-MARK-${label}-read` }]) +
+        assistantRec(cwd, at + 1000, [{ type: "tool_use", id: read, name: "Read", input: { file_path: file } }]) +
+        userRec(cwd, at + 3000, [{ type: "tool_result", tool_use_id: read, content: "the notes a tool line links to", is_error: false }]) +
+        assistantRec(cwd, at + 4000, [{ type: "text", text: `APPEND-REPLY-${label}-read` }]) +
+        userRec(cwd, at + 5000, [{ type: "text", text: `APPEND-MARK-${label}-edit` }]) +
+        assistantRec(cwd, at + 6000, [{ type: "tool_use", id: edit, name: "Edit", input: { file_path: file, old_string: "the old line", new_string: "new line a\nnew line b\nnew line c" } }]) +
+        userRec(cwd, at + 10000, [{ type: "tool_result", tool_use_id: edit, content: "ok", is_error: false }]) +
+        assistantRec(cwd, at + 11000, [{ type: "text", text: `APPEND-REPLY-${label}-edit` }])
     );
 }
 
@@ -275,15 +319,26 @@ export default function (kit) {
             // a thrown call (the page went away, a CDP timeout) must not discard the steps recorded so far
             try {
                 const heap0 = await heapMb(h);
+                // the two window sizes of a switch, as the module holds them
+                const sizes = await h.ev(WINDOW_SIZES);
+                const FIRST_LINES = sizes?.first;
+                const FILL_LINES = sizes?.fill;
+                if (!(FIRST_LINES > 0 && FILL_LINES > FIRST_LINES)) {
+                    throw new Error(`transcriptviewcache.ts gave FIRST_LINES ${FIRST_LINES} and FILL_LINES ${FILL_LINES}`);
+                }
 
                 // 1. the strip shows Transcript; clicking it opens the rail at the remembered wide width, and File opens at the same
                 const tabs1 = await h.ev(TAB_LABELS);
                 const w1a = await h.ev(ASIDE_WIDTH);
+                await h.ev(WATCH_LOADED);
                 const t0 = Date.now();
                 const opened1 = await openTab(h);
                 const readMs = Date.now() - t0;
                 const w1 = await h.ev(ASIDE_WIDTH);
+                // the first read is the last FIRST_LINES lines; the fill after it brings the window to FILL_LINES
+                const filled1 = await polishWaitFor(h, `Number(${SCROLLER}?.dataset.loadedLines ?? 0) >= ${FILL_LINES}`, 90000);
                 const first = await h.ev(LOADED);
+                const windows1 = await h.ev(STOP_WATCHING_LOADED);
                 const items1 = await h.ev(`${ITEMS}?.length ?? 0`);
                 const heap1 = await heapMb(h);
                 await h.shot("cdp-shots/rail-transcript-tab-opened.png");
@@ -307,13 +362,16 @@ export default function (kit) {
                 const fileTabs1f = await h.ev(`[...(${ASIDE}?.querySelectorAll("[data-rail-file-tab]") ?? [])].map((t) => t.textContent.trim() + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`);
                 const stored = await h.ev(`localStorage.getItem("agent.rail.wideWidth")`);
                 rec(
-                    "1. the strip shows Transcript and Study English on the agent (Overview 300px); clicking Transcript opens the rail at the remembered wide width and reads the last 300 lines (transcriptviewcache.ts FIRST_LINES, then up to FILL_LINES); a file opened from a tool line opens on Files, as a tab of its open-files row, at the Files width and leaves the remembered wide width as it was",
+                    `1. the strip shows Transcript and Study English on the agent (Overview 300px); clicking Transcript opens the rail at the remembered wide width and reads the last ${FIRST_LINES} lines first (transcriptviewcache.ts FIRST_LINES), then fills the window to ${FILL_LINES} (FILL_LINES); a file opened from a tool line opens on Files, as a tab of its open-files row, at the Files width and leaves the remembered wide width as it was`,
                     JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript", "Study English"]) &&
                         Math.abs(w1a - 300) <= 2 &&
                         opened1 &&
                         Math.abs(w1 - want) <= 2 &&
-                        first?.lines === 300 &&
-                        first.start === ctx.lines - 300 &&
+                        windows1?.[0]?.lines === FIRST_LINES &&
+                        windows1[0].start === ctx.lines - FIRST_LINES &&
+                        filled1 &&
+                        first?.lines === FILL_LINES &&
+                        first.start === ctx.lines - FILL_LINES &&
                         items1 > 0 &&
                         linked &&
                         fileOpen &&
@@ -321,7 +379,7 @@ export default function (kit) {
                         JSON.stringify(tabs1f) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English"]) &&
                         JSON.stringify(fileTabs1f) === JSON.stringify(["notes.txt*"]) &&
                         stored === String(WIDE_PX),
-                    JSON.stringify({ tabs1, w1a, w1, want, w1f, wantF, first, fileLines: ctx.lines, items1, readMs, linked, fileOpen, tabs1f, fileTabs1f, stored, heapMbBefore: heap0, heapMbAfterFirstRead: heap1 })
+                    JSON.stringify({ tabs1, w1a, w1, want, w1f, wantF, sizes, windows1, filled1, first, fileLines: ctx.lines, items1, readMs, linked, fileOpen, tabs1f, fileTabs1f, stored, heapMbBefore: heap0, heapMbAfterFirstRead: heap1 })
                 );
 
                 // back on Transcript for the steps that follow. The tab mounts again on the window it kept and reads what was
@@ -659,6 +717,64 @@ export default function (kit) {
                     "13. Conversation History's detail of a live session (a roster agent holds its transcript) that has more than 2,000 lines: after 50 lines are appended to its file and the last reply is drawn, the first drawn item is the same item (same key, same text) and the drawn items grew by at least 50",
                     history13 && live13 && session13 && first13 != null && drawn13a > 0 && shown13 && first13b?.key === first13.key && first13b?.text === first13.text && drawn13b >= drawn13a + lines13,
                     JSON.stringify({ history13, live13, session13, first13, first13b, drawn13a, drawn13b, shown13, fileLines: ctx.lines, heapMbBefore: heap13a, heapMbAfter: heap13b })
+                );
+
+                // 14. a finished stretch's line in the Transcript tab is the one Chat's folded turn draws (workedline.tsx): the
+                // time as "Worked for …", the stretch's +N −N after it where it edited a file, no tool count, and the chevron
+                // after the text. Two stretches are appended to the file: a Read (no counts) and an Edit (+3 −1)
+                await show(h, AGENT);
+                await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="transcript"]')?.click()`);
+                const reread14 = await polishWaitFor(h, `Number(${SCROLLER}?.dataset.loadedLines ?? 0) > 0 && !!${ROOT}`, 90000);
+                // the stream is up and the last read is more than the append interval ago
+                await polishNap(4000);
+                await h.ev(`(() => { const s = ${SCROLLER}; s.scrollTop = s.scrollHeight; })()`);
+                await polishNap(400);
+                appendFileSync(ctx.transcript, stretchTurns(ctx.cwd, Date.now(), "WL"));
+                const shown14 = await polishWaitFor(h, `Array.from(${ITEMS} ?? []).at(-1)?.textContent?.includes("APPEND-REPLY-WL-edit") === true`, 20000);
+                await polishNap(400);
+                // the stretch's line of an item: its button's parts, and whether the chevron comes after the text and the counts
+                const LINE14 = (fromEnd) => `(() => {
+                    const item = Array.from(${ITEMS} ?? []).at(-${fromEnd});
+                    const btn = item?.querySelector("[data-fold]");
+                    if (!btn) return null;
+                    const text = (btn.textContent ?? "").replace(/\\s+/g, " ").trim();
+                    const time = btn.querySelector("[data-worked-time]");
+                    const counts = btn.querySelector("[data-worked-counts]");
+                    const svg = btn.querySelector("svg");
+                    const after = (a, b) => !!a && !!b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+                    return {
+                        text,
+                        time: time?.textContent?.trim() ?? null,
+                        counts: counts ? (counts.textContent ?? "").replace(/\\s+/g, "") : null,
+                        failed: btn.querySelector("[data-worked-failed]") != null,
+                        toolCount: /\\b\\d+ tools?\\b/.test(text),
+                        chevronLast: after(time, svg) && btn.lastElementChild?.contains(svg) === true && (counts == null || after(counts, svg)),
+                        expanded: btn.getAttribute("aria-expanded"),
+                    };
+                })()`;
+                // the Read's stretch is the fifth item from the end (prompt, stretch, reply, prompt, stretch, reply), the Edit's the second
+                const read14 = await h.ev(LINE14(5));
+                const edit14 = await h.ev(LINE14(2));
+                await h.ev(`Array.from(${ITEMS} ?? []).at(-2)?.scrollIntoView({ block: "center" })`);
+                await polishNap(500);
+                await h.shot("cdp-shots/rail-transcript-tab-worked-line.png");
+                rec(
+                    "14. a finished stretch's line in the Transcript tab reads as Chat's folded turn does: 'Worked for 4s' with '+3 −1' after it where the stretch edited a file, no counts on the stretch that only read, no tool count, no failed count, and the chevron after the text, folded",
+                    reread14 &&
+                        shown14 &&
+                        edit14?.time === "Worked for 4s" &&
+                        edit14.counts === "+3−1" &&
+                        !edit14.toolCount &&
+                        !edit14.failed &&
+                        edit14.chevronLast &&
+                        edit14.expanded === "false" &&
+                        read14?.time === "Worked for 2s" &&
+                        read14.counts === null &&
+                        !read14.toolCount &&
+                        !read14.failed &&
+                        read14.chevronLast &&
+                        read14.expanded === "false",
+                    JSON.stringify({ reread14, shown14, read14, edit14 })
                 );
             } catch (e) {
                 rec("the scenario stopped early: a page call failed", false, String(e?.message ?? e));

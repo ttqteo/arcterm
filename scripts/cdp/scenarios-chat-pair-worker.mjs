@@ -1,7 +1,8 @@
 // chat-pair-worker: what the paired working agent's Chat shows of its pair and of its own unread turns (CHANGELOG
 // 2026-11-27/28). One fixture Claude agent over a real tab, the working agent `thesis-draft`, with its judge tab named
-// "Judge: thesis-draft" in the roster while the pair still holds the name it joined under (`mit-thesis`), as a judge that
-// joined before its label reached the roster does. The pair (devMockPairsAtom) is stopped on "no new points" with the judge's
+// "Judge: thesis-draft" in the roster while the pair still holds the name it joined under (the one the relay fixtures' texts
+// carry, claude/arc-view-mod/testdata/pair-relay-*.txt: `notes` since 97e0c601e), as a judge that joined before its label
+// reached the roster does. The pair (devMockPairsAtom) is stopped on "no new points" with the judge's
 // last reply withheld from the working agent. Nothing runs and nothing is written into ~/.claude/projects.
 //   1  a relayed judge card and the brief line name the judge by its live roster name, not the name relayed
 //   1b the same once the pair has ended: the cards find the judge's tab in the pair's history
@@ -20,7 +21,6 @@ import { restorePairRpc, seedPair, stubPairRpc } from "./pair-fixtures.mjs";
 
 const NAME = "chat-pair-worker";
 const WORKER_NAME = "thesis-draft";
-const JUDGE_RELAYED = "mit-thesis";
 const JUDGE_LIVE = "Judge: thesis-draft";
 const PAIR_ID = "pair-fx-chat-worker";
 const WAIT_MS = 15_000;
@@ -28,6 +28,14 @@ const WITHHELD = "No new points: the plan holds as it stands.";
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
 
 const fixture = (name) => readFileSync(new URL(`../../claude/arc-view-mod/testdata/${name}.txt`, import.meta.url), "utf8");
+
+// The judge's name as the relayed texts carry it (`From the judge "<name>", 14:09:`): a relayed card finds its judge's tab in
+// the pair by that name, so the pair holds the same one. Read from the fixture, not written here: a fixture's rename
+// (97e0c601e, mit-thesis -> notes) left every judge card unnamed by its live name, and the cards then showed the relayed one.
+const JUDGE_RELAYED = /^From the judge "((?:[^"\\]|\\.)*)", \d{2}:\d{2}:$/m.exec(fixture("pair-relay-batch"))?.[1];
+if (JUDGE_RELAYED == null || JUDGE_RELAYED === "") {
+    throw new Error("chat-pair-worker: pair-relay-batch.txt names no judge in a `From the judge` line");
+}
 const fence = (lang, ...lines) => ["```" + lang, ...lines, "```"].join("\n");
 const OWN_LIST = fence("arc-pair", "D1 Pilot on 40 transcripts", "O2 Lock the 0.8 threshold");
 
@@ -255,7 +263,13 @@ export default function (kit) {
                     // a place in the middle, so the pinned band shows; its counter opens the list
                     await scrollTo('[data-chat-relay-msg="judge"]');
                     const counter = `${layerOf(w)}?.querySelector("[data-prompt-counter]")`;
-                    await polishWaitFor(h, `${counter} != null`, WAIT_MS);
+                    // The step before ended at the end of Chat, on the band of the second prompt: scrolling up here changes the
+                    // pinned prompt, so the new band arrives while that one leaves (`key={index}`, pinnedpromptbar.tsx), and both
+                    // are drawn until the old one's exit ends. The first counter in the layer is then the leaving band's: a list
+                    // opened on it goes with the band. So the counter is pressed once one band is drawn.
+                    const band = `(() => { const l = ${layerOf(w)}; return { bands: l?.querySelectorAll("[data-pinned-prompt]").length ?? 0, counters: l?.querySelectorAll("[data-prompt-counter]").length ?? 0, label: l?.querySelector("[data-prompt-counter]")?.getAttribute("aria-label") ?? null }; })()`;
+                    const settled = await polishWaitFor(h, `((b) => b.bands === 1 && b.counters === 1)(${band})`, WAIT_MS);
+                    const banded = await h.ev(band);
                     await h.ev(`(() => { ${counter}?.click(); return true; })()`);
                     const opened = await polishWaitFor(h, `document.querySelector("[data-prompt-list]") != null`, WAIT_MS);
                     await polishNap(500);
@@ -266,9 +280,9 @@ export default function (kit) {
                     const judges = (list ?? "").split("Judge").length - 1;
                     rec(
                         `${name}: the list opens as "Judge & you" and holds your prompt and the three judge replies (two relayed, one not sent), each judge card marked to pin`,
-                        opened && list != null && list.includes("Judge & you") && list.includes("You") && judges >= 4 &&
+                        settled && opened && list != null && list.includes("Judge & you") && list.includes("You") && judges >= 4 &&
                             s.cards.every((c) => c.pinned),
-                        { list, pins: s.pins, cards: s.cards.map((c) => c.pinned) }
+                        { settled, banded, opened, list, pins: s.pins, cards: s.cards.map((c) => c.pinned) }
                     );
                     // closed by its own counter: Escape here would also take the page back to Cockpit
                     await h.ev(`(() => { ${counter}?.click(); return true; })()`);

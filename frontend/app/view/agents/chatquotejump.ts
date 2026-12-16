@@ -92,6 +92,20 @@ export function rangeOfProbe(el: HTMLElement, probe: string): Range | null {
     return range;
 }
 
+/** The key of the folded turn (chatfold.ts) whose closed member holds the start of `range`, or null when the passage is
+ *  drawn (or in no fold). A member of a folded turn, a part's wrapper or a whole row, carries `data-chat-folded` with its
+ *  fold's key and has no client rects while the fold is closed (display: none, itself or through the row around it): the
+ *  jump opens that fold, then looks again, as a text range inside it has no place on the screen yet. */
+export function closedFoldAt(range: Range): string | null {
+    const start = range.startContainer;
+    const at = start instanceof Element ? start : start.parentElement;
+    const member = at?.closest<HTMLElement>("[data-chat-folded]");
+    if (member == null || member.getClientRects().length > 0) {
+        return null;
+    }
+    return member.dataset.chatFolded ?? null;
+}
+
 /** Opens what folds a turn's text away (a long reply's Show more, a long message's): true when it pressed one, and the
  *  passage is looked for again once the turn has grown. */
 export function openFold(el: HTMLElement): boolean {
