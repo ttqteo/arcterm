@@ -420,6 +420,25 @@ export function finalOutDir(env = process.env, mkdtemp = mkdtempSync) {
     return { out: mkdtemp(join(tmpdir(), "arc-final-out-")), made: true };
 }
 
+// The roster fixture a scenario writes to the tree (public/cockpit-fixtures/active.json, gitignored): the dev app draws it
+// in place of the live roster. A Final killed at its time limit inside a scenario that wrote one never ran that scenario's
+// teardown, so the next Final in the same tree booted onto it and canvas-swap's launched terminal never showed among its
+// stand-in agents (round 2, run ee811f6a). Removed only when the engine runs the Final (ARC_FINAL_OUT set, not made): by
+// hand the file may be one a developer put there to look at. Returns whether it removed one.
+export function clearLeftoverRoster(root, engine, log = console.log) {
+    if (!engine) return false;
+    const file = join(root, "public", "cockpit-fixtures", "active.json");
+    if (!existsSync(file)) return false;
+    try {
+        rmSync(file);
+    } catch (e) {
+        log(`could not remove the leftover roster fixture ${file}: ${e.message}`);
+        return false;
+    }
+    log(`removed a leftover roster fixture (${file}): an earlier run in this tree was killed before its teardown`);
+    return true;
+}
+
 async function main() {
     const { out, made } = finalOutDir();
     if (made) {
@@ -453,6 +472,7 @@ async function main() {
     const vitePort = await pickVitePort((Number(process.env.ARC_FINAL_VITE_PORT) || FIRST_VITE_PORT) + portOffset);
     const mode = finalMode();
     mkdirSync(out, { recursive: true });
+    clearLeftoverRoster(process.cwd(), !made);
     unlinkBuildJunctions(process.cwd());
     const store = storeDir(out, slot);
     sweepStaleStores(slotPath("stores", slot));

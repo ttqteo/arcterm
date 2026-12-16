@@ -8998,6 +8998,41 @@ async function petStandClear(h) {
     return petWait(h, (t) => t?.pet?.x === x, 2000, 50);
 }
 
+// A walk within a second. force's `at` puts the creature down as a fresh rest of the quick pace's longest length (petwalk.ts
+// restIn: 15 s), so one put on a clear spot, as petStandClear does, first rests all of it, and a step that then waits for a walk
+// pays that: 16 s before step 3. A rest is never spent on a spot the terminal covers (stepWalker), so one put there walks off at
+// its next step, to the clear spot nearest it: on Agent the clear end at the left, leftwards, `px` away (24 px/s, so px / 24 s
+// of walking). Null, and nothing moved, when there is no walker contract, no terminal over the ledge (the Cockpit) or no covered
+// spot `px` past the clear end.
+async function petWalkOffTerminal(h, px = 100) {
+    const s = await petSnap(h);
+    const pet = s?.pet;
+    if (pet?.ledge == null || pet.force !== true || (pet.avoid ?? []).length === 0) return null;
+    const hi = Math.floor(pet.ledge.right - PET_PX);
+    // the clear end the walk goes to: the clear spot nearest the ledge's right end, the last before the terminal's cover
+    const edge = petNearestClear(pet.ledge, pet.avoid, hi);
+    let x = edge + px;
+    while (x <= hi && petOverlaps(x, pet.avoid).length === 0) x++;
+    if (x > hi || petNearestClear(pet.ledge, pet.avoid, x) >= x) return null;
+    await petForce(h, { ...PET_CALM, at: x });
+    return petWait(h, (t) => t?.pet?.state === "walk", 2000, 50);
+}
+
+// The creature walking toward `flip`'s side (true: left) without a wait for a rest's end to pick the side. Left, on Agent, is
+// petWalkOffTerminal's at once. Right comes from the ledge's left end, where a walk can only go right, after the 15 s a placed
+// rest lasts; left on a ledge with no terminal from its right end likewise. A creature already walking that way is left alone.
+// True when it put him somewhere.
+async function petSeedWalk(h, flip, px = 60) {
+    const s = await petSnap(h);
+    const pet = s?.pet;
+    if (pet?.ledge == null || pet.force !== true) return false;
+    if (pet.state === "walk" && pet.flip === flip) return false;
+    if (flip && (await petWalkOffTerminal(h, px)) != null) return true;
+    const end = flip ? Math.floor(pet.ledge.right - PET_PX) : Math.ceil(pet.ledge.left);
+    await petForce(h, { ...PET_CALM, at: end });
+    return true;
+}
+
 // the walker every everyMs, sampled in the page so the spacing is the page's clock rather than CDP round trips
 const petSamples = (h, count, everyMs) =>
     h.ev(`new Promise((resolve) => {
@@ -9147,7 +9182,9 @@ async function petDragHold(h, ctx, to) {
     await petMouse(h, "mouseMoved", from.x, from.y);
     await petMouse(h, "mousePressed", from.x, from.y, { button: "left", buttons: 1, clickCount: 1 });
     ctx.mouseDown = to;
-    const moves = 8;
+    // four moves, the first of which is past motion's drag threshold at once: each mouseMoved is held to the page's next frame,
+    // so on the Cockpit (a slow frame under load) the eight it had took 26 s of step 8's right half
+    const moves = 4;
     for (let i = 1; i <= moves; i++) {
         const x = Math.round(from.x + ((to.x - from.x) * i) / moves);
         const y = Math.round(from.y + ((to.y - from.y) * i) / moves);
@@ -9323,7 +9360,9 @@ const jarvisPet = {
         await petShot(h, "jarvis-pet-2");
 
         // 3. walking. A window that caught the end of a walk is retried on the next one; a window that walked
-        // throughout and still failed is the answer
+        // throughout and still failed is the answer. The walk is one off the terminal (a rest is never spent on it): petStandClear
+        // put him on the clear spot, where the rest that follows lasts 15 s, 16 s of this step's wait in the Final's last round
+        await petWalkOffTerminal(h);
         let walk = null;
         const walkEnd = Date.now() + 40_000;
         while (Date.now() < walkEnd) {
@@ -9542,8 +9581,9 @@ const jarvisPet = {
         // the window's right edge, so no spot in the right half is clear to rest on there (avoid [[330,1599]]: the pet
         // walks off instead of resting, and the step never found a clear drop). The Cockpit shows no .xterm (Agent's is
         // hidden, a zero box avoidSpans ignores), so its ledge has a clear right half: the right side is judged there.
-        // It goes first: a drop is the creature's new home, and the reloads below boot it there, so the last drop is the
-        // left one, on Agent, where the terminal leaves that end clear (a home under the terminal is a 40 s walk off it).
+        // It goes first: a drop is the creature's new home, and a reload boots it there, so the last drop is the left one,
+        // on Agent, where the terminal leaves that end clear (a home under the terminal is a 40 s walk off it). Steps 10-13
+        // no longer follow a reload (reduced motion is step 24), so they start from where this drop leaves him.
         await h.goto("cockpit");
         await petWait(h, (s) => petOnLedge(s) && petInLedge(s), 8000);
         const right8 = await side("right", 0.8);
@@ -9557,35 +9597,10 @@ const jarvisPet = {
             { left: left8, right: right8 }
         );
 
-        // 9. reduced motion. motion's useReducedMotion reads the media query once per mount, so the page reloads under
-        // the emulated media (the override survives a reload) and the creature boots with it
-        await h.cdp("Emulation.setEmulatedMedia", PET_REDUCE);
-        ctx.mediaEmulated = true;
-        const reloaded = await ahReload(h);
-        await h.goto("agent");
-        const reduced = await h.ev(`matchMedia("(prefers-reduced-motion: reduce)").matches`);
-        await petWait(h, (s) => s?.pet != null, 10_000);
-        // placed once, without walking, while the ledge and the panes settle
-        await polishNap(1500);
-        const still = await petSamples(h, 21, 100);
-        await petShot(h, "jarvis-pet-9");
-        await h.cdp("Emulation.setEmulatedMedia", PET_MEDIA_RESET);
-        ctx.mediaEmulated = false;
-        rec(
-            "9. under prefers-reduced-motion: reduce, x holds for 2s and state is never walk or hop",
-            reloaded &&
-                reduced === true &&
-                still.every((p) => p != null && p.state !== "walk" && p.state !== "hop") &&
-                new Set(still.map((p) => p?.x)).size === 1,
-            { reloaded, reduced, samples: still }
-        );
-
-        // Steps 10-13 need the walker back in full motion, and useReducedMotion read the emulated media at mount, so
-        // the page reloads again now that the media is reset.
-        const unreduced = await ahReload(h);
-        await h.goto("agent");
-        await petWait(h, (s) => s?.pet != null, 10_000);
-        // it boots at the home the last drop left, which is clear; a home under the terminal would be a 40 s walk
+        // Reduced motion is step 24, the last: useReducedMotion reads the media query at mount, so it takes a reload under the
+        // emulated media, and here it took a second one to put the walker back in full motion for steps 10-13. At the end the
+        // teardown's own reload puts it back, which saves one page reload (a boot and a goto, 21 s of the Final's last round).
+        // The creature is on the left drop's clear spot, on Agent, after step 8; kept clear for the waits below
         await petStandClear(h);
         const opacity = () => h.ev(`(() => { const el = ${PET}; return el == null ? null : Number(getComputedStyle(el).opacity); })()`);
         const nearly = (v, want) => typeof v === "number" && Math.abs(v - want) <= 0.05;
@@ -9608,8 +9623,8 @@ const jarvisPet = {
         const released10 = await petForce(h, null);
         rec(
             "10. quiet: with the mouse away and nothing to express the creature's opacity is 0.4, and a posture makes it 1",
-            unreduced && nearly(quiet10, 0.4) && nearly(solid10, 1) && released10 === true,
-            { reloaded: unreduced, quiet: quiet10, solid: solid10, released: released10 }
+            nearly(quiet10, 0.4) && nearly(solid10, 1) && released10 === true,
+            { quiet: quiet10, solid: solid10, released: released10 }
         );
 
         // 11. hover: solid, and opacity only — a scale would lift the sprite off the ledge. A resting creature holds
@@ -9866,10 +9881,22 @@ const jarvisPet = {
         const end16 = Date.now() + patience(90_000);
         // 15b released the force, and live rests now last 1-3 minutes: the 90 s window is sized for the quick pace
         await petForce(h, PET_CALM);
+        // Left first, which is at once (put on the terminal, he walks off it), then right from the ledge's left end, where the
+        // one walk a rest can end in goes right: 15 s, where waiting for a rest to pick a side took 15 s and then 21 s
+        await petSeedWalk(h, true, 100);
+        const leftPoses16 = new Set();
+        let seededRight16 = false;
         while (Date.now() < end16 && (pair16 == null || !poses16.has("walk1") || !poses16.has("walk2"))) {
             const f = await petCatch(h, walking, end16 - Date.now());
             if (!walking(f)) break;
             poses16.add(f.pet.pose);
+            if (f.pet.flip) leftPoses16.add(f.pet.pose);
+            // both left-facing poses are in and no right-facing frame is: the right-facing walk is asked for once
+            const rightSeen16 = f.pet.flip === false || [...seen16.values()].some((v) => v.flip === false);
+            if (!seededRight16 && !rightSeen16 && leftPoses16.has("walk1") && leftPoses16.has("walk2")) {
+                seededRight16 = true;
+                await petSeedWalk(h, false);
+            }
             seen16.set(`${f.pet.flip}|${f.pet.pose}|${petCellsSig(f.cells)}`, {
                 flip: f.pet.flip,
                 pose: f.pet.pose,
@@ -9906,6 +9933,9 @@ const jarvisPet = {
         for (const flip of [false, true]) {
             for (let attempt = 0; attempt < 4 && thwips17[flip] == null; attempt++) {
                 await petForce(h, PET_CALM);
+                // the walk this way asked for, not waited for: left is at once, right follows the 15 s of a placed rest at the
+                // ledge's left end, and one already walking this way (step 16 ends on one) is left alone
+                await petSeedWalk(h, flip);
                 const going = await petCatch(h, (f) => f.pet?.state === "walk" && f.pet.flip === flip, patience(60_000));
                 if (going.pet?.state !== "walk" || going.pet.flip !== flip) continue;
                 await petForce(h, { ...PET_CALM, speaking: true });
@@ -10420,6 +10450,30 @@ const jarvisPet = {
                 theme23.pressed === "true",
             { opened: opened23, picked: picked23, themed: themed23, ...theme23 }
         );
+
+        // 24. reduced motion (it was step 9; see where steps 10-13 begin). motion's useReducedMotion reads the media query once
+        // per mount, so the page reloads under the emulated media (the override survives a reload) and the creature boots with
+        // it. The teardown resets the media and reloads again
+        await h.cdp("Emulation.setEmulatedMedia", PET_REDUCE);
+        ctx.mediaEmulated = true;
+        const reloaded = await ahReload(h);
+        await h.goto("agent");
+        const reduced = await h.ev(`matchMedia("(prefers-reduced-motion: reduce)").matches`);
+        await petWait(h, (s) => s?.pet != null, 10_000);
+        // placed once, without walking, while the ledge and the panes settle
+        await polishNap(1500);
+        const still = await petSamples(h, 21, 100);
+        await petShot(h, "jarvis-pet-24");
+        await h.cdp("Emulation.setEmulatedMedia", PET_MEDIA_RESET);
+        ctx.mediaEmulated = false;
+        rec(
+            "24. under prefers-reduced-motion: reduce, x holds for 2s and state is never walk or hop",
+            reloaded &&
+                reduced === true &&
+                still.every((p) => p != null && p.state !== "walk" && p.state !== "hop") &&
+                new Set(still.map((p) => p?.x)).size === 1,
+            { reloaded, reduced, samples: still }
+        );
         return steps;
     },
     // best-effort, so one failed step does not strand the rest
@@ -10878,10 +10932,10 @@ const petStay = {
             { opened: opened4, row: row4, clickedRoam, afterRoam: rowRoam4, stored: stored4, peek: peek4, pinStaying: pin4.staying }
         );
 
-        // 5. the quiet card's title reads whole beside the pin. The pin joined the header after the card's 300px cap was
-        // set, which cut the title to "Nothing waiting o…": the cap took the pin's 28px and its 4px gap with it. Docked
-        // here, so the controls are title, pin, Full view, close; the title's scrollWidth is its text's full width, so one
-        // wider than its clientWidth is a clipped (ellipsised) title
+        // 5. the quiet card's title reads whole beside the pin and the Hide button. Each joined the header after the
+        // card's 300px cap was set, which cut the title to "Nothing waiting o…": the cap takes 28px and a 4px gap for
+        // each of them (364px). Docked here, so the controls are title, pin, Hide, Full view, close; the title's
+        // scrollWidth is its text's full width, so one wider than its clientWidth is a clipped (ellipsised) title
         const opened5 = await petStayOpenPeek(h);
         const read5 = await h.ev(`(() => {
             const panel = document.querySelector("[data-pet-peek]");
@@ -10893,11 +10947,13 @@ const petStay = {
                 return r == null ? null : { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) };
             };
             const pin = header.querySelector(${JSON.stringify(PET_STAY_PIN)});
+            // the Hide button's wrapper is the header child that holds [data-pet-hide-button]
+            const hide = header.querySelector("[data-pet-hide-button]");
             const full = header.querySelector('button[aria-label="Open full Jarvis view"]');
             const close = header.querySelector('button[aria-label="Close Jarvis panel"]');
             const panelBox = box(panel);
-            const controls = [pin, full, close].map(box);
-            const kids = [...header.children].map((el) => el.tagName + (el === pin?.parentElement ? ":pin" : el === full ? ":full" : el === close ? ":close" : ""));
+            const controls = [pin, hide, full, close].map(box);
+            const kids = [...header.children].map((el) => el.tagName + (el === pin?.parentElement ? ":pin" : el === hide?.parentElement ? ":hide" : el === full ? ":full" : el === close ? ":close" : ""));
             return {
                 text: title.textContent.trim(),
                 shape: panel.getAttribute("data-pet-peek-shape"),
@@ -10906,8 +10962,9 @@ const petStay = {
                 panel: panelBox,
                 title: box(title),
                 pin: controls[0],
-                full: controls[1],
-                close: controls[2],
+                hide: controls[1],
+                full: controls[2],
+                close: controls[3],
                 order: kids,
                 // every control drawn, none past the panel's right edge
                 controlsInside: controls.every((c) => c != null && c.width > 0 && c.right <= panelBox.right),
@@ -10917,16 +10974,17 @@ const petStay = {
         await h.shot("cdp-shots/pet-stay-5-title.png");
         await petStayClosePeek(h);
         rec(
-            "5. the quiet peek's title reads Nothing waiting on you in full (not clipped) beside the stay pin, Full view and close, in that order",
+            "5. the quiet peek's title reads Nothing waiting on you in full (not clipped) beside the stay pin, the Hide button, Full view and close, in that order",
             opened5 &&
                 read5 != null &&
                 read5.shape === "quiet" &&
                 read5.text === "Nothing waiting on you" &&
                 read5.scrollWidth <= read5.clientWidth &&
-                read5.order.join() === "H2,DIV:pin,BUTTON:full,BUTTON:close" &&
+                read5.order.join() === "H2,DIV:pin,DIV:hide,BUTTON:full,BUTTON:close" &&
                 read5.controlsInside === true &&
                 read5.title.right <= read5.pin.left &&
-                read5.pin.right <= read5.full.left &&
+                read5.pin.right <= read5.hide.left &&
+                read5.hide.right <= read5.full.left &&
                 read5.full.right <= read5.close.left &&
                 read5.scrollsAside <= 0,
             { opened: opened5, read: read5 }
@@ -11387,10 +11445,11 @@ const jarvisPeek = {
         await press("/", "Slash", 191);
         const composerFocused = await h.ev(`document.activeElement?.hasAttribute('data-pet-errand-input') ?? false`);
         rec(
-            // petpeek.tsx caps the quiet card at 332px (300 plus the stay pin, 6e9b4cc1d) and the queue at 420px, and the
-            // width is read mid-scale (330 and 418), so work arriving widens the card to the queue's width. d420a399e's "one
-            // width" rule (both 420, and this step's old `=== narrow.width`) is no longer what the code does: its header
-            // comment still says so, but `quiet ? "max-w-[332px]" : "max-w-[420px]"` is what sizes the card
+            // petpeek.tsx caps the quiet card at 364px (300 plus the stay pin and the Hide button, 28px and a 4px gap each) and
+            // the queue at 420px, and the width is read mid-scale (about 360 and 418), so work arriving widens the card to the
+            // queue's width. d420a399e's "one width" rule (both 420, and this step's old `=== narrow.width`) is no longer what
+            // the code does: its header comment still says so, but `quiet ? "max-w-[364px]" : "max-w-[420px]"` is what sizes
+            // the card
             "6. attention widens the card to the queue's 420px and keyboard navigation moves the cursor then focuses the composer",
             dest.composerEnabled === true &&
                 busyArranged === true &&
@@ -13425,8 +13484,9 @@ const XMAS_SHIRT = "var(--color-flag-red)";
 const XMAS_BULB_COLOURS = ["bg-xmas-bulb", "bg-accent", "bg-success", "bg-xmas-snow"];
 // two done tasks at north-pole's table, so its gifts are the finished elf and these two
 const XMAS_GIFT_RUN = floorsRun(1, "Sleigh route", "north-pole", { tasks: ["done", "done", "work"] });
-// the snow's measured hold
-const XMAS_HOLD_MS = 10_000;
+// the snow's measured hold: 3 s is enough for a busy share to read, which only the log and step 10's detail carry (no step
+// judges it); it was 10 s, twice, 14 s of a Final's 30 minutes
+const XMAS_HOLD_MS = 3_000;
 const xmasNap = (ms) => new Promise((r) => setTimeout(r, ms));
 // the lobby tree's stored arrangement and announced milestone, every season's
 const XMAS_TREE_KEYS_READ = `Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("xmas.tree.")).map((k) => [k, localStorage.getItem(k)]))`;
@@ -14024,8 +14084,13 @@ const christmasTheme = {
         );
 
         // 8d. the rest of the decor beyond the Office: What's new's pet wears the hat, the
-        // Christmas theme chip wears one, and the lights hang along the Christmas effects row
-        await paletteRun(h, "About arcterm", "cmd:about");
+        // Christmas theme chip wears one, and the lights hang along the Christmas effects row. What's new opens as the palette's
+        // About arcterm row opens it (whats-new and app-bar-narrow judge that row): this step is about what the sheet draws, and
+        // a palette over the Office costs its blurred scrim's frames, 12 s more than in the round before in the Final's last round
+        await lookEval(h, `
+            await (await mod("app/cockpit/whatsnewstore.ts")).openWhatsNew();
+            return true;
+        `);
         // the notes open on Features (a release's own list is the Releases view)
         await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-whats-new-feature]")`, 8000);
         await xmasNap(400);
@@ -14139,7 +14204,7 @@ const christmasTheme = {
         );
 
         // 10. the effects switch off: snow and lights gone, the palette kept. Around it, the snow's cost: the main
-        // thread's busy share over 10 s and the heap after a GC, with the effects on, then off, on Settings both times
+        // thread's busy share over XMAS_HOLD_MS and the heap after a GC, with the effects on, then off, on Settings both times
         await h.goto("settings");
         await spOpen(h, "appearance");
         await h.cdp("Performance.enable");
@@ -45607,7 +45672,7 @@ const workerCapacity = {
 
 // --- consumers-popover: the Consumers panel (docs/superpowers/specs/2026-10-08-consumers-panel-design.md). The steps that
 // read the RAM order open it by the app bar's low-RAM warning chip (a capacity mock reads 0.4 GB free); the others by the
-// palette's Usage & RAM row, which ranks by tokens, or by the plan-usage meters. The roster is a fixture (an agent you
+// plan-usage meters (the 5h meter's own click), which rank by tokens, and step 13 by the palette's Usage & RAM row. The roster is a fixture (an agent you
 // opened, a run worker on Opus, a pi agent, and a real throwaway terminal tab); getconsumers, agentssetmodel and
 // dagaction are mocked, so the order, grouping, warnings and every action are known, and only the throwaway tab is
 // really stopped (step 18). A saved plan window makes the meters draw.
@@ -45832,11 +45897,21 @@ const consumersPopover = {
             await loadCapacity();
             return polishWaitFor(h, `!document.querySelector('[data-app-alert="ram"]')`, 6000);
         };
-        // Every other open goes by the palette's Usage & RAM row, which ranks by tokens: none of these steps reads the
-        // order.
+        // Step 13 opens by the palette's Usage & RAM row, which ranks by tokens (app-bar-narrow judges where the row hangs
+        // the panel); `paletteRan` keeps what paletteRun saw of the palette and its scrim leaving, for that step's detail.
+        let paletteRan = null;
         const openByPalette = async () => {
-            const usage = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
-            return usage.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
+            paletteRan = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
+            return paletteRan.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
+        };
+        // Every other open is the 5h meter's own click, which opens the same panel ranked by tokens (steps 12 and 15 judge
+        // that). A palette open costs the palette's own show, typing and fade, 12 to 15 s each in the Final's app under load
+        // (round 2: 31 s and 69 s between shots where round 1 took 6 s and 8 s), and none of these steps is about the palette.
+        // The meter is a toggle, so it is pressed only while the panel is shut.
+        const openByMeter = async () => {
+            await polishWaitFor(h, `!!document.querySelector("[data-app-usage]")`, 3000);
+            if ((await sort()) == null) await h.ev(`document.querySelector("[data-app-usage]")?.click()`);
+            return polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
         };
         if (ctx.arrangeError != null) {
             rec("0. the fixture roster, the saved plan window and the mock", false, ctx.arrangeError);
@@ -46034,10 +46109,10 @@ const consumersPopover = {
         const reopened2 = await openByPalette();
         const outside = await h.ev(`({ x: 40, y: Math.round(window.innerHeight / 2) })`);
         await consumersMouseClick(h, outside);
-        rec("13. a click outside the panel closes it", reopened2 && (await waitClosed()), JSON.stringify({ reopened2, outside }));
+        rec("13. a click outside the panel closes it", reopened2 && (await waitClosed()), JSON.stringify({ reopened2, outside, palette: paletteRan }));
 
         await consumersMode(h, "empty");
-        await openByPalette();
+        await openByMeter();
         const empty = await polishWaitFor(h, `!!document.querySelector("[data-consumers-panel] [data-consumers-empty]")`, 7000);
         await h.shot("cdp-shots/consumers-empty.png");
         rec(
@@ -46085,7 +46160,7 @@ const consumersPopover = {
         );
 
         await h.goto("cockpit");
-        await openByPalette();
+        await openByMeter();
         await polishWaitFor(h, `!!${consumersRowExpr("fx-consumers-mine")}`, 5000);
         await h.ev(`${consumersRowExpr("fx-consumers-mine")}?.querySelector("[data-consumer-open]")?.click()`);
         const nameClosed = await waitClosed();
@@ -46101,7 +46176,7 @@ const consumersPopover = {
         // working agent loses its turn (an idle one closes at once with a toast, so the fixture gives it the working state),
         // and its tab leaves the workspace
         await h.goto("cockpit");
-        await openByPalette();
+        await openByMeter();
         await polishWaitFor(h, `!!${consumersRowExpr(ctx.liveTabId)}`, 5000);
         await h.ev(`${consumersRowExpr(ctx.liveTabId)}?.querySelector("[data-consumer-stop]")?.click()`);
         const liveConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_LIVE)}`, 3000);
@@ -46121,7 +46196,7 @@ const consumersPopover = {
 
         // a real Escape over a confirm closes the confirm alone: the panel stays and the stop is not sent
         const stopsBefore = (await calls()).filter((c) => c.command === "dagaction").length;
-        const reopened3 = await openByPalette();
+        const reopened3 = await openByMeter();
         await polishWaitFor(h, `!!${CONSUMERS_RUN}`, 5000);
         await h.ev(CONSUMERS_OPEN_RUN);
         await polishWaitFor(h, `!!${consumersRowExpr("fx-consumers-worker")}`, 5000);
@@ -46148,7 +46223,7 @@ const consumersPopover = {
         // commands already show; then each agent's CPU fills in
         await h.ev(`window.__resmonFixture?.set(${JSON.stringify(consumersResmon(false))})`);
         await settle(200);
-        const compactUp = await openByPalette();
+        const compactUp = await openByMeter();
         await polishWaitFor(h, `!!${CONSUMERS_RUN}`, 3000);
         await h.ev(CONSUMERS_OPEN_RUN);
         await polishWaitFor(h, `!!document.querySelector("[data-consumers-arc]") && !!document.querySelector("[data-consumer-command]")`, 3000);
@@ -64037,8 +64112,9 @@ const jobqueueChip = {
         );
         await h.ev(`window.__jobQueueInject({ slots: 1, jobs: [] })`);
 
-        // 9. an engine step: named for its run, no Skip, ↗ opens the run
-        const runShort = ctx.runId.slice(0, 6);
+        // 9. an engine step: named for its run, no Skip, ↗ opens the run. A run's job is named by the run's title (a
+        // deferred run has no plan yet, so its goal's first line: ctx.goal), and `Run <id>` only stands in until the run
+        // has loaded (sourceLabel in jobqueue.ts): the row is read once it shows the title, not when it first appears
         await h.ev(`window.__jobQueueInject({
             slots: 1,
             jobs: [{
@@ -64047,15 +64123,20 @@ const jobqueueChip = {
             }],
         })`);
         await openJobs();
-        await polishWaitFor(h, `!!document.querySelector('[data-job-queue-panel] [data-job-row="je"]')`, 3000);
+        const wantRow = `${ctx.goal} · Verify · Task 1`;
+        await polishWaitFor(
+            h,
+            `(document.querySelector('[data-job-queue-panel] [data-job-row="je"]')?.textContent ?? "").includes(${JSON.stringify(wantRow)})`,
+            8000
+        );
         all = await rows();
         const engine = all[0];
         await h.shot("cdp-shots/jobqueue-chip-engine.png");
         rec(
-            "9a. an engine row reads Run <id> · Verify · Task 1, with Run now and ↗ but no Skip",
+            "9a. an engine row reads <the run's title> · Verify · Task 1 (the run's goal, not Run <id>), with Run now and ↗ but no Skip",
             all.length === 1 &&
                 !!engine &&
-                engine.text.includes(`Run ${runShort} · Verify · Task 1`) &&
+                engine.text.includes(wantRow) &&
                 engine.runNow &&
                 !engine.skip &&
                 engine.open,
@@ -64493,18 +64574,20 @@ const jhOpenHide = async (h) => {
 const jhPeekOpen = `!!document.querySelector("[data-pet-peek-header]")`;
 const jhMenuRows = `[...document.querySelectorAll("[data-pet-hide]")].map((r) => ({ key: r.dataset.petHide, label: r.dataset.menuItem }))`;
 const jhSetting = async (h) => (await h.rpc("getfullconfig", null))?.settings?.[JARVIS_HIDE_KEY] ?? null;
-// the RAM watch's reading (docs/open-issues.md): the JS heap after a GC, and the main thread's busy share over 5 s, which
-// the hologram's requestAnimationFrame loop drives while it shows
+// the RAM watch's reading (docs/open-issues.md): the JS heap after a GC, and the main thread's busy share over JH_HOLD_MS,
+// which the hologram's requestAnimationFrame loop drives while it shows. 2 s reads a share well enough for the log and the
+// step's detail, which is all that carries it (no step judges it); it was 5 s, twice
+const JH_HOLD_MS = 2000;
 async function jhMetrics(h) {
     await h.cdp("Performance.enable").catch(() => {});
     await h.cdp("HeapProfiler.collectGarbage");
     const read = async () => Object.fromEntries((await h.cdp("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
     const from = await read();
-    await h.ev("new Promise((r) => setTimeout(r, 5000))");
+    await h.ev(`new Promise((r) => setTimeout(r, ${JH_HOLD_MS}))`);
     const to = await read();
     return {
         heapMB: Math.round((from.JSHeapUsedSize / (1024 * 1024)) * 100) / 100,
-        busyPct: Math.round(((to.TaskDuration - from.TaskDuration) / 5) * 1000) / 10,
+        busyPct: Math.round(((to.TaskDuration - from.TaskDuration) / (JH_HOLD_MS / 1000)) * 1000) / 10,
     };
 }
 
@@ -68848,6 +68931,9 @@ const toolsApp = {
         writeFileSync(slowFlag, "");
         await ttClick(h, "[data-app-home]");
         const lineShown = await polishWaitFor(h, `!!document.querySelector("[data-app-loading]")`, 1500);
+        // the line is 2 CSS px tall, which the page's 1.1 zoom reads back as 1.9886: the height is judged within half a pixel.
+        // Its top and width are the page's own (the line and the frame both take the one measured rect, as fixed boxes), so
+        // they read the same number and stay exact
         const lineAt = await h.ev(`(() => {
             const line = document.querySelector("[data-app-loading]")?.getBoundingClientRect();
             const page = document.querySelector("[data-app-frame-shown]")?.getBoundingClientRect();
@@ -68858,7 +68944,7 @@ const toolsApp = {
         rmSync(slowFlag, { force: true });
         rec(
             "3d. while the page loads a 2 px line runs along its top, and goes once it has loaded",
-            lineShown && lineAt?.top === true && lineAt?.width === true && lineAt?.height === 2 && lineGone,
+            lineShown && lineAt?.top === true && lineAt?.width === true && Math.abs((lineAt?.height ?? 0) - 2) <= 0.5 && lineGone,
             JSON.stringify({ lineShown, lineAt, lineGone })
         );
 
@@ -71620,36 +71706,82 @@ const whatsNew = {
             JSON.stringify({ before, after, folded })
         );
         await h.shot("cdp-shots/whats-new-3-opened.png");
+        // A note's own button (the row's first child) is its bullet and its text. A Try it button beside it draws an arrow
+        // (an svg), so the newest release's Try it note would count as a note with an icon if every svg of the row did
         const rows = await h.ev(`(() => {
             const r = document.querySelector("[data-whats-new] [data-release]");
             const lis = [...r.querySelectorAll("li")];
-            return { rows: lis.length, icons: lis.filter((li) => !!li.querySelector("svg")).length,
+            return { rows: lis.length, icons: lis.filter((li) => !!li.firstElementChild?.querySelector("svg")).length,
                 tagged: r.querySelectorAll("[data-whats-new-feature-tag]").length };
         })()`);
-        rec("5b. the notes are text: no note leads with an icon", rows.rows > 0 && rows.icons === 0, JSON.stringify(rows));
+        rec("5b. the notes are text: no note leads with an icon (a Try it button's arrow is not one)", rows.rows > 0 && rows.icons === 0, JSON.stringify(rows));
 
         // a Try it may sit inside a fold: open them all
         await h.ev(`document.querySelectorAll('[data-whats-new] [data-whats-new-more][aria-expanded="false"]').forEach((b) => b.click())`);
         await briefNap(200);
-        // The notes are CHANGELOG.md's latest five releases, so which notes carry a Try it moves with the changelog. Pick a
-        // note whose binding goes to a surface: go:<surface> (a Usage note when one is shown) or settings, which sets the
-        // Settings surface.
-        const tryIds = await h.ev(`[...document.querySelectorAll("[data-whats-new-try]")].map((b) => b.dataset.whatsNewTry)`);
+        // The notes are CHANGELOG.md's latest five releases, so which notes carry a Try it moves with the changelog, and a
+        // week can hold none that goes to a surface (1.18.32 to 1.18.36 carry one Try it, `palette`). Take a Try it that is
+        // on screen, in Releases (every fold open) or else in Features, and judge what its own id does: go:<surface> and
+        // settings land on that surface (a Usage note first when one is shown), and palette opens the palette. Another id
+        // has no result this step can read, so a view that holds only those holds nothing to check.
+        const TRY_IDS = `[...document.querySelectorAll("[data-whats-new-try]")].map((b) => b.dataset.whatsNewTry)`;
         const surfaceOf = (id) => (id === "settings" ? "settings" : id.startsWith("go:") ? id.slice(3) : null);
-        const tryId = tryIds.find((id) => id === "go:usage") ?? tryIds.find((id) => SURFACE_LABEL[surfaceOf(id)] != null);
+        const pickTry = (ids) =>
+            ids.find((id) => id === "go:usage") ??
+            ids.find((id) => SURFACE_LABEL[surfaceOf(id)] != null) ??
+            ids.find((id) => id === "palette");
+        const releasesTry = await h.ev(TRY_IDS);
+        let tryId = pickTry(releasesTry);
+        let featuresTry = null;
         if (tryId == null) {
-            rec("6. Try it on a note that goes to a surface lands there and closes the notes", false, `no go:<surface> or settings note in the releases shown: ${JSON.stringify([...new Set(tryIds)])}`);
+            await h.ev(`[...document.querySelectorAll('[role="dialog"] [role="tab"]')].find((b) => b.textContent.trim() === "Features")?.click()`);
+            await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-whats-new-features]")`, 4000);
+            featuresTry = await h.ev(TRY_IDS);
+            tryId = pickTry(featuresTry);
+        }
+        if (tryId == null) {
+            // nothing to press: the notes close here, as a Try it would have closed them, so the next scenario starts clear
+            await h.ev(PEEKS_ESC);
+            const closedNotes = await polishWaitFor(h, `!document.querySelector("[data-whats-new]")`, 4000);
+            steps.push(
+                skipStep(
+                    "6. Try it on a note lands where its id goes and closes the notes",
+                    `no Try it that goes to a surface (go:<surface>, settings) or opens the palette in Releases or Features: ${JSON.stringify({ releases: [...new Set(releasesTry)], features: [...new Set(featuresTry ?? [])], closedNotes })}`
+                )
+            );
             return steps;
         }
-        const want = SURFACE_LABEL[surfaceOf(tryId)];
+        const goesToPalette = tryId === "palette";
+        const want = goesToPalette ? null : SURFACE_LABEL[surfaceOf(tryId)];
         await h.ev(`document.querySelector('[data-whats-new-try="${tryId}"]').click()`);
-        await polishWaitFor(h, `!document.querySelector("[data-whats-new]")`, 4000);
-        const landed = { tryId, want, surface: await h.activeSurfaceLabel(), open: await h.ev(`!!document.querySelector("[data-whats-new]")`) };
-        rec("6. Try it on a note that goes to a surface (Usage when shown) lands there and closes the notes", landed.surface === want && !landed.open, JSON.stringify(landed));
+        const notesClosed = await polishWaitFor(h, `!document.querySelector("[data-whats-new]")`, 4000);
+        const landed = {
+            tryId,
+            want: goesToPalette ? "the palette" : want,
+            notesClosed,
+            surface: await h.activeSurfaceLabel(),
+            open: await h.ev(`!!document.querySelector("[data-whats-new]")`),
+            palette: goesToPalette ? await polishWaitFor(h, `!!${PALETTE_INPUT}`, 4000) : null,
+        };
         await h.shot("cdp-shots/whats-new-4-tried.png");
+        if (goesToPalette) {
+            // the palette the note opened is closed again, with its scrim, for whatever runs next
+            await h.ev(PEEKS_ESC);
+            landed.paletteClosed = await polishWaitFor(h, `!${PALETTE_INPUT} && !document.querySelector('[data-modal-scrim]')`, 3000);
+        }
+        rec(
+            goesToPalette
+                ? "6. Try it on a note that opens the palette (none shown goes to a surface) closes the notes and opens the palette"
+                : "6. Try it on a note that goes to a surface (Usage when shown) lands there and closes the notes",
+            notesClosed && !landed.open && (goesToPalette ? landed.palette === true : landed.surface === want),
+            JSON.stringify(landed)
+        );
         return steps;
     },
     async teardown(h) {
+        // a sheet or the palette a failed step left open would cover the next scenario's page
+        await h.ev(`(${PALETTE_INPUT} || document.querySelector("[data-whats-new]")) ? ${PEEKS_ESC} : null`).catch(() => {});
+        await polishNap(300);
         await h.goto("cockpit");
     },
 };
