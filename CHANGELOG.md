@@ -36,6 +36,7 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - Chat keeps the turns you drew with Show earlier: back on the agent they are all drawn again, a new turn no longer drops one from the top, and each press leaves the turn you were reading where it was.
+- A stretch of tools you opened in Chat stays open when you press Show earlier, and a click on a quote still goes to its own turn while earlier turns load; before, the stretch closed and the same one ten turns up opened.
 
 ## 1.18.35 — 2026-12-16
 

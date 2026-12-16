@@ -199,7 +199,17 @@ import { ChatTurnFiles } from "./chatturnfiles";
 import { useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
-import { drawnCount, entryKey, itemAtEntry, itemHolding, keyIndex, openWindow, windowOnItems } from "./chatwindow";
+import {
+    drawnCount,
+    entryKey,
+    itemAtEntry,
+    itemHolding,
+    keyIndex,
+    openWindow,
+    stableKey,
+    startsAtEntry,
+    windowOnItems,
+} from "./chatwindow";
 import { CommandBadge } from "./commandbadge";
 import { CommandOutput, ShellCommand } from "./commandtext";
 import { CouncilText } from "./councilchat";
@@ -1347,8 +1357,8 @@ function sameItems(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
     return a === b || (a.length === b.length && a.every((item, i) => sameChatItem(item, b[i])));
 }
 
-// the folds the person pressed inside one item: the keys of `opened` that are its own (`<item key>#<part>…`, drawPart's)
-// with their choice, as one string
+// the folds the person pressed inside one item: the keys of `opened` that are its own (`<item key>#<part>…`, drawPart's,
+// each under its stableKey) with their choice, as one string. `itemKey` is the item's stableKey
 function openedFor(opened: ReadonlyMap<string, boolean>, itemKey: string): string {
     const prefix = `${itemKey}#`;
     let out = "";
@@ -2064,8 +2074,10 @@ export function ChatConversation({
             ),
         };
     });
-    // a fold is kept by its item's key and its part's place in the item, so it stays with its item as entries arrive. The
-    // value is the person's own choice (true opened, false folded); a stretch they never touched is open while it grows
+    // a fold is kept by its item's key and its part's place in the item, so it stays with its item as entries arrive; the key
+    // is the item's stableKey (its entry index less keyOffset), so it stays with its item when entries are put in front too
+    // (a raw key moves with every one, and a window loaded from a prompt gives it to another entry). The value is the
+    // person's own choice (true opened, false folded); a stretch they never touched is open while it grows
     const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
     const rootRef = useRef<HTMLDivElement>(null);
     // the prompt of the turn at the top of the view stays pinned there, its bubble in view or not, the end of the
@@ -2118,12 +2130,15 @@ export function ChatConversation({
     const offsetRef = useRef(keyOffset);
     offsetRef.current = keyOffset;
 
-    // `shown` is what the stretch drew when it was pressed (its default included), so the press flips what the person sees
+    // `shown` is what the stretch drew when it was pressed (its default included), so the press flips what the person sees.
+    // `key` is the part's raw key, kept under its stableKey at the keyOffset of now (offsetRef: an element React kept from an
+    // earlier render holds that render's `toggle`, but its raw key is its item's now, which the keyOffset since then names)
     const toggle = (key: string, shown: boolean) =>
-        setOpened((prev) => new Map(prev).set(key, !shown));
+        setOpened((prev) => new Map(prev).set(stableKey(key, offsetRef.current), !shown));
 
-    // the entry the first visible item starts at, by its name across loads in front; a link to a side chat starts at none
-    const firstVisible = visible.find((it) => !isBtwLink(it))?.key;
+    // the entry the first visible item starts at, by its name across loads in front; a link to a side chat and a lost `!`
+    // start at none
+    const firstVisible = visible.find((it) => startsAtEntry(it.key))?.key;
     const firstEntry = firstVisible != null ? entryKey(firstVisible, keyOffset) : undefined;
 
     const showEarlier = () => {
@@ -2159,7 +2174,7 @@ export function ChatConversation({
     // How far up the reader drew it, which a mount again draws back to (transcriptplace.ts drawnFrom): kept only once
     // they chose it, so a Chat they never drew further up opens on its default part. The effect runs when the first drawn
     // entry changes, named across loads in front (entryKey): a window loaded from a prompt starts at "you:0" every time
-    const drawnFirst = windowed.find((it) => !isBtwLink(it))?.key;
+    const drawnFirst = windowed.find((it) => startsAtEntry(it.key))?.key;
     const drawnEntry = drawnFirst != null ? entryKey(drawnFirst, keyOffset) : undefined;
     useEffect(() => {
         if (placeId != null && win.exact && win.reach == null && drawnFirst != null) {
@@ -2323,11 +2338,12 @@ export function ChatConversation({
             return;
         }
         placedFor.current = placeId;
-        // the last drawn item starting at or before the kept entry: a line that draws nothing has no element to scroll to. Its
-        // place among the drawn items counts the links to side chats before it, which are rows of their own
+        // the last drawn item starting at or before the kept entry (as itemHolding finds it: one that starts at no entry, a
+        // link to a side chat or a lost `!`, is passed over): a line that draws nothing has no element to scroll to. Its
+        // place among the drawn items counts those before it, which are rows of their own
         let drawnAt = -1;
         drawnVisible.forEach((it, n) => {
-            if (!isBtwLink(it) && keyIndex(it.key) <= place.key) {
+            if (startsAtEntry(it.key) && keyIndex(it.key) <= place.key) {
                 drawnAt = n;
             }
         });
@@ -2427,8 +2443,9 @@ export function ChatConversation({
 
     // A click on a quote in your bubble goes to the turn it came from (chatquotesource.ts): the window draws back to it if
     // it left it out, then its passage is scrolled to the middle and painted (chatquotejump.ts). A quote whose source is
-    // not above it (gone with the history not loaded, or reworded) says so under itself. `seq` tells two clicks on the
-    // same quote apart.
+    // not above it (gone with the history not loaded, or reworded) says so under itself. `key` is the source's stableKey (its
+    // entry index less keyOffset: a load in front between the click and the jump renumbers every raw key, and the same raw
+    // key then names another entry), found again among the items by theirs. `seq` tells two clicks on the same quote apart.
     const [quoteJump, setQuoteJump] = useState<{ key: string; probe: string; seq: number } | null>(null);
     const quoteDone = useRef(0);
     const quoteFrame = useRef(0);
@@ -2447,7 +2464,8 @@ export function ChatConversation({
             flagMissing(quote);
             return;
         }
-        setQuoteJump((j) => ({ key: items[found.index].key, probe: found.probe, seq: (j?.seq ?? 0) + 1 }));
+        const source = stableKey(items[found.index].key, keyOffset);
+        setQuoteJump((j) => ({ key: source, probe: found.probe, seq: (j?.seq ?? 0) + 1 }));
     };
     useLayoutEffect(() => {
         const root = rootRef.current;
@@ -2455,7 +2473,7 @@ export function ChatConversation({
         if (quoteJump == null || quoteDone.current === quoteJump.seq || root == null || scroller == null) {
             return;
         }
-        const at = items.findIndex((it) => it.key === quoteJump.key);
+        const at = items.findIndex((it) => stableKey(it.key, keyOffset) === quoteJump.key);
         const need = items.length - at;
         // the window's count, not what a folded round leaves of it: the source itself was never in a folded round
         if (at >= 0 && need > windowed.length) {
@@ -2463,7 +2481,11 @@ export function ChatConversation({
             return;
         }
         quoteDone.current = quoteJump.seq;
-        const el = root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(quoteJump.key)}"]`);
+        // the row is drawn under its item's raw key, which is not the stable one it was found by
+        const el =
+            at >= 0
+                ? root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(items[at].key)}"]`)
+                : null;
         if (el == null) {
             return;
         }
@@ -2507,7 +2529,7 @@ export function ChatConversation({
             paintQuoteSource(range, scroller);
         };
         go();
-    }, [quoteJump, items, windowed.length, reduceMotion]);
+    }, [quoteJump, items, windowed.length, reduceMotion, keyOffset]);
     useEffect(
         () => () => {
             cancelAnimationFrame(quoteFrame.current);
@@ -2540,11 +2562,11 @@ export function ChatConversation({
             // a row a closed fold hides has no box: its bottom is the one of the nearest row above it that is drawn
             // (shownRowBottom), so the bottoms stay in order for the search
             const below = firstItemBelow(drawn.length, (i) => shownRowBottom(drawn[i]), viewTop);
-            // a link to a side chat holds no entry to keep a place by: the item before it is kept, and the offset reaches
-            // down from that one's top over the rows between. A row a closed fold hides holds none either: the place is
-            // kept on the row above it that is drawn
+            // a link to a side chat or a lost `!` holds no entry to keep a place by (its key has no index): the item before
+            // it is kept, and the offset reaches down from that one's top over the rows between. A row a closed fold hides
+            // holds none either: the place is kept on the row above it that is drawn
             let at = below;
-            while (at >= 0 && at < drawn.length && (isBtwLink(live.current[at]) || !rowDrawn(drawn[at]))) {
+            while (at >= 0 && at < drawn.length && (!startsAtEntry(live.current[at].key) || !rowDrawn(drawn[at]))) {
                 at--;
             }
             const item = live.current[at];
@@ -2835,10 +2857,11 @@ export function ChatConversation({
                 );
             }
             // a stretch of tools: open while it grows, so the person sees the agent at work, and folded once the turn moves
-            // past it; a press of the person's either way holds
+            // past it; a press of the person's either way holds, under the stretch's stableKey (it holds across a load of
+            // earlier turns in front, which gives its raw key to another stretch)
             case "work": {
                 const growing = toolsLive && last && p === item.parts.length - 1;
-                const shown = opened.get(key) ?? growing;
+                const shown = opened.get(stableKey(key, keyOffset)) ?? growing;
                 return (
                     <ChatSteps
                         work={part.work}
@@ -3191,13 +3214,15 @@ export function ChatConversation({
         }
     }
     // the rule stands over the first unread turn's item, even one that draws nothing: the item starting at its entry (not a
-    // side chat's link, which starts at none), found by `entryKey` as the entry is named across a load in front
+    // side chat's link or a lost `!`, which start at none), found by `itemAtEntry` as the entry is named across a load in
+    // front. Of the items starting at one entry (the `!` runs a message of yours carried, over its bubble) it is the first,
+    // so the rule is drawn once
+    const ruleKey =
+        rule != null && rule.n > 0 && rule.entry != null
+            ? items[itemAtEntry(items, rule.entry, keyOffset)]?.key
+            : undefined;
     const ruleBefore = (item: ChatItem): ReactNode[] =>
-        rule != null &&
-        rule.n > 0 &&
-        rule.entry != null &&
-        !isBtwLink(item) &&
-        entryKey(item.key, keyOffset) === rule.entry
+        rule != null && ruleKey != null && item.key === ruleKey
             ? [<UnreadRule key="unread-rule" n={rule.n} vi={unread?.vi === true} />]
             : [];
     // The last item, and the one after each, as the turn before reads them: a link to a side chat (chatbtwlink.ts) stands
@@ -3217,7 +3242,7 @@ export function ChatConversation({
             lastDrawn: item.key === lastDrawnKey,
             nextIsYou: next?.kind === "you" && pairedOf(next) == null,
         };
-        const folds = openedFor(opened, item.key);
+        const folds = openedFor(opened, stableKey(item.key, keyOffset));
         const judge = judgeByItem.get(item.key) ?? "";
         const answer = answerKey(paired, endedOf(paired), askedOf(paired));
         const cards = cardsOf(item, ctx);

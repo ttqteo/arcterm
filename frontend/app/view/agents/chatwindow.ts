@@ -7,17 +7,31 @@
 // entry's index less `keyOffset` names the same entry while the window lasts (the convention transcriptviewcache.ts, the
 // kept place and the fold store share). Whatever the window compares across a load compares `entryKey`s, not raw keys:
 // the drawn-from place, the first unread turn's rule (itemAtEntry finds its item again), and the render's own `keyOffset`,
-// which chatarrival.ts reads to tell a load in front from an append. Pure.
+// which chatarrival.ts reads to tell a load in front from an append. What it holds by a key (the stretches of tools the
+// reader opened, the item a quote jumps to) holds the `stableKey`: the key with that index less `keyOffset`. A key with no
+// index (the link to a side chat, a lost `!`) starts at no entry, and is passed over by every lookup of an item by entry. Pure.
 
 import type { AgentEntry } from "./agentsviewmodel";
-import { isBtwLink } from "./chatbtwlink";
 import { CHAT_EARLIER_TURNS, CHAT_RENDER_STEP, earlierTurnStart, type ChatItem } from "./chatmodel";
 import { anchorIndex, type PlaceAnchor } from "./transcriptplace";
 
-// the entry index an item's key starts with ("agent:12" → 12): the key transcriptplace.ts keeps a place under, the same
+// the index right after the kind of a key ("agent:12" → 12, "you:12.ran3" → 12, "agent:340#2" → 340): what the key starts
+// with, and no more. A key that starts at no entry ("you:btw:<id>", the link to a side chat; "you:lost:<sentAt>", a lost `!`)
+// has none: its second segment is not a number, whatever follows it
+const KEY_INDEX = /^([^:]*:)(\d+)/;
+
+// the entry index an item's key starts with ("agent:12" → 12; a `!` run while the agent slept, "you:12.ran3", starts at its
+// message's entry, 12), NaN for a key that starts at no entry: the key transcriptplace.ts keeps a place under, the same
 // number CompactTranscript keeps for the item starting at that entry, so a place survives the switch between the two
 export function keyIndex(key: string): number {
-    return Number(key.slice(key.indexOf(":") + 1));
+    const m = KEY_INDEX.exec(key);
+    return m != null ? Number(m[2]) : NaN;
+}
+
+/** Pure: whether a key starts at an entry of the transcript (keyIndex is a number). The link to a side chat and a lost `!`
+ *  start at none: whatever names an entry, or looks for the item at one, passes over them. */
+export function startsAtEntry(key: string): boolean {
+    return KEY_INDEX.test(key);
 }
 
 /** Pure: the name of the entry an item's key starts at that stays while the window lasts: its index less `keyOffset`, the
@@ -27,20 +41,31 @@ export function entryKey(key: string, keyOffset: number): number {
     return keyIndex(key) - keyOffset;
 }
 
-/** Pure: the index of the item starting at the entry named `entry` (entryKey), -1 when none does. What holds an item across
- *  a load in front names it by this, not by its raw key: the raw key of the same item moves with every entry put in front,
- *  and `you:K` after the read is another entry's. The link to a side chat (chatbtwlink.ts) starts at no entry, its key has
- *  no index: it is never the item found. */
-export function itemAtEntry(items: readonly ChatItem[], entry: number, keyOffset: number): number {
-    return items.findIndex((item) => !isBtwLink(item) && entryKey(item.key, keyOffset) === entry);
+/** Pure: `key` with the entry index after its kind named as the window names an entry (entryKey): "agent:340#2" at a
+ *  `keyOffset` of 300 is "agent:40#2", "you:312.ran1" is "you:12.ran1". What a Chat keeps about an item across a load in
+ *  front holds this, not the raw key: every raw key moves by the entries put in front, and a window loaded from a prompt
+ *  gives the key of the same kind to another entry (the stretch of tools the reader opened would close, and the one ten
+ *  turns up open). A key that starts at no entry is its own name. */
+export function stableKey(key: string, keyOffset: number): string {
+    const m = KEY_INDEX.exec(key);
+    return m != null ? `${m[1]}${Number(m[2]) - keyOffset}${key.slice(m[0].length)}` : key;
 }
 
-// The index of the last item starting at or before the entry at `entry`, -1 when none does. The link to a side chat
-// (chatbtwlink.ts) starts at no entry of the transcript: it is passed over, and never the item that holds one.
+/** Pure: the index of the item starting at the entry named `entry` (entryKey), -1 when none does; of the items starting at
+ *  one entry (a `!` run while the agent slept, then its message's), the first. What holds an item across a load in front
+ *  names it by this, not by its raw key: the raw key of the same item moves with every entry put in front, and `you:K`
+ *  after the read is another entry's. An item that starts at no entry (the link to a side chat, chatbtwlink.ts; a lost
+ *  `!`, chatlostbash.ts) has no index in its key: it is never the item found. */
+export function itemAtEntry(items: readonly ChatItem[], entry: number, keyOffset: number): number {
+    return items.findIndex((item) => startsAtEntry(item.key) && entryKey(item.key, keyOffset) === entry);
+}
+
+// The index of the last item starting at or before the entry at `entry`, -1 when none does. An item that starts at no entry
+// of the transcript (the link to a side chat, a lost `!`) is passed over, and never the item that holds one.
 export function itemHolding(items: readonly ChatItem[], entry: number): number {
     let at = -1;
     for (let i = 0; i < items.length; i++) {
-        if (isBtwLink(items[i])) {
+        if (!startsAtEntry(items[i].key)) {
             continue;
         }
         if (!(keyIndex(items[i].key) <= entry)) {
