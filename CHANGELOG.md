@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In a narrow window the app bar hides the job and usage chips, and shows one only when something needs you: low RAM, a stuck job, a plan past 85% or Arc running hot. Open them any time from the palette: Usage & RAM, Jobs. <!-- try: palette -->
+
 ## 1.18.35 — 2026-12-16
 
 ### Changed

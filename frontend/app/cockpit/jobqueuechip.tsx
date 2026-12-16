@@ -6,14 +6,13 @@ import { useAtomValue } from "jotai";
 import { Hand, Layers, Pause, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
-    bypassOnly,
     chipText,
     chipTitle,
-    longWait,
     pauseLeft,
     protectedJob,
-    queueHeld,
     queuedTag,
+    queueHeld,
+    queueWarns,
     recentBypass,
     runQueuedTag,
     shortQueuedTag,
@@ -28,8 +27,9 @@ const LONG_WAIT_CHECK_MS = 15_000;
 // Nothing while the queue is empty, unless it is held ("held") or a pause is on: then it counts the pause down; or, for RECENT_BYPASS_MS after
 // a command ran without a slot, "N ran unqueued" in the warning tone. It takes the warning tone
 // once a job has waited past LONG_WAIT_MS.
-// compact (Float's ledge): the icon and how many jobs, the words in the tooltip, so the chip showing barely moves the ledge
-export function JobQueueChip({ compact = false }: { compact?: boolean } = {}) {
+// compact (Float's ledge): the icon and how many jobs, the words in the tooltip, so the chip showing barely moves the ledge.
+// className: the app bar hides it below its breakpoint (app-bar.tsx WIDE_ONLY)
+export function JobQueueChip({ compact = false, className }: { compact?: boolean; className?: string } = {}) {
     const data = useAtomValue(jobQueueAtom);
     const now = Date.now();
     const waiting = data?.jobs.some((j) => !j.running) ?? false;
@@ -50,8 +50,7 @@ export function JobQueueChip({ compact = false }: { compact?: boolean } = {}) {
     }
     const protecting = protectedJob(data) != null;
     const held = queueHeld(data);
-    // a hold or a Protect job keeps every queued job waiting on purpose: that is not a stuck queue
-    const warn = !held && !protecting && (longWait(data, now) || bypassOnly(data, now));
+    const warn = queueWarns(data, now);
     const Icon = warn ? TriangleAlert : held ? Hand : protecting ? ShieldCheck : paused ? Pause : Layers;
     return (
         <button
@@ -66,7 +65,8 @@ export function JobQueueChip({ compact = false }: { compact?: boolean } = {}) {
             onClick={(e) => toggleJobQueue(e.currentTarget)}
             className={cn(
                 "flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11.5px] font-semibold tabular-nums hover:bg-surface-hover",
-                warn ? "text-warning" : "text-muted"
+                warn ? "text-warning" : "text-muted",
+                className
             )}
         >
             <Icon data-job-queue-warn={warn ? "" : undefined} size={12} aria-hidden />
