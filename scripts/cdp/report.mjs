@@ -16,6 +16,10 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 // The exit code verify.mjs gives when the page never finished loading, so no scenario could run. It is the Final
 // contract's "could not verify" (pkg/jarvis/plan.go PlanFormat), not a failure: nothing of the app was tried.
 export const EXIT_UNVERIFIED = 3;
+// The exit code verify.mjs gives when it stopped because the page was not drawing (drawrate.mjs), with no scenario
+// failing for its own reason. final-verify.mjs turns it into EXIT_UNVERIFIED with that reason: the window, not the
+// app, kept the scenarios from running.
+export const EXIT_NOT_DRAWING = 4;
 // A freshly started app answers CDP before its first render, and a cold vite holds the entry's module graph while it
 // pre-bundles: past 2.5 min on 2026-10-14, beyond the old 120s deadline, with readyState already "complete". So the
 // render deadline starts once the app's own code has started (frontend/tauri/bootmark.ts). An app that started and
@@ -107,6 +111,30 @@ export function shotsManifest(results, shotsByScenario) {
         if (s.error) steps.push({ step: "the scenario threw", state: "fail", detail: s.error });
         return { name: s.name, files: shotsByScenario[s.name] ?? [], steps };
     });
+}
+
+// The step of a scenario the run had not reached when it stopped, and of the one it was running then.
+// pkg/orchestrate/finalshots.go reads both names to say how far a Final that was stopped got.
+export const NOT_REACHED_STEP = "not reached";
+export const STOPPED_WHILE_RUNNING_STEP = "was running when the run stopped";
+
+// The manifest while the run goes on, written after each scenario: the finished ones as shotsManifest has them, the
+// one running now as failed, and the rest as not reached. A run that is killed (a Final past its 30 minutes) leaves it
+// as its record of how far it got. stopReason, when the run stops on its own before the end, is the not-reached
+// scenarios' detail.
+export function progressManifest(results, shotsByScenario, { running, pending = [], stopReason } = {}) {
+    const entries = shotsManifest(results, shotsByScenario);
+    if (running) {
+        entries.push({
+            name: running,
+            files: shotsByScenario[running] ?? [],
+            steps: [{ step: STOPPED_WHILE_RUNNING_STEP, state: "fail", detail: "the run was stopped (timed out or killed) before this scenario ended" }],
+        });
+    }
+    for (const name of pending) {
+        entries.push({ name, files: [], steps: [{ step: NOT_REACHED_STEP, state: "skip", ...(stopReason ? { detail: stopReason } : {}) }] });
+    }
+    return entries;
 }
 
 // a stuck wsh (wavesrv hung) must not hold a verification run: past this the report is given up on and logged
