@@ -70,7 +70,7 @@ function readIds(): string[] {
 
 const idsAtom = atom<string[]>(readIds());
 
-// the agents whose Chat reads one block at a time; the keybindings' predicates subscribe to it (whenstate.ts)
+// the agents whose Chat reads one block at a time; the keybindings' predicates read it from globalStore
 export const chatFocusReadIdsAtom = atom((get) => get(idsAtom));
 
 // one agent's toggle; writing it keeps the list in localStorage
