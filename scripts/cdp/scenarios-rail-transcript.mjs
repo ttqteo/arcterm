@@ -97,6 +97,25 @@ function turnText(cwd, at, label) {
     );
 }
 
+// two turns at the end of the file that each go prompt, one tool call, reply: a Read of notes.txt that took 2 s, then an
+// Edit of it that took 4 s and swapped one line for three, so their stretches' lines read "Worked for 2s" with no counts and
+// "Worked for 4s +3 −1". The prompts and replies carry `label`.
+function stretchTurns(cwd, at, label) {
+    const file = join(cwd, "notes.txt");
+    const read = `tr_${label}_read`;
+    const edit = `tr_${label}_edit`;
+    return (
+        userRec(cwd, at, [{ type: "text", text: `APPEND-MARK-${label}-read` }]) +
+        assistantRec(cwd, at + 1000, [{ type: "tool_use", id: read, name: "Read", input: { file_path: file } }]) +
+        userRec(cwd, at + 3000, [{ type: "tool_result", tool_use_id: read, content: "the notes a tool line links to", is_error: false }]) +
+        assistantRec(cwd, at + 4000, [{ type: "text", text: `APPEND-REPLY-${label}-read` }]) +
+        userRec(cwd, at + 5000, [{ type: "text", text: `APPEND-MARK-${label}-edit` }]) +
+        assistantRec(cwd, at + 6000, [{ type: "tool_use", id: edit, name: "Edit", input: { file_path: file, old_string: "the old line", new_string: "new line a\nnew line b\nnew line c" } }]) +
+        userRec(cwd, at + 10000, [{ type: "tool_result", tool_use_id: edit, content: "ok", is_error: false }]) +
+        assistantRec(cwd, at + 11000, [{ type: "text", text: `APPEND-REPLY-${label}-edit` }])
+    );
+}
+
 // writes the fixture transcript; returns its line count
 function writeTranscript(file, cwd, title) {
     const fd = openSync(file, "w");
@@ -659,6 +678,64 @@ export default function (kit) {
                     "13. Conversation History's detail of a live session (a roster agent holds its transcript) that has more than 2,000 lines: after 50 lines are appended to its file and the last reply is drawn, the first drawn item is the same item (same key, same text) and the drawn items grew by at least 50",
                     history13 && live13 && session13 && first13 != null && drawn13a > 0 && shown13 && first13b?.key === first13.key && first13b?.text === first13.text && drawn13b >= drawn13a + lines13,
                     JSON.stringify({ history13, live13, session13, first13, first13b, drawn13a, drawn13b, shown13, fileLines: ctx.lines, heapMbBefore: heap13a, heapMbAfter: heap13b })
+                );
+
+                // 14. a finished stretch's line in the Transcript tab is the one Chat's folded turn draws (workedline.tsx): the
+                // time as "Worked for …", the stretch's +N −N after it where it edited a file, no tool count, and the chevron
+                // after the text. Two stretches are appended to the file: a Read (no counts) and an Edit (+3 −1)
+                await show(h, AGENT);
+                await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="transcript"]')?.click()`);
+                const reread14 = await polishWaitFor(h, `Number(${SCROLLER}?.dataset.loadedLines ?? 0) > 0 && !!${ROOT}`, 90000);
+                // the stream is up and the last read is more than the append interval ago
+                await polishNap(4000);
+                await h.ev(`(() => { const s = ${SCROLLER}; s.scrollTop = s.scrollHeight; })()`);
+                await polishNap(400);
+                appendFileSync(ctx.transcript, stretchTurns(ctx.cwd, Date.now(), "WL"));
+                const shown14 = await polishWaitFor(h, `Array.from(${ITEMS} ?? []).at(-1)?.textContent?.includes("APPEND-REPLY-WL-edit") === true`, 20000);
+                await polishNap(400);
+                // the stretch's line of an item: its button's parts, and whether the chevron comes after the text and the counts
+                const LINE14 = (fromEnd) => `(() => {
+                    const item = Array.from(${ITEMS} ?? []).at(-${fromEnd});
+                    const btn = item?.querySelector("[data-fold]");
+                    if (!btn) return null;
+                    const text = (btn.textContent ?? "").replace(/\\s+/g, " ").trim();
+                    const time = btn.querySelector("[data-worked-time]");
+                    const counts = btn.querySelector("[data-worked-counts]");
+                    const svg = btn.querySelector("svg");
+                    const after = (a, b) => !!a && !!b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+                    return {
+                        text,
+                        time: time?.textContent?.trim() ?? null,
+                        counts: counts ? (counts.textContent ?? "").replace(/\\s+/g, "") : null,
+                        failed: btn.querySelector("[data-worked-failed]") != null,
+                        toolCount: /\\b\\d+ tools?\\b/.test(text),
+                        chevronLast: after(time, svg) && btn.lastElementChild?.contains(svg) === true && (counts == null || after(counts, svg)),
+                        expanded: btn.getAttribute("aria-expanded"),
+                    };
+                })()`;
+                // the Read's stretch is the fifth item from the end (prompt, stretch, reply, prompt, stretch, reply), the Edit's the second
+                const read14 = await h.ev(LINE14(5));
+                const edit14 = await h.ev(LINE14(2));
+                await h.ev(`Array.from(${ITEMS} ?? []).at(-2)?.scrollIntoView({ block: "center" })`);
+                await polishNap(500);
+                await h.shot("cdp-shots/rail-transcript-tab-worked-line.png");
+                rec(
+                    "14. a finished stretch's line in the Transcript tab reads as Chat's folded turn does: 'Worked for 4s' with '+3 −1' after it where the stretch edited a file, no counts on the stretch that only read, no tool count, no failed count, and the chevron after the text, folded",
+                    reread14 &&
+                        shown14 &&
+                        edit14?.time === "Worked for 4s" &&
+                        edit14.counts === "+3−1" &&
+                        !edit14.toolCount &&
+                        !edit14.failed &&
+                        edit14.chevronLast &&
+                        edit14.expanded === "false" &&
+                        read14?.time === "Worked for 2s" &&
+                        read14.counts === null &&
+                        !read14.toolCount &&
+                        !read14.failed &&
+                        read14.chevronLast &&
+                        read14.expanded === "false",
+                    JSON.stringify({ reread14, shown14, read14, edit14 })
                 );
             } catch (e) {
                 rec("the scenario stopped early: a page call failed", false, String(e?.message ?? e));

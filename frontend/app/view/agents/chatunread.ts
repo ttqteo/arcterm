@@ -43,6 +43,25 @@ function dockPadding(scroller: HTMLElement): number {
     return parseFloat(getComputedStyle(content).paddingBottom) || 0;
 }
 
+/** Whether a row of the conversation (`:scope > [data-chat-item]`) is drawn: a row a closed fold hides (chatfold.ts) is
+ *  display: none, so it has no client rects. */
+export function rowDrawn(row: HTMLElement): boolean {
+    return row.getClientRects().length > 0;
+}
+
+/** The bottom edge of a conversation row, in screen px. A row folded away has no box, and its bottom is the nearest row
+ *  above it that is drawn (the one holding its fold's line, the spec's decision 14), so the bottoms of the rows stay in
+ *  order for the binary search of the kept place (firstItemBelow) and a turn whose last row folds whole counts as read when
+ *  its line, not a zero rect, scrolls past. With no row drawn above it (the whole conversation is hidden) its own, 0. */
+export function shownRowBottom(row: HTMLElement): number {
+    for (let at: Element | null = row; at != null; at = at.previousElementSibling) {
+        if (at instanceof HTMLElement && at.hasAttribute("data-chat-item") && rowDrawn(at)) {
+            return at.getBoundingClientRect().bottom;
+        }
+    }
+    return row.getBoundingClientRect().bottom;
+}
+
 /** The turns of the conversation that can be unread: from the one your last message started (sinceYourLast), so Chat
  *  never opens above what you sent, unless you marked turns unread yourself (markTurnsUnread), which may sit anywhere. */
 export function useUnreadChatTurns(items: readonly ChatItem[], agentId: string | undefined): readonly ChatTurn[] {
@@ -148,10 +167,11 @@ export function useUnreadReading(
             // the view ends where the dock's padding starts: the box floats over what is under it
             const pad = dockPadding(scroller);
             const viewBottom = scroller.getBoundingClientRect().bottom - pad;
-            const endBottom = (key: string): number | null =>
-                root
-                    .querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`)
-                    ?.getBoundingClientRect().bottom ?? null;
+            // a row folded away is measured as the row above it that is drawn (shownRowBottom)
+            const endBottom = (key: string): number | null => {
+                const row = root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`);
+                return row != null ? shownRowBottom(row) : null;
+            };
             const atEnd = isNearBottom(scroller);
             const read = turnsRead(found, endBottom, viewBottom, atEnd);
             const next = countAfterRead(count, found.length, read);
