@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Sprout steps on his own again** (`onscreen.ts` `followOnScreen`, `petview.tsx`; unit tests only, the CDP run
+  has no app for it). Settings → Jarvis → Form → Character, with an agent's terminal on Agent: Sprout walks along the
+  window's bottom edge by himself (a cell every 125 ms, walk1 and walk2 alternating), and off the terminal to the clear
+  end at the left; he rests there, turns, walks again. Before this he sat still after boot, moving one cell each time
+  something else changed (since 2026-12-10, the on-screen gate). Also fold to Sprout and unfold: he walks on.
 - [ ] (arcterm) **The warning chip folds on the spring, and the window ends cleanly with no footer** (`compactalertchip.tsx`,
   `app-bar.tsx`, the compact-cockpit-2 plan; the CDP scenarios check the end states, never the motion). Make the window
   1240px wide, then 1600px. Lower the free RAM (a stub, or a heavy build) until the warning chip shows, then let it clear:
@@ -57,8 +62,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   stands in while all is well. Let a heavy job wait past 5 minutes (or free RAM drop under 512 MB): "▲ Jobs waiting 6m"
   folds open left of New on the spring, New and Sidecar sliding aside rather than jumping; once the job starts it folds
   shut the same way. Drag the window's edge across 1536 with the chip up: the chips and the warning swap at once, with no
-  fold. Ctrl+P, Usage & RAM and Jobs open their panels under the bar's right end. With either panel open from its chip in
-  a wide window, narrow the window past 1536: the panel stays put instead of jumping to the top left.
+  fold. Ctrl+P, Usage & RAM opens Consumers hanging under the 5h meter (under the bar's right end when no meter shows),
+  and Jobs opens under the bar's right end. With either panel open from its chip in a wide window, narrow the window past
+  1536: the panel stays put instead of jumping to the top left.
 - [ ] (arcterm) **Focus read: free wheel and a reading band** (`chatfocusreadview.ts`, `focusreadpill.tsx`
   FocusReadBand, branch `fix/focus-read-free-wheel`). Turn on Focus read (Alt+R) in a long Chat and spin the wheel: the
   page scrolls at normal speed, the lit blocks change as they pass the band, and nothing snaps when you stop. The gutter

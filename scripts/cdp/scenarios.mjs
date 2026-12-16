@@ -8945,6 +8945,19 @@ const petClearRelease = (ledge, avoid, want, lo, hi) => {
     }
     return null;
 };
+// The left edge nearest `want` whose span overlaps no avoid span, kept on the ledge (petwalk.ts clearSpot): where a creature on
+// a covered spot walks to. `want` itself when nothing is clear.
+const petNearestClear = (ledge, avoid, want) => {
+    const lo = Math.ceil(ledge.left);
+    const hi = Math.max(lo, Math.floor(ledge.right - PET_PX));
+    const at = Math.min(hi, Math.max(lo, Math.round(want)));
+    for (let d = 0; d <= hi - lo; d++) {
+        for (const x of [at - d, at + d]) {
+            if (x >= lo && x <= hi && petOverlaps(x, avoid).length === 0) return x;
+        }
+    }
+    return at;
+};
 const petCentre = (s) => ({
     x: Math.round((s.sprite.left + s.sprite.right) / 2),
     y: Math.round((s.sprite.top + s.sprite.bottom) / 2),
@@ -8969,6 +8982,21 @@ async function petUntil(read, ok, ms, every = 250) {
     return v;
 }
 const petWait = (h, ok, ms, every) => petUntil(() => petSnap(h), ok, ms, every);
+
+// On Agent the .xterm runs down to the window's bottom (no footer under it), so the ledge there is the window's edge with
+// the terminal over all of it but its left end (78-314 at 1455x864), and a creature that boots at its home on the right, or
+// is let go on the terminal, walks to that end at 24 px/s: 40 s, which is the whole of a wait for a rest. A step that waits on
+// a walk, a rest or a pose starts from a clear spot instead, placed there as a fresh rest (force's `at`) the way step 6's
+// release is. A creature already clear, walking or not, is left alone. Returns the snapshot.
+async function petStandClear(h) {
+    const s = await petSnap(h);
+    const pet = s?.pet;
+    if (pet?.ledge == null || pet.force !== true || petOverlaps(pet.x, pet.avoid).length === 0) return s;
+    const x = petNearestClear(pet.ledge, pet.avoid, pet.x);
+    if (petOverlaps(x, pet.avoid).length > 0) return s;
+    await petForce(h, { ...PET_CALM, at: x });
+    return petWait(h, (t) => t?.pet?.x === x, 2000, 50);
+}
 
 // the walker every everyMs, sampled in the page so the spacing is the page's clock rather than CDP round trips
 const petSamples = (h, count, everyMs) =>
@@ -9226,8 +9254,11 @@ const jarvisPet = {
         }
         return ctx;
     },
-    async assert(h, ctx) {
-        const steps = [];
+    // A throw keeps the steps already recorded (assertKeepingSteps, defined further down, hands over the list), where a bare
+    // assert that threw lost them all and left the verdict with the error alone. Called, not built, at load: that const is
+    // not set yet when this object is.
+    assert: (h, ctx) => assertKeepingSteps((h2, ctx2, steps) => jarvisPet.assertSteps(h2, ctx2, steps))(h, ctx),
+    async assertSteps(h, ctx, steps) {
         const rec = (step, ok, detail) =>
             steps.push({ step, ok: ok === true, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
 
@@ -9274,6 +9305,8 @@ const jarvisPet = {
             { onAgent, onCockpit }
         );
         await h.goto("agent");
+        // booted at its home, which the terminal covers: the one clear spot is the ledge's left end (petStandClear)
+        await petStandClear(h);
 
         // 2. a literal colour would opt the creature out of every runtime theme. tokens must also be what is drawn
         const drawn = await petSnap(h);
@@ -9310,11 +9343,15 @@ const jarvisPet = {
             walk?.ok === true,
             walk ?? "state never reached walk in 40s"
         );
+        // A walker that did not walk on a clear spot is not stepping at all, and every later wait for a walk, a rest or a
+        // pose would run out its full minute: those waits shrink to a few seconds, so the steps after it fail at once
+        // (the Final's 792 s for this scenario was those waits) and the ones that read no walker still run.
+        const patience = (ms) => (walk?.ok === true ? ms : Math.min(ms, 4000));
 
         // 4. resting off the terminal. A rest begun before the switch back to Agent was placed without the terminal, so
         // the rest judged is one that follows a walk on Agent
-        await petWait(h, (s) => s?.pet?.state === "walk", 40_000);
-        const rest = await petWait(h, (s) => s?.pet?.state === "rest", 40_000);
+        await petWait(h, (s) => s?.pet?.state === "walk", patience(40_000));
+        const rest = await petWait(h, (s) => s?.pet?.state === "rest", patience(40_000));
         const span = rest?.pet == null ? null : [rest.pet.x, rest.pet.x + PET_PX];
         const near = rest?.nearXterms ?? [];
         const onTerminal = span == null ? [] : near.filter(([a, b]) => span[0] < b && span[1] > a);
@@ -9337,7 +9374,7 @@ const jarvisPet = {
         const forced = {};
         const forceUntil = async (label, o, ok, ms) => {
             await petForce(h, { ...PET_CALM, ...o });
-            const s = await petWait(h, ok, ms);
+            const s = await petWait(h, ok, patience(ms));
             forced[label] = { ok: ok(s), ...petBrief(s) };
         };
         await forceUntil(
@@ -9501,15 +9538,19 @@ const jarvisPet = {
                 closed,
             };
         };
-        const left8 = await side("left", 0.3);
         // The walker keeps off every shown .xterm (petledge.ts avoidSpans), and on Agent the terminal runs from the rail to
         // the window's right edge, so no spot in the right half is clear to rest on there (avoid [[330,1599]]: the pet
         // walks off instead of resting, and the step never found a clear drop). The Cockpit shows no .xterm (Agent's is
         // hidden, a zero box avoidSpans ignores), so its ledge has a clear right half: the right side is judged there.
+        // It goes first: a drop is the creature's new home, and the reloads below boot it there, so the last drop is the
+        // left one, on Agent, where the terminal leaves that end clear (a home under the terminal is a 40 s walk off it).
         await h.goto("cockpit");
         await petWait(h, (s) => petOnLedge(s) && petInLedge(s), 8000);
         const right8 = await side("right", 0.8);
         await h.goto("agent");
+        // the terminal's box is back with the surface: the drop below is judged against it
+        await petWait(h, (s) => petOnLedge(s) && petInLedge(s) && (s.pet?.avoid ?? []).length > 0, 8000);
+        const left8 = await side("left", 0.3);
         rec(
             "8. dropped on a clear spot (resting) in the left half, a real click opens the peek no further left than the creature, in the right half no further right; Escape closes it",
             left8.ok && right8.ok,
@@ -9544,6 +9585,8 @@ const jarvisPet = {
         const unreduced = await ahReload(h);
         await h.goto("agent");
         await petWait(h, (s) => s?.pet != null, 10_000);
+        // it boots at the home the last drop left, which is clear; a home under the terminal would be a 40 s walk
+        await petStandClear(h);
         const opacity = () => h.ev(`(() => { const el = ${PET}; return el == null ? null : Number(getComputedStyle(el).opacity); })()`);
         const nearly = (v, want) => typeof v === "number" && Math.abs(v - want) <= 0.05;
         // a point in the other half of the window from the creature, so a hover cannot make it solid
@@ -9573,7 +9616,7 @@ const jarvisPet = {
         // still under the pointer, so the hover is not lost to a walk carrying it away
         await mouseAway();
         await petForce(h, PET_CALM);
-        const rest11 = await petWait(h, (s) => s?.pet?.state === "rest" && s.sprite != null, 40_000);
+        const rest11 = await petWait(h, (s) => s?.pet?.state === "rest" && s.sprite != null, patience(40_000));
         const before11 = await opacity();
         const at11 = rest11?.sprite == null ? null : petCentre(rest11);
         if (at11 != null) await petMouse(h, "mouseMoved", at11.x, at11.y);
@@ -9636,7 +9679,9 @@ const jarvisPet = {
         let release13 = null;
         if (xterm13 != null && s13?.pet?.ledge != null) {
             const ledge13 = s13.pet.ledge;
-            const mid13 = Math.round((xterm13[0] + xterm13[1]) / 2);
+            // on the terminal's left end, a few cells in: the walk off it to the clear spot beside it is seconds, where
+            // from its middle (908 at 1455 wide) it was 600 px, 25 s, of the 40 the wait allows
+            const mid13 = Math.round(xterm13[0] + PET_PX);
             release13 = {
                 x: Math.min(Math.max(mid13, ledge13.left + PET_PX / 2), ledge13.right - PET_PX / 2),
                 y: Math.round((s13.ledgeTop ?? s13.vh) - 160),
@@ -9645,7 +9690,7 @@ const jarvisPet = {
             await petMouse(h, "mouseReleased", release13.x, release13.y, { button: "left", buttons: 0, clickCount: 1 });
             ctx.mouseDown = null;
             await petForce(h, { ...PET_CALM, posture: "review-gate" });
-            held13 = await petWait(h, (s) => s?.pet?.state === "hold", 40_000);
+            held13 = await petWait(h, (s) => s?.pet?.state === "hold", patience(40_000));
         }
         const span13 = held13?.pet == null ? null : [held13.pet.x, held13.pet.x + PET_PX];
         const onXterm13 = held13?.pet == null ? [] : petOverlaps(held13.pet.x, held13.nearXterms);
@@ -9818,7 +9863,7 @@ const jarvisPet = {
             return null;
         };
         let pair16 = null;
-        const end16 = Date.now() + 90_000;
+        const end16 = Date.now() + patience(90_000);
         // 15b released the force, and live rests now last 1-3 minutes: the 90 s window is sized for the quick pace
         await petForce(h, PET_CALM);
         while (Date.now() < end16 && (pair16 == null || !poses16.has("walk1") || !poses16.has("walk2"))) {
@@ -9861,7 +9906,7 @@ const jarvisPet = {
         for (const flip of [false, true]) {
             for (let attempt = 0; attempt < 4 && thwips17[flip] == null; attempt++) {
                 await petForce(h, PET_CALM);
-                const going = await petCatch(h, (f) => f.pet?.state === "walk" && f.pet.flip === flip, 60_000);
+                const going = await petCatch(h, (f) => f.pet?.state === "walk" && f.pet.flip === flip, patience(60_000));
                 if (going.pet?.state !== "walk" || going.pet.flip !== flip) continue;
                 await petForce(h, { ...PET_CALM, speaking: true });
                 // the hold may first walk him off a terminal, which can turn him: only a speak facing this way counts
@@ -9912,7 +9957,7 @@ const jarvisPet = {
         for (const [label, o, posed, look, ms] of poses18) {
             await petForce(h, { ...PET_CALM, ...o });
             const dressed = (s) => (look === "suit" ? s.fills.includes(RED) && !s.fills.includes(HAIR) : s.fills.includes(HAIR));
-            const s = await petWait(h, (s) => s?.pet != null && posed(s) && dressed(s), ms);
+            const s = await petWait(h, (s) => s?.pet != null && posed(s) && dressed(s), patience(ms));
             forced18[label] = {
                 ok: s?.pet != null && posed(s) && dressed(s),
                 pose: s?.pet?.pose,
@@ -9931,7 +9976,7 @@ const jarvisPet = {
         // 19. held on a strand, and the rappel. Forced tired, so that he never starts his app-bar pastime as he lands (a rest
         // in seven would, which takes him off the ledge before the last sample reads it)
         await petForce(h, { ...PET_CALM, expression: "tired" });
-        const before19 = await petWait(h, (s) => s?.pet != null && s.pet.hang == null && petOnLedge(s), 20_000);
+        const before19 = await petWait(h, (s) => s?.pet != null && s.pet.hang == null && petOnLedge(s), patience(20_000));
         const ledge19 = before19?.pet?.ledge ?? { left: 0, right: before19?.vw ?? 0 };
         const mid19 = Math.round((ledge19.left + ledge19.right) / 2);
         const to19 = {
@@ -10036,7 +10081,7 @@ const jarvisPet = {
         const runCrawl20 = async (end) => {
             await petForce(h, PET_CALM);
             await mouseAway();
-            const before = await petWait(h, (s) => s?.pet?.ledge != null && s.pet.hang == null && petOnLedge(s), 30_000);
+            const before = await petWait(h, (s) => s?.pet?.ledge != null && s.pet.hang == null && petOnLedge(s), patience(30_000));
             if (before?.pet?.ledge == null) return { end, error: "he never stood on the ledge" };
             const to = {
                 x: Math.round(end === "right" ? before.pet.ledge.right - 24 : before.pet.ledge.left + 24),
@@ -10452,17 +10497,8 @@ const PET_STAY_CHOICES = ["1h", "4h", "forever", "roam"];
 
 // where a staying pet stands: petwalk.ts homeX for the fraction, then clearSpot (the nearest left edge whose span overlaps
 // no avoid span, which is home itself unless a toast or a terminal covers it)
-const petStayHomeAt = (ledge, avoid, fraction) => {
-    const lo = Math.ceil(ledge.left);
-    const hi = Math.max(lo, Math.floor(ledge.right - PET_PX));
-    const want = Math.min(hi, Math.max(lo, Math.round(ledge.left + fraction * (ledge.right - PET_PX - ledge.left))));
-    for (let d = 0; d <= hi - lo; d++) {
-        for (const x of [want - d, want + d]) {
-            if (x >= lo && x <= hi && petOverlaps(x, avoid).length === 0) return x;
-        }
-    }
-    return want;
-};
+const petStayHomeAt = (ledge, avoid, fraction) =>
+    petNearestClear(ledge, avoid, ledge.left + fraction * (ledge.right - PET_PX - ledge.left));
 
 // a clear left edge 120-400 px from home, the nearest to 260: far enough to be a real walk, and one that 24 px/s finishes
 // inside the 20 s the step allows (400 px takes 16.7 s). Null when the ledge has none.
@@ -10593,6 +10629,7 @@ const petStay = {
             terminals: [],
             prevStay: await h.ev(`localStorage.getItem(${JSON.stringify(PET_STAY_KEY)})`),
             prevHome: await h.ev(`localStorage.getItem(${JSON.stringify(PET_HOME_KEY)})`),
+            prevForm: await h.ev(`localStorage.getItem(${JSON.stringify(PET_FORM_KEY)})`),
             // a fixture the developer had active goes back in teardown rather than away
             prevFixture: existsSync(TREE_RAIL_FIXTURE) ? readFileSync(TREE_RAIL_FIXTURE, "utf8") : null,
         };
@@ -10628,10 +10665,13 @@ const petStay = {
                 )
             );
             ctx.wroteFixture = true;
-            // the fixture roster, the home and the stay are all read once at boot: no stay, a known home, then the reload
+            // the fixture roster, the home, the stay and Jarvis's form are all read once at boot: no stay, a known home, and the
+            // walking Sprout (the hologram is the default form, and draws no creature, no __jarvisPet and no stay pin: this
+            // scenario read nothing after the reload until it picked the form itself), then the reload
             await h.ev(`(() => {
                 localStorage.removeItem(${JSON.stringify(PET_STAY_KEY)});
                 localStorage.setItem(${JSON.stringify(PET_HOME_KEY)}, ${JSON.stringify(PET_STAY_HOME)});
+                localStorage.setItem(${JSON.stringify(PET_FORM_KEY)}, JSON.stringify("sprout"));
             })()`);
             ctx.keysSet = true;
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
@@ -10921,6 +10961,7 @@ const petStay = {
         if (ctx.keysSet) {
             await step("restore the stay", () => h.ev(restoreStorageKey(PET_STAY_KEY, ctx.prevStay)));
             await step("restore the creature's home", () => h.ev(restoreStorageKey(PET_HOME_KEY, ctx.prevHome)));
+            await step("restore Jarvis's form", () => h.ev(restoreStorageKey(PET_FORM_KEY, ctx.prevForm)));
         }
         await step("reload onto the live roster", async () => {
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
@@ -31555,15 +31596,21 @@ async function openPalette(h) {
 
 // Runs a command row of the palette: the way to what the footer and the app bar's chips used to open (Usage & RAM,
 // Jobs, Servers, About arcterm). The row is found by its key, so another row ranked above it for the query cannot run
-// instead; `text` is what the row drew (About arcterm's version is in it), and the palette is left to close itself.
+// instead; `text` is what the row drew (About arcterm's version is in it). It returns once the palette's dialog and its
+// scrim are out of the DOM (`closed`): the palette is a frosted ModalShell, whose scrim (fixed, z-[70]) leaves through
+// AnimatePresence and still covers the page while it fades, so a click or hover sent at once lands on the leaving
+// scrim. `[data-modal-scrim]` is the frosted shell's alone (the palette is the only one), so another dialog the row
+// opened (What's new) does not hold the wait.
 async function paletteRun(h, query, key) {
-    if (!(await openPalette(h))) return { opened: false, listed: false, text: null };
+    if (!(await openPalette(h))) return { opened: false, listed: false, closed: false, text: null };
     await h.ev(setInputExpr(PALETTE_INPUT, query));
     const row = `${PALETTE}?.querySelector('button[data-palette-key=${JSON.stringify(key)}]')`;
     const listed = await polishWaitFor(h, `!!${row}`, 3000);
     const text = listed ? await h.ev(`(${row}.textContent || "").replace(/\\s+/g, " ").trim()`) : null;
-    if (listed) await h.ev(`${row}.click()`);
-    return { opened: true, listed, text };
+    if (!listed) return { opened: true, listed, closed: false, text };
+    await h.ev(`${row}.click()`);
+    const closed = await polishWaitFor(h, `!${PALETTE_INPUT} && !document.querySelector('[data-modal-scrim]')`, 3000);
+    return { opened: true, listed, closed, text };
 }
 
 // The app's version without its "v" (versionInfoAtom, which boot seeds), or null while it is unknown: the About arcterm
@@ -34201,7 +34248,20 @@ const canvasSwap = {
             steps.push(skipStep("4b. the c key itself", "CDP key events never reached the page; drove the header instead"));
         }
 
-        // back in the terminal the xterm holds focus and would take the c; leave it the way Esc does
+        // Back from the canvas this Claude agent's cell shows Chat (its stored mode), and in Chat every letter is text: with the
+        // focus off every field a bare c is typed into the chat box, not taken as a key (chattypingtarget.ts, main's
+        // 9819ff687). The bare letters act with the agent in Terminal, so the cell is put there first, by the header's Terminal
+        // button, and the step waits until no chat box is on screen to take the letter
+        const chatBoxShown = `(() => {
+            const b = document.querySelector('[data-agent-chat="${ctx.tabId}"]:not([data-chat-leaving]) [data-agent-chat-composer] [data-chat-input]');
+            return !!b && b.checkVisibility();
+        })()`;
+        let onTerminal = true;
+        if (delivered) {
+            const clicked = await clickCanvasSwap(h, "Terminal");
+            onTerminal = clicked && (await polishWaitFor(h, `!(${chatBoxShown})`, 3000));
+        }
+        // the terminal's xterm holds focus and would take the c; leave it the way Esc does
         await h.ev(`(() => {
             document.activeElement?.blur?.();
             document.querySelector("[data-cockpit-surface-wrap]")?.focus();
@@ -34210,7 +34270,11 @@ const canvasSwap = {
         if (delivered) await pressCanvasKey(h, CANVAS_KEYS.c);
         else await clickCanvasSwap(h, "Canvas");
         const again = await polishWaitFor(h, `!!${CANVAS_PANE}`, 2000);
-        rec(`7. ${delivered ? "c" : "the Canvas button"} brings the canvas back`, again, `pane=${again}`);
+        rec(
+            `7. ${delivered ? "with the cell on Terminal, c" : "the Canvas button"} brings the canvas back`,
+            again,
+            `pane=${again} onTerminal=${onTerminal}`
+        );
 
         rmSync(join(ctx.cwd, ".superpowers", "design", CANVAS_TOPIC), { recursive: true, force: true });
         const removed = await polishWaitFor(
@@ -45711,7 +45775,10 @@ const consumersPopover = {
             if (!liveBlockId) throw new Error(`the throwaway tab ${ctx.liveTabId} has no block`);
             await h.rpc("setmeta", { oref: `block:${liveBlockId}`, meta: { view: "term", controller: "shell", "cmd:cwd": "~" } });
             await h.rpc("controllerresync", { tabid: ctx.liveTabId, blockid: liveBlockId, forcerestart: true });
-            const liveAgent = { id: ctx.liveTabId, name: CONSUMERS_LIVE, project: "arcterm", task: "", state: "idle", agent: "claude", model: "sonnet", blockId: liveBlockId };
+            // working, so Stop still asks: closing asks first only for a terminal or a working agent (closeAsks, sessiondelete.ts),
+            // and this fixture agent is neither a terminal in the roster's eyes nor, idle, worth a dialog. No other step reads its
+            // state (Sleep is only offered to an idle one, and none reaches for it on this row)
+            const liveAgent = { id: ctx.liveTabId, name: CONSUMERS_LIVE, project: "arcterm", task: "", state: "working", agent: "claude", model: "sonnet", blockId: liveBlockId };
             ctx.reading = {
                 ...CONSUMERS_READING,
                 agents: [...CONSUMERS_READING.agents, { tabid: ctx.liveTabId, blockid: liveBlockId, rambytes: 100 * 2 ** 20, tokensread: true, tokens: [] }],
@@ -46030,7 +46097,9 @@ const consumersPopover = {
             JSON.stringify({ nameClosed, ...landed })
         );
 
-        // a live agent: Stop on the throwaway tab's row goes through the real close, and its tab leaves the workspace
+        // a live, working agent: Stop on the throwaway tab's row goes through the real close, which asks first because a
+        // working agent loses its turn (an idle one closes at once with a toast, so the fixture gives it the working state),
+        // and its tab leaves the workspace
         await h.goto("cockpit");
         await openByPalette();
         await polishWaitFor(h, `!!${consumersRowExpr(ctx.liveTabId)}`, 5000);
@@ -46043,7 +46112,7 @@ const consumersPopover = {
         for (let i = 0; i < 25 && !(liveGone = !(await liveTabOpen())); i++) await settle(200);
         if (liveGone) ctx.liveTabClosed = true;
         rec(
-            "18. Stop on a live agent asks the Close confirm, and Close ends it: its tab leaves the workspace",
+            "18. Stop on a live working agent asks the Close confirm (it would lose its turn), and Close ends it: its tab leaves the workspace",
             liveConfirm && liveGone,
             JSON.stringify({ liveConfirm, liveGone, tab: ctx.liveTabId })
         );
@@ -46284,8 +46353,11 @@ const consumersClosePicked = {
         );
 
         // a hover turns that row's dot into its tick
+        // (paletteRun has waited for the palette's scrim to leave, which would otherwise take this move; the tick is waited
+        // for, not read once, since the hover state is applied on the page's next frame)
         const at = await consumersCentre(h, '[data-consumer-row="fx-cp-idle"]');
         if (at) await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+        if (at) await polishWaitFor(h, cpShown(cpTick("fx-cp-idle")), 2000);
         const hover = await h.ev(`({ idle: ${cpShown(cpTick("fx-cp-idle"))}, work: ${cpShown(cpTick("fx-cp-work"))} })`);
         rec("2. hovering a row shows its tick and only its", hover.idle && !hover.work, JSON.stringify({ at, ...hover }));
 
@@ -46517,6 +46589,11 @@ const agentSleep = {
             await consumersMode(h, "reading");
             const mock = await installAgentSleepMock(h);
             if (mock !== "installed") throw new Error(`sleep mock: ${mock}`);
+            // the sleeping row's × closes at once (step 1c), and the roster is a fixture with no tab behind it: CloseTab is
+            // swapped for a recorder, as consumers-close-picked does, so nothing is sent to wavesrv and the agent stays in the
+            // roster for the steps after it
+            ctx.close = await installClosePickedMock(h);
+            if (ctx.close !== "installed") throw new Error(`CloseTab mock: ${ctx.close}`);
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
         }
@@ -46525,6 +46602,7 @@ const agentSleep = {
     async assert(h, ctx) {
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const closed = () => h.ev(`window.${CP_CLOSE_KEY}?.calls ?? []`);
         if (ctx.arrangeError != null) {
             rec("0. the fixture roster and the mocks", false, ctx.arrangeError);
             return steps;
@@ -46565,15 +46643,18 @@ const agentSleep = {
             JSON.stringify({ close: row.close, awakeClose: row.awakeClose })
         );
 
-        // 1c. hovered, the row shows its ×; a click asks first (Close agent), and Escape leaves the agent where it was
+        // 1c. hovered, the row shows its ×; a click closes the sleeping agent at once, with no dialog and a `Closed "<name>"`
+        // toast (an idle agent that is not a terminal asks nothing: closeAsks, sessiondelete.ts), and the tab that goes to
+        // CloseTab is the sleeping agent's
         const AS_CLOSE = `document.querySelector('[data-agent-sleep-close="${AS_SLEEPING_ID}"]')`;
         const slBox = await h.ev(`(() => {
             const r = ${asRow(AS_SLEEPING_ID)}?.getBoundingClientRect();
             return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
         })()`);
         let closeShown = false;
-        let closeAsked = false;
-        let closeKept = false;
+        let closeToast = false;
+        let closeAsked = null;
+        let closeCalls = null;
         let closeFit = null;
         if (slBox != null) {
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: slBox.x, y: slBox.y });
@@ -46590,16 +46671,16 @@ const agentSleep = {
             })()`);
             await h.ev(`${AS_CLOSE}?.click()`);
             const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Close agent")`;
-            closeAsked = await polishWaitFor(h, dialogUp, 3000);
-            await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-            await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-            closeKept = (await polishWaitFor(h, `!(${dialogUp})`, 3000)) && (await h.ev(`${asRow(AS_SLEEPING_ID)} != null`));
+            // the toast is what the close ends in, so it is waited for; the dialog is read after it, when it could have come
+            closeToast = await polishWaitFor(h, consumersToastExpr(`Closed "${AS_SLEEPING_NAME}"`), 3000);
+            closeAsked = await h.ev(dialogUp);
+            closeCalls = await closed();
             await parkPointer(h);
         }
         rec(
-            "1c. hovered, the × shows; its click asks before it closes, and Escape keeps the agent",
-            closeShown && closeAsked && closeKept,
-            JSON.stringify({ slBox, closeShown, closeAsked, closeKept })
+            "1c. hovered, the × shows; its click closes the sleeping agent at once, with no Close agent dialog and a Closed toast, and CloseTab gets its tab",
+            closeShown && closeToast && closeAsked === false && JSON.stringify(closeCalls) === JSON.stringify([AS_SLEEPING_ID]),
+            JSON.stringify({ slBox, closeShown, closeToast, closeAsked, closeCalls })
         );
         rec(
             "1d. the hovered × stays inside the name's box, clear of the marks after the name",
@@ -47052,6 +47133,7 @@ const agentSleep = {
         return steps;
     },
     async teardown(h, ctx) {
+        await removeClosePickedMock(h);
         await removeAgentSleepMock(h);
         await removeConsumersMock(h);
         if (ctx.wroteFixture) {
@@ -58004,8 +58086,10 @@ const MS_ALERT_FACTS = `(() => {
     const norm = (t) => (t ?? "").replace(/\\s+/g, " ").trim();
     return { kind: c.getAttribute("data-app-alert"), text: norm(c.textContent), tip: norm(c.title) };
 })()`;
-// the "Servers <N> server(s) no owner" line of the chip's tooltip
-const MS_NO_OWNER_LINE = /Servers (\d+) servers? no owner/;
+// the "Servers 1 server no owner" line of the chip's tooltip: what the fixture reads (astro alone is detached in a repo,
+// uvicorn is the agent's and vite the terminal's). The machine's own servers raise the line too, with another N, so a step
+// that waits for the fixture's reading waits for this one and not for any count
+const MS_FIXTURE_NO_OWNER_LINE = /Servers 1 server no owner/;
 // the popover's own count of the rows it lists, once it has drawn
 const MS_COUNT = `(document.querySelector("[data-machine-servers-panel] [data-machine-servers-count]")?.textContent.trim() ?? null)`;
 // the Agent surface's panes that are on screen: the focused agent's, and a docked terminal's
@@ -58162,16 +58246,26 @@ const machineServers = {
             return true;
         })()`);
 
-        // 1. the page polled before the mock went in, so the next poll (every 15s while the popover is closed) is the first
-        // to answer from it. The warning chip counts the servers nothing holds: its tooltip carries the line, and it reads
-        // `1 server no owner` itself unless a heavier warning (this machine's low RAM) ranks above it
-        const noOwnerLine = `new RegExp(${JSON.stringify(MS_NO_OWNER_LINE.source)}).test((${MS_ALERT_FACTS})?.tip ?? "")`;
-        const chipUp = await polishWaitFor(h, noOwnerLine, 30000);
+        // 1. the page polled before the mock went in, so what the chip holds first is this machine's own servers, which
+        // can hold any number with no owner (a first look of "3 servers no owner" was the real machine's, not the fixture's:
+        // the fixture reads 1, astro). The step waits for the fixture's line itself, and asks for a poll each second instead
+        // of waiting out the 15 s one the popover keeps while it is closed (the call is dropped while one is in flight). The
+        // warning chip counts the servers nothing holds: its tooltip carries the line, and it reads `1 server no owner`
+        // itself unless a heavier warning (this machine's low RAM) ranks above it
+        const noOwnerLine = `new RegExp(${JSON.stringify(MS_FIXTURE_NO_OWNER_LINE.source)}).test((${MS_ALERT_FACTS})?.tip ?? "")`;
+        let chipUp = false;
+        for (let waited = 0; waited < 30000 && !chipUp; waited += 1000) {
+            await lookEval(h, `
+                await (await mod("app/view/agents/machineserversstore.ts")).loadMachineServers();
+                return true;
+            `).catch(() => {});
+            chipUp = await polishWaitFor(h, noOwnerLine, 1000);
+        }
         const chip1 = await h.ev(MS_ALERT_FACTS);
         await h.shot("cdp-shots/machine-servers-chip.png");
         rec(
             "1. the warning chip's tooltip lists `Servers 1 server no owner` (the chip itself reads `1 server no owner` while nothing heavier warns)",
-            chipUp && chip1 != null && /Servers 1 server no owner/.test(chip1.tip) && (chip1.kind !== "servers" || chip1.text === "1 server no owner"),
+            chipUp && chip1 != null && MS_FIXTURE_NO_OWNER_LINE.test(chip1.tip) && (chip1.kind !== "servers" || chip1.text === "1 server no owner"),
             JSON.stringify({ chipUp, stubbed, chip1, hidden: await h.ev("document.hidden") })
         );
         if (!chipUp) return steps;
@@ -58708,7 +58802,8 @@ const machineServers = {
 
 // --- capacity-warn: the three worker steppers' over-capacity mark, with the capacity mocked to +0
 // (docs/superpowers/specs/2026-10-06-worker-ram-capacity-design.md). At moreworkers 0 any width of 1 or more is
-// over, and the launcher's width defaults to DEFAULT_PARALLELISM, so New run and the launcher need no stepping.
+// over. The launcher's width starts unset (`auto`, the profile's own width: main's f6a506cbc), and an unset width warns of
+// nothing, so New run and the Brief launcher are stepped once with `+`, which lands on DEFAULT_PARALLELISM, before they read.
 
 // a worker stepper read from its "+" button: the number before it and the CapacityWarn right after it
 const stepperWarnExpr = (plusExpr) => `(() => {
@@ -58725,6 +58820,17 @@ const CAPACITY_PROJECT = "verify-capacity-warn";
 const CAPACITY_PLUS = (root) => `${root}?.querySelector('button[aria-label="More concurrent workers"]')`;
 const pickOrchestrator = (root) =>
     `[...(${root}?.querySelectorAll('button[aria-pressed]') ?? [])].find((b) => b.firstElementChild?.textContent.trim() === 'orchestrator')?.click()`;
+// Steps a launcher's Workers stepper off `auto` onto a width, and waits until it reads a number: a width the person set is
+// the only one the capacity warning reads. A width already set (the stepper shares one atom across the dialog and the Brief
+// launcher) is left alone, so a second launcher is not stepped past it.
+async function stepWorkersToWidth(h, plusExpr) {
+    await h.ev(`(() => {
+        const plus = ${plusExpr};
+        if (plus && plus.previousElementSibling?.textContent.trim() === "auto") plus.click();
+        return !!plus;
+    })()`);
+    return polishWaitFor(h, `/^\\d+$/.test((${plusExpr})?.previousElementSibling?.textContent.trim() ?? "")`, 2000);
+}
 // the New dialog's Workers stepper: the number before "+", and the CapacityWarn on the line under the row with its
 // reason spelled out
 const launcherWarnExpr = `(() => {
@@ -58816,15 +58922,16 @@ const capacityWarn = {
             if (opened) {
                 await launcherClickStart(h, "orchestrator");
                 await polishWaitFor(h, `!!${CAPACITY_PLUS(NEW_RUN)}`, 3000);
+                const stepped = await stepWorkersToWidth(h, CAPACITY_PLUS(NEW_RUN));
                 await polishNap(300);
-                newRun = await h.ev(launcherWarnExpr);
+                newRun = { stepped, ...(await h.ev(launcherWarnExpr)) };
                 await h.shot("cdp-shots/capacity-warn-new-run.png");
             }
         } catch (e) {
             newRun = { error: String(e?.message ?? e) };
         }
         rec(
-            "2. New run's Workers at once warns: amber number, and ⚠ with its reason on the line under it",
+            "2. New run's Workers, stepped once from auto to a width, warns: amber number, and ⚠ with its reason on the line under it",
             stepperWarned(newRun) && newRun.line === CAPACITY_WARN_TITLE,
             JSON.stringify(newRun)
         );
@@ -58871,8 +58978,9 @@ const capacityWarn = {
             if (shown) {
                 await h.ev(pickOrchestrator(SHEET));
                 await polishWaitFor(h, `!!${CAPACITY_PLUS(SHEET)}`, 3000);
+                const stepped = await stepWorkersToWidth(h, CAPACITY_PLUS(SHEET));
                 await polishNap(300);
-                launcher = await h.ev(stepperWarnExpr(CAPACITY_PLUS(SHEET)));
+                launcher = { stepped, ...(await h.ev(stepperWarnExpr(CAPACITY_PLUS(SHEET)))) };
                 await h.shot("cdp-shots/capacity-warn-launcher.png");
             } else {
                 launcher = { error: `no channel sheet; open=${JSON.stringify(opened)}` };
@@ -58880,7 +58988,11 @@ const capacityWarn = {
         } catch (e) {
             launcher = { error: String(e?.message ?? e) };
         }
-        rec("4. the Brief launcher's workers stepper warns", stepperWarned(launcher), JSON.stringify(launcher));
+        rec(
+            "4. the Brief launcher's workers stepper, stepped from auto to a width, warns",
+            stepperWarned(launcher),
+            JSON.stringify(launcher)
+        );
 
         const ADJUST_PLUS = `[...(${COCKPIT_LEAD_CARD}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === '+' && b.parentElement?.textContent.includes('Worker parallelism'))`;
         let adjust = null;
@@ -59089,6 +59201,23 @@ const appBarPanelAt = (sel) => `(() => {
     if (!p || !bar) return null;
     const r = p.getBoundingClientRect();
     return { top: Math.round(r.top), right: Math.round(window.innerWidth - r.right), barBottom: Math.round(bar.getBoundingClientRect().bottom) };
+})()`;
+// the same plus where the 5h meter (`[data-app-usage]`) ends, from the window's right edge like `right`: the palette's
+// Usage & RAM hangs the Consumers panel from that meter while it is on screen (command-palette.tsx openUsage, appBarOpener),
+// and the panel's right edge lines up with the opener's (panelPlacement)
+const appBarPanelUnderUsage = (sel) => `(() => {
+    const p = document.querySelector(${JSON.stringify(sel)});
+    const bar = document.querySelector("[data-app-bar]");
+    if (!p || !bar) return null;
+    const r = p.getBoundingClientRect();
+    const usage = document.querySelector("[data-app-usage]");
+    const shown = usage != null && usage.getClientRects().length > 0;
+    return {
+        top: Math.round(r.top),
+        right: Math.round(window.innerWidth - r.right),
+        barBottom: Math.round(bar.getBoundingClientRect().bottom),
+        usageRight: shown ? Math.round(window.innerWidth - usage.getBoundingClientRect().right) : null,
+    };
 })()`;
 // the same for the Servers popover, whose panel sits in the motion box that carries its placement: that box is measured, and
 // where the chip it hangs from is, when there is one
@@ -59446,21 +59575,31 @@ const appBarNarrow = {
             detail: JSON.stringify({ jobsClosed, cleared }),
         });
 
-        // the palette reaches the panels with no chip of theirs on screen: they hang from the bar's right end. The row is
-        // clicked by its key, so another row ranked above it for the query cannot run instead
+        // the palette reaches the panels from the opener the bar has for each (appBarOpener): Consumers hangs under the 5h
+        // meter, which always shows now; Jobs and Servers have no chip of theirs on screen, so they hang from the bar's
+        // right end. The row is clicked by its key, so another row ranked above it for the query cannot run instead
         const fromPalette = async (query, key, panel, measure = appBarPanelAt(panel)) => {
             const ran = await paletteRun(h, query, key);
             const open = ran.listed && (await polishWaitFor(h, `!!document.querySelector(${JSON.stringify(panel)})`, 2000));
             await settle(500);
             const at = await h.ev(measure);
-            return { opened: ran.opened, listed: ran.listed, open, at };
+            return { opened: ran.opened, listed: ran.listed, closed: ran.closed, open, at };
         };
         const hangsAtBarEnd = (r) => r.open && r.at != null && r.at.top >= r.at.barBottom && r.at.top <= r.at.barBottom + 16 && r.at.right <= 24;
-        const usageRun = await fromPalette("Usage & RAM", "cmd:usage-ram", "[data-consumers-panel]");
+        // under the 5h meter: the panel's top is the bar's bottom (plus the panel's gap), and its right edge is the meter's,
+        // within 8 px (the panel's own margin clamps it only against the window's edge)
+        const hangsUnderUsage = (r) =>
+            r.open &&
+            r.at != null &&
+            r.at.usageRight != null &&
+            r.at.top >= r.at.barBottom &&
+            r.at.top <= r.at.barBottom + 16 &&
+            Math.abs(r.at.right - r.at.usageRight) <= 8;
+        const usageRun = await fromPalette("Usage & RAM", "cmd:usage-ram", "[data-consumers-panel]", appBarPanelUnderUsage("[data-consumers-panel]"));
         await h.shot("cdp-shots/app-bar-narrow-palette-usage.png");
         steps.push({
-            step: "the palette's Usage & RAM opens the Consumers panel at the right end of the app bar, just under it",
-            ok: hangsAtBarEnd(usageRun),
+            step: "the palette's Usage & RAM opens the Consumers panel hanging under the 5h meter: its top just under the bar, its right edge within 8 px of the meter's",
+            ok: hangsUnderUsage(usageRun),
             detail: JSON.stringify(usageRun),
         });
         await closePanel("[data-consumers-panel]");
@@ -63877,15 +64016,22 @@ const jobqueueChip = {
         // 8. the long-wait warning
         await escape();
         const closed = await polishWaitFor(h, `!document.querySelector("[data-job-queue-panel]")`, 3000);
+        // 6 min 20 s, not 6 min flat: the chip turns the wait to whole minutes from the app's 1 s clock (model.nowAtom),
+        // which trails Date.now() by up to a tick, and a wait of exactly 6:00 read at 5:59.9 is `5m`. 20 s of slack each
+        // side keeps the minute at 6 however the clock lags and however long the read takes
         await h.ev(`window.__jobQueueInject({
             slots: 1,
-            jobs: [{ id: "jx", name: "task check:ts", bytes: 3221225472, position: 1, reason: "slot busy", queuedts: Date.now() - 6 * 60_000 }],
+            jobs: [{ id: "jx", name: "task check:ts", bytes: 3221225472, position: 1, reason: "slot busy", queuedts: Date.now() - (6 * 60 + 20) * 1000 }],
         })`);
-        await polishWaitFor(h, `!!document.querySelector('[data-app-alert="jobs"]')`, 3000);
+        await polishWaitFor(
+            h,
+            `document.querySelector('[data-app-alert="jobs"]')?.textContent?.replace(/\\s+/g, " ").trim() === "Jobs waiting 6m"`,
+            3000
+        );
         const warn = await alertOf();
         await h.shot("cdp-shots/jobqueue-chip-long-wait.png");
         rec(
-            "8. a job queued 6 minutes ago raises the warning chip `Jobs waiting 6m`, amber with a TriangleAlert",
+            "8. a job queued 6 minutes 20 seconds ago raises the warning chip `Jobs waiting 6m` (whole minutes), amber with a TriangleAlert",
             closed && !!warn && warn.kind === "jobs" && warn.text === "Jobs waiting 6m" && warn.warn && warn.triangle,
             JSON.stringify({ closed, warn })
         );
@@ -64362,6 +64508,18 @@ async function jhMetrics(h) {
     };
 }
 
+// An assert that throws loses every step it recorded: verify.mjs keeps only the error. `body` fills `steps`; a throw is kept
+// as a failed step of its own after the ones that ran before it.
+const assertKeepingSteps = (body) => async (h, ctx) => {
+    const steps = [];
+    try {
+        await body(h, ctx, steps);
+    } catch (e) {
+        steps.push({ step: "the scenario threw before it finished", ok: false, detail: String(e?.message ?? e) });
+    }
+    return steps;
+};
+
 const jarvisHide = {
     name: "jarvis-hide",
     surface: "agent",
@@ -64386,8 +64544,7 @@ const jarvisHide = {
         }
         return ctx;
     },
-    async assert(h, ctx) {
-        const steps = [];
+    assert: assertKeepingSteps(async (h, ctx, steps) => {
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
             rec("0. arrange", false, ctx.arrangeError);
@@ -64531,8 +64688,11 @@ const jarvisHide = {
             JSON.stringify({ floated, chip, ...floatProbe })
         );
         await h.ev(`globalThis.__wavePetStore?.setAttention([])`);
-        await h.ev(`document.querySelector("[data-float-exit]")?.click()`);
-        await floatMiniWait(h, `!document.querySelector("[data-float-bar]")`, 5000);
+        // Leave float by its own button, and wait until the full window is back (the nav's Agent button): the next step's
+        // goto needs it, and a press that lands while the window is still entering Float is ignored (leaveFloatWindow)
+        const left = await leaveFloatWindow(h);
+        rec("5b. Leave float puts the full window back: no float bar, the nav's Agent button drawn", left, JSON.stringify({ left }));
+        if (!left) return steps;
 
         // 6. the palette lists Show Jarvis while hidden; running it brings Jarvis back and clears the setting
         await h.goto("agent");
@@ -64567,7 +64727,7 @@ const jarvisHide = {
             JSON.stringify({ reopened, rows: rowsAfter.slice(0, 6) })
         );
         return steps;
-    },
+    }),
     async teardown(h, ctx) {
         const step = async (what, fn) => {
             try {
@@ -64577,7 +64737,7 @@ const jarvisHide = {
             }
         };
         await step("clear the attention stub", () => h.ev(`globalThis.__wavePetStore?.setAttention([])`));
-        await step("leave float", () => h.ev(`document.querySelector("[data-float-exit]")?.click()`));
+        await step("leave float", () => leaveFloatWindow(h, 12000));
         await step("restore jarvis:hiddenuntil", () => h.rpc("setconfig", { [JARVIS_HIDE_KEY]: ctx.prev ?? null }));
         if (ctx.formSet) {
             await step("restore the form", () => h.ev(restoreStorageKey(HOLO_FORM_KEY, ctx.prevForm)));
@@ -65136,6 +65296,26 @@ async function floatMiniWait(h, expr, ms = 8000) {
     })()`);
 }
 
+// Leaves Float by its own button (data-float-exit: exitFloat, floatstore.ts) and waits until the full window is back: no float
+// bar, and the nav's Agent button drawn (Float's own nav holds only the Translate and note buttons, so a nav that exists is
+// no sign the window left). exitFloat returns at once while another float change is in flight (its `busy`), so a press that
+// lands while the window is still entering Float does nothing: it is asked again every 3 s. A Float folded into Sprout
+// draws no float bar, so no button either: the same exitFloat the button calls is asked for then. True once it is back.
+async function leaveFloatWindow(h, ms = 20000) {
+    const navBack = `[...document.querySelectorAll('nav button:not([data-nav-app]):not([data-nav-translate]):not([data-nav-note])')].some((b) => b.getAttribute("aria-label") === "Agent" || (b.textContent || "").trim() === "Agent")`;
+    for (let waited = 0; waited < ms; waited += 3000) {
+        const pressed = await h.ev(`(() => { const b = document.querySelector("[data-float-exit]"); b?.click(); return !!b; })()`);
+        if (!pressed) {
+            await lookEval(h, `
+                await (await mod("app/view/agents/floatstore.ts")).exitFloat(true);
+                return true;
+            `).catch(() => {});
+        }
+        if (await floatMiniWait(h, `!document.querySelector("[data-float-bar]") && ${navBack}`, 3000)) return true;
+    }
+    return false;
+}
+
 async function floatMiniTermSize(h, blockId) {
     const block = await waveService(h, "object", "GetObject", [`block:${blockId}`]);
     return block?.runtimeopts?.termsize ?? null;
@@ -65654,13 +65834,23 @@ const floatLedgeTabs = {
                 const tabs = [...document.querySelectorAll("[data-float-tab], [data-float-tabs-more]")].map(box);
                 const floor = box(document.querySelector("[data-pet-ledge]"));
                 const usage = box(document.querySelector("[data-float-usage]"));
+                // A tab is as wide as its name (min-w-[56px] max-w-[140px], float-ledge.tsx) and only shrinks when the tabs
+                // overflow, so one with a short name is narrower than the 80px the count rule (sproutroster.ts FLOAT_TAB_MIN)
+                // reckons each tab at, and a long-named one is wider. What the rule keeps is the sum: the tabs average that
+                // much, or every name shows whole (its label's text is not cut by the ellipsis).
+                const tabEls = [...document.querySelectorAll("[data-float-tab]")];
+                const widths = tabEls.map((el) => el.getBoundingClientRect().width);
+                const wholeNames = tabEls.map((el) => { const l = el.querySelector("span.truncate"); return !l || l.scrollWidth <= l.clientWidth + 0.5; });
                 return {
                     fixedHit,
                     transRight: box(document.querySelector('[data-float-fixed="translate"]')).r,
                     tabsLeft: Math.min(...tabs.map((b) => b.l)),
                     tabsRight: Math.max(...tabs.map((b) => b.r)),
-                    tabs: document.querySelectorAll("[data-float-tab]").length,
-                    narrowest: Math.min(...[...document.querySelectorAll("[data-float-tab]")].map((el) => el.getBoundingClientRect().width)),
+                    tabs: tabEls.length,
+                    widths: widths.map((w) => Math.round(w * 10) / 10),
+                    narrowest: Math.min(...widths),
+                    mean: widths.reduce((a, b) => a + b, 0) / (widths.length || 1),
+                    allWhole: wholeNames.every(Boolean),
                     more: document.querySelector("[data-float-tabs-more]")?.textContent ?? null,
                     floorLeft: floor?.l ?? null,
                     usageLeft: usage?.l ?? null,
@@ -65668,9 +65858,11 @@ const floatLedgeTabs = {
             })()`);
             await h.shot(`cdp-shots/float-ledge-tabs-${width}.png`);
             rec(
-                `${i + 2}. at ${width}px the Translate tab keeps its room, every tab is at least 80px (its name reads) and ends before the floor and the usage`,
+                `${i + 2}. at ${width}px the Translate tab keeps its room, no tab is crushed under its 56px minimum, the tabs average at least 80px (the share the count rule gives each) unless every name shows whole, and they end before the floor and the usage`,
                 probe.fixedHit &&
-                    probe.narrowest >= 79.5 &&
+                    probe.tabs > 0 &&
+                    probe.narrowest >= 55.5 &&
+                    (probe.mean >= 79.5 || probe.allWhole) &&
                     probe.tabsLeft >= probe.transRight &&
                     probe.more != null &&
                     probe.floorLeft != null &&
