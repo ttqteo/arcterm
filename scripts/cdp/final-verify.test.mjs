@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -22,6 +22,7 @@ import {
     EXIT_UNVERIFIED,
     acquireBuildSlot,
     buildLockPath,
+    clearOldShots,
     finalManifest,
     finalOutDir,
     copyRunShots,
@@ -38,6 +39,7 @@ import {
     verifyEnv,
     writeFinalManifest,
 } from "./final-verify.mjs";
+import { clearShots, publishShots } from "./finalshots.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./final-verify.mjs", import.meta.url));
@@ -932,5 +934,77 @@ describe("copyRunShots", () => {
         copyRunShots(shots, out);
 
         expect(existsSync(join(out, "cdp-shots", "a.png"))).toBe(true);
+    });
+});
+
+// a Final whose scenarios never ran (the app's page not listed yet, so verify.mjs died on attach) published the tree's
+// cdp-shots/ all the same: an earlier run's, byte for byte, which the engine read as this run's steps
+describe("clearShots", () => {
+    let dir;
+    afterEach(() => {
+        if (dir) rmSync(dir, { recursive: true, force: true });
+        dir = undefined;
+    });
+
+    it("removes an earlier run's manifest and images, so publishing then finds nothing of them", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-clear-"));
+        const shots = join(dir, "cdp-shots");
+        const out = join(dir, "out");
+        mkdirSync(join(shots, "nested"), { recursive: true });
+        mkdirSync(out);
+        for (const f of ["runs.png", "nested/open.png", "index.html"]) writeFileSync(join(shots, f), f);
+        writeFileSync(join(shots, "shots.json"), JSON.stringify([{ name: "runs", files: ["runs.png", "nested/open.png"], steps: [] }]));
+
+        clearShots(shots);
+
+        expect(existsSync(shots)).toBe(false);
+        // this run's own shots land in a fresh dir, and only they are published
+        mkdirSync(shots);
+        writeFileSync(join(shots, "new.png"), "new");
+        writeFileSync(join(shots, "shots.json"), JSON.stringify([{ name: "chat", files: ["new.png"], steps: [] }]));
+        publishShots(shots, out);
+        expect(JSON.parse(readFileSync(join(out, "shots.json"), "utf8"))).toEqual([{ name: "chat", files: ["cdp-shots/new.png"], steps: [] }]);
+        expect(existsSync(join(out, "cdp-shots", "new.png"))).toBe(true);
+        expect(existsSync(join(out, "cdp-shots", "runs.png"))).toBe(false);
+        expect(existsSync(join(out, "cdp-shots", "nested"))).toBe(false);
+    });
+
+    it("does nothing when the dir is absent, and does not make it", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-clear-"));
+        const shots = join(dir, "cdp-shots");
+
+        expect(() => clearShots(shots)).not.toThrow();
+        expect(existsSync(shots)).toBe(false);
+    });
+
+    it("leaves what is beside the dir alone", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-clear-"));
+        const shots = join(dir, "cdp-shots");
+        mkdirSync(shots);
+        writeFileSync(join(shots, "a.png"), "a");
+        writeFileSync(join(dir, "keep.txt"), "x");
+
+        clearShots(shots);
+
+        expect(readFileSync(join(dir, "keep.txt"), "utf8")).toBe("x");
+    });
+});
+
+describe("clearOldShots", () => {
+    it("is null once the dir is cleared", () => {
+        const cleared = [];
+        expect(clearOldShots("cdp-shots", (d) => cleared.push(d))).toBeNull();
+        expect(cleared).toEqual(["cdp-shots"]);
+    });
+
+    // the Final then ends unverified with this as its reason: it cannot tell which shots are its own, and neither carries on
+    // with old ones nor hides the error
+    it("says why when the dir cannot be removed, naming the dir and the error", () => {
+        const why = clearOldShots("cdp-shots", () => {
+            throw Object.assign(new Error("EBUSY: resource busy or locked, rmdir 'cdp-shots'"), { code: "EBUSY" });
+        });
+        expect(why).toContain(resolve("cdp-shots"));
+        expect(why).toContain("EBUSY: resource busy or locked");
+        expect(why).toMatch(/this run's shots could not be told from an earlier run's and no scenario ran$/);
     });
 });
