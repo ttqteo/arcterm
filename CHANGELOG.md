@@ -40,6 +40,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Side chats are tabs now: each `/btw` or private question opens its own tab, `+` starts a new one, and two can be
+  answered at once. Closing a tab keeps its chat: reopen it from the `⌄` menu or from its link in Chat.
+- The side chat (`/btw` and Ask privately) looks like the main Chat: the same text size and spacing, the same message
+  bubble, and the same box with a Send button. The box grows as you type more lines.
 - An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
 - In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
   picked.

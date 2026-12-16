@@ -238,8 +238,9 @@ import { chatTurns, returnsToKeptPlace, turnsFromItem, unreadRuleLabel, unreadTu
 const SENT_FOLD_LINES = 3;
 
 // The agent's prose: 14px on a 1.5 line (Claude Code's; tailwindsetup.css sets its paragraphs 10px apart), and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
-// are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`)
-const PROSE = [
+// are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`). The rail's side chat
+// draws its answers with it too (railaskpane.tsx)
+export const CHAT_PROSE = [
     "text-[14px] leading-[1.5] text-ink-hi",
     "[&_h1]:text-[15px]! [&_h2]:text-[15px]! [&_h3]:text-[15px]! [&_h4]:text-[15px]!",
     "[&_h1]:font-semibold! [&_h2]:font-semibold! [&_h3]:font-semibold! [&_h4]:font-semibold!",
@@ -517,7 +518,7 @@ const ProseText = memo(function ProseText({ text }: { text: string }) {
     const folded = fold != null && !open;
     return (
         <>
-            <CouncilText text={folded ? fold.short : full} className={PROSE} refs commands sections />
+            <CouncilText text={folded ? fold.short : full} className={CHAT_PROSE} refs commands sections />
             {fold != null ? (
                 <button
                     type="button"
@@ -541,7 +542,7 @@ function LiveProseText({ text }: { text: string }) {
         const { clean, marks } = parseMarks(text);
         return withMarks(clean, marks);
     }, [text]);
-    return <CouncilText text={full} className={PROSE} refs commands sections />;
+    return <CouncilText text={full} className={CHAT_PROSE} refs commands sections />;
 }
 
 // the context menu of one bubble: Copy text and Copy conversation, with `initiative` (the text an initiative card opens
@@ -2693,7 +2694,7 @@ export function ChatConversation({
                         itemKey={item.key}
                         model={model}
                         agentTabId={agent?.id ?? null}
-                        proseClass={PROSE}
+                        proseClass={CHAT_PROSE}
                         newestCard={newestCard?.key === item.key ? newestCard.index : null}
                     />
                 ) : (
@@ -3034,7 +3035,7 @@ export function ChatConversation({
                         reply={reply}
                         judgeName={judgeNameOf(pairViews, reply)}
                         model={model}
-                        proseClass={PROSE}
+                        proseClass={CHAT_PROSE}
                     />
                 </div>
             )),
