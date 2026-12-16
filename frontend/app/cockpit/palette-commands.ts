@@ -81,12 +81,16 @@ export interface ExtraDeps {
     // Jarvis is hidden for a while (pethide.ts): only then is there a Show Jarvis row
     jarvisHidden: boolean;
     showJarvis: () => void;
+    // the Consumers panel and the Jobs popover, whose chips the app bar hides in a narrow window (app-bar.tsx)
+    openUsage: () => void;
+    openJobs: () => void;
 }
 
 // The cockpit actions that have no chord to derive from. A drill opens a picker rather than
 // acting, so there is one "Switch theme…" row instead of one row per theme. Reload the window has no chord on
 // purpose: Ctrl+R and F5 reload a pinned app's page, or redraw, never the whole cockpit (pagekeys.rs). Show Jarvis brings
-// a hidden Jarvis back before its time, and is listed only while it is hidden.
+// a hidden Jarvis back before its time, and is listed only while it is hidden. Usage & RAM and Jobs open the panels
+// behind the app bar's status chips, at any width: a narrow window hides those chips.
 export function buildExtraItems(deps: ExtraDeps): CommandItem[] {
     return [
         ...(deps.jarvisHidden
@@ -96,6 +100,8 @@ export function buildExtraItems(deps: ExtraDeps): CommandItem[] {
         { key: "cmd:new-study-agent", title: "New study agent", group: "Global", run: deps.newStudyAgent },
         { key: "cmd:open-tool", title: "Open a tool…", group: "Global", run: deps.openToolPicker },
         { key: "cmd:reload-window", title: "Reload the window", group: "Global", run: deps.reloadWindow },
+        { key: "cmd:usage-ram", title: "Usage & RAM", group: "Global", run: deps.openUsage },
+        { key: "cmd:jobs", title: "Jobs", group: "Global", run: deps.openJobs },
         { key: "cmd:theme", title: "Switch theme…", group: "Appearance", drill: "theme", run: () => {} },
         {
             key: "cmd:resume-brainstorm",
