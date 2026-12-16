@@ -9,9 +9,9 @@ tokens. Never hand-edit generated files (`task generate`). Lint and format only 
 (`npx eslint <paths>`, `npx prettier --check <paths>`), and never run prettier on `scripts/**/*.mjs`. On Windows, a Go
 test runs as `CGO_ENABLED=1 CC="zig cc -target x86_64-windows-gnu" go test …`. Commits carry no attribution trailer.
 
-Task 1 lands the interfaces every other task builds on, and nothing else. After it, four tasks run side by side: the Go
-stamp, the tree model's logic, the ordering consumers, and (after the pure row model) the rendering. The scenario and
-the docs run from the start.
+Task 1 lands the interfaces every other task builds on, and nothing else. After it the Go stamp, the tree model's logic
+and the ordering consumers run side by side, and after the pure row model (Task 3) the rendering and the writes that
+reload it. The scenario and the docs run from the start.
 
 **Spec:** `docs/superpowers/specs/2026-12-16-kael-sync-conductor-tree-row-design.md`
 **Verify:** `node scripts/verify.mjs ./pkg/waveobj/... ./pkg/wshrpc/...`
@@ -40,7 +40,8 @@ are (Task 4 fills them in).
   - Add `depth?: number` to the `lead`, `run`, `worker`, `stage`, `final`, `done` and `queued` variants: the row's own
     level, set only while its run nests under a conductor, left out at the top level. Comment it so.
 - **`runlineagestore.ts`:** add `toggleConductorRunsCollapsed(tabId: string)`, which toggles the conductor's tab id in
-  `treeFoldsAtom`'s `collapsed`, beside `toggleRunCollapsed`.
+  `treeFoldsAtom`'s `collapsed`, beside `toggleRunCollapsed`. `openRunFold`'s comment says it opens any key of
+  `collapsed`, a conductor's tab id too (Task 7 calls it with one).
 
 Acceptance:
 
@@ -70,8 +71,11 @@ Acceptance:
   - the conductor's own run;
   - a run from a worker below it (two levels);
   - the "conductor tab that names no initiative" case, where it is the sent effort's oid.
-- `TestCreateRunConductorOriginLeavesOthersAlone` asserts it is empty for a run from an ordinary tab that sends
-  `--effort` on the same initiative with Autonomous on.
+- `TestCreateRunConductorOriginLeavesOthersAlone` gains a case that asserts it is empty for a person's own Autonomous run
+  on an initiative. The run comes from an ordinary tab and sends `Mode: jarvis.RunMode_Orchestrator`, the `EffortOID`,
+  `ChunkLabel: "a1"` and `Autonomous` true: `createRun` refuses Autonomous on any other mode, and an effort with no
+  chunk. It asserts `Autonomous` and `EffortRef` are set, so the case proves the stamp alone is missing. Give it an
+  initiative of its own (`rcEffort`), since a run holds its chunk (EC-CHUNK-BUSY).
 - `go test ./pkg/wshrpc/wshserver -run '^(TestCreateRunConductorOrigin|TestCreateRunConductorOriginLeavesOthersAlone|TestCreateRunConductorBranch)$'`
   passes.
 
@@ -80,7 +84,7 @@ Acceptance:
 **Model:** sonnet
 **Files:** `frontend/app/view/agents/conductorrowmodel.ts`, `frontend/app/view/agents/conductorrowmodel.test.ts`, `frontend/app/view/agents/conductorsummarystore.ts`
 
-Spec D7 and D8. New files only; nothing imports them until Task 6.
+Spec D7 and D8. New files only; nothing imports them until Tasks 6 and 7.
 
 **`conductorrowmodel.ts`** (pure: no React, no jotai, no RPC). It exports:
 
@@ -151,6 +155,8 @@ Spec D2, D3, D4 and D5. The row fields and `ConductorFold` exist (Task 1); this 
   - Run items whose `run.conductorEffort` names one are held out of the groups. They are laid out after the
     conductor's check rows and before its started agents and waiters, one level deeper than its row: not complete
     first (`runComplete`), then complete, each in tree order.
+  - That holds wherever the conductor's own row is drawn: at the top, under the agent that started it (`pushStarted`) or
+    under the agent it waits on (`pushWaiters`). One helper lays the runs out for all three.
   - Every row of a nested run carries the conductor's folder as its `project` (the spec's D3, as `pushStarted`'s rows
     carry their origin's).
   - They are counted there (`count`, `attn`, `running`) as a top-level run is, folded or not.
@@ -170,6 +176,8 @@ Acceptance:
   - a run on the same initiative with no `conductorEffort` stays top-level;
   - a run whose conductor is not on the roster stays top-level;
   - two conductor tabs for one initiative: only the first holds the runs;
+  - a conductor whose own row is nested holds its runs one level under it: at depth 1 under the agent that started it
+    (`parentTabId`), and at depth 1 under the agent it waits on, its runs' heads are at depth 2 and their workers at 3;
   - a run whose project differs from the conductor's sits and counts in the conductor's folder;
   - folded (collapsed holds the tab id): no run rows, the fold's `attn` counts an asking worker, and the group counts
     are unchanged;
@@ -187,8 +195,12 @@ Spec D6. The tests build their rows by hand, with `depth` set as the spec's D2 d
 - **`treeorder.ts`:**
   - `treeItemKey` returns `undefined` for a `lead` or `run` row with `rowDepth(row) > 0`.
   - `agentItemKeys` maps a nested lead's agent to the item it sits in, as it maps a nested `parent`.
-- **`railblocks.ts`:** `headsItem` answers the same for `lead` and `run` rows at depth > 0. Its comment says it mirrors
-  `treeItemKey`.
+- **`railblocks.ts`:**
+  - `headsItem` answers the same for `lead` and `run` rows at depth > 0. Its comment says it mirrors `treeItemKey`.
+  - `headsPausedRun` is true only for a row that heads its item (`headsItem(r)`). `foldMarks` and `foldedFolderRows` ask
+    it of every row of an item, so without this one paused nested run makes the conductor's whole item a paused run and
+    a fold hides a working conductor. The comment says so. The agents of a paused nested run count by the state they
+    last reported (the spec's D6).
 - **`pinmodel.ts`:** `pinAgentRows` keeps every row of a run nested under a pinned conductor with that conductor.
   - The test is the row's own `depth` field, `r.depth != null && r.depth > 0`, not `rowDepth`. `rowDepth` is already 1
     for a top-level run's nested worker (`agenttreemodel.ts` `rowDepth`, which reads `nested`).
@@ -201,7 +213,11 @@ Acceptance:
   - a nested lead and a nested run row head no item;
   - `agentItemKeys` gives a nested lead the conductor's `agent:<id>` key;
   - `dropTarget` finds no gap between a conductor and its nested run's rows.
-- `railblocks.test.ts`: a folded block keeps a conductor's nested run rows in the conductor's item.
+- `railblocks.test.ts`:
+  - a folded block keeps a conductor's nested run rows in the conductor's item;
+  - a working conductor holding a paused nested run stays drawn in a folded block, in folded Other and in a folded
+    folder (`foldedFolderRows`), and so does an idle one with an unread turn in a folded block and a folded folder;
+  - Other's divider counts no paused run for that item, and still counts a paused run at the top level.
 - `pinmodel.test.ts`:
   - a pinned conductor moves to the top with its nested run's lead, workers and folds;
   - a top-level run's nested extra tab (`nested`, no `depth`) behaves as today.
@@ -236,15 +252,16 @@ beside this task: draw from the row fields and do not depend on its order.
     - the asking badge while folded with `attn` > 0. `AskingBadge` takes only `n` today, so give it the
       `data-conductor-asking` attribute through a prop or a wrapper;
     - the count button (`data-conductor-line`, `openOrPeek(model, { kind: "effort", effortId }, e)` with
-      `stopPropagation`, `title` as D9, a 10px `Check` when done);
+      `stopPropagation`, `title` as D9, a 10px `Check` with `data-conductor-done` when done);
     - in place of the origin chip, the model and the branch.
   - Sets `data-conductor-row` on the row.
   - A brainstorm attached keeps its `BrainstormTreeLine` in place of the count.
   - With no summary yet, the row has the mark and the chip and no count.
-- **Run rows:** `RunRow`, `WorkerRow`, `StageRow`, `FinalRow` and `FoldRow` pad with `levelPad(level)` and draw
-  `<Guides depth={level} />` at `level = depth ?? <today's level>`: 1, or 2 for a nested worker; a `RunRow` at the top
-  is 0. Each carries `data-tree-depth={level}`, and `FoldRow` carries `data-tree-fold="done"` or `"queued"`. A
-  top-level run draws exactly as today.
+- **Run rows:** `RunRow`, `WorkerRow`, `StageRow`, `FinalRow` and `FoldRow` draw `<Guides depth={level} />` at
+  `level = depth ?? <today's level>`: 1, or 2 for a nested worker; a `RunRow` at the top is 0.
+  - With `depth` set they pad with `levelPad(level)` (an inline `paddingLeft`). With none they keep today's padding
+    class, so a top-level run draws exactly as today: a `RunRow`'s `px-[10px]` is not `levelPad(0)`, which is 11.
+  - Each carries `data-tree-depth={level}`, and `FoldRow` carries `data-tree-fold="done"` or `"queued"`.
 
 Acceptance:
 
@@ -256,18 +273,58 @@ Acceptance:
       `[data-tree-fold="queued"][data-tree-depth="2"]`;
     - the person's run at the top;
     - the count's title naming the next chunk;
-  - 2, folded: the runs leave, `1 asking` shows, and unfolding brings them back;
-  - 3, check-in: the word, the wash and the line;
-  - 4, gone.
+  - 2, folded: the runs leave, `1 asking` shows, and unfolding brings them back, the row below sliding both ways;
+  - 4, check-in: the word, the wash and the line;
+  - 5, opened: a click on the count opens the initiative's sheet and leaves the focused agent as it was;
+  - 6, paused: the muted, still mark, the plain count and no word;
+  - 7, finished: the `success` mark, and `D/T chunks done` with its check;
+  - 8, gone.
 - `run-nesting` still passes.
 - `task check:ts` is clean.
 - `npx eslint frontend/app/view/agents/agenttree.tsx` and `npx prettier --check frontend/app/view/agents/agenttree.tsx`
   are clean.
 
-### Task 7: The `conductor-tree` scenario, the changelog and the docs
+### Task 7: The row follows the person's writes, and a link opens the conductor's fold
+**Depends on:** Task 1 (uses `RunInfo.conductorEffort`), Task 3 (uses `loadConductorSummaries`)
+**Model:** sonnet
+**Files:** `frontend/app/view/jarvis/conductorbandview.tsx`, `frontend/app/view/jarvis/attentionrun.ts`, `frontend/app/view/jarvis/attentionrun.test.ts`, `frontend/app/view/jarvis/petactrun.ts`, `frontend/app/view/jarvis/petactrun.test.ts`, `frontend/app/view/jarvis/effortstore.ts`, `frontend/app/view/jarvis/effortstore.test.ts`, `frontend/app/view/agents/runopen.ts`, `frontend/app/view/agents/runopen.test.ts`
+
+Spec D4's last point and D7's list of writes.
+
+- **Reload the summaries.** An idle conductor starts no turn when the person pauses it, merges its branch or edits a chunk,
+  so `conductorReloadKey` does not change and the row would keep its old mark and count. Call
+  `void loadConductorSummaries()` right beside the `void loadBriefingAsync()` that follows each write, and say in the
+  comment there that the Agent tree's conductor row reads it:
+  - `conductorbandview.tsx` `readAgain`;
+  - `attentionrun.ts` `call`: the `conductor-keep-going` / `-resume` / `-ack` / `-stop` case and the `conductor-merge` case;
+  - `petactrun.ts`: the `conductor` case and the `merge` case;
+  - `effortstore.ts` `mutateEffort`.
+
+  Where a refused act reloads no briefing today, it reloads no summaries either.
+- **`runopen.ts` `openRunFromAgent`:** when the run in the lineage (`runs[runId]`) has a `conductorEffort`, call
+  `openRunFold(a.id)` for every roster agent with `conductor` and that `effortId`, beside `openRunFold(runId)`. Opening the
+  fold of a tab that holds no runs changes nothing. A run with no tab in the tree still opens in Jarvis and opens no fold.
+
+Acceptance:
+
+- `attentionrun.test.ts` and `petactrun.test.ts`: each conductor act and the Merge, landed and held, load the summaries once;
+  a refused act, and an act that is no conductor's, load none.
+- `effortstore.test.ts`: an edit of an initiative loads the summaries once.
+- `runopen.test.ts` (new; it mocks `./runlineagestore` and `@/app/view/jarvis/openref`):
+  - a run under a conductor opens its own fold and the fold of that initiative's conductor, then selects the lead;
+  - another initiative's conductor, and an agent on the same initiative that is no conductor, stay as they were;
+  - a run with no `conductorEffort` opens its own fold only;
+  - a run with no tab in the tree opens no fold and goes to Jarvis.
+- `npx vitest run frontend/app/view/jarvis/attentionrun.test.ts frontend/app/view/jarvis/petactrun.test.ts frontend/app/view/jarvis/effortstore.test.ts frontend/app/view/agents/runopen.test.ts`
+  passes.
+- `task check:ts` is clean.
+- The `conductor-tree` scenario's steps pass in the Final: 3, linked (the link opens the fold and the lead's row is drawn
+  and focused), and 6, paused (a Pause on the band changes the row with no other reload).
+
+### Task 8: The `conductor-tree` scenario, the changelog and the docs
 **Depends on:** none
 **Model:** sonnet
-**Files:** `scripts/cdp/scenarios-conductor-tree.mjs`, `scripts/cdp/scenarios.mjs`, `CHANGELOG.md`, `docs/guide/jarvis.md`, `docs/hand-checks.md`, `docs/hand-checks-17.md`
+**Files:** `scripts/cdp/scenarios-conductor-tree.mjs`, `scripts/cdp/scenarios.mjs`, `CHANGELOG.md`, `docs/guide/jarvis.md`
 
 Spec D11, the DOM contract and "The scenario `conductor-tree`". You run no CDP (an Arc run's agent does not): write
 the scenario from the contract, check it with `node --check`, and the Final runs it.
@@ -280,13 +337,17 @@ page's object cache, `polishWaitFor`, shots under `cdp-shots/conductor-tree-…`
 - **Fixture:** two initiatives, each with a seeded conductor record:
   - A is handed off, driving, with chunks of which some are done (`effortmutate` status ops) and an active one;
   - B is at its check-in (`checkin: true`, a `baseline` and enough chunks for a `chunktotal` above it).
-- **Roster:**
+- **Roster**, in this order, all in one project, so the list (By project, as `verify.mjs` pins it) draws A's item first and
+  the rest below it: A's conductor, B's conductor, the person's run, then the runs' other agents:
   - a conductor row for each, with `conductor: true` and `effortId`;
   - for A, three runs with `conductoreffort` = A's bare oid:
     - two with lead tabs and workers;
     - one with workers only;
     - one of the three complete, with done tasks so its `done` fold shows;
     - one unfinished with tasks still to start, so its `queued` fold shows;
+    - the lead of one unfinished run is a real tab with nothing running in it (`AC.tabFixtures`' `makeTab`, as
+      `scenarios-conductor-card.mjs` makes its conductor's), its row carrying that tab's id and `blockId`: step 3's link
+      selects only a tab with a terminal. The other fixture agents carry no block, so no terminal resyncs;
   - a person's run on A with no `conductoreffort`;
   - one of A's run workers asking.
 - **Runs and dags:** seed the run, child-run and dag objects into the page's object cache the way `lineageOf`
@@ -294,10 +355,23 @@ page's object cache, `polishWaitFor`, shots under `cdp-shots/conductor-tree-…`
   seed dags there and show how.
 - **Summaries:** after seeding, call `loadConductorSummaries()` from `app/view/agents/conductorsummarystore.ts`
   through the page lib's `mod()`, then wait for the rows.
-- **Steps:** the spec's 1 to 4, each with its shot, asserting through the DOM contract's selectors only. Step 1
-  includes the nested `done` and `queued` folds at depth 2.
-- **Teardown:** restores the roster and deletes both initiatives. A run that stopped half way left initiatives behind:
-  arrange deletes any with the scenario's titles first.
+- **Steps:** the spec's 1 to 8, each with its shot, asserting through the DOM contract's selectors. What the contract does
+  not hold is read from the app: the focused agent and the surface off `agentsModel()` (`readLanding` in
+  `scenarios-conductor-band.mjs`), and the sheet and its band by that file's selectors.
+  - Step 1 includes the nested `done` and `queued` folds at depth 2.
+  - Step 2 samples the fold's motion with `scripts/cdp/surfaces-spring/springprobe.mjs`: `startSampler` on the person's
+    run's row (a top-level row below A's item), the press on the runs chip, then `readSampler`. `between(samples, "top")`
+    and `singleCopy(samples)` hold for the fold, and again for the unfold. Let the first sample window end before the
+    second press. A failed check's detail gives the first and last `top` and the number of frames.
+  - Step 3 calls `openRunFromAgent(agentsModel(), <run id>)` from `app/view/agents/runopen.ts` through `mod()`.
+  - Step 5 presses the count and waits for the sheet with A's title; the focused agent is still step 3's lead.
+  - Step 6 presses Pause on the open sheet's band, waits for the server's record to hold `pausedts` (`effortget`), shows
+    the Agent surface (`h.goto("agent")`) and waits for the muted mark. It must not call `loadConductorSummaries()`: the
+    step proves the act reloads the row (Task 7).
+  - Step 7 seeds A's record again with `finished: true` on the main landing and no `pausedts`, then calls
+    `loadConductorSummaries()`.
+- **Teardown:** restores the roster, closes the real tab (`closeTabs`) and deletes both initiatives. A run that stopped
+  half way left initiatives behind: arrange deletes any with the scenario's titles first.
 - **Registry:** register it in `scripts/cdp/scenarios.mjs` beside `conductorCardScenarios`, as
   `...conductorTreeScenarios(JARVIS_KIT)`.
 
@@ -308,10 +382,7 @@ page's object cache, `polishWaitFor`, shots under `cdp-shots/conductor-tree-…`
   folds them, and the initiative's chunk count).
 - `docs/guide/jarvis.md`: add the Agent tree row to the "Hàng, band và thẻ agent" bullet, in Vietnamese as the guide
   is: the conductor's runs sit under its row, the runs chip folds them, and the chunk count opens the initiative.
-- `docs/hand-checks.md`: under `## 2026-12-16` (open it if the top day is older), add one `- [ ] (arcterm)` line:
-  fold and unfold a real conductor's runs, and the rows fold on the tree's motion while the chip's chevron turns.
-  This is the one thing the Final's end-state screenshots cannot show. The file was trimmed to about 250 lines on
-  2026-12-16, so nothing moves to `docs/hand-checks-17.md` unless this edit takes it past 400 lines (its "Parts" rule).
+- `docs/hand-checks.md` gets no line: step 2 samples the fold's motion, so nothing is left for a person to watch.
 
 Acceptance:
 
@@ -319,4 +390,4 @@ Acceptance:
 - `node -e "import('./scripts/cdp/scenarios.mjs').then(({ SCENARIOS }) => process.exit(SCENARIOS.some((s) => s.name === 'conductor-tree') ? 0 : 1))"`
   exits 0.
 - `npx vitest run frontend/app/cockpit/whatsnew.test.ts` passes. It is the test that parses `CHANGELOG.md`.
-- The scenario's four steps are what the Final runs (Task 6 draws them).
+- The scenario's eight steps are what the Final runs (Tasks 6 and 7 build what they read).

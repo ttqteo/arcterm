@@ -102,6 +102,10 @@ Each call is the lead's (the run is autonomous); the why is under it.
 - Folded, the conductor's row shows `N asking` (`AskingBadge`) beside the chip when `attn` > 0.
 - The workers it started (`wsh agents start`) keep nesting under it as main nests any agent's workers, with no fold.
   Kael's chip fallback (`N agents` with no runs) is not taken: with no runs there is no chip.
+- A link that opens a run in the tree opens this fold too. `openRunFromAgent` (`runopen.ts`: Chat's run card, a
+  brainstorm's line, its pane's Open run) unfolds the run and selects its lead so the row shows. For a run with a
+  `conductorEffort` it first opens the fold of every conductor tab in the roster on that initiative, or the row would
+  stay hidden under the folded conductor. `openRunFold` does it: it takes any key of `collapsed`.
 
 **D5. Kael's landed fold is not taken.**
 
@@ -116,6 +120,13 @@ fold already folds its finished rows.
   blocks.
 - `agentItemKeys` maps a nested lead's agent to the conductor's item.
 - `railblocks.ts` `headsItem` gives the same answer as `treeItemKey`.
+- `railblocks.ts` `headsPausedRun` is true only for a row that heads its item (`headsItem`). `foldMarks` and
+  `foldedFolderRows` ask it of every row of an item, so without this one paused nested run would make the conductor's
+  whole item a paused run: a folded block, Other or a folded folder would hide a working or unread conductor, and
+  Other would count the item as a paused run.
+  - So a conductor's item is judged as any agent's item, whatever its runs' status. The agents of a paused nested run
+    count by the state they last reported, so one that still reads `working` keeps the item drawn: a fold shows too
+    much there, never too little.
 - `pinmodel.ts` `pinAgentRows` keeps every row of a nested run with its conductor, so a pinned conductor moves to the
   top with its runs.
 
@@ -127,6 +138,13 @@ fold already folds its finished rows.
   (its `state` enters or leaves `working`). The conductor writes chunk statuses, notes and new chunks in its turns, and
   the engine never ticks a chunk on its own (`Run.EffortRef` is advisory), so a turn's end is when the count moves.
 - The key that decides a reload is pure: `conductorReloadKey(agents)` in `conductorrowmodel.ts`.
+- The person's own writes start no turn of an idle conductor (a Pause, an Acknowledge, the final Merge, a chunk edited
+  in the tracker), so the key does not see them. Each place that writes an initiative's record and then reloads the
+  briefing (`loadBriefingAsync`) calls `loadConductorSummaries()` beside it:
+  - `conductorbandview.tsx` `readAgain`, after every act of the band, its Merge and a refused act included;
+  - `attentionrun.ts`, the conductor acts and the Merge of the Waiting list and the Needs-you strip;
+  - `petactrun.ts`, the same acts from the creature's peek;
+  - `effortstore.ts` `mutateEffort`, the person's edits of an initiative and its chunks.
 - A failed load logs and keeps the last summaries; it is never silently dropped.
 - Why not the briefing, which the Cockpit card's `conductorLine` reads:
   - it is `JarvisStateCommand`, a walk of every ledger measured at about 14 s on a warm corpus;
@@ -198,8 +216,10 @@ agent.state === "working" }`; and `live` from the fold. Output:
 **D10. Nested run rows draw at their `depth`.**
 
 - `lead` rows pass `rowDepth(r)` to `ParentRow`, which already pads and draws guides by depth.
-- `RunRow`, `WorkerRow`, `StageRow`, `FinalRow` and `FoldRow` (done and queued) pad with `levelPad(level)` and draw
-  `<Guides depth={level}>` at `level = r.depth ?? <today's fixed level>`.
+- `RunRow`, `WorkerRow`, `StageRow`, `FinalRow` and `FoldRow` (done and queued) draw `<Guides depth={level}>` at
+  `level = r.depth ?? <today's fixed level>`. With `depth` set they pad with `levelPad(level)`; with none they keep the
+  padding class they have today, so a top-level run draws as it did. A top-level `RunRow` is `px-[10px]` while
+  `levelPad(0)` is 11, so padding it by level would move it 1px.
 - Each of those rows carries `data-tree-depth={level}`.
 - The terminal stack is untouched: this is the tree only (AGENTS.md, Agent surface rules).
 
@@ -223,6 +243,7 @@ agent.state === "working" }`; and `live` from the fold. Output:
 | the runs chip | the row's `button[aria-label="Hide runs"]` (open) or `"Show runs"` (folded), `aria-expanded`, `title` `N runs` |
 | the asking badge | the row's `[data-conductor-asking]`, text `N asking` (`AskingBadge` takes only `n` today: it gains the attribute through a prop or a wrapper) |
 | the count | the row's `button[data-conductor-line]`, its text the line, its `title` as D9 |
+| the finished check | `svg[data-conductor-done]` inside the count, only when done |
 | the word | the row's `[data-conductor-word]`, text `check-in` |
 | the check-in wash | `asking-tint` in the row's class |
 | a nested lead | `[data-agent-row="<lead tab>"][data-tree-depth="1"]` |
@@ -232,7 +253,10 @@ agent.state === "working" }`; and `live` from the fold. Output:
 
 ## The scenario `conductor-tree`
 
-The steps, each with a screenshot:
+The list is in By project, as `verify.mjs` pins it for every scenario, so every fixture row sits in one folder in the
+roster's order: the first initiative's conductor, the second's, then the person's run. The lead of one of the first
+conductor's unfinished runs is a real tab with nothing running in it (`agent-page-fixtures.mjs` `tabFixtures`), since a
+link to a run selects only a tab with a terminal. The steps, each with a screenshot:
 
 1. **Nested.**
    - The conductor's row is drawn with the compass, the runs chip reading `3 runs` (its title) and the count reading
@@ -250,11 +274,24 @@ The steps, each with a screenshot:
    - The runs chip folds the runs: the nested rows leave the tree and the chip's label becomes `Show runs`.
    - A worker under one of the runs is asking, so the row shows `1 asking`.
    - Unfolding brings the rows back.
-3. **Check-in.**
+   - Both ways move: the person's run, a top-level row below the conductor's item, is sampled on every animation frame
+     of the fold and of the unfold (`surfaces-spring/springprobe.mjs`), and its `top` passes through values strictly
+     between the two ends.
+3. **Linked.** With the runs folded again, `openRunFromAgent` (what Chat's run card calls) on the run whose lead is the
+   real tab opens the fold: the lead's row is drawn at depth 1 and is the focused agent (`focusIdAtom`).
+4. **Check-in.**
    - The second initiative's conductor (record seeded with `checkin`) reads `check-in`, has the asking wash and its
      count line reads `plan grew from <baseline> to <chunktotal> chunks`.
    - The first conductor shows no word.
-4. **Gone.** With the conductor's tab gone from the roster, its runs are top-level rows at depth 0.
+5. **Opened.** A click on the first conductor's count opens the initiative: the cockpit shows Jarvis with the
+   initiative's sheet (`[data-jarvis-brief-sheet="effort"]`) under its title. The focused agent is still step 3's lead, so
+   the click did not select the row.
+6. **Paused.** Pause on that sheet's band (`[data-conductor-control="pause"]`) is pressed, then the Agent surface is shown
+   again. The first conductor's mark is `muted` and does not pulse, its count still reads `D/T chunks` and it shows no
+   word. The scenario does not load the summaries itself here: the row follows the act on its own (D7).
+7. **Finished.** With the record seeded again as `finished` on the main landing and the summaries loaded, the mark is
+   `success` and the count reads `D/T chunks done` with its check.
+8. **Gone.** With the conductor's tab gone from the roster, its runs are top-level rows at depth 0.
 
 ## Checks
 
@@ -263,16 +300,19 @@ The steps, each with a screenshot:
   - a worker's run;
   - a conductor tab that names no initiative, where it is the sent effort.
 
-  `TestCreateRunConductorOriginLeavesOthersAlone` checks that a person's run with `--effort` on the same initiative and
-  Autonomous on has none.
+  `TestCreateRunConductorOriginLeavesOthersAlone` checks that a person's orchestrator run on a chunk of the same
+  initiative, Autonomous on, has none.
 - **Vitest:**
   - `runlineage.test.ts`: `conductorEffort` read off the lead run.
   - `agenttreemodel.test.ts`: the nesting, the order, the fold, the counts and the depths.
   - `conductorrowmodel.test.ts`: every row of the D8 table, and `conductorReloadKey`.
   - `treeorder.test.ts`, `railblocks.test.ts`, `pinmodel.test.ts` and `flatlist.test.ts`: D6.
+  - `runopen.test.ts`: D4's link to a nested run.
+  - `attentionrun.test.ts`, `petactrun.test.ts` and `effortstore.test.ts`: D7's reloads after the person's writes. The
+    band's `readAgain` is in a component with no test beside it; it is the same one call.
 - **Live:** the Final runs `conductor-tree` and `run-nesting` (the nesting rules it shares).
-- **By hand** (`docs/hand-checks.md`): the fold's motion on a real conductor, the one thing the Final's end-state
-  screenshots cannot show. A real conductor's runs nesting is covered by the Go stamp test and the scenario.
+- **By hand:** nothing. Step 2 samples the fold's motion, and a real conductor's runs nesting is covered by the Go stamp
+  test and the scenario.
 
 ## Docs
 
