@@ -74,6 +74,18 @@ describe("treeItemKey", () => {
         const row = { kind: "parked", project: "p", parked: { id: "pk1" } } as never;
         expect(treeItemKey(row)).toBe("parked:pk1");
     });
+    it("gives no key to a lead or a lead-less run nested under a conductor, and keys one at depth 0 or with none", () => {
+        const lead = (extra: object) =>
+            ({ kind: "lead", agent: vm("l"), project: "p", run, open: true, live: 0, ...extra }) as ProjectTreeRow;
+        const bare = (extra: object) =>
+            ({ kind: "run", project: "p", run, open: true, live: 0, ...extra }) as ProjectTreeRow;
+        expect(treeItemKey(lead({ depth: 1 }))).toBeUndefined();
+        expect(treeItemKey(lead({ depth: 2 }))).toBeUndefined();
+        expect(treeItemKey(bare({ depth: 1 }))).toBeUndefined();
+        expect(treeItemKey(lead({ depth: 0 }))).toBe("run:r1");
+        expect(treeItemKey(lead({}))).toBe("run:r1");
+        expect(treeItemKey(bare({}))).toBe("run:r1");
+    });
     it("gives no key to a row that belongs to an item", () => {
         expect(treeItemKey(parent("a", "p", { depth: 1 }))).toBeUndefined();
         expect(treeItemKey(parent("a", "p", { nested: true }))).toBeUndefined();
@@ -159,6 +171,38 @@ describe("agentItemKeys", () => {
         const rows = [parent("a"), group("thesis"), parent("x", "thesis", { depth: 1 })];
         expect(agentItemKeys(rows).has("x")).toBe(false);
     });
+    it("maps a nested run's lead to its conductor's item, as it maps a nested agent", () => {
+        const nestedLead = (id: string, runId: string) =>
+            ({
+                kind: "lead",
+                agent: vm(id),
+                project: "arcterm",
+                run: { ...(run as object), runId },
+                open: true,
+                live: 0,
+                depth: 1,
+            }) as ProjectTreeRow;
+        const rows = [
+            parent("cond"),
+            nestedLead("l1", "r1"),
+            parent("w1", "arcterm", { depth: 2 }),
+            nestedLead("l2", "r2"),
+            parent("next"),
+            nestedLead("l3", "r3"),
+        ];
+        expect(agentItemKeys(rows)).toEqual(
+            new Map([
+                ["cond", "agent:cond"],
+                ["l1", "agent:cond"],
+                ["w1", "agent:cond"],
+                ["l2", "agent:cond"],
+                ["next", "agent:next"],
+                ["l3", "agent:next"],
+            ])
+        );
+        // a nested lead after a group row has no item to sit in
+        expect(agentItemKeys([parent("cond"), group("thesis"), nestedLead("x", "r9")]).has("x")).toBe(false);
+    });
 });
 
 describe("bumpKey", () => {
@@ -239,6 +283,20 @@ describe("orderAnchors", () => {
         const anchors = orderAnchors(rows);
         expect(anchors.get("board:thesis/new")).toBeUndefined();
         expect(anchors.get("agent:x")).toEqual(["agent:n"]);
+    });
+    it("a conductor's item holds no run key of its nested runs: they are no item of their own", () => {
+        const nestedLead = {
+            kind: "lead",
+            agent: vm("l"),
+            project: "arcterm",
+            run,
+            open: true,
+            live: 0,
+            depth: 1,
+        } as ProjectTreeRow;
+        const anchors = orderAnchors([parent("cond"), nestedLead, parent("w", "arcterm", { depth: 2 })]);
+        expect([...anchors.keys()]).toEqual(["agent:cond"]);
+        expect(anchors.get("agent:cond")).toEqual(["agent:w"]);
     });
 });
 
@@ -321,6 +379,28 @@ describe("dropTarget", () => {
         const worker = { kind: "worker", agent: vm("w"), project: "arcterm", run, task: {} } as never;
         expect(dropTarget([lead, worker, worker], 1, none)).toBeNull();
         expect(dropTarget([lead, worker, worker], 2, none)).toBeNull();
+    });
+    it("finds no gap between a conductor and the rows of the runs nested under it", () => {
+        const conductor = parent("cond");
+        const nestedLead = {
+            kind: "lead",
+            agent: vm("l"),
+            project: "arcterm",
+            run,
+            open: true,
+            live: 1,
+            depth: 1,
+        } as ProjectTreeRow;
+        const nestedWorker = { kind: "worker", agent: vm("w"), project: "arcterm", run, task: {}, depth: 2 } as never;
+        const nestedRun = { kind: "run", project: "arcterm", run, open: true, live: 0, depth: 1 } as ProjectTreeRow;
+        const rows = [conductor, nestedLead, nestedWorker, nestedRun, nestedWorker, parent("next")];
+        for (let i = 1; i <= 4; i++) {
+            expect(dropTarget(rows, i, none)).toBeNull();
+        }
+        // the gap under the whole item reads the conductor as the item above, not a nested run
+        expect(dropTarget(rows, 5, none)).toMatchObject({ before: "agent:next", after: "agent:cond" });
+        expect(dropTarget(rows, rows.length, none)).toMatchObject({ before: null, after: "agent:next" });
+        expect(dropTarget(rows.slice(0, 5), 5, none)).toMatchObject({ before: null, after: "agent:cond" });
     });
     it("reads the gap after the last item, past its rows", () => {
         const lead = { kind: "lead", agent: vm("l"), project: "arcterm", run, open: true, live: 1 } as ProjectTreeRow;

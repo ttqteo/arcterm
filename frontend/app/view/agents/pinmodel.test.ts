@@ -144,6 +144,100 @@ describe("pinAgentRows", () => {
         expect(ids(pinAgentRows(rows, new Set(["n", "lead"])))).toEqual(["lead", "a", "n", "b"]);
     });
 
+    describe("with runs nested under a conductor", () => {
+        const run = { runId: "r" } as never;
+        // a nested run's rows carry the `depth` the tree gives them: the head one level under the conductor's row
+        const nestedLead = (id: string, depth = 1): Row => ({
+            kind: "lead",
+            agent: vm(id),
+            project: "p",
+            run,
+            open: true,
+            live: 1,
+            depth,
+        });
+        const nestedRun = (depth = 1): Row => ({ kind: "run", project: "p", run, open: true, live: 0, depth });
+        const nestedWorker = (id: string, depth = 2): Row => ({
+            kind: "worker",
+            agent: vm(id),
+            project: "p",
+            run,
+            task: { id } as never,
+            depth,
+        });
+        const nestedFold = (kind: "done" | "queued", depth = 2): Row =>
+            kind === "done"
+                ? { kind, project: "p", run, count: 1, stages: 0, failed: 0, open: false, depth }
+                : { kind, project: "p", run, count: 1, open: false, depth };
+        const nestedFinal = (depth = 2): Row => ({ kind: "final", project: "p", run, depth });
+
+        it("moves a pinned conductor to the top with every row of its nested runs: lead, workers and folds", () => {
+            const rows = [
+                parent("a"),
+                parent("cond"),
+                check("cond-check"),
+                nestedLead("l1"),
+                nestedWorker("w1"),
+                nestedFold("done"),
+                nestedFold("queued"),
+                nestedFinal(),
+                nestedRun(),
+                nestedWorker("w2", 3),
+                parent("cond-worker", 1),
+                parent("b"),
+            ];
+            expect(ids(pinAgentRows(rows, new Set(["cond"])))).toEqual([
+                "cond",
+                "cond-check",
+                "l1",
+                "w1",
+                "done",
+                "queued",
+                "final",
+                "run",
+                "w2",
+                "cond-worker",
+                "a",
+                "b",
+            ]);
+        });
+
+        it("keeps the pinned conductors in the order they had, each with its own runs", () => {
+            const rows = [parent("a"), parent("c1"), nestedLead("l1"), parent("c2"), nestedLead("l2"), nestedRun()];
+            expect(ids(pinAgentRows(rows, new Set(["c2", "c1"])))).toEqual(["c1", "l1", "c2", "l2", "run", "a"]);
+        });
+
+        it("leaves a conductor's nested runs under it when the conductor is not pinned", () => {
+            const rows = [parent("a"), parent("cond"), nestedLead("l1"), nestedWorker("w1"), parent("p")];
+            expect(ids(pinAgentRows(rows, new Set(["p"])))).toEqual(["p", "a", "cond", "l1", "w1"]);
+        });
+
+        it("keeps a top-level run's nested extra tab as it was: `nested` with no `depth` moves nothing", () => {
+            const extra: Row = {
+                kind: "worker",
+                agent: vm("extra"),
+                project: "p",
+                run,
+                task: { id: "t" } as never,
+                nested: true,
+            };
+            const top: Row = { kind: "lead", agent: vm("lead"), project: "p", run, open: true, live: 1 };
+            const topWorker: Row = { kind: "worker", agent: vm("tw"), project: "p", run, task: { id: "t" } as never };
+            const rows = [parent("a"), top, topWorker, extra, parent("pin"), parent("pin-waiter", 1)];
+            // the run's rows never move, nested extra tab included; the pinned agent goes up with its waiter
+            expect(ids(pinAgentRows(rows, new Set(["pin"])))).toEqual([
+                "pin",
+                "pin-waiter",
+                "a",
+                "lead",
+                "tw",
+                "extra",
+            ]);
+            // and a pinned run's lead is no pin that moves, as before
+            expect(ids(pinAgentRows(rows, new Set(["lead"])))).toEqual(ids(rows));
+        });
+    });
+
     it("returns the rows as they were with nothing pinned", () => {
         const rows = [parent("a"), parent("b")];
         expect(pinAgentRows(rows, new Set())).toEqual(rows);

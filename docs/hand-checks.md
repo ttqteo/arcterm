@@ -24,6 +24,15 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-17
+- [ ] (arcterm) **A conductor's count line opens and folds on the tree's reveal** (`agenttree.tsx` `ParentRow`, the
+  `AnimatePresence` over `ConductorCount`, `composerReveal`; the CDP scenario `conductor-tree` steps 1 and 8 check the
+  end states, written in an Arc run that ran no CDP, so the motion was never watched). In the Agent tree with a
+  conductor on the roster, reload the app: when its summary loads, the count line (`2/6 chunks`) opens under the runs
+  chip with the rows below sliding down with it, not from under it. Give that conductor's tab a kickoff brainstorm and
+  press Hand off: the brainstorm's line leaves the second line and the count line opens under it the same way. A
+  kickoff opening on a conductor folds the count line shut. Under reduced motion each of these happens at once.
+
 ## 2026-12-16
 - [ ] (arcterm) **Sprout steps on his own again** (`onscreen.ts` `followOnScreen`, `petview.tsx`; unit tests only, the CDP run
   has no app for it). Settings → Jarvis → Form → Character, with an agent's terminal on Agent: Sprout walks along the
