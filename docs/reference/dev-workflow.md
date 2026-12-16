@@ -317,6 +317,9 @@ over with `wsh jarvis dag submit --plan`) follow `jarvis.PlanFormat` (`pkg/jarvi
   and under 10 frames a second it stops with that reason, unverified (`scripts/cdp/drawrate.mjs`). It saves its
   manifest into `ARC_FINAL_OUT` before and after each scenario, so a Final stopped at its 30 minutes still says which
   scenarios passed, failed, ran last or were never reached.
+  CDP can answer before the app's page is listed: `verify.mjs` waits for it up to `LOAD_WAIT_MS` (`attach`'s `waitMs`),
+  and a page never listed ends unverified. A Final first clears the tree's `cdp-shots/`, so a run that never started
+  reports none of an earlier run's steps; shots a hand run left there go with it.
 - **Scenarios:** name a scenario (`scripts/cdp/scenarios.mjs`) for each UI the plan changes, and have each task that
   builds a view, visual state or interaction name the step that shows it, adding the step if none does (opening the
   surface it sits on does not count; with a Prototype, every board in its folder needs one). Final starts its own dev
