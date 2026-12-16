@@ -14,6 +14,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { sayIfOverCapacity } from "@/app/view/jarvis/petcapacity";
 import { fireAndForget } from "@/util/util";
 import { atom, type PrimitiveAtom } from "jotai";
+import { sendDagAction } from "../orchestrate/dagsend";
 import { leadRuntimes, normalizeProfileOverrideRoute, normalizeRoute, resolveEffectiveRoute } from "./route";
 import { harnessesAtom, harnessPreferenceAtom, loadHarnesses } from "./harnessstore";
 
@@ -219,12 +220,7 @@ export function endFinalStage(
 // rerunFinalStage runs a run's failed final stage again in the same round, for a failure outside the code that the
 // human fixed; the engine tells the lead to drop its fix plan.
 export function rerunFinalStage(channelId: string, runId: string): Promise<void> {
-    return RpcApi.DagActionCommand(TabRpcClient, {
-        channelid: channelId,
-        runid: runId,
-        taskid: "",
-        action: "final-rerun",
-    });
+    return sendDagAction({ channelid: channelId, runid: runId, taskid: "", action: "final-rerun" });
 }
 
 // Cancel a run, confirming first when it has live workers (goal: never silently stop running agents).

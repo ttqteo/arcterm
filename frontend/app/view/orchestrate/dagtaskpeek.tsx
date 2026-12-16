@@ -37,6 +37,14 @@ import {
     PEEK_BTN_PRIMARY,
     type PeekPlace,
 } from "./dagpeekcard";
+import {
+    DAG_ACTION_TIMEOUT_MS,
+    dagButtonLabel,
+    dagPendingAtom,
+    dagPendingKey,
+    sendDagAction,
+    whileDagPending,
+} from "./dagsend";
 import { dagActionError, dagActionRoute, routeSourceLabel, type DagViewNode } from "./dagstore";
 import { escalatePayload } from "./escalate";
 import { TaskModelPick } from "./modelpicksview";
@@ -68,6 +76,7 @@ export function DagTaskPeek({
     const [escalating, setEscalating] = useState(false);
     const [escalateRoute, setEscalateRoute] = useState<RoutePin | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
+    const pending = useAtomValue(dagPendingAtom)[dagPendingKey(group.runid, task.id)];
     const agentsCtx = useAtomValue(dagModalAgentsContextAtom);
     const childRun = useAtomValue<Run | undefined>(
         (task.runid ? runAtom(task.runid) : NO_RUN_ATOM) as Atom<Run | undefined>
@@ -149,10 +158,11 @@ export function DagTaskPeek({
                     type="button"
                     data-dag-peek-action={a.action}
                     aria-expanded={a.picker ? escalating : undefined}
+                    disabled={pending != null}
                     onClick={() => onAction(a)}
-                    className={actionClass(a, escalating)}
+                    className={cn(actionClass(a, escalating), "disabled:cursor-default disabled:opacity-60")}
                 >
-                    {a.label}
+                    {dagButtonLabel(a.action, a.label, pending)}
                 </button>
             ))}
             hint={HINT}
@@ -424,7 +434,9 @@ const NO_TICK_ATOM = atom(0);
 
 // runEscalate re-queues a failed/stalled task on the exact model the human picked; one judged hop.
 function runEscalate(group: TaskGroup, view: DagViewNode, route: RoutePin) {
-    return RpcApi.DagActionCommand(TabRpcClient, escalatePayload(group.channelid, group.runid, view.id, route));
+    return whileDagPending(group.runid, view.id, "escalate", () =>
+        sendDagAction(escalatePayload(group.channelid, group.runid, view.id, route))
+    );
 }
 
 // runAction dispatches the task's action to the dag commands; the resulting waveobj update re-derives the
@@ -432,16 +444,18 @@ function runEscalate(group: TaskGroup, view: DagViewNode, route: RoutePin) {
 // re-runs a failed Verify after their fix; the remaining actions go through the engine's dag action RPC.
 // escalate is never sent from here: it opens the picker before this is called.
 function runAction(group: TaskGroup, view: DagViewNode, action: string) {
-    const data = { channelid: group.channelid, runid: group.runid, taskid: view.id, action };
-    const mergeData = { channelid: group.channelid, runid: group.runid, taskid: view.id };
-    switch (dagActionRoute(action)) {
-        case "merge":
-            return RpcApi.DagMergeCommand(TabRpcClient, mergeData);
-        case "continue":
-            return RpcApi.DagMergeContinueCommand(TabRpcClient, mergeData);
-        default:
-            return RpcApi.DagActionCommand(TabRpcClient, data);
-    }
+    const data = { channelid: group.channelid, runid: group.runid, taskid: view.id };
+    const opts = { timeout: DAG_ACTION_TIMEOUT_MS };
+    return whileDagPending(group.runid, view.id, action, () => {
+        switch (dagActionRoute(action)) {
+            case "merge":
+                return RpcApi.DagMergeCommand(TabRpcClient, data, opts);
+            case "continue":
+                return RpcApi.DagMergeContinueCommand(TabRpcClient, data, opts);
+            default:
+                return sendDagAction({ ...data, action });
+        }
+    });
 }
 
 // openTaskFromGraph opens a task's worker from a double-click or Enter, to the same place the peek's button

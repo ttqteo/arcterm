@@ -16,6 +16,7 @@ import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
 import { ArrowRight, Check, ChevronDown, ChevronRight, Network, SquareTerminal, Workflow } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { dagButtonLabel, dagPendingAtom, dagPendingKey } from "../orchestrate/dagsend";
 import { AgentComposer } from "./agentcomposer";
 import { entriesToShow } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
@@ -79,6 +80,8 @@ const BTN =
     "h-[23px] shrink-0 cursor-pointer rounded-[6px] border border-edge-mid bg-transparent px-[9px] text-[11.5px] font-medium text-secondary hover:border-edge-strong";
 const ROW_BTN =
     "flex h-6 cursor-pointer items-center gap-1.5 rounded-[6px] border border-edge-strong bg-transparent pl-1.5 pr-2.5 text-[11.5px] font-semibold text-secondary hover:bg-surface-hover";
+// a task's buttons while one of its actions is on its way
+const WAITING = "disabled:cursor-default disabled:opacity-60";
 const PULSE = "pulse-dot";
 
 // below this body height the lead's pane would squeeze the tasks, so a card that small starts it collapsed
@@ -142,6 +145,8 @@ export function LeadCard(p: LeadCardProps) {
     const diffs = useAtomValue(diffStatsByIdAtom);
     const diff = diffs[lead?.id ?? ""];
     const error = useAtomValue(runCardErrorAtom)[run.runId];
+    const dagPending = useAtomValue(dagPendingAtom);
+    const pendingOf = (taskId: string) => dagPending[dagPendingKey(run.runId, taskId)];
     const [panel, setPanel] = useState<"adjust" | "cancel" | null>(p.initialPanel ?? null);
     const [par, setPar] = useState<number | null>(null);
     const [doneOpen, setDoneOpen] = useState(false);
@@ -382,13 +387,17 @@ export function LeadCard(p: LeadCardProps) {
                             </div>
                             <button
                                 type="button"
+                                disabled={pendingOf("") != null}
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     dag("", "relaunch-lead");
                                 }}
-                                className="h-[23px] cursor-pointer rounded-[6px] border-0 bg-error px-[11px] text-[11.5px] font-bold text-background"
+                                className={cn(
+                                    "h-[23px] cursor-pointer rounded-[6px] border-0 bg-error px-[11px] text-[11.5px] font-bold text-background",
+                                    WAITING
+                                )}
                             >
-                                Relaunch lead
+                                {dagButtonLabel("relaunch-lead", "Relaunch lead", pendingOf(""))}
                             </button>
                         </div>
                     ) : null}
@@ -419,6 +428,7 @@ export function LeadCard(p: LeadCardProps) {
                             <TaskRow
                                 key={row.key}
                                 row={row}
+                                pending={pendingOf(row.taskId)}
                                 focused={p.cursorKey === row.key}
                                 onFocus={() => p.onCursor(row.key)}
                                 onOpen={() => row.openId && p.onOpen(row.openId)}
@@ -462,6 +472,7 @@ export function LeadCard(p: LeadCardProps) {
                                                 <button
                                                     key={action}
                                                     type="button"
+                                                    disabled={pendingOf(row.taskId) != null}
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         dag(
@@ -472,13 +483,16 @@ export function LeadCard(p: LeadCardProps) {
                                                                 : undefined
                                                         );
                                                     }}
-                                                    className="flex cursor-pointer items-center gap-[7px] rounded-[6px] border border-edge-mid bg-transparent py-1 pl-1.5 pr-2.5 hover:border-warning"
+                                                    className={cn(
+                                                        "flex cursor-pointer items-center gap-[7px] rounded-[6px] border border-edge-mid bg-transparent py-1 pl-1.5 pr-2.5 enabled:hover:border-warning",
+                                                        WAITING
+                                                    )}
                                                 >
                                                     <span className="inline-flex h-4 w-4 items-center justify-center rounded-[4px] bg-surface-code font-mono text-[10.5px] text-secondary">
                                                         {i + 1}
                                                     </span>
                                                     <span className="text-[12px] font-semibold text-primary">
-                                                        {label}
+                                                        {dagButtonLabel(action, label, pendingOf(row.taskId))}
                                                     </span>
                                                 </button>
                                             ))}
@@ -705,6 +719,7 @@ function TellInput({ taskId, onSend }: { taskId: string; onSend: (text: string) 
 // One line per task; the cursor's row opens to what it is doing and what you can do about it.
 function TaskRow({
     row,
+    pending,
     focused,
     onFocus,
     onOpen,
@@ -715,6 +730,8 @@ function TaskRow({
     children,
 }: {
     row: TaskRowVM;
+    // the action the engine has not answered yet (dagsend.ts)
+    pending?: string;
     focused: boolean;
     onFocus: () => void;
     onOpen: () => void;
@@ -797,16 +814,18 @@ function TaskRow({
                                     <button
                                         key={a}
                                         type="button"
+                                        data-row-action={a}
+                                        disabled={pending != null}
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             onAction(a);
                                         }}
-                                        className={ROW_BTN}
+                                        className={cn(ROW_BTN, WAITING)}
                                     >
                                         <span className="rounded-[3px] bg-surface-code px-1 font-mono text-[10.5px] text-ink-mid">
                                             {i + 1}
                                         </span>
-                                        {ROW_ACTION_LABEL[a]}
+                                        {dagButtonLabel(a, ROW_ACTION_LABEL[a], pending)}
                                     </button>
                                 ))}
                                 {canOpen ? (
