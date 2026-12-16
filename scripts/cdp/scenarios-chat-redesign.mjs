@@ -209,6 +209,32 @@ export default function (kit) {
     const setRailVisible = (h, on) =>
         AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, ${JSON.stringify(on)}); return true;`);
 
+    // A palette row by its key: Mod+P, the query typed, the row clicked (so another row ranked above it for the query cannot
+    // run instead). The footer's version tag is gone, so About arcterm is how What's new opens now. Returns what went wrong,
+    // or null.
+    const PALETTE_INPUT = `document.querySelector('input[data-palette-input]')`;
+    const PALETTE_TOGGLE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, bubbles: true }))`;
+    const PALETTE_CLOSE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
+    async function openPaletteRow(h, query, key) {
+        const row = `${PALETTE_INPUT}?.closest('[role="dialog"]')?.querySelector('button[data-palette-key="${key}"]')`;
+        // Mod+P toggles, so a palette an earlier step left open is closed first
+        if (await h.ev(`!!${PALETTE_INPUT}`)) {
+            await h.ev(PALETTE_CLOSE);
+            await polishWaitFor(h, `!${PALETTE_INPUT}`, 2000);
+        }
+        await h.ev(PALETTE_TOGGLE);
+        if (!(await polishWaitFor(h, `!!${PALETTE_INPUT}`, 4000))) return "Mod+P did not open the palette";
+        await h.ev(`(() => {
+            const el = ${PALETTE_INPUT};
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(query)});
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            return true;
+        })()`);
+        if (!(await polishWaitFor(h, `!!${row}`, 4000))) return `the palette has no ${key} row for "${query}"`;
+        await h.ev(`${row}.click()`);
+        return null;
+    }
+
     const ts = (ctx, offsetMs = 0) => ({ cwd: ctx.dir, ts: new Date(Date.now() + offsetMs).toISOString() });
     const append = (ctx, ...lines) => appendFileSync(ctx.transcript, lines.join("\n") + "\n");
 
@@ -513,13 +539,14 @@ export default function (kit) {
             });
 
             // 4a. a dialog opened over the box hides the panel until it closes: the panel sits at z-80, above the dialogs'
-            // z-70, so the launcher's own box can show it; What's new opened from the footer drew under it (2026-12-10)
+            // z-70, so the launcher's own box can show it; What's new opened from the footer drew under it (2026-12-10), and
+            // opens now from the palette's About arcterm row
             await run("4a. slash panel under a dialog", async (name) => {
                 await clearBox(h, A);
                 await typeInBox(h, A, "/");
                 const up = await polishWaitFor(h, `!!document.querySelector("[data-chat-suggest-panel] [data-chat-slash]")`, SHORT_MS);
-                await h.ev(`document.querySelector("[data-app-version]")?.click()`);
-                const dialog = await polishWaitFor(h, `!!document.querySelector("[data-whats-new]")`, 4000);
+                const fault = await openPaletteRow(h, "About arcterm", "cmd:about");
+                const dialog = fault == null && (await polishWaitFor(h, `!!document.querySelector("[data-whats-new]")`, 4000));
                 const hidden = await polishWaitFor(h, `!document.querySelector("[data-chat-suggest-panel]")`, SHORT_MS);
                 await shot(h, "4a-slash-under-dialog");
                 await key(h, KEYS.escape);
@@ -530,9 +557,9 @@ export default function (kit) {
                 await clearBox(h, A);
                 await toState("idle", SHORT_MS);
                 rec(
-                    `${name}: with / typed, clicking [data-app-version] opens [data-whats-new] and [data-chat-suggest-panel] goes; Escape shuts What's new and the panel comes back`,
+                    `${name}: with / typed, the palette's About arcterm row opens [data-whats-new] and [data-chat-suggest-panel] goes; Escape shuts What's new and the panel comes back`,
                     up && dialog && hidden && shut && back,
-                    { up, dialog, hidden, shut, back }
+                    { up, fault, dialog, hidden, shut, back }
                 );
             });
 

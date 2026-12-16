@@ -3,13 +3,42 @@
 // its tooltip, and "longer than usual" in the warning ink once it ran past 1.5× that; the head of the queue says "turn in
 // ~Ns" only while it waits on a busy slot (waitsonjob), never on memory. The times come from wavesrv's jobpeaks after
 // real runs, which take minutes, so the snapshots are set through the dev hook window.__jobQueueInject; no job runs.
-// kit is scenarios.mjs's RT_KIT (polishWaitFor, widenForAppBarChips).
+// The popover opens from the palette's Jobs row: the app bar has no Jobs chip at any width now (the warning chip shows
+// only while the queue is held or warns), so there is nothing to click and no wide window to widen to.
+// kit is scenarios.mjs's RT_KIT (polishWaitFor).
 
 const NAME = "jobqueue-usual";
 const q = JSON.stringify;
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
 
 const PANEL = `document.querySelector("[data-job-queue-panel]")`;
+
+// Mod+P, "Jobs", the row by its key (so another row ranked above it for the query cannot run instead)
+const PALETTE_INPUT = `document.querySelector('input[data-palette-input]')`;
+const PALETTE_TOGGLE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, bubbles: true }))`;
+const PALETTE_CLOSE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
+const JOBS_ROW = `${PALETTE_INPUT}?.closest('[role="dialog"]')?.querySelector('button[data-palette-key="cmd:jobs"]')`;
+const PALETTE_TYPE = (text) => `(() => {
+    const el = ${PALETTE_INPUT};
+    if (!el) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${q(text)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+})()`;
+// returns what went wrong, or null
+async function openJobsFromPalette(h, polishWaitFor) {
+    // Mod+P toggles, so a palette an earlier step left open is closed first
+    if (await h.ev(`!!${PALETTE_INPUT}`)) {
+        await h.ev(PALETTE_CLOSE);
+        await polishWaitFor(h, `!${PALETTE_INPUT}`, 2000);
+    }
+    await h.ev(PALETTE_TOGGLE);
+    if (!(await polishWaitFor(h, `!!${PALETTE_INPUT}`, 4000))) return "Mod+P did not open the palette";
+    await h.ev(PALETTE_TYPE("Jobs"));
+    if (!(await polishWaitFor(h, `!!${JOBS_ROW}`, 4000))) return "the palette has no Jobs row";
+    await h.ev(`${JOBS_ROW}.click()`);
+    return null;
+}
 const ROWS = `[...document.querySelectorAll("[data-job-queue-panel] [data-job-row]")].map((r) => {
     const usual = r.querySelector("[data-job-usual]");
     const box = (el) => el?.getBoundingClientRect();
@@ -50,7 +79,7 @@ function snapshot({ ranMs, reason, waitsonjob, label }) {
     })()`;
 }
 
-export default function ({ polishWaitFor, widenForAppBarChips }) {
+export default function ({ polishWaitFor }) {
     return [
         {
             name: NAME,
@@ -61,21 +90,20 @@ export default function ({ polishWaitFor, widenForAppBarChips }) {
             async assert(h) {
                 const steps = [];
                 const rec = (step, ok, detail) => steps.push({ step, ok, detail });
-                // the Jobs chip, which the popover opens from, draws only in a wide window
-                await widenForAppBarChips(h);
                 const inject = (opts) => h.ev(`(window.__jobQueueInject(${snapshot(opts)}), true)`);
                 const rows = async () => h.ev(ROWS);
                 const row = (all, id) => all.find((r) => r.id === id) ?? null;
 
                 // 1. a run under its usual time: usually ~1m, the runs in the tooltip; the head waits on the slot
                 await inject({ ranMs: 30_000, reason: "slot busy", waitsonjob: true });
-                await polishWaitFor(h, `!!document.querySelector("[data-job-queue-chip]")`, 3000);
-                await h.ev(`document.querySelector("[data-job-queue-chip]")?.click()`);
-                const opened = await polishWaitFor(
-                    h,
-                    `!!document.querySelector('[data-job-queue-panel] [data-job-row="ju-run"] [data-job-usual]')`,
-                    3000
-                );
+                const fault = await openJobsFromPalette(h, polishWaitFor);
+                const opened =
+                    fault == null &&
+                    (await polishWaitFor(
+                        h,
+                        `!!document.querySelector('[data-job-queue-panel] [data-job-row="ju-run"] [data-job-usual]')`,
+                        3000
+                    ));
                 let all = await rows();
                 let run = row(all, "ju-run");
                 let head = row(all, "ju-head");
@@ -89,7 +117,7 @@ export default function ({ polishWaitFor, widenForAppBarChips }) {
                         /median of its last 5 runs here/.test(run.title ?? "") &&
                         /^turn in ~(30|40)s$/.test(head?.turn ?? "") &&
                         head?.usual == null,
-                    q({ run, head })
+                    q({ fault, run, head })
                 );
 
                 // 2. past 1.5× the usual: longer than usual in the warning ink; nothing ahead is due, so no turn

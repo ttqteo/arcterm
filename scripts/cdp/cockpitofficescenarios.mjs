@@ -42,6 +42,39 @@ const BOSS_PX_PER_S = 240;
 // half the boss's body (officeplanmodel.ts BOSS_HALF_W): how far off a side wall its feet stop
 const BOSS_HALF_W = 30;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A palette row by its key, the way a person reaches what the app bar no longer has a chip for: Mod+P, the query typed, the
+// row clicked (its key, so another row ranked above it for the query cannot run instead). Returns what went wrong, or null.
+const PALETTE_INPUT = `document.querySelector('input[data-palette-input]')`;
+const PALETTE_TOGGLE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, bubbles: true }))`;
+const PALETTE_CLOSE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
+async function waitFor(h, expr, ms) {
+    for (let t = 0; t <= ms; t += 100) {
+        if (await h.ev(expr).catch(() => false)) return true;
+        await sleep(100);
+    }
+    return false;
+}
+async function openPaletteRow(h, query, key) {
+    const row = `${PALETTE_INPUT}?.closest('[role="dialog"]')?.querySelector('button[data-palette-key="${key}"]')`;
+    // Mod+P toggles, so a palette an earlier step left open is closed first
+    if (await h.ev(`!!${PALETTE_INPUT}`)) {
+        await h.ev(PALETTE_CLOSE);
+        await waitFor(h, `!${PALETTE_INPUT}`, 2000);
+    }
+    await h.ev(PALETTE_TOGGLE);
+    if (!(await waitFor(h, `!!${PALETTE_INPUT}`, 4000))) return "Mod+P did not open the palette";
+    await h.ev(`(() => {
+        const el = ${PALETTE_INPUT};
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(query)});
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+    })()`);
+    if (!(await waitFor(h, `!!${row}`, 4000))) return `the palette has no ${key} row for "${query}"`;
+    await h.ev(`${row}.click()`);
+    return null;
+}
+
 const HOLD_MS = 30000;
 // main thread busy as a percent of a window: a TaskDuration delta (seconds) over its length, to 0.1
 const busyPct = (from, to) => ((to.task - from.task) / (HOLD_MS / 1000)) * 100;
@@ -1191,8 +1224,9 @@ export function makeCockpitOfficeScenarios(fx) {
                 JSON.stringify({ backIn, prevAway, otherTheme: ctx.otherTheme, sameAsOpen: awayRing === ctx.otherRing })
             );
 
-            // 16. RamPanel: the office's cost, and its button
-            await h.ev(`document.querySelector("[data-worker-capacity]")?.click()`);
+            // 16. RamPanel: the office's cost, and its button. The app bar's RAM chip is gone (it draws on Float's ledge only),
+            // so the Consumers panel opens from the palette's Usage & RAM row
+            const ramFault = await openPaletteRow(h, "Usage & RAM", "cmd:usage-ram");
             await sleep(1500);
             const line = await h.ev(`document.querySelector("[data-consumers-office]")?.textContent ?? ""`);
             await h.shot("cdp-shots/cockpit-office-ram.png");
@@ -1203,11 +1237,12 @@ export function makeCockpitOfficeScenarios(fx) {
             await h.ev(`document.querySelector("[data-consumers-office-toggle]")?.click()`);
             await h.ev(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
             rec(
-                "16. the RAM panel shows the office's JS, people, images and nodes, and its button stops every clock",
-                ["Office JS", "People", "Images", "DOM nodes"].every((w) => line.includes(w)) &&
+                "16. the palette's Usage & RAM row opens the RAM panel, which shows the office's JS, people, images and nodes, and its button stops every clock",
+                ramFault == null &&
+                    ["Office JS", "People", "Images", "DOM nodes"].every((w) => line.includes(w)) &&
                     offLine.includes("animation off") &&
                     stopped?.clock?.frame === false,
-                JSON.stringify({ line, offLine, clock: stopped?.clock })
+                JSON.stringify({ ramFault, line, offLine, clock: stopped?.clock })
             );
 
             // 17. Settings → Jarvis & Office → Office: the office's animation switch and the work hours, and the switch is
@@ -1275,7 +1310,7 @@ export function makeCockpitOfficeScenarios(fx) {
     // the boss as the person's pet (docs/superpowers/specs/2026-10-16-office-pet-boss-design.md; canvas
     // .superpowers/design/office-pet-boss: Main, Entrance, Floor): the entrance each pet makes as the office opens (the
     // teleport's beam for Sprout and the Minion; Spider-Man's swing, unmasking and puff), the poses of the Main board, the
-    // footer's creature giving way, and the bubble and the peek hanging off the boss. What the boss drew is read from the
+    // Sprout on the window's bottom edge giving way, and the bubble and the peek hanging off the boss. What the boss drew is read from the
     // probe's bossPet. The DEV seams (cockpitoffice.tsx OfficeDev) show what a live run passes through in a moment:
     // entrance: <ms> holds one frame of the entrance still, replayEntrance plays one live, bossRest and bossExpression take
     // a pose. __cockpitOffice merges each call into what is set, so a seam is cleared with null.
@@ -1366,14 +1401,14 @@ export function makeCockpitOfficeScenarios(fx) {
             // the poses a boss has right after an act: standing, or already walking
             const afterAct = ["stand", "walk1", "walk2"];
 
-            // 0. the office mounted with the entrance (the first office after the reload) and the footer's creature gave way
+            // 0. the office mounted with the entrance (the first office after the reload) and the bottom-edge creature gave way
             const opened = await waitPet(() => true, 5000);
             const given = await h.ev(`({
                 footer: document.querySelectorAll("[data-pet-sprite]").length,
                 cells: document.querySelectorAll("[data-office-boss] svg rect").length,
             })`);
             rec(
-                "0. the office opens with the pet's entrance, the footer's creature gives way, and the boss is drawn as an svg of cells",
+                "0. the office opens with the pet's entrance, the bottom-edge creature gives way, and the boss is drawn as an svg of cells",
                 opened?.played === true && given.footer === 0 && given.cells > 0,
                 JSON.stringify({ played: opened?.played, character: opened?.character, ...given })
             );
@@ -1623,18 +1658,18 @@ export function makeCockpitOfficeScenarios(fx) {
             const peekShut = await until(`!document.querySelector("[data-pet-peek]")`);
             rec("8. a click on the boss opens the condition panel, and a click on its backdrop shuts it", peeked && peekShut, JSON.stringify({ peeked, peekShut }));
 
-            // 9. leaving gives the footer's creature back, and coming back inside the cooldown plays no entrance. The skip the
+            // 9. leaving gives the bottom-edge creature back, and coming back inside the cooldown plays no entrance. The skip the
             // steps above set is cleared first, so the cooldown is what decides
             await dev(h, { entrance: null });
             await toggleTo(h, "Cards");
-            // the footer's creature fades in: wait until it has
+            // the creature fades in: wait until it has
             const footer = await until(`(() => { const el = document.querySelector("[data-pet-sprite]"); return !!el && parseFloat(getComputedStyle(el).opacity) >= 0.39; })()`, 5000);
             await shot("footer");
             await toggleTo(h, "Office");
             // the first reading of the new mount (the probe's bossPet is null until the boss has drawn)
             const back = await waitPet(() => true, 5000);
             rec(
-                "9. back in Cards the footer's creature is drawn again; back in the Office inside two minutes the boss plays no entrance",
+                "9. back in Cards the bottom-edge creature is drawn again; back in the Office inside two minutes the boss plays no entrance",
                 footer && back?.played === false && back.entrance == null,
                 JSON.stringify({ footer, played: back?.played, entrance: back?.entrance })
             );
@@ -1642,7 +1677,7 @@ export function makeCockpitOfficeScenarios(fx) {
             return steps;
         },
     };
-    // the office controls canvas (.superpowers/design/office-controls): the HUD bar and footer, the dialog box and its
+    // the office controls canvas (.superpowers/design/office-controls): the HUD bar and the Office bar, the dialog box and its
     // ▶ menu, a two-part ask, a run's room and a worker's seat, the full card and Esc's steps back, the box's edge, the
     // office menu and the Events rail
     const cockpitOfficeControls = {
@@ -1670,11 +1705,11 @@ export function makeCockpitOfficeScenarios(fx) {
             const chip = () => h.ev(`document.querySelector("[data-office-prompt]")?.textContent ?? ""`);
 
             // 0. the office fills the surface: no Cockpit title, the filters and switches in the HUD bar inside the
-            // view, m menu alone in the footer and not lit, no Events rail
+            // view, m menu alone in the Office bar and not lit, no Events rail
             const chrome = await h.ev(`(() => {
                 const s = document.querySelector("[data-cockpit-surface]");
                 const hud = s?.querySelector("[data-office-hud]");
-                const foot = s?.querySelector("[data-cockpit-hints]");
+                const foot = document.querySelector("[data-office-bar]");
                 return {
                     title: [...(s?.querySelectorAll("h1") ?? [])].some((e) => e.textContent.trim() === "Cockpit"),
                     hud: hud?.textContent ?? "",
@@ -1686,7 +1721,7 @@ export function makeCockpitOfficeScenarios(fx) {
                 };
             })()`);
             rec(
-                "0. the office fills the surface: no Cockpit title, the counts, Cards/Office and Live only in the HUD bar, only m menu in the footer, no Events rail",
+                "0. the office fills the surface: no Cockpit title, the counts, Cards/Office and Live only in the HUD bar, only m menu in the Office bar, no Events rail",
                 !chrome.title &&
                     chrome.hud.includes("work hours") &&
                     chrome.hud.includes("need you") &&
@@ -1916,7 +1951,7 @@ export function makeCockpitOfficeScenarios(fx) {
                 JSON.stringify({ low, edge: p?.edge, footTop, geo })
             );
 
-            // 8. m opens the office menu, the footer's m chip lit: START's items with their keys; ↓ moves; Esc shuts it
+            // 8. m opens the office menu, the Office bar's m chip lit: START's items with their keys; ↓ moves; Esc shuts it
             await press("Escape", 2);
             const menu = await press("m");
             const lit = await h.ev(`document.querySelector("[data-office-footer-menu]")?.getAttribute("aria-expanded")`);
@@ -1924,7 +1959,7 @@ export function makeCockpitOfficeScenarios(fx) {
             const moved = await press("ArrowDown");
             const shut = await press("Escape");
             rec(
-                "8. m opens the office menu, the footer's m chip lit: Next Needs you, Notice board, Next desk, Previous desk, Lift, Move this room, Arrange automatically, Events, Mute sound, Cards view, All keys; ↓ moves the ▶; Esc shuts it",
+                "8. m opens the office menu, the Office bar's m chip lit: Next Needs you, Notice board, Next desk, Previous desk, Lift, Move this room, Arrange automatically, Events, Mute sound, Cards view, All keys; ↓ moves the ▶; Esc shuts it",
                 menu?.menu === true &&
                     lit === "true" &&
                     // Background is listed while a detached `claude --bg` session runs on this machine (the
@@ -1972,7 +2007,7 @@ export function makeCockpitOfficeScenarios(fx) {
                 JSON.stringify({ inBox: inBox?.dialog, filtered: filtered?.dialog, before: bossBefore, after: walked?.boss, pressed })
             );
 
-            // 10. the footer: its m opens and shuts the office menu with the mouse, and its line shows the newest event.
+            // 10. the Office bar: its m opens and shuts the office menu with the mouse, and its line shows the newest event.
             // A fixture roster changes no state, so a run's task-done is published as the engine's would be; it is
             // the newest, so the line names the run and "finished"
             await h.ev(`document.querySelector("[data-office-footer-menu]")?.click()`);
@@ -1991,11 +2026,33 @@ export function makeCockpitOfficeScenarios(fx) {
                 }
             }
             rec(
-                "10. the footer's m opens and shuts the office menu; its line shows the newest event: who, finished, and when",
+                "10. the Office bar's m opens and shuts the office menu; its line shows the newest event: who, finished, and when",
                 opened === true && closed === false && line != null && line.includes("finished"),
                 JSON.stringify({ opened, closed, line })
             );
             await h.shot("cdp-shots/cockpit-office-footer.png");
+
+            // 10b. what the bar holds is only that: the menu's key and the newest event, no hints (no surface has a hints
+            // footer now; the bar is `data-office-bar`, officebar.tsx)
+            const bar = await h.ev(`(() => {
+                const b = document.querySelector("[data-office-bar]");
+                const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+                return {
+                    bar: !!b,
+                    menu: flat(b?.querySelector("[data-office-footer-menu]")),
+                    event: flat(b?.querySelector("[data-office-footer-event]")),
+                    // the menu button and the event line are the bar's only buttons, and it draws no key chips
+                    others: [...(b?.querySelectorAll("button") ?? [])].filter((x) => !x.matches("[data-office-footer-menu], [data-office-footer-event]")).length,
+                    kbd: b?.querySelectorAll("kbd").length ?? 0,
+                    text: flat(b),
+                };
+            })()`);
+            rec(
+                "10b. the Office bar shows m menu and the newest event, with no hints",
+                // the key chip and its word are two nodes with no space between: "m" + "menu"
+                bar.bar && /^m ?menu$/.test(bar.menu) && bar.event.includes("finished") && bar.others === 0 && bar.kbd === 0 && !bar.text.includes("column"),
+                JSON.stringify(bar)
+            );
 
             // 11. Diff in loom's box opens its changed files: the Diff surface, scoped to loom. Last, since it leaves
             // the Cockpit

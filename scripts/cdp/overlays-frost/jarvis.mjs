@@ -8,7 +8,8 @@
 // the caller puts in it (`*:has(> [data-…])`); the step waits until that panel and every ancestor are at opacity 1 before it
 // probes, since a PopoverReveal fade makes its motion.div a backdrop root while it runs. Steps:
 //   1. the Jobs popover (cockpit/jobqueuepanel.tsx) over the working agent, a running and a queued heavy job injected through
-//      the chip's dev hook (the way the jobqueue-chip scenario's later steps do)
+//      the chip's dev hook (the way the jobqueue-chip scenario's later steps do), and opened by the palette's Jobs row: the
+//      app bar has no Jobs chip at any width now
 //   2. Jarvis' pet, on the Agent surface: its bubble (a notify), its peek (the creature clicked), the peek's stay-put menu
 //      and its hide menu. The bubble, the peek and the stay menu draw a solid fill in the folded window (the see-through
 //      mini window, sprout-mini.tsx), which a CDP page cannot be: that variant is read in the code, not here
@@ -122,6 +123,30 @@ export default function (kit) {
         return true;
     }
     const click = (h, sel) => h.ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); b?.click(); return !!b; })()`);
+    // The palette's Jobs row, the way a person reaches the popover: Mod+P, "Jobs" typed, the row clicked by its key (so
+    // another row ranked above it for the query cannot run instead). True once the row was clicked.
+    const PALETTE_INPUT = `document.querySelector('input[data-palette-input]')`;
+    const PALETTE_TOGGLE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, bubbles: true }))`;
+    const PALETTE_CLOSE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
+    const JOBS_ROW = `${PALETTE_INPUT}?.closest('[role="dialog"]')?.querySelector('button[data-palette-key="cmd:jobs"]')`;
+    async function openJobsFromPalette(h) {
+        // Mod+P toggles, so a palette an earlier step left open is closed first
+        if (await h.ev(`!!${PALETTE_INPUT}`)) {
+            await h.ev(PALETTE_CLOSE);
+            await polishWaitFor(h, `!${PALETTE_INPUT}`, SHORT_MS);
+        }
+        await h.ev(PALETTE_TOGGLE);
+        if (!(await polishWaitFor(h, `!!${PALETTE_INPUT}`, SHORT_MS))) return false;
+        await h.ev(`(() => {
+            const el = ${PALETTE_INPUT};
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "Jobs");
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            return true;
+        })()`);
+        if (!(await polishWaitFor(h, `!!${JOBS_ROW}`, SHORT_MS))) return false;
+        await h.ev(`${JOBS_ROW}.click()`);
+        return true;
+    }
     async function shot(h, name) {
         try {
             await h.shot(`cdp-shots/overlays-frost-jarvis-${name}.png`);
@@ -240,8 +265,7 @@ export default function (kit) {
                         { id: "ofj2", name: "go test ./...", bytes: 2147483648, position: 1, reason: "slot busy", queuedts: Date.now() },
                     ],
                 })`);
-                const chip = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-chip]")`, SHORT_MS);
-                const clicked = await click(h, "[data-job-queue-chip]");
+                const clicked = await openJobsFromPalette(h);
                 const v = await look(h, PANEL.jobs, "1-jobs");
                 const rows = await h.ev(`document.querySelectorAll("[data-job-queue-panel] [data-job-row]").length`);
                 // Escape closes it and nothing else: the dispatcher counts the open popover as a modal, so the Agent
@@ -250,12 +274,12 @@ export default function (kit) {
                 const escClosed = await gone(h, "[data-job-queue-panel]");
                 const stayed = await h.ev(`!!${layerOf(A)}?.querySelector("[data-chat-box]")?.checkVisibility()`);
                 // a click away closes it too
-                const reopened = await click(h, "[data-job-queue-chip]");
+                const reopened = await openJobsFromPalette(h);
                 await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, SHORT_MS);
                 const away = await click(h, "[data-job-queue-backdrop]");
                 const closed = await gone(h, "[data-job-queue-panel]");
                 await h.ev(`window.__jobQueueInject({ slots: 1, jobs: [] })`);
-                rec(`${name}: the Jobs chip opens the popover over the working agent, which draws the frost class with no backdrop root above it; Escape closes it and leaves the agent's Chat on screen, and a click away closes it`, chip && clicked && rows === 2 && v.up && v.faded && v.ok && escClosed && stayed && reopened && away && closed, { rows, escClosed, stayed, reopened, away, closed, ...v });
+                rec(`${name}: the palette's Jobs row opens the popover over the working agent, which draws the frost class with no backdrop root above it; Escape closes it and leaves the agent's Chat on screen, and a click away closes it`, clicked && rows === 2 && v.up && v.faded && v.ok && escClosed && stayed && reopened && away && closed, { rows, escClosed, stayed, reopened, away, closed, ...v });
             });
 
             // 2. Jarvis' pet: the bubble, the peek and the peek's two menus
