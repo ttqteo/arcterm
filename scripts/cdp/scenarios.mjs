@@ -68792,14 +68792,17 @@ const servicesRail = {
         const logSurface = await h.activeSurfaceLabel();
         rec("3. Log opens Agent with svc-ok's terminal focused in its Log view", logged && inLog && logSurface === "Agent", JSON.stringify({ logged, inLog, logSurface }));
 
-        // 4. Stop leaves the app asleep on screen: the waiting card, no stopped card; the header's Start brings the page back
+        // 4. Stop leaves the app stopped on screen (wavesrv's Off): the stopped card with its Start, no waiting card, and
+        // its pin no dot; the header's Start brings the page back
         await ttMouse(h, RAIL_ITEM("svc-ok"));
         await polishWaitFor(h, railSurfaceUp("svc-ok"), 8000);
         const stoppedClick = await ttClick(h, '[data-app-surface="svc-ok"] [data-app-stop]');
         const asleep4 = await svcWait(h, { "svc-ok": "sleeping" }, 15000);
-        const cardUp = await polishWaitFor(h, `!!document.querySelector('[data-app-surface="svc-ok"] [data-app-waiting]')`, 15000);
-        const waitTitle = await h.ev(railSurfaceText("svc-ok", "[data-app-waiting]"));
-        const noCard = await h.ev(`!document.querySelector('[data-app-surface="svc-ok"] [data-app-card]')`);
+        const cardUp = await polishWaitFor(h, `!!document.querySelector('[data-app-surface="svc-ok"] [data-app-card]')`, 15000);
+        const cardText = await h.ev(railSurfaceText("svc-ok", "[data-app-card]"));
+        const cardStart = await h.ev(`!!document.querySelector('[data-app-surface="svc-ok"] [data-app-card-action="start"]')`);
+        const noWaiting = await h.ev(`!document.querySelector('[data-app-surface="svc-ok"] [data-app-waiting]')`);
+        const stoppedDot = await h.ev(`document.querySelector(${JSON.stringify(RAIL_ITEM("svc-ok") + " [data-nav-app-dot]")})?.getAttribute("data-nav-app-dot") ?? null`);
         // its surface stays on screen, so nothing starts it again
         await polishNap(2000);
         const stillAsleep4 = (await status())["svc-ok"]?.state === "sleeping";
@@ -68809,17 +68812,19 @@ const servicesRail = {
         const back = await svcWait(h, { "svc-ok": "running" }, 30000);
         const pageBack = await polishWaitFor(h, `(${railFrameExpr(slotSel)}).shown === "true"`, 15000);
         rec(
-            "4. Stop leaves svc-ok asleep with the waiting card `svc-ok is asleep` and no stopped card, and the header's Start brings the page back",
+            "4. Stop leaves svc-ok with the stopped card `svc-ok is stopped` and its Start, no waiting card and no dot on its pin, and the header's Start brings the page back",
             stoppedClick &&
                 asleep4.ok &&
                 cardUp &&
-                waitTitle === "svc-ok is asleep" &&
-                noCard &&
+                cardText.startsWith("svc-ok is stopped") &&
+                cardStart &&
+                noWaiting &&
+                stoppedDot === null &&
                 stillAsleep4 &&
                 startBtn &&
                 back.ok &&
                 pageBack,
-            JSON.stringify({ stoppedClick, asleep4: asleep4.ok, cardUp, waitTitle, noCard, stillAsleep4, startBtn, back: back.ok, pageBack })
+            JSON.stringify({ stoppedClick, asleep4: asleep4.ok, cardUp, cardText, cardStart, noWaiting, stoppedDot, stillAsleep4, startBtn, back: back.ok, pageBack })
         );
 
         // 5. a crashed pin: the red dot, the card, the log
