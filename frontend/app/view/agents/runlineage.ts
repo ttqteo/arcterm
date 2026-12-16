@@ -32,6 +32,9 @@ export interface RunInfo {
     leadTabIds?: string[];
     // the tab of the session that started the run with `wsh runs start`, which the tree lists it under
     originId?: string;
+    // the bare oid of the autonomous initiative whose conductor, or a worker under it, started the run (Run.conductoreffort,
+    // stamped at creation): the Agent tree nests the run under that conductor's row. Left out for any other run
+    conductorEffort?: string;
     // when the run was created, which orders the runs one session started
     createdTs?: number;
     // the run's own status, the only truth for a run that has no dag to measure progress against
@@ -88,6 +91,7 @@ export function runInfoOf(
         leadStarted: (leadRun?.phases ?? []).some((p) => (p.workerorefs ?? []).length > 0),
         leadTabIds: leadTabIdsOf(leadRun),
         originId: leadRun?.origintabid || undefined,
+        conductorEffort: leadRun?.conductoreffort || undefined,
         createdTs: leadRun?.createdts,
         status: leadRun?.status,
         leadFailed: leadPhaseFailed(leadRun) || undefined,

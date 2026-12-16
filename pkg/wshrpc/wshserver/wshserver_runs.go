@@ -146,32 +146,37 @@ func sealThenLand(channelId, runId string, force bool) (*waveobj.RunLand, error)
 // conductor on the branch landing also has the run start in the initiative's tree and land on the branch
 // (applyInitiativeBranch); the initiative's record is then returned, for createRun to merge the base into once the
 // start's own refusals have passed. It is nil for any other run.
-func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData) (*waveobj.Effort, error) {
+//
+// The string is the bare oid of the conductor's own initiative, the one the branch landing reads: the tab's, or the sent
+// --effort when the conductor's tab names none. createRun stamps it on the run as Run.ConductorEffort, which is what
+// nests the run under the conductor's row in the Agent tree. It is "" for a run whose origin is under no conductor, so
+// a person's own Autonomous run on the same initiative carries none.
+func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData) (*waveobj.Effort, string, error) {
 	if data.OriginTabId == "" {
-		return nil, nil
+		return nil, "", nil
 	}
 	effortOID, underConductor, err := conductorAbove(ctx, data.OriginTabId)
 	if err != nil {
-		return nil, fmt.Errorf("reading the tab that started the run and the tabs above it: %w", err)
+		return nil, "", fmt.Errorf("reading the tab that started the run and the tabs above it: %w", err)
 	}
 	if !underConductor {
-		return nil, nil
+		return nil, "", nil
 	}
 	switch data.Mode {
 	case "":
 		data.Mode = jarvis.RunMode_Orchestrator
 	case jarvis.RunMode_Orchestrator:
 	default:
-		return nil, fmt.Errorf("EC-CONDUCTOR-MODE: a run of a conductor or its worker is an orchestrator run (--mode orchestrator), not %q", data.Mode)
+		return nil, "", fmt.Errorf("EC-CONDUCTOR-MODE: a run of a conductor or its worker is an orchestrator run (--mode orchestrator), not %q", data.Mode)
 	}
 	if data.EffortOID == "" {
 		data.EffortOID = effortOID
 	}
 	if data.EffortOID == "" {
-		return nil, fmt.Errorf("EC-UNKNOWN-EFFORT: the conductor's tab names no initiative (session:effort); pass --effort <id>")
+		return nil, "", fmt.Errorf("EC-UNKNOWN-EFFORT: the conductor's tab names no initiative (session:effort); pass --effort <id>")
 	}
 	if data.ChunkLabel == "" {
-		return nil, fmt.Errorf("EC-CONDUCTOR-CHUNK: a run of a conductor or its worker names its chunk: --chunk <label>")
+		return nil, "", fmt.Errorf("EC-CONDUCTOR-CHUNK: a run of a conductor or its worker names its chunk: --chunk <label>")
 	}
 	autonomous := true
 	data.Autonomous = &autonomous
@@ -179,7 +184,11 @@ func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData
 	if effortOID == "" {
 		effortOID = effortstore.BareOID(data.EffortOID)
 	}
-	return applyInitiativeBranch(ctx, data, effortOID)
+	initiative, err := applyInitiativeBranch(ctx, data, effortOID)
+	if err != nil {
+		return nil, "", err
+	}
+	return initiative, effortOID, nil
 }
 
 // refuseBusyChunk refuses a run on a chunk another run is still working: two would build the chunk twice and land
@@ -490,8 +499,9 @@ func (ws *WshServer) CreateRunCommand(ctx context.Context, data wshrpc.CommandCr
 func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRunData, scan *waveobj.WorkflowScan) (*wshrpc.CommandCreateRunRtnData, error) {
 	// a conductor's run takes its shape first: the mode, the effort and the chunk are read below. initiative is the
 	// record of the initiative branch the run starts on (nil for any other run): the base is merged into it below,
-	// once the start's own refusals have passed.
-	initiative, err := applyConductorOrigin(ctx, &data)
+	// once the start's own refusals have passed. conductorEffort is the conductor's own initiative (bare oid), "" for
+	// a run under no conductor: it goes on the run below, beside its EffortRef.
+	initiative, conductorEffort, err := applyConductorOrigin(ctx, &data)
 	if err != nil {
 		return nil, err
 	}
@@ -670,6 +680,7 @@ func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRun
 	run.OriginNotify = data.OriginTabId != "" // the session that started it hears how it ended (notifyOrigins)
 	run.OriginTranscript = tabTranscriptPath(ctx, data.OriginTabId)
 	run.EffortRef = runEffortRef
+	run.ConductorEffort = conductorEffort // set once, here: the Agent tree nests the run under that conductor by it
 	run.WorkflowScan = scan
 	if err := wstore.AppendRun(ctx, data.ChannelId, run); err != nil {
 		return nil, fmt.Errorf("appending run: %w", err)

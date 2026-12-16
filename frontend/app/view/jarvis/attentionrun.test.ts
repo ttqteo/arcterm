@@ -17,6 +17,7 @@ const ackOrphan = vi.fn();
 const conductorAct = vi.fn();
 const merge = vi.fn();
 const loadBriefing = vi.fn();
+const loadSummaries = vi.fn();
 
 vi.mock("@/app/store/wshclientapi", () => ({
     RpcApi: {
@@ -37,6 +38,9 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("@/app/cockpit/cleanslateactions", () => ({ resumeCleanSlate: (...a: any[]) => resumeCleanSlate(...a) }));
 vi.mock("@/app/view/agents/attentionstore", () => ({ loadAttention: (...a: any[]) => loadAttention(...a) }));
 vi.mock("./briefingstore", () => ({ loadBriefingAsync: (...a: any[]) => loadBriefing(...a) }));
+vi.mock("@/app/view/agents/conductorsummarystore", () => ({
+    loadConductorSummaries: (...a: any[]) => loadSummaries(...a),
+}));
 vi.mock("./landrun", () => ({
     landAgain: (...a: any[]) => landAgain(...a),
     confirmForceLand: (...a: any[]) => confirmForceLand(...a),
@@ -425,16 +429,20 @@ describe("runAttentionAct: an initiative's conductor", () => {
             expect(loadAttention).toHaveBeenCalledTimes(1);
             // the initiative row's word comes from the briefing's snapshot, which nothing else reloads on this change
             expect(loadBriefing).toHaveBeenCalledTimes(1);
+            // the Agent tree's conductor row reads its count and mark from the summaries store, which the conductor's own
+            // turns do not move when it is idle
+            expect(loadSummaries).toHaveBeenCalledTimes(1);
             expect(fb.done).toHaveBeenCalledWith(said);
             expect(fb.fail).not.toHaveBeenCalled();
         }
     );
 
-    it("does not reload the briefing for an act that is not a call on a conductor", async () => {
+    it("does not reload the briefing or the summaries for an act that is not a call on a conductor", async () => {
         const fb = feedback();
         const r = row({ wireKind: "run-unverified", taskId: "" });
         await runAttentionAct(attentionAct(r), r, fb);
         expect(loadBriefing).not.toHaveBeenCalled();
+        expect(loadSummaries).not.toHaveBeenCalled();
     });
 
     it("asks before stopping, naming the initiative, and calls nothing until the person confirms", async () => {
@@ -461,6 +469,7 @@ describe("runAttentionAct: an initiative's conductor", () => {
         expect(conductorAct).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1", action: "stop" });
         expect(loadAttention).toHaveBeenCalledTimes(1);
         expect(loadBriefing).toHaveBeenCalledTimes(1);
+        expect(loadSummaries).toHaveBeenCalledTimes(1);
     });
 
     it("shows the server's refusal as the error and leaves the item", async () => {
@@ -472,6 +481,18 @@ describe("runAttentionAct: an initiative's conductor", () => {
         expect(fb.done).not.toHaveBeenCalled();
         expect(loadAttention).not.toHaveBeenCalled();
         expect(loadBriefing).not.toHaveBeenCalled();
+        expect(loadSummaries).not.toHaveBeenCalled();
+    });
+
+    it("loads nothing for an item that names no initiative", async () => {
+        const fb = feedback();
+        const r = init("initiative-checkin", { oref: "" });
+        // such an item's button is Open (attentionAct), but a conductor act forced onto it must not guess an initiative
+        await runAttentionAct({ label: "Keep going", kind: "conductor-keep-going" }, r, fb);
+        expect(fb.fail).toHaveBeenCalledWith("This item names no initiative to act on");
+        expect(conductorAct).not.toHaveBeenCalled();
+        expect(loadBriefing).not.toHaveBeenCalled();
+        expect(loadSummaries).not.toHaveBeenCalled();
     });
 
     // Report is the caller's: it opens the initiative, where the band shows the report
@@ -537,6 +558,8 @@ describe("runAttentionAct: an initiative's Merge", () => {
         expect(loadAttention).toHaveBeenCalledTimes(1);
         // the row's word (review, then done) is read from the briefing's snapshot
         expect(loadBriefing).toHaveBeenCalledTimes(1);
+        // and the Agent tree's conductor row (its mark and count) from the summaries
+        expect(loadSummaries).toHaveBeenCalledTimes(1);
         expect(fb.fail).not.toHaveBeenCalled();
     });
 
@@ -552,6 +575,8 @@ describe("runAttentionAct: an initiative's Merge", () => {
         // the server kept the hold on the record: the item's why and the row's card read it from the reloads
         expect(loadAttention).toHaveBeenCalledTimes(1);
         expect(loadBriefing).toHaveBeenCalledTimes(1);
+        // a held Merge moves the record too (the hold is kept on it), so the tree's row reads it again as well
+        expect(loadSummaries).toHaveBeenCalledTimes(1);
     });
 
     it("says so when a held Merge names no reason", async () => {
@@ -574,6 +599,8 @@ describe("runAttentionAct: an initiative's Merge", () => {
         expect(fb.fail).toHaveBeenCalledWith("EC-CONDUCTOR-MERGE: initiative e1 is not finished on its branch");
         expect(fb.done).not.toHaveBeenCalled();
         expect(loadAttention).not.toHaveBeenCalled();
+        expect(loadBriefing).not.toHaveBeenCalled();
+        expect(loadSummaries).not.toHaveBeenCalled();
     });
 
     it("refuses an item that names no initiative, without calling the server", async () => {
@@ -585,6 +612,7 @@ describe("runAttentionAct: an initiative's Merge", () => {
         await vi.waitFor(() => expect(fb.fail).toHaveBeenCalledTimes(1));
         expect(fb.fail).toHaveBeenCalledWith("This item names no initiative to merge");
         expect(merge).not.toHaveBeenCalled();
+        expect(loadSummaries).not.toHaveBeenCalled();
     });
 
     // Report is the caller's: it opens the initiative, where the band is
