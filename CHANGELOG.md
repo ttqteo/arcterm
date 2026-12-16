@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
 - In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
   picked.
 - The "Edited N files" card at the end of a Chat turn starts folded to one line with its totals. Click it to see each file.
+- An app pinned on the rail opens in the agent's right panel, beside its Chat, instead of taking the whole window. Its
+  Open full size button, or Open full size in the pin's menu, still opens it alone.
 
 ### Fixed
 
