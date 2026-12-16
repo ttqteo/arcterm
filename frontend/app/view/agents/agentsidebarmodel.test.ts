@@ -313,8 +313,10 @@ describe("projectTree", () => {
         expect(shape(build([], [term("h", "")]))).toEqual([`group:${HOME_PROJECT}:0a:1t`, "t:h"]);
     });
 
+    const idle = (id: string, project = "waveterm"): AgentVM => ({ ...agent(id, undefined, project), state: "idle" });
+
     it("folds a project to its group row, which keeps the agent and terminal counts", () => {
-        const rows = build([agent("a"), agent("b", undefined, "loom")], [term("t1"), term("t2")], {
+        const rows = build([idle("a"), idle("b", "loom")], [term("t1"), term("t2")], {
             collapsed: ["waveterm"],
         });
         expect(shape(rows)).toEqual(["group:waveterm:1a:2t:closed", "group:loom:1a:0t", "a:b"]);
@@ -328,6 +330,38 @@ describe("projectTree", () => {
         const asking = { ...agent("a"), state: "asking" as const };
         const rows = build([asking, agent("b")], [term("t1")], { collapsed: ["waveterm"] });
         expect(rows[0]).toMatchObject({ kind: "group", agents: 2, terminals: 1, attn: 1, open: false });
+    });
+
+    it("keeps a folded project's pinned agents, those asking or working, the one open and the unread ones", () => {
+        const asking = { ...idle("ask"), state: "asking" as const };
+        const rows = build(
+            [idle("quiet"), agent("busy"), asking, idle("pin"), idle("open"), idle("unread"), idle("other", "loom")],
+            [term("t1")],
+            {
+                collapsed: ["waveterm"],
+                pinnedAgents: new Set(["pin"]),
+                keptAgents: new Set(["open", "unread"]),
+                focusId: "open",
+            }
+        );
+        // the pinned agent leads, as it does open; the quiet agent, the divider and the terminal stay folded
+        expect(shape(rows)).toEqual([
+            "group:waveterm:6a:1t:closed",
+            "a:pin",
+            "a:busy",
+            "a:ask",
+            "a:open",
+            "a:unread",
+            "group:loom:1a:0t",
+            "a:other",
+        ]);
+    });
+
+    it("keeps nothing under a folded project of quiet agents", () => {
+        const rows = build([idle("a"), { ...idle("s"), sleeping: { since: 1 } } as AgentVM], [], {
+            collapsed: ["waveterm"],
+        });
+        expect(shape(rows)).toEqual(["group:waveterm:2a:0t:closed"]);
     });
 
     describe("a brainstorm's builder check and judge", () => {
@@ -359,7 +393,8 @@ describe("projectTree", () => {
         });
 
         it("go with their agent when its folder is folded, and count in the folder", () => {
-            const rows = build([brainstorming, checker, judge], [], { collapsed: ["waveterm"] });
+            const quiet = [brainstorming, checker, judge].map((a) => ({ ...a, state: "idle" as const }));
+            const rows = build(quiet, [], { collapsed: ["waveterm"] });
             expect(shape(rows)).toEqual(["group:waveterm:3a:0t:closed"]);
         });
     });
@@ -445,7 +480,7 @@ describe("projectTree", () => {
         });
 
         it("folds a project's services with the rest of its rows", () => {
-            const rows = build([agent("a")], [], { services: [svc("web")], collapsed: ["waveterm"] });
+            const rows = build([idle("a")], [], { services: [svc("web")], collapsed: ["waveterm"] });
             expect(rows.map((r) => r.kind)).toEqual(["group"]);
         });
 
@@ -662,7 +697,7 @@ describe("projectTree", () => {
 
         it("folds the council rows with the rest of the folder", () => {
             const rows = build(
-                [agent("a")],
+                [idle("a")],
                 [],
                 withCouncils({ waveterm: [cvm("c1", 1)] }, { collapsed: ["waveterm"] })
             );
@@ -771,7 +806,7 @@ describe("projectTree", () => {
         });
 
         it("hides a collapsed project's queued rows with the rest of its rows", () => {
-            const rows = build([agent("a")], [term("t1")], { queue: queued(qe("q-1")), collapsed: ["waveterm"] });
+            const rows = build([idle("a")], [term("t1")], { queue: queued(qe("q-1")), collapsed: ["waveterm"] });
             expect(shape(rows)).toEqual(["group:waveterm:1a:1t:closed"]);
             // a folder holding only queued entries folds too, to its group row
             expect(shape(build([], [], { queue: queued(qe("q-1", "/code/ops")), collapsed: ["ops"] }))).toEqual([
@@ -864,7 +899,7 @@ describe("projectTree", () => {
         it("narrows to the filtered project's held agents and hides a collapsed folder's", () => {
             const parked = [pk("p-1", "waveterm"), pk("p-2", "ops")];
             expect(withParked(build([agent("a")], [], { filter: "waveterm", parked }))).toEqual(["a:a", "p:p-1"]);
-            expect(withParked(build([agent("a")], [], { parked, collapsed: ["waveterm", "ops"] }))).toEqual([
+            expect(withParked(build([idle("a")], [], { parked, collapsed: ["waveterm", "ops"] }))).toEqual([
                 "group:waveterm:1a:0t:closed",
                 "group:ops:0a:0t:closed",
             ]);
@@ -1074,7 +1109,7 @@ describe("projectTree", () => {
     describe("allOpen and bubbleOf", () => {
         it("allOpen opens a collapsed folder", () => {
             const s = { ...agent("s"), state: "idle" as const, sleeping: { since: 1, freedBytes: 0 } };
-            const agents = [agent("a"), s];
+            const agents = [idle("a"), s];
             const folded = build(agents, [], { collapsed: ["waveterm"] });
             expect(shape(folded)).toEqual(["group:waveterm:2a:0t:closed"]);
             const open = build(agents, [], { collapsed: ["waveterm"], allOpen: true });
@@ -2064,8 +2099,9 @@ describe("treeNavIds", () => {
         expect(treeNavIds(rows)).toEqual(["a", "b", "tab-web", "t1", "c", "t2"]);
     });
     it("skips a folded project's rows", () => {
+        // an agent working, asking or open stays under the fold (foldedFolderRows), so these are idle
         const folded = projectTree({
-            tree: treeOf(agents),
+            tree: treeOf(agents.map((a) => ({ ...a, state: "idle" as const }))),
             terminals,
             filter: ALL_PROJECTS,
             collapsed: ["waveterm"],

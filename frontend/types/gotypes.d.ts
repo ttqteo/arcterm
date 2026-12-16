@@ -2577,6 +2577,7 @@ declare global {
         ref?: string;
         sessionstartts?: number;
         branchbase?: boolean;
+        baseonly?: boolean;
         end?: string;
         countsonly?: boolean;
     };
@@ -3558,6 +3559,13 @@ declare global {
     type CommandSetProjectClaudeAccountData = {
         name: string;
         account: string;
+    };
+
+    // wshrpc.CommandSetProjectDisplayData
+    type CommandSetProjectDisplayData = {
+        name: string;
+        label: string;
+        group: string;
     };
 
     // wshrpc.CommandSetRTInfoData
@@ -6164,6 +6172,8 @@ declare global {
     type ProjectKeywords = {
         path?: string;
         claudeaccount?: string;
+        label?: string;
+        group?: string;
     };
 
     // wshrpc.ProjectWork

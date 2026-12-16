@@ -148,7 +148,9 @@ import { appSurfaceIdAtom, railPinsAtom } from "./railappsstore";
 import {
     dockedTerminalAtom,
     moveToDock,
+    railNarrowVisibleAtom,
     railVisibleAtom,
+    railWideVisibleAtom,
     terminalDockDragAtom,
     terminalDockFoldedAtom,
     terminalDockHeightAtom,
@@ -554,13 +556,19 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     }, [bubbleBoard, agent?.id, focusedBubble]);
     // A board coming on the stage closes the right panel, so the board has the width; `d` opens it again. As the last
     // board leaves the stage the panel goes back to how it was before the first came.
-    const railBeforeBoardRef = useRef<boolean | null>(null);
+    const railBeforeBoardRef = useRef<{ wide: boolean; narrow: boolean } | null>(null);
     useEffect(() => {
         if (stageKey != null) {
-            railBeforeBoardRef.current ??= globalStore.get(railVisibleAtom);
-            globalStore.set(railVisibleAtom, false);
+            railBeforeBoardRef.current ??= {
+                wide: globalStore.get(railWideVisibleAtom),
+                narrow: globalStore.get(railNarrowVisibleAtom),
+            };
+            // both widths' choices: the window may be resized while the board is up
+            globalStore.set(railWideVisibleAtom, false);
+            globalStore.set(railNarrowVisibleAtom, false);
         } else if (railBeforeBoardRef.current != null) {
-            globalStore.set(railVisibleAtom, railBeforeBoardRef.current);
+            globalStore.set(railWideVisibleAtom, railBeforeBoardRef.current.wide);
+            globalStore.set(railNarrowVisibleAtom, railBeforeBoardRef.current.narrow);
             railBeforeBoardRef.current = null;
         }
     }, [stageKey]);

@@ -35,11 +35,11 @@ import { statusColor, type GitChange } from "./gitstatus";
 import { anyFileOpen, changesSegments, hunkWalk, type ChangesFile } from "./railchangesmodel";
 import {
     changesAtAtom,
-    changesGroupsFor,
     changesOpenAtom,
     changesPatchAtom,
     changesScrollAtom,
     changesShownAtom,
+    drawnChangesGroups,
     loadChangesPatch,
     sourceKey,
     stepChangesHunk,
@@ -127,7 +127,10 @@ export function RailChangesHunks({
     // a step made before this mount was already scrolled to; only a new one scrolls
     const scrolledTo = useRef(scroll?.n);
     const key = sourceKey(source);
-    const groups = useMemo(() => changesGroupsFor(agentId, key, files, patch), [agentId, key, files, patch]);
+    const { groups, hidden } = useMemo(
+        () => drawnChangesGroups(agentId, key, files, patch),
+        [agentId, key, files, patch]
+    );
     const total = useMemo(() => hunkWalk(groups).length, [groups]);
     const listed = useMemo(() => groups.flatMap((g) => g.files.map((f) => f.change.path)), [groups]);
     const anyOpen = anyFileOpen(openState, listed);
@@ -368,6 +371,24 @@ export function RailChangesHunks({
                     </div>
                 );
             })}
+            {hidden > 0 ? (
+                <div
+                    data-changes-more
+                    className="mb-[8px] flex items-center gap-[10px] rounded-[8px] border border-border bg-surface py-[6px] pl-[12px] pr-[6px] text-[11.5px] tabular-nums"
+                >
+                    <span className="min-w-0 flex-1 text-ink-mid">
+                        {hidden} more {hidden === 1 ? "file" : "files"}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={onViewDiff}
+                        className="inline-flex flex-none cursor-pointer items-center gap-[3px] rounded-[7px] px-[6px] py-[3px] font-semibold text-accent-soft hover:bg-surface-hover"
+                    >
+                        {viewDiffLabel}
+                        <ArrowUpRight size={11} aria-hidden />
+                    </button>
+                </div>
+            ) : null}
         </div>
     );
 }

@@ -53,7 +53,7 @@ import {
     soundSwitch,
     soundVolume,
 } from "./officestore";
-import { DEFAULT_RAIL_VISIBLE, railVisibleAtom } from "./railstore";
+import { DEFAULT_RAIL_VISIBLE, railWideVisibleAtom } from "./railstore";
 import { DEFAULT_ROW_FIELDS, ROW_FIELD_ROWS } from "./rowfields";
 import { rowFieldsAtom } from "./rowfieldsstore";
 import {
@@ -111,7 +111,7 @@ function useRowBindings(sections: SettingSectionDef[], flagRuntime: Runtime) {
     const [sans, setSans] = useAtom(fontSansAtom);
     const [mono, setMono] = useAtom(fontMonoAtom);
     const [startup, setStartup] = useAtom(startupSurfaceAtom);
-    const [rail, setRail] = useAtom(railVisibleAtom);
+    const [rail, setRail] = useAtom(railWideVisibleAtom);
     const [form, setForm] = useAtom(petFormAtom);
     const [holoSize, setHoloSize] = useAtom(petHologramSizeAtom);
     const [character, setCharacter] = useAtom(petCharacterAtom);

@@ -143,6 +143,7 @@ export function LaunchModelPicker({
     current,
     effort,
     chord,
+    chordDrawn = true,
     open,
     onModel = pickLaunchModel,
     onEffort = setDialogEffort,
@@ -153,6 +154,8 @@ export function LaunchModelPicker({
     effort: LaunchEffort;
     // the key that steps the pick, drawn in the button; left out, none is drawn
     chord?: string;
+    // false where the row is short of room: only the button's title names the key
+    chordDrawn?: boolean;
     open: boolean;
     // a model picked (it closes the menu itself), an effort picked, the menu opened or shut
     onModel?: (id: LaunchModel) => void;
@@ -243,7 +246,7 @@ export function LaunchModelPicker({
                     Model: {launchModelLabel(current, settingsModel)}
                 </span>
                 {effortLabel !== "" ? <span className="text-ink-faint">{effortLabel}</span> : null}
-                {chord ? <span className="font-mono text-[10px] text-ink-faint">{chord}</span> : null}
+                {chord && chordDrawn ? <span className="font-mono text-[10px] text-ink-faint">{chord}</span> : null}
                 <ChevronDown size={12} strokeWidth={2} className="shrink-0" />
             </button>
             {/* it reveals from the button's corner (DESIGN.md Motion); Alt+M changes the pick without it */}

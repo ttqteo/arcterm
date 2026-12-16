@@ -954,7 +954,11 @@ export function ChatFooter({
             never shrinks below min-content, which is the icon, the dot and the total: inside, a grid, not a flex row,
             since a nowrap child of a flex row adds its whole text to the part's min-content and the group would wrap
             before the branch truncated. A minmax(0, max-content) column adds nothing to it and still grows to the full
-            name when there is room. With no branch it is the total alone. */}
+            name when there is room. With no branch it is the total alone.
+            A branch cut to a letter or two says nothing, so it goes whole: the row wraps and shows its first line only,
+            the branch asks for 96px (or its own width, if less), and where that does not fit beside the total it falls
+            to the line nobody sees. The row runs right to left, so the total is the part that keeps the first line; the
+            empty span stands in for it when there is none. */}
             <AnimatePresence initial={false}>
                 {left != null ? (
                     <motion.span
@@ -963,51 +967,49 @@ export function ChatFooter({
                         data-chat-footer-left
                         className="flex-[1000_1_0%] max-w-max min-w-min text-[12.5px]"
                     >
-                        {left.branch != null ? (
-                            <span
-                                className={cn(
-                                    "grid h-[22px] items-center gap-x-1.5",
-                                    left.total != null
-                                        ? "grid-cols-[auto_minmax(0,max-content)_auto_auto]"
-                                        : "grid-cols-[auto_minmax(0,max-content)]"
-                                )}
-                            >
-                                <GitBranch
-                                    size={12}
-                                    strokeWidth={2}
-                                    aria-hidden
-                                    data-chat-branch-icon
-                                    className="-mr-px flex-none text-muted"
-                                />
+                        <span className="flex h-[22px] flex-row-reverse flex-wrap justify-end overflow-hidden">
+                            {left.total != null ? (
                                 <span
-                                    data-chat-branch
-                                    title={`Git branch\n\n${left.branch}`}
-                                    className="min-w-0 truncate text-secondary"
+                                    data-chat-total
+                                    title={left.total.title}
+                                    className="flex h-[22px] items-center whitespace-nowrap text-muted"
                                 >
-                                    {left.branch}
+                                    {left.total.text}
                                 </span>
-                                {left.total != null ? (
-                                    <>
+                            ) : (
+                                <span aria-hidden className="w-0" />
+                            )}
+                            {left.branch != null ? (
+                                <span
+                                    className={cn(
+                                        "grid h-[22px] max-w-max flex-[1_1_96px] items-center gap-x-1.5",
+                                        left.total != null
+                                            ? "grid-cols-[auto_minmax(0,max-content)_auto] pr-1.5"
+                                            : "grid-cols-[auto_minmax(0,max-content)]"
+                                    )}
+                                >
+                                    <GitBranch
+                                        size={12}
+                                        strokeWidth={2}
+                                        aria-hidden
+                                        data-chat-branch-icon
+                                        className="-mr-px flex-none text-muted"
+                                    />
+                                    <span
+                                        data-chat-branch
+                                        title={`Git branch\n\n${left.branch}`}
+                                        className="min-w-0 truncate text-secondary"
+                                    >
+                                        {left.branch}
+                                    </span>
+                                    {left.total != null ? (
                                         <span aria-hidden data-chat-dot className="text-ink-faint">
                                             ·
                                         </span>
-                                        <span
-                                            data-chat-total
-                                            title={left.total.title}
-                                            className="whitespace-nowrap text-muted"
-                                        >
-                                            {left.total.text}
-                                        </span>
-                                    </>
-                                ) : null}
-                            </span>
-                        ) : left.total != null ? (
-                            <span className="flex h-[22px] items-center">
-                                <span data-chat-total title={left.total.title} className="whitespace-nowrap text-muted">
-                                    {left.total.text}
+                                    ) : null}
                                 </span>
-                            </span>
-                        ) : null}
+                            ) : null}
+                        </span>
                     </motion.span>
                 ) : null}
             </AnimatePresence>

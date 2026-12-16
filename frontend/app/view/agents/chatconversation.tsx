@@ -101,7 +101,7 @@ import {
     type ShellResult,
 } from "./agentsviewmodel";
 import { plainText } from "./ansitext";
-import { procExited, talkInRail } from "./brainstormmodel";
+import { answeredRowsByNumber, procExited, talkInRail, type HistoryRow } from "./brainstormmodel";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
 import { arrivalFrom, tailArrivals } from "./chatarrival";
@@ -242,16 +242,18 @@ import { WorkedLine } from "./workedline";
 /** A sent card shows this many of its lines until it is opened. */
 const SENT_FOLD_LINES = 3;
 
-// The agent's prose: 14px on a 1.5 line (Claude Code's; tailwindsetup.css sets its paragraphs 10px apart), and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
-// are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`)
-const PROSE = [
-    "text-[14px] leading-[1.5] text-ink-hi",
+// The agent's prose: 14px on a 1.65 line (1.5 packed Vietnamese's stacked marks against the line above;
+// tailwindsetup.css sets its paragraphs 10px apart), and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
+// are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`). The rail's side chat
+// draws its answers with it too (railaskpane.tsx)
+export const CHAT_PROSE = [
+    "text-[14px] leading-[1.65] text-ink-hi",
     "[&_h1]:text-[15px]! [&_h2]:text-[15px]! [&_h3]:text-[15px]! [&_h4]:text-[15px]!",
     "[&_h1]:font-semibold! [&_h2]:font-semibold! [&_h3]:font-semibold! [&_h4]:font-semibold!",
     "[&_h1]:leading-[1.4]! [&_h2]:leading-[1.4]! [&_h3]:leading-[1.4]! [&_h4]:leading-[1.4]!",
 ].join(" ");
 // the same one step down the ink ramp (DESIGN.md's contrast steps), for the replies of a folded turn that was opened
-const PROSE_MUTED = PROSE.replace("text-ink-hi", "text-secondary");
+const PROSE_MUTED = CHAT_PROSE.replace("text-ink-hi", "text-secondary");
 
 // the entry index an item's key starts with ("agent:12" → 12): the key transcriptplace.ts keeps a place under, the same
 // number CompactTranscript keeps for the item starting at that entry, so a place survives the switch between the two
@@ -527,7 +529,7 @@ const ProseText = memo(function ProseText({ text, muted }: { text: string; muted
         <>
             <CouncilText
                 text={folded ? fold.short : full}
-                className={muted ? PROSE_MUTED : PROSE}
+                className={muted ? PROSE_MUTED : CHAT_PROSE}
                 refs
                 commands
                 sections
@@ -555,7 +557,7 @@ function LiveProseText({ text }: { text: string }) {
         const { clean, marks } = parseMarks(text);
         return withMarks(clean, marks);
     }, [text]);
-    return <CouncilText text={full} className={PROSE} refs commands sections />;
+    return <CouncilText text={full} className={CHAT_PROSE} refs commands sections />;
 }
 
 // the context menu of one bubble: Copy text and Copy conversation, with `initiative` (the text an initiative card opens
@@ -1272,8 +1274,9 @@ export interface ChatBrainstorm {
 }
 
 // the one string a paired row is drawn from, for the item's kept element to be compared by: its kind and everything the
-// row of that kind shows (a run's ✓ row shows its run-ended message, when one came: `ended`)
-function answerKey(a: PairedAnswer | undefined, ended?: RunEnded): string {
+// row of that kind shows (a run's ✓ row shows its run-ended message, when one came: `ended`; a question's ✓ row the
+// question it opens into: `asked`)
+function answerKey(a: PairedAnswer | undefined, ended?: RunEnded, asked?: HistoryRow): string {
     return a == null
         ? ""
         : [
@@ -1288,11 +1291,12 @@ function answerKey(a: PairedAnswer | undefined, ended?: RunEnded): string {
               a.runId,
               a.typed,
               ended?.text,
+              asked != null ? JSON.stringify(asked) : "",
           ].join("\n");
 }
 
 // the row a message that Arc sent draws in place of its bubble, by what the line was (a hidden line never gets here)
-function PairedRow({ answer, ended }: { answer: PairedAnswer; ended?: RunEnded }) {
+function PairedRow({ answer, ended, asked }: { answer: PairedAnswer; ended?: RunEnded; asked?: HistoryRow }) {
     switch (answer.kind) {
         case "answer":
             return (
@@ -1301,6 +1305,7 @@ function PairedRow({ answer, ended }: { answer: PairedAnswer; ended?: RunEnded }
                     part={answer.part}
                     text={answeredText(answer.text)}
                     typed={answer.typed}
+                    asked={asked}
                 />
             );
         case "builder-answer":
@@ -1672,6 +1677,14 @@ export function ChatConversation({
         const verdicts = pairAnswers(records, answerMessages(stored), VERDICT_TOPIC);
         return verdicts.size === 0 ? brainstormed : new Map([...brainstormed, ...verdicts]);
     }, [stored, sentAnswers, sentTopic, records, verdictRecords]);
+    // each answered question of the brainstorm the rows pair with, by number, for its ✓ row to open into. Only while the
+    // open brainstorm is that topic's: a closed one, or another topic's, leaves the rows flat. The file as last read (not
+    // shownBrainstormFile, a new object each render): an answer opens once the agent has written it into the history
+    const askedFile = brainstorm?.state != null && brainstorm.state.topic === sentTopic ? brainstorm.state.file : null;
+    const askedRows = useMemo(
+        () => (askedFile != null ? answeredRowsByNumber(askedFile) : new Map<number, HistoryRow>()),
+        [askedFile]
+    );
     // An agent that exited draws every card static (no ticks, no buttons, no amber dot); without an agent there is
     // nothing to answer to, so the same.
     const procExit = useAtomValue(getProcExitAtom(agent?.blockId ?? ""));
@@ -1982,6 +1995,9 @@ export function ChatConversation({
     // the run-ended message a paired `brainstorm: run` line's ✓ row carries
     const endedOf = (answer: PairedAnswer | undefined): RunEnded | undefined =>
         answer?.kind === "run" && answer.runId != null ? endedByRun.get(answer.runId) : undefined;
+    // the question a paired answer's ✓ row opens into
+    const askedOf = (answer: PairedAnswer | undefined): HistoryRow | undefined =>
+        answer?.kind === "answer" ? askedRows.get(answer.n) : undefined;
     const hiddenLine = (item: ChatItem): boolean => {
         const answer = pairedOf(item);
         return (answer != null && pairedHidden(answer, doneRuns)) || endedMessages.has(item.key);
@@ -2976,7 +2992,7 @@ export function ChatConversation({
                 if (answer != null) {
                     return (
                         <div className="min-w-0 self-stretch">
-                            <PairedRow answer={answer} ended={endedOf(answer)} />
+                            <PairedRow answer={answer} ended={endedOf(answer)} asked={askedOf(answer)} />
                         </div>
                     );
                 }
@@ -3008,7 +3024,7 @@ export function ChatConversation({
                         itemKey={item.key}
                         model={model}
                         agentTabId={agent?.id ?? null}
-                        proseClass={PROSE}
+                        proseClass={CHAT_PROSE}
                         newestCard={newestCard?.key === item.key ? newestCard.index : null}
                     />
                 ) : (
@@ -3223,7 +3239,7 @@ export function ChatConversation({
         };
         const folds = openedFor(opened, item.key);
         const judge = judgeByItem.get(item.key) ?? "";
-        const answer = answerKey(paired, endedOf(paired));
+        const answer = answerKey(paired, endedOf(paired), askedOf(paired));
         const cards = cardsOf(item, ctx);
         const newest = newestCard?.key === item.key ? newestCard.index : -1;
         const boards = boardsByItem.get(item.key) ?? "";
@@ -3388,7 +3404,7 @@ export function ChatConversation({
                         reply={reply}
                         judgeName={judgeNameOf(pairViews, reply)}
                         model={model}
-                        proseClass={PROSE}
+                        proseClass={CHAT_PROSE}
                     />
                 </div>
             )),
@@ -3428,10 +3444,7 @@ export function ChatConversation({
             onClick={onQuoteClick}
             // reads the quote under the pointer once, so the hand shows only on one that goes somewhere (quoteAt)
             onMouseOver={(e) => quoteAt(e.target)}
-            className={cn(
-                "mx-auto flex w-full max-w-read flex-col gap-4 pb-2 pt-4 leading-relaxed tracking-[-0.01em]",
-                className
-            )}
+            className={cn("mx-auto flex w-full max-w-read flex-col gap-4 pb-2 pt-4 leading-relaxed", className)}
         >
             {/* the sticky row is a flex child of a gap-4 column: -mb-4 cancels the gap its zero-height row would add. The
                 card spans the column, which Chat's scroller already keeps clear of the Focus read and Skim toggles in the

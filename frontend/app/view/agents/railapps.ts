@@ -68,9 +68,19 @@ export function movedRailPin(pins: string[], id: string, by: -1 | 1, services: S
     return ids;
 }
 
-/** The rail item's dot: red for a crash, amber for a service that cannot show its page, none for a calm one. */
-export function railDot(s: ServiceStatus): "error" | "warning" | null {
+export type RailDot = "live" | "external" | "starting" | "error" | "warning";
+
+/** The rail item's dot: green while its page is live (the person's ask, 2026-12-16: a pin gave no sign it was up),
+ *  hollow green for one live but not started by arcterm, pulsing green while it starts, red for a crash, amber for a
+ *  service that cannot show its page, none for one asleep or stopped. */
+export function railDot(s: ServiceStatus): RailDot | null {
     switch (s.state) {
+        case "running":
+            return "live";
+        case "elsewhere":
+            return "external";
+        case "starting":
+            return "starting";
         case "retrying":
         case "crashed":
             return "error";
@@ -94,6 +104,14 @@ export function appSurfaceService(id: string | null, pins: string[], services: S
         return null;
     }
     return railPins(pins, services).find((s) => s.id === id) ?? null;
+}
+
+/** Whose details rail takes a pinned app when its pin is clicked (railappopen.ts), or null for the app surface: the owner
+ *  of the details rail drawn now (railShownAtom, set while it is open or folded to its strip). None (a terminal in focus,
+ *  which has no details rail; a board's panel), or the app's own terminal (its tab id is its agent id, and its centre
+ *  already shows the page), goes full size. */
+export function pinnedAppOwner(shownOwner: string | null, appTabId: string | null): string | null {
+    return shownOwner == null || shownOwner === appTabId ? null : shownOwner;
 }
 
 export type AppSurfaceBody = "page" | "waiting" | "card";

@@ -2387,6 +2387,12 @@ func SetProjectClaudeAccountCommand(w *wshutil.WshRpc, data wshrpc.CommandSetPro
 	return err
 }
 
+// command "setprojectdisplay", wshserver.SetProjectDisplayCommand
+func SetProjectDisplayCommand(w *wshutil.WshRpc, data wshrpc.CommandSetProjectDisplayData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "setprojectdisplay", data, opts)
+	return err
+}
+
 // command "setrtinfo", wshserver.SetRTInfoCommand
 func SetRTInfoCommand(w *wshutil.WshRpc, data wshrpc.CommandSetRTInfoData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "setrtinfo", data, opts)

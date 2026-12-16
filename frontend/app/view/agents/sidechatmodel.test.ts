@@ -15,10 +15,13 @@ import {
     fallbackText,
     isBeyond,
     isOlderNews,
+    lastClosed,
+    neighbourTab,
     quoteText,
     stateLine,
     takesForkFallback,
     turnLines,
+    withTab,
 } from "./sidechatmodel";
 
 const msg = (over: Partial<SideChatMessage>): SideChatMessage => ({
@@ -531,5 +534,28 @@ describe("escTakesQuoteBack", () => {
 
     it("is false while a turn runs and the box is locked", () => {
         expect(escTakesQuoteBack("a passage", "", true)).toBe(false);
+    });
+});
+
+describe("the tabs of a block", () => {
+    const tab = (id: string): SideChatThread => ({ id, blockid: "b1", messages: [], ts: 0 });
+    const chats = [tab("c3"), tab("c2"), tab("c1")];
+    const idOf = (c: SideChatThread | undefined) => c?.id;
+
+    it("withTab leaves out the closed chats, and is the same array when none of them is closed", () => {
+        expect(withTab(chats, ["c2", "other"]).map((c) => c.id)).toEqual(["c3", "c1"]);
+        expect(withTab(chats, ["other"])).toBe(chats);
+    });
+
+    it("neighbourTab is the newer one, the older one for the newest, none for the only one or one not held", () => {
+        expect(idOf(neighbourTab(chats, "c2"))).toBe("c3");
+        expect(idOf(neighbourTab(chats, "c3"))).toBe("c2");
+        expect(neighbourTab([tab("c1")], "c1")).toBeUndefined();
+        expect(neighbourTab(chats, "gone")).toBeUndefined();
+    });
+
+    it("lastClosed is this block's chat closed last", () => {
+        expect(idOf(lastClosed(chats, ["c3", "c1", "another block's"]))).toBe("c1");
+        expect(lastClosed(chats, [])).toBeUndefined();
     });
 });

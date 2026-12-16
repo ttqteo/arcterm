@@ -85,7 +85,7 @@ describe("details rail row", () => {
         expect(row.scope).toBe("local");
         expect(row.title).toBe("Show details rail by default");
         expect(row.desc).toBe(
-            "The per-agent rail on the Agent surface: changed files, artifacts, uploads and terminals. On unless you turn it off."
+            "The per-agent rail on the Agent surface: changed files, artifacts, uploads and terminals. On unless you turn it off. In a narrow window it starts folded, and keeps what you choose there."
         );
     });
 });

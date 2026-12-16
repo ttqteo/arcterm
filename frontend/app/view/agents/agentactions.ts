@@ -26,10 +26,10 @@ import { noteClosed } from "./recentlyclosed";
 import { leadRunTabIds } from "./runlineage";
 import { hideStartedRuns } from "./runoriginstore";
 import {
-    ARCHIVE_LABEL,
-    archiveAgentMessage,
-    archiveAsks,
-    archivedToast,
+    CLOSE_AGENT_LABEL,
+    closeAgentMessage,
+    closeAsks,
+    closedToast,
     canDeleteAgent,
     DELETE_AGENT_LABEL,
     deleteAgentMessage,
@@ -48,7 +48,7 @@ export function closeAgentChord(): string {
 type ClosingVM = Pick<AgentVM, "id" | "name" | "kind"> &
     Partial<Pick<AgentVM, "transcriptPath" | "state" | "agent" | "runId" | "task">>;
 
-// the reopen chord (bindings.ts reopen-agent) that brings an archived agent back
+// the reopen chord (bindings.ts reopen-agent) that brings a closed agent back
 const REOPEN_CHORD = "Mod:Shift:t";
 
 function closeTabs(workspaceId: string, tabIds: string[], why: string): void {
@@ -69,7 +69,7 @@ function closeTabs(workspaceId: string, tabIds: string[], why: string): void {
 // runs which landed is offered the sessions those runs still hold, the same way: its ✓ is where they are closed from.
 // `from` names the route that asked (a key, a button, a menu): it goes into the `[close]` lines (closelog.ts), with how
 // the dialog was accepted, so a close nobody remembers can be traced. A plain agent that is not working closes without
-// the dialog, from every route (archiveAsks), and a toast says how to reopen it; its [close] line reads "(no dialog)".
+// the dialog, from every route (closeAsks), and a toast says how to reopen it; its [close] line reads "(no dialog)".
 // The run choices above still ask, since they are a choice and not a check.
 export function confirmCloseSession(
     vm: ClosingVM,
@@ -91,10 +91,10 @@ export function confirmCloseSession(
     if (runTabIds) {
         const others = runTabIds.length - 1;
         modalsModel.pushModal("ConfirmModal", {
-            title: "Archive lead",
-            message: `"${vm.name}" leads a run with ${others === 1 ? "1 other open session" : `${others} other open sessions`}. Archive the whole run, or only the lead and leave its workers running? Their conversations stay in History.`,
-            confirmLabel: "Archive run",
-            altLabel: "Archive lead only",
+            title: "Close lead",
+            message: `"${vm.name}" leads a run with ${others === 1 ? "1 other open session" : `${others} other open sessions`}. Close the whole run, or only the lead and leave its workers running? Their conversations stay in History.`,
+            confirmLabel: "Close run",
+            altLabel: "Close lead only",
             onConfirm: (how: ConfirmHow) => {
                 confirmed(how, "(run)");
                 noteClosed([vm]);
@@ -114,10 +114,10 @@ export function confirmCloseSession(
     if (startedTabIds.length > 0) {
         const n = startedTabIds.length;
         modalsModel.pushModal("ConfirmModal", {
-            title: "Archive agent and run",
-            message: `"${vm.name}" started a run that landed and still holds ${n === 1 ? "1 open session" : `${n} open sessions`}. Archive them with it, or only this agent? Their conversations stay in History.`,
-            confirmLabel: "Archive all",
-            altLabel: "Archive agent only",
+            title: "Close agent and run",
+            message: `"${vm.name}" started a run that landed and still holds ${n === 1 ? "1 open session" : `${n} open sessions`}. Close them with it, or only this agent? Their conversations stay in History.`,
+            confirmLabel: "Close all",
+            altLabel: "Close agent only",
             onConfirm: (how: ConfirmHow) => {
                 confirmed(how, "(with run)");
                 noteClosed([vm]);
@@ -132,20 +132,20 @@ export function confirmCloseSession(
         return;
     }
     const isTerminal = vm.kind === "terminal";
-    if (!archiveAsks(vm)) {
+    if (!closeAsks(vm)) {
         logClose({ kind: "confirm", tabId: vm.id, name: vm.name, from: `${from} (no dialog)` });
         noteClosed([vm]);
         fireAndForget(() => closeTabLogged(ws.oid, vm.id, `close from ${from || "?"}`));
-        pushToast({ ...archivedToast(vm, formatChordString(REOPEN_CHORD)), level: "info", check: true });
+        pushToast({ ...closedToast(vm, formatChordString(REOPEN_CHORD)), level: "info", check: true });
         return;
     }
     modalsModel.pushModal("ConfirmModal", {
-        title: isTerminal ? "Close terminal" : "Archive agent",
+        title: isTerminal ? "Close terminal" : "Close agent",
         message: isTerminal
             ? `Close the terminal "${vm.name}"? This ends its shell and can't be undone.`
-            : archiveAgentMessage(vm, formatChordString(REOPEN_CHORD)),
-        confirmLabel: isTerminal ? "Close terminal" : ARCHIVE_LABEL,
-        // Archive can be undone (the reopen chord, History): the dialog takes the plain tone, a closed shell the danger one
+            : closeAgentMessage(vm, formatChordString(REOPEN_CHORD)),
+        confirmLabel: isTerminal ? "Close terminal" : CLOSE_AGENT_LABEL,
+        // Close can be undone (the reopen chord, History): the dialog takes the plain tone, a closed shell the danger one
         destructive: isTerminal,
         onConfirm: (how: ConfirmHow) => {
             confirmed(how, "");
@@ -157,7 +157,7 @@ export function confirmCloseSession(
 
 // Delete an open Claude agent: close its tab, then move its transcript to the trash as Delete session does an ended one
 // (the server refuses a transcript an open tab still holds, so the close goes first). It skips the reopen stack: there is
-// nothing left to reopen. Only for what canDeleteAgent allows, which leaves a run's lead and workers to Archive.
+// nothing left to reopen. Only for what canDeleteAgent allows, which leaves a run's lead and workers to Close.
 export function confirmDeleteAgent(vm: ClosingVM, from = "") {
     const ws = globalStore.get(atoms.workspace);
     if (ws?.oid == null || isWaking(vm.id) || !canDeleteAgent(vm)) {
@@ -189,9 +189,9 @@ export function confirmCloseRun(title: string, tabIds: string[]) {
     }
     const sessions = tabIds.length === 1 ? "its 1 open session" : `its ${tabIds.length} open sessions`;
     modalsModel.pushModal("ConfirmModal", {
-        title: "Archive run",
-        message: `Archive "${title}" and ${sessions}? This stops those agents. Their conversations stay in History.`,
-        confirmLabel: "Archive run",
+        title: "Close run",
+        message: `Close "${title}" and ${sessions}? This stops those agents. Their conversations stay in History.`,
+        confirmLabel: "Close run",
         destructive: false,
         onConfirm: () => closeTabs(ws.oid, tabIds, "close run (run row)"),
     });
@@ -288,7 +288,7 @@ export function confirmCloseAgents(
         return;
     }
     modalsModel.pushModal("ConfirmModal", {
-        title: runs.length > 0 ? "Archive runs" : "Archive agents",
+        title: runs.length > 0 ? "Close runs" : "Close agents",
         message: ask,
         confirmLabel: more.label ?? closePickedLabel(rows, runs),
         destructive: false,

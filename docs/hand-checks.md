@@ -32,6 +32,42 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   the updates and step lines open in order, a little muted, with no flicker, and a second click closes them again;
   the same on a turn cut by a question card (a line before the card, a line after it). Press the line again mid-motion:
   it settles on the state you pressed, with no jump.
+- [ ] (arcterm) **Chat text has more room** (`CHAT_PROSE` line 1.65, no `-0.01em` tracking on the conversation or the
+  pending bubble; not seen in the app). Open a Chat with a long Vietnamese reply at Ctrl+ zoom: accents no longer
+  touch the line above, and a message you send lands with no jump when its bubble turns into the transcript row.
+- [ ] (arcterm) **A folded By project folder keeps its live rows** (`railblocks.ts` `foldedFolderRows`, unit tests
+  only). In By project, pin one agent, start one working, leave one idle, and fold the folder: the pinned and the
+  working agent stay under the folder's row, the idle one, the divider and the terminals fold away. When the working
+  one goes idle (and you read it) it folds away too. Fold and open again: the kept rows do not flash or jump.
+- [ ] (arcterm) **Delete under More, and a submenu near the window's bottom** (`agentmoremenu.tsx`, `contextmenu.tsx`
+  `submenuTop`; `tree-multi-close` step 4b saw More open with Duplicate and the two copies, but no fixture agent has a
+  transcript, so no Delete showed, and its menu was not near the bottom). Right-click a Claude agent low in a full
+  sidebar and open More: it moves up to fit, with a red Delete `to trash` last. The header's … menu has More › Delete.
+- [ ] (arcterm) **A background task's quick view folds its whole command open** (`backgroundtaskpeek.tsx` title
+  button, `springFoldHeight`). Open a detached command's row with a long command (an `ssh -N -o …` tunnel) and click
+  its title: the full command slides open under the header, wrapped, and you can select it. Click again: it slides shut.
+  Press twice fast: it ends folded, with no box stuck half-way. On a Monitor with a `$ …` line, that line folds away
+  as the full one opens.
+- [ ] (arcterm) **An answered brainstorm question's ✓ row opens in Chat** (`ChatBrainstormAnswered`, `DoneRow`
+  kind `answer`). In a Chat with a live brainstorm, click a "✓ Question N · … You picked" row: the question and every
+  option slide open under it on the spring (the picked one ✓ and bold, Agent's pick marked), the caret turns; click
+  again and it folds. Click twice fast: it ends open or closed, never half. At a narrow Chat (under 360px) "You
+  picked" goes and the caret stays at the right end.
+- [ ] (arcterm) **The Brainstorm tab folds Decided so far while the design is open** (`railbrainstormpane.tsx`
+  `decidedOverDesign`). With a question in the rail's Brainstorm tab, press Open the design: the tab's Decided so far
+  folds shut (the design's column shows the list). Close the design: it opens again. Opening it by hand while the
+  design is open works, and does not change how it is over Chat.
+- [ ] (arcterm) **A pinned app opens in the agent's right panel** (`railappopen.ts`, `AppView` in `appsurface.tsx`,
+  the App tab in `agentrailpanel.tsx`). With an agent focused and its panel folded, click a pinned app on the nav rail:
+  the panel slides open on the App tab, and the page rides the slide with no gap or jump; the tab's icon fades in.
+  Drag the panel to its narrowest (360px): the header's name truncates, every button stays in view. Click the pin
+  twice fast, and click it during the slide: the panel ends open once, the page over it. From a terminal the pin still
+  opens full size.
+- [ ] (arcterm) **Project switcher: the edit form's fold** (`projectdisplayedit.tsx`; scenario `project-groups` checks
+  the end states, the motion was not traced). Open the app-bar project switcher, hover a project, press the pencil: the
+  row turns into a name box at the same height and the group box folds open under it on the spring, not in one frame.
+  Esc folds it away the same way. Press the pencil on a second row while the first is open: one folds shut as the
+  other opens, and nothing is left half open.
 - [ ] (arcterm) **A new file's diff in the File tab has no green** (`filetabdiff.tsx` `newFile`,
   `[data-diff-new-file]` in `tailwindsetup.css`). Open an untracked `.md` in an agent's File tab and switch to Diff:
   no green bands, no `+` signs, no `1 —` row on top. Then a modified file still shows its green and red as before.
@@ -105,13 +141,17 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   agent, press **Ask the whole session**: the same question is asked again in the same chat, answered as "resumed
   session" from the agent's whole conversation (name something only an old turn said), the agent stays asleep, and no
   new session file appears beside its own in `~/.claude/projects`.
-- [ ] (arcterm) **The link in Chat, the one scroll and the head's label, in motion** (`BtwLink` in `chatconversation.tsx`,
+- [ ] (arcterm) **The side chat's box grows on the spring, and its tabs open and close on it** (`railaskpane.tsx`,
+  `railasktabs.tsx`; nobody watched them move). In the Ask tab press Shift+Enter several times: the box grows line by line
+  without a jump, stops at about seven lines and scrolls, and the last answer stays in view above it. Delete the lines,
+  then send a long question: it shrinks back to one line. Press `+`: the new tab widens in from nothing. Press `+` and × fast
+  several times: no tab is left half-wide. Close a tab in the middle: its neighbours slide over, with no jump.
+- [ ] (arcterm) **The link in Chat and the head's label, in motion** (`BtwLink` in `chatconversation.tsx`,
   `railaskpane.tsx`; the `btw-side-chat` and `rail-ask-side-chat` scenarios check end states only). Send a `/btw` in
   Chat: the one-line link opens under the last message on the spring (it does not jump the conversation) and keeps the
-  live turn open while the agent works. Press it from another rail tab: the rail goes to Ask on that chat, the caret
-  in the box once the answer is in, the scroll at the start of that chat (press the same link again after scrolling
-  away: it scrolls back). In the Ask tab: every chat is in one scroll, oldest first, a faint rule where each starts; a
-  new /btw lands at the end and the scroll follows it; a follow-up goes into the last chat; a passage staged with `a`
+  live turn open while the agent works. Press it from another rail tab: the rail goes to Ask with that chat's tab shown,
+  the caret in the box once the answer is in. A new /btw opens its own tab; a follow-up goes into the chat shown; a
+  passage staged with `a` waits in the New side chat tab and
   stays staged when a link in Chat is pressed. When a fork cannot answer and sonnet takes over, or a follow-up is answered by another engine, the head's
   label changes in place (from "session fork" to "sonnet") with no jump in the feed; an earlier answer gains its small
   engine label, and "Ask the whole session" opens under a sleeping agent's sonnet answer and closes when the chat goes on.
@@ -140,12 +180,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   `faultFailure`, `diffBody`'s `listFailed`, `GitChangesCommand` at 15 s in `filesstore.ts`; unit tests only, a slow
   disk was not staged). While D: is busy (a big `git log` or a build), open Diff on an agent in a large repo: you should
   see the loading state, then the list, or "Couldn't read this repository" with a Retry. Never the not-a-repo panel.
-- [ ] (arcterm) **Jarvis's panel opens at the top right from the corner hologram** (`petview.tsx` `topPeek`,
-  `hologrammodel.ts` `peekFromTop`; no scenario ran it and nobody watched it open). With Jarvis as the hologram and no
-  board on screen, click the hologram: the panel should drop down from the window's top right, just under the app
-  bar, growing from its top right corner, and be whole on screen. Hide Jarvis and open the panel with its chord: same
-  place. Open a board: Jarvis moves to the rail or app bar, and the panel opens from that button as before. In Float
-  the panel still opens by the ledge.
+- [ ] (arcterm) **Jarvis's panel rises from the corner hologram again** (`petview.tsx`, undoing dbbf8877b; nobody
+  watched it open). With Jarvis as the hologram and no board on screen, click the hologram: the panel should open just
+  above it, growing from its bottom right corner, and be whole on screen. Hide Jarvis and open the panel with its chord:
+  same place. Open a board: the panel opens from Jarvis's button in the rail or app bar.
 - [ ] (arcterm) **The marks on new shapes wait until the view is still for about 0.4 s** (`boardcanvas.tsx`
   `MARKS_STILL_MS`; the `board-new-shapes` scenario presses chips and History rows, but no step pans by hand, and nobody
   watched the wait). Let the drawer add a shape to a drawing you are not looking at, then pan or zoom by hand onto that
@@ -285,8 +323,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   agent, so no CDP and no motion was watched: the `sidebar-review` scenario asserts each end state and that each row is
   drawn once, not the frames between). Press Review with a few agents: a summary that arrives fades in (about 140 ms, no
   slide) and its row slides to its group on the layout spring, with no copy left behind; a group's heading folds in
-  with its first row and away with its last. Flipping an Archive / Keep switch moves no row. Press Archive N: the
-  archived rows fold to height 0 before the page leaves. Open and fold Kept earlier on its head: its rows fold open and
+  with its first row and away with its last. Flipping a Close / Keep switch moves no row. Press Close N: the
+  closed rows fold to height 0 before the page leaves. Open and fold Kept earlier on its head: its rows fold open and
   shut on the same spring, and pressing the head twice fast leaves them at a full height or gone, never half-way. Close
   the page with Esc, reopen it and press Read again: no row reading "Reading…" stays under the list. With reduced
   motion on, every one of these snaps to its end state.
@@ -405,9 +443,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   path), and a folder click shows it in Files. Open `⋯`: it grows from the button as other menus do, Wrap shows `Alt+Z`
   and a tick when on, Blame shows `B` (press `b` with the menu open), Pin ticks. In the agent panel's File tab at 300 px
   the name never cuts below a few letters; Esc in its menu closes only the menu, not the file.
-- [ ] (arcterm) **Archive asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `archiveAsks`;
-  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Archive, press Ctrl+Shift+W on
-  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
+- [ ] (arcterm) **Close asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `closeAsks`;
+  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Close, press Ctrl+Shift+W on
+  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Closed "<name>"`
   with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
   their dialog.
 - [ ] (arcterm) **Chat reads in a wider column** (`--container-read` 880px, `--container-readbox` 840px in
