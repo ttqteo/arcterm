@@ -3,8 +3,9 @@
 // One long fixture Claude agent (many turns heavy with tool calls, so the window kept on leaving, its last CHUNK_LINES
 // lines, holds far fewer turns than were drawn) and a short one to switch to. The reader draws the long one back with
 // Show earlier, reads to its end and switches away. Back with nothing new, Chat is at its end. Back after a turn ended
-// while away (one unread), Chat opens at that turn under its "1 new turn" rule, at the top of the view, and stays
-// there while the earlier lines are read back in front: not on a turn far above it.
+// while away (one unread; that turn is the long one, AWAY_TURN_LINES lines against the other turns' REPLY_LINES, so it is
+// taller than the pane and the view can stand at its top), Chat opens at that turn under its "1 new turn" rule, at the top
+// of the view, and stays there while the earlier lines are read back in front: not on a turn far above it.
 // Then, on the same drawn Chat (the first read and its fill draw the last 5 turns, Question 96 on; step 1's 6 presses
 // reach Question 36, and step 4's two reach Question 16): step 4 scrolls to the top by code and presses Show earlier
 // twice, and the turn that headed the view stays where it was, 10 more turns drawn above it; step 5 ends one more turn
@@ -30,6 +31,12 @@ const LONG = "switch back long";
 const SHORT = "switch back short";
 const TURNS = 100; // 100 so that step 6's press loads 10 whole turns (from Question 16) and step 7's reaches Question 1
 const TOOLS = 28; // tool calls per turn: ~58 lines a turn, so the 2,000 kept lines hold ~34 turns
+const REPLY_LINES = 12; // lines in a turn's reply: the fixture's 100 turns and step 5's turn
+// Lines in the reply of the turn that ends while the agent is away (step 3, Question TURNS + 1). It has to be taller than the
+// pane: a turn shorter than the pane leaves the view at its end, and then the "1 new turn" rule stands as far down as the
+// pane has room for (its top is the pane less what is under it), so its place follows the pane's height and not the rule
+// being at the top of the view. A turn this long puts the rule at the top at any pane height up to 1,300 px
+const AWAY_TURN_LINES = 40;
 const PRESSES = 6; // Show earlier presses: 10 turns each, past what the kept lines hold
 const SCROLL_STEP_PX = 20; // step 7's scroll while the earlier lines are read: this much, six times (SCROLLS)
 const SCROLLS = 6; // the first in the press's own task, the other five on the next five animation frames
@@ -62,6 +69,7 @@ const seen = (id) => `(() => {
         topItem: flat(top).slice(0, 40),
         scrollTop: scroller != null ? Math.round(scroller.scrollTop) : null,
         scrollHeight: scroller?.scrollHeight ?? null,
+        clientHeight: scroller?.clientHeight ?? null, // the pane's height: detail only, to read the rule's top against
         atEnd: scroller != null && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24,
     };
 })()`;
@@ -245,14 +253,14 @@ const RECORD = `(() => {
 let uuids = 0;
 const at = (dir, t) => ({ cwd: dir, ts: new Date(Date.now() - (TURNS - t + 2) * 60_000).toISOString(), uuid: `sb-${++uuids}` });
 
-function turnLines(dir, t) {
+function turnLines(dir, t, replyLines = REPLY_LINES) {
     const lines = [AC.userText(`Question ${t}: walk me through part ${t}.`, at(dir, t))];
     for (let k = 0; k < TOOLS; k++) {
         const id = `toolu_${t}_${k}`;
         lines.push(AC.toolUse(id, "Read", { file_path: `C:\\src\\part${t}\\file${k}.ts` }, at(dir, t)));
         lines.push(AC.toolResult(id, `contents of file ${k}`, at(dir, t)));
     }
-    const body = Array.from({ length: 12 }, (_, p) => `Turn ${t}, point ${p + 1}: one line of the reply.`);
+    const body = Array.from({ length: replyLines }, (_, p) => `Turn ${t}, point ${p + 1}: one line of the reply.`);
     lines.push(AC.assistantText([...body, `End of turn ${t}.`].join("\n\n"), at(dir, t)));
     return lines;
 }
@@ -385,7 +393,7 @@ export default function (kit) {
                     await toEnd();
                     await polishNap(500);
                     await away();
-                    appendFileSync(ctx.path, turnLines(ctx.dir, TURNS + 1).join("\n") + "\n");
+                    appendFileSync(ctx.path, turnLines(ctx.dir, TURNS + 1, AWAY_TURN_LINES).join("\n") + "\n");
                     await setUnread(h, id, 1);
                     await h.ev(RECORD);
                     await AC.focusAgent(h, id);
