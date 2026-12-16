@@ -37,6 +37,15 @@ and a picture given to a line that is not big.
 
 - A file link's right-click menu no longer has Open in Zed, Open folder in Zed and Show change in Zed.
 
+### Added
+
+- Chat says when a Claude turn missed the prompt cache, under its reply as the terminal does: how much was re-billed, and
+  why when it is known ("Cache miss: 51k re-billed, 133m idle"). It goes when you send the next message.
+
+### Fixed
+
+- Chat's working line no longer stays invisible when a turn starts again just as the last one ends.
+
 ## 1.19.1 — 2026-12-16
 
 ### Changed
