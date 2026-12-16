@@ -77,8 +77,8 @@ visual gets the release but not the press, so there is no click. On the test pag
 
 | | clicks | lost | frames drawn between the scroll and the press |
 |---|---|---|---|
-| as the helper is | 48 | 6 | 0 or 1 in each lost one (the last 115 to 460 ms before), 6 or 7 otherwise |
-| two drawn frames awaited before the press | 60 | 0 | 3 or more |
+| as the helper is | 48 | 6 | 0 or 1 in each lost one (the last 115 to 460 ms before); 6 or 7 in the 4 others logged |
+| two drawn frames awaited before the press | 60 | 0 | at least the 2 awaited; 3 to 8 in the 4 logged |
 
 In each lost one the outer page took the press, and no long task ran. It leaves what step 85 recorded: the active element
 reads as the frame, and the window reports focus at the click (the extra `agentedits` read 7 ms after it in the log).
