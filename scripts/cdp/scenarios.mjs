@@ -47962,19 +47962,37 @@ async function acFrameRect(h, id, file) {
     return last;
 }
 // A left click through the real input path at (dx, dy) in a visual's frame, scrolled to the middle first. The press focuses the
-// frame, and the chat takes a prompt only while its frame is the active element. Answers where and when it clicked.
+// frame, and the chat takes a prompt only while its frame is the active element. Answers where and when it clicked, and whether
+// the page drew its frames before the press (`drawn`).
+// The visual is a page of another origin, in another process, and Chromium routes a press by the last frame it drew. A press made
+// before the scrolled view is drawn goes to the page around the visual: the visual gets the release but not the press, so there
+// is no click (6 of 48 on a test page; none in 60 with two frames drawn first). So three frames are awaited between the settled
+// box and the press, for 5 s at most by a timer in the same page expression, and the press is made either way.
 async function acClickFrame(h, id, file, dx, dy) {
     if (!(await acShowVisual(h, id, file))) return null;
     const r = await acFrameRect(h, id, file);
     if (r == null) return null;
+    const drawn = await h.ev(`new Promise((resolve) => {
+        let n = 0;
+        const timer = setTimeout(() => resolve(false), 5000);
+        const tick = () => {
+            if (++n < 3) return requestAnimationFrame(tick);
+            clearTimeout(timer);
+            resolve(true);
+        };
+        requestAnimationFrame(tick);
+    })`);
     const x = Math.round(r.x + dx);
     const y = Math.round(r.y + dy);
     await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
     for (const type of ["mousePressed", "mouseReleased"]) {
         await h.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     }
-    return { x, y, at: Date.now() };
+    return { x, y, at: Date.now(), drawn };
 }
+// The gap the chat keeps between two prompts from one frame: a prompt inside it goes into the box instead of being sent
+// (PROMPT_GAP_MS in frontend/app/view/agents/chatvisual.ts). Step 42's second click has to come inside it.
+const AC_PROMPT_GAP_MS = 1500;
 
 // One line of the transcript Claude Code writes for a message queued while it works and taken in mid-turn
 const acQueuedLine =(dir, prompt) =>
@@ -50233,7 +50251,7 @@ const agentChat = {
             // drawn by the send itself. Waiting for the text to reach the block instead timed the terminal's echo, which a
             // loaded machine stretched past the gap (3.1 s in one Final, against 0.15-0.45 s otherwise). The Enter is waited
             // for after the second click
-            await polishWaitFor(h, `${pendingOfA(ASK)}.length >= 1`, 3000);
+            const bubble42 = await polishWaitFor(h, `${pendingOfA(ASK)}.length >= 1`, 3000);
             const click42b = await acClickFrame(h, A, "chart.html", 76, 34);
             const sent42 = await acUntil(async () => {
                 const typed = (await typedSince(blockA, before42)).join("");
@@ -50244,10 +50262,21 @@ const agentChat = {
             const box42 = await boxValue(A);
             const pending42 = await polishWaitFor(h, `${pendingOfA(ASK)}.length >= 1`, 5000);
             await h.shot("cdp-shots/agent-chat-42-visual-send.png");
+            const gapMs42 = click42 && click42b ? click42b.at - click42.at : null;
+            // What a failure of this step means, for whoever reads the detail: a first click that sent nothing (the frames were not
+            // drawn, or they were and the click still sent nothing), or a second click made past the app's gap, where it is right to
+            // send, so the pair did not test the rule. null when neither applies
+            const why42 = !bubble42
+                ? !click42?.drawn
+                    ? "the page drew nothing, the click may not have landed"
+                    : "the click landed and nothing was sent"
+                : gapMs42 != null && gapMs42 >= AC_PROMPT_GAP_MS
+                  ? "the second click came 1.5 s or more after the first, past the app's gap (PROMPT_GAP_MS), where sending is right, so the pair did not test the rule"
+                  : null;
             rec(
                 "42. a click on #ask types Explain the retry policy into the main agent's block with Enter and shows its pending bubble; a second click at once puts it into the box (which ends with it) and types nothing more",
                 click42 != null && sent42 === `${ASK}\r` && pending42 && click42b != null && typed42 === `${ASK}\r` && (box42 ?? "").endsWith(ASK),
-                { click42, sent42, pending42, click42b, typed42, box42, gapMs: click42 && click42b ? click42b.at - click42.at : null }
+                { click42, bubble42, sent42, pending42, click42b, typed42, box42, gapMs: gapMs42, why: why42 }
             );
 
             // 43. a page's own prompt without a click is dropped; a tall page shows at its whole height (the chat scrolls past it,
@@ -50292,8 +50321,9 @@ const agentChat = {
             );
 
             // 44. a visual in a sleeping agent's chat: its prompt goes down the wake path, so the agent wakes with it as the message
-            // (the mock records agentswake and never wakes anything). The page may not have loaded when the click lands (the height
-            // map already holds chart.html's), so a click that sent nothing is made again after the 1.5 s gap
+            // (the mock records agentswake and never wakes anything). acClickFrame waits for drawn frames before it presses, because
+            // a press made before the scrolled visual is drawn is routed to the page around it and sends nothing; but a window that
+            // draws no frame within its 5 s still gets the press, so a click that sent nothing is made again after the 1.5 s gap
             acAppend(ctx.files.asleep, AC.assistantText(fence(`${vd}/chart.html`), stamp40()));
             await showAgent(F);
             const sleeping44 = await polishWaitFor(h, `!!${acCell(F)}?.querySelector('[data-sleeping-composer="${F}"] [data-chat-asleep]')`, AC_WAIT_MS);
@@ -51585,9 +51615,11 @@ const agentChat = {
             let lastClick85 = null;
             // What the page holds as --arc-background, as the text it sends. Two prompts from one frame inside the 1.5 s gap would put
             // the second into the box, so each click waits the gap out. A click that sent nothing is made again, as step 44 does for
-            // its click (a run on a loaded machine lost the one made after the theme switch, with the box empty and the click on the
-            // button); `tries` keeps what each lost click left (the box, whether the frame had the focus), so a retry that hides
-            // something shows in the detail. A page that sent a value, even the old one, is not retried: that value is the answer
+            // its click: a press made before the scrolled visual is drawn is routed to the page around it, and a run lost the one made
+            // after the theme switch that way (the box empty, the frame the active element, the click on the button), which
+            // acClickFrame now waits frames for but cannot rule out in a window that draws none; `tries` keeps what each lost click
+            // left (the box, whether the frame had the focus), so a retry that hides something shows in the detail. A page that sent
+            // a value, even the old one, is not retried: that value is the answer
             const pageBg85 = async () => {
                 const tries = [];
                 const end = Date.now() + 20_000;
