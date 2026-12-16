@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Focus read in Chat, the pure half (docs/superpowers/specs/2026-11-17-chat-focus-read-design.md): a reading line (a third
-// of the way down the conversation's scroller to start; the reader drags its tick higher or lower) lights the block it crosses and dims the rest. This file holds the
-// geometry, which block is on the line, where J/K step to and where a stopped scroll settles, and what a wheel gesture
-// does. The DOM side, which finds the blocks and marks them, is chatfocusreadview.ts; the toggle and
-// the per-agent registry are chatfocusreadstore.ts.
+// of the way down the conversation's scroller to start; the reader drags its tick higher or lower) lights the block it
+// crosses and dims the rest. The wheel scrolls freely and the lit block follows the line; J/K step a block at a time.
+// This file holds the geometry: which block is on the line and where J/K step to. The DOM side, which finds the blocks
+// and marks them, is chatfocusreadview.ts; the toggle and the per-agent registry are chatfocusreadstore.ts.
 
 /** A block's place in the scroller's content, in px from the content's top (scrollTop's coordinates). */
 export interface Span {
@@ -49,9 +49,6 @@ export function lineAtFromPointer(pointerY: number, scrollerTop: number, clientH
 export const TOP_ABOVE = 12;
 /** The scroller counts as at its end within this many px of it. */
 export const END_SLACK = 2;
-/** A stopped scroll settles only when the block nearest the line is at most this far from its place on the line: further
- *  off, the reader is inside a tall block (a long code block) and a settle would yank them back to its top. */
-export const SETTLE_MAX = 120;
 
 /** How fast a step's scroll closes on its place: the distance left shrinks by e every GLIDE_TAU_MS. An ease-out that
  *  moves on the first frame and that the next J retargets mid-way without stopping; the browser's own smooth scroll
@@ -90,19 +87,6 @@ export function litAt(spans: readonly Span[], y: number): number {
         }
     }
     return spans.length - 1;
-}
-
-/** The block nearest a line at content y: the one it crosses, else the closer of the blocks either side of the gap
- *  (the one below on a tie). -1 with no blocks. */
-export function nearestAt(spans: readonly Span[], y: number): number {
-    const i = litAt(spans, y);
-    // none, the line crosses block i, or it is below the last block
-    if (i <= 0 || spans[i].top <= y || spans[i].bottom < y) {
-        return i;
-    }
-    // the line is in the gap above block i
-    const above = spans[i - 1];
-    return y - above.bottom < spans[i].top - y ? i - 1 : i;
 }
 
 /** The scrollTop that puts a block on the line: its top TOP_ABOVE px above the line (a short block centred on it),
@@ -185,26 +169,6 @@ export function nearOf(first: number, count: number, size: number = 1): number[]
     return [first - 1, first + size].filter((i) => i >= 0 && i < count);
 }
 
-/** Where a scroll that stopped settles: the block nearest the line and the scrollTop that puts it there. Null at the
- *  scroller's end (a settle there would pull the reader off the bottom Chat follows), when that block already sits on
- *  the line, and when it is more than SETTLE_MAX off (the reader is inside a tall block). */
-export function settleTo(
-    spans: readonly Span[],
-    scrollTop: number,
-    clientHeight: number,
-    scrollHeight: number,
-    at: number = LINE_AT
-): { index: number; top: number } | null {
-    if (spans.length === 0 || atEnd(scrollTop, scrollHeight, clientHeight)) {
-        return null;
-    }
-    const line = lineOffset(clientHeight, at);
-    const index = nearestAt(spans, scrollTop + line);
-    const top = scrollTopFor(spans[index], line, maxScroll(scrollHeight, clientHeight));
-    const off = Math.abs(top - scrollTop);
-    return off <= 1 || off > SETTLE_MAX ? null : { index, top };
-}
-
 // how many agents the stored list keeps: the agents that turned it on last, so ended agents' ids never pile up
 export const FOCUS_READ_KEEP = 100;
 
@@ -242,98 +206,4 @@ export function focusReadEscapeTarget(
         return held;
     }
     return focusId != null && focusId !== "" && onIds.includes(focusId) && shown(focusId) ? focusId : null;
-}
-
-// The wheel while focus read is on: one scroll (a notch of a mouse wheel, a swipe on a trackpad) steps the lit group one
-// block, as J / K do, instead of scrolling freely. A trackpad swipe sends dozens of wheel events and then its inertia
-// sends more: they are one gesture until the wheel goes quiet for WHEEL_GAP_MS, and a gesture steps once. Inside a
-// gesture a fresh push re-arms it (a wheel event much stronger than the one before, which inertia never sends, or one the
-// other way), so a mouse wheel spun on keeps stepping and a swipe back steps back at once.
-
-/** The wheel's travel, in px, that makes a gesture step. */
-export const WHEEL_STEP_PX = 24;
-/** The quiet, in ms, that ends a wheel gesture. */
-export const WHEEL_GAP_MS = 180;
-/** A wheel event this many times stronger than the one before is a fresh push that re-arms the gesture … */
-export const WHEEL_REARM_RATIO = 2.5;
-/** … when it moves at least this many px; inertia's tail and a trackpad's jitter stay under it. */
-export const WHEEL_REARM_MIN = 12;
-
-/** One wheel gesture's state. `fired`: it has stepped; `pass`: it could not step (the lit group at that end), so the
- *  scroller scrolls freely for the rest of it, down to the chat box's tail at the bottom of Chat. */
-export interface WheelGesture {
-    last: number;
-    acc: number;
-    prev: number;
-    fired: boolean;
-    pass: boolean;
-}
-
-export const WHEEL_IDLE: WheelGesture = { last: -Infinity, acc: 0, prev: 0, fired: false, pass: false };
-
-/** A wheel event's vertical travel in px: line and page deltas (a mouse on some systems) turned into px. */
-export function wheelDeltaPx(deltaY: number, deltaMode: number, pageHeight: number): number {
-    if (deltaMode === 1) {
-        return deltaY * 16;
-    }
-    if (deltaMode === 2) {
-        return deltaY * pageHeight;
-    }
-    return deltaY;
-}
-
-/** Chromium's legacy wheelDelta for one notch of a mouse wheel. */
-export const WHEEL_NOTCH_DELTA = 120;
-
-/** Whether a wheel event is a notch of a mouse wheel, not a trackpad's stream: a line or page delta, or a whole
- *  pixel delta whose legacy wheelDeltaY is a whole number of notches. Every notch has the same strength, so the
- *  re-arm below, which waits for a stronger push, never fired for one: a wheel spun on stepped once, however far it
- *  turned (2026-12-01, 12 notches moved Chat 13 px). */
-export function wheelNotch(deltaMode: number, deltaY: number, wheelDeltaY: number | undefined): boolean {
-    if (deltaMode !== 0) {
-        return true;
-    }
-    return (
-        Number.isInteger(deltaY) &&
-        wheelDeltaY != null &&
-        wheelDeltaY !== 0 &&
-        Math.abs(wheelDeltaY) % WHEEL_NOTCH_DELTA === 0
-    );
-}
-
-/** What one wheel event does: `step` the lit group 1 (on) or -1 (back), `hold` (the scroller stays put, the gesture
- *  has stepped or has not travelled far enough yet), or `pass` (the browser scrolls). `dy` in px, `now` in ms. A
- *  `notch` (wheelNotch) is a gesture of its own, so each notch of a mouse wheel steps once. */
-export function wheelInput(
-    g: WheelGesture,
-    dy: number,
-    now: number,
-    notch = false
-): { g: WheelGesture; act: "step" | "hold" | "pass"; dir: 1 | -1 } {
-    const dir: 1 | -1 = dy < 0 ? -1 : 1;
-    const abs = Math.abs(dy);
-    let next: WheelGesture = { ...g, last: now, prev: abs };
-    const fresh = notch || now - g.last > WHEEL_GAP_MS;
-    const turned =
-        !fresh && g.acc !== 0 && Math.sign(dy) !== 0 && Math.sign(dy) !== Math.sign(g.acc) && abs >= WHEEL_REARM_MIN;
-    const pushed = !fresh && g.fired && abs >= WHEEL_REARM_MIN && abs > g.prev * WHEEL_REARM_RATIO;
-    if (fresh || turned || pushed) {
-        next = { last: now, acc: 0, prev: abs, fired: false, pass: false };
-    }
-    if (next.pass) {
-        return { g: next, act: "pass", dir };
-    }
-    if (next.fired) {
-        return { g: next, act: "hold", dir };
-    }
-    next.acc += dy;
-    if (Math.abs(next.acc) < WHEEL_STEP_PX) {
-        return { g: next, act: "hold", dir };
-    }
-    return { g: { ...next, fired: true }, act: "step", dir: next.acc < 0 ? -1 : 1 };
-}
-
-/** The gesture after its step could not move (the lit group at that end): the rest of it scrolls freely. */
-export function wheelPass(g: WheelGesture): WheelGesture {
-    return { ...g, pass: true };
 }

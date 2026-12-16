@@ -18,27 +18,16 @@ import {
     lineOffset,
     litAt,
     litGroup,
-    nearestAt,
     nearOf,
     nextFocusReadSize,
     parseFocusReadIds,
     parseFocusReadSize,
     parseLineAt,
     scrollTopFor,
-    SETTLE_MAX,
-    settleTo,
     stepFrom,
     tickTop,
     TOP_ABOVE,
-    WHEEL_GAP_MS,
-    WHEEL_IDLE,
-    WHEEL_STEP_PX,
-    wheelDeltaPx,
-    wheelInput,
-    wheelNotch,
-    wheelPass,
     withFocusRead,
-    type WheelGesture,
 } from "./chatfocusread";
 
 // three blocks with 20px gaps: 0-100, 120-160, 180-600
@@ -64,18 +53,6 @@ describe("litAt", () => {
     });
     it("is -1 with no blocks", () => {
         expect(litAt([], 10)).toBe(-1);
-    });
-});
-
-describe("nearestAt", () => {
-    it("is the crossed block, else the closer side of the gap", () => {
-        expect(nearestAt(SPANS, 140)).toBe(1);
-        expect(nearestAt(SPANS, 104)).toBe(0);
-        expect(nearestAt(SPANS, 116)).toBe(1);
-        // a tie goes to the block below
-        expect(nearestAt(SPANS, 110)).toBe(1);
-        expect(nearestAt(SPANS, 900)).toBe(2);
-        expect(nearestAt([], 10)).toBe(-1);
     });
 });
 
@@ -253,42 +230,6 @@ describe("focus read size", () => {
     });
 });
 
-describe("settleTo", () => {
-    // a 600px view (line at 200) over 2000px of content
-    const H = 600;
-    const TOTAL = 2000;
-    const spans = [
-        { top: 100, bottom: 160 },
-        { top: 200, bottom: 260 },
-        { top: 300, bottom: 1500 },
-        { top: 1520, bottom: 1580 },
-    ];
-    it("settles the block nearest the line onto it", () => {
-        // the line at content 230 crosses block 1, whose top should sit TOP_ABOVE above it
-        expect(settleTo(spans, 30, H, TOTAL)).toEqual({ index: 1, top: 200 - 200 + TOP_ABOVE });
-    });
-    it("does nothing when the block is already on the line", () => {
-        expect(settleTo(spans, TOP_ABOVE, H, TOTAL)).toBeNull();
-    });
-    it("does nothing at the scroller's end", () => {
-        expect(settleTo(spans, TOTAL - H, H, TOTAL)).toBeNull();
-        expect(settleTo(spans, TOTAL - H - 1, H, TOTAL)).toBeNull();
-    });
-    it("does nothing inside a tall block, far from its top", () => {
-        // the line at content 900 is 600px into block 2
-        const at = 700;
-        expect(Math.abs(scrollTopFor(spans[2], lineOffset(H), TOTAL - H) - at)).toBeGreaterThan(SETTLE_MAX);
-        expect(settleTo(spans, at, H, TOTAL)).toBeNull();
-    });
-    it("does nothing with no blocks", () => {
-        expect(settleTo([], 30, H, TOTAL)).toBeNull();
-    });
-    it("settles onto a line the reader moved", () => {
-        // the line at 0.1 of 600 is at 60: content 190 lies in the gap above block 1, nearer it than block 0
-        expect(settleTo(spans, 130, H, TOTAL, 0.1)).toEqual({ index: 1, top: 200 - 60 + TOP_ABOVE });
-    });
-});
-
 describe("the reading line's place", () => {
     it("is a third down to start", () => {
         expect(lineOffset(600)).toBe(200);
@@ -380,119 +321,5 @@ describe("focusReadEscapeTarget", () => {
         let asked = false;
         focusReadEscapeTarget(null, "a1", [], () => ((asked = true), true));
         expect(asked).toBe(false);
-    });
-});
-
-// feeds wheel events [dy, ms] through one gesture state and returns what each did
-function wheel(events: [number, number][], start: WheelGesture = WHEEL_IDLE): string[] {
-    let g = start;
-    return events.map(([dy, t]) => {
-        const r = wheelInput(g, dy, t);
-        g = r.g;
-        return r.act === "step" ? `step${r.dir}` : r.act;
-    });
-}
-
-describe("wheelInput", () => {
-    it("steps once a gesture has travelled WHEEL_STEP_PX, the way it went", () => {
-        expect(
-            wheel([
-                [10, 0],
-                [10, 16],
-                [10, 32],
-            ])
-        ).toEqual(["hold", "hold", "step1"]);
-        expect(wheel([[-30, 0]])).toEqual(["step-1"]);
-    });
-    it("steps once for a whole trackpad swipe and its inertia", () => {
-        const swipe: [number, number][] = [4, 12, 30, 40, 35, 28, 20, 14, 9, 6, 4, 2, 1].map((dy, i) => [dy, i * 16]);
-        expect(wheel(swipe).filter((a) => a.startsWith("step"))).toEqual(["step1"]);
-    });
-    it("starts a new gesture after WHEEL_GAP_MS of quiet", () => {
-        expect(
-            wheel([
-                [40, 0],
-                [40, WHEEL_GAP_MS + 1],
-            ])
-        ).toEqual(["step1", "step1"]);
-        expect(
-            wheel([
-                [40, 0],
-                [40, WHEEL_GAP_MS - 1],
-            ])
-        ).toEqual(["step1", "hold"]);
-    });
-    it("re-arms on a fresh push inside a gesture, so a wheel spun on keeps stepping", () => {
-        expect(
-            wheel([
-                [100, 0],
-                [3, 16],
-                [100, 32],
-            ])
-        ).toEqual(["step1", "hold", "step1"]);
-    });
-    it("re-arms when the wheel turns the other way", () => {
-        expect(
-            wheel([
-                [40, 0],
-                [20, 16],
-                [-30, 32],
-            ])
-        ).toEqual(["step1", "hold", "step-1"]);
-    });
-    it("lets a gesture that could not step scroll freely to its end", () => {
-        const first = wheelInput(WHEEL_IDLE, 40, 0);
-        expect(first.act).toBe("step");
-        expect(
-            wheel(
-                [
-                    [20, 16],
-                    [10, 32],
-                ],
-                wheelPass(first.g)
-            )
-        ).toEqual(["pass", "pass"]);
-        expect(wheel([[40, 16 + WHEEL_GAP_MS]], wheelPass(first.g))).toEqual(["step1"]);
-    });
-    it("steps at every notch of a mouse wheel spun on, however close the notches come", () => {
-        let g = WHEEL_IDLE;
-        const acts = [0, 40, 80, 120, 160].map((t) => {
-            const r = wheelInput(g, -100, t, true);
-            g = r.g;
-            return r.act === "step" ? `step${r.dir}` : r.act;
-        });
-        expect(acts).toEqual(["step-1", "step-1", "step-1", "step-1", "step-1"]);
-    });
-    it("lets each notch at the end of the blocks try again, and pass when it cannot step", () => {
-        const first = wheelInput(WHEEL_IDLE, 100, 0, true);
-        expect(wheelInput(wheelPass(first.g), 100, 40, true).act).toBe("step");
-    });
-    it("needs WHEEL_STEP_PX for one step", () => {
-        expect(wheel([[WHEEL_STEP_PX - 1, 0]])).toEqual(["hold"]);
-    });
-});
-
-describe("wheelNotch", () => {
-    it("reads a line or page delta as a notch", () => {
-        expect(wheelNotch(1, 3, undefined)).toBe(true);
-        expect(wheelNotch(2, 1, undefined)).toBe(true);
-    });
-    it("reads a whole pixel delta with a whole number of notches as one", () => {
-        expect(wheelNotch(0, -100, 120)).toBe(true);
-        expect(wheelNotch(0, 200, -240)).toBe(true);
-    });
-    it("reads a trackpad's stream as no notch", () => {
-        expect(wheelNotch(0, 4.5, -5)).toBe(false);
-        expect(wheelNotch(0, 12, -14)).toBe(false);
-        expect(wheelNotch(0, 0, 0)).toBe(false);
-        expect(wheelNotch(0, 100, undefined)).toBe(false);
-    });
-});
-
-describe("wheelDeltaPx", () => {
-    it("turns line and page deltas into px", () => {
-        expect(wheelDeltaPx(3, 0, 500)).toBe(3);
-        expect(wheelDeltaPx(3, 1, 500)).toBe(48);
-        expect(wheelDeltaPx(-1, 2, 500)).toBe(-500);
     });
 });

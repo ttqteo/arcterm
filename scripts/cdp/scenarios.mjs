@@ -53771,8 +53771,9 @@ const chatBubbleFold = {
 // --- chat-focus-read: Focus read in Chat (chatfocusread.ts, chatfocusreadview.ts, chatfocusreadstore.ts). The toggle
 // beside Skim turns it on over a long reply: one block lit on the reading line, every other block dimmed to 32%, the
 // line's tick in the gutter, and the focus in the conversation. J steps the next block onto the line (the Agent tree's j
-// does not step agents there), a wheel notch steps as J and K do, J lights a code block and a table whole, J keeps
-// stepping at the end of the conversation without pulling the scroller off the bottom, and Alt+R turns it off again.
+// does not step agents there), the wheel scrolls freely with the lit block following the line, J lights a code block
+// and a table whole, J keeps stepping at the end of the conversation without pulling the scroller off the bottom, and
+// Alt+R turns it off again.
 // While it is on, a column of buttons under the toggle steps with its keys (K, J) on their faces, the arrows step as J
 // and K do, and the toggle is the agent's own.
 
@@ -53926,7 +53927,7 @@ const chatFocusRead = {
         };
         const J = () => press("j", "KeyJ", 74);
         const K = () => press("k", "KeyK", 75);
-        // one wheel notch over the conversation, as a mouse sends it; the nap outlasts a gesture (WHEEL_GAP_MS) and the glide
+        // a wheel over the conversation, as a mouse sends it; the nap outlasts the scroll
         const wheel = async (deltaY) => {
             const at = await h.ev(caCenter(scroller));
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(at.x), y: Math.round(at.y), deltaX: 0, deltaY });
@@ -54023,16 +54024,27 @@ const chatFocusRead = {
                 { s2d, s2u, s2bj, s2bk }
             );
 
-            // 3. a wheel notch down slides the lit group one block on, like J, and puts it on the line; one up slides it back
+            // 3. the wheel scrolls freely: the lit block is the one the line crosses (or the next one below a gap), and the
+            // scroll stays where it stopped, with no snap onto the line; a wheel up scrolls back the same way
+            const crossesLine = (s) => s != null && s.litTop != null && s.litTop <= 24 && s.litTop + s.litH >= 0;
             const s3a = await state();
-            await wheel(100);
+            await wheel(300);
             const s3d = await state();
-            await wheel(-100);
+            await polishNap(500);
+            const s3still = await state();
+            await wheel(-300);
             const s3u = await state();
             rec(
-                "3. one wheel notch down lights the next block on the line, one up the block before, as J and K do",
-                s3a != null && s3d?.lit === s3a.lit + 1 && onLine(s3d) && s3u?.lit === s3a.lit && onLine(s3u),
-                { s3a, s3d, s3u }
+                "3. the wheel scrolls freely, lights the block on the line, and nothing snaps after it stops",
+                s3a != null &&
+                    s3d != null &&
+                    s3d.scrollTop > s3a.scrollTop + 100 &&
+                    crossesLine(s3d) &&
+                    s3still?.scrollTop === s3d.scrollTop &&
+                    s3u != null &&
+                    s3u.scrollTop < s3d.scrollTop - 100 &&
+                    crossesLine(s3u),
+                { s3a, s3d, s3still, s3u }
             );
 
             // 4. J steps on to a code block, lit whole on the line
