@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 - Copy id sits in an agent's right-click menu itself, no longer under More.
 - With Focus read on, the mouse wheel and trackpad scroll freely again: the lit blocks follow the reading line as you
   scroll and stay where you stop. J and K still step one block.
+- Focus read lights a band, not a fixed count of blocks: drag the bar in the gutter by its ends to make the band taller
+  or shorter, or by its middle to move it. Every block inside the band is lit. The ×1 to ×5 button is gone.
 
 ### Fixed
 

@@ -62,7 +62,12 @@ When you read a long reply in Chat, every block of it shows at once, so your eye
   - a brainstorm, commit or handoff card
   - the pending bubbles and local cards in `data-chat-tail`
 - **Dimming** (steps added 2026-11-18). The lit block stays at full strength. The block just before it and the block just after it sit at 50%. Every other block drops to about 32%.
-- **Blocks at a time** (added 2026-11-18). A ×1 / ×2 / ×3 button on the pill, above `K`, lights the block on the line and up to two after it. It is one setting for every agent, kept in localStorage `chat.focusRead.size`. The 50% blocks are the one before the group and the one after it. `J` / `K` step a whole group; `K` from inside the first group goes back to the first block. (`Q` quoted the group as one quote until it was removed on 2026-11-27.)
+- **Reading band** (2026-12-16, the person's call, in place of the ×N button below). The reading line is the top edge of a band that reaches down from it. The band lights the block on the line and every block after it whose first line (`BAND_JOIN`, 12 px) reaches into it. The 50% blocks are the one before the group and the one after it.
+  - The band draws as a thin accent bar in the gutter, from its top to its bottom, each end a short cap turned toward the text (`FocusReadBand`, `focusreadpill.tsx`). A drag on a cap resizes the band from that end; a drag on the bar moves it whole (`dragBand`).
+  - The top stays inside `LINE_MIN`..`LINE_MAX`, the bottom above `BAND_BOTTOM` (85%), where the chat box starts covering the conversation. Dragged to nothing, the band is a line 20 px tall that lights one block.
+  - It starts a quarter of the scroller tall. One band for every agent and document, kept in localStorage `chat.focusRead.line` (its top) and `chat.focusRead.band` (its height).
+  - While the reader scrolls, the band sits on the line. After a `J` / `K` the scroller cannot follow at either end, the band rides the lit block.
+- ~~**Blocks at a time**~~ (added 2026-11-18, replaced by the reading band 2026-12-16). A ×1 / ×2 / ×3 button on the pill, above `K`, lights the block on the line and up to two after it. It is one setting for every agent, kept in localStorage `chat.focusRead.size`. The 50% blocks are the one before the group and the one after it. `J` / `K` step a whole group; `K` from inside the first group goes back to the first block. (`Q` quoted the group as one quote until it was removed on 2026-11-27.)
   - Opacity changes on the Fluid ease at `durMicro` (140 ms).
   - Under reduced motion, opacity changes with no transition.
   - Skim highlights stay as they are inside a block.
