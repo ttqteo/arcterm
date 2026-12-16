@@ -9,6 +9,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtemp
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { PAGE_LIB } from "./agent-page-fixtures.mjs";
 import { SURFACE_LABEL } from "./attach.mjs";
 import { openLibraryTab } from "./scenarios-library.mjs";
 
@@ -41,8 +42,32 @@ const IMAGE_BYTES = 300_000; // a pasted image (400 KB as base64) on every 40th 
 
 // CompactTranscript's RENDER_CAP (compactwindow.ts): the most items drawn once a reader at the bottom is appended to
 const RENDER_CAP = 200;
-// transcriptviewcache.ts FILL_LINES: the lines the tab holds once its first read (FIRST_LINES) and the fill after it have landed
-const FILL_LINES = 300;
+// transcriptviewcache.ts FIRST_LINES (a switch's first read, from the end) and FILL_LINES (what the tab holds once the fill
+// after it has landed): read from the module in the page when the scenario runs (windowSizes), not written in here
+const WINDOW_SIZES = `(async () => {
+    ${PAGE_LIB}
+    const T = await mod("app/view/agents/transcriptviewcache.ts");
+    return { first: T.FIRST_LINES, fill: T.FILL_LINES };
+})()`;
+// every (start, lines) window the Transcript's scroller holds, in order, from the moment this runs: the first read and the
+// fill are two draws a poll may or may not both catch, so a MutationObserver keeps each one (window.__rtLoaded)
+const WATCH_LOADED = `(() => {
+    window.__rtObserver?.disconnect();
+    window.__rtLoaded = [];
+    const note = () => {
+        const s = document.querySelector("[data-rail-transcript]");
+        const lines = Number(s?.dataset.loadedLines ?? 0);
+        if (lines <= 0) return;
+        const start = Number(s.dataset.loadedStart ?? -1);
+        const last = window.__rtLoaded.at(-1);
+        if (last == null || last.lines !== lines || last.start !== start) window.__rtLoaded.push({ start, lines });
+    };
+    window.__rtObserver = new MutationObserver(note);
+    window.__rtObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-loaded-lines", "data-loaded-start"] });
+    note();
+    return true;
+})()`;
+const STOP_WATCHING_LOADED = `(() => { window.__rtObserver?.disconnect(); delete window.__rtObserver; const seen = window.__rtLoaded ?? []; delete window.__rtLoaded; return seen; })()`;
 // the Transcript's scroller is given this top padding by step 9, which the pinned prompt's band must cover
 const PAD_TOP = "28px";
 // a burst of appended turns: a user message and a reply each, so 2 items per turn
@@ -294,15 +319,26 @@ export default function (kit) {
             // a thrown call (the page went away, a CDP timeout) must not discard the steps recorded so far
             try {
                 const heap0 = await heapMb(h);
+                // the two window sizes of a switch, as the module holds them
+                const sizes = await h.ev(WINDOW_SIZES);
+                const FIRST_LINES = sizes?.first;
+                const FILL_LINES = sizes?.fill;
+                if (!(FIRST_LINES > 0 && FILL_LINES > FIRST_LINES)) {
+                    throw new Error(`transcriptviewcache.ts gave FIRST_LINES ${FIRST_LINES} and FILL_LINES ${FILL_LINES}`);
+                }
 
                 // 1. the strip shows Transcript; clicking it opens the rail at the remembered wide width, and File opens at the same
                 const tabs1 = await h.ev(TAB_LABELS);
                 const w1a = await h.ev(ASIDE_WIDTH);
+                await h.ev(WATCH_LOADED);
                 const t0 = Date.now();
                 const opened1 = await openTab(h);
                 const readMs = Date.now() - t0;
                 const w1 = await h.ev(ASIDE_WIDTH);
+                // the first read is the last FIRST_LINES lines; the fill after it brings the window to FILL_LINES
+                const filled1 = await polishWaitFor(h, `Number(${SCROLLER}?.dataset.loadedLines ?? 0) >= ${FILL_LINES}`, 90000);
                 const first = await h.ev(LOADED);
+                const windows1 = await h.ev(STOP_WATCHING_LOADED);
                 const items1 = await h.ev(`${ITEMS}?.length ?? 0`);
                 const heap1 = await heapMb(h);
                 await h.shot("cdp-shots/rail-transcript-tab-opened.png");
@@ -326,13 +362,16 @@ export default function (kit) {
                 const fileTabs1f = await h.ev(`[...(${ASIDE}?.querySelectorAll("[data-rail-file-tab]") ?? [])].map((t) => t.textContent.trim() + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`);
                 const stored = await h.ev(`localStorage.getItem("agent.rail.wideWidth")`);
                 rec(
-                    "1. the strip shows Transcript and Study English on the agent (Overview 300px); clicking Transcript opens the rail at the remembered wide width and reads the last 300 lines (transcriptviewcache.ts FIRST_LINES, then up to FILL_LINES); a file opened from a tool line opens on Files, as a tab of its open-files row, at the Files width and leaves the remembered wide width as it was",
+                    `1. the strip shows Transcript and Study English on the agent (Overview 300px); clicking Transcript opens the rail at the remembered wide width and reads the last ${FIRST_LINES} lines first (transcriptviewcache.ts FIRST_LINES), then fills the window to ${FILL_LINES} (FILL_LINES); a file opened from a tool line opens on Files, as a tab of its open-files row, at the Files width and leaves the remembered wide width as it was`,
                     JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript", "Study English"]) &&
                         Math.abs(w1a - 300) <= 2 &&
                         opened1 &&
                         Math.abs(w1 - want) <= 2 &&
-                        first?.lines === 300 &&
-                        first.start === ctx.lines - 300 &&
+                        windows1?.[0]?.lines === FIRST_LINES &&
+                        windows1[0].start === ctx.lines - FIRST_LINES &&
+                        filled1 &&
+                        first?.lines === FILL_LINES &&
+                        first.start === ctx.lines - FILL_LINES &&
                         items1 > 0 &&
                         linked &&
                         fileOpen &&
@@ -340,7 +379,7 @@ export default function (kit) {
                         JSON.stringify(tabs1f) === JSON.stringify(["Overview", "Files*", "Changes", "Transcript", "Study English"]) &&
                         JSON.stringify(fileTabs1f) === JSON.stringify(["notes.txt*"]) &&
                         stored === String(WIDE_PX),
-                    JSON.stringify({ tabs1, w1a, w1, want, w1f, wantF, first, fileLines: ctx.lines, items1, readMs, linked, fileOpen, tabs1f, fileTabs1f, stored, heapMbBefore: heap0, heapMbAfterFirstRead: heap1 })
+                    JSON.stringify({ tabs1, w1a, w1, want, w1f, wantF, sizes, windows1, filled1, first, fileLines: ctx.lines, items1, readMs, linked, fileOpen, tabs1f, fileTabs1f, stored, heapMbBefore: heap0, heapMbAfterFirstRead: heap1 })
                 );
 
                 // back on Transcript for the steps that follow. The tab mounts again on the window it kept and reads what was
