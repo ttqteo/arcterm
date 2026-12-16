@@ -17,9 +17,9 @@ Today a conductor (an agent tab with `session:conductor`, bound to an initiative
 tree, with an origin chip naming the runs it started, and every orchestrator run it starts is a top-level lead row of
 its own. After this change:
 
-- The conductor's row carries a compass mark, its name, and on its second line a runs chip (`3 runs`, which folds them)
-  and the initiative's chunk count (`48/59 chunks`, whose tooltip names the next chunk and whose click opens the
-  initiative).
+- The conductor's row carries a compass mark, its name, on its second line a runs chip (`3 runs`, which folds them), and
+  under that, on a line of its own, the initiative's chunk count (`48/59 chunks`, whose tooltip names the next chunk and
+  whose click opens the initiative).
 - Every orchestrator run the conductor started, or a worker of it started, sits under the conductor's row, one level
   in, with its workers, stages and folds one level further, as a top-level run's rows are today.
 - At the check-in the row says `check-in` and takes the asking wash; the count line reads `plan grew from 4 to 9
@@ -191,13 +191,21 @@ agent.state === "working" }`; and `live` from the fold. Output:
   before the unread badge.
 - **Second line:**
   - The runs chip (`FoldChip` with label `N`, word `run` / `runs`, aria `Show runs` / `Hide runs`), then the asking
-    badge while folded with asks, then the count button.
-  - These stand in place of the origin chip, the model and the branch. The runs it started are under it, and its
-    progress is what the line is for.
+    badge while folded with asks.
+  - These stand in place of the origin chip, the model and the branch: the runs it started are under it.
   - The line keeps the moved mark, the where label, the draft word, the ask and compact notes, `waiting on`, and the
     checks, subagents and tasks chips and the columns.
-  - While a brainstorm is attached (the kickoff is one), its `BrainstormTreeLine` stands where the count would, as it
-    stands in place of the model on any agent's row.
+  - While a brainstorm is attached, its `BrainstormTreeLine` stands there too, as it stands in place of the model on any
+    agent's row. A kickoff that was handed off (`kickoffHandedOff`) draws none: its file stays attached to the tab for
+    the conductor's whole life, and its line would read `in progress` all that time.
+- **Count line:** the count button alone, on a line of its own under the second (`CONVERSATION_META`, `mt-[3px]`), as the
+  dev servers' line is and for the same reason. The tree is a fixed 280px and the columns hold their width even when
+  empty, so on the second line the count was always cut (`plan grew from 2 to …`), and beside the asking badge it was
+  gone.
+  - It is drawn whenever the row has a `line` (D8), with one exception: while the kickoff's brainstorm is still open,
+    whose own line already says where the kickoff is.
+  - Which of the two lines a conductor's row draws is a pure function of the attached file, `conductorLines` in
+    `conductorrowmodel.ts`.
 - **The count:**
   - It is a button, `text-[10.5px]`, in the line's tone, with a 10px `Check` before the text when done. It underlines
     on hover.
@@ -242,7 +250,8 @@ agent.state === "working" }`; and `live` from the fold. Output:
 | its mark | `svg[data-conductor-mark="<tone>"]` inside the row; `pulse-dot` in its class while pulsing |
 | the runs chip | the row's `button[aria-label="Hide runs"]` (open) or `"Show runs"` (folded), `aria-expanded`, `title` `N runs` |
 | the asking badge | the row's `[data-conductor-asking]`, text `N asking` (`AskingBadge` takes only `n` today: it gains the attribute through a prop or a wrapper) |
-| the count | the row's `button[data-conductor-line]`, its text the line, its `title` as D9 |
+| the count | the row's `button[data-conductor-line]`, its text the line, its `title` as D9; drawn whole: wider than 0 and its text span not clipped (`scrollWidth <= clientWidth`) |
+| a brainstorm's line | the row's `[data-brainstorm-tree-line]`; none once the kickoff is handed off |
 | the finished check | `svg[data-conductor-done]` inside the count, only when done |
 | the word | the row's `[data-conductor-word]`, text `check-in` |
 | the check-in wash | `asking-tint` in the row's class |
@@ -256,7 +265,8 @@ agent.state === "working" }`; and `live` from the fold. Output:
 The list is in By project, as `verify.mjs` pins it for every scenario, so every fixture row sits in one folder in the
 roster's order: the first initiative's conductor, the second's, then the person's run. The lead of one of the first
 conductor's unfinished runs is a real tab with nothing running in it (`agent-page-fixtures.mjs` `tabFixtures`), since a
-link to a run selects only a tab with a terminal. The steps, each with a screenshot:
+link to a run selects only a tab with a terminal. Every step that reads a count also checks that it is drawn whole, since
+its text reads the same when it is cut. The steps, each with a screenshot:
 
 1. **Nested.**
    - The conductor's row is drawn with the compass, the runs chip reading `3 runs` (its title) and the count reading
@@ -272,7 +282,7 @@ link to a run selects only a tab with a terminal. The steps, each with a screens
    - The count's title names the initiative's next chunk.
 2. **Folded.**
    - The runs chip folds the runs: the nested rows leave the tree and the chip's label becomes `Show runs`.
-   - A worker under one of the runs is asking, so the row shows `1 asking`.
+   - A worker under one of the runs is asking, so the row shows `1 asking`, and the count is still drawn whole.
    - Unfolding brings the rows back.
    - Both ways move: the person's run, a top-level row below the conductor's item, is sampled on every animation frame
      of the fold and of the unfold (`surfaces-spring/springprobe.mjs`), and its `top` passes through values strictly
@@ -291,7 +301,10 @@ link to a run selects only a tab with a terminal. The steps, each with a screens
    word. The scenario does not load the summaries itself here: the row follows the act on its own (D7).
 7. **Finished.** With the record seeded again as `finished` on the main landing and the summaries loaded, the mark is
    `success` and the count reads `D/T chunks done` with its check.
-8. **Gone.** With the conductor's tab gone from the roster, its runs are top-level rows at depth 0.
+8. **Kickoff.** The second conductor gets a kickoff brainstorm in the page's store.
+   - While it is open, the row draws the brainstorm's line and no count.
+   - Once it is handed off, still attached, the brainstorm's line is gone and the count is back, drawn whole.
+9. **Gone.** With the conductor's tab gone from the roster, its runs are top-level rows at depth 0.
 
 ## Checks
 
@@ -305,7 +318,7 @@ link to a run selects only a tab with a terminal. The steps, each with a screens
 - **Vitest:**
   - `runlineage.test.ts`: `conductorEffort` read off the lead run.
   - `agenttreemodel.test.ts`: the nesting, the order, the fold, the counts and the depths.
-  - `conductorrowmodel.test.ts`: every row of the D8 table, and `conductorReloadKey`.
+  - `conductorrowmodel.test.ts`: every row of the D8 table, `conductorReloadKey`, and `conductorLines`.
   - `treeorder.test.ts`, `railblocks.test.ts`, `pinmodel.test.ts` and `flatlist.test.ts`: D6.
   - `runopen.test.ts`: D4's link to a nested run.
   - `attentionrun.test.ts`, `petactrun.test.ts` and `effortstore.test.ts`: D7's reloads after the person's writes. The
