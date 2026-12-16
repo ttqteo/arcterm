@@ -54,7 +54,9 @@ and a picture given to a line that is not big.
 - An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
 - In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
   picked.
-- The "Edited N files" card at the end of a Chat turn starts folded to one line with its totals. Click it to see each file.
+- A finished turn in Chat folds its tool lines and short updates into one "Worked for 3m 12s +225 −118" line over the
+  agent's final answer, and the files it changed sit as a light line under the answer. Click the line to open the turn
+  as it was; the turn still under way shows as before.
 - An app pinned on the rail opens in the agent's right panel, beside its Chat, instead of taking the whole window. Its
   Open full size button, or Open full size in the pin's menu, still opens it alone.
 - A click on Jarvis's hologram in the window's corner opens its panel right above the hologram again, instead of at the

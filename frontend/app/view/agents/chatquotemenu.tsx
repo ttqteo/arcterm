@@ -429,12 +429,29 @@ function sentenceOfPicked(root: HTMLElement, p: Picked): string {
     return sentenceAround(text, start, end);
 }
 
+// The passage put back as the page's selection when the press on a menu row took it: the rows are plain text, not controls
+// that are select-none, so a press on one collapses the selection into a caret in the menu. A selection made since is left
+// alone, and the range is looked at again on the next frame, once the menu has closed and given its focus up.
+function reselect(range: Range) {
+    const put = () => {
+        const sel = window.getSelection();
+        if (sel != null && sel.isCollapsed) {
+            sel.removeAllRanges();
+            sel.addRange(range.cloneRange());
+        }
+    };
+    put();
+    requestAnimationFrame(put);
+}
+
 // the passage added to the words with its sentence. A selection that is no word or short phrase is refused (addStudyWord
-// toasts why, and nothing is sent): it keeps its selection, to be shortened, and this answers false. Taken, its selection
-// goes first, as Ask's does, so the toast is not under a bar for the word just added.
+// toasts why, and nothing is sent): it keeps its selection, to be shortened (put back, if the press that chose this took it),
+// and this answers false. Taken, its selection goes first, as Ask's does, so the toast is not under a bar for the word just
+// added.
 function addToWords(addWord: (word: string, sentence: string) => void, root: HTMLElement | null, p: Picked): boolean {
     if (checkAddWord(p.text).error !== "") {
         addWord(p.text, "");
+        reselect(p.range);
         return false;
     }
     const sentence = root != null ? sentenceOfPicked(root, p) : "";

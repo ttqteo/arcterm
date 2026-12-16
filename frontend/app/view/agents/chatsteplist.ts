@@ -169,7 +169,7 @@ export function stepsPartKey(itemKey: string, part: number): string {
 
 // a message of yours starts a turn (a command, a prompt arcterm typed for you), except a /btw: its side answer does not
 // reach the agent's work, and neither does the link to its side chat
-function startsTurn(item: ChatItem): boolean {
+export function startsTurn(item: ChatItem): boolean {
     if (item.kind === "sent") {
         return true;
     }

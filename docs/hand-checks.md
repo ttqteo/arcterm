@@ -25,6 +25,13 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **A finished Chat turn folds and opens on the spring** (`chatconversation.tsx` with `chatfold.ts`,
+  `workedline.tsx`; the `chat-calm-work` scenario reads the end states and that no node is redrawn, but nobody watched
+  the motion). Watch an agent's Chat while its turn ends: the step lines and short updates close up into one "Worked
+  for …" line with no jump of the answer under it, and the file line arrives softly under the answer. Click the line:
+  the updates and step lines open in order, a little muted, with no flicker, and a second click closes them again;
+  the same on a turn cut by a question card (a line before the card, a line after it). Press the line again mid-motion:
+  it settles on the state you pressed, with no jump.
 - [ ] (arcterm) **Chat text has more room** (`CHAT_PROSE` line 1.65, no `-0.01em` tracking on the conversation or the
   pending bubble; not seen in the app). Open a Chat with a long Vietnamese reply at Ctrl+ zoom: accents no longer
   touch the line above, and a message you send lands with no jump when its bubble turns into the transcript row.
@@ -41,9 +48,6 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   `submenuTop`; `tree-multi-close` step 4b saw More open with Duplicate and the two copies, but no fixture agent has a
   transcript, so no Delete showed, and its menu was not near the bottom). Right-click a Claude agent low in a full
   sidebar and open More: it moves up to fit, with a red Delete `to trash` last. The header's … menu has More › Delete.
-- [ ] (arcterm) **The Edited N files card opens and folds on the spring** (`chatturnfiles.tsx` `ManyFiles`): in Chat,
-  at the end of a turn that edited 2+ files, the card is one line, "Edited N files +N −N ›". Click it: the rows and See
-  all slide open, no snap. Click again fast twice: it ends folded or open, never half-way. Branch `turn-files-fold`.
 - [ ] (arcterm) **A background task's quick view folds its whole command open** (`backgroundtaskpeek.tsx` title
   button, `springFoldHeight`). Open a detached command's row with a long command (an `ssh -N -o …` tunnel) and click
   its title: the full command slides open under the header, wrapped, and you can select it. Click again: it slides shut.

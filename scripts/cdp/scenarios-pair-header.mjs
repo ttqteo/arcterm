@@ -49,15 +49,24 @@ const LAYER = `document.querySelector('[data-agent-chat="${PAIR.worker}"]:not([d
 const proseOf = (needle) =>
     `[...((${LAYER})?.querySelectorAll("[data-chat-prose]") ?? [])].find((p) => (p.textContent ?? "").includes(${q(needle)}))`;
 
-// a reply as the steps read it: the row under it (its opacity: hover or focus reveals it), the order of its buttons, and its
-// ⚖ (null when it has none)
+// a reply as the steps read it: the row under it (its opacity: hover or focus reveals it), the order of its children, and its
+// ⚖ (null when it has none). A child is named by the attribute it holds or contains: Fork sits inside its Tooltip's wrapper
+// div, so its attribute is not on the child itself. The row is Copy, Add to initiative, Fork, Mark unread, ⚖, Listen (study
+// only) and the sent-ago stamp (09185f60a), which ends a row left-aligned under a reply; a child with none of them is Copy
 const readReply = (needle) => `(() => {
     const p = ${proseOf(needle)};
     if (!p) return null;
     const row = p.querySelector("[data-chat-copy]");
     const b = row?.querySelector("[data-chat-judge-reply]");
+    const has = (c, attr) => c.hasAttribute(attr) || c.querySelector("[" + attr + "]") != null;
     const kids = [...(row?.children ?? [])].map((c) =>
-        c.hasAttribute("data-chat-judge-reply") ? "judge" : c.hasAttribute("data-chat-fork") ? "fork" : c.hasAttribute("data-chat-add-initiative") ? "initiative" : "copy"
+        has(c, "data-chat-judge-reply") ? "judge"
+        : has(c, "data-chat-fork") ? "fork"
+        : has(c, "data-chat-add-initiative") ? "initiative"
+        : has(c, "data-chat-mark-unread") ? "unread"
+        : has(c, "data-chat-study-listen") ? "listen"
+        : has(c, "data-chat-sent-ago") ? "stamp"
+        : "copy"
     );
     return {
         row: row != null,
@@ -74,6 +83,20 @@ const readReply = (needle) => `(() => {
             : null,
     };
 })()`;
+
+// whether a reply's row (readReply's kids) reads Copy first, then Add to initiative, Fork and ⚖ in that order, once each; Mark
+// unread sits between Fork and ⚖, and only Listen and the stamp may come after ⚖
+const buttonsInOrder = (kids) => {
+    const at = (k) => kids.indexOf(k);
+    return (
+        kids[0] === "copy" &&
+        at("initiative") > 0 &&
+        at("fork") > at("initiative") &&
+        at("judge") > at("fork") &&
+        kids.filter((k) => k === "judge" || k === "fork" || k === "initiative").length === 3 &&
+        kids.filter((k, i) => i > at("judge") && k !== "listen" && k !== "stamp").length === 0
+    );
+};
 
 // where the ⚖ under a reply and the open menu are, and whether the menu stands at the button: its left edge on the button's
 // (placement bottom-start) and below it
@@ -283,6 +306,19 @@ export default function (kit) {
         return true;
     }
 
+    // the fold line of the turn that holds a reply, pressed when it is closed (a finished turn folds its mid-turn replies under
+    // its "Worked for" line): false when the reply is not drawn or sits in no fold
+    async function openFoldOf(h, needle) {
+        return h.ev(`(() => {
+            const p = ${proseOf(needle)};
+            const key = p?.closest("[data-chat-folded]")?.getAttribute("data-chat-folded") ?? null;
+            const line = key == null ? null : (${LAYER})?.querySelector('[data-chat-turn-fold="' + CSS.escape(key) + '"]');
+            if (line == null) return false;
+            if (line.getAttribute("aria-expanded") !== "true") line.click();
+            return true;
+        })()`);
+    }
+
     // where the ⚖ under a reply has its middle now, or null when the reply has none
     const judgeBox = (h, needle) =>
         h.ev(`(() => {
@@ -403,6 +439,13 @@ export default function (kit) {
                     await polishNap(400);
                     const older = await h.ev(readReply(NEEDLE.older));
                     await shot(h, "reply-judge-hover");
+                    // the first turn is finished and read a file between `early` and `older`, so it is one "Worked for" line over
+                    // `older` and `early` is folded away under it (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md): the
+                    // line is pressed to draw it, and the pointer goes over it there
+                    const earlyShut = await h.ev(`(${proseOf(NEEDLE.early)})?.getClientRects().length === 0`);
+                    await openFoldOf(h, NEEDLE.early);
+                    const earlyOpen = await polishWaitFor(h, `((${proseOf(NEEDLE.early)})?.getClientRects().length ?? 0) > 0`, WAIT_MS);
+                    await polishNap(450);
                     await hoverReply(h, NEEDLE.early);
                     await polishNap(300);
                     const early = await h.ev(readReply(NEEDLE.early));
@@ -410,7 +453,7 @@ export default function (kit) {
                     await polishNap(300);
                     const latest = await h.ev(readReply(NEEDLE.latest));
                     rec(
-                        "reply-judge-hover: the header of an agent in no pair has no Add judge (no button, no words); hovering an older reply shows ⚖ \"Judge this reply\" in its row after Copy and Fork; the earlier prose part of the same turn (split by a tool call) has no ⚖, and the newest reply has one",
+                        "reply-judge-hover: the header of an agent in no pair has no Add judge (no button, no words); hovering an older reply shows ⚖ \"Judge this reply\" in its row after Copy, Add to initiative and Fork (Mark unread between Fork and ⚖), the sent-ago stamp last; the earlier prose part of the same turn (split by a tool call, so folded away under the turn's \"Worked for\" line until that is pressed) has no ⚖, and the newest reply has one",
                         drawn === true &&
                             header?.labels === "words" &&
                             header.add == null &&
@@ -419,13 +462,14 @@ export default function (kit) {
                             hovered === true &&
                             older?.rowOpacity === 1 &&
                             older.judge?.label === "Judge this reply" &&
-                            older.kids[0] === "copy" &&
-                            older.kids.at(-2) === "fork" &&
-                            older.kids.at(-1) === "judge" &&
+                            buttonsInOrder(older.kids) &&
+                            older.kids.at(-1) === "stamp" &&
+                            earlyShut === true &&
+                            earlyOpen === true &&
                             early?.row === true &&
                             early.judge === null &&
                             latest?.judge?.label === "Judge this reply",
-                        { drawn, header, older, early, latest }
+                        { drawn, header, older, earlyShut, earlyOpen, early, latest }
                     );
                 });
 
@@ -654,9 +698,12 @@ export default function (kit) {
                 });
 
                 await run("paired-button", async () => {
-                    // the pair is seeded and the person has seen 3 of its 5 messages
+                    // The pair is seeded and the person has seen its first message (the worker's opening one). The Pair button's
+                    // count is the judges' messages past the seen ones (newCount, pairmodel.ts: not the person's nor the working
+                    // agent's, which are read in its own Chat, b9659f45bb), so the judge's two replies are the 2 new. The worker's
+                    // Chat here has no relayed or withheld judge card that a view of it could count as read.
                     await seedPair(h, [view]);
-                    await setSeen(h, PAIR.id, 3);
+                    await setSeen(h, PAIR.id, 1);
                     // still the focused agent, its start refusal already cleared by the first step
                     await focusAgent(h, PAIR.worker);
                     await waitHeader(h, ctx.worker, `!!${HEADER}.querySelector("[data-pair-open]")`);
@@ -744,8 +791,12 @@ export default function (kit) {
                 });
 
                 await run("no-judge-left", async () => {
-                    // two judges in the pair: the label counts them, and no live agent of the project is left to add
+                    // Two judges in the pair: the label counts them, and no live agent of the project is left to add. Its six
+                    // messages are the worker's opening one, judge 1, the worker, judge 1, judge 2 and the worker's newest: with
+                    // the first four seen, the second judge's reply is the 1 new (the worker's newest does not count, newCount),
+                    // and narrow-header after it reads the same state.
                     await seedPair(h, [pairView(ctx.now, { judges: 2 })]);
+                    await setSeen(h, PAIR.id, 4);
                     await show(h, PAIR.worker);
                     await waitHeader(h, ctx.worker, `!!${HEADER}.querySelector("[data-pair-open]")`);
                     await polishNap(300);

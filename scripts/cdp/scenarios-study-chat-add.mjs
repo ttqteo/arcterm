@@ -3,9 +3,11 @@
 // button for it, canvas chat-word-meaning) and Quick translate's Add to notebook, which goes through the same addStudyWord.
 // One scenario, study-chat-add, in these steps:
 //
-//   1  the bar         a word selected in a reply raises the floating bar with three buttons, Reply q, Copy c, Ask a, and no
-//                      Add to words
-//   2  no w key        w with the word selected sends nothing: the bar has no w, and the selection and the bar stay
+//   1  the bar         a word selected in a reply raises the floating bar with three buttons, Reply q, Copy c, Ask a (each key
+//                      hinted, c since 68515fd06), and no Add to words
+//   2  no w key        w with the word selected sends nothing to the notebook: the bar has no w and no shortcut of the Agent
+//                      surface has one, so it is typed into the chat box like any letter no shortcut took (chattypeinto.ts,
+//                      8c547fd79), and the selection and the bar go with the caret
 //   3  the menu        the right-click menu lists Add to words (w) under Ask privately, and choosing it sends
 //                      StudyWordAdd{word, sentence: the reply's sentence around it, source chat} for a phrase and toasts
 //                      "Added …"
@@ -93,6 +95,8 @@ const SELECTION_POINT = `(() => {
 const centerOf = (expr) =>
     `(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
 const SELECTED_TEXT = `window.getSelection().toString()`;
+// the text of the agent's chat box (where a letter no shortcut took is typed), or null with no box
+const CHAT_BOX_TEXT = (id) => `(() => { const b = ${layerOf(id)}?.querySelector("[data-chat-input]"); return b ? (b.textContent ?? "").trim() : null; })()`;
 const BAR_UP = `!!document.querySelector("[data-chat-quote-bar]")`;
 const ADD_BUTTON = `document.querySelector("[data-chat-quote-add]")`;
 const ADD_ITEM = `document.querySelector("[data-context-menu] [data-chat-add-word]")`;
@@ -215,6 +219,22 @@ export default function (kit) {
         await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", ...KEY_W });
         await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: KEY_W.key, code: KEY_W.code, windowsVirtualKeyCode: KEY_W.windowsVirtualKeyCode });
         await polishNap(300);
+    }
+    // what the person does to empty a chat box: select its text and delete it (a box with nothing in it is left as it is)
+    async function emptyChatBox(h, id) {
+        const there = await h.ev(`(() => {
+            const b = ${layerOf(id)}?.querySelector("[data-chat-input]");
+            if (!b) return false;
+            b.focus();
+            document.execCommand("selectAll");
+            return true;
+        })()`);
+        if (!there) return false;
+        for (const type of ["keyDown", "keyUp"]) {
+            await h.cdp("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+        }
+        await polishNap(200);
+        return true;
     }
     // the Escape key, which closes a right-click menu
     async function pressEscape(h) {
@@ -388,7 +408,8 @@ export default function (kit) {
             );
             await polishNap(500);
 
-            // 1. a word selected in a reply raises the bar with three buttons: Reply, Copy and Ask, no Add to words
+            // 1. a word selected in a reply raises the bar with three buttons: Reply, Copy and Ask, no Add to words. Each hints
+            // its bare key (q, c, a): c copies the selection since 68515fd06
             await run("1. the bar", async (name) => {
                 await clean();
                 const sel = await h.ev(SELECT(proseWith(A, WORD), WORD));
@@ -399,14 +420,14 @@ export default function (kit) {
                 await shot(h, "1-bar");
                 const gaps = bar?.buttons.slice(1).map((b, i) => b.left - bar.buttons[i].right) ?? [];
                 rec(
-                    `${name}: selecting "${WORD}" in the reply raises the floating bar with three buttons side by side, ↩ q, Copy and Ask privately a (each an icon, the two bare keys hinted; ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window, and no Add to words button`,
+                    `${name}: selecting "${WORD}" in the reply raises the floating bar with three buttons side by side, ↩ q, Copy c and Ask privately a (each an icon, its bare key hinted; ${BTN_W}px wide, ${BTN_GAP}px apart), ${BTN_W * 3 + BTN_GAP * 2}px in all and inside the window, and no Add to words button`,
                     ready &&
                         sel &&
                         barUp &&
                         bar != null &&
                         noAdd &&
                         bar.buttons.map((b) => b.label).join() === "Reply,Copy,Ask privately" &&
-                        bar.buttons.map((b) => b.hint).join() === "q,,a" &&
+                        bar.buttons.map((b) => b.hint).join() === "q,c,a" &&
                         bar.buttons.every((b) => b.icon && b.width === BTN_W && b.top === bar.buttons[0].top) &&
                         gaps.length === 2 &&
                         gaps.every((g) => Math.abs(g - BTN_GAP) < 0.6) &&
@@ -416,7 +437,10 @@ export default function (kit) {
                 );
             });
 
-            // 2. w is no key of the bar's: it sends nothing, and the selection and the bar stay
+            // 2. w is no key of the bar's, and no shortcut of the Agent surface has it: it sends nothing to the notebook. A letter
+            // typed with the focus off every field goes into the focused agent's chat box when no shortcut took it (agentsurface.tsx,
+            // chattypeinto.ts, 8c547fd79), the bar's capture handler taking q, c and a only, so w lands in the box and the caret
+            // goes there with it, off the selection and the bar. The box is emptied after, for the steps that follow.
             await run("2. no w key", async (name) => {
                 await clean();
                 const before = (await adds(h)).length;
@@ -425,12 +449,14 @@ export default function (kit) {
                 await pressW(h);
                 await polishNap(600);
                 const after = (await adds(h)).length;
+                const typed = await h.ev(CHAT_BOX_TEXT(A));
                 const stillUp = await h.ev(BAR_UP);
                 const selected = await h.ev(SELECTED_TEXT);
+                const emptied = await emptyChatBox(h, A);
                 rec(
-                    `${name}: with "${WORD}" selected, w sends no StudyWordAdd (the call count stays ${before}), and the selection and the bar stay`,
-                    sel && barUp && after === before && stillUp && selected === WORD,
-                    { sel, barUp, before, after, stillUp, selected }
+                    `${name}: with "${WORD}" selected, w sends no StudyWordAdd (the call count stays ${before}) and is typed into the chat box like any letter no shortcut took (the box reads "w"), the selection and the bar leaving with the caret`,
+                    sel && barUp && after === before && typed === "w" && !stillUp && selected === "",
+                    { sel, barUp, before, after, typed, stillUp, selected, emptied }
                 );
             });
 
@@ -470,7 +496,9 @@ export default function (kit) {
                 );
             });
 
-            // 4. eight words are no word: the menu's Add to words shows the refusal toast, sends nothing and the selection stays
+            // 4. eight words are no word: the menu's Add to words shows the refusal toast, sends nothing and the selection stays.
+            // The real press on the menu's row collapses the page's selection (the rows are plain text), and a refused add puts
+            // it back (chatquotemenu.tsx reselect), a frame after the menu has closed: the step waits for it
             await run("4. eight words are refused", async (name) => {
                 await clean();
                 const before = (await adds(h)).length;
@@ -482,11 +510,12 @@ export default function (kit) {
                 const toasted = await until(TOAST_HOLDS(REFUSAL));
                 const toasts = await h.ev(TOASTS);
                 const after = await adds(h);
+                const kept = await until(`${SELECTED_TEXT} === ${JSON.stringify(LONG)}`);
                 const selected = await h.ev(SELECTED_TEXT);
                 rec(
                     `${name}: with 8 words selected, the menu's Add to words shows the toast "${REFUSAL}" and sends no StudyWordAdd (the call count stays ${before}); the selection stays so it can be shortened`,
-                    sel && barUp && menuUp && chose && toasted && after.length === before && selected === LONG,
-                    { sel, barUp, menuUp, chose, toasted, toasts, before, after: after.length, selected }
+                    sel && barUp && menuUp && chose && toasted && after.length === before && kept && selected === LONG,
+                    { sel, barUp, menuUp, chose, toasted, toasts, before, after: after.length, kept, selected }
                 );
             });
 
