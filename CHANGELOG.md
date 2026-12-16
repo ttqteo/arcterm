@@ -46,6 +46,8 @@ and a picture given to a line that is not big.
 - The "Edited N files" card at the end of a Chat turn starts folded to one line with its totals. Click it to see each file.
 - An app pinned on the rail opens in the agent's right panel, beside its Chat, instead of taking the whole window. Its
   Open full size button, or Open full size in the pin's menu, still opens it alone.
+- A click on Jarvis's hologram in the window's corner opens its panel right above the hologram again, instead of at the
+  top right of the window.
 
 ### Fixed
 

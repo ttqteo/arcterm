@@ -63,15 +63,6 @@ export function scrollRoomAboveHologram(hologramPx: number | null): number {
     return hologramPx == null ? 0 : HOLOGRAM_BOTTOM_PX + hologramPx;
 }
 
-/**
- * Whether Jarvis's peek drops down from the window's top right instead of rising from Jarvis: while Jarvis is the
- * hologram in the window's corner, shown or hidden. Risen from the corner, the panel stood at the window's foot, under
- * where the eye was; docked (a board on screen), in Float or in the office, the peek keeps its place by the button.
- */
-export function peekFromTop(s: { hologram: boolean; floating: boolean; inOffice: boolean; docked: boolean }): boolean {
-    return s.hologram && !s.floating && !s.inOffice && !s.docked;
-}
-
 export const HOLOGRAM_SIZE_NAME: Record<HologramSize, string> = { s: "S", m: "M", l: "L" };
 
 /** A stored choice, or L for anything that is not one of the three. */
