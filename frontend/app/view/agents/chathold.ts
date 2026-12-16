@@ -6,7 +6,8 @@
 // scroll is written back so it stays put. It is held by the rows in view, not by the page's height: anything else that
 // changes height between the note and the commit (a turn that ends, a stretch still opening, below the view as well as in
 // it) is not height put in front, and a page's height says nothing of where the reader stood. The note is taken at the press
-// and at each scroll after it, so it starts from where the reader is. No `instanceof`: the test runs in node, on fake rows.
+// and again in the render that draws the items, while the page still holds the old rows, so it starts from where the reader
+// is at that moment. No `instanceof`: the test runs in node, on fake rows.
 
 import { rowDrawn, shownRowBottom } from "./chatrows";
 import { firstItemBelow, layoutPerScreenPx } from "./transcriptplace";
