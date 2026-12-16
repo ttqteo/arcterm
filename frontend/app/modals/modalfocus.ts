@@ -91,7 +91,57 @@ export function visibleFocusHome(): HTMLElement | null {
     return null;
 }
 
+// Where the caret was in a contenteditable (Chat's message box is one) when a modal opened over it. A text field keeps
+// its own selection through a blur, but focus() on an editable root while the selection sits elsewhere (the palette's
+// input) puts the caret at the start of the text, and Chat's `/` menu reads the caret: with it before the `/` the menu
+// stays shut after the dialog closes. `text` tells a hand-back whose content changed meanwhile (a row that filled the
+// box): that caret is the action's, not ours.
+interface SavedCaret {
+    anchorNode: Node;
+    anchorOffset: number;
+    focusNode: Node;
+    focusOffset: number;
+    text: string | null;
+}
+
+function saveCaret(previous: HTMLElement | null): SavedCaret | null {
+    if (previous == null || !previous.isContentEditable) {
+        return null;
+    }
+    const sel = document.getSelection?.();
+    if (sel?.anchorNode == null || sel.focusNode == null) {
+        return null;
+    }
+    if (!previous.contains(sel.anchorNode) || !previous.contains(sel.focusNode)) {
+        return null;
+    }
+    return {
+        anchorNode: sel.anchorNode,
+        anchorOffset: sel.anchorOffset,
+        focusNode: sel.focusNode,
+        focusOffset: sel.focusOffset,
+        text: previous.textContent,
+    };
+}
+
+function restoreCaret(saved: SavedCaret | null, previous: HTMLElement): void {
+    if (saved == null || previous.textContent !== saved.text) {
+        return;
+    }
+    if (!saved.anchorNode.isConnected || !saved.focusNode.isConnected) {
+        return;
+    }
+    try {
+        document
+            .getSelection()
+            ?.setBaseAndExtent(saved.anchorNode, saved.anchorOffset, saved.focusNode, saved.focusOffset);
+    } catch {
+        // an offset past the end of a node the editor redrew: the caret stays where focus() put it
+    }
+}
+
 export function takeModalFocus(panel: HTMLElement | null, previous: HTMLElement | null): () => void {
+    const caret = saveCaret(previous);
     if (panel != null && !panel.contains(previous)) {
         panel.focus();
     }
@@ -107,6 +157,7 @@ export function takeModalFocus(panel: HTMLElement | null, previous: HTMLElement 
         if (previous?.isConnected && previous.checkVisibility()) {
             handBack(previous);
             if (document.activeElement === previous) {
+                restoreCaret(caret, previous);
                 return;
             }
         }

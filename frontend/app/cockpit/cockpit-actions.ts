@@ -28,6 +28,7 @@ import { backgroundAgentsAtom } from "@/app/view/agents/backgroundagentsstore";
 import { SESSION_BRAINSTORM } from "@/app/view/agents/brainstormstore";
 import { pendsAsBubble } from "@/app/view/agents/chatpending";
 import { addPending } from "@/app/view/agents/chatpendingstore";
+import { closeAnswered, isClosing } from "@/app/view/agents/closingstore";
 import { buildLaunchMeta, runtimeCreatesAgentPanel, type Runtime } from "@/app/view/agents/launch";
 import { launchTitlesAtom } from "@/app/view/agents/launchtitles";
 import { archivedSession, nextToReopen, recentlyClosedAtom, sessionById } from "@/app/view/agents/recentlyclosed";
@@ -253,6 +254,13 @@ function storedBlocks(): StoredAgentBlock[] {
 // sleeps, or while its process runs (one that exited holds nothing, and the resume opens a tab as before).
 async function storedHolder(model: AgentsViewModel, transcriptPath: string | undefined): Promise<Holder | undefined> {
     for (const b of storedSessionHolders(storedBlocks(), transcriptPath)) {
+        // its close is still running (closingstore.ts): the session is free once that is done, and not before
+        if (isClosing(b.tabId)) {
+            await closeAnswered(b.tabId);
+            if (WOS.getObjectValue<Tab>(WOS.makeORef("tab", b.tabId)) == null) {
+                continue;
+            }
+        }
         const sleeping = sleepingOf(b.meta);
         if (!sleeping) {
             const status = await BlockService.GetControllerStatus(b.blockId).catch((): null => null);

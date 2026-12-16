@@ -70,8 +70,8 @@ thì bấm số phiên bản ở góc dưới bên phải (**What's new**), nút
 - **Jarvis → Councils**: mọi council đang chạy và các council xong trong tuần.
 - **Hàng đợi run**: `wsh runs start --plan <file> --queue` (hoặc `--after <run>`) để run tự bắt đầu khi có chỗ.
   → [Orchestrator](orchestrator.md)
-- **Hàng đợi lệnh nặng**: build, typecheck, cả bộ test của mọi agent xếp hàng theo RAM; chip **Jobs** trên app bar có
-  **Run now** và **Skip**. → [Usage → Hàng đợi lệnh nặng](usage.md#hàng-đợi-lệnh-nặng)
+- **Hàng đợi lệnh nặng**: build, typecheck, cả bộ test của mọi agent xếp hàng theo RAM; popover **Jobs** (command palette →
+  **Jobs**) có **Run now** và **Skip**. → [Usage → Hàng đợi lệnh nặng](usage.md#hàng-đợi-lệnh-nặng)
 - **Đóng nhiều agent một lúc**: panel Consumers, tick các hàng (hoặc **Sleeping**) rồi **Close**.
 - **Menu bar / khay hệ thống**: xem RAM, CPU, ổ đĩa, giải phóng, chạy hay bỏ qua job đang chờ, mà không phải đưa cửa sổ
   lên.
@@ -101,4 +101,4 @@ thì bấm số phiên bản ở góc dưới bên phải (**What's new**), nút
   ồn, Opus cho việc rõ ràng). → [Usage](usage.md)
 - **Tài khoản Claude riêng cho một project**: Settings → Agents → Claude account → **+ Project account**.
   → [Settings](settings.md#đổi-tài-khoản-claude-hoặc-thêm-một-tài-khoản)
-- **Bảng phím**: nút **?** ở thanh dưới mở bảng phím tắt của surface đang xem, kể cả khi bạn đang gõ trong terminal.
+- **Bảng phím**: `?` (khi không đang gõ), hoặc command palette → **Commands** → "Keyboard shortcuts" khi bạn đang gõ trong terminal, mở bảng phím tắt.

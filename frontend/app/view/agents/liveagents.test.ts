@@ -1,5 +1,6 @@
 import { createStore, type PrimitiveAtom } from "jotai";
 import { describe, expect, it, vi } from "vitest";
+import { hiddenTabsAtom } from "./closingstore";
 import { liveAgentBaseAtom } from "./liveagents";
 import { getAgentStatusAtom, getAgentUsageAtom } from "./session-models/agentstatusstore";
 import { sessionSidebarViewModelAtom } from "./session-models/sessionsidebarmodel";
@@ -36,8 +37,14 @@ const row = (tabId: string, over: Partial<SessionRowVM> = {}): SessionRowVM => (
 
 // the roster a store gives for a sidebar holding `rows`, each with the agent status that makes a roster row of it
 // (`status` adds to it) and, when given, the usage snapshot the mod's usage event left
-function rosterOf(rows: SessionRowVM[], status: Partial<AgentStatusData> = {}, usage?: AgentUsage) {
+function rosterOf(
+    rows: SessionRowVM[],
+    status: Partial<AgentStatusData> = {},
+    usage?: AgentUsage,
+    closing: string[] = []
+) {
     const store = createStore();
+    store.set(hiddenTabsAtom, new Set(closing));
     store.set(sessionSidebarViewModelAtom as unknown as PrimitiveAtom<SidebarViewModel>, {
         pinned: [],
         groups: [{ label: "g", sessions: rows, aggregateStatus: "idle" }],
@@ -67,6 +74,11 @@ describe("liveAgentBaseAtom", () => {
             ["tab-c", true, "e1"],
             ["tab-w", undefined, "e1"],
         ]);
+    });
+
+    it("leaves out a tab being closed, though the workspace still lists it", () => {
+        const roster = rosterOf([row("tab-a"), row("tab-b")], {}, undefined, ["tab-a"]);
+        expect(roster.map((a) => a.id)).toEqual(["tab-b"]);
     });
 
     it("reads a compaction's size off the status, over the usage atom's stale measure", () => {

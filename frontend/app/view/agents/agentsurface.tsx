@@ -108,6 +108,7 @@ import { chatModeAtom } from "./chatmodestore";
 import { ChatLayer } from "./chatpane";
 import { typedIntoChat } from "./chattypeinto";
 import { chatTypingAgent } from "./chattypingtarget";
+import { hiddenTabsAtom, leavingTabsAtom, withoutTabs } from "./closingstore";
 import { closedSuccessor, keepFocused, resolveShownAgent, rosterLoadPhase } from "./cockpitsurfacemodel";
 import { CouncilPane } from "./councilpane";
 import { DivergenceBanner } from "./divergencebanner";
@@ -119,6 +120,7 @@ import { finalRowFocusId } from "./finalstage";
 import { FinalStagePane } from "./finalstagepane";
 import { floatModeAtom } from "./floatstore";
 import { subjectDecision } from "./focussubject";
+import { focusIntentAtom } from "./focusswitch";
 import { GridCellBar } from "./gridcellbar";
 import { mentionTarget } from "./griddrop";
 import { GridDropOverlay } from "./griddropoverlay";
@@ -244,7 +246,14 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // a tab that drops off the roster for a moment without closing keeps the centre and the focus (keepFocused)
     const tabIds = useAtomValue(atoms.workspace)?.tabids;
     const lastFoundRef = useRef<AgentVM | undefined>(undefined);
-    const chosen = keepFocused(focusId, found, lastFoundRef.current, (id) => tabIds?.includes(id) ?? false);
+    // one being closed is no longer open, though wavesrv still lists it (closingstore.ts)
+    const hiddenTabs = useAtomValue(hiddenTabsAtom);
+    const chosen = keepFocused(
+        focusId,
+        found,
+        lastFoundRef.current,
+        (id) => !hiddenTabs.has(id) && (tabIds?.includes(id) ?? false)
+    );
     useEffect(() => {
         if (found != null) {
             lastFoundRef.current = found;
@@ -289,6 +298,37 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
         seeded,
         neighbour,
     });
+    // The focused tab is being closed: the row its place goes to is marked at the press, before the agent has drawn, as a
+    // switch marks the one it goes to (focusswitch.ts). Chosen as the render above will choose it, from what is left; the
+    // tree clears the mark once the focus lands. A close that failed before that clears its own.
+    const closeMarkRef = useRef<string | null>(null);
+    useEffect(() => {
+        return globalStore.sub(leavingTabsAtom, () => {
+            const leaving = globalStore.get(leavingTabsAtom);
+            if (focusId == null || !leaving.has(focusId)) {
+                if (closeMarkRef.current != null && globalStore.get(focusIntentAtom) === closeMarkRef.current) {
+                    globalStore.set(focusIntentAtom, null);
+                }
+                closeMarkRef.current = null;
+                return;
+            }
+            const left = new Set([...eligible].filter((id) => !leaving.has(id)));
+            const next = resolveShownAgent({
+                focused: undefined,
+                agents: withoutTabs(agents, leaving),
+                terminals: withoutTabs(terminals, leaving),
+                firstInOrder: order.find((id) => !leaving.has(id)),
+                grid: gridState,
+                eligible: left,
+                seeded,
+                neighbour: closedSuccessor(recent, navOrderRef.current, focusId, left),
+            }).agent;
+            if (next != null) {
+                closeMarkRef.current = next.id;
+                globalStore.set(focusIntentAtom, next.id);
+            }
+        });
+    }, [focusId, agents, terminals, order, gridState, eligible, seeded, recent]);
     const showSub = focusSub != null && focusSub.parentId === agent?.id;
     const brainstorm = useAtomValue(brainstormAtom(agent?.id ?? ""));
     const brainstormMode = brainstorm?.mode === "brainstorm";

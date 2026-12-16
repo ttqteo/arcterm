@@ -7,7 +7,7 @@
 // whenever the sheet opens an initiative, so a chunk or a feed left open on one never shows on the next.
 //
 // Module atoms because the Brief unmounts on a surface switch and the keys (bindings.ts) read them through
-// globalStore: initiativeSheetOpenAtom and chunkViewOpenAtom are the when() predicates' atoms (whenstate.ts).
+// globalStore: initiativeSheetOpenAtom and chunkViewOpenAtom are the ones the when() predicates read.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";

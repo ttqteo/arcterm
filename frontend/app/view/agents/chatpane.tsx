@@ -1704,6 +1704,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                                         cwd={cwd}
                                         liveJudgeKey={liveJudgeKey}
                                         unread={unread}
+                                        isStuck={isStuck}
                                     />
                                 </AgentPathLinks>
                             </ChatVisualHost>

@@ -30,6 +30,7 @@ import {
     type AgentEntry,
     type AgentVM,
 } from "./agentsviewmodel";
+import { hiddenTabsAtom } from "./closingstore";
 import { fetchPreviousInfo } from "./previousinfo";
 import { registeredProjectFor } from "./projectlabel";
 import { projectsAtom } from "./projectsstore";
@@ -51,15 +52,21 @@ export const previousInfoByIdAtom = atom<Record<string, PreviousInfoEntry>>({}) 
 // in-flight guard so the view effect doesn't double-fetch the same agent
 const previousInfoLoading = new Set<string>();
 
+// the sidebar's sessions less the tabs being closed, which leave the roster before wavesrv answers (closingstore.ts)
+const openRowsAtom = atom((get) => {
+    const hidden = get(hiddenTabsAtom);
+    const rows = flattenVisualOrder(get(sessionSidebarViewModelAtom));
+    return hidden.size === 0 ? rows : rows.filter((row) => !hidden.has(row.tabId));
+});
+
 // The roster without previous-info: every running session that has emitted an agent status,
 // mapped to an AgentVM. Sessions with no agent status (plain shells, the Agents tab itself) are
 // excluded. Recomputes on any sidebar/status change; age is computed at recompute time.
 export const liveAgentBaseAtom: Atom<AgentVM[]> = atom((get) => {
-    const vm = get(sessionSidebarViewModelAtom);
     const projects = get(projectsAtom);
     const now = Date.now();
     const agents: AgentVM[] = [];
-    for (const row of flattenVisualOrder(vm)) {
+    for (const row of get(openRowsAtom)) {
         if (!row.termBlockOref) {
             continue;
         }
@@ -121,10 +128,9 @@ export const liveAgentBaseAtom: Atom<AgentVM[]> = atom((get) => {
 // block but never emitted an agent status. Rendered by the Agent surface separately from the roster
 // (the details rail's Terminals section + focus pane), so they never pollute agentsAtom / the cockpit grid counts.
 const terminalsNowAtom: Atom<AgentVM[]> = atom((get) => {
-    const vm = get(sessionSidebarViewModelAtom);
     const projects = get(projectsAtom);
     return deriveTerminalVMs(
-        flattenVisualOrder(vm),
+        get(openRowsAtom),
         (oref) =>
             !!rosterStatus(get(getAgentStatusAtom(oref)), get(WOS.getWaveObjectAtom<Block>(oref))?.meta, oref)?.state,
         (cwd) => registeredProjectFor(cwd, projects),

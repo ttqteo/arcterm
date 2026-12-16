@@ -270,7 +270,7 @@ Tab thứ ba của [Setup](setup.md), sau Instructions và Skills (`Ctrl+G` rồ
 - **Keep running**: cho ứng dụng có việc riêng theo giờ. Nó khởi động cùng arcterm và không bao giờ ngủ.
 - **On the rail**: ghim ứng dụng lên [nav rail](cockpit.md#ứng-dụng-ghim-trên-rail) (tối đa ba, dưới Diff), dù nó đang ngủ.
 
-Cây Agent chỉ liệt kê một ứng dụng khi nó đang chạy hoặc gặp sự cố (và khi hàng của nó đang được chọn), nên ứng dụng đang ngủ không giữ một hàng, và thư mục project chỉ chứa nó thì không hiện. Chip **Servers** ở footer cho biết server của ứng dụng là `app · <tên>`.
+Cây Agent chỉ liệt kê một ứng dụng khi nó đang chạy hoặc gặp sự cố (và khi hàng của nó đang được chọn), nên ứng dụng đang ngủ không giữ một hàng, và thư mục project chỉ chứa nó thì không hiện. Popover **Servers** (command palette → **Servers**) cho biết server của ứng dụng là `app · <tên>`.
 
 ### Open a tool (chọn nhanh)
 
@@ -332,7 +332,7 @@ Nhấn `d` (hoặc bấm mũi tên ở rail) để thu rail thành một dải 4
 | **Files changed** | File đã đổi trong phiên (`M`/`A`/… cùng `+N −M`). Bấm một file để mở ở tab Files dưới dạng diff so với lúc phiên bắt đầu; **View diff** mở cả surface [Diff](diff.md). Khi agent ở một branch tách từ branch mặc định, công tắc **Session / Branch vs main** chuyển sang mọi thay đổi của cả branch so với chỗ nó tách khỏi `main` (đã commit hay chưa); lúc đó **View diff** mở Diff ở chế độ so sánh `main`…branch |
 | **Artifacts** | Các board canvas của agent; bấm một dòng để mở canvas ở board đó |
 | **Uploads** | Ảnh dán và file thả hoặc đính kèm cho agent. **Attach** chọn file và đưa đường dẫn vào prompt. Ảnh dán hiện là `Image #N` như số Claude Code ghi trong prompt; bấm để phóng to |
-| **Servers** | Các tiến trình đang lắng nghe trong project của agent: cổng (bấm để mở trình duyệt), lệnh, tuổi, PID, ai khởi động (server chạy trong một terminal của arcterm hiện `terminal · <tên>`). Rê chuột để hiện **Log**, **Copy**, **Stop** (hỏi hai lần); Log của server chạy trong terminal mở terminal đó với ô tìm kiếm. Tương tự popover **Servers** ở footer nhưng chỉ cho project này ([Cockpit](cockpit.md#chip-servers-và-popover)) |
+| **Servers** | Các tiến trình đang lắng nghe trong project của agent: cổng (bấm để mở trình duyệt), lệnh, tuổi, PID, ai khởi động (server chạy trong một terminal của arcterm hiện `terminal · <tên>`). Rê chuột để hiện **Log**, **Copy**, **Stop** (hỏi hai lần); Log của server chạy trong terminal mở terminal đó với ô tìm kiếm. Tương tự popover **Servers** của command palette nhưng chỉ cho project này ([Cockpit](cockpit.md#popover-servers)) |
 | **Background tasks** | Lệnh chạy nền của agent kèm trạng thái (`running`, `completed`, `failed`, `stopped`). Bấm một dòng để mở output ở tab Files, theo dõi trực tiếp |
 | **Run** / **Task** | Chỉ khi agent thuộc một run: tình hình run (lead) hoặc task của worker; xem [Orchestrator](orchestrator.md) |
 

@@ -3,8 +3,8 @@
 
 // Line review drafts: the comments on a repository's diff, the one comment box, and what the last send or copy did.
 // Keyed by the Diff scope's cwd in one static atom, unlike docreviewstore.ts's atomFamily, because the send key's
-// when() reads it through globalStore and PREDICATE_ATOMS (whenstate.ts) can only list static atoms. In memory only:
-// drafts survive the Diff surface unmounting, not a restart.
+// when() reads it through globalStore, with no per-key lookup to make. In memory only: drafts survive the Diff surface
+// unmounting, not a restart.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom, type WritableAtom } from "jotai";

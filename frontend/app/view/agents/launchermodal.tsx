@@ -56,6 +56,7 @@ import { channelsAtom, primeChannels } from "./channelsstore";
 import type { EditorLike } from "./chateditor";
 import { MODEL_CHOICES } from "./chatfootermodel";
 import { expandPastes } from "./chatpastes";
+import { RailSantaHat } from "./christmashat";
 import {
     accountLaunchMeta,
     CLAUDE_ACCOUNT_META,
@@ -1471,8 +1472,10 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                 : "text-muted hover:bg-surface-hover hover:text-primary"
                         )}
                     >
-                        <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                        <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
                             <StartMark id={row.id} />
+                            {/* the Christmas decor's hat, as on the nav rail's icons; nothing off the theme */}
+                            <RailSantaHat iconSize={16} />
                         </span>
                         {row.name}
                         {row.key ? (
@@ -1901,7 +1904,8 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                         </motion.div>
                     )}
                     <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface py-2 pl-3 pr-3">
-                        <div data-launcher-routes className="flex min-w-0 shrink items-center gap-0.5 overflow-hidden">
+                        {/* overflow-x only: a route's hat (Christmas decor) rises over the button's top edge */}
+                        <div data-launcher-routes className="flex min-w-0 shrink items-center gap-0.5 overflow-x-clip">
                             {isAgent ? (
                                 <button
                                     type="button"
@@ -1948,8 +1952,10 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                         aria-checked={r.id === selectedRow}
                                         title={`${r.desc != null ? `${r.name}: ${r.desc}` : r.name}${r.key ? ` (${altKey(r.key)})` : ""}`}
                                         onClick={() => pickRow(r)}
-                                        className={route(r.id === selectedRow)}
+                                        className={cn(route(r.id === selectedRow), "relative")}
                                     >
+                                        {/* a route has no mark of its own: the hat sits on the button's corner */}
+                                        <RailSantaHat iconSize={16} />
                                         {r.name}
                                         {/* the step's Back button takes the room of the keys; the titles still name them */}
                                         {r.key && !stepShown ? (
