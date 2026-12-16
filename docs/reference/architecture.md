@@ -117,8 +117,9 @@ whose memory has a change to review.
   and keeps it when it stops on its own; only the row's Hide takes it out (`hiddenServicesAtom`, localStorage
   `apps.hidden`) until it is opened again (from its tab, the rail, the Hidden apps part of the list's mode menu in
   `railmodebutton.tsx`, or Setup → Tools); Setup → Tools manages the apps (state, Pin, Keep running, Stop, Restart,
-  Open), and the footer's Servers names a service's server `app · <name>`. There is no Services chip or popover in the
-  app bar. A service can also be pinned to the nav rail (up to three, under Diff; `railapps.ts` is the pure model,
+  Open), and the Servers popover (the palette's Servers row, or the warning chip when servers have no owner) names a
+  service's server `app · <name>`. There is no Services chip or popover in the app bar. A service can also be pinned
+  to the nav rail (up to three, under Diff; `railapps.ts` is the pure model,
   `railappsstore.ts` the localStorage `apps.rail` list and the shown service): it opens as the `app` surface
   (`appsurface.tsx`), whose body publishes the app slot, so the one page frame moves there through the shell's
   `AppFrames` without a reload.
@@ -126,7 +127,7 @@ whose memory has a change to review.
 Frontend structure:
 
 - **`frontend/app/store/`** — the state + IPC core: jotai atoms (`global-atoms`, `global`), `GlobalModel`, the wshrpc client plumbing (`wshclient`, `wshclientapi` [generated], `wshrouter`, `wshrpcutil`, `tabrpcclient`), **WOS** (`wos.ts` — `loadAndPinWaveObject`, ORef objects mirrored from Go), `wps` (wave pub/sub events), and keybindings (`keybindings/` — matcher, dispatcher, g-leader chords; `keymodel.ts` is the older layer).
-- **`frontend/app/cockpit/`** — window chrome + global overlays: `cockpit-root`, `app-bar`, `command-palette`, `hints-footer`, `shortcuts-cheatsheet`.
+- **`frontend/app/cockpit/`** — window chrome + global overlays: `cockpit-root`, `app-bar`, `command-palette`, `shortcuts-cheatsheet`. There is no footer: the window ends at the surface, and what a footer once carried is a palette row or the warning chip (`compactalert.ts`).
 - **`frontend/app/view/agents/`** — by far the largest area (~350 files): the surfaces themselves plus their stores. It surfaces external Claude Code / pi agents driven by hooks/reporters that live **outside this repo** (under `~/.claude`); see `docs/agents/`.
 - **`frontend/app/view/jarvis/`** — the Jarvis surface: the Brief, the record peek, the run sheet, and the `openref.ts` cross-surface router, which splits each target into a load (proves it exists, writes nothing) and a select (writes the destination's selection, open only), so `peekTarget` can show the item view in the avatar popup (`petpeek.tsx`) without landing on it.
 - **`frontend/app/view/library/`** — the Library surface (`librarysurface.tsx`: the tab strip and the tab's body) and `librarystore.ts`, its module-level state and every route into it (`showLibrary`, `showLibrarySession`, `openCouncil`, `LIBRARY_COUNCIL_HOST`). The views it shows (Conversation History, the Canvas gallery, the council views, the session and run panes) are still under `view/agents/`.

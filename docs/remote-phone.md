@@ -62,8 +62,9 @@ but such a program can already drive Arc through `wsh`.
    Type the token at the `Tunnel token:` prompt, or pipe it in. Setup prints the status; a re-setup
    keeps the stored phone subscription.
 5. **Turn it on:** `wsh remote on`. `wsh remote status` shows whether the tunnel is `up`, and
-   `wsh remote off` turns it off. The cockpit shows the same state: Settings → Remote, and a Remote chip
-   in the footer once setup is complete.
+   `wsh remote off` turns it off. The cockpit shows the same state in Settings → Remote; while remote mode is on, a
+   tunnel that is down also raises the app bar's warning chip ("Remote down"), and a click on it opens Settings → Remote.
+   Nothing about remote mode sits on the screen at rest.
 6. **On the iPhone**, open `https://arc.example.com` in Safari and log in. Share, Add to Home
    Screen. Open Arc from the new home-screen icon (push only works from the installed app), and tap
    **Turn on notifications**.

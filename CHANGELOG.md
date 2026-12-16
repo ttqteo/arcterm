@@ -35,6 +35,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The app bar always shows your 5-hour quota, at every width, and the footer and the search box are gone: Ctrl+P opens
+  the palette, where Servers, Báo lỗi arcterm, Keyboard shortcuts and About arcterm (the version) now live. RAM, the job
+  queue, the remote and servers with no owner show in one warning chip only when something is wrong.
 - A terminal's row in the Agent list has a × while you point at it, which closes the terminal.
 - In Chat the row of buttons with the time (Copy, Fork and the rest) shows only under the last text of an agent's turn.
   Right-click any other text to copy it or fork from it.
