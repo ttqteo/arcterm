@@ -17,29 +17,36 @@
 // folder, in the roster's order (the list is By project, as verify.mjs pins it), so A's item is first and B's conductor and
 // the person's run come below it. The conductors' tabs are no real tabs: the records only name them, and a pause needs none.
 //   1. nested: A's conductor row at depth 0 with the compass (mark `working`, pulsing), the runs chip reading `3 runs` and
-//      the count `D/T chunks` (D and T read off the server's summary) whose title names the next chunk; run 1's lead and run
-//      3's row at depth 1 with their workers and the queued fold at depth 2, run 2's lead at depth 1 after them with its done
-//      fold at depth 2; the person's run at depth 0 below A's item
-//   2. folded: the runs chip folds the runs away (label Show runs, `1 asking` for the asking worker) and unfolds them
-//      again; the person's run, a top-level row below, is sampled on every animation frame of both and its `top` passes
-//      between the two ends, one copy of it on every frame (surfaces-spring/springprobe.mjs)
+//      the count `D/T chunks` (D and T read off the server's summary) whose title names the next chunk, on a line of its own
+//      and drawn whole (a width, its text not clipped: the tree is a fixed 280px, and beside the chips and the columns the
+//      count was cut); run 1's lead and run 3's row at depth 1 with their workers and the queued fold at depth 2, run 2's
+//      lead at depth 1 after them with its done fold at depth 2; the person's run at depth 0 below A's item
+//   2. folded: the runs chip folds the runs away (label Show runs, `1 asking` for the asking worker, the count still reading
+//      `D/T chunks`, drawn whole beside it) and unfolds them again; the person's run, a top-level row below, is sampled on
+//      every animation frame of both and its `top` passes between the two ends, one copy of it on every frame
+//      (surfaces-spring/springprobe.mjs)
 //   3. linked: with the runs folded again, openRunFromAgent (what Chat's run card calls) on run 1 opens the fold: the lead's
 //      row is drawn at depth 1 and is the focused agent
 //   4. check-in: B's conductor reads `check-in`, wears the asking wash, has no runs chip, and its count reads `plan grew from
-//      <baseline> to <chunktotal> chunks`; A's conductor shows no word
+//      <baseline> to <chunktotal> chunks`, drawn whole; A's conductor shows no word
 //   5. opened: a click on A's count opens the initiative in Jarvis (its sheet under its title) and leaves step 3's lead the
 //      focused agent: the click did not select the row
 //   6. paused: Pause on that sheet's band, then the Agent surface again: A's mark is `muted` and does not pulse, the count
-//      still reads `D/T chunks`, no word. The scenario never loads the summaries itself: the act reloads the row (Task 7)
+//      still reads `D/T chunks`, drawn whole, no word. The scenario never loads the summaries itself: the act reloads the row
+//      (Task 7)
 //   7. finished: A's record seeded as finished on main and the summaries loaded: mark `success`, the count reads
-//      `D/T chunks done` with its check
-//   8. gone: with A's conductor out of the roster, its runs are top-level rows at depth 0
+//      `D/T chunks done` with its check, drawn whole
+//   8. kickoff: B's conductor given a kickoff brainstorm in the page's store. While it is open the row draws the
+//      brainstorm's line and no count; handed off, the file still attached, the brainstorm's line is gone and the count
+//      reads `plan grew from <baseline> to <chunktotal> chunks` again, drawn whole
+//   9. gone: with A's conductor out of the roster, its runs are top-level rows at depth 0
 //
 // DOM contract: the tree is [data-agent-tree]; an agent's row [data-agent-row="<tab>"] and a run with no lead
 // [data-agent-run-row="<runId>"], each with [data-tree-depth]; a fold [data-tree-fold="done|queued"]. A conductor's row also
 // carries [data-conductor-row]; inside it svg[data-conductor-mark="<tone>"], the runs chip (button, aria-label Hide runs or
-// Show runs), [data-conductor-asking], button[data-conductor-line] (svg[data-conductor-done] inside it when done) and
-// [data-conductor-word].
+// Show runs), [data-conductor-asking], button[data-conductor-line] (svg[data-conductor-done] inside it when done, its text
+// in the one span; the button is alone on its line, under the one that holds the chips and the columns), [data-conductor-word]
+// and, while a brainstorm's line stands for the count, [data-brainstorm-tree-line].
 
 import * as AC from "./agent-page-fixtures.mjs";
 import { between, readSampler, singleCopy, startSampler } from "./surfaces-spring/springprobe.mjs";
@@ -47,6 +54,8 @@ import { between, readSampler, singleCopy, startSampler } from "./surfaces-sprin
 const NAME = "conductor-tree";
 const PROJECT = "verify-conductor-tree";
 const PREFIX = "verify-conductor-tree";
+// the topic of the kickoff step 8 gives B's conductor; its file is never written (see attachKickoff)
+const KICKOFF_TOPIC = "conductor-tree-kickoff";
 const TITLES = { a: `${PREFIX} driving`, b: `${PREFIX} check-in` };
 const WAIT_MS = 10_000;
 // the sheet and the Brief's rows draw after a Jarvis load of the initiative
@@ -143,6 +152,57 @@ const readLanding = (h) =>
         return { surface: globalStore.get(m.surfaceAtom), focus: globalStore.get(m.focusIdAtom) };`
     );
 
+// A kickoff brainstorm for the conductor `id`, in the page's store only. A real file could not stay open: the poller reads an
+// attached brainstorm's file every few seconds and sets `handedOff` by itself when the kickoff's initiative was handed off
+// (brainstormpoller.ts readHandedOff), as B's is. A state with `removed: true` is not polled (pollAndMerge), so the file put
+// in it is the file every view draws, and `handedOff` is only what the step writes. The file is a settled design with its
+// kickoff record, the shape scenarios-conductor-kickoff.mjs draws (every part the person's, nothing asked, `done`), so the
+// row can draw it. The roster has no `brainstormFile` for the tab, so reconcileBrainstorms leaves the state be.
+const kickoffFile = (effort) => ({
+    v: 1,
+    title: "Initiative kickoff",
+    spec: "docs/superpowers/specs/conductor-tree-kickoff-design.md",
+    canvas: KICKOFF_TOPIC,
+    question: null,
+    working: null,
+    parts: [{ id: "intent", title: "Intent and why", state: "yours", body: "The conductor's count is back once the kickoff is handed off." }],
+    history: [],
+    done: true,
+    check: null,
+    run: null,
+    kickoff: {
+        effort,
+        done: "The conductor's row reads its count for the whole initiative.",
+        notdoing: "No second row for the kickoff.",
+        failedif: "The row still reads in progress after the hand-off.",
+        landing: "main",
+    },
+});
+const attachKickoff = (h, id, effort) =>
+    AC.agentPage(
+        h,
+        `const S = await mod("app/view/agents/brainstormstore.ts");
+        S.detachBrainstorm(${q(id)});
+        S.attachBrainstorm(${q(id)}, { topic: ${q(KICKOFF_TOPIC)}, cwd: ${q(`${AC.FIXTURE_DIR}\\${PROJECT}`)} }, Date.now());
+        S.updateBrainstorm(${q(id)}, (s) => ({ ...s, file: ${JSON.stringify(kickoffFile(effort))}, removed: true }));
+        return true;`
+    );
+// what Hand off writes into the state (setKickoffHandedOff), the file staying attached: nothing clears it afterwards
+const handOffKickoff = (h, id) =>
+    AC.agentPage(
+        h,
+        `const S = await mod("app/view/agents/brainstormstore.ts");
+        S.updateBrainstorm(${q(id)}, (s) => ({ ...s, handedOff: true }));
+        return true;`
+    );
+const detachKickoff = (h, id) =>
+    AC.agentPage(
+        h,
+        `const S = await mod("app/view/agents/brainstormstore.ts");
+        S.detachBrainstorm(${q(id)});
+        return true;`
+    );
+
 const seedObjects = (h, objs) =>
     AC.agentPage(
         h,
@@ -234,7 +294,7 @@ function objects(ctx) {
 }
 
 // the roster, in this order: A's conductor, B's conductor, the person's run, then the conductor's runs' agents (run 2 first,
-// so the tree must move it behind the unfinished ones). `without` drops ids, step 8's roster has no conductor of A
+// so the tree must move it behind the unfinished ones). `without` drops ids, step 9's roster has no conductor of A
 function roster(ctx, without = []) {
     const now = ctx.now;
     const idle = (ms) => ({ state: "idle", idleSince: now - ms });
@@ -307,6 +367,7 @@ const readCond = (h, id) =>
         const mark = row.querySelector("svg[data-conductor-mark]");
         const chip = row.querySelector('button[aria-label="Hide runs"], button[aria-label="Show runs"]');
         const line = row.querySelector("button[data-conductor-line]");
+        const lineText = line?.querySelector("span");
         const asking = row.querySelector("[data-conductor-asking]");
         const word = row.querySelector("[data-conductor-word]");
         return {
@@ -315,7 +376,20 @@ const readCond = (h, id) =>
             pulse: mark != null && (mark.getAttribute("class") ?? "").split(/\\s+/).includes("pulse-dot"),
             chip: chip ? { label: chip.getAttribute("aria-label"), expanded: chip.getAttribute("aria-expanded"), title: chip.getAttribute("title") } : null,
             asking: asking ? t(asking) : null,
-            line: line ? { text: t(line), title: line.getAttribute("title"), done: line.querySelector("svg[data-conductor-done]") != null } : null,
+            // width: the button's own, 0 when the line squeezed it to nothing. clipped: its text span is cut by its edge (the
+            // ellipsis), 1px being the rounding of the two figures. own: nothing else on its line, no runs chip and no column
+            line: line
+                ? {
+                      text: t(line),
+                      title: line.getAttribute("title"),
+                      done: line.querySelector("svg[data-conductor-done]") != null,
+                      width: line.clientWidth,
+                      clipped: lineText == null || lineText.scrollWidth > lineText.clientWidth + 1,
+                      own: line.parentElement != null && line.parentElement.querySelector('button[aria-label$=" runs"], [data-agent-ram]') == null,
+                  }
+                : null,
+            // the brainstorm's line, which stands for the count while a kickoff is open
+            brainstorm: row.querySelector("[data-brainstorm-tree-line]") != null,
             word: word ? t(word) : null,
             tint: row.classList.contains("asking-tint"),
         };
@@ -385,7 +459,19 @@ function foldedProblems(rows, ids) {
     return problems;
 }
 
-// step 8: the conductor's runs, its tab gone, are top-level rows
+// the count drawn whole, which steps 1, 2, 4, 6 and 7 and the hand-off of step 8 ask of the row whose count they read: its
+// text reads the same when it is cut, so the button has to be wider than 0 (the line squeezed it to nothing beside the
+// `1 asking` badge), its text not cut by its edge (`2/6 chu…`), and it has its line to itself
+function wholeProblems(line, name) {
+    if (line == null) return [`${name}: no count is drawn`];
+    const problems = [];
+    if (!(line.width > 0)) problems.push(`${name}: the count is ${line.width}px wide`);
+    if (line.clipped) problems.push(`${name}: the count's text is cut by its edge (${JSON.stringify(line.text)})`);
+    if (!line.own) problems.push(`${name}: the count shares its line with the runs chip or the columns`);
+    return problems;
+}
+
+// step 9: the conductor's runs, its tab gone, are top-level rows
 function goneProblems(rows, ids) {
     const problems = [];
     if (indexOf(rows, "row", ids.condA) >= 0) problems.push("A's conductor is still drawn");
@@ -528,6 +614,7 @@ const conductorTree = (kit) => {
                     if (cond.line?.text !== wantCount) problems.push(`the count reads ${JSON.stringify(cond.line?.text)}, want ${JSON.stringify(wantCount)}`);
                     const wantTitle = `Next: ${summary?.activechunk}\n\nOpen the initiative`;
                     if (cond.line?.title !== wantTitle) problems.push(`the count's title is ${JSON.stringify(cond.line?.title)}, want ${JSON.stringify(wantTitle)}`);
+                    problems.push(...wholeProblems(cond.line, "A's count"));
                 }
                 return { ok: problems.length === 0, detail: problems.join("; ") || `${shape(rows)}; row ${JSON.stringify(cond)}` };
             });
@@ -555,6 +642,9 @@ const conductorTree = (kit) => {
                 problems.push(...foldedProblems(rowsFolded, ids));
                 if (condFolded?.chip?.expanded !== "false") problems.push(`the chip's aria-expanded is ${condFolded?.chip?.expanded}, want false`);
                 if (condFolded?.asking !== "1 asking") problems.push(`the folded row shows ${JSON.stringify(condFolded?.asking)}, want "1 asking"`);
+                // beside the asking badge the count was squeezed to nothing, and its click with it
+                if (condFolded?.line?.text !== wantCount) problems.push(`the folded row's count reads ${JSON.stringify(condFolded?.line?.text)}, want ${JSON.stringify(wantCount)}`);
+                problems.push(...wholeProblems(condFolded?.line, "the folded row's count"));
                 problems.push(...motionProblems("folding", folding));
                 const unfolding = await sample();
                 if (unfolding == null) return { ok: false, detail: `no runs chip to press to unfold; ${problems.join("; ")}` };
@@ -603,6 +693,7 @@ const conductorTree = (kit) => {
                 if (b.word !== "check-in") problems.push(`the word reads ${JSON.stringify(b.word)}, want check-in`);
                 if (!b.tint) problems.push("the row wears no asking wash (asking-tint)");
                 if (b.line?.text !== wantLine) problems.push(`the count reads ${JSON.stringify(b.line?.text)}, want ${JSON.stringify(wantLine)}`);
+                problems.push(...wholeProblems(b.line, "B's count"));
                 if (b.tone !== "warning" || b.pulse) problems.push(`the mark is ${b.tone}${b.pulse ? " pulsing" : ""}, want warning, still`);
                 if (b.chip != null) problems.push(`the row has a runs chip ${JSON.stringify(b.chip)}, want none: it has no runs`);
                 if (a?.word != null) problems.push(`A's conductor shows the word ${JSON.stringify(a.word)}, want none`);
@@ -639,6 +730,7 @@ const conductorTree = (kit) => {
                 if (!muted) problems.push(`the mark did not turn muted (the row reads ${JSON.stringify(a)})`);
                 if (a?.pulse) problems.push("the muted mark still pulses");
                 if (a?.line?.text !== wantCount) problems.push(`the count reads ${JSON.stringify(a?.line?.text)}, want ${JSON.stringify(wantCount)}`);
+                problems.push(...wholeProblems(a?.line, "A's count"));
                 if (a?.word != null) problems.push(`the row shows the word ${JSON.stringify(a.word)}, want none`);
                 return { ok: problems.length === 0, detail: problems.join("; ") || `row ${JSON.stringify(a)}` };
             });
@@ -655,15 +747,49 @@ const conductorTree = (kit) => {
                 if (a?.pulse) problems.push("the success mark pulses");
                 if (a?.line?.text !== `${wantCount} done`) problems.push(`the count reads ${JSON.stringify(a?.line?.text)}, want ${JSON.stringify(`${wantCount} done`)}`);
                 if (a?.line?.done !== true) problems.push("the count has no finished check");
+                problems.push(...wholeProblems(a?.line, "A's finished count"));
                 if (a?.word != null) problems.push(`the row shows the word ${JSON.stringify(a.word)}, want none`);
                 return { ok: problems.length === 0, detail: problems.join("; ") || `row ${JSON.stringify(a)}` };
             });
 
-            await step("8. with the conductor's tab gone, its runs are top-level rows", async () => {
+            await step("8. a kickoff open on the conductor draws the brainstorm's line and no count, and once it is handed off the count is back, drawn whole", async () => {
+                const problems = [];
+                const wantLine = `plan grew from ${BASELINE_B} to ${CHUNKS_B.length} chunks`;
+                const brainstormLine = $(`${condSel(ID.condB)} [data-brainstorm-tree-line]`);
+                let detail;
+                try {
+                    await attachKickoff(h, ID.condB, ctx.oids.b);
+                    // open: the brainstorm's line stands for the count
+                    const open = await wait(h, `${brainstormLine} != null && ${$(lineSel(ID.condB))} == null`);
+                    const whileOpen = await readCond(h, ID.condB);
+                    await shot(h, "8-kickoff");
+                    if (!open) problems.push(`the open kickoff did not give the row its brainstorm's line and no count (the row reads ${JSON.stringify(whileOpen)})`);
+                    if (whileOpen?.brainstorm !== true) problems.push("the open kickoff has no [data-brainstorm-tree-line] on the row");
+                    if (whileOpen?.line != null) problems.push(`the row draws a count ${JSON.stringify(whileOpen.line.text)} beside the open kickoff's line`);
+                    // handed off, the file still attached: nothing clears it, and the row must read its count again
+                    await handOffKickoff(h, ID.condB);
+                    const back = await wait(h, `${brainstormLine} == null && (${$(lineSel(ID.condB))}?.innerText ?? "").includes("plan grew")`);
+                    // the count's line opens on the tree's reveal (140 ms): the shot is of the settled row
+                    await sleep(400);
+                    const handed = await readCond(h, ID.condB);
+                    await shot(h, "8-handed-off");
+                    if (!back) problems.push(`the count did not come back once the kickoff was handed off (the row reads ${JSON.stringify(handed)})`);
+                    if (handed?.brainstorm !== false) problems.push("the handed-off kickoff still draws its brainstorm's line (it reads in progress for the whole initiative)");
+                    if (handed?.line?.text !== wantLine) problems.push(`the count reads ${JSON.stringify(handed?.line?.text)}, want ${JSON.stringify(wantLine)}`);
+                    problems.push(...wholeProblems(handed?.line, "B's count after the hand-off"));
+                    detail = `open ${JSON.stringify(whileOpen)}; handed off ${JSON.stringify(handed)}`;
+                } finally {
+                    // the state is the page's: the row reads its own file again, and no later step sees the kickoff
+                    await detachKickoff(h, ID.condB).catch(() => {});
+                }
+                return { ok: problems.length === 0, detail: problems.join("; ") || detail };
+            });
+
+            await step("9. with the conductor's tab gone, its runs are top-level rows", async () => {
                 await AC.setRoster(h, roster(ctx, [ID.condA]));
                 const gone = await wait(h, `!${$(rowSel(ID.condA))} && ${$(`${rowSel(ctx.lead1)}[data-tree-depth="0"]`)} != null && ${$(`${rowSel(ID.lead2)}[data-tree-depth="0"]`)} != null && ${$(`${TREE} [data-agent-run-row="${RUN.r3}"][data-tree-depth="0"]`)} != null`);
                 const rows = await readTree(h);
-                await shot(h, "8-gone");
+                await shot(h, "9-gone");
                 const problems = goneProblems(rows, ids);
                 if (!gone && problems.length === 0) problems.push("the rows were not settled within the wait");
                 return { ok: problems.length === 0, detail: problems.join("; ") || shape(rows) };
@@ -680,6 +806,8 @@ const conductorTree = (kit) => {
                     console.error(`conductor-tree teardown: ${what} failed: ${e?.message ?? e}`);
                 }
             };
+            // step 8 detaches it itself; a step that threw before that leaves it in the page's store
+            await step("detach the kickoff brainstorm", () => detachKickoff(h, ID.condB));
             await step("put the roster back", () => AC.restoreRoster(h));
             for (const oid of Object.values(ctx.oids ?? {})) {
                 await step("clear a seeded record", () => seed(h, oid));

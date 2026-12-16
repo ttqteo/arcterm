@@ -8,6 +8,7 @@
 
 import { conductorReviewing } from "@/app/view/jarvis/conductorband";
 import type { AgentVM } from "./agentsviewmodel";
+import { kickoffHandedOff, type BrainstormFile } from "./brainstormmodel";
 import type { LeadMarkTone } from "./leadcardmodel";
 
 /** What the conductor's own session is doing, off its agent's state (agent.state === "asking" / "working"). */
@@ -103,6 +104,20 @@ export function conductorRowView(
             // a phase a newer server added: shown as the plain count, the session's mark
             return { mark: sessionMark(session, live), line: countLine(summary, false), tint: false };
     }
+}
+
+/**
+ * Which of its two lines a conductor's row draws: the brainstorm's (BrainstormTreeLine, the kickoff's question or its
+ * `in progress`) and the count (ConductorCount), given the brainstorm attached to its tab. Nothing clears
+ * `session:brainstorm` once Hand off went through, so a conductor that had a kickoff keeps its file for the whole
+ * initiative: a kickoff handed off says nothing more, and the row is back to its count. A kickoff still open is the
+ * brainstorm's alone (the count would read `kickoff` beside it); any other brainstorm sits beside the count.
+ */
+export function conductorLines(f: BrainstormFile | null): { brainstorm: boolean; count: boolean } {
+    if (f == null || kickoffHandedOff(f)) {
+        return { brainstorm: false, count: true };
+    }
+    return { brainstorm: true, count: f.kickoff == null };
 }
 
 /**

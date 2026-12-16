@@ -236,7 +236,7 @@ import { requestChatJump } from "./chatjump";
 import { compactingNow } from "./chatmodel";
 import { selectCellView } from "./chatmodestore";
 import { useChristmasDecor } from "./christmasstore";
-import { conductorRowView, type ConductorRowView } from "./conductorrowmodel";
+import { conductorLines, conductorRowView, type ConductorRowView } from "./conductorrowmodel";
 import { conductorSummariesAtom, useConductorSummaries } from "./conductorsummarystore";
 import { canSleep, closePickedLabel } from "./consumers";
 import { CouncilAvatar } from "./councilchat";
@@ -1210,9 +1210,9 @@ const CONDUCTOR_LINE_INK: Record<NonNullable<ConductorRowView["line"]>["tone"], 
     success: "text-success",
 };
 
-// A conductor's count line under its name (`48/59 chunks`, `plan grew from 4 to 9 chunks`): a button that opens the
-// initiative through the one router and never selects the row. The tooltip is a heading and its detail (DESIGN.md,
-// Tooltips): the next chunk over the action.
+// A conductor's count (`48/59 chunks`, `plan grew from 4 to 9 chunks`), on a line of its own under the row's second line
+// (the runs chip and the columns): a button that opens the initiative through the one router and never selects the row.
+// The tooltip is a heading and its detail (DESIGN.md, Tooltips): the next chunk over the action.
 function ConductorCount({
     model,
     effortId,
@@ -2038,6 +2038,10 @@ function ParentRow({
                   conductor.live
               )
             : null;
+    // which of its two lines a conductor's row draws, off the brainstorm still attached to its tab: a kickoff handed off
+    // leaves its file there for the whole initiative and says nothing more, so the row reads its count again
+    const conductorShows = conductor != null ? conductorLines(brainstormFile) : null;
+    const showBrainstormLine = brainstormFile != null && (conductorShows == null || conductorShows.brainstorm);
     // its heavy command waiting its turn in the job queue, whose tag takes the working dot's place. Not on a lead's
     // row: its run's tag (RunSubline, runQueuedJobs) already counts the lead's jobs, and both drew the same "#1"
     const jobQueue = useAtomValue(jobQueueAtom);
@@ -2546,21 +2550,18 @@ function ParentRow({
                                 <span className="truncate">waiting on {waitsFor}</span>
                             </span>
                         ) : null}
-                        {/* a conductor's runs are under it and its progress is what the line is for: its runs chip and
-                            count stand where the origin chip, the model and the branch do on any other row */}
+                        {/* a conductor's runs are under it: its runs chip stands where the origin chip does on any other
+                            row, and its model and branch give way to its kickoff's line while one is open. Its count has
+                            a line of its own, below */}
                         {conductor != null ? runsChip : originChip}
-                        {brainstormFile != null ? (
+                        {showBrainstormLine ? (
                             <BrainstormTreeLine
                                 model={model}
                                 f={brainstormFile}
                                 asking={asking && waitsOnUser(brainstormFile)}
                                 originLink={originLink}
                             />
-                        ) : conductor != null ? (
-                            conductorView?.line != null && effortKey !== "" ? (
-                                <ConductorCount model={model} effortId={effortKey} line={conductorView.line} />
-                            ) : null
-                        ) : (
+                        ) : conductor == null ? (
                             <>
                                 {shownModel ? (
                                     <WholeOrHidden part="model">
@@ -2581,7 +2582,7 @@ function ParentRow({
                                 ) : null}
                                 {shownBranch ? <BranchLabel branch={shownBranch} /> : null}
                             </>
-                        )}
+                        ) : null}
                         <span className="flex-1" />
                         {checks ? <ChecksChip agentId={agent.id} checks={checks} /> : null}
                         {subsChip}
@@ -2589,6 +2590,30 @@ function ParentRow({
                         {badges}
                     </div>
                 )}
+                {/* a conductor's count, on a line of its own: on the second line it shared 280px with the runs chip, the
+                    `1 asking` badge and the three number columns, which hold their width even when empty, so the count
+                    was cut (`2/6 chu…`) or squeezed to nothing beside the badge, and its click with it. Not while its
+                    kickoff is still open: the brainstorm's line stands for it then (conductorLines). It comes with its
+                    summary's first load and with the kickoff's hand-off and goes with a kickoff opening, so it opens and
+                    folds on the tree's reveal, as a row's third line does (RowButtonLine): the rows below make room as
+                    it grows instead of sliding down from under it. Not a layout node, so that height and the row-list
+                    reflow don't fight */}
+                <AnimatePresence initial={false}>
+                    {conductor != null && conductorShows?.count && conductorView?.line != null && effortKey !== "" ? (
+                        <motion.div
+                            key="conductor-count"
+                            variants={composerReveal}
+                            initial="initial"
+                            animate="animate"
+                            exit="exit"
+                            className="overflow-hidden"
+                        >
+                            <div className={cn(CONVERSATION_META, "mt-[3px]")}>
+                                <ConductorCount model={model} effortId={effortKey} line={conductorView.line} />
+                            </div>
+                        </motion.div>
+                    ) : null}
+                </AnimatePresence>
                 {/* the dev servers it left running, on a line of their own: on the second line the ports fought the
                     model, the branch and the columns for room, and most of them went into `+N` */}
                 {servers.length > 0 ? (

@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
-import { conductorReloadKey, conductorRowView, type ConductorSession } from "./conductorrowmodel";
+import type { BrainstormFile, Kickoff } from "./brainstormmodel";
+import { conductorLines, conductorReloadKey, conductorRowView, type ConductorSession } from "./conductorrowmodel";
 
 const IDLE: ConductorSession = { asking: false, acting: false };
 const ASKING: ConductorSession = { asking: true, acting: false };
@@ -210,6 +211,53 @@ describe("conductorRowView", () => {
                 pulse: true,
             });
         });
+    });
+});
+
+const KICKOFF: Kickoff = { effort: "e1", done: "done", notdoing: "not", failedif: "fails", landing: "main" };
+
+// a brainstorm file with nothing on it but what the row's lines read: a kickoff, and Arc's own handedOff flag
+function brainstorm(over: Partial<BrainstormFile> = {}): BrainstormFile {
+    return {
+        v: 1,
+        title: "Brainstorm",
+        spec: "",
+        question: null,
+        working: null,
+        parts: [],
+        history: [],
+        done: false,
+        check: null,
+        run: null,
+        ...over,
+    };
+}
+
+describe("conductorLines", () => {
+    it("draws the count and no brainstorm line for a conductor with no brainstorm attached", () => {
+        expect(conductorLines(null)).toStrictEqual({ brainstorm: false, count: true });
+    });
+
+    it("draws the brainstorm's line alone while a kickoff is still open", () => {
+        expect(conductorLines(brainstorm({ kickoff: KICKOFF }))).toStrictEqual({ brainstorm: true, count: false });
+        expect(conductorLines(brainstorm({ kickoff: KICKOFF, done: true }))).toStrictEqual({
+            brainstorm: true,
+            count: false,
+        });
+    });
+
+    it("gives the row back to the count once the kickoff is handed off, the file still attached", () => {
+        expect(conductorLines(brainstorm({ kickoff: KICKOFF, done: true, handedOff: true }))).toStrictEqual({
+            brainstorm: false,
+            count: true,
+        });
+    });
+
+    it("draws both lines for any other brainstorm", () => {
+        expect(conductorLines(brainstorm())).toStrictEqual({ brainstorm: true, count: true });
+        expect(conductorLines(brainstorm({ run: "r1" }))).toStrictEqual({ brainstorm: true, count: true });
+        // handedOff is a kickoff's: on a file with none it says nothing
+        expect(conductorLines(brainstorm({ handedOff: true }))).toStrictEqual({ brainstorm: true, count: true });
     });
 });
 
