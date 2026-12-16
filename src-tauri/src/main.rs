@@ -14,6 +14,7 @@ mod init;
 mod keptapps;
 mod launchmarks;
 mod macwindow;
+mod offscreen;
 mod commands;
 mod notify;
 mod droppaths;
@@ -786,7 +787,9 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") {
                 macwindow::show_in_mission_control(&w);
                 framestorage::keep_frame_storage(&w);
-                winframe::restore_and_track(&w);
+                if !offscreen::place(&w) {
+                    winframe::restore_and_track(&w);
+                }
                 pagekeys::watch(&w);
                 droppaths::watch(&w);
                 pagevisible::follow_window(&w);

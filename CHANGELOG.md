@@ -36,9 +36,14 @@ and a picture given to a line that is not big.
 ### Changed
 
 - Copy id sits in an agent's right-click menu itself, no longer under More.
+- With Focus read on, the mouse wheel and trackpad scroll freely again: the lit blocks follow the reading line as you
+  scroll and stay where you stop. J and K still step one block.
+- Focus read lights a band, not a fixed count of blocks: drag the bar in the gutter by its ends to make the band taller
+  or shorter, or by its middle to move it. Every block inside the band is lit. The ×1 to ×5 button is gone.
 
 ### Fixed
 
+- The folded Agent list in By work shows its blocks again: the card lists agents under each block's name, and the dots leave a gap between blocks.
 - Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
 - Chat comes back to where you were in a turn you had read only part way for agents whose transcripts carry no record ids (Pi, Codex and others, or an older Claude session), instead of jumping back up to that turn each time.
 - Pressing a judge round's first line over Chat's pinned band scrolls to the turn's folded line when the reply it names is folded away, instead of an unrelated spot.

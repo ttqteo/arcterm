@@ -53771,8 +53771,9 @@ const chatBubbleFold = {
 // --- chat-focus-read: Focus read in Chat (chatfocusread.ts, chatfocusreadview.ts, chatfocusreadstore.ts). The toggle
 // beside Skim turns it on over a long reply: one block lit on the reading line, every other block dimmed to 32%, the
 // line's tick in the gutter, and the focus in the conversation. J steps the next block onto the line (the Agent tree's j
-// does not step agents there), a wheel notch steps as J and K do, J lights a code block and a table whole, J keeps
-// stepping at the end of the conversation without pulling the scroller off the bottom, and Alt+R turns it off again.
+// does not step agents there), the wheel scrolls freely with the lit block following the line, J lights a code block
+// and a table whole, J keeps stepping at the end of the conversation without pulling the scroller off the bottom, and
+// Alt+R turns it off again.
 // While it is on, a column of buttons under the toggle steps with its keys (K, J) on their faces, the arrows step as J
 // and K do, and the toggle is the agent's own.
 
@@ -53836,7 +53837,7 @@ const chatFocusRead = {
             prevGrid: await h.ev(`localStorage.getItem(${JSON.stringify(GRID_KEY)})`),
             prevModes: await h.ev(`localStorage.getItem("agent.chatmode")`),
             prevFocusRead: await h.ev(`localStorage.getItem("chat.focusRead")`),
-            prevFocusReadSize: await h.ev(`localStorage.getItem("chat.focusRead.size")`),
+            prevFocusReadBand: await h.ev(`localStorage.getItem("chat.focusRead.band")`),
             prevFocusReadLine: await h.ev(`localStorage.getItem("chat.focusRead.line")`),
         };
         let at = "writing the transcript";
@@ -53856,8 +53857,8 @@ const chatFocusRead = {
             await h.ev(`localStorage.removeItem("chat.focusRead")`);
             // the steps below measure against the line a third down, where it starts until the reader drags it
             await h.ev(`localStorage.removeItem("chat.focusRead.line")`);
-            // the steps below read one block at a time; ×1 is set, as a reader starts at ×3
-            await h.ev(`localStorage.setItem("chat.focusRead.size", "1")`);
+            // the steps below read one block at a time: the band is closed to a line, as a reader starts with it open
+            await h.ev(`localStorage.setItem("chat.focusRead.band", "0")`);
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
             await h.goto("agent");
             at = "making the tab";
@@ -53911,7 +53912,7 @@ const chatFocusRead = {
                     near,
                     nearOpacity: near.map((i) => getComputedStyle(blocks[i]).opacity),
                     tick: tick ? getComputedStyle(tick).display : "absent",
-                    tickAtLine: tick ? Math.abs(tick.getBoundingClientRect().top + tick.offsetHeight / 2 - sr.top - line) <= 2 : false,
+                    tickAtLine: tick ? Math.abs(tick.getBoundingClientRect().top - sr.top - line) <= 2 : false,
                     focusIn: !!document.activeElement?.closest?.("[data-chat-scroller]"),
                     scrollTop: Math.round(s.scrollTop),
                     max: Math.round(s.scrollHeight - s.clientHeight),
@@ -53926,7 +53927,7 @@ const chatFocusRead = {
         };
         const J = () => press("j", "KeyJ", 74);
         const K = () => press("k", "KeyK", 75);
-        // one wheel notch over the conversation, as a mouse sends it; the nap outlasts a gesture (WHEEL_GAP_MS) and the glide
+        // a wheel over the conversation, as a mouse sends it; the nap outlasts the scroll
         const wheel = async (deltaY) => {
             const at = await h.ev(caCenter(scroller));
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(at.x), y: Math.round(at.y), deltaX: 0, deltaY });
@@ -54023,16 +54024,27 @@ const chatFocusRead = {
                 { s2d, s2u, s2bj, s2bk }
             );
 
-            // 3. a wheel notch down slides the lit group one block on, like J, and puts it on the line; one up slides it back
+            // 3. the wheel scrolls freely: the lit block is the one the line crosses (or the next one below a gap), and the
+            // scroll stays where it stopped, with no snap onto the line; a wheel up scrolls back the same way
+            const crossesLine = (s) => s != null && s.litTop != null && s.litTop <= 24 && s.litTop + s.litH >= 0;
             const s3a = await state();
-            await wheel(100);
+            await wheel(300);
             const s3d = await state();
-            await wheel(-100);
+            await polishNap(500);
+            const s3still = await state();
+            await wheel(-300);
             const s3u = await state();
             rec(
-                "3. one wheel notch down lights the next block on the line, one up the block before, as J and K do",
-                s3a != null && s3d?.lit === s3a.lit + 1 && onLine(s3d) && s3u?.lit === s3a.lit && onLine(s3u),
-                { s3a, s3d, s3u }
+                "3. the wheel scrolls freely, lights the block on the line, and nothing snaps after it stops",
+                s3a != null &&
+                    s3d != null &&
+                    s3d.scrollTop > s3a.scrollTop + 100 &&
+                    crossesLine(s3d) &&
+                    s3still?.scrollTop === s3d.scrollTop &&
+                    s3u != null &&
+                    s3u.scrollTop < s3d.scrollTop - 100 &&
+                    crossesLine(s3u),
+                { s3a, s3d, s3still, s3u }
             );
 
             // 4. J steps on to a code block, lit whole on the line
@@ -54068,30 +54080,53 @@ const chatFocusRead = {
                 { s6a, s6, s6b }
             );
 
-            // 6c. the size button lights two blocks at a time: two lit from the line, the one before and after the pair at
-            // half strength; K slides the pair back one block; four more clicks (×3, ×4, ×5) go round to ×1
-            const sizeBtn = `${pane}?.querySelector("[data-chat-focus-read-size]")`;
-            await click(sizeBtn);
+            // 6c. dragging the band's bottom end down opens the band: the block on the line and the blocks after it that
+            // reach into the band are lit, the one before and after the group at half strength; K slides the group back
+            // one block; dragging the end back up closes the band to a line that lights one block, and the height is
+            // remembered
+            const bandBox = () =>
+                h.ev(`(() => {
+                    const b = ${pane}?.querySelector("[data-chat-focus-line]");
+                    const e = b?.querySelector('[data-fr-edge="bottom"]')?.getBoundingClientRect();
+                    const r = b?.getBoundingClientRect();
+                    return r && e ? { top: r.top, h: r.height, x: e.left + e.width / 2, y: e.top + e.height / 2, sh: ${scroller}.clientHeight } : null;
+                })()`);
+            const dragY = async (x, y0, y1, mid) => {
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(x), y: Math.round(y0) });
+                await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: Math.round(x), y: Math.round(y0), button: "left", clickCount: 1 });
+                for (let i = 1; i <= 6; i++) {
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(x), y: Math.round(y0 + ((y1 - y0) * i) / 6), button: "left", buttons: 1 });
+                    await polishNap(30);
+                }
+                const during = mid ? await h.ev(mid) : null;
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: Math.round(x), y: Math.round(y1), button: "left", clickCount: 1 });
+                await polishNap(300);
+                return during;
+            };
+            await K();
+            await K();
+            const b6c = await bandBox();
+            const dragged6c = b6c != null ? await dragY(b6c.x, b6c.y, b6c.y + b6c.sh * 0.3, `${pane}?.querySelector("[data-chat-focus-line]")?.getAttribute("data-dragging")`) : null;
             const s6c = await state();
-            const size6c = await h.ev(`${sizeBtn}?.getAttribute("data-chat-focus-read-size")`);
-            await h.shot("cdp-shots/chat-focus-read-6c-two.png");
+            const band6c = await bandBox();
+            const stored6c = Number(await h.ev(`localStorage.getItem("chat.focusRead.band")`));
+            await h.shot("cdp-shots/chat-focus-read-6c-band.png");
             await K();
             const s6k = await state();
-            await click(sizeBtn);
-            await click(sizeBtn);
-            await click(sizeBtn);
-            const size5 = await h.ev(`${sizeBtn}?.getAttribute("data-chat-focus-read-size")`);
-            const s6five = await state();
-            await click(sizeBtn);
-            const size6end = await h.ev(`${sizeBtn}?.getAttribute("data-chat-focus-read-size")`);
+            const b6end = await bandBox();
+            if (b6end != null) {
+                await dragY(b6end.x, b6end.y, b6end.top - 40);
+            }
             const s6end = await state();
+            const stored6end = Number(await h.ev(`localStorage.getItem("chat.focusRead.band")`));
             rec(
-                "6c. ×2 lights the block on the line and the one after it, with the block before and after the pair at 0.5; K slides the pair back one block; the button goes round ×3, ×4, ×5 (five lit, or as many as are left) back to ×1",
-                size6c === "2" && s6c?.litCount === 2 && s6c.near.join(",") === [s6c.lit - 1, s6c.lit + 2].filter((i) => i >= 0 && i < s6c.count).join(",") &&
-                    s6k?.lit === s6c.lit - 1 && s6k.litCount === 2 &&
-                    size5 === "5" && s6five?.litCount === Math.min(5, s6five.count - s6five.lit) &&
-                    size6end === "1" && s6end?.litCount === 1,
-                { size6c, s6c, s6k, size5, s6five, size6end, litEnd: s6end?.litCount }
+                "6c. dragging the band's bottom end down 30% opens it: several blocks lit from the line, the one before and after the group at 0.5, the height stored; K slides the group back one block; dragging the end back up closes it to one lit block",
+                dragged6c === "bottom" && s6c?.litCount >= 2 && Math.abs((band6c?.h ?? 0) - (b6c?.sh ?? 0) * 0.3) <= 24 &&
+                    s6c.near.join(",") === [s6c.lit - 1, s6c.lit + s6c.litCount].filter((i) => i >= 0 && i < s6c.count).join(",") &&
+                    Math.abs(stored6c - 0.3) <= 0.05 &&
+                    s6k?.lit === s6c.lit - 1 && s6k.litCount >= 1 &&
+                    s6end?.litCount === 1 && stored6end === 0,
+                { b6c, dragged6c, band6c, stored6c, s6c, s6k, s6end, stored6end }
             );
 
             // 6d. picking the agent's row in the tree puts the focus in its conversation, so K steps at once, no click there
@@ -54163,7 +54198,7 @@ const chatFocusRead = {
             ctx.viewport = null;
             await polishNap(500);
 
-            // 6f. dragging the tick moves the reading line: it lets go at 15% of the scroller, the conversation does not
+            // 6f. dragging the band's middle moves the reading line, its top: it lets go at 15% of the scroller, the conversation does not
             // scroll, the block that line crosses (or the next below it) is lit, the place is remembered, and J then
             // puts the next block on the new line
             const tickSel = `${pane}?.querySelector("[data-chat-focus-line]")`;
@@ -54171,11 +54206,12 @@ const chatFocusRead = {
                 const t = ${tickSel}?.getBoundingClientRect();
                 const sr = ${scroller}?.getBoundingClientRect();
                 const s = ${scroller};
-                return t && sr ? { x: t.left + t.width / 2, y: t.top + t.height / 2, top: sr.top, h: s.clientHeight, scrollTop: Math.round(s.scrollTop) } : null;
+                return t && sr ? { x: t.left + 4, y: t.top + t.height / 2, bandTop: t.top, top: sr.top, h: s.clientHeight, scrollTop: Math.round(s.scrollTop) } : null;
             })()`);
             let d6f = null;
             if (g6f != null) {
-                const toY = Math.round(g6f.top + g6f.h * 0.15);
+                // the band's middle moves it whole: its top goes as far as the pointer, to 15% of the scroller
+                const toY = Math.round(g6f.y + (g6f.top + g6f.h * 0.15 - g6f.bandTop));
                 await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(g6f.x), y: Math.round(g6f.y) });
                 await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: Math.round(g6f.x), y: Math.round(g6f.y), button: "left", clickCount: 1 });
                 for (let i = 1; i <= 6; i++) {
@@ -54207,7 +54243,7 @@ const chatFocusRead = {
             }
             await h.shot("cdp-shots/chat-focus-read-6f-dragged.png");
             rec(
-                "6f. dragging the gutter tick up to 15% of the scroller moves the reading line there: the conversation does not scroll, the block the line crosses is lit, and 0.15 is stored",
+                "6f. dragging the band's middle up until its top is at 15% of the scroller moves the reading line there: the conversation does not scroll, the block the line crosses is lit, and 0.15 is stored",
                 g6f != null && d6f != null && d6f.mid === true && d6f.dragging === false && Math.abs(d6f.stored - 0.15) <= 0.01 &&
                     Math.abs(d6f.scrollTop - g6f.scrollTop) <= 1 && d6f.lit >= 0 && d6f.crossed,
                 { g6f, d6f }
@@ -54268,7 +54304,7 @@ const chatFocusRead = {
         await step("close the fixture tab", () => acCloseTabs(h, ctx));
         await step("restore the grid, the chat modes and focus read", () =>
             h.ev(`(() => {
-                for (const [key, prev] of [[${JSON.stringify(GRID_KEY)}, ${JSON.stringify(ctx.prevGrid)}], ["agent.chatmode", ${JSON.stringify(ctx.prevModes)}], ["chat.focusRead", ${JSON.stringify(ctx.prevFocusRead)}], ["chat.focusRead.size", ${JSON.stringify(ctx.prevFocusReadSize)}], ["chat.focusRead.line", ${JSON.stringify(ctx.prevFocusReadLine)}]]) {
+                for (const [key, prev] of [[${JSON.stringify(GRID_KEY)}, ${JSON.stringify(ctx.prevGrid)}], ["agent.chatmode", ${JSON.stringify(ctx.prevModes)}], ["chat.focusRead", ${JSON.stringify(ctx.prevFocusRead)}], ["chat.focusRead.band", ${JSON.stringify(ctx.prevFocusReadBand)}], ["chat.focusRead.line", ${JSON.stringify(ctx.prevFocusReadLine)}]]) {
                     if (prev == null) localStorage.removeItem(key);
                     else localStorage.setItem(key, prev);
                 }

@@ -4,15 +4,15 @@
 // Focus read's toggle and its buttons, one pill floating in a reading pane's corner: Chat's (chatpane.tsx, each agent's
 // own switch, beside Skim or under it on a narrow pane) and the File tab's markdown Preview (mddoc.tsx, one switch for every document). Turning it on
 // puts the focus in the pane's scroller, so J/K step at once; while it is on, the toggle grows down into one pill with
-// the size and the step buttons, which say their keys on their face. The pane places it (`className`).
+// the step buttons, which say their keys on their face. The pane places it (`className`). FocusReadBand is the reading
+// band's bar in the gutter, which useFocusRead places and sizes.
 
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
-import { useAtom } from "jotai";
 import { ChevronDown, ChevronUp, TextSearch } from "lucide-react";
 import type { RefObject } from "react";
-import { nextFocusReadSize } from "./chatfocusread";
-import { chatFocusReadSizeAtom, FOCUS_READ_KEYS, focusReaderOf, type FocusReader } from "./chatfocusreadstore";
+import { FOCUS_READ_KEYS, focusReaderOf, type FocusReader } from "./chatfocusreadstore";
+import { FOCUS_BAND_TITLE } from "./chatfocusreadview";
 
 export function FocusReadPill({
     readerId,
@@ -66,39 +66,21 @@ export function FocusReadPill({
     );
 }
 
-// Focus read's buttons, the lower part of its pill: how many blocks it lights at a time (×1 … ×5, a click for the next),
-// the previous and next group, each step with its key on its face so the keys need no tooltip. A click leaves the focus
+// Focus read's buttons, the lower part of its pill: the previous and next group, each step with its key on its face so the keys need no tooltip. A click leaves the focus
 // in the scroller, so the keys go on from there.
 const FOCUS_STEPS = [
-    { key: "K", label: "Previous blocks (K, ↑ or scroll up)", Icon: ChevronUp, act: (r: FocusReader) => r.step(-1) },
+    { key: "K", label: "Previous block (K or ↑)", Icon: ChevronUp, act: (r: FocusReader) => r.step(-1) },
     {
         key: "J",
-        label: "Next blocks (J, ↓, Space or scroll down)",
+        label: "Next block (J, ↓ or Space)",
         Icon: ChevronDown,
         act: (r: FocusReader) => r.step(1),
     },
 ] as const;
 
 function FocusReadSteps({ readerId, scrollRef }: { readerId: string; scrollRef: RefObject<HTMLElement | null> }) {
-    const [size, setSize] = useAtom(chatFocusReadSizeAtom);
-    const next = nextFocusReadSize(size);
-    const sizeLabel = `${size} ${size === 1 ? "block" : "blocks"} at a time (click for ${next})`;
     return (
         <div data-chat-focus-read-steps className="flex flex-col border-t border-edge-mid">
-            <button
-                type="button"
-                data-chat-focus-read-size={size}
-                aria-label={sizeLabel}
-                title={sizeLabel}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                    setSize(next);
-                    scrollRef.current?.focus({ preventScroll: true });
-                }}
-                className="flex h-[24px] cursor-pointer items-center justify-center border-b border-edge-mid text-[10.5px] font-semibold tabular-nums text-secondary hover:bg-surface-hover hover:text-primary"
-            >
-                ×{size}
-            </button>
             {FOCUS_STEPS.map(({ key, label, Icon, act }) => (
                 <button
                     key={key}
@@ -120,6 +102,41 @@ function FocusReadSteps({ readerId, scrollRef }: { readerId: string; scrollRef: 
                     <Icon size={12} strokeWidth={2} aria-hidden />
                     <kbd className="font-mono text-[9px] leading-none text-muted group-hover:text-secondary">{key}</kbd>
                 </button>
+            ))}
+        </div>
+    );
+}
+
+// The reading band's bar in the gutter: a thin accent bar from the band's top to its bottom, each end a short cap turned
+// toward the text. useFocusRead shows it and sets its top, height and left; a drag on a cap (`data-fr-edge`) resizes the
+// band, on the bar moves it. Each cap's hit area reaches a few px past it, so a band dragged down to a line keeps both.
+export function FocusReadBand({ bandRef }: { bandRef: RefObject<HTMLDivElement | null> }) {
+    return (
+        <div
+            ref={bandRef}
+            data-chat-focus-line
+            aria-hidden
+            title={FOCUS_BAND_TITLE}
+            style={{ display: "none" }}
+            className="group absolute z-10 w-[12px] cursor-grab touch-none data-[dragging=move]:cursor-grabbing"
+        >
+            <div className="absolute inset-y-0 left-[3px] w-[3px] rounded-full bg-accent/70 transition-colors group-hover:bg-accent group-data-[dragging]:bg-accent" />
+            {(["top", "bottom"] as const).map((edge) => (
+                <div
+                    key={edge}
+                    data-fr-edge={edge}
+                    className={cn(
+                        "absolute -inset-x-[3px] h-[10px] cursor-ns-resize",
+                        edge === "top" ? "-top-[4px]" : "-bottom-[4px]"
+                    )}
+                >
+                    <div
+                        className={cn(
+                            "absolute left-[6px] h-[3px] w-[9px] rounded-full bg-accent",
+                            edge === "top" ? "top-[4px]" : "bottom-[4px]"
+                        )}
+                    />
+                </div>
             ))}
         </div>
     );
