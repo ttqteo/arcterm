@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Jarvis's quiet card reads "Nothing waiting on you" whole again beside the stay pin and the Hide button, instead of
+  cutting it to "Nothing waiting o…".
 - Sprout, the walking Jarvis, walks again: since 2026-12-10 he stood where he was and only moved a step when something
   changed (a bubble, a click, a new agent), never rested or turned on his own, and a posture did not walk him off a
   terminal.
