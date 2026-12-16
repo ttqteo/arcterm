@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.34 — 2026-12-16
+
 ### Added
 
 - Click the command at the top of a background task's quick view to see it whole, wrapped over several lines. Click again to fold it.
