@@ -439,6 +439,12 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 				tail = failing + "\n…\n" + tail
 			}
 		}
+		// a Final stopped at its time limit has no result of its own: the manifest it saved as it went says how far it got
+		if err != nil && res.shotsManifest {
+			if got := finalStopSummary(res.shots); got != "" {
+				tail = got + "\n" + tail
+			}
+		}
 		return err == nil && exit == 0, tail
 	})
 	switch {

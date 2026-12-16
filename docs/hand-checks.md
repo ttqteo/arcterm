@@ -28,6 +28,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 - [ ] (arcterm) **Chat text has more room** (`CHAT_PROSE` line 1.65, no `-0.01em` tracking on the conversation or the
   pending bubble; not seen in the app). Open a Chat with a long Vietnamese reply at Ctrl+ zoom: accents no longer
   touch the line above, and a message you send lands with no jump when its bubble turns into the transcript row.
+- [ ] (arcterm) **A Final whose window is covered keeps drawing, or stops fast** (`final-verify.mjs` occlusion flags and
+  `ARC_KEEP_PAGE_SHOWN`, `verify.mjs` frame probe in `drawrate.mjs`; unit tests only). Run an engine Final and, once its
+  dev app window opens, minimize it, then cover it with another window. Each scenario still takes seconds, and the log
+  says `the page draws ~60 frames a second`. If it ever says under 10, the Final ends within a minute with the reason
+  `the Final app's page stopped drawing`, and its shots.json lists the scenarios not reached.
 - [ ] (arcterm) **A folded By project folder keeps its live rows** (`railblocks.ts` `foldedFolderRows`, unit tests
   only). In By project, pin one agent, start one working, leave one idle, and fold the folder: the pinned and the
   working agent stay under the folder's row, the idle one, the divider and the terminals fold away. When the working

@@ -67,6 +67,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A run's Final whose app window stops drawing (covered or minimized) now stops within a minute and says why, instead of timing out after 30 minutes. A Final that does time out now says which scenarios passed, failed or were never reached.
 - A submenu opened near the bottom of the window now moves up to fit, so its last rows are not cut off.
 - The branch under Chat's box no longer shrinks to a single letter: with no room for it, it steps aside.
 - New agent's Resume step no longer draws the project, account and model over each other: long names are cut with "…"

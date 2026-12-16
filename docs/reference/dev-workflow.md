@@ -312,6 +312,11 @@ over with `wsh jarvis dag submit --plan`) follow `jarvis.PlanFormat` (`pkg/jarvi
   Tauri's modules swapped for the stand-ins in `frontend/tauri/browsershim/`). A scenario marked `host: true` drives
   the Tauri host itself and is skipped there, which ends that Final unverified; WebKit-only behaviour stays a hand
   check. Don't add a `uname -s` guard to a Final.
+  A covered or minimized window can stop the page drawing, so every screenshot waits out its 30 s limit
+  (`CDP_SHOT_TIMEOUT_MS`): `verify.mjs` measures the frame rate before the first scenario and after a shot times out,
+  and under 10 frames a second it stops with that reason, unverified (`scripts/cdp/drawrate.mjs`). It saves its
+  manifest into `ARC_FINAL_OUT` before and after each scenario, so a Final stopped at its 30 minutes still says which
+  scenarios passed, failed, ran last or were never reached.
 - **Scenarios:** name a scenario (`scripts/cdp/scenarios.mjs`) for each UI the plan changes, and have each task that
   builds a view, visual state or interaction name the step that shows it, adding the step if none does (opening the
   surface it sits on does not count; with a Prototype, every board in its folder needs one). Final starts its own dev
