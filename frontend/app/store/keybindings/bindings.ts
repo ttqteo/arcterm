@@ -85,6 +85,7 @@ import { cellView, cellViewOptions, chatCapable, nextCellView } from "@/app/view
 import { getChatMode, selectCellView } from "@/app/view/agents/chatmodestore";
 import { liveJudgeAtom, runLiveJudge } from "@/app/view/agents/chatsuggeststore";
 import { altChordFocusOk, chatTypingAgent } from "@/app/view/agents/chattypingtarget";
+import { leavingTabsAtom } from "@/app/view/agents/closingstore";
 import { sendPendingComments } from "@/app/view/agents/commentsend";
 import { loadCommitList } from "@/app/view/agents/commitstore";
 import { sideJumpTarget, type CompareRow } from "@/app/view/agents/comparerows";
@@ -798,7 +799,10 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
                 const active = document.activeElement as HTMLElement | null;
                 const paneId = active?.closest<HTMLElement>("[data-agent-terminal]")?.dataset.agentTerminal;
                 const items = [...globalStore.get(model.agentsAtom), ...globalStore.get(model.terminalsAtom)];
-                const target = closeTarget(items, globalStore.get(model.focusIdAtom), paneId);
+                // pressed again before the next agent has drawn: the one it goes to, not the one already closing
+                const at = paneId || globalStore.get(model.focusIdAtom);
+                const closing = at != null && globalStore.get(leavingTabsAtom).has(at);
+                const target = closeTarget(items, closing ? stepFrom(model) : at);
                 if (target != null) {
                     confirmCloseSession(target, model, "Mod+Shift+W");
                 }
