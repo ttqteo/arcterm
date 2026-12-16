@@ -1113,6 +1113,11 @@ html[data-md-selection]::selection {
 .agent-md > [data-md-section] {
     margin-top: 20px;
 }
+/* a long reply's two paragraphs in a row stand 10px apart, as Claude Desktop sets them, not the 0.4em a small card
+   keeps; the margin collapses with the paragraph's own 0.4em below it. A section title keeps its 20px */
+.agent-md[data-md-sections] > p + p:not([data-md-section]) {
+    margin-top: 10px;
+}
 
 /* Chat's focus read (chatfocusreadview.ts): the lit block at full strength, the block before and after it at 50%, every
    other block and every row that is not text (a step list, a card: data-fr-skip) at 32%, on the Fluid ease at durMicro;

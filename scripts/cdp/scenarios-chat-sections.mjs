@@ -3,7 +3,7 @@
 // agent over a real tab, whose transcript (a temp file) holds two replies. The first is the board's reply: prose, then two
 // lines that are only bold text and one `#` heading, each starting a section, and a paragraph with bold and plain words on
 // one line, which starts none. The second opens on a bold title. Chat draws 20px above each section title, keeps the
-// paragraph gap (0.4em) above the mixed line, and no space above either reply's first line. Nothing runs and nothing is
+// paragraph gap (10px) above the mixed line, which follows a paragraph, and no space above either reply's first line. Nothing runs and nothing is
 // written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
@@ -17,9 +17,9 @@ const NAME = "chat-sections";
 const AGENT_NAME = "sections";
 const SESSION = "chat-sections";
 const WAIT_MS = 15_000;
-// the space above a section title (tailwindsetup.css), and the paragraph gap at Chat's 14px (0.4em)
+// the space above a section title and between two paragraphs of a long reply (tailwindsetup.css)
 const TITLE_GAP = 20;
-const PARA_GAP = 5.6;
+const PARA_GAP = 10;
 const TOLERANCE = 0.75;
 
 const REPLY = [
@@ -160,7 +160,7 @@ export default function (kit) {
                     c.is("first line: no space above", reply[0]?.title === false && near(reply[0]?.gap, 0) && reply[0]?.margin === 0, reply[0]);
                     c.is("bold and plain on one line: the paragraph gap", mixed?.title === false && near(mixed?.gap, PARA_GAP), mixed);
                     rec(
-                        `${NAME}: 1. a long reply in Chat: 20px above each of its two bold-only lines and its # heading, no space above its first line, and the paragraph gap (about 6px) above a line with bold and plain words`,
+                        `${NAME}: 1. a long reply in Chat: 20px above each of its two bold-only lines and its # heading, no space above its first line, and the paragraph gap (10px) above a line with bold and plain words`,
                         c,
                         reply
                     );

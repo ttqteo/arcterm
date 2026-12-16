@@ -765,8 +765,8 @@ export default function (kit) {
                 // -0.01em on a 16px root computes -0.16px, the band's edge: the epsilon keeps float rounding from failing it
                 const EPS = 1e-6;
                 rec(
-                    `${name}: prose computes 14px with line-height 22.4-23.1px, a reply heading 15px weight 600, [data-chat-conversation] letter-spacing -0.14px (±0.02), a user bubble radius 16px`,
-                    got.para?.size === "14px" && line >= 22.4 && line <= 23.1 && got.heading?.size === "15px" && Number(got.heading?.weight) === 600 &&
+                    `${name}: prose computes 14px with line-height 20.7-21.3px (1.5), a reply heading 15px weight 600, [data-chat-conversation] letter-spacing -0.14px (±0.02), a user bubble radius 16px`,
+                    got.para?.size === "14px" && line >= 20.7 && line <= 21.3 && got.heading?.size === "15px" && Number(got.heading?.weight) === 600 &&
                         Math.abs(spacing + 0.14) <= 0.02 + EPS && got.bubble?.radius === "16px",
                     got
                 );
