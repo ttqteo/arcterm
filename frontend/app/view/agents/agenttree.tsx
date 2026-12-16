@@ -27,10 +27,10 @@ import { globalStore } from "@/app/store/jotaiStore";
 import * as WOS from "@/app/store/wos";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { briefingStateAtom, loadBriefingIfNone } from "@/app/view/jarvis/briefingstore";
-import { openTarget, peekTarget } from "@/app/view/jarvis/openref";
+import { openOrPeek, openTarget, peekTarget } from "@/app/view/jarvis/openref";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
-import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
+import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import {
     AppWindow,
@@ -51,6 +51,7 @@ import {
     CirclePause,
     Clock,
     Columns2,
+    Compass,
     Copy,
     CopyPlus,
     CornerUpLeft,
@@ -210,6 +211,7 @@ import {
     workerRowTone,
     type BackgroundTaskRow,
     type ChecksFold,
+    type ConductorFold,
     type RowSelection,
     type RowWhere,
     type StageOutcome,
@@ -234,6 +236,8 @@ import { requestChatJump } from "./chatjump";
 import { compactingNow } from "./chatmodel";
 import { selectCellView } from "./chatmodestore";
 import { useChristmasDecor } from "./christmasstore";
+import { conductorRowView, type ConductorRowView } from "./conductorrowmodel";
+import { conductorSummariesAtom, useConductorSummaries } from "./conductorsummarystore";
 import { canSleep, closePickedLabel } from "./consumers";
 import { CouncilAvatar } from "./councilchat";
 import type { CouncilTone } from "./councilmodel";
@@ -337,6 +341,7 @@ import {
 import {
     openRunFold,
     toggleChecksOpen,
+    toggleConductorRunsCollapsed,
     toggleRunCollapsed,
     toggleRunDoneOpen,
     toggleRunQueuedOpen,
@@ -1184,8 +1189,59 @@ function FolderCounts({ agents, terminals, services }: { agents: number; termina
     );
 }
 
-function AskingBadge({ n }: { n: number }) {
-    return <span className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-warning">{n} asking</span>;
+// `conductor`: it is a conductor's row's, which folds its runs over the asks inside them (data-conductor-asking)
+function AskingBadge({ n, conductor }: { n: number; conductor?: boolean }) {
+    return (
+        <span
+            data-conductor-asking={conductor ? "" : undefined}
+            className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-warning"
+        >
+            {n} asking
+        </span>
+    );
+}
+
+// what every row that is no conductor's reads in place of a summary, so none of them subscribes to the summaries
+const NO_CONDUCTOR_SUMMARY: Atom<EffortSummary | undefined> = atom<EffortSummary | undefined>(undefined);
+
+const CONDUCTOR_LINE_INK: Record<NonNullable<ConductorRowView["line"]>["tone"], string> = {
+    muted: "text-muted",
+    warning: "text-warning",
+    success: "text-success",
+};
+
+// A conductor's count line under its name (`48/59 chunks`, `plan grew from 4 to 9 chunks`): a button that opens the
+// initiative through the one router and never selects the row. The tooltip is a heading and its detail (DESIGN.md,
+// Tooltips): the next chunk over the action.
+function ConductorCount({
+    model,
+    effortId,
+    line,
+}: {
+    model: AgentsViewModel;
+    effortId: string;
+    line: NonNullable<ConductorRowView["line"]>;
+}) {
+    return (
+        <button
+            type="button"
+            data-conductor-line
+            onClick={(e) => {
+                e.stopPropagation();
+                fireAndForget(() => openOrPeek(model, { kind: "effort", effortId }, e));
+            }}
+            title={line.detail != null ? `Next: ${line.detail}\n\nOpen the initiative` : "Open the initiative"}
+            className={cn(
+                "flex min-w-0 cursor-pointer items-center gap-[4px] text-left text-[10.5px] hover:underline",
+                CONDUCTOR_LINE_INK[line.tone]
+            )}
+        >
+            {line.done ? (
+                <Check size={10} strokeWidth={2.4} aria-hidden data-conductor-done className="flex-none" />
+            ) : null}
+            <span className="truncate">{line.text}</span>
+        </button>
+    );
 }
 
 // TaskStripBar is a run's per-task strip under its second line: a segment per task, or one bar for a long plan,
@@ -1906,6 +1962,7 @@ function ParentRow({
     picks,
     inCouncil,
     checks,
+    conductor,
     pair,
     where,
     moved,
@@ -1918,6 +1975,9 @@ function ParentRow({
     model: AgentsViewModel;
     agent: AgentVM;
     checks?: ChecksFold; // the builder check and judge sessions it started, which its chip folds
+    // a conductor's fold of the orchestrator runs nested under its row: it draws the compass, the runs chip and the
+    // initiative's chunk count in place of the origin chip, model and branch
+    conductor?: ConductorFold;
     pair?: TreePair; // the pair it works in: its judges have no rows, so the ⚖ line under its name speaks for them
     branch?: string; // the git branch its session is on (liveBranches); absent until the scan has seen it
     tokens?: number; // its session's token total (livetokensstore); absent until read
@@ -1962,6 +2022,22 @@ function ParentRow({
     const brainstorm = useAtomValue(brainstormAtom(agent.id));
     const brainstormFile = shownBrainstormFile(brainstorm);
     const mark = lead != null ? leadMark(lead.run, agent) : null;
+    // a conductor's summary of its initiative, read by the one oid so a reload of another initiative leaves the row be
+    // (no summary yet gives the row its mark and its chip and no count)
+    const effortKey = conductor != null ? (agent.effortId ?? "") : "";
+    const summaryAtom = useMemo(
+        () => (effortKey !== "" ? selectAtom(conductorSummariesAtom, (all) => all[effortKey]) : NO_CONDUCTOR_SUMMARY),
+        [effortKey]
+    );
+    const summary = useAtomValue(summaryAtom);
+    const conductorView =
+        conductor != null
+            ? conductorRowView(
+                  summary,
+                  { asking: agent.state === "asking", acting: agent.state === "working" },
+                  conductor.live
+              )
+            : null;
     // its heavy command waiting its turn in the job queue, whose tag takes the working dot's place. Not on a lead's
     // row: its run's tag (RunSubline, runQueuedJobs) already counts the lead's jobs, and both drew the same "#1"
     const jobQueue = useAtomValue(jobQueueAtom);
@@ -2109,6 +2185,22 @@ function ParentRow({
             ariaHide="Hide background tasks"
         />
     ) : null;
+    // a conductor's orchestrator runs nested under its row: one chip folds them, and folded it still says how many of
+    // the asks inside them wait on you. No chip while it has none
+    const runsChip =
+        conductor != null && conductor.runs > 0 ? (
+            <>
+                <FoldChip
+                    label={String(conductor.runs)}
+                    word={conductor.runs === 1 ? "run" : "runs"}
+                    open={conductor.open}
+                    onToggle={() => toggleConductorRunsCollapsed(agent.id)}
+                    ariaShow="Show runs"
+                    ariaHide="Hide runs"
+                />
+                {!conductor.open && conductor.attn > 0 ? <AskingBadge n={conductor.attn} conductor /> : null}
+            </>
+        ) : null;
 
     // a double-click opens the row: the agent chosen and typing in its terminal, as Ctrl+Tab from a terminal brings it. On
     // a bubble of the board in front it also shows the agent alone, its chat the whole stage with the board still open
@@ -2295,6 +2387,7 @@ function ParentRow({
                 {...prefetch}
                 {...originHover}
                 data-agent-row={agent.id}
+                data-conductor-row={conductor != null ? "" : undefined}
                 data-agent-picked={picks?.picked ? "" : undefined}
                 data-agent-moved={moved ? "" : undefined}
                 // one that waits on you, for the rail's "asking" jump to find when it is out of view (AskingJump)
@@ -2305,7 +2398,8 @@ function ParentRow({
                     // selection is the one filled row; an asking agent's whole row breathes an amber wash and edge
                     // over it (.asking-tint, driven by pulsedriver), so one waiting on you is seen from across the tree
                     selected ? "bg-surface-selected" : "hover:bg-surface-hover",
-                    asking && "asking-tint",
+                    // a conductor at its check-in wears the same wash: the plan outgrew its baseline and waits on you
+                    (asking || conductorView?.tint) && "asking-tint",
                     settling && "animate-[settle_0.5s_ease-out] motion-reduce:animate-none",
                     lit && "isolate"
                 )}
@@ -2320,7 +2414,22 @@ function ParentRow({
                     <div className="flex min-w-0 items-center gap-[6px]">
                         <DigitHint digit={digit}>
                             <PickSlot picks={picks} name={agent.name}>
-                                {mark ? (
+                                {conductorView != null ? (
+                                    // the compass stands in place of the runtime or sleep glyph, asleep too: the dimmed
+                                    // name already says asleep, and a conductor that failed to start says so by its
+                                    // name line's badge
+                                    <Compass
+                                        size={12}
+                                        strokeWidth={1.8}
+                                        aria-hidden
+                                        data-conductor-mark={conductorView.mark.tone}
+                                        className={cn(
+                                            "flex-none",
+                                            LEAD_MARK_CLASS[conductorView.mark.tone],
+                                            conductorView.mark.pulse && PULSE
+                                        )}
+                                    />
+                                ) : mark ? (
                                     <Workflow
                                         size={12}
                                         strokeWidth={1.8}
@@ -2369,6 +2478,14 @@ function ParentRow({
                         {lead ? subsChip : null}
                         {lead ? tasksChip : null}
                         {failedBadge}
+                        {conductorView?.word != null ? (
+                            <span
+                                data-conductor-word
+                                className="flex-none whitespace-nowrap text-[10.5px] font-semibold text-warning"
+                            >
+                                {conductorView.word}
+                            </span>
+                        ) : null}
                         {unreadBadge}
                     </div>
                 )}
@@ -2415,7 +2532,7 @@ function ParentRow({
                     <div className={cn(CONVERSATION_META, "@container mt-[3px]", dim && "text-ink-faint")}>
                         {movedMark}
                         {where != null ? <WhereLabel model={model} agentId={agent.id} where={where} /> : null}
-                        {where != null && !shownModel && shownBranch && brainstormFile == null ? (
+                        {where != null && !shownModel && shownBranch && brainstormFile == null && conductor == null ? (
                             <span aria-hidden className="flex-none text-ink-faint">
                                 ·
                             </span>
@@ -2429,7 +2546,9 @@ function ParentRow({
                                 <span className="truncate">waiting on {waitsFor}</span>
                             </span>
                         ) : null}
-                        {originChip}
+                        {/* a conductor's runs are under it and its progress is what the line is for: its runs chip and
+                            count stand where the origin chip, the model and the branch do on any other row */}
+                        {conductor != null ? runsChip : originChip}
                         {brainstormFile != null ? (
                             <BrainstormTreeLine
                                 model={model}
@@ -2437,6 +2556,10 @@ function ParentRow({
                                 asking={asking && waitsOnUser(brainstormFile)}
                                 originLink={originLink}
                             />
+                        ) : conductor != null ? (
+                            conductorView?.line != null && effortKey !== "" ? (
+                                <ConductorCount model={model} effortId={effortKey} line={conductorView.line} />
+                            ) : null
                         ) : (
                             <>
                                 {shownModel ? (
@@ -2602,13 +2725,17 @@ function RunRow({
     open,
     live,
     project,
+    depth,
 }: {
     model: AgentsViewModel;
     run: RunInfo;
     open: boolean;
     live: number;
     project?: string; // the No grouping list names the project the run is in, at the right of its first line
+    // its own level while the run nests under a conductor's row; left out at the top, where it keeps its padding class
+    depth?: number;
 }) {
+    const level = depth ?? 0;
     const onContextMenu = (e: React.MouseEvent) => {
         const tabIds = runAgentsOf(
             globalStore.get(model.lineageAtom),
@@ -2661,9 +2788,12 @@ function RunRow({
             onContextMenu={onContextMenu}
             {...originHoverProps(model, run.runId, run.originId)}
             data-agent-run-row={run.runId}
+            data-tree-depth={level}
             title="No lead tab open: a click opens the worker that asks or works"
+            style={depth != null ? { paddingLeft: levelPad(depth) } : undefined}
             className="relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms] hover:bg-surface-hover"
         >
+            <Guides depth={level} />
             <div className="flex min-w-0 items-center gap-[6px]">
                 <Workflow
                     size={12}
@@ -2744,6 +2874,7 @@ function WorkerRow({
     extras,
     navDigit,
     tokens,
+    depth,
 }: {
     model: AgentsViewModel;
     run: RunInfo;
@@ -2754,7 +2885,11 @@ function WorkerRow({
     extras?: { count: number; open: boolean };
     navDigit?: number; // its agent's Alt+1..9 digit
     tokens?: number; // its session's token total (livetokensstore); absent until read
+    // its own level while its run nests under a conductor's row (a nested row already counts its extra level); left out at
+    // the top, where it is 1, or 2 for a task's extra tab, on its padding class
+    depth?: number;
 }) {
+    const level = depth ?? (nested ? 2 : 1);
     const agent = useLiveAgent(model, laidOut);
     const focusId = useSelectedRowId(model);
     const fields = useAtomValue(rowFieldsAtom);
@@ -2817,16 +2952,18 @@ function WorkerRow({
             onContextMenu={onContextMenu}
             data-agent-row={agent?.id}
             data-tree-task={nested ? undefined : task.id}
+            data-tree-depth={level}
             {...dragSource(agent, !ended)}
+            style={depth != null ? { paddingLeft: levelPad(depth) } : undefined}
             className={cn(
                 // the same right padding as an agent's row, so its columns end where theirs do
                 "relative flex items-center gap-[9px] rounded-[6px] py-[7px] pr-[10px] transition-colors duration-[140ms]",
-                nested ? "pl-[45px]" : "pl-[28px]",
+                depth == null && (nested ? "pl-[45px]" : "pl-[28px]"),
                 opens && "cursor-pointer",
                 selected ? "bg-surface-selected" : opens && "hover:bg-surface-hover"
             )}
         >
-            <Guides depth={nested ? 2 : 1} />
+            <Guides depth={level} />
             <Slot>
                 <DigitHint digit={digit}>
                     {done ? (
@@ -2944,7 +3081,7 @@ function StageRow({
     verdict?: string;
     navDigit?: number; // its Alt+1..9 digit
     lens?: string;
-    depth?: number; // how many levels in: a check row whose agent nests under a board sits one further
+    depth?: number; // how many levels in: a check row whose agent nests under a board, or a nested run's, sits further
 }) {
     const agent = useLiveAgent(model, laidOut);
     const focusId = useSelectedRowId(model);
@@ -2962,6 +3099,7 @@ function StageRow({
             onContextMenu={isEndedWorkerId(agent.id) ? undefined : onContextMenu}
             data-agent-row={agent.id}
             data-tree-stage={stageRole}
+            data-tree-depth={depth}
             {...dragSource(agent, true)}
             style={depth !== 1 ? { paddingLeft: levelPad(depth) } : undefined}
             className={cn(
@@ -3003,7 +3141,18 @@ const FINAL_SUB_INK: Record<FinalTone, string> = {
 
 // The run's final stage, under the run like a task's worker: there from the moment the plan's tasks are over,
 // before any verifier session exists. Once the current round's verifier is in the roster the row is that session.
-function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo; agent?: AgentVM }) {
+function FinalRow({
+    model,
+    run,
+    agent,
+    depth,
+}: {
+    model: AgentsViewModel;
+    run: RunInfo;
+    agent?: AgentVM;
+    depth?: number; // its own level while its run nests under a conductor's row; left out at the top, where it is 1
+}) {
+    const level = depth ?? 1;
     const focusId = useAtomValue(model.focusIdAtom);
     const now = useAtomValue(model.nowAtom);
     const view = useFinalStageView(run.dag, run.runId, run.channelId, now);
@@ -3023,14 +3172,17 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
         <div
             data-final-row
             data-final-tone={view.tone}
+            data-tree-depth={level}
             onClick={select}
             onContextMenu={onContextMenu}
+            style={depth != null ? { paddingLeft: levelPad(depth) } : undefined}
             className={cn(
-                "relative flex cursor-pointer items-center gap-[9px] rounded-[9px] py-[7px] pl-[28px] pr-[11px] transition-colors duration-[140ms]",
+                "relative flex cursor-pointer items-center gap-[9px] rounded-[9px] py-[7px] pr-[11px] transition-colors duration-[140ms]",
+                depth == null && "pl-[28px]",
                 selected ? "bg-accentbg" : "hover:bg-surface-hover"
             )}
         >
-            <Guides depth={1} />
+            <Guides depth={level} />
             <Slot>
                 {view.tone === "pass" ? (
                     <Check size={11} aria-hidden className="text-success" />
@@ -3058,22 +3210,33 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
 
 // The fold holding a run's done workers or its not-yet-started tasks.
 function FoldRow({
+    fold,
     glyph,
     label,
     open,
     onToggle,
+    depth,
 }: {
+    fold: "done" | "queued"; // which of the run's two folds it is (data-tree-fold)
     glyph: React.ReactNode;
     label: string;
     open: boolean;
     onToggle: () => void;
+    depth?: number; // its own level while its run nests under a conductor's row; left out at the top, where it is 1
 }) {
+    const level = depth ?? 1;
     return (
         <div
             onClick={onToggle}
-            className="relative flex cursor-pointer items-center gap-[9px] rounded-[6px] py-[6px] pl-[28px] pr-[11px] text-[10.5px] tabular-nums text-ink-mid hover:bg-surface-hover hover:text-secondary"
+            data-tree-fold={fold}
+            data-tree-depth={level}
+            style={depth != null ? { paddingLeft: levelPad(depth) } : undefined}
+            className={cn(
+                "relative flex cursor-pointer items-center gap-[9px] rounded-[6px] py-[6px] pr-[11px] text-[10.5px] tabular-nums text-ink-mid hover:bg-surface-hover hover:text-secondary",
+                depth == null && "pl-[28px]"
+            )}
         >
-            <Guides depth={1} />
+            <Guides depth={level} />
             <Slot>{glyph}</Slot>
             {label}
             <span className="ml-auto flex text-muted">
@@ -5687,6 +5850,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // the roster as far as it lays the tree out: an event that changes only what a row draws of its agent (ROW_ONLY in
     // rostershare.ts) leaves this as it was, and that row reads it for itself (useLiveAgent)
     const agents = useAtomValue(useMemo(() => selectAtom(model.agentsAtom, (list) => list, sameRosterShape), [model]));
+    // the summaries of the initiatives the roster's conductors drive, for their rows' counts: reloaded when a conductor
+    // joins or leaves or starts or ends a turn (conductorsummarystore.ts)
+    useConductorSummaries(agents);
     const order = useAtomValue(model.orderAtom);
     const lineage = useAtomValue(model.lineageAtom);
     const folds = useAtomValue(treeFoldsAtom);
@@ -6482,6 +6648,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         depth={rowDepth(r)}
                         waitsFor={r.waitsFor}
                         checks={r.checks}
+                        conductor={r.conductor}
                         pair={r.pair}
                         picks={picksFor(r.agent.id)}
                         inCouncil={seated.has(r.agent.id)}
@@ -6515,6 +6682,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         tokens={tokens.get(r.agent.id)}
                         lead={{ run: r.run, open: r.open, live: r.live }}
                         navDigit={digits.get(r.agent.id)}
+                        depth={rowDepth(r)}
                         picks={picksFor(r.agent.id)}
                         inCouncil={seated.has(r.agent.id)}
                         where={r.where}
@@ -6531,7 +6699,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         run={r.run}
                         open={r.open}
                         live={r.live}
-                        project={flatHeads ? r.project : undefined}
+                        // a nested run sits in its conductor's folder, which already names the project
+                        project={flatHeads && rowDepth(r) === 0 ? r.project : undefined}
+                        depth={r.depth}
                     />
                 );
                 break;
@@ -6548,6 +6718,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         extras={r.nested ? undefined : { count: r.extras ?? 0, open: r.extrasOpen ?? false }}
                         navDigit={r.agent != null ? digits.get(r.agent.id) : undefined}
                         tokens={r.agent != null ? tokens.get(r.agent.id) : undefined}
+                        depth={r.depth}
                     />
                 );
                 break;
@@ -6561,18 +6732,21 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         outcome={r.outcome}
                         navDigit={digits.get(r.agent.id)}
                         lens={r.lens}
+                        depth={r.depth}
                     />
                 );
                 break;
             case "final":
                 // the stage's own key before a verifier stands for it, then the session's
                 key = r.agent?.id ?? `final-${r.run.runId}`;
-                body = <FinalRow model={model} run={r.run} agent={r.agent} />;
+                body = <FinalRow model={model} run={r.run} agent={r.agent} depth={r.depth} />;
                 break;
             case "done":
                 key = `done-${r.run.runId}`;
                 body = (
                     <FoldRow
+                        fold="done"
+                        depth={r.depth}
                         glyph={
                             r.failed > 0 ? (
                                 <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-error" />
@@ -6596,6 +6770,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 key = `queued-${r.run.runId}`;
                 body = (
                     <FoldRow
+                        fold="queued"
+                        depth={r.depth}
                         glyph={<span className="h-[7px] w-[7px] shrink-0 rounded-full border border-muted" />}
                         label={`${r.count} queued`}
                         open={r.open}
