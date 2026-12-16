@@ -36,6 +36,8 @@ and a picture given to a line that is not big.
 ### Changed
 
 - Copy id sits in an agent's right-click menu itself, no longer under More.
+- With Focus read on, the mouse wheel and trackpad scroll freely again: the lit blocks follow the reading line as you
+  scroll and stay where you stop. J and K still step one block.
 
 ### Fixed
 

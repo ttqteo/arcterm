@@ -10,8 +10,8 @@
 //
 // A block is a paragraph, a heading, a leaf list item (or a list item's own line above its nested list, the
 // `data-md-li-head` markdownmessage.tsx wraps it in), a code block, a table and your bubble. Every other row or reply
-// part (a step list, a card, a marker) is not text: it is marked `data-fr-skip`, dimmed, and never lit, so the line, J/K
-// and the settle pass over it. Never marked, so never dimmed and never picked: a reply still being written
+// part (a step list, a card, a marker) is not text: it is marked `data-fr-skip`, dimmed, and never lit, so the line and
+// J/K pass over it. Never marked, so never dimmed and never picked: a reply still being written
 // (`data-chat-live`), an item that waits on you (the brainstorm row, a commit card, a handoff card), and the pending
 // bubbles, the ask and the local cards, which are in `data-chat-tail`, outside the conversation. A folded reply's Show
 // more goes with its last block.
@@ -31,14 +31,8 @@ import {
     maxScroll,
     nearOf,
     scrollTopFor,
-    settleTo,
     stepFrom,
     tickTop,
-    WHEEL_IDLE,
-    wheelDeltaPx,
-    wheelInput,
-    wheelNotch,
-    wheelPass,
     type Span,
 } from "./chatfocusread";
 import { chatFocusReadLineAtom, registerFocusReader, saveFocusReadLine } from "./chatfocusreadstore";
@@ -182,24 +176,6 @@ export function collectDocBlocks(root: Element): FocusBlock[] {
 function spanOf(el: HTMLElement, scroller: HTMLElement, top: number): Span {
     const r = el.getBoundingClientRect();
     return { top: r.top - top + scroller.scrollTop, bottom: r.bottom - top + scroller.scrollTop };
-}
-
-// whether something between the wheel's target and the scroller scrolls on its own the way the wheel goes (a tall card
-// with its own scrollbar): the wheel is then that element's, not a step
-function innerScrolls(target: EventTarget | null, scroller: HTMLElement, dy: number): boolean {
-    for (let el = target instanceof Element ? target : null; el != null && el !== scroller; el = el.parentElement) {
-        if (!(el instanceof HTMLElement) || el.scrollHeight <= el.clientHeight + 1) {
-            continue;
-        }
-        const oy = getComputedStyle(el).overflowY;
-        if (oy !== "auto" && oy !== "scroll") {
-            continue;
-        }
-        if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) {
-            return true;
-        }
-    }
-    return false;
 }
 
 function reducedMotion(): boolean {
@@ -410,7 +386,8 @@ export function useFocusRead(
                 glideFrame = requestAnimationFrame(glide);
             }
         };
-        // a scroll stopped: one of ours ends there; one of the reader's settles the nearest block onto the line
+        // a scroll stopped: one of ours ends there; one of the reader's stays where they left it, lighting the block on
+        // the line (no settle since 2026-12-16: the reader's call, a snap after a free scroll fought the wheel)
         const stopped = () => {
             // each frame of a glide sets scrollTop, and the browser may call that a scroll that ended
             if (glideFrame !== 0) {
@@ -422,11 +399,6 @@ export function useFocusRead(
                 return;
             }
             pickFromLine();
-            const settle = settleTo(spans, scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight, lineAt());
-            if (settle != null) {
-                setLit(settle.index);
-                scrollTo(settle.top);
-            }
         };
         const hasScrollEnd = "onscrollend" in scroller;
         const onScroll = () => {
@@ -443,40 +415,13 @@ export function useFocusRead(
             stopGlide();
             programmatic = false;
         };
-        // the wheel steps the lit group as J / K do, a gesture (a notch, a swipe and its inertia) one block
-        // (wheelInput); a pinch, a sideways scroll, a card that scrolls itself and a gesture at the end of the blocks
-        // scroll as usual (at the bottom of Chat, down to what waits under the last block)
-        let wheelGesture = WHEEL_IDLE;
-        const onWheel = (e: WheelEvent) => {
-            const dy = wheelDeltaPx(e.deltaY, e.deltaMode, scroller.clientHeight);
-            if (e.ctrlKey || e.metaKey || dy === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY) || dragging) {
-                onIntent();
-                return;
-            }
-            if (innerScrolls(e.target, scroller, dy)) {
-                onIntent();
-                return;
-            }
-            const notch = wheelNotch(e.deltaMode, e.deltaY, (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY);
-            const r = wheelInput(wheelGesture, dy, e.timeStamp, notch);
-            wheelGesture = r.g;
-            if (r.act === "step" && !step(r.dir)) {
-                wheelGesture = wheelPass(wheelGesture);
-                onIntent();
-                return;
-            }
-            if (r.act === "pass") {
-                onIntent();
-                return;
-            }
-            e.preventDefault();
-        };
-
+        // the wheel scrolls freely (2026-12-16, the reader's call: a notch that stepped one block locked the reading
+        // zone); the lit group is whatever crosses the line as it goes, and J / K still step a block at a time
         scroller.addEventListener("scroll", onScroll, { passive: true });
         if (hasScrollEnd) {
             scroller.addEventListener("scrollend", stopped);
         }
-        scroller.addEventListener("wheel", onWheel, { passive: false });
+        scroller.addEventListener("wheel", onIntent, { passive: true });
         scroller.addEventListener("touchstart", onIntent, { passive: true });
         scroller.addEventListener("pointerdown", onIntent);
 
@@ -581,7 +526,7 @@ export function useFocusRead(
             applyLatest.current = () => {};
             scroller.removeEventListener("scroll", onScroll);
             scroller.removeEventListener("scrollend", stopped);
-            scroller.removeEventListener("wheel", onWheel);
+            scroller.removeEventListener("wheel", onIntent);
             scroller.removeEventListener("touchstart", onIntent);
             scroller.removeEventListener("pointerdown", onIntent);
             tickEl?.removeEventListener("pointerdown", onTickDown);
