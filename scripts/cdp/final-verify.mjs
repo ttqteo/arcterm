@@ -2,7 +2,8 @@
 // that tree, runs verify.mjs against it, and copies the shots and contact sheet into ARC_FINAL_OUT, with a
 // shots.json manifest at its top. On windows the app is the Tauri dev app (CDP through WebView2); elsewhere it is
 // `task dev:browser`, the cockpit in headless Chrome (scripts/cdp/browser-app.mjs), since macOS's WKWebView answers no
-// CDP. ARC_FINAL_BROWSER (1 or 0) picks one by hand.
+// CDP. ARC_FINAL_BROWSER (1 or 0) picks one by hand. The Tauri app's window opens off screen (finalAppEnv);
+// ARC_FINAL_SHOW_WINDOW=1 puts it on a screen.
 // A dev app from the main checkout is usually running, so this one shares nothing it uses: its own CDP and Vite
 // ports, WebView2 profile, store, cargo target dir and dist/bin, and it installs no global agent hooks or skills.
 // Exit 0 passes, verify.mjs's nonzero code fails, and EXIT_UNVERIFIED with the reason as the last stdout line means
@@ -323,6 +324,20 @@ export function finalWebviewArgs(port) {
     ].join(" ");
 }
 
+// The Tauri Final app's environment. Its window opens off screen (src-tauri/src/offscreen.rs): on a screen it covered
+// the person's work, blank while its page loaded (2026-12-16). ARC_FINAL_SHOW_WINDOW=1 puts it on a screen, to watch a
+// run by hand.
+export function finalAppEnv({ port, profile, target, env = process.env }) {
+    return {
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: finalWebviewArgs(port),
+        // read by src-tauri/src/pagevisible.rs: the page stays shown while its window is minimized
+        ARC_KEEP_PAGE_SHOWN: "1",
+        ARC_WINDOW_OFFSCREEN: env.ARC_FINAL_SHOW_WINDOW === "1" ? "0" : "1",
+        WEBVIEW2_USER_DATA_FOLDER: profile,
+        CARGO_TARGET_DIR: target,
+    };
+}
+
 // merged over src-tauri/tauri.conf.json by `cargo tauri dev --config`, which pins vite to 5174. viteCwd keeps vite in
 // the tree's own path when the dev command runs through the link: vite reads its modules at their real paths, which
 // sit outside a root reached through a link
@@ -446,13 +461,7 @@ async function main() {
             // a round for the 30 days the engine keeps that dir
             const profile = join(store, "webview2-profile");
         mkdirSync(profile, { recursive: true });
-        devEnv = {
-            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: finalWebviewArgs(port),
-            // read by src-tauri/src/pagevisible.rs: the page stays shown while its window is minimized
-            ARC_KEEP_PAGE_SHOWN: "1",
-            WEBVIEW2_USER_DATA_FOLDER: profile,
-            CARGO_TARGET_DIR: slotPath("target", slot),
-        };
+        devEnv = finalAppEnv({ port, profile, target: slotPath("target", slot) });
     }
     // the dev app's output goes to a file so the last stdout line stays ours for the engine to read
     const logPath = join(out, "dev-app.log");
