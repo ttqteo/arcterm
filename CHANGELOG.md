@@ -41,9 +41,15 @@ and a picture given to a line that is not big.
 - In a narrow window the app bar hides the job and usage chips, and shows one only when something needs you: low RAM, a stuck job, a plan past 85% or Arc running hot. Open them any time from the palette: Usage & RAM, Jobs. <!-- try: palette -->
 - A run's fix round runs the Final scenarios that failed last time first, and stops there if one fails again, so a
   failed fix shows in about a minute instead of after every scenario.
+- A terminal's row in the Agent list has a × while you point at it, which closes the terminal.
+- In Chat the row of buttons with the time (Copy, Fork and the rest) shows only under the last text of an agent's turn.
+  Right-click any other text to copy it or fork from it.
 
 ### Fixed
 
+- A cancelled run counts only the tasks it finished: one cancelled before any work reads 0/7 with a dim strip, not 7/7.
+- Cancelling a run also closes its plan reviewer and final verifier, and a lead that had no tasks yet; their rows used
+  to stay under the cancelled run.
 - A quick `sed` piped into `cut` or `head` no longer waits in Heavy jobs behind check:ts runs when it always ran light
   in this project.
 - An agent's command that Heavy jobs measured under 0.5 GB in this project runs at once instead of waiting for a

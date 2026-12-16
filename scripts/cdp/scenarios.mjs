@@ -49260,6 +49260,15 @@ const agentChat = {
             })()`);
             await h.shot("cdp-shots/agent-chat-26-copy.png");
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
+            // the row of buttons hangs under a turn's last text only: the text between its tool calls has none
+            const rows26 = await h.ev(`[...(${acLayer(A)}?.querySelectorAll("[data-chat-item]") ?? [])]
+                .map((i) => [...i.querySelectorAll("[data-chat-prose]:not([data-chat-live])")].map((e) => !!e.querySelector("[data-chat-copy]")))
+                .filter((texts) => texts.length > 1)`);
+            rec(
+                "26b. in a turn with several texts, the row of buttons (Copy, Fork, the time) is under the last one only",
+                rows26.length > 0 && rows26.every((texts) => texts.every((has, i) => has === (i === texts.length - 1))),
+                { rows26 }
+            );
             rec(
                 "26. a tool with no result while the agent works draws as running (Reading client.ts, a spinner at the row's end) in a stretch reading Reading client.ts with a spinner in front, and neutral once the agent is idle (the turn then folded under its \"Worked for\" line, which draws the reply again); hovering an agent bubble shows Copy; a fenced code block shows its Copy",
                 stretchUp && runningUp && /^Reading/.test(running26.text ?? "") && running26.settled === false && running26.fold === "Reading client.ts" &&

@@ -942,6 +942,11 @@ func cancelLocked(ctx context.Context, dagID string, runEnded bool) (*cancelledD
 		if err := stopRunWorkers(cleanupCtx, run); err != nil {
 			errs = append(errs, fmt.Errorf("run %s: %w", runID, err))
 		}
+		// stopping ends the process and leaves the tab: a plan reviewer or verifier cancelled before its verdict is
+		// queued nowhere else, and its row stayed under the cancelled run for good
+		if run.StageRole != "" {
+			queueFinishedSession(gCopy.ChannelId, runID)
+		}
 	}
 	// a verifying stage's detached tree outlived its commands; the verifier stopped above was its last user
 	if gCopy.Final != nil && gCopy.Final.State == FinalState_Verifying {
