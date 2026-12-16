@@ -3,9 +3,10 @@
 // With the window's focus off (atoms.documentHasFocus), the agent finishes turns (a turn appended to the transcript, the
 // roster's state working -> idle). A: the focus comes back on the same agent. B: the person comes back by way of another
 // view (another surface, the focus back, the agent on screen again). Each passes when the view is still at the end
-// with no "new turns" rule over an earlier turn. C: turns that end while the agent is off screen still bring Chat back
-// at the first of them, the rule below the pinned prompt's band, not under it. Nothing runs and nothing is written into
-// ~/.claude/projects.
+// with no "new turns" rule over an earlier turn. C: turns that end while the agent is off screen (your question, then a
+// background task's wake) still bring Chat back at the first of them, the rule below the pinned prompt's band, not
+// under it. Chat never opens above your last message, so two questions of yours would leave only the last one under the
+// rule. Nothing runs and nothing is written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap).
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -41,19 +42,24 @@ const seen = (id) => `(async () => {
     };
 })()`;
 
-function turnLines(dir, t) {
+// a turn's lines: your question and the reply, or, for a turn in `wakes`, a finished background task's notification and the
+// reply it woke (a wake is a turn Chat can count under its rule after your last question; a second question of yours
+// would bound the turns since your last, unreadturns.ts sinceYourLast)
+function turnLines(dir, t, wakes) {
     const at = { cwd: dir, ts: new Date(Date.now() - (100 - t) * 60_000).toISOString() };
     const body = Array.from({ length: PARAGRAPHS }, (_, p) => `Turn ${t}, point ${p + 1}: one line of the reply.`);
     return [
-        AC.userText(`Question ${t}: walk me through part ${t}.`, at),
+        wakes.has(t)
+            ? AC.taskNotification({ taskId: `task${t}`, toolUseId: `toolu_${t}`, summary: `Part ${t} is built`, ...at })
+            : AC.userText(`Question ${t}: walk me through part ${t}.`, at),
         AC.assistantText([...body, `End of turn ${t}.`].join("\n\n"), at),
     ];
 }
 
-function writeTurns(dir, upTo) {
+function writeTurns(dir, upTo, wakes = new Set()) {
     const lines = [];
     for (let t = 1; t <= upTo; t++) {
-        lines.push(...turnLines(dir, t));
+        lines.push(...turnLines(dir, t, wakes));
     }
     return AC.writeTranscript(dir, SESSION, lines);
 }
@@ -84,7 +90,8 @@ export default function (kit) {
             name: NAME,
             surface: "agent",
             async arrange(h) {
-                const ctx = { dir: mkdtempSync(join(tmpdir(), "verify-chat-unread-unfocused-")), turns: TURNS };
+                // wakes: the numbers of the turns a background task started (step C), every other turn is a question of yours
+                const ctx = { dir: mkdtempSync(join(tmpdir(), "verify-chat-unread-unfocused-")), turns: TURNS, wakes: new Set() };
                 try {
                     ctx.path = writeTurns(ctx.dir, TURNS);
                     await h.goto("agent");
@@ -133,7 +140,7 @@ export default function (kit) {
                     await AC.setRoster(h, roster(ctx, "working"));
                     await polishNap(300);
                     ctx.turns += 1;
-                    writeTurns(ctx.dir, ctx.turns);
+                    writeTurns(ctx.dir, ctx.turns, ctx.wakes);
                     await until(`s.items > ${before}`);
                     await polishNap(300);
                     await AC.setRoster(h, roster(ctx, "idle"));
@@ -184,14 +191,19 @@ export default function (kit) {
                 });
                 await run("C. turns that end off screen", async (name) => {
                     await until(`s.count === 0`);
-                    // the agent leaves the screen with its Chat at the end, then two turns end while it is away
+                    // the agent leaves the screen with its Chat at the end, then two turns end while it is away: a question of
+                    // yours and then a background wake. Chat never opens above your last message (sinceYourLast), so a
+                    // second question would leave only the last turn under the rule; the wake leaves both under it
                     await h.goto("cockpit");
                     await polishNap(300);
                     await AC.setRoster(h, roster(ctx, "working"));
                     await polishNap(300);
                     for (let i = 0; i < 2; i++) {
                         ctx.turns += 1;
-                        writeTurns(ctx.dir, ctx.turns);
+                        if (i === 1) {
+                            ctx.wakes.add(ctx.turns);
+                        }
+                        writeTurns(ctx.dir, ctx.turns, ctx.wakes);
                         await polishNap(600);
                         await AC.setRoster(h, roster(ctx, "idle"));
                         await polishNap(400);
@@ -208,7 +220,7 @@ export default function (kit) {
                     const s = { ...(await h.ev(seen(id))), away };
                     await h.shot("cdp-shots/chat-unread-unfocused-c.png");
                     rec(
-                        `${name}: back on the agent, Chat opens at the first of the 2 turns that ended while it was away, the rule in view below the pinned prompt's band`,
+                        `${name}: back on the agent, Chat opens at the first of the 2 turns that ended while it was away (your question, then the background wake), the rule in view below the pinned prompt's band`,
                         s.rule === 2 && !s.atEnd && s.ruleTop != null && s.ruleTop >= (s.bandBottom ?? 0) && s.ruleTop <= (s.bandBottom ?? 0) + 40,
                         s
                     );

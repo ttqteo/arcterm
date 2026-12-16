@@ -280,6 +280,46 @@ describe("tabFixtures", () => {
         await expect(makeTab(pageFor(), {}, { label: "empty" })).rejects.toThrow(/has no block/);
     });
 
+    // a service whose GetObject answers from `answers` in turn (an Error is thrown, anything else returned)
+    const getObjectAnswers = (answers) => {
+        const asked = [];
+        const fn = async (_h, _s, method, args) => {
+            if (method === "CreateTab") return "t1";
+            if (method !== "GetObject") return null;
+            asked.push(args[0]);
+            const next = answers[asked.length - 1];
+            if (next instanceof Error) throw next;
+            return next;
+        };
+        return { asked, fn };
+    };
+    const DEADLINE = () => new Error("object.GetObject: error getting object: context deadline exceeded");
+
+    it("makeTab asks GetObject once more when the backend timed out, and goes on with the second answer", async () => {
+        const svc = getObjectAnswers([DEADLINE(), { blockids: ["blk-1"] }]);
+        const { makeTab } = tabFixtures({ waveService: svc.fn });
+        const made = await makeTab(pageFor(), {}, { label: "slow" });
+        expect(made).toEqual({ tabId: "t1", blockId: "blk-1" });
+        expect(svc.asked).toEqual(["tab:t1", "tab:t1"]);
+    });
+
+    it("makeTab throws both errors when the retry times out too, and asks no third time", async () => {
+        const svc = getObjectAnswers([DEADLINE(), new Error("object.GetObject: error getting object: context deadline exceeded (2)")]);
+        const { makeTab } = tabFixtures({ waveService: svc.fn });
+        const err = await makeTab(pageFor(), {}, { label: "slow" }).catch((e) => e);
+        expect(err).toBeInstanceOf(Error);
+        expect(err.message).toContain("context deadline exceeded;");
+        expect(err.message).toContain("context deadline exceeded (2)");
+        expect(svc.asked).toHaveLength(2);
+    });
+
+    it("makeTab does not retry any other GetObject error", async () => {
+        const svc = getObjectAnswers([new Error("object.GetObject: error getting object: not found"), { blockids: ["b"] }]);
+        const { makeTab } = tabFixtures({ waveService: svc.fn });
+        await expect(makeTab(pageFor(), {}, { label: "gone" })).rejects.toThrow(/not found/);
+        expect(svc.asked).toHaveLength(1);
+    });
+
     it("closeTabs drops the pending launches, closes every tab and clears the list; one failure strands none", async () => {
         const closed = [];
         vi.spyOn(console, "error").mockImplementation(() => {});
