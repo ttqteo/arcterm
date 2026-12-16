@@ -552,14 +552,17 @@ export default function (kit) {
                 await key(h, KEYS.escape);
                 const shut = await polishWaitFor(h, `!document.querySelector("[data-whats-new]")`, 4000);
                 const back = await polishWaitFor(h, `!!document.querySelector("[data-chat-suggest-panel] [data-chat-slash]")`, SHORT_MS);
+                // the palette and then the sheet hand focus back to the box the person typed in, with its caret after the `/`
+                // (focus() on a contenteditable alone puts it at the start, and the menu reads the caret: modalfocus.ts)
+                const focusBack = await h.ev(`document.activeElement === (${inputOf(A)})`);
                 await key(h, KEYS.escape);
                 await polishWaitFor(h, `!document.querySelector("[data-chat-suggest-panel]")`, SHORT_MS);
                 await clearBox(h, A);
                 await toState("idle", SHORT_MS);
                 rec(
-                    `${name}: with / typed, the palette's About arcterm row opens [data-whats-new] and [data-chat-suggest-panel] goes; Escape shuts What's new and the panel comes back`,
-                    up && dialog && hidden && shut && back,
-                    { up, fault, dialog, hidden, shut, back }
+                    `${name}: with / typed, the palette's About arcterm row opens [data-whats-new] and [data-chat-suggest-panel] goes; Escape shuts What's new, the Chat box has the focus again and the panel comes back`,
+                    up && dialog && hidden && shut && back && focusBack,
+                    { up, fault, dialog, hidden, shut, back, focusBack }
                 );
             });
 
@@ -803,13 +806,13 @@ export default function (kit) {
                 await shot(h, "9-type-rhythm");
                 const px = (v) => parseFloat(v ?? "");
                 const line = px(got.para?.line);
-                const spacing = px(got.root?.spacing);
-                // -0.01em on a 16px root computes -0.16px, the band's edge: the epsilon keeps float rounding from failing it
-                const EPS = 1e-6;
+                // main's 9cf760ecb: line 1.65 (23.1px at 14px, the band is ±0.2 for float rounding) and no tracking, which
+                // computes as the keyword `normal` (a `0px` would be the same)
+                const noTracking = got.root?.spacing === "normal" || px(got.root?.spacing) === 0;
                 rec(
-                    `${name}: prose computes 14px with line-height 20.7-21.3px (1.5), a reply heading 15px weight 600, [data-chat-conversation] letter-spacing -0.14px (±0.02), a user bubble radius 16px`,
-                    got.para?.size === "14px" && line >= 20.7 && line <= 21.3 && got.heading?.size === "15px" && Number(got.heading?.weight) === 600 &&
-                        Math.abs(spacing + 0.14) <= 0.02 + EPS && got.bubble?.radius === "16px",
+                    `${name}: prose computes 14px with line-height 22.9-23.3px (1.65), a reply heading 15px weight 600, [data-chat-conversation] letter-spacing normal (no tracking), a user bubble radius 16px`,
+                    got.para?.size === "14px" && line >= 22.9 && line <= 23.3 && got.heading?.size === "15px" && Number(got.heading?.weight) === 600 &&
+                        noTracking && got.bubble?.radius === "16px",
                     got
                 );
             });

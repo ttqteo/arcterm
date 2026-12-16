@@ -6,8 +6,9 @@
 // opened from code). Title and the count waiting for Jarvis on one line, the window's picture beside the "Chuyện gì
 // sai?" text box, one line saying what goes with the report, then Huỷ and Gửi. Under the picture, Khoanh vùng lays the
 // picture over the whole window to drag a rectangle on (RegionPicker, the canvas bug-report's Region boards); the box
-// stays mounted, hidden, so its text and focus come back as they were. Mounted once in the always-mounted shell
-// (cockpit-root.tsx); Ctrl+Alt+R and the palette's "Báo lỗi arcterm" open it through bugreportstore.ts.
+// stays mounted, hidden, so its text comes back as it was, and the text box takes the focus back (hiding drops it).
+// Mounted once in the always-mounted shell (cockpit-root.tsx); Ctrl+Alt+R and the palette's "Báo lỗi arcterm" open it
+// through bugreportstore.ts.
 
 import { takeModalFocus } from "@/app/modals/modalfocus";
 import { isTopModal, registerModal } from "@/app/modals/modalstack";
@@ -237,6 +238,8 @@ function RegionPicker({ url, image }: { url: string; image: Size }) {
 
 function OpenBox({ box }: { box: BugReportOpen }) {
     const panelRef = useRef<HTMLDivElement>(null);
+    const textRef = useRef<HTMLTextAreaElement>(null);
+    const wasSelecting = useRef(false);
     const url = useObjectUrl(box.capture);
     const boxId = useId();
     const [place, setPlace] = useState(boxPlace);
@@ -253,6 +256,16 @@ function OpenBox({ box }: { box: BugReportOpen }) {
             restore();
         };
     }, [boxId]);
+
+    // The picker hides the box (display: none), which drops the focus its text box held to <body>, and showing the box
+    // again does not give it back: Ctrl+Enter only counts from inside the box, and typed keys would land on nothing.
+    // So the text box takes the focus as the picker closes, by Enter or Esc.
+    useEffect(() => {
+        if (wasSelecting.current && !box.selecting) {
+            textRef.current?.focus();
+        }
+        wasSelecting.current = box.selecting;
+    }, [box.selecting]);
 
     // Esc from anywhere, Ctrl+Enter from the box: on window capture, ahead of a focused terminal, which stops Escape
     // and Enter from reaching a bubble listener (modalfocus.ts). Only the topmost modal answers, so a palette opened over
@@ -316,6 +329,7 @@ function OpenBox({ box }: { box: BugReportOpen }) {
                         <label className="flex flex-col gap-1 text-[12px] text-secondary">
                             Chuyện gì sai?
                             <textarea
+                                ref={textRef}
                                 data-bug-report-text=""
                                 autoFocus
                                 rows={3}

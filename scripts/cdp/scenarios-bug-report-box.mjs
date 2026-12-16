@@ -338,6 +338,9 @@ const bugReportBoxScenario = () => ({
         const dpr = await h.ev(`devicePixelRatio`);
         const thumbRegion = await h.ev(`${BOX}?.querySelector('[data-bug-report-region]')?.getAttribute('data-bug-report-region') ?? null`);
         const marked = await h.ev(`!!${BOX}?.querySelector('[data-bug-report-region-again]') && !!${BOX}?.querySelector('[data-bug-report-region-clear]')`);
+        // hiding the box for the picker dropped the text box's focus; the box gives it back, so what is typed next and Ctrl+Enter
+        // (which only counts from inside the box) land in it
+        const textFocused7 = await waitFor(h, `document.activeElement === ${BOX}?.querySelector('[data-bug-report-text]')`, 2000);
         await h.shot("cdp-shots/bug-report-box-7-region-marked.png");
         const typed7 = `${TAG} a framed region`;
         await h.ev(setText(typed7));
@@ -350,7 +353,7 @@ const bugReportBoxScenario = () => ({
         const wantW = Math.round(300 * dpr);
         const wantH = Math.round(80 * dpr);
         rec(
-            "7. Khoanh vùng: the button under the thumb lays the picture over the window with the box hidden, a drag frames 300 × 80, Enter brings the box back with the region in the thumb and Khoanh lại / Bỏ vùng, and the saved report keeps the region in the picture's pixels with its screen.png",
+            "7. Khoanh vùng: the button under the thumb lays the picture over the window with the box hidden, a drag frames 300 × 80, Enter brings the box back with the region in the thumb, Khoanh lại / Bỏ vùng and the text box focused, and Ctrl+Enter on a typed text saves it, the saved report keeping the region in the picture's pixels with its screen.png",
             shown7 &&
                 startShown &&
                 picker &&
@@ -359,6 +362,7 @@ const bugReportBoxScenario = () => ({
                 back &&
                 thumbRegion === `${wantW}x${wantH}` &&
                 marked &&
+                textFocused7 &&
                 closed7 &&
                 saved7 != null &&
                 saved7.hasscreen === true &&
@@ -375,6 +379,7 @@ const bugReportBoxScenario = () => ({
                 dpr,
                 thumbRegion,
                 marked,
+                textFocused7,
                 closed7,
                 saved: saved7 && { id: saved7.id, hasscreen: saved7.hasscreen, region: saved7.region },
             })

@@ -45,6 +45,11 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - A cancelled run counts only the tasks it finished: one cancelled before any work reads 0/7 with a dim strip, not 7/7.
+- After you frame a region in the bug box (Báo lỗi arcterm), the text box has the focus again, so typing and Ctrl+Enter
+  work without a click.
+- Closing the palette or a dialog opened over Chat's message box puts the cursor back where it was, so a `/` menu you
+  had open comes back instead of staying shut.
+- New agent's agent chips wear the Christmas hat again while the Christmas decor shows.
 - Cancelling a run also closes its plan reviewer and final verifier, and a lead that had no tasks yet; their rows used
   to stay under the cancelled run.
 
