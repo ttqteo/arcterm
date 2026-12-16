@@ -2,19 +2,10 @@
 // (pkg/orchestrate/finalshots.go). final-verify.mjs does it once the run ends; verify.mjs does it after each scenario
 // as well when it is given the dir (ARC_VERIFY_OUT), so a Final the engine kills at its time limit still leaves the
 // scenarios it finished, and which ones it never reached.
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const SHOTS_DIR = "cdp-shots";
-
-// Removes the tree's shots dir (cdp-shots/, gitignored output of verify.mjs) before a Final's run starts it, so the dir
-// publishShots reads afterwards holds only this run's shots, or does not exist. Nothing cleared it before: a Final whose
-// scenarios never ran (verify.mjs died on attach) published the dir an earlier run left, and the engine read that run's
-// steps as this one's. An absent dir is not an error; any other failure throws, since the Final could not then tell
-// which shots are its own. A few retries, as on windows a viewer or a scanner can hold a png for a moment.
-export function clearShots(shotsDir, remove = rmSync) {
-    remove(shotsDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
-}
 
 // verify.mjs's manifest lists files relative to cdp-shots/; the engine reads them relative to ARC_FINAL_OUT, where
 // the copied dir keeps its name
@@ -67,4 +58,25 @@ export function writeFinalManifest(shotsDir, out) {
 export function publishShots(shotsDir, out) {
     copyRunShots(shotsDir, out);
     writeFinalManifest(shotsDir, out);
+}
+
+// Empties the tree's shots folder before a Final's verify.mjs runs. verify.mjs writes there and leaves it, so one that died
+// before its first write (an attach that found no page) left the last round's manifest in the tree, and the copy above
+// published it as this round's result: run e690b339's Final round 2 ran no scenario and reported round 1's failure.
+// Best-effort: a file it cannot remove is left, and freshShots below keeps it from being published.
+export function clearRunShots(shotsDir) {
+    try {
+        rmSync(shotsDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    } catch (e) {
+        console.log(`could not empty ${shotsDir} before the run: ${e.message}`);
+    }
+}
+
+// whether verify.mjs wrote its manifest at or after sinceMs, this run's start: only then are the folder's shots this run's
+export function freshShots(shotsDir, sinceMs) {
+    try {
+        return statSync(join(shotsDir, "shots.json")).mtimeMs >= sinceMs;
+    } catch {
+        return false;
+    }
 }

@@ -7,7 +7,14 @@ vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: { GetConsumersCommand: vi.f
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
 import { globalStore } from "@/app/store/jotaiStore";
-import { consumersOpenAtom, consumersReadingAtom, loadConsumers, toggleConsumers } from "./consumersstore";
+import {
+    consumersOpenAtom,
+    consumersOpenerAtom,
+    consumersReadingAtom,
+    loadConsumers,
+    openConsumers,
+    toggleConsumers,
+} from "./consumersstore";
 
 const reading: CommandGetConsumersRtnData = {
     totalbytes: 8,
@@ -52,5 +59,19 @@ describe("toggleConsumers", () => {
         expect(globalStore.get(consumersOpenAtom)).toBe("tokens");
         toggleConsumers("ram");
         expect(globalStore.get(consumersOpenAtom)).toBeNull();
+    });
+});
+
+describe("openConsumers", () => {
+    beforeEach(() => globalStore.set(consumersOpenAtom, null));
+
+    it("opens hanging from its opener, and a second open keeps it open and moves it", () => {
+        const bar = {} as Element;
+        openConsumers("tokens", bar);
+        expect(globalStore.get(consumersOpenAtom)).toBe("tokens");
+        expect(globalStore.get(consumersOpenerAtom)).toBe(bar);
+        openConsumers("ram", null);
+        expect(globalStore.get(consumersOpenAtom)).toBe("ram");
+        expect(globalStore.get(consumersOpenerAtom)).toBeNull();
     });
 });

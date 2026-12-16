@@ -312,6 +312,10 @@ over with `wsh jarvis dag submit --plan`) follow `jarvis.PlanFormat` (`pkg/jarvi
   Tauri's modules swapped for the stand-ins in `frontend/tauri/browsershim/`). A scenario marked `host: true` drives
   the Tauri host itself and is skipped there, which ends that Final unverified; WebKit-only behaviour stays a hand
   check. Don't add a `uname -s` guard to a Final.
+  On Windows the Final app's window opens off screen and out of the taskbar (`ARC_WINDOW_OFFSCREEN`,
+  `src-tauri/src/offscreen.rs`), at the config's 1440x900, so it never covers the person's work; CDP shoots it there.
+  `ARC_FINAL_SHOW_WINDOW=1` puts it on a screen to watch a run. Windows a scenario opens itself (Sidecar, a file
+  window) still open on a screen.
   A covered or minimized window can stop the page drawing, so every screenshot waits out its 30 s limit
   (`CDP_SHOT_TIMEOUT_MS`): `verify.mjs` measures the frame rate before the first scenario and after a shot times out,
   and under 10 frames a second it stops with that reason, unverified (`scripts/cdp/drawrate.mjs`). It saves its

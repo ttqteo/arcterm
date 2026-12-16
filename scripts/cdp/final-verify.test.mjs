@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -22,10 +22,11 @@ import {
     EXIT_UNVERIFIED,
     acquireBuildSlot,
     buildLockPath,
-    clearOldShots,
+    failedLastRound,
     finalManifest,
     finalOutDir,
     copyRunShots,
+    finalAppEnv,
     finalMode,
     hostOnlyScenarios,
     inUse,
@@ -39,7 +40,6 @@ import {
     verifyEnv,
     writeFinalManifest,
 } from "./final-verify.mjs";
-import { clearShots, publishShots } from "./finalshots.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./final-verify.mjs", import.meta.url));
@@ -68,7 +68,10 @@ const close = (srv) => new Promise((r) => srv.close(r));
 // that gives blockId reports, and it reports to the wsh stand-in of its own env
 function run(env, timeout = 30_000, { args = [], files = {}, blockId } = {}) {
     const cwd = mkdtempSync(join(tmpdir(), "final-cwd-"));
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(cwd, name), text);
+    for (const [name, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(cwd, name)), { recursive: true });
+        writeFileSync(join(cwd, name), text);
+    }
     env = { ...env };
     for (const key of ["WAVETERM_BLOCKID", "ARC_VERIFY_RUNID", "ARC_VERIFY_COMMAND"]) delete env[key];
     if (blockId) env.WAVETERM_BLOCKID = blockId;
@@ -295,6 +298,62 @@ setInterval(() => {}, 1000);
         }
     }, 60_000);
 
+    // stands in for the dev app: serves CDP's /json/list on the port the stage gave it, listing pages (a JSON array)
+    function fakeCdpApp(dir, pages) {
+        const file = join(dir, "fake-cdp-app.cjs");
+        writeFileSync(
+            file,
+            `const port = Number(/--remote-debugging-port=(\\d+)/.exec(process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS)[1]);
+require("http").createServer((req, res) => res.end(${JSON.stringify(JSON.stringify(pages))})).listen(port, "127.0.0.1");
+`
+        );
+        return file;
+    }
+
+    // CDP answers before WebView2 lists the main page; verify.mjs attaching then threw "no arcterm page" (run e690b339)
+    it("waits for the app's main page, not only for CDP to answer", async () => {
+        dir = mkdtempSync(join(tmpdir(), "final-verify-"));
+        const fakeDev = fakeCdpApp(dir, [{ type: "page", url: "about:blank" }]);
+        const r = await run({
+            ...process.env,
+            LOCALAPPDATA: join(dir, "localappdata"),
+            ARC_FINAL_OUT: join(dir, "out"),
+            ARC_FINAL_BOOT_MS: "3000",
+            ARC_FINAL_DEV_CMD: `node "${fakeDev}"`,
+            ARC_FINAL_VITE_PORT: String(await freePort()),
+            ARC_FINAL_BROWSER: "0",
+        });
+        expect(r.code).toBe(EXIT_UNVERIFIED);
+        expect(r.last).toMatch(/^dev app did not answer on :\d+$/);
+    }, 30_000);
+
+    // run e690b339's Final round 2: verify.mjs threw before its first write, and the cdp-shots/ round 1 left in the tree
+    // was published as round 2's result, its failed step with it
+    it("is unverified when verify.mjs ran no scenario, and never publishes the shots an earlier run left", async () => {
+        dir = mkdtempSync(join(tmpdir(), "final-verify-"));
+        const out = join(dir, "out");
+        // listed, so the stage runs verify.mjs, whose attach then fails on the socket nothing serves
+        const fakeDev = fakeCdpApp(dir, [{ type: "page", url: "http://localhost:5175/", webSocketDebuggerUrl: "ws://127.0.0.1:9/page" }]);
+        const stale = [{ name: "chat-calm-work", files: ["chat-calm-work.png"], steps: [{ step: "8. stale", state: "fail" }] }];
+        const r = await run(
+            {
+                ...process.env,
+                LOCALAPPDATA: join(dir, "localappdata"),
+                ARC_FINAL_OUT: out,
+                ARC_FINAL_BOOT_MS: "10000",
+                ARC_FINAL_DEV_CMD: `node "${fakeDev}"`,
+                ARC_FINAL_VITE_PORT: String(await freePort()),
+                ARC_FINAL_BROWSER: "0",
+            },
+            60_000,
+            { files: { "cdp-shots/shots.json": JSON.stringify(stale), "cdp-shots/chat-calm-work.png": "old" } }
+        );
+        expect(r.code).toBe(EXIT_UNVERIFIED);
+        expect(r.last).toMatch(/^verify\.mjs ended \(exit \d+\) before it ran a scenario/);
+        expect(existsSync(join(out, "shots.json"))).toBe(false);
+        expect(existsSync(join(out, "cdp-shots"))).toBe(false);
+    }, 60_000);
+
     // a dev app is running on the vite port most of the time here: the final one takes another port, and builds
     // and stores everything where the running one cannot see it
     it("starts the dev app on its own vite port, target dir, store and no global install", async () => {
@@ -504,6 +563,21 @@ describe("finalMode", () => {
         expect(finalMode("linux", {})).toBe("browser");
         expect(finalMode("darwin", { ARC_FINAL_BROWSER: "0" })).toBe("tauri");
         expect(finalMode("win32", { ARC_FINAL_BROWSER: "1" })).toBe("browser");
+    });
+});
+
+describe("finalAppEnv", () => {
+    const base = { port: 9230, profile: "P", target: "T" };
+    it("opens the Tauri app's window off screen, with its page kept shown", () => {
+        const env = finalAppEnv({ ...base, env: {} });
+        expect(env.ARC_WINDOW_OFFSCREEN).toBe("1");
+        expect(env.ARC_KEEP_PAGE_SHOWN).toBe("1");
+        expect(env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toContain("--remote-debugging-port=9230");
+        expect(env.WEBVIEW2_USER_DATA_FOLDER).toBe("P");
+        expect(env.CARGO_TARGET_DIR).toBe("T");
+    });
+    it("puts it on a screen when ARC_FINAL_SHOW_WINDOW=1", () => {
+        expect(finalAppEnv({ ...base, env: { ARC_FINAL_SHOW_WINDOW: "1" } }).ARC_WINDOW_OFFSCREEN).toBe("0");
     });
 });
 
@@ -835,6 +909,38 @@ describe("sweepStaleStores", () => {
     });
 });
 
+describe("failedLastRound", () => {
+    let dir;
+    afterEach(() => {
+        if (dir) rmSync(dir, { recursive: true, force: true });
+        dir = undefined;
+    });
+
+    // run e690b339 reran all five scenarios, 55 steps, in its fix round for the one step that had failed
+    it("names this Final's scenarios that failed in the round before, in this Final's order", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-prev-"));
+        const prev = join(dir, "shots.json");
+        writeFileSync(
+            prev,
+            JSON.stringify([
+                { name: "chat-calm-work", files: [], steps: [{ step: "8. place kept", state: "fail" }] },
+                { name: "study-chat", files: [], steps: [{ step: "1", state: "pass" }] },
+                { name: "gone-from-the-plan", files: [], steps: [{ step: "1", state: "fail" }] },
+                { name: "launcher-resume", files: [], steps: [{ step: "the scenario threw", state: "fail" }] },
+            ])
+        );
+        expect(failedLastRound(prev, ["launcher-resume", "study-chat", "chat-calm-work"])).toEqual(["launcher-resume", "chat-calm-work"]);
+    });
+
+    it("names none in the first round or when the manifest cannot be read", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-prev-"));
+        expect(failedLastRound(undefined, ["a"])).toEqual([]);
+        expect(failedLastRound(join(dir, "missing.json"), ["a"])).toEqual([]);
+        writeFileSync(join(dir, "bad.json"), "{not json");
+        expect(failedLastRound(join(dir, "bad.json"), ["a"])).toEqual([]);
+    });
+});
+
 describe("finalManifest", () => {
     it("prefixes every file with cdp-shots/ and keeps the rest of the entry", () => {
         const steps = [{ step: "a", state: "pass" }];
@@ -934,77 +1040,5 @@ describe("copyRunShots", () => {
         copyRunShots(shots, out);
 
         expect(existsSync(join(out, "cdp-shots", "a.png"))).toBe(true);
-    });
-});
-
-// a Final whose scenarios never ran (the app's page not listed yet, so verify.mjs died on attach) published the tree's
-// cdp-shots/ all the same: an earlier run's, byte for byte, which the engine read as this run's steps
-describe("clearShots", () => {
-    let dir;
-    afterEach(() => {
-        if (dir) rmSync(dir, { recursive: true, force: true });
-        dir = undefined;
-    });
-
-    it("removes an earlier run's manifest and images, so publishing then finds nothing of them", () => {
-        dir = mkdtempSync(join(tmpdir(), "final-clear-"));
-        const shots = join(dir, "cdp-shots");
-        const out = join(dir, "out");
-        mkdirSync(join(shots, "nested"), { recursive: true });
-        mkdirSync(out);
-        for (const f of ["runs.png", "nested/open.png", "index.html"]) writeFileSync(join(shots, f), f);
-        writeFileSync(join(shots, "shots.json"), JSON.stringify([{ name: "runs", files: ["runs.png", "nested/open.png"], steps: [] }]));
-
-        clearShots(shots);
-
-        expect(existsSync(shots)).toBe(false);
-        // this run's own shots land in a fresh dir, and only they are published
-        mkdirSync(shots);
-        writeFileSync(join(shots, "new.png"), "new");
-        writeFileSync(join(shots, "shots.json"), JSON.stringify([{ name: "chat", files: ["new.png"], steps: [] }]));
-        publishShots(shots, out);
-        expect(JSON.parse(readFileSync(join(out, "shots.json"), "utf8"))).toEqual([{ name: "chat", files: ["cdp-shots/new.png"], steps: [] }]);
-        expect(existsSync(join(out, "cdp-shots", "new.png"))).toBe(true);
-        expect(existsSync(join(out, "cdp-shots", "runs.png"))).toBe(false);
-        expect(existsSync(join(out, "cdp-shots", "nested"))).toBe(false);
-    });
-
-    it("does nothing when the dir is absent, and does not make it", () => {
-        dir = mkdtempSync(join(tmpdir(), "final-clear-"));
-        const shots = join(dir, "cdp-shots");
-
-        expect(() => clearShots(shots)).not.toThrow();
-        expect(existsSync(shots)).toBe(false);
-    });
-
-    it("leaves what is beside the dir alone", () => {
-        dir = mkdtempSync(join(tmpdir(), "final-clear-"));
-        const shots = join(dir, "cdp-shots");
-        mkdirSync(shots);
-        writeFileSync(join(shots, "a.png"), "a");
-        writeFileSync(join(dir, "keep.txt"), "x");
-
-        clearShots(shots);
-
-        expect(readFileSync(join(dir, "keep.txt"), "utf8")).toBe("x");
-    });
-});
-
-describe("clearOldShots", () => {
-    it("is null once the dir is cleared", () => {
-        const cleared = [];
-        expect(clearOldShots("cdp-shots", (d) => cleared.push(d))).toBeNull();
-        expect(cleared).toEqual(["cdp-shots"]);
-    });
-
-    // the Final then ends unverified with this as its reason: it cannot tell which shots are its own, and neither carries on
-    // with old ones nor hides the error
-    it("says why when the dir cannot be removed, naming the dir and the error", () => {
-        const why = clearOldShots("cdp-shots", () => {
-            throw Object.assign(new Error("EBUSY: resource busy or locked, rmdir 'cdp-shots'"), { code: "EBUSY" });
-        });
-        expect(why).toContain(resolve("cdp-shots"));
-        expect(why).toContain("EBUSY: resource busy or locked");
-        expect(why).toMatch(/this run's shots could not be told from an earlier run's and no scenario ran$/);
     });
 });

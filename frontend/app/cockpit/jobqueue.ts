@@ -202,6 +202,18 @@ export function longWait(d: JobQueueData, now: number): boolean {
     return d.jobs.some((j) => !j.running && now - j.queuedts > LONG_WAIT_MS);
 }
 
+/** Whether the Jobs chip warns: a job waited past LONG_WAIT_MS, or only bypasses ran. Never while the queue is held or a
+ * Protect job runs: either keeps every queued job waiting on purpose, and that is not a stuck queue. */
+export function queueWarns(d: JobQueueData, now: number): boolean {
+    return !queueHeld(d) && protectedJob(d) == null && (longWait(d, now) || bypassOnly(d, now));
+}
+
+/** How long the queue's oldest waiting job has waited at `now`, in ms; null when none waits. */
+export function oldestWait(d: JobQueueData, now: number): number | null {
+    const waits = d.jobs.filter((j) => !j.running).map((j) => now - j.queuedts);
+    return waits.length > 0 ? Math.max(...waits) : null;
+}
+
 /** "20s", "2m 14s", "1h 2m": the two largest units, nothing below a second. */
 export function formatElapsed(ms: number): string {
     const total = Math.max(0, Math.floor(ms / 1000));

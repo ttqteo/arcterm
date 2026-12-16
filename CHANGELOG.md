@@ -35,12 +35,32 @@ and a picture given to a line that is not big.
 
 ### Changed
 
-- Copy id sits in an agent's right-click menu itself, no longer under More.
+- In a narrow window the app bar hides the job and usage chips, and shows one only when something needs you: low RAM, a stuck job, a plan past 85% or Arc running hot. Open them any time from the palette: Usage & RAM, Jobs. <!-- try: palette -->
+- A run's fix round runs the Final scenarios that failed last time first, and stops there if one fails again, so a
+  failed fix shows in about a minute instead of after every scenario.
 
 ### Fixed
 
-- Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
+- The Diff surface's commit list shows when a commit was written, as other git tools do: a rebased commit no longer
+  reads "20m" for a week-old change.
+- A run's Final no longer reports the last round's failed step again when its scenarios could not start: it comes back
+  unverified, with the reason.
 - Coming back to the Agent surface after turns ended there, Chat opens at the first of them under the new-turns rule and counts them all; it used to open at a turn you had already read and count one too few.
+
+## 1.18.35 — 2026-12-16
+
+### Changed
+
+- Copy id sits in an agent's right-click menu itself, no longer under More.
+- With Focus read on, the mouse wheel and trackpad scroll freely again: the lit blocks follow the reading line as you
+  scroll and stay where you stop. J and K still step one block.
+- Focus read lights a band, not a fixed count of blocks: drag the bar in the gutter by its ends to make the band taller
+  or shorter, or by its middle to move it. Every block inside the band is lit. The ×1 to ×5 button is gone.
+
+### Fixed
+
+- The folded Agent list in By work shows its blocks again: the card lists agents under each block's name, and the dots leave a gap between blocks.
+- Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
 - Chat comes back to where you were in a turn you had read only part way for agents whose transcripts carry no record ids (Pi, Codex and others, or an older Claude session), instead of jumping back up to that turn each time.
 - Pressing a judge round's first line over Chat's pinned band scrolls to the turn's folded line when the reply it names is folded away, instead of an unrelated spot.
 

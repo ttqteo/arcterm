@@ -6,7 +6,7 @@ import { ALL_PROJECTS, HOME_PROJECT, type ProjectTreeRow } from "./agentsidebarm
 import type { AgentVM } from "./agentsviewmodel";
 import { buildAgentTree } from "./agenttreemodel";
 import { sidebarRows } from "./flatlist";
-import { peekGroups, peekShown, peekStripItems } from "./treepeekmodel";
+import { peekGroups, peekShown, peekStripItems, TERMINALS_GROUP } from "./treepeekmodel";
 
 function vm(id: string, over: Partial<AgentVM> = {}): AgentVM {
     return { id, name: `name ${id}`, task: "", state: "idle", ...over };
@@ -302,6 +302,69 @@ describe("peekGroups with a board", () => {
         const items = peekStripItems(peekGroups(rows, byIdOf([vm("b"), vm("c")]), nameOf));
         expect(items.map((i) => i.key)).toEqual(["b", "c", "board:p/b1"]);
         expect(items[2].dots).toEqual([{ id: "board:p/b1", dot: "idle", gapBefore: false, board: "p/b1" }]);
+    });
+});
+
+describe("peekGroups in By work", () => {
+    type Block = NonNullable<Extract<ProjectTreeRow, { kind: "divider" }>["block"]>;
+    const div = (block?: Partial<Block>, blockDepth?: number): ProjectTreeRow => ({
+        kind: "divider",
+        project: "",
+        ...(block != null ? { block: { key: "k", label: "L", count: 1, source: "effort", ...block } } : {}),
+        ...(blockDepth != null ? { blockDepth } : {}),
+    });
+
+    it("opens a group per block, named as the block, with the pinned agents first and the terminals last", () => {
+        const [p, a, b, c, t] = [vm("p"), vm("a"), vm("b"), vm("c"), vm("t", { kind: "terminal" })];
+        const rows = [
+            parent(p, "x"),
+            div({ key: "effort:e1", label: "Initiative One", count: 1 }),
+            parent(a, "x"),
+            div({ key: "label:Docs", label: "Docs", count: 1, source: "model" }, 1),
+            parent(b, "x"),
+            div({ key: "*other", label: "Other", count: 1, source: "other" }),
+            parent(c, "x"),
+            div(),
+            terminal(t, "x"),
+        ];
+        const groups = peekGroups(rows, byIdOf([p, a, b, c, t]), nameOf);
+        expect(groups.map((g) => [g.label, g.block, g.depth, g.rows.map((r) => [r.id, r.digit])])).toEqual([
+            ["", undefined, undefined, [["p", 1]]],
+            ["Initiative One", "effort:e1", undefined, [["a", 2]]],
+            ["Docs", "label:Docs", 1, [["b", 3]]],
+            ["Other", "*other", undefined, [["c", 4]]],
+            ["Terminals", TERMINALS_GROUP, undefined, [["t", 5]]],
+        ]);
+        // and the strip leaves a gap where each block starts
+        expect(peekStripItems(groups).map((i) => i.gapBefore)).toEqual([false, true, true, true, true]);
+    });
+
+    it("keeps a folded block as a header with its count, over the rows its fold keeps", () => {
+        const a = vm("a", { state: "asking" });
+        const rows = [
+            div({ key: "effort:e1", label: "One", count: 3, folded: true }),
+            parent(a, "x"),
+            div({ folded: true, key: "e2", count: 2 }),
+        ];
+        const groups = peekGroups(rows, byIdOf([a]), nameOf);
+        expect(groups.map((g) => [g.block, g.folded, g.rows.map((r) => r.id)])).toEqual([
+            ["effort:e1", { count: 3, attn: 0 }, ["a"]],
+            ["e2", { count: 2, attn: 0 }, []],
+        ]);
+    });
+
+    it("draws no group for another machine's block, nor for a divider inside a folder (By project)", () => {
+        const [a, t] = [vm("a"), vm("t", { kind: "terminal" })];
+        const rows = [
+            group("p"),
+            parent(a, "p"),
+            div({ key: "*boards", label: "Boards", source: "boards" }),
+            div(),
+            terminal(t, "p"),
+        ];
+        expect(peekGroups(rows, byIdOf([a, t]), nameOf).map((g) => [g.project, g.rows.length])).toEqual([["p", 2]]);
+        const machine = [parent(a, "x"), div({ key: "m", source: "machine" })];
+        expect(peekGroups(machine, byIdOf([a]), nameOf)).toHaveLength(1);
     });
 });
 

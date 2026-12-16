@@ -1132,9 +1132,12 @@ type HistoryCommit struct {
 	Parents []string `json:"parents"`
 	Author  string   `json:"author"`
 	Email   string   `json:"email"`
-	Ts      int64    `json:"ts"`
-	Subject string   `json:"subject"`
-	Refs    []string `json:"refs,omitempty"`
+	Ts      int64    `json:"ts"` // commit time (unix ms): the walk's order, and what "new since" checks read
+	// author time (unix ms), what a row shows: a rebase or cherry-pick resets the commit time to now, so a week-old
+	// commit replayed onto a branch would read "20m" by Ts. Git GUIs show this one.
+	AuthorTs int64    `json:"authorts,omitempty"`
+	Subject  string   `json:"subject"`
+	Refs     []string `json:"refs,omitempty"`
 }
 
 // HistoryOpts scopes a history walk. Zero value = the default-limit walk from HEAD across all refs.
@@ -1184,7 +1187,7 @@ func HistoryLog(ctx context.Context, cwd string, opts HistoryOpts) (*History, er
 	// (frontend historyrows.ts) keys off. Labels are stripped back to the short name there.
 	args := []string{"log", "--date-order", "--no-color", "--decorate=full",
 		// git's %x escapes rather than the raw bytes, so a failure's command reads cleanly in the panel
-		"--pretty=format:%H%x1f%P%x1f%an%x1f%ae%x1f%ct%x1f%D%x1f%s%x1e",
+		"--pretty=format:%H%x1f%P%x1f%an%x1f%ae%x1f%ct%x1f%D%x1f%s%x1f%at%x1e",
 		"--max-count=" + strconv.Itoa(limit)}
 	if opts.Skip > 0 {
 		args = append(args, "--skip="+strconv.Itoa(opts.Skip))
@@ -1233,14 +1236,22 @@ func parseHistory(out string) []HistoryCommit {
 			continue
 		}
 		secs, _ := strconv.ParseInt(strings.TrimSpace(f[4]), 10, 64)
+		// %at goes after %s so a subject holding the separator still leaves it last; missing, it falls back to Ts
+		authorSecs := secs
+		if len(f) >= 8 {
+			if a, err := strconv.ParseInt(strings.TrimSpace(f[len(f)-1]), 10, 64); err == nil {
+				authorSecs = a
+			}
+		}
 		commits = append(commits, HistoryCommit{
-			Hash:    f[0],
-			Parents: strings.Fields(f[1]),
-			Author:  f[2],
-			Email:   f[3],
-			Ts:      secs * 1000,
-			Refs:    parseDecoration(f[5]),
-			Subject: f[6],
+			Hash:     f[0],
+			Parents:  strings.Fields(f[1]),
+			Author:   f[2],
+			Email:    f[3],
+			Ts:       secs * 1000,
+			AuthorTs: authorSecs * 1000,
+			Refs:     parseDecoration(f[5]),
+			Subject:  f[6],
 		})
 	}
 	return commits

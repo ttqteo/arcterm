@@ -3,8 +3,16 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    anchorOf,
     atEnd,
+    BAND_AT,
+    BAND_BOTTOM,
+    BAND_MIN_PX,
+    bandPx,
+    bandTop,
+    clampBand,
     clampLineAt,
+    dragBand,
     FOCUS_READ_KEEP,
     focusReadEscapeTarget,
     GLIDE_LAND,
@@ -14,31 +22,18 @@ import {
     LINE_AT,
     LINE_MAX,
     LINE_MIN,
-    lineAtFromPointer,
     lineOffset,
     litAt,
     litGroup,
-    nearestAt,
+    litIn,
     nearOf,
-    nextFocusReadSize,
+    parseBandHeight,
     parseFocusReadIds,
-    parseFocusReadSize,
     parseLineAt,
     scrollTopFor,
-    SETTLE_MAX,
-    settleTo,
     stepFrom,
-    tickTop,
     TOP_ABOVE,
-    WHEEL_GAP_MS,
-    WHEEL_IDLE,
-    WHEEL_STEP_PX,
-    wheelDeltaPx,
-    wheelInput,
-    wheelNotch,
-    wheelPass,
     withFocusRead,
-    type WheelGesture,
 } from "./chatfocusread";
 
 // three blocks with 20px gaps: 0-100, 120-160, 180-600
@@ -64,18 +59,6 @@ describe("litAt", () => {
     });
     it("is -1 with no blocks", () => {
         expect(litAt([], 10)).toBe(-1);
-    });
-});
-
-describe("nearestAt", () => {
-    it("is the crossed block, else the closer side of the gap", () => {
-        expect(nearestAt(SPANS, 140)).toBe(1);
-        expect(nearestAt(SPANS, 104)).toBe(0);
-        expect(nearestAt(SPANS, 116)).toBe(1);
-        // a tie goes to the block below
-        expect(nearestAt(SPANS, 110)).toBe(1);
-        expect(nearestAt(SPANS, 900)).toBe(2);
-        expect(nearestAt([], 10)).toBe(-1);
     });
 });
 
@@ -146,25 +129,25 @@ describe("litGroup", () => {
     });
 });
 
-describe("stepFrom with a group", () => {
+describe("stepFrom near the ends", () => {
     it("slides the group one block on and back", () => {
-        expect(stepFrom(2, 1, 10, 3)).toBe(3);
-        expect(stepFrom(5, -1, 10, 3)).toBe(4);
+        expect(stepFrom(2, 1, 10)).toBe(3);
+        expect(stepFrom(5, -1, 10)).toBe(4);
     });
     it("goes back to the first block, and no further", () => {
-        expect(stepFrom(1, -1, 10, 3)).toBe(0);
-        expect(stepFrom(0, -1, 10, 3)).toBeNull();
+        expect(stepFrom(1, -1, 10)).toBe(0);
+        expect(stepFrom(0, -1, 10)).toBeNull();
     });
-    it("goes on past the group's end, shrinking it, to the last block alone, and no further", () => {
-        expect(stepFrom(7, 1, 10, 3)).toBe(8);
-        expect(stepFrom(8, 1, 10, 3)).toBe(9);
-        expect(stepFrom(9, 1, 10, 3)).toBeNull();
+    it("goes on to the last block alone, and no further", () => {
+        expect(stepFrom(7, 1, 10)).toBe(8);
+        expect(stepFrom(8, 1, 10)).toBe(9);
+        expect(stepFrom(9, 1, 10)).toBeNull();
         expect(litGroup(9, 10, 3)).toEqual([9]);
     });
     it("steps through a conversation shorter than the group too", () => {
-        expect(stepFrom(-1, 1, 2, 3)).toBe(0);
-        expect(stepFrom(0, 1, 2, 3)).toBe(1);
-        expect(stepFrom(1, 1, 2, 3)).toBeNull();
+        expect(stepFrom(-1, 1, 2)).toBe(0);
+        expect(stepFrom(0, 1, 2)).toBe(1);
+        expect(stepFrom(1, 1, 2)).toBeNull();
     });
 });
 
@@ -209,22 +192,6 @@ describe("glideStep", () => {
     });
 });
 
-describe("tickTop", () => {
-    const span = { top: 900, bottom: 960 };
-    it("rides the lit block: its top TOP_ABOVE down, a short block's middle", () => {
-        // 900 - 700 = 200 px down, plus TOP_ABOVE (12)
-        expect(tickTop(200, span, 700, 600)).toBe(212);
-        expect(tickTop(200, { top: 40, bottom: 50 }, 0, 600)).toBe(45);
-    });
-    it("stays inside the view", () => {
-        expect(tickTop(200, span, 0, 600)).toBe(600);
-        expect(tickTop(200, span, 2000, 600)).toBe(0);
-    });
-    it("stays on the line with nothing lit", () => {
-        expect(tickTop(200, null, 0, 600)).toBe(200);
-    });
-});
-
 describe("latestReplyStart", () => {
     it("is the first block after your last message", () => {
         expect(latestReplyStart(["you", "text", "you", "text", "code"])).toBe(3);
@@ -232,60 +199,6 @@ describe("latestReplyStart", () => {
     it("is none when nothing follows it, and the first block with no message of yours", () => {
         expect(latestReplyStart(["text", "you"])).toBe(-1);
         expect(latestReplyStart(["text", "text"])).toBe(0);
-    });
-});
-
-describe("focus read size", () => {
-    it("reads 1 to 5, else 3", () => {
-        expect(parseFocusReadSize("1")).toBe(1);
-        expect(parseFocusReadSize("2")).toBe(2);
-        expect(parseFocusReadSize("5")).toBe(5);
-        expect(parseFocusReadSize(null)).toBe(3);
-        expect(parseFocusReadSize("")).toBe(3);
-        expect(parseFocusReadSize("7")).toBe(3);
-        expect(parseFocusReadSize("x")).toBe(3);
-    });
-    it("cycles 1 to 5 and back to 1", () => {
-        expect(nextFocusReadSize(1)).toBe(2);
-        expect(nextFocusReadSize(3)).toBe(4);
-        expect(nextFocusReadSize(4)).toBe(5);
-        expect(nextFocusReadSize(5)).toBe(1);
-    });
-});
-
-describe("settleTo", () => {
-    // a 600px view (line at 200) over 2000px of content
-    const H = 600;
-    const TOTAL = 2000;
-    const spans = [
-        { top: 100, bottom: 160 },
-        { top: 200, bottom: 260 },
-        { top: 300, bottom: 1500 },
-        { top: 1520, bottom: 1580 },
-    ];
-    it("settles the block nearest the line onto it", () => {
-        // the line at content 230 crosses block 1, whose top should sit TOP_ABOVE above it
-        expect(settleTo(spans, 30, H, TOTAL)).toEqual({ index: 1, top: 200 - 200 + TOP_ABOVE });
-    });
-    it("does nothing when the block is already on the line", () => {
-        expect(settleTo(spans, TOP_ABOVE, H, TOTAL)).toBeNull();
-    });
-    it("does nothing at the scroller's end", () => {
-        expect(settleTo(spans, TOTAL - H, H, TOTAL)).toBeNull();
-        expect(settleTo(spans, TOTAL - H - 1, H, TOTAL)).toBeNull();
-    });
-    it("does nothing inside a tall block, far from its top", () => {
-        // the line at content 900 is 600px into block 2
-        const at = 700;
-        expect(Math.abs(scrollTopFor(spans[2], lineOffset(H), TOTAL - H) - at)).toBeGreaterThan(SETTLE_MAX);
-        expect(settleTo(spans, at, H, TOTAL)).toBeNull();
-    });
-    it("does nothing with no blocks", () => {
-        expect(settleTo([], 30, H, TOTAL)).toBeNull();
-    });
-    it("settles onto a line the reader moved", () => {
-        // the line at 0.1 of 600 is at 60: content 190 lies in the gap above block 1, nearer it than block 0
-        expect(settleTo(spans, 130, H, TOTAL, 0.1)).toEqual({ index: 1, top: 200 - 60 + TOP_ABOVE });
     });
 });
 
@@ -307,12 +220,79 @@ describe("the reading line's place", () => {
         expect(parseLineAt("")).toBe(LINE_AT);
         expect(parseLineAt("high")).toBe(LINE_AT);
     });
-    it("follows the pointer down the scroller", () => {
-        // a 600px scroller whose top is at 100 on screen
-        expect(lineAtFromPointer(220, 100, 600)).toBeCloseTo(0.2);
-        expect(lineAtFromPointer(90, 100, 600)).toBe(LINE_MIN);
-        expect(lineAtFromPointer(900, 100, 600)).toBe(LINE_MAX);
-        expect(lineAtFromPointer(300, 100, 0)).toBe(LINE_AT);
+});
+
+describe("the reading band", () => {
+    // blocks of 60px with 20px gaps: 0-60, 80-140, 160-220, 240-300, 320-380
+    const five = [0, 80, 160, 240, 320].map((top) => ({ top, bottom: top + 60 }));
+    it("lights the block on the line and each block whose first line reaches into the band", () => {
+        // a band from 100 to 260: block 1 on the line, block 2 inside, block 3 (top 240) reaches 20px in
+        expect(litIn(five, 100, 260)).toEqual({ first: 1, count: 3 });
+        // to 250: block 3 reaches only 10px in, under BAND_JOIN
+        expect(litIn(five, 100, 250)).toEqual({ first: 1, count: 2 });
+    });
+    it("lights one block for a band no taller than a line", () => {
+        expect(litIn(five, 100, 100 + BAND_MIN_PX)).toEqual({ first: 1, count: 1 });
+    });
+    it("lights the next block below when the line is in a gap, and stops at the last block", () => {
+        expect(litIn(five, 65, 100)).toEqual({ first: 1, count: 1 });
+        expect(litIn(five, 300, 2000)).toEqual({ first: 3, count: 2 });
+    });
+    it("lights none with no blocks", () => {
+        expect(litIn([], 0, 100)).toEqual({ first: -1, count: 0 });
+    });
+    it("is drawn at least BAND_MIN_PX tall", () => {
+        expect(bandPx(600, 0)).toBe(BAND_MIN_PX);
+        expect(bandPx(600, 0.25)).toBe(150);
+    });
+    it("puts the line TOP_ABOVE under a block's top, or a short block's middle", () => {
+        expect(anchorOf({ top: 100, bottom: 400 })).toBe(100 + TOP_ABOVE);
+        expect(anchorOf({ top: 100, bottom: 110 })).toBe(105);
+    });
+    it("sits at its anchor, kept inside the view", () => {
+        expect(bandTop(900, 700, 600)).toBe(200);
+        expect(bandTop(900, 0, 600)).toBe(600);
+        expect(bandTop(900, 2000, 600)).toBe(0);
+    });
+    it("stays in its bounds", () => {
+        expect(clampBand({ top: 0, height: 0.2 })).toEqual({ top: LINE_MIN, height: 0.2 });
+        const low = clampBand({ top: 0.7, height: 0.5 });
+        expect(low.top).toBe(0.7);
+        expect(low.height).toBeCloseTo(BAND_BOTTOM - 0.7);
+        expect(clampBand({ top: 0.3, height: -1 })).toEqual({ top: 0.3, height: 0 });
+        expect(clampBand({ top: 0.3, height: Number.NaN })).toEqual({ top: 0.3, height: BAND_AT });
+    });
+    it("reads back the stored height, or BAND_AT", () => {
+        expect(parseBandHeight("0.4")).toBe(0.4);
+        expect(parseBandHeight(null)).toBe(BAND_AT);
+        expect(parseBandHeight("")).toBe(BAND_AT);
+        expect(parseBandHeight("tall")).toBe(BAND_AT);
+        expect(parseBandHeight("-2")).toBe(0);
+    });
+    it("grows and shrinks from its bottom end, the top staying", () => {
+        const b = dragBand("bottom", { top: 0.3, height: 0.2 }, 0.1);
+        expect(b.top).toBe(0.3);
+        expect(b.height).toBeCloseTo(0.3);
+        expect(dragBand("bottom", { top: 0.3, height: 0.2 }, -0.5)).toEqual({ top: 0.3, height: 0 });
+        expect(dragBand("bottom", { top: 0.3, height: 0.2 }, 0.9).height).toBeCloseTo(BAND_BOTTOM - 0.3);
+    });
+    it("moves its top end and keeps its bottom", () => {
+        const b = dragBand("top", { top: 0.3, height: 0.2 }, -0.1);
+        expect(b.top).toBeCloseTo(0.2);
+        expect(b.top + b.height).toBeCloseTo(0.5);
+        // the top dragged past the bottom closes the band to a line there
+        const c = dragBand("top", { top: 0.3, height: 0.2 }, 0.3);
+        expect(c.top).toBeCloseTo(0.6);
+        expect(c.height).toBe(0);
+    });
+    it("moves whole from its middle, inside its bounds", () => {
+        const b = dragBand("move", { top: 0.3, height: 0.2 }, 0.1);
+        expect(b.top).toBeCloseTo(0.4);
+        expect(b.height).toBeCloseTo(0.2);
+        expect(dragBand("move", { top: 0.3, height: 0.2 }, -1)).toEqual({ top: LINE_MIN, height: 0.2 });
+        const low = dragBand("move", { top: 0.3, height: 0.2 }, 1);
+        expect(low.top).toBeCloseTo(BAND_BOTTOM - 0.2);
+        expect(low.height).toBeCloseTo(0.2);
     });
 });
 
@@ -380,119 +360,5 @@ describe("focusReadEscapeTarget", () => {
         let asked = false;
         focusReadEscapeTarget(null, "a1", [], () => ((asked = true), true));
         expect(asked).toBe(false);
-    });
-});
-
-// feeds wheel events [dy, ms] through one gesture state and returns what each did
-function wheel(events: [number, number][], start: WheelGesture = WHEEL_IDLE): string[] {
-    let g = start;
-    return events.map(([dy, t]) => {
-        const r = wheelInput(g, dy, t);
-        g = r.g;
-        return r.act === "step" ? `step${r.dir}` : r.act;
-    });
-}
-
-describe("wheelInput", () => {
-    it("steps once a gesture has travelled WHEEL_STEP_PX, the way it went", () => {
-        expect(
-            wheel([
-                [10, 0],
-                [10, 16],
-                [10, 32],
-            ])
-        ).toEqual(["hold", "hold", "step1"]);
-        expect(wheel([[-30, 0]])).toEqual(["step-1"]);
-    });
-    it("steps once for a whole trackpad swipe and its inertia", () => {
-        const swipe: [number, number][] = [4, 12, 30, 40, 35, 28, 20, 14, 9, 6, 4, 2, 1].map((dy, i) => [dy, i * 16]);
-        expect(wheel(swipe).filter((a) => a.startsWith("step"))).toEqual(["step1"]);
-    });
-    it("starts a new gesture after WHEEL_GAP_MS of quiet", () => {
-        expect(
-            wheel([
-                [40, 0],
-                [40, WHEEL_GAP_MS + 1],
-            ])
-        ).toEqual(["step1", "step1"]);
-        expect(
-            wheel([
-                [40, 0],
-                [40, WHEEL_GAP_MS - 1],
-            ])
-        ).toEqual(["step1", "hold"]);
-    });
-    it("re-arms on a fresh push inside a gesture, so a wheel spun on keeps stepping", () => {
-        expect(
-            wheel([
-                [100, 0],
-                [3, 16],
-                [100, 32],
-            ])
-        ).toEqual(["step1", "hold", "step1"]);
-    });
-    it("re-arms when the wheel turns the other way", () => {
-        expect(
-            wheel([
-                [40, 0],
-                [20, 16],
-                [-30, 32],
-            ])
-        ).toEqual(["step1", "hold", "step-1"]);
-    });
-    it("lets a gesture that could not step scroll freely to its end", () => {
-        const first = wheelInput(WHEEL_IDLE, 40, 0);
-        expect(first.act).toBe("step");
-        expect(
-            wheel(
-                [
-                    [20, 16],
-                    [10, 32],
-                ],
-                wheelPass(first.g)
-            )
-        ).toEqual(["pass", "pass"]);
-        expect(wheel([[40, 16 + WHEEL_GAP_MS]], wheelPass(first.g))).toEqual(["step1"]);
-    });
-    it("steps at every notch of a mouse wheel spun on, however close the notches come", () => {
-        let g = WHEEL_IDLE;
-        const acts = [0, 40, 80, 120, 160].map((t) => {
-            const r = wheelInput(g, -100, t, true);
-            g = r.g;
-            return r.act === "step" ? `step${r.dir}` : r.act;
-        });
-        expect(acts).toEqual(["step-1", "step-1", "step-1", "step-1", "step-1"]);
-    });
-    it("lets each notch at the end of the blocks try again, and pass when it cannot step", () => {
-        const first = wheelInput(WHEEL_IDLE, 100, 0, true);
-        expect(wheelInput(wheelPass(first.g), 100, 40, true).act).toBe("step");
-    });
-    it("needs WHEEL_STEP_PX for one step", () => {
-        expect(wheel([[WHEEL_STEP_PX - 1, 0]])).toEqual(["hold"]);
-    });
-});
-
-describe("wheelNotch", () => {
-    it("reads a line or page delta as a notch", () => {
-        expect(wheelNotch(1, 3, undefined)).toBe(true);
-        expect(wheelNotch(2, 1, undefined)).toBe(true);
-    });
-    it("reads a whole pixel delta with a whole number of notches as one", () => {
-        expect(wheelNotch(0, -100, 120)).toBe(true);
-        expect(wheelNotch(0, 200, -240)).toBe(true);
-    });
-    it("reads a trackpad's stream as no notch", () => {
-        expect(wheelNotch(0, 4.5, -5)).toBe(false);
-        expect(wheelNotch(0, 12, -14)).toBe(false);
-        expect(wheelNotch(0, 0, 0)).toBe(false);
-        expect(wheelNotch(0, 100, undefined)).toBe(false);
-    });
-});
-
-describe("wheelDeltaPx", () => {
-    it("turns line and page deltas into px", () => {
-        expect(wheelDeltaPx(3, 0, 500)).toBe(3);
-        expect(wheelDeltaPx(3, 1, 500)).toBe(48);
-        expect(wheelDeltaPx(-1, 2, 500)).toBe(-500);
     });
 });
