@@ -1,11 +1,12 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// chatwindow.ts against the chat-switch-back fixture (scripts/cdp/scenarios-chat-switch-back.mjs): 90 turns of a typed
-// question, 28 Read calls and a reply, every record with a uuid. The test replays the reads the app makes (the last 50
-// lines, the fill to 300, Show earlier as a read of the 10 turns before the window, the 2,000 lines kept on leaving, a
-// 2,000-line earlier read, an append) through the repo's own projectTranscript, chatItems and railtranscriptmodel, and
-// the render of chatconversation.tsx through the module: what the window draws is read off the same items the Chat has.
+// chatwindow.ts against a fixture like chat-switch-back's (scripts/cdp/scenarios-chat-switch-back.mjs has 100 turns, this
+// test builds its own with 90): turns of a typed question, 28 Read calls and a reply, every record with a uuid. The test
+// replays the reads the app makes (the last 50 lines, the fill to 300, Show earlier as a read of the 10 turns before the
+// window, the 2,000 lines kept on leaving, a 2,000-line earlier read, an append) through the repo's own projectTranscript,
+// chatItems and railtranscriptmodel, and the render of chatconversation.tsx through the module: what the window draws is
+// read off the same items the Chat has.
 
 import { describe, expect, it } from "vitest";
 import type { AgentEntry } from "./agentsviewmodel";

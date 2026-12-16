@@ -120,6 +120,7 @@ Round 1's Final passed 131 of 135 steps; round 2's 135 of 135; round 3's 136 of 
   entry, so a stretch open below the turn heading the view opens anew in another element, and the hold (which measures
   `scrollHeight`) can fall short by about its height: step 6's shot shows the view on turns 3–4 after the press, with
   turn 6 heading it before. No step asserts that press's hold. Keying rows by `stableKey`, or holding by the head row's
-  offset, would fix it.
+  offset, would fix it. Done since, both of them, and step 6 asserts the hold:
+  `2026-12-17-chat-show-earlier-hold-design.md`.
 - A kept place over a "Ran while asleep" row (`you:N.ran<k>`) comes back on the message's bubble below it: a place
   names an entry and an offset, and those rows share their message's entry.
