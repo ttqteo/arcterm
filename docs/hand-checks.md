@@ -31,7 +31,7 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   end at the left; he rests there, turns, walks again. Before this he sat still after boot, moving one cell each time
   something else changed (since 2026-12-10, the on-screen gate). Also fold to Sprout and unfold: he walks on.
 - [ ] (arcterm) **The warning chip folds on the spring, and the window ends cleanly with no footer** (`compactalertchip.tsx`,
-  `app-bar.tsx`, the compact-cockpit-2 plan; the CDP scenarios check the end states, never the motion). Make the window
+  `app-bar.tsx`, the 2026-12-16 compact-cockpit-2 spec; the CDP scenarios check the end states, never the motion). Make the window
   1240px wide, then 1600px. Lower the free RAM (a stub, or a heavy build) until the warning chip shows, then let it clear:
   the chip folds in and out on the spring, and New and Sidecar slide aside rather than jump, at both widths. Then walk
   every surface (Cockpit in Cards and Office, Jarvis, Agent, Usage, Library, Code, Diff, Setup, Settings): the window's
@@ -56,15 +56,6 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   <name>"; if it fails again the other scenarios read "not reached … failed again" and the round fails in about a
   minute after boot; if it passes, every other scenario runs too. A Final whose app never lists its page comes back
   unverified, not with the last round's failure. Commits 5b28cc18d, 3ea76fc39.
-- [ ] (arcterm) **A calmer app bar in a narrow window** (`app-bar.tsx`, `compactalertchip.tsx`, `compactalert.ts`;
-  the CDP scenario `app-bar-narrow` checks the end states, written in an Arc run that ran no CDP, so never run yet).
-  In a window under 1536 CSS px (about 1690px at the 1.1 zoom), the Jobs chip and the usage button are gone and nothing
-  stands in while all is well. Let a heavy job wait past 5 minutes (or free RAM drop under 512 MB): "▲ Jobs waiting 6m"
-  folds open left of New on the spring, New and Sidecar sliding aside rather than jumping; once the job starts it folds
-  shut the same way. Drag the window's edge across 1536 with the chip up: the chips and the warning swap at once, with no
-  fold. Ctrl+P, Usage & RAM opens Consumers hanging under the 5h meter (under the bar's right end when no meter shows),
-  and Jobs opens under the bar's right end. With either panel open from its chip in a wide window, narrow the window past
-  1536: the panel stays put instead of jumping to the top left.
 - [ ] (arcterm) **Focus read: free wheel and a reading band** (`chatfocusreadview.ts`, `focusreadpill.tsx`
   FocusReadBand, branch `fix/focus-read-free-wheel`). Turn on Focus read (Alt+R) in a long Chat and spin the wheel: the
   page scrolls at normal speed, the lit blocks change as they pass the band, and nothing snaps when you stop. The gutter

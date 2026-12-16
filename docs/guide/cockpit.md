@@ -267,7 +267,7 @@ Sự kiện của agent thường được suy ra từ thay đổi trạng thái
 
 ## App bar
 
-Thanh trên cùng cao 46 px, luôn hiện ở mọi surface. Kéo vào chỗ trống để di chuyển cửa sổ.
+Thanh trên cùng cao 38 px, luôn hiện ở mọi surface. Kéo vào chỗ trống để di chuyển cửa sổ.
 
 | Phần | Ý nghĩa |
 |---|---|
