@@ -237,10 +237,10 @@ import { chatTurns, returnsToKeptPlace, turnsFromItem, unreadRuleLabel, unreadTu
 /** A sent card shows this many of its lines until it is opened. */
 const SENT_FOLD_LINES = 3;
 
-// The agent's prose: 14px on a 1.65 line, and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
+// The agent's prose: 14px on a 1.5 line (Claude Code's; tailwindsetup.css sets its paragraphs 10px apart), and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
 // are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`)
 const PROSE = [
-    "text-[14px] leading-[1.65] text-ink-hi",
+    "text-[14px] leading-[1.5] text-ink-hi",
     "[&_h1]:text-[15px]! [&_h2]:text-[15px]! [&_h3]:text-[15px]! [&_h4]:text-[15px]!",
     "[&_h1]:font-semibold! [&_h2]:font-semibold! [&_h3]:font-semibold! [&_h4]:font-semibold!",
     "[&_h1]:leading-[1.4]! [&_h2]:leading-[1.4]! [&_h3]:leading-[1.4]! [&_h4]:leading-[1.4]!",
