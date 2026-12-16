@@ -19,7 +19,7 @@
 // nothing where they sit (`councilstart`, `boarddraw`), which neither split nor show.
 
 import type { AgentPart, ChatItem } from "./chatmodel";
-import { startsTurn, stepsPartKey, type PlacedSteps } from "./chatsteplist";
+import { startsTurn, stepsKey, stepsPartKey, type PlacedSteps } from "./chatsteplist";
 import { editCounts, succeeded } from "./chatsteps";
 import { workedFor, type WorkItem } from "./compacttimeline";
 
@@ -311,18 +311,123 @@ function hidesInside(item: ChatItem): boolean {
     );
 }
 
-/** Pure: `placed` with the step list of each fold's lifted part left out, which the fold draws above its line instead. */
+/**
+ * Pure: `placed` with the step list of each fold's lifted part left out, which the fold draws above its line instead. The
+ * same map when no fold lifts one (most conversations), so nothing that reads it is handed a new one for nothing.
+ */
 export function withoutLifted(
     placed: ReadonlyMap<string, PlacedSteps | null>,
     folds: TurnFolds
 ): ReadonlyMap<string, PlacedSteps | null> {
-    const out = new Map(placed);
+    let out: Map<string, PlacedSteps | null> | null = null;
     for (const fold of folds.folds) {
-        if (fold.steps != null) {
+        if (fold.steps != null && placed.get(fold.steps) !== null) {
+            out ??= new Map(placed);
             out.set(fold.steps, null);
         }
     }
+    return out ?? placed;
+}
+
+// the item a fold's line draws in: its part key without the part's index
+function lineItemOf(fold: Fold): string {
+    return fold.line.slice(0, fold.line.lastIndexOf("#"));
+}
+
+// the result of the last foldsDrawn that cut a fold, per `all` and the cut it made, so a render that draws the same
+// window again is handed the same object (nothing it feeds is rebuilt)
+const drawnCut = new WeakMap<TurnFolds, { cut: string; out: TurnFolds }>();
+
+/**
+ * Pure: the folds whose line is drawn, for the items `visible` that the conversation draws. A fold whose line item is not
+ * drawn while another of its members is (a window that starts inside its turn, a folded judge round over the line's item)
+ * is left out, so its parts draw as they were rather than hide with no line to open them by. A fold none of whose members
+ * is drawn (a turn above the window) is not left out: nothing drawn reads it, and finding it costs nothing in a conversation
+ * of thousands of folds. The same object when every fold a drawn item belongs to has its line, and the same object again for
+ * the same `all` and the same cut.
+ */
+export function foldsDrawn(all: TurnFolds, visible: readonly ChatItem[]): TurnFolds {
+    if (all.folds.length === 0) {
+        return all;
+    }
+    const drawn = new Set(visible.map((item) => item.key));
+    // the folds a drawn row or part belongs to: only those can be left without their line
+    const touched = new Set<Fold>();
+    for (const item of visible) {
+        const row = all.byItem.get(item.key);
+        if (row != null) {
+            touched.add(row);
+        }
+        if (item.kind === "agent") {
+            item.parts.forEach((_, p) => {
+                const fold = all.byPart.get(stepsPartKey(item.key, p));
+                if (fold != null) {
+                    touched.add(fold);
+                }
+            });
+        }
+    }
+    const cut = [...touched].filter((fold) => !drawn.has(lineItemOf(fold)));
+    if (cut.length === 0) {
+        return all;
+    }
+    const signature = cut.map((fold) => fold.key).join("\u0001");
+    const before = drawnCut.get(all);
+    if (before?.cut === signature) {
+        return before.out;
+    }
+    const gone = new Set(cut);
+    const kept = (by: ReadonlyMap<string, Fold>) => new Map([...by].filter(([, fold]) => !gone.has(fold)));
+    const out: TurnFolds = {
+        ...all,
+        folds: all.folds.filter((fold) => !gone.has(fold)),
+        byPart: kept(all.byPart),
+        byItem: kept(all.byItem),
+        lineAt: kept(all.lineAt),
+    };
+    drawnCut.set(all, { cut: signature, out });
     return out;
+}
+
+/**
+ * Pure: what an item draws of the folds, as one string for its kept element to be compared by: which of its parts and
+ * whether its whole row fold and whether each fold is open, the line it carries with the step list above it, and whether the
+ * turn it ends is the one under way (which has no files line yet). "" for an item with none. It is the value of the folds,
+ * never their objects, so folds rebuilt with the same contents (every block that lands rebuilds them) leave a kept element
+ * as it was.
+ */
+export function foldStateOf(
+    item: ChatItem,
+    folds: TurnFolds,
+    view: {
+        open: (fold: Fold) => boolean;
+        steps: ReadonlyMap<string, PlacedSteps | null>; // placeStepLists' result, for the lifted lists
+        keyOffset: number;
+    }
+): string {
+    let out = "";
+    const row = folds.byItem.get(item.key);
+    if (row != null) {
+        out += `row:${row.key}:${view.open(row)}\n`;
+    }
+    if (item.kind !== "agent") {
+        return out;
+    }
+    item.parts.forEach((_, p) => {
+        const key = stepsPartKey(item.key, p);
+        const fold = folds.byPart.get(key);
+        if (fold != null) {
+            out += `part:${p}:${fold.key}:${view.open(fold)}\n`;
+        }
+        const line = folds.lineAt.get(key);
+        if (line != null) {
+            const lifted = line.steps != null ? view.steps.get(line.steps) : null;
+            const list = lifted != null ? `${lifted.phase}\n${stepsKey(lifted.steps)}` : "";
+            out += `line:${p}:${line.key}:${view.open(line)}:${line.time}:${line.edits?.adds}:${line.edits?.dels}:${line.failed}:${view.keyOffset}:${list}\n`;
+        }
+    });
+    const turn = folds.turns.get(item.key);
+    return turn != null ? `${out}turn:${turn.live}\n` : out;
 }
 
 /**

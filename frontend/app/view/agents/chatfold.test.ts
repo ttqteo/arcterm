@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { AgentActionEntry } from "./agentsviewmodel";
-import { foldStoreKey, foldTurns, withoutLifted } from "./chatfold";
+import { foldsDrawn, foldStateOf, foldStoreKey, foldTurns, withoutLifted } from "./chatfold";
 import type { AgentPart, ChatItem } from "./chatmodel";
 import type { PlacedSteps } from "./chatsteplist";
 
@@ -400,6 +400,145 @@ describe("foldTurns: the lifted step list", () => {
         const placed = new Map<string, PlacedSteps | null>([["agent:2#2", list("z")]]);
         const t = foldTurns(items, { live: false, placed });
         expect(t.folds.map((f) => f.steps)).toEqual([null, "agent:2#2"]);
+    });
+
+    it("hands back the very map it was given when no fold lifts a list, so nothing that reads it gets a new one", () => {
+        const items = [you(1), agent(2, prose("a"), work(), prose("answer"))];
+        const placed = new Map<string, PlacedSteps | null>([["agent:2#2", list("y")]]);
+        const t = foldTurns(items, { live: false, placed });
+        expect(withoutLifted(placed, t)).toBe(placed);
+        // a list of the turn that is already left out is not lifted again
+        const gone = new Map<string, PlacedSteps | null>([["agent:2#0", null]]);
+        expect(withoutLifted(gone, foldTurns(items, { live: false, placed: gone }))).toBe(gone);
+        expect(withoutLifted(new Map(), foldTurns(items, { live: true }))).toEqual(new Map());
+    });
+});
+
+describe("foldsDrawn", () => {
+    // two finished turns; the second spans two agent items, split by a compaction, and its fold's line is in the first
+    const items = [
+        you(1),
+        agent(2, work(), prose("a")),
+        you(3),
+        agent(4, prose("p"), work(), prose("x")),
+        compaction(5),
+        agent(6, work(), prose("done")),
+    ];
+    const all = foldTurns(items, { live: false });
+
+    it("is the folds themselves when every fold a drawn item belongs to has its line", () => {
+        expect(all.folds.map((f) => f.line)).toEqual(["agent:2#0", "agent:4#0"]);
+        expect(foldsDrawn(all, items)).toBe(all);
+        // a window that starts at the item that holds the line, or inside the first turn
+        expect(foldsDrawn(all, items.slice(2))).toBe(all);
+        expect(foldsDrawn(all, items.slice(3))).toBe(all);
+        expect(foldsDrawn(all, items.slice(1))).toBe(all);
+    });
+
+    it("leaves a turn above the window alone: none of it is drawn, so nothing drawn reads it", () => {
+        const window = items.slice(2);
+        expect(foldsDrawn(all, window).folds).toContain(all.folds[0]);
+        expect(foldsDrawn(all, window)).toBe(all);
+    });
+
+    it("is the folds themselves for a conversation with none, and for no item drawn", () => {
+        const none = foldTurns([you(1), agent(2, prose("a"))], { live: false });
+        expect(foldsDrawn(none, [you(1), agent(2, prose("a"))])).toBe(none);
+        expect(foldsDrawn(all, [])).toBe(all);
+    });
+
+    it("leaves out a fold whose line item is not drawn while another of its members is, from every map", () => {
+        // a window starting at the compaction: the turn's agent item with the line is above it
+        const cut = foldsDrawn(all, items.slice(4));
+        expect(cut).not.toBe(all);
+        expect(cut.folds).toEqual([all.folds[0]]);
+        expect(cut.byPart.has("agent:6#0")).toBe(false);
+        expect(cut.byItem.has("marker:5")).toBe(false);
+        expect(cut.lineAt.has("agent:4#0")).toBe(false);
+        // the turn above the window and the turns' own record are as they were
+        expect(cut.byPart.get("agent:2#0")).toBe(all.folds[0]);
+        expect(cut.turns).toBe(all.turns);
+        expect(cut.endOf).toBe(all.endOf);
+        // and the input is left as it was
+        expect(all.byPart.has("agent:6#0")).toBe(true);
+        expect(all.folds).toHaveLength(2);
+        // a window that starts at the last agent item reads the same way
+        expect(foldsDrawn(all, items.slice(5)).folds).toEqual([all.folds[0]]);
+    });
+
+    it("hands the same object again for the same window and the same cut, a render after a render", () => {
+        const first = foldsDrawn(all, items.slice(4));
+        expect(foldsDrawn(all, [...items.slice(4)])).toBe(first);
+        // another window that cuts the same fold is the same cut
+        expect(foldsDrawn(all, items.slice(5))).toBe(first);
+        // a cut that differs is a different object, and the same folds rebuilt are not the same `all`
+        expect(foldsDrawn(all, items.slice(1))).toBe(all);
+        expect(foldsDrawn(foldTurns(items, { live: false }), items.slice(4))).not.toBe(first);
+    });
+});
+
+describe("foldStateOf: what a landing block changes", () => {
+    const view = { open: () => false, steps: new Map<string, PlacedSteps | null>(), keyOffset: 0 };
+    // finished turns, then the turn under way, whose last agent item gains a prose part with each block that lands; every
+    // call builds new objects, as chatItems does for each change to the transcript
+    const conversation = (blocks: number): ChatItem[] => [
+        you(1, T0),
+        agent(2, work([call("read"), edit("a.ts", 3, 1)], 4_000), prose("done", T0 + 5_000)),
+        you(3, T0 + 10_000),
+        agent(4, prose("looking", T0 + 11_000), work([call("read")], 2_000), prose("answer", T0 + 14_000)),
+        you(5, T0 + 20_000),
+        agent(
+            6,
+            prose("starting", T0 + 21_000),
+            work([call("read")], 1_000),
+            ...Array.from({ length: blocks }, (_, b) => prose(`block ${b}`, T0 + 22_000 + b * 150))
+        ),
+    ];
+    const states = (items: ChatItem[], opts: { live: boolean }) => {
+        const t = foldTurns(items, opts);
+        return items.map((item) => foldStateOf(item, t, view));
+    };
+
+    it("is the folds' value, not their objects: folds rebuilt with the same contents read the same", () => {
+        const before = foldTurns(conversation(3), { live: true });
+        const after = foldTurns(conversation(4), { live: true });
+        // new objects every time, the same contents
+        expect(after.folds[0]).not.toBe(before.folds[0]);
+        expect(after.folds).toEqual(before.folds);
+        const a = states(conversation(3), { live: true });
+        // finished turns do read something: a line, its time and its counts
+        expect(a[1]).toContain("line:0:you:1:false:Worked for 5s:3:1:0:0:");
+        expect(a[3]).toContain("part:0:you:3:false");
+        expect(states(conversation(3), { live: true })).toEqual(a);
+    });
+
+    it("does not change for any item when a block lands in the turn under way: it folds nothing, so no kept element redraws", () => {
+        const before = states(conversation(3), { live: true });
+        const after = states(conversation(4), { live: true });
+        expect(after).toEqual(before);
+        // the turn under way reads that it is, and holds no fold
+        expect(before[5]).toBe("turn:true\n");
+        // and many blocks more are the same
+        expect(states(conversation(30), { live: true })).toEqual(before);
+    });
+
+    it("changes only the items of the turn that ends, when it does", () => {
+        const live = states(conversation(4), { live: true });
+        const over = states(conversation(4), { live: false });
+        expect(over.slice(0, 5)).toEqual(live.slice(0, 5));
+        expect(over[5]).not.toBe(live[5]);
+        expect(over[5]).toContain("turn:false");
+        expect(over[5]).toContain("line:0:you:5:false");
+    });
+
+    it("reads whether a fold is open, and the window's offset the person's opened folds are kept by", () => {
+        const items = conversation(2);
+        const t = foldTurns(items, { live: false });
+        const closed = foldStateOf(items[3], t, view);
+        const opened = foldStateOf(items[3], t, { ...view, open: (f) => f.key === "you:3" });
+        expect(opened).not.toBe(closed);
+        expect(opened).toContain("part:0:you:3:true");
+        expect(foldStateOf(items[3], t, { ...view, keyOffset: 2 })).not.toBe(closed);
     });
 });
 
