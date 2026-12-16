@@ -724,7 +724,6 @@ export const FAILED_TEXT: Record<string, string> = {
     "verify-failed": "verify failed",
 };
 
-// runProgress counts a run's finished tasks: done or skipped, out of every task in the plan.
 /** Pure: the run has ended, by its dag's status or, before a dag exists, its own. A run a human landed past a
  *  failed final stage has ended too: its dag stays blocked on that failure, but the run is done and in its base. */
 export function runFinished(run: Pick<RunInfo, "dag" | "status" | "land">): boolean {
@@ -735,9 +734,14 @@ export function runFinished(run: Pick<RunInfo, "dag" | "status" | "land">): bool
     return status === "done" || status === "cancelled";
 }
 
+/** Pure: a run's finished tasks, done or skipped, out of every task in the plan. Cancelling a run marks each task that
+ *  had not started skipped (scheduler.go CancelGroup), so in a cancelled dag only done counts: a run cancelled before
+ *  any work read 7/7. */
 export function runProgress(dag: TaskGroup | undefined): { done: number; total: number } {
     const tasks = dag?.tasks ?? [];
-    return { done: tasks.filter((t) => t.state === "done" || t.state === "skipped").length, total: tasks.length };
+    const cancelled = dag?.status === "cancelled";
+    const finished = tasks.filter((t) => t.state === "done" || (t.state === "skipped" && !cancelled));
+    return { done: finished.length, total: tasks.length };
 }
 
 // leadStandingBy reports a lead sitting at its prompt while its run's plan executes: between wakes it only waits

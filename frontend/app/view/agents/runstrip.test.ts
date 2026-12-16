@@ -30,6 +30,10 @@ describe("taskStrip", () => {
         });
         expect(SEG_FILL.muted).not.toContain("pulse");
     });
+    it("draws a cancelled run's dropped tasks as not started, keeping what was done", () => {
+        const dag = { ...dagOf("done", "cancelled", "skipped"), status: "cancelled" } as TaskGroup;
+        expect(taskStrip(dag, undefined)).toEqual({ kind: "segments", states: ["done", "pending", "pending"] });
+    });
     it("keeps segments at exactly STRIP_MAX tasks", () => {
         const s = taskStrip(dagOf(...Array(STRIP_MAX).fill("pending")), undefined);
         expect(s?.kind).toBe("segments");
