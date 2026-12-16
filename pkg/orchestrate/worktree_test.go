@@ -453,6 +453,10 @@ func TestEnsureRunWorktreeRebuildsWhatAnInterruptedAddLeft(t *testing.T) {
 		{"a registered tree with none of its files", func() {
 			gitCmd(t, dir, "worktree", "add", "--no-checkout", "-b", "wave/"+key, wt, base)
 		}},
+		// git locks a tree "initializing" until its checkout ends, so a killed add leaves the lock
+		{"a registered tree git left locked", func() {
+			gitCmd(t, dir, "worktree", "add", "--lock", "--no-checkout", "-b", "wave/"+key, wt, base)
+		}},
 	}
 	for _, tc := range cases {
 		tc.leave()
