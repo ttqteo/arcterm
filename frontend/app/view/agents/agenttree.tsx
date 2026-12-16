@@ -5844,6 +5844,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
     const autoSort = useAtomValue(autoSortAtom);
     const unreadAgents = useAtomValue(unreadAgentsAtom);
+    // the agents a fold keeps drawn besides those asking you and working: the one open, the unread ones (a folded By
+    // project folder, foldedFolderRows; a folded block, foldMarks)
+    const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
     const renamingRow = useAtomValue(renamingRowAtom);
     // the agent whose menu opened the name box of a new block, drawn above its row while `renamingRow` is that box's id
     const newBlockAt = useAtomValue(newBlockAtAtom);
@@ -5867,6 +5870,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         pinned: pinnedList,
         pinnedAgents,
         laterAgents,
+        keptAgents,
+        focusId,
     };
     // An item the list shows for the first time takes its place in the hand-set order (reconcileOrder): by its anchor (the
     // places its nested agents had), else at the front, so a board just drawn heads its Boards block. The list is drawn
@@ -5885,7 +5890,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // drawing you have not seen
     const stageBoard = useAtomValue(stageShownAtom(model));
     const keptBoards = useMemo(() => boardsKept(stageBoard, unreadBoards), [stageBoard, unreadBoards]);
-    const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
     // `levels[i]` is how many blocks deep row `i` is drawn: its own `blockDepth`, or the folded divider's for a row kept under
     // a fold (the rows keep their own `blockDepth`, so a kept agent's drag still knows its real block)
     const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards, focusId);

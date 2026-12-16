@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A folded project folder in By project still shows its pinned agents, the ones asking you or working, the one open
+  and those with a reply you have not read, as a folded block in By work already does. Only the quiet rows fold away.
 - Right-click an agent: the menu is shorter, and Archive is called Close again, here and everywhere else an agent or a
   run is closed. Close still keeps the conversation in History. Duplicate, Copy name, Copy id and the red Delete are now
   under More, so Delete is no longer right beside Close.
