@@ -29608,10 +29608,11 @@ const launcherResume = {
             await polishWaitFor(h, `!!document.querySelector('[data-agent-row="${tabId}"] [data-agent-sleeping]')`, 15000);
             // the cell first draws its transcript skeleton, and the load that fills it is slow on a loaded machine
             // (run 2c5d7a8b's Final read a cell with no bubble yet): wait for the one prompt's bubble, not for the
-            // composer, whose placeholder holds the same task text from the first frame
+            // composer, whose placeholder holds the same task text from the first frame. The bubble's words are read with
+            // its copy row cut out (acWords): the row ends with the "just now" / "N minutes ago" stamp
             bubbleUp = await polishWaitFor(
                 h,
-                `(document.querySelector('[data-sleeping-transcript="${tabId}"] [data-chat-you]')?.textContent ?? '').trim() === ${JSON.stringify(LAUNCHER_RESUME_TASK)}`,
+                `${acWords(`document.querySelector('[data-sleeping-transcript="${tabId}"] [data-chat-you]')`)} === ${JSON.stringify(LAUNCHER_RESUME_TASK)}`,
                 30000
             );
             cell = await h.ev(`(() => {
@@ -29626,7 +29627,7 @@ const launcherResume = {
                     asleepNote: (document.querySelector('[data-sleeping-composer="${tabId}"] [data-chat-asleep]')?.textContent ?? '').trim(),
                     conversation: (drawn?.textContent ?? '').includes(${JSON.stringify(LAUNCHER_RESUME_TASK)}),
                     // the conversation is chat's: your message as a bubble, from the transcript's one prompt
-                    bubble: (cover?.querySelector('[data-chat-you]')?.textContent ?? '').trim(),
+                    bubble: ${acWords('cover?.querySelector("[data-chat-you]")')} ?? '',
                     // the box is the chat pane's editor (a contenteditable): its placeholder is the sibling drawn while it is empty
                     composer: document.querySelector('[data-sleeping-composer="${tabId}"] [data-chat-input]')?.parentElement?.querySelector(':scope > [aria-hidden]')?.textContent ?? null,
                 };
