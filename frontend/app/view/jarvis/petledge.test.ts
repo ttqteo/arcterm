@@ -17,8 +17,8 @@ const VIEWPORT = { width: 1600, height: 900 };
 
 describe("lowestLedge", () => {
     it("is the shown box with the greatest top", () => {
-        const footer = box(0, 872, 1600, 900);
-        expect(lowestLedge([box(78, 500, 900, 528), footer])).toBe(footer);
+        const ledge = box(0, 872, 1600, 900);
+        expect(lowestLedge([box(78, 500, 900, 528), ledge])).toBe(ledge);
     });
 
     it("ignores boxes that are not shown", () => {
@@ -43,7 +43,7 @@ describe("measureLedge", () => {
     });
 
     it("never runs past the ledge box's own ends", () => {
-        // the Cockpit's HintsBar: from the surface's left to the Cockpit rail
+        // the Office bar: from the surface's left to the Cockpit rail
         expect(measureLedge([box(90, 860, 1240, 890)], 78, VIEWPORT)).toEqual({
             top: 860,
             left: 90,

@@ -1,12 +1,13 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// The bug box: a popover above the footer's right group (docs/superpowers/specs/2026-11-19-bug-report-design.md, "The
-// button and its box"). Title and the count waiting for Jarvis on one line, the window's picture beside the "Chuyện gì
+// The bug box: a popover under the app bar's right end (docs/superpowers/specs/2026-11-19-bug-report-design.md, "The
+// button and its box"; it hung above the footer's button until the footer went, so it follows the rule for a panel
+// opened from code). Title and the count waiting for Jarvis on one line, the window's picture beside the "Chuyện gì
 // sai?" text box, one line saying what goes with the report, then Huỷ and Gửi. Under the picture, Khoanh vùng lays the
 // picture over the whole window to drag a rectangle on (RegionPicker, the canvas bug-report's Region boards); the box
 // stays mounted, hidden, so its text and focus come back as they were. Mounted once in the always-mounted shell
-// (cockpit-root.tsx); the footer's button, Ctrl+Alt+R and the palette all open it through bugreportstore.ts.
+// (cockpit-root.tsx); Ctrl+Alt+R and the palette's "Báo lỗi arcterm" open it through bugreportstore.ts.
 
 import { takeModalFocus } from "@/app/modals/modalfocus";
 import { isTopModal, registerModal } from "@/app/modals/modalstack";
@@ -15,6 +16,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useId, useRef, useState } from "react";
 import {
     anchorRight,
+    anchorTop,
     BOX_WIDTH,
     canSend,
     dragRect,
@@ -39,14 +41,12 @@ import {
 // the thumb's size in CSS px (h-[60px] w-24)
 const THUMB: Size = { w: 96, h: 60 };
 
-// the footer's bug button that is showing: the Cockpit surface draws its own footer beside the global one
-function visibleButtonRight(): number | null {
-    for (const b of document.querySelectorAll<HTMLElement>("[data-bug-report-button]")) {
-        if (b.checkVisibility()) {
-            return b.getBoundingClientRect().right;
-        }
-    }
-    return null;
+// where the box hangs: its right edge on the app bar's right end and its top under the bar, or the window's bottom right
+// with no app bar on screen (Float draws its own bar and ledge, neither of which carries the marker)
+function boxPlace(): { right: number; top: number | null } {
+    const end = document.querySelector<HTMLElement>("[data-app-bar-end]");
+    const rect = end != null && end.checkVisibility() ? end.getBoundingClientRect() : null;
+    return { right: anchorRight(rect?.right ?? null, window.innerWidth), top: anchorTop(rect?.bottom ?? null) };
 }
 
 // the capture as a picture for as long as the box shows it
@@ -239,7 +239,7 @@ function OpenBox({ box }: { box: BugReportOpen }) {
     const panelRef = useRef<HTMLDivElement>(null);
     const url = useObjectUrl(box.capture);
     const boxId = useId();
-    const [right, setRight] = useState(() => anchorRight(visibleButtonRight(), window.innerWidth));
+    const [place, setPlace] = useState(boxPlace);
     const sendable = canSend(box.text, box.sending);
 
     // an open box owns the keyboard like a dialog: the surface's keys stand down under it (a modal is "open" to the key
@@ -276,9 +276,9 @@ function OpenBox({ box }: { box: BugReportOpen }) {
         return () => window.removeEventListener("keydown", onKey, true);
     }, [boxId]);
 
-    // the window resized under the open box: the button moved, so the box follows
+    // the window resized under the open box: the app bar's end moved, so the box follows
     useEffect(() => {
-        const onResize = () => setRight(anchorRight(visibleButtonRight(), window.innerWidth));
+        const onResize = () => setPlace(boxPlace());
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
     }, []);
@@ -294,9 +294,10 @@ function OpenBox({ box }: { box: BugReportOpen }) {
                 role="dialog"
                 aria-label="Báo lỗi arcterm"
                 tabIndex={-1}
-                style={{ right, width: BOX_WIDTH }}
+                style={{ right: place.right, top: place.top ?? undefined, width: BOX_WIDTH }}
                 className={cn(
-                    "frost fixed bottom-9 z-[60] flex max-w-[calc(100vw-16px)] flex-col gap-2.5 rounded-[10px] border border-edge-strong p-3.5 shadow-popover outline-none",
+                    "frost fixed z-[60] flex max-w-[calc(100vw-16px)] flex-col gap-2.5 rounded-[10px] border border-edge-strong p-3.5 shadow-popover outline-none",
+                    place.top == null && "bottom-9",
                     box.selecting && "hidden"
                 )}
             >
