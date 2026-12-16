@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **The warning chip folds on the spring, and the window ends cleanly with no footer** (`compactalertchip.tsx`,
+  `app-bar.tsx`, the compact-cockpit-2 plan; the CDP scenarios check the end states, never the motion). Make the window
+  1240px wide, then 1600px. Lower the free RAM (a stub, or a heavy build) until the warning chip shows, then let it clear:
+  the chip folds in and out on the spring, and New and Sidecar slide aside rather than jump, at both widths. Then walk
+  every surface (Cockpit in Cards and Office, Jarvis, Agent, Usage, Library, Code, Diff, Setup, Settings): the window's
+  bottom edge reads cleanly, with no footer strip, no gap and nothing cut off, and Sprout walks that bottom edge.
 - [ ] (arcterm) **Selecting text in Chat copies it** (`chatquotemenu.tsx` copy on select; commit "feat(chat): selecting text copies it"; the
   `chat-quote` scenario's step 3d stubs the clipboard). In an agent's Chat, drag over a passage, then paste it in
   another app: it is the passage, and the selection bar's Copy shows its check for a moment. A right-click on the
