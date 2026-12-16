@@ -111,6 +111,29 @@ export function chatTitle(chat: SideChatThread | null | undefined): string {
     return oneLine(chat?.messages?.[0]?.question ?? "");
 }
 
+/** Pure: the chats that have a tab, in the order given: all but the closed ones. The same array when none is closed. */
+export function withTab(chats: SideChatThread[], closed: readonly string[]): SideChatThread[] {
+    return chats.some((c) => closed.includes(c.id)) ? chats.filter((c) => !closed.includes(c.id)) : chats;
+}
+
+/** Pure: the tab to show once `chatId`'s closes: the one to its right, else the one to its left, undefined when it was the
+ *  only one. `tabs` is newest first, as the store keeps the chats; the strip draws them the other way, newest last. */
+export function neighbourTab(tabs: readonly SideChatThread[], chatId: string): SideChatThread | undefined {
+    const at = tabs.findIndex((c) => c.id === chatId);
+    return at < 0 ? undefined : (tabs[at - 1] ?? tabs[at + 1]);
+}
+
+/** Pure: the block's chat whose tab was closed last, which the empty New side chat tab offers to reopen. */
+export function lastClosed(chats: readonly SideChatThread[], closed: readonly string[]): SideChatThread | undefined {
+    for (let i = closed.length - 1; i >= 0; i--) {
+        const c = chats.find((x) => x.id === closed[i]);
+        if (c != null) {
+            return c;
+        }
+    }
+    return undefined;
+}
+
 /** Pure: the answer offers "Ask the whole session": it is the last message of its chat (so pressing it once adds the
  *  turn that takes the button away), it is done, sonnet answered it because the agent sleeps (the fork had nothing to
  *  fork), and the agent is a Claude one (the headless fork resumes a Claude session file). An agent whose runtime is not

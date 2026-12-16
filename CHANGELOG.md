@@ -42,6 +42,10 @@ and a picture given to a line that is not big.
 
 - A folded project folder in By project still shows its pinned agents, the ones asking you or working, the one open
   and those with a reply you have not read, as a folded block in By work already does. Only the quiet rows fold away.
+- Side chats are tabs now: each `/btw` or private question opens its own tab, `+` starts a new one, and two can be
+  answered at once. Closing a tab keeps its chat: reopen it from the `⌄` menu or from its link in Chat.
+- The side chat (`/btw` and Ask privately) looks like the main Chat: the same text size and spacing, the same message
+  bubble, and the same box with a Send button. The box grows as you type more lines.
 - Right-click an agent: the menu is shorter, and Archive is called Close again, here and everywhere else an agent or a
   run is closed. Close still keeps the conversation in History. Duplicate, Copy name, Copy id and the red Delete are now
   under More, so Delete is no longer right beside Close.

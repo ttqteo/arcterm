@@ -5,15 +5,14 @@
 // 2026-12-15-btw-side-chat-design.md, canvas rail-ask-side-chat): questions the agent is never sent, asked about a passage
 // of Chat or typed as a /btw. wavesrv answers each one (the arc mod's fork of the live session, else a sonnet call) and
 // keeps the chats (pkg/sidechat); the store (sidechatstore.ts) folds its events in, and this pane only draws them and
-// sends the next question. A block holds one chat per question (each /btw, each passage), but the pane draws them as one
-// scroll, oldest first, a faint rule between chats: the person asked for one scrolling chat, not parts to switch
-// between. Chats stay apart underneath so each fork's prompt carries only its own chat's questions. Each question is
-// shown under its own quote, a turn that failed is one red line with no Retry (asking again is typing again), and the
-// box at the bottom ("Follow up…") adds to the newest chat, the one at the end of the scroll, and is locked while that
-// chat runs a turn. With a passage staged the box starts a new chat instead. A link in Chat opens the tab on its chat,
-// scrolled to where that chat starts.
+// sends the next question. A block holds one chat per question (each /btw, each passage), and the pane shows one at a time,
+// with a tab for each (railasktabs.tsx). Chats stay apart underneath too, so each fork's prompt carries only its own chat's
+// questions. Each question is shown under its own quote, a turn that failed is one red line with no Retry (asking again is
+// typing again), and the box at the bottom ("Follow up…") adds to the chat shown and is locked only while that chat runs a
+// turn, so a question can run in one tab while another is asked. The New side chat tab (the +, or a passage staged) has no
+// chat yet: its question starts one. Each tab keeps its own draft and its own place in the scroll.
 //
-// Who answered is said twice: the head names the newest chat's engine (its latest message's: "session fork", "sonnet",
+// Who answered is said twice: the head names the shown chat's engine (its latest message's: "session fork", "sonnet",
 // "resumed session", with why sonnet answered on its tooltip), and an answer by another engine wears a small label. A
 // session fork does not stream, so its turn shows "Answering · N s" and nothing else until the answer lands. A sonnet
 // answer given because the agent sleeps offers "Ask the whole session", which asks the same question again in that
@@ -29,35 +28,50 @@
 // A finished answer is drawn as markdown (MarkdownMessage, no mentions, commands or diagrams: a side chat's reply
 // names nothing in the cockpit). A streaming one stays plain text, so a half-written fence or list does not reflow the
 // pane on every delta, and so the caret keeps sitting on the last line.
+//
+// It reads as Chat does: an answer takes Chat's prose (CHAT_PROSE), a question Chat's own bubble (youBubbleBox), and the
+// box is Chat's box in small (the same fill, radius, shadow and Send), growing with its lines on the spring.
 
-import { KeyCap } from "@/app/element/keycap";
 import { MOTION, springReveal } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { atom, useAtom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
-import { ChevronDown, ChevronUp, CircleAlert } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleAlert, CornerDownLeft, MessageCircle } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentVM } from "./agentsviewmodel";
+import { CHAT_PROSE, youBubbleBox } from "./chatconversation";
 import { chatBoxText, focusChatBox, hasChatBox, replaceChatBox } from "./chatinsert";
 import { withChatQuote } from "./chatquote";
 import { QuoteMenu, type QuoteTarget } from "./chatquotemenu";
 import { entriesAtomFor } from "./livetranscriptatoms";
 import { MarkdownMessage } from "./markdownmessage";
+import { RailAskTabs } from "./railasktabs";
 import {
-    anyBusy,
     canAskWholeSession,
     chatBusy,
+    chatTitle,
     engineLabel,
     escTakesQuoteBack,
     fallbackText,
+    lastClosed,
     quoteText,
     stateLine,
     turnLines,
+    withTab,
 } from "./sidechatmodel";
-import { askSideChat, clearPendingQuote, useOpenSideChat, usePendingQuote, useSideChats } from "./sidechatstore";
+import {
+    askSideChat,
+    clearPendingQuote,
+    openSideChat,
+    useClosedChats,
+    useNewTab,
+    useOpenSideChat,
+    usePendingQuote,
+    useSideChats,
+} from "./sidechatstore";
 
 // how close to the end the list counts as read to the end, so new text scrolls it on (RailCouncilPane's)
 const NEAR_END_PX = 48;
@@ -70,14 +84,18 @@ const ENGINE_SESSION = "session";
 const FAILED_LINE =
     "claude exited before it answered. Ask again in the box below; if it keeps failing, this agent is out of quota.";
 
-// The box's draft, per agent block: the rail's panes unmount when the person switches tabs, and the words they were
-// typing should still be there when they come back.
-const draftFamily = atomFamily((_blockId: string) => atom("") as PrimitiveAtom<string>);
+// The box's draft, per tab (`<block>:<chat id>`, `<block>:new`): the rail's panes unmount when the person switches tabs, and
+// the words they were typing should still be there when they come back.
+const draftFamily = atomFamily((_tab: string) => atom("") as PrimitiveAtom<string>);
 
-// From Enter until the ask's own answer: wavesrv has not put the question in the thread yet, and a second Enter would send
-// it twice (a staged passage stays staged until the answer, so the box would still take it). It is an atom, not the pane's
-// state, because the rail reads it too (useAskSending) and keeps the Ask tab while an ask is out.
-const sendingFamily = atomFamily((_blockId: string) => atom(false) as PrimitiveAtom<boolean>);
+// Where each tab's scroll was left, by the same key; a tab with none, or left at its end, opens at its end.
+const places = new Map<string, number>();
+
+// The tabs of a block with an ask out, from Enter until the ask's own answer: wavesrv has not put the question in the chat
+// yet, and a second Enter would send it twice (a staged passage stays staged until the answer, so the box would still take
+// it). It is an atom, not the pane's state, because the rail reads it too (useAskSending) and keeps the Ask tab while an
+// ask is out.
+const sendingFamily = atomFamily((_blockId: string) => atom<string[]>([]) as PrimitiveAtom<string[]>);
 
 // Whether one quote is open, per quote (`<block>:staged`, `<block>:<message id>`). An atom for the draft's reason and
 // one more: the pane is remounted under the person by a tab switch and by the rail's own re-renders, and a passage they
@@ -86,98 +104,100 @@ const quoteOpenFamily = atomFamily((_key: string) => atom(false) as PrimitiveAto
 
 /** Whether a question of this block's side chat is on its way to wavesrv (no thread holds it yet). */
 export function useAskSending(blockId: string | null | undefined): boolean {
-    return useAtomValue(sendingFamily(blockId ?? ""));
+    return useAtomValue(sendingFamily(blockId ?? "")).length > 0;
 }
 
 export function RailAskPane({ agent }: { agent: AgentVM }) {
     const blockId = agent.blockId ?? "";
-    // the block's chats, newest first as the store keeps them; the feed draws them oldest first, as one scroll
+    // the block's chats, newest first as the store keeps them, and the ones with a tab
     const chats = useSideChats(blockId);
-    const feed = useMemo(() => [...chats].reverse(), [chats]);
-    const newest = chats[0];
-    // the chat a link in Chat (or the last ask) opened: none while a passage is staged. Only where the scroll goes
-    // reads it; the box always adds to the newest chat
-    const openId = useOpenSideChat(blockId)?.id;
-    const quote = usePendingQuote(blockId);
-    // the box's chat: the newest one, at the end of the scroll; with a passage staged none, and the question starts one
-    const target = quote != null ? undefined : newest;
-    // busy is the box's chat's: a turn running in an earlier chat (Ask the whole session) does not lock the box
-    const busy = chatBusy(target);
-    // the clock ticks while a turn of any chat runs, since every chat is on screen
-    const running = anyBusy(chats);
-    const [draft, setDraft] = useAtom(draftFamily(blockId));
+    const closed = useClosedChats();
+    const tabs = useMemo(() => withTab(chats, closed), [chats, closed]);
+    // the chat shown, undefined in the New side chat tab
+    const chat = useOpenSideChat(blockId);
+    // with every tab closed the pane still has somewhere to ask: the new tab
+    const newTab = useNewTab(blockId) != null || tabs.length === 0;
+    const tabKey = `${blockId}:${chat?.id ?? "new"}`;
+    // the passage waits in the new tab, and only that tab draws it
+    const staged = usePendingQuote(blockId);
+    const quote = chat == null ? staged : undefined;
+    const busy = chatBusy(chat);
+    const [draft, setDraft] = useAtom(draftFamily(tabKey));
     const [sending, setSending] = useAtom(sendingFamily(blockId));
-    // the ask itself failed (wavesrv unreachable, no block): no message was made for it, so this is the line for it
-    const [askError, setAskError] = useState<string | null>(null);
-    const locked = busy || sending;
+    // the ask itself failed (wavesrv unreachable, no block): no message was made for it, so this is the line for it, in the
+    // tab it was asked in
+    const [askError, setAskError] = useState<{ tab: string; text: string } | null>(null);
+    const locked = busy || sending.includes(tabKey);
     const box = useRef<HTMLTextAreaElement>(null);
+    // the textarea sizes itself to its lines (field-sizing); the frame around it follows that height on the spring
+    const [boxH, setBoxH] = useState<number | null>(null);
+    const reduce = useReducedMotion();
+    useLayoutEffect(() => {
+        const el = box.current;
+        if (el == null) {
+            return;
+        }
+        const measure = () => setBoxH(el.offsetHeight);
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
     const root = useRef<HTMLDivElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
     const atEnd = useRef(true);
-    const shownOpen = useRef<string | undefined>(undefined);
-    const newestMessages = newest?.messages ?? [];
-    const last = newestMessages[newestMessages.length - 1];
-    // who answers the newest chat, as the head says it: its latest message's engine, and why when that was a fallback
+    const messages = chat?.messages ?? [];
+    const last = messages[messages.length - 1];
+    // who answers the chat shown, as the head says it: its latest message's engine, and why when that was a fallback
     const headModel = last?.model ?? "";
     const headEngine = engineLabel(headModel);
     const headWhy = fallbackText(last?.fallback);
-    // what changes the scroll's height: every chat's message count and its last message's state and answer
-    const grown = chats
-        .map((c) => {
-            const m = c.messages[c.messages.length - 1];
-            return `${c.messages.length}:${m?.state ?? ""}:${m?.answer?.length ?? 0}`;
-        })
-        .join(",");
+    // what changes the scroll's height: the chat's message count and its last message's state and answer
+    const grown = `${messages.length}:${last?.state ?? ""}:${last?.answer?.length ?? 0}`;
 
     // the store has no clock: "Answering · N s" is counted here, once a second, only while a turn runs
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
-        if (!running) {
+        if (!busy) {
             return;
         }
         setNow(Date.now());
         const tick = setInterval(() => setNow(Date.now()), 1000);
         return () => clearInterval(tick);
-    }, [running]);
+    }, [busy]);
 
-    // the caret is the pane's: in the box when the pane opens, when a passage is staged (the quote menu's `a`), when a
-    // chat is opened (a link in Chat, a question that started a chat), and again when the box unlocks after a turn
+    // the caret is the pane's: in the box when the pane opens, when a passage is staged (the quote menu's `a`), when another
+    // tab is shown, and again when the box unlocks after a turn
     useEffect(() => {
         if (!locked) {
             box.current?.focus({ preventScroll: true });
         }
-    }, [locked, quote, openId]);
+    }, [locked, quote, tabKey]);
 
-    // Where the scroll goes. A chat opened by a link in Chat that is not the newest: to where that chat starts, and the
-    // reader is no longer at the end. Otherwise the end, and it follows new text while the reader stays there. The pane
-    // mounts at the open chat the same way.
+    // Where the scroll goes: a tab opens where it was left, its end the first time, and while the reader stays at the end it
+    // follows new text. (The feed is keyed by the tab, so each tab shown is a fresh scroll.)
+    const shownTab = useRef<string | null>(null);
     useLayoutEffect(() => {
         const el = scroller.current;
         if (el == null) {
             return;
         }
-        if (openId != null && openId !== shownOpen.current) {
-            shownOpen.current = openId;
-            const start =
-                openId === newest?.id
-                    ? null
-                    : Array.from(el.querySelectorAll<HTMLElement>("[data-rail-ask-chat]")).find(
-                          (c) => c.dataset.railAskChat === openId
-                      );
-            if (start != null) {
-                el.scrollTop += start.getBoundingClientRect().top - el.getBoundingClientRect().top;
-                atEnd.current = false;
-                return;
+        if (shownTab.current !== tabKey) {
+            shownTab.current = tabKey;
+            const place = places.get(tabKey);
+            atEnd.current = place == null;
+            if (place != null) {
+                el.scrollTop = place;
             }
-            atEnd.current = true;
         }
         if (atEnd.current) {
             el.scrollTop = el.scrollHeight;
         }
-    }, [openId, newest?.id, grown, quote]);
+    }, [tabKey, grown, quote]);
 
     // the feed also grows with no change in the store: the label or "Ask the whole session" opening under an answer on
-    // its spring, a passage opened in place. While the reader is at the end, the scroll follows that growth too.
+    // its spring, a passage opened in place. While the reader is at the end, the scroll follows that growth too, and the
+    // feed getting shorter as the box grows.
     useEffect(() => {
         const el = scroller.current;
         if (el == null || typeof ResizeObserver === "undefined") {
@@ -188,38 +208,42 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
                 el.scrollTop = el.scrollHeight;
             }
         });
+        follow.observe(el);
         for (const c of Array.from(el.children)) {
             follow.observe(c);
         }
         return () => follow.disconnect();
-    }, [chats.length, quote]);
+    }, [tabKey, quote]);
 
-    // One question into a chat: the box's (the newest, or a new chat with a passage staged), or the one an answer's "Ask
-    // the whole session" belongs to. True when wavesrv took it. Both share it, so both lock the box for the same gap and
-    // show a failed ask in the same line.
-    const submit = async (text: string, engine?: string, chatId?: string): Promise<boolean> => {
+    // One question into the chat shown, or a new chat from the new tab: the box's, or an answer's "Ask the whole session".
+    // True when wavesrv took it. Both share it, so both lock the box for the same gap and show a failed ask in the same line.
+    const submit = async (text: string, engine?: string): Promise<boolean> => {
         if (blockId === "" || text === "" || locked) {
             return false;
         }
-        setSending(true);
+        setSending((s) => [...s, tabKey]);
         setAskError(null);
         try {
             // the agent's turns as they are now: it may have worked since the last question
             await askSideChat(blockId, {
                 question: text,
                 turns: turnLines(globalStore.get(entriesAtomFor(agent.id))),
-                // a follow-up goes into the newest chat; with a passage staged there is none, and the question starts one
-                chatId: chatId ?? target?.id,
+                // none in the new tab: the question starts a chat
+                chatId: chat?.id,
                 engine,
             });
-            atEnd.current = true;
+            // the question just asked is at the end, whatever tab the person went to meanwhile
+            places.delete(tabKey);
+            if (shownTab.current === tabKey) {
+                atEnd.current = true;
+            }
             return true;
         } catch (e) {
             // a staged passage stays staged (the store clears it only when the ask returns); the typed words stay in the box
-            setAskError(String((e as Error)?.message ?? e));
+            setAskError({ tab: tabKey, text: String((e as Error)?.message ?? e) });
             return false;
         } finally {
-            setSending(false);
+            setSending((s) => s.filter((t) => t !== tabKey));
         }
     };
     const send = async () => {
@@ -234,8 +258,8 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
         } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
             if (escTakesQuoteBack(quote, draft, locked)) {
                 // the staged passage has no other way out: Esc in the empty box takes it back. The key stops here (the
-                // surface's own Esc must not also act on it); with no chat the tab goes with the passage, and the rail's own
-                // fallback takes the panel to Overview, so nothing else is touched.
+                // surface's own Esc must not also act on it) and the new tab goes with it; with no chat the Ask tab goes too, and
+                // the rail's own fallback takes the panel to Overview, so nothing else is touched.
                 e.preventDefault();
                 e.stopPropagation();
                 clearPendingQuote(blockId);
@@ -262,6 +286,10 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
     return (
         <div ref={root} data-rail-ask={blockId} className="flex min-h-0 flex-1 flex-col">
             <QuoteMenu rootRef={root} target={quoteTarget} />
+            {/* the first question of an agent has no chat to switch from: the strip comes with the first chat */}
+            {chats.length > 0 && (
+                <RailAskTabs blockId={blockId} chats={chats} tabs={tabs} openId={chat?.id} newTab={newTab} />
+            )}
             <div
                 data-rail-ask-head
                 className="flex flex-none flex-col border-b border-edge-faint px-[10px] pb-[8px] pt-[8px]"
@@ -282,88 +310,133 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
                 </div>
             </div>
             <div
+                key={tabKey}
                 ref={scroller}
                 data-rail-ask-feed
                 onScroll={(e) => {
                     const el = e.currentTarget;
                     atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END_PX;
+                    if (atEnd.current) {
+                        places.delete(tabKey);
+                    } else {
+                        places.set(tabKey, el.scrollTop);
+                    }
                 }}
-                className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[10px] pb-[10px] pt-[10px] [scrollbar-gutter:stable]"
+                className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-[12px] pb-[10px] pt-[12px] tracking-[-0.01em] [scrollbar-gutter:stable]"
             >
-                {chats.length === 0 && quote != null && (
-                    <div data-rail-ask-empty className="px-[6px] pt-[6px] text-[12px] leading-[17px] text-muted">
-                        Ask about the passage below. Your question and the answer stay here, apart from the agent.
-                    </div>
-                )}
-                {/* every chat, oldest first, as one scroll; a faint rule where a chat starts after another */}
-                {feed.map((c, ci) => (
-                    <div
-                        key={c.id}
-                        data-rail-ask-chat={c.id}
-                        className={cn(
-                            "flex min-w-0 flex-col gap-[14px]",
-                            ci > 0 && "border-t border-edge-faint pt-[14px]"
-                        )}
-                    >
-                        {c.messages.map((m, i) => (
+                {chat == null &&
+                    (quote != null ? (
+                        <div data-rail-ask-empty className="text-[12px] leading-[17px] text-muted">
+                            Ask about the passage below. Your question and the answer stay here, apart from the agent.
+                        </div>
+                    ) : (
+                        <NoMessages blockId={blockId} reopen={lastClosed(chats, closed)} />
+                    ))}
+                {chat != null && (
+                    <div data-rail-ask-chat={chat.id} className="flex min-w-0 flex-col gap-4">
+                        {chat.messages.map((m, i) => (
                             <Turn
                                 key={m.id}
                                 msg={m}
                                 now={now}
                                 blockId={blockId}
                                 // the first question of a /btw chat is the /btw the person typed in Chat
-                                btw={i === 0 && c.btw === true}
+                                btw={i === 0 && chat.btw === true}
                                 headModel={headModel}
-                                whole={canAskWholeSession(c, m, agent.agent)}
+                                whole={canAskWholeSession(chat, m, agent.agent)}
                                 locked={locked}
-                                onWhole={() => void submit(m.question, "resumed", c.id)}
+                                onWhole={() => void submit(m.question, "resumed")}
                             />
                         ))}
                     </div>
-                ))}
+                )}
             </div>
-            <div className="flex flex-none flex-col gap-[6px] border-t border-edge-faint px-[10px] pb-[10px] pt-[8px]">
+            <div className="flex flex-none flex-col gap-[6px] px-[10px] pb-[10px] pt-[8px]">
                 {quote != null && <Quote text={quote} openKey={`${blockId}:staged`} staged />}
-                {askError != null && (
+                {askError != null && askError.tab === tabKey && (
                     <div
                         data-rail-ask-callerror
                         role="alert"
                         className="rounded-[8px] border border-error/40 bg-error/10 px-[9px] py-[6px] text-[11.5px] leading-[16px] text-error-soft"
                     >
-                        Could not ask: {askError}
+                        Could not ask: {askError.text}
                     </div>
                 )}
-                <div className="relative">
-                    <textarea
-                        ref={box}
-                        data-rail-ask-input
-                        aria-label="Side chat"
-                        rows={2}
-                        value={draft}
-                        disabled={locked}
-                        placeholder={
-                            locked
-                                ? "Waiting for the answer…"
-                                : quote != null
-                                  ? "Ask about this passage…"
-                                  : "Follow up…"
+                <div
+                    data-rail-ask-box
+                    // a press on the frame around the words is a press on the box
+                    onMouseDown={(e) => {
+                        if (e.target === e.currentTarget && !locked) {
+                            e.preventDefault();
+                            box.current?.focus({ preventScroll: true });
                         }
-                        onChange={(e) => setDraft(e.target.value)}
-                        onKeyDown={onKeyDown}
-                        className={cn(
-                            "block max-h-[140px] min-h-[56px] w-full resize-none rounded-[10px] border border-edge-mid bg-surface py-[8px] pl-[10px] pr-[54px] text-[12.5px] leading-[18px] text-primary outline-none [scrollbar-width:thin]",
-                            "placeholder:text-muted focus-visible:border-accent/60 disabled:cursor-default disabled:opacity-60"
-                        )}
-                    />
-                    <span
-                        data-rail-ask-enter
-                        aria-hidden
-                        className="pointer-events-none absolute bottom-[8px] right-[8px]"
+                    }}
+                    className="flex cursor-text items-end gap-2 rounded-[14px] border border-edge-mid bg-surface-raised py-[7px] pl-[12px] pr-[8px] shadow-popover-soft transition-colors duration-[140ms] focus-within:border-edge-strong motion-reduce:transition-none"
+                >
+                    <motion.div
+                        initial={false}
+                        animate={{ height: boxH ?? "auto" }}
+                        transition={reduce ? { duration: 0 } : MOTION.spring}
+                        className="flex min-w-0 flex-1 flex-col justify-end overflow-hidden"
                     >
-                        <KeyCap chord="Enter" variant="inline" />
-                    </span>
+                        <textarea
+                            ref={box}
+                            data-rail-ask-input
+                            aria-label="Side chat"
+                            rows={1}
+                            value={draft}
+                            disabled={locked}
+                            placeholder={
+                                locked
+                                    ? "Waiting for the answer…"
+                                    : quote != null
+                                      ? "Ask about this passage…"
+                                      : chat == null
+                                        ? "Ask a quick question…"
+                                        : "Follow up…"
+                            }
+                            onChange={(e) => setDraft(e.target.value)}
+                            onKeyDown={onKeyDown}
+                            className="block max-h-[140px] min-h-[28px] w-full flex-none resize-none bg-transparent py-[4px] text-[14px] leading-[20px] text-primary outline-none [scrollbar-width:thin] field-sizing-content placeholder:text-muted disabled:cursor-default disabled:opacity-60"
+                        />
+                    </motion.div>
+                    <button
+                        type="button"
+                        data-rail-ask-send
+                        title="Ask (Enter)"
+                        aria-label="Ask"
+                        disabled={locked || draft.trim() === ""}
+                        onClick={() => void send()}
+                        className="flex h-[28px] w-[28px] flex-none cursor-pointer items-center justify-center rounded-[8px] bg-accent text-background shadow-inset-highlight transition-opacity duration-[140ms] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised disabled:cursor-default disabled:opacity-40 disabled:hover:opacity-40 motion-reduce:transition-none"
+                    >
+                        <CornerDownLeft size={16} strokeWidth={2} aria-hidden />
+                    </button>
                 </div>
             </div>
+        </div>
+    );
+}
+
+// the new tab before its first question, and the way back to the tab closed last
+function NoMessages({ blockId, reopen }: { blockId: string; reopen: SideChatThread | undefined }) {
+    return (
+        <div
+            data-rail-ask-none
+            className="m-auto flex min-w-0 max-w-full flex-col items-center gap-[10px] text-[13px] text-muted"
+        >
+            <MessageCircle size={22} strokeWidth={1.6} aria-hidden />
+            <span>No messages yet</span>
+            {reopen != null && (
+                <button
+                    type="button"
+                    data-rail-ask-reopen
+                    title={chatTitle(reopen)}
+                    onClick={() => openSideChat(blockId, reopen.id)}
+                    className="h-[28px] max-w-[min(280px,100%)] cursor-pointer truncate rounded-[8px] border border-edge-mid px-[10px] text-[12px] text-secondary outline-none hover:bg-surface-hover hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                >
+                    Reopen “{chatTitle(reopen)}”
+                </button>
+            )}
         </div>
     );
 }
@@ -442,7 +515,7 @@ function Quote({ text, openKey, staged }: { text: string; openKey: string; stage
     );
 }
 
-// one question: its quote, the question in an accent bubble on the right (a /btw chat's first wears the /btw tag over it),
+// one question: its quote, the question in Chat's bubble on the right (a /btw chat's first wears the /btw tag over it),
 // and what answered it
 function Turn({
     msg,
@@ -480,7 +553,7 @@ function Turn({
     // is by another engine, and a button leaves when the chat goes on. A pane that mounts with them there draws them at once.
     const footPart = usePartMotion(springReveal);
     return (
-        <div data-rail-ask-turn={msg.id} data-state={msg.state} className="flex min-w-0 flex-col gap-[6px]">
+        <div data-rail-ask-turn={msg.id} data-state={msg.state} className="flex min-w-0 flex-col gap-[8px]">
             {msg.quote != null && msg.quote !== "" && <Quote text={msg.quote} openKey={`${blockId}:${msg.id}`} />}
             <div className="flex min-w-0 max-w-[88%] flex-col items-end gap-[3px] self-end">
                 {btw && (
@@ -490,7 +563,7 @@ function Turn({
                 )}
                 <div
                     data-rail-ask-question
-                    className="min-w-0 whitespace-pre-wrap break-words rounded-[12px_4px_12px_12px] border border-accent/30 bg-accent/10 px-[10px] py-[7px] text-[12.5px] leading-[18px] text-primary"
+                    className={cn(youBubbleBox(), "min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]")}
                 >
                     {msg.question}
                 </div>
@@ -511,7 +584,7 @@ function Turn({
                         (streaming ? (
                             <div
                                 data-rail-ask-text
-                                className="min-w-0 whitespace-pre-wrap break-words text-[12.5px] leading-[18px] text-primary"
+                                className={cn("min-w-0 whitespace-pre-wrap break-words", CHAT_PROSE)}
                             >
                                 {answer}
                                 <span
@@ -524,7 +597,7 @@ function Turn({
                             <div data-rail-ask-text className="min-w-0">
                                 <MarkdownMessage
                                     text={answer}
-                                    className="min-w-0 break-words text-[12.5px] leading-[18px] text-primary [&_p]:whitespace-pre-wrap"
+                                    className={cn("min-w-0 break-words [&_p]:whitespace-pre-wrap", CHAT_PROSE)}
                                     sections
                                 />
                             </div>

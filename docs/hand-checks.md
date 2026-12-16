@@ -134,13 +134,17 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   agent, press **Ask the whole session**: the same question is asked again in the same chat, answered as "resumed
   session" from the agent's whole conversation (name something only an old turn said), the agent stays asleep, and no
   new session file appears beside its own in `~/.claude/projects`.
-- [ ] (arcterm) **The link in Chat, the one scroll and the head's label, in motion** (`BtwLink` in `chatconversation.tsx`,
+- [ ] (arcterm) **The side chat's box grows on the spring, and its tabs open and close on it** (`railaskpane.tsx`,
+  `railasktabs.tsx`; nobody watched them move). In the Ask tab press Shift+Enter several times: the box grows line by line
+  without a jump, stops at about seven lines and scrolls, and the last answer stays in view above it. Delete the lines,
+  then send a long question: it shrinks back to one line. Press `+`: the new tab widens in from nothing. Press `+` and × fast
+  several times: no tab is left half-wide. Close a tab in the middle: its neighbours slide over, with no jump.
+- [ ] (arcterm) **The link in Chat and the head's label, in motion** (`BtwLink` in `chatconversation.tsx`,
   `railaskpane.tsx`; the `btw-side-chat` and `rail-ask-side-chat` scenarios check end states only). Send a `/btw` in
   Chat: the one-line link opens under the last message on the spring (it does not jump the conversation) and keeps the
-  live turn open while the agent works. Press it from another rail tab: the rail goes to Ask on that chat, the caret
-  in the box once the answer is in, the scroll at the start of that chat (press the same link again after scrolling
-  away: it scrolls back). In the Ask tab: every chat is in one scroll, oldest first, a faint rule where each starts; a
-  new /btw lands at the end and the scroll follows it; a follow-up goes into the last chat; a passage staged with `a`
+  live turn open while the agent works. Press it from another rail tab: the rail goes to Ask with that chat's tab shown,
+  the caret in the box once the answer is in. A new /btw opens its own tab; a follow-up goes into the chat shown; a
+  passage staged with `a` waits in the New side chat tab and
   stays staged when a link in Chat is pressed. When a fork cannot answer and sonnet takes over, or a follow-up is answered by another engine, the head's
   label changes in place (from "session fork" to "sonnet") with no jump in the feed; an earlier answer gains its small
   engine label, and "Ask the whole session" opens under a sleeping agent's sonnet answer and closes when the chat goes on.
