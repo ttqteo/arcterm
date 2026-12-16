@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -50,12 +51,27 @@ var (
 			return "", "", "", "", fmt.Errorf("EC-CONDUCTOR-LANDING: reading the head of the project at %s: %w; choose main", project, err)
 		}
 		key := orchestrate.InitiativeKey(e.OID)
-		tree, err = orchestrate.CreateRunWorktree(ctx, project, key, baseCommit)
+		// a branch already there is an earlier open's, and its add refuses it untouched; one that was not is this add's
+		_, headErr := orchestrate.WorktreeHeadCommit(ctx, project, key)
+		tree, err = createInitiativeWorktree(ctx, project, key, baseCommit)
 		if err != nil {
+			if ctx.Err() != nil {
+				err = fmt.Errorf("%w (the hand-off ran out of time before git finished the checkout: %v)", err, ctx.Err())
+			}
+			// an add cut off mid-checkout leaves its branch and a locked, half-written tree, which refused every retry
+			if headErr != nil {
+				if rerr := orchestrate.RemoveRunWorktree(context.WithoutCancel(ctx), project, key); rerr != nil {
+					log.Printf("effort %s: removing what the failed open of wave/%s left: %v", e.OID, key, rerr)
+					return "", "", "", "", fmt.Errorf("EC-CONDUCTOR-LANDING: making branch wave/%s in the project at %s: %w; what it left could not be removed (%v): remove it (git worktree remove -f -f <tree>, git branch -D wave/%s), or choose main", key, project, err, rerr, key)
+				}
+				return "", "", "", "", fmt.Errorf("EC-CONDUCTOR-LANDING: making branch wave/%s in the project at %s: %w; nothing was left behind, so Hand off can be pressed again, or choose main", key, project, err)
+			}
 			return "", "", "", "", fmt.Errorf("EC-CONDUCTOR-LANDING: making branch wave/%s in the project at %s: %w; if a branch or tree of that name is left from an earlier try, remove it (git worktree prune, git branch -D wave/%s), or choose main", key, project, err, key)
 		}
 		return "wave/" + key, tree, baseBranch, baseCommit, nil
 	}
+	// createInitiativeWorktree is the git that makes the initiative's branch and tree; a test cuts it off midway.
+	createInitiativeWorktree = orchestrate.CreateRunWorktree
 	// syncInitiative merges the base into an initiative's branch before a conductor's run (orchestrate.SyncInitiative).
 	syncInitiative = orchestrate.SyncInitiative
 )

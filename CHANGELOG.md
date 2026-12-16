@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
+
 ## 1.18.34 — 2026-12-16
 
 ### Added

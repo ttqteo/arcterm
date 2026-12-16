@@ -5,6 +5,7 @@ package wshserver
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,6 +104,36 @@ func TestOpenInitiativeBranch(t *testing.T) {
 		_, _, _, _, err := openInitiativeBranch(ctx, e)
 		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-PROJECT") {
 			t.Fatalf("err = %v, want EC-CONDUCTOR-PROJECT", err)
+		}
+	})
+
+	// the 5 s RPC deadline killed git mid-checkout: the branch was made and the tree left locked "initializing"
+	t.Run("an open cut off mid-checkout takes back its branch and tree", func(t *testing.T) {
+		dir, _ := newLandingRepo(t)
+		e := registered(t, dir)
+		var cut string
+		swap(t, &createInitiativeWorktree, func(ctx context.Context, project, key, base string) (string, error) {
+			wt, err := orchestrate.CreateRunWorktree(ctx, project, key, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cut = wt
+			gitIn(t, project, "worktree", "lock", "--reason", "initializing", wt)
+			return "", errors.New("exit status 1")
+		})
+		_, tree, _, _, err := openInitiativeBranch(ctx, e)
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-LANDING") || !strings.Contains(err.Error(), "nothing was left behind") {
+			t.Fatalf("err = %v, want EC-CONDUCTOR-LANDING saying nothing was left behind", err)
+		}
+		if tree != "" || branchExists(dir, branchName) {
+			t.Errorf("the failed open left a tree %q or the branch behind", tree)
+		}
+		if _, err := os.Stat(cut); !os.IsNotExist(err) {
+			t.Errorf("the half-made tree %s is still on disk: %v", cut, err)
+		}
+		swap(t, &createInitiativeWorktree, orchestrate.CreateRunWorktree)
+		if _, _, _, _, err := openInitiativeBranch(ctx, e); err != nil {
+			t.Fatalf("pressing Hand off again: %v", err)
 		}
 	})
 

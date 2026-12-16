@@ -190,7 +190,11 @@ export function openRunLauncher(
 
 type Handoff = (data: CommandEffortHandoffData) => Promise<void>;
 
-const tauriHandoff: Handoff = (data) => RpcApi.EffortHandoffCommand(TabRpcClient, data);
+// on the branch landing the hand-off checks the whole project out into the initiative's tree, minutes on a large repo:
+// at the 5 s default the call's deadline killed git mid-checkout and refused every hand-off of this repo
+const HANDOFF_RPC_OPTS: RpcOpts = { timeout: 10 * 60_000 };
+
+const tauriHandoff: Handoff = (data) => RpcApi.EffortHandoffCommand(TabRpcClient, data, HANDOFF_RPC_OPTS);
 
 // Hand off on a kickoff: the initiative takes the record first, so a refused hand off leaves the conductor still in its
 // kickoff with nothing sent; only once Arc holds it does the conductor hear `brainstorm: approved`. The file is read as
