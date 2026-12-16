@@ -104,8 +104,9 @@ tasks:
               platforms: [darwin]
 
     install:
-        desc: "Install the last `task tauri:build` over the installed arcterm and reopen it. It closes the running arcterm and every agent in it."
+        desc: "Install the last `task tauri:build` over the installed arcterm and reopen it. It closes the running arcterm and every agent in it. Stops while a run's final stage is running; FORCE=1 installs anyway."
         cmds:
+            - node scripts/install-guard.mjs{{if .FORCE}} --force{{end}}
             - task: install:windows
             - task: install:macos
 
