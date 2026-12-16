@@ -2110,7 +2110,7 @@ export function ChatConversation({
     // the place before "Show earlier" draws items in front (chathold.ts): the rows in view with their tops, the scroll and the
     // page's height, and the entry that was first then (entryKey: its index less keyOffset, which names it across the load;
     // the raw key of an item drawn from a prompt is "you:0" before and after). It is noted at the press, at each commit while
-    // a place is drawn back to (`win.reach`) and at each scroll while it waits, and written back by the rows
+    // a place is drawn back to (`win.reach`) and again in the render that draws the items, and written back by the rows
     const hold = useRef<Hold | null>(null);
     const placedFor = useRef<string | undefined>(undefined); // the placeId whose kept place was looked up
     const live = useRef(drawnVisible);
@@ -2130,15 +2130,23 @@ export function ChatConversation({
     const firstVisible = visible.find((it) => startsAtEntry(it.key))?.key;
     const firstEntry = firstVisible != null ? entryKey(firstVisible, keyOffset) : undefined;
 
-    // the place now, for the hold to put back once the items are drawn in front (null with no scroller to read it from)
-    const noteHere = (): Hold | null => {
+    // the place now, for the hold to put back once the items are drawn in front, noted as the entry `first` was first (null
+    // with no scroller to read it from)
+    const noteHere = (first: number | undefined): Hold | null => {
         const root = rootRef.current;
         const scroller = scrollParent(root);
-        return root != null && scroller != null ? noteHold(scroller, root, firstEntry) : null;
+        return root != null && scroller != null ? noteHold(scroller, root, first) : null;
     };
+    // A hold waiting for the items to be drawn in front is noted again in the render that draws them, while the page still
+    // holds the old rows, so the note is never older than a scroll (one taken on the scroll event would be: it comes a frame
+    // after the scroll). It keeps the `first` it waits for. Only this render reads the page; a thrown-away one leaves a newer note
+    const waiting = hold.current;
+    if (waiting != null && waiting.first !== firstEntry) {
+        hold.current = noteHere(waiting.first) ?? waiting;
+    }
 
     const showEarlier = () => {
-        hold.current = noteHere();
+        hold.current = noteHere(firstEntry);
         // the turns are counted above the first item drawn; fewer loaded there, earlier lines are read first
         const start = earlierTurnStart(items, hidden, CHAT_EARLIER_TURNS, isTurn);
         if (start != null || onLoadEarlier == null) {
@@ -2152,8 +2160,9 @@ export function ChatConversation({
     };
 
     // items drawn in front push what the reader is looking at down: scroll so the first row of those they were looking at
-    // that is still drawn is back at its top (holdScroll; the old rule by the page's height only when none is left). Only
-    // once the first drawn entry changed, so entries arriving at the end after a load that gave nothing move nothing
+    // (as the render that drew them noted it, above) that is still drawn is back at its top (holdScroll; the old rule by the
+    // page's height only when none is left). Only once the first drawn entry changed, so entries arriving at the end after a
+    // load that gave nothing move nothing
     const firstKey = visible[0]?.key;
     useLayoutEffect(() => {
         const before = hold.current;
@@ -2164,24 +2173,6 @@ export function ChatConversation({
         hold.current = null;
         holdScroll(scroller, before);
     }, [firstEntry]);
-    // A scroll while the lines are read notes the place again, from where the reader is now, and keeps the `first` it waits
-    // for: without it the reader's scroll between the press and the load would be undone. With no place waiting a scroll
-    // reads nothing here
-    useEffect(() => {
-        const root = rootRef.current;
-        const scroller = scrollParent(root);
-        if (root == null || scroller == null) {
-            return;
-        }
-        const again = () => {
-            const waiting = hold.current;
-            if (waiting != null) {
-                hold.current = noteHold(scroller, root, waiting.first);
-            }
-        };
-        scroller.addEventListener("scroll", again, { passive: true });
-        return () => scroller.removeEventListener("scroll", again);
-    }, []);
 
     // How far up the reader drew it, which a mount again draws back to (transcriptplace.ts drawnFrom): kept only once
     // they chose it, so a Chat they never drew further up opens on its default part. The effect runs when the first drawn
@@ -2201,7 +2192,7 @@ export function ChatConversation({
         if (win.reach == null) {
             return;
         }
-        hold.current = noteHere();
+        hold.current = noteHere(firstEntry);
     });
     useEffect(() => {
         if (win.reach == null || catchingUp) {
