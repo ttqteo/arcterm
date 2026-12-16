@@ -68872,10 +68872,12 @@ const servicesRail = {
         const sleepPage = await polishWaitFor(h, `(${railFrameExpr(slotSel)}).shown === "true"`, 15000);
         await polishNap(500);
         const sleepFrame = await h.ev(railFrameExpr(slotSel));
+        // once it runs its pin says it is live: the green dot
+        const liveDot = await polishWaitFor(h, `document.querySelector(${JSON.stringify(RAIL_ITEM("svc-sleep") + " [data-nav-app-dot]")})?.getAttribute("data-nav-app-dot") === "live"`, 5000);
         rec(
-            "6. a sleeping pin (made from its Setup → Tools page, it has no tree row) has no dot and reads `sleeping`; opening it shows the waiting card, then the page over the surface's slot",
-            asleep && noRow && pinnedSleep && sleepDot === null && sleepTitle === "svc-sleep: sleeping" && stillAsleep && waiting && woke.ok && sleepPage && railOver(sleepFrame),
-            JSON.stringify({ asleep, noRow, pinnedSleep, sleepDot, sleepTitle, stillAsleep, waiting, woke: woke.ok, sleepPage, sleepFrame })
+            "6. a sleeping pin (made from its Setup → Tools page, it has no tree row) has no dot and reads `sleeping`; opening it shows the waiting card, then the page over the surface's slot, and its pin the green live dot",
+            asleep && noRow && pinnedSleep && sleepDot === null && sleepTitle === "svc-sleep: sleeping" && stillAsleep && waiting && woke.ok && sleepPage && railOver(sleepFrame) && liveDot,
+            JSON.stringify({ asleep, noRow, pinnedSleep, sleepDot, sleepTitle, stillAsleep, waiting, woke: woke.ok, sleepPage, sleepFrame, liveDot })
         );
 
         // 7. the rail is full: a fourth is refused in the menu

@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
+
 ### Fixed
 
 - The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.
