@@ -46,6 +46,7 @@ import {
     type MouseEvent,
     type RefObject,
 } from "react";
+import { shownRow } from "./chatrows";
 import {
     atScrollEnd,
     initialOpenGroups,
@@ -390,9 +391,13 @@ export type RoundRoot = { key: string; text: string };
 // root's row [data-chat-item=key] (a reply a judge round started from), scrolled up to `margin` px (as the screen draws
 // them) below the scroller's top, so the band pinned over it then does not cover its first line. Placed by hand, in the
 // screen's px turned into the scroller's: the page may run zoomed (cockpit.zoom), where a rect is drawn px and scrollTop
-// is layout px
+// is layout px.
+// A reply in a row a closed fold hides whole (a middle agent row of a turn with a compaction or a /btw in it) has no box, so
+// it is placed by the row holding its fold's line (shownRow, decision 14 of 2026-12-16-chat-calm-work-design.md): the nearest
+// row above it that is drawn, put where the reply would have gone. With none drawn at or above it, nothing scrolls.
 function scrollToItem(root: HTMLElement | null, key: string, smooth: boolean, margin: number) {
-    const target = root?.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`);
+    const row = root?.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`);
+    const target = row != null ? shownRow(row) : null;
     const scroller = scrollParent(root);
     if (root == null || target == null || scroller == null) {
         return;

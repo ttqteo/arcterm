@@ -13,7 +13,10 @@
 //   session-root  a turn of the live round scrolled under the pinned band: over the pinned entry the band shows the
 //                 session's root, ⚖ and the first line of the reply the round started from, and pressing it scrolls back
 //                 to that reply
-//   ended-mark    an ended round: a grey bar from its reply to the reply of its last worker message, and its one-button line
+//   session-root-folded  the same press with the reply the root names folded away whole (a row with no box, hidden here by
+//                 hand with display: none): it scrolls the nearest drawn row above it to just under the band, where the reply
+//                 would have gone (pinnedpromptbar.tsx scrollToItem, chatrows.ts shownRow)
+//   ended-mark   an ended round: a grey bar from its reply to the reply of its last worker message, and its one-button line
 //                 reads "⚖ Judge round HH:MM–HH:MM · N agreed, M open"; pressing it opens the pair's page in Library
 //   two-rounds    a reply that started two rounds carries both lines, the older above, and where the bars overlap only the
 //                 newer round's is drawn
@@ -538,6 +541,103 @@ export default function (kit) {
                             last.top <= last.under + 24,
                         { placed, shown, tapped, tops }
                     );
+                });
+
+                await run("session-root-folded", async () => {
+                    // the same press on the root, with the reply it names folded away whole: a closed fold leaves a row with display:
+                    // none, so it has no box, and the press scrolls the nearest row above it that is drawn (the one that holds the
+                    // fold's line, the calm-work spec's decision 14) to where the reply would have gone, not to a zero rect. The row
+                    // is hidden here by hand (style.display, and a marker holding the display it had), and given back after
+                    const MARK_HIDDEN = "data-fx-hidden-root";
+                    try {
+                        await h.cdp("Emulation.setDeviceMetricsOverride", { width: WINDOW_W, height: 450, deviceScaleFactor: 1, mobile: false });
+                        await polishNap(500);
+                        const placed = await h.ev(`(() => {
+                            const rows = [...(${LAYER}?.querySelectorAll("[data-chat-conversation] > [data-chat-item]") ?? [])];
+                            const third = rows.find((r) => (r.textContent ?? "").includes(${q(ROUND_REPLIES[FROM - 1].text)}));
+                            const fourth = rows.find((r) => (r.textContent ?? "").includes(${q(ROUND_REPLIES[FROM].text)}));
+                            if (third == null || fourth == null) return false;
+                            third.setAttribute(${q(MARK_HIDDEN)}, third.style.display);
+                            third.style.display = "none";
+                            fourth.scrollIntoView({ block: "start" });
+                            // and 40px back up, so the next ask is not yet shoving the band up (pinnedPromptPush)
+                            let sc = fourth.parentElement;
+                            while (sc && !["auto", "scroll"].includes(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+                            if (sc) sc.scrollTop -= 40;
+                            return true;
+                        })()`);
+                        await polishNap(600);
+                        const shown = await h.ev(`(() => {
+                            const b = ${LAYER}?.querySelector("[data-pinned-prompt]");
+                            const r = b?.querySelector("[data-prompt-round-root]");
+                            return b == null ? null : { root: r?.getAttribute("data-prompt-round-root") ?? null, text: (r?.textContent ?? "").trim(), card: (b.textContent ?? "").trim() };
+                        })()`);
+                        // the short window lets the page itself scroll (scrollIntoView moves every ancestor), so every ancestor of
+                        // Chat's layer goes back to its top before the shot, and the root is pressed by its click()
+                        await h.ev(`(() => {
+                            for (let e = ${LAYER}; e != null; e = e.parentElement) if (e.scrollTop > 0) e.scrollTop = 0;
+                            document.scrollingElement.scrollTop = 0;
+                            return true;
+                        })()`);
+                        await polishNap(300);
+                        await shot(h, "session-root-folded");
+                        const tapped = await h.ev(`(() => {
+                            try {
+                                const btn = ${LAYER}?.querySelector("[data-pinned-prompt] [data-prompt-round-root]");
+                                btn?.click();
+                                return btn != null;
+                            } catch (e) {
+                                return "threw: " + e;
+                            }
+                        })()`);
+                        // where the nearest drawn row above the hidden reply sits under the scroller's top, against where the band
+                        // pinned over it ends, read over 2.5 s: the scroll is smooth. `rects` is the hidden row's own, which stays 0
+                        const topNow = () => h.ev(`(() => { try {
+                            const row = ${LAYER}?.querySelector("[${MARK_HIDDEN}]");
+                            if (row == null) return null;
+                            let above = row.previousElementSibling;
+                            while (above != null && !(above.hasAttribute("data-chat-item") && above.getClientRects().length > 0)) above = above.previousElementSibling;
+                            if (above == null) return { rects: row.getClientRects().length, top: null, under: null };
+                            let scroller = row.parentElement;
+                            while (scroller && !["auto", "scroll"].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+                            if (scroller == null) return null;
+                            const band = ${LAYER}?.querySelector("[data-pinned-prompt] > *");
+                            const under = band == null ? 0 : band.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
+                            // (+ 0: CDP cannot send -0)
+                            return { rects: row.getClientRects().length, top: Math.round(above.getBoundingClientRect().top - scroller.getBoundingClientRect().top) + 0, under: Math.round(under) + 0 };
+                        } catch (e) { return String(e); } })()`);
+                        const tops = [];
+                        for (let i = 0; i < 10; i++) {
+                            await polishNap(250);
+                            tops.push(await topNow());
+                        }
+                        const last = tops.at(-1);
+                        rec(
+                            "session-root-folded: with the fourth reply at the top of the view and the third reply's row folded away whole (no client rects), the pinned band shows the live round's root with the third reply's first line, and pressing it scrolls the nearest drawn row above the folded one to just under the band that pins there, the folded row staying without a box",
+                            placed === true &&
+                                shown?.root != null &&
+                                shown.text === ROUND_REPLIES[FROM - 1].text &&
+                                tapped === true &&
+                                tops.every((t) => t != null && typeof t === "object" && t.rects === 0) &&
+                                last?.top != null &&
+                                last.top >= last.under &&
+                                last.top <= last.under + 24,
+                            { placed, shown, tapped, tops }
+                        );
+                    } finally {
+                        // the row's display and the window's size are given back, whatever the step did
+                        await h
+                            .ev(`(() => {
+                                const row = ${LAYER}?.querySelector("[${MARK_HIDDEN}]");
+                                if (row == null) return false;
+                                row.style.display = row.getAttribute("${MARK_HIDDEN}") ?? "";
+                                row.removeAttribute("${MARK_HIDDEN}");
+                                return true;
+                            })()`)
+                            .catch(() => false);
+                        await h.cdp("Emulation.setDeviceMetricsOverride", { width: WINDOW_W, height: 950, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
+                        await polishNap(400);
+                    }
                 });
 
                 await run("round-fold", async () => {
