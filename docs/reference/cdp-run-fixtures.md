@@ -85,6 +85,10 @@ So there are two fixtures, and `final-stage` uses both on one run.
     later tick loads; one that does not is written again, a bounded number of times.
     `TestASameDagResubmitSettlesASeedWrittenOutsideTheDagLock` (`pkg/wshrpc/wshserver`) replays the loss and pins the
     barrier. A nudge that only reseeds until the row shows does not settle it.
+  - **A wait on the engine after a seed reads the task's `runid` too.** `dagsubmit` dispatches a real worker for the
+    first task, so a seed that points the task at a stand-in run and is then erased leaves it running on a worker that
+    never completes, and a wait on its state alone spends its whole limit (4 minutes of one Final). Seed again when the
+    `runid` is not the stand-in's, and put the `runid` in the step's detail (`lead-card-merge-gate`, `acArrangeRun`).
 - **A stage the engine really runs** (`fstStartLive`): the temp dir is a git repository with one commit before the
   run is created, since the stage needs a tree. Seed every task `done` and `merged` with its `runid` removed (a
   tick derives a task's state from its child run), `status: "finalizing"`, a `verify` that keeps writing, a

@@ -5224,9 +5224,18 @@ declare global {
         step?: string;
         stepts?: number;
         output?: string;
+        stepspassed?: FinalStepPass[];
         shots?: FinalShot[];
         shotsmanifest?: boolean;
         endreview?: FinalEndReview;
+    };
+
+    // waveobj.FinalStepPass
+    type FinalStepPass = {
+        step: string;
+        cmd: string;
+        commit: string;
+        flaky?: string[];
     };
 
     // wconfig.FullConfigType
