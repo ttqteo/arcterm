@@ -247,8 +247,31 @@ func (s *Store) LightHere(pattern, project string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.lightHere(pattern, project)
+}
+
+// lightHere is LightHere with s.mu held.
+func (s *Store) lightHere(pattern, project string) bool {
 	e := s.keys[key{pattern, project}]
 	return e != nil && !e.Known && len(e.Peaks) > 0 && slices.Max(e.Peaks) < LightPeak
+}
+
+// LearnedIn is Learned less the patterns that ran light in project (LightHere): the set a command run there is
+// classified with, so a light-here step reads light in a pipeline or compound too, not only as a command of its own
+// (`sed -n 1,25p f | cut -c1-220` queued behind two check:ts runs, 2026-12-16).
+func (s *Store) LearnedIn(project string) map[string]bool {
+	set := s.Learned()
+	if s == nil {
+		return set
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for pattern := range set {
+		if s.lightHere(pattern, project) {
+			delete(set, pattern)
+		}
+	}
+	return set
 }
 
 // Forget drops kept peaks of the key (pattern, project), for `wsh jobslot forget`: the largest one, the peak the
