@@ -86,6 +86,19 @@ export function nextHeaderLabels(labels: HeaderLabels, width: number, overflow: 
     return labels;
 }
 
+// What the header reads of its own box after a draw: its width level and whether its buttons keep their words.
+export type HeaderFit = { width: HeaderWidth; labels: HeaderLabels };
+
+// a header not measured yet
+export const UNREAD_FIT: HeaderFit = { width: "wide", labels: { shown: true, need: null } };
+
+/** The fit after a read; `fit` itself when nothing changed, so the header sets no state then. */
+export function nextHeaderFit(fit: HeaderFit, px: number, overflow: number): HeaderFit {
+    const width = headerWidth(px);
+    const labels = nextHeaderLabels(fit.labels, px, overflow);
+    return width === fit.width && labels === fit.labels ? fit : { width, labels };
+}
+
 export type RunRef = { oid: string; goal?: string; status: string; createdts?: number };
 
 const shortId = (id: string) => id.slice(0, 8);

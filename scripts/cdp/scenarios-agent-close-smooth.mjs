@@ -6,7 +6,9 @@
 // Steps:
 //   1. the agents' Chats draw
 //   2. closing the open one: its row starts to leave and the next one is marked within ROW_MS, the next agent's Chat shows before wavesrv answers,
-//      and the closed row does not come back when it does
+//      and the closed row does not come back when it does. Another agent reports its status right after the press, while
+//      the next one is still drawing in its transition: the page throws nothing (the header once drew itself without end
+//      there, React error 185, and the whole cockpit went blank)
 //   3. a close wavesrv refuses: the row goes, then comes back
 //   4. the close key pressed twice, the second before the next agent has drawn, closes two agents
 // The `[agent-close]` line gives the numbers: the row, the next Chat, and the frames of 50 ms or more.
@@ -69,11 +71,13 @@ export default function (kit) {
         return polishWaitFor(h, chatShown(id), WAIT_MS);
     };
 
-    // closes `id` by the close every route takes, and samples each frame until WATCH_MS
-    const closeWatched = (h, id, next) =>
+    // closes `id` by the close every route takes, and samples each frame until WATCH_MS; the agent of block `reports` says
+    // it is working in the same task as the press, an urgent roster write while the close's transition waits
+    const closeWatched = (h, id, next, reports = null) =>
         AC.agentPage(
             h,
             `const A = await mod("app/view/agents/agentactions.ts");
+            const S = await mod("app/view/agents/session-models/agentstatusstore.ts");
             const model = agentsModel();
             const vm = globalStore.get(model.agentsAtom).find((a) => a.id === ${q(id)});
             if (vm == null) throw new Error("the agent to close is not on the roster");
@@ -94,8 +98,14 @@ export default function (kit) {
             const before = standing();
             const t0 = performance.now();
             const marked = () => document.querySelector('[data-agent-row="${next}"]')?.classList.contains("bg-surface-selected") === true;
-            const out = { before, marked: null, rowLeft: null, rowGone: null, next: null, backAt: null };
+            const out = { before, marked: null, rowLeft: null, rowGone: null, next: null, backAt: null, threw: null };
+            const onError = (e) => { out.threw ??= String(e.message).slice(0, 160); };
+            window.addEventListener("error", onError);
             A.confirmCloseSession(vm, model, "verify");
+            if (${q(reports)} != null) {
+                const status = S.getAgentStatusAtom("block:" + ${q(reports)});
+                globalStore.set(status, { ...globalStore.get(status), state: "working", ts: Date.now() });
+            }
             await new Promise((done) => {
                 const tick = () => {
                     const t = Math.round(performance.now() - t0);
@@ -111,6 +121,7 @@ export default function (kit) {
                 requestAnimationFrame(tick);
             });
             obs.disconnect();
+            window.removeEventListener("error", onError);
             out.answered = window.__closeAnswered == null ? null : Math.round(window.__closeAnswered - t0);
             out.focus = globalStore.get(model.focusIdAtom);
             out.long = long.map((e) => Math.round(e.duration));
@@ -175,10 +186,11 @@ export default function (kit) {
                     await polishNap(2_000);
 
                     await holdClose(h, SLOW_MS, false);
-                    const r = await closeWatched(h, A.id, B.id);
+                    const r = await closeWatched(h, A.id, B.id, D.blockId);
                     console.log(`[agent-close] ${q(r)}`);
                     const c = checks();
                     c.is("the row stood before the close", r.before, r.before);
+                    c.eq("the page throws nothing while another agent reports", r.threw, null);
                     c.is(`the row leaves within ${ROW_MS} ms`, r.rowLeft != null && r.rowLeft <= ROW_MS, r.rowLeft);
                     c.is(`the next agent's row is marked within ${ROW_MS} ms`, r.marked != null && r.marked <= ROW_MS, r.marked);
                     c.is("the next agent shows before wavesrv answers", r.next != null && r.next < r.answered, [r.next, r.answered]);
