@@ -1,6 +1,7 @@
 // This repo's **Final:** command. The engine runs it in the final tree with ARC_FINAL_OUT set: it starts an app from
 // that tree, runs verify.mjs against it, and copies the shots and contact sheet into ARC_FINAL_OUT, with a
-// shots.json manifest at its top. On windows the app is the Tauri dev app (CDP through WebView2); elsewhere it is
+// shots.json manifest at its top. It clears the tree's cdp-shots/ first, so a run whose scenarios never started publishes
+// nothing rather than an earlier run's steps (and is unverified, when the dir cannot be cleared). On windows the app is the Tauri dev app (CDP through WebView2); elsewhere it is
 // `task dev:browser`, the cockpit in headless Chrome (scripts/cdp/browser-app.mjs), since macOS's WKWebView answers no
 // CDP. ARC_FINAL_BROWSER (1 or 0) picks one by hand.
 // A dev app from the main checkout is usually running, so this one shares nothing it uses: its own CDP and Vite
@@ -29,12 +30,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { devRoots, killTree, startWatchdog, stopDevTree } from "./devtree.mjs";
 import { MIN_DRAW_FPS } from "./drawrate.mjs";
-import { SHOTS_DIR, copyRunShots, finalManifest, publishShots, writeFinalManifest } from "./finalshots.mjs";
+import { SHOTS_DIR, clearShots, copyRunShots, finalManifest, publishShots, writeFinalManifest } from "./finalshots.mjs";
 import { EXIT_NOT_DRAWING, EXIT_UNVERIFIED, makeRunReporter, unknownScenarios } from "./report.mjs";
 // verify.mjs writes its shots, contact sheet and shots.json under SHOTS_DIR, relative to the tree it runs in
 export { EXIT_UNVERIFIED, copyRunShots, finalManifest, killTree, writeFinalManifest };
@@ -209,6 +210,18 @@ export function finalMode(platform = process.platform, env = process.env) {
 // the chosen scenarios (every one when none is named) that drive the Tauri host itself, which the browser app has not
 export function hostOnlyScenarios(scenarios, names) {
     return scenarios.filter((s) => s.host && (names.length === 0 || names.includes(s.name))).map((s) => s.name);
+}
+
+// null once the tree's shots dir is cleared (finalshots.mjs's clearShots), else why not, as the reason the Final ends
+// unverified with: a dir it cannot remove leaves it unable to tell its own shots from an earlier run's, and it neither
+// goes on with the old ones nor hides the error
+export function clearOldShots(shotsDir, clear = clearShots) {
+    try {
+        clear(shotsDir);
+        return null;
+    } catch (e) {
+        return `could not remove ${resolve(shotsDir)} (${e?.message ?? e}), so this run's shots could not be told from an earlier run's and no scenario ran`;
+    }
 }
 
 // the dev app's last log line, which says why it stopped. Task's own `task: Failed to run task …` line, which it
@@ -406,6 +419,11 @@ async function main() {
     const command = process.env.ARC_VERIFY_COMMAND || `node scripts/cdp/final-verify.mjs${scenarios.length ? ` ${scenarios.join(" ")}` : ""}`;
     runReporter = makeRunReporter({ env: { ...process.env, ARC_VERIFY_RUNID: runId, ARC_VERIFY_COMMAND: command } });
     runReporter.start(scenarios.length ? scenarios : SCENARIOS.map((s) => s.name));
+    // verify.mjs writes its shots under SHOTS_DIR of this tree, and publishShots below copies what it finds there. An earlier
+    // run's are cleared first, here and not after the boot (a failure to clear then costs minutes, and the app would
+    // need stopping): a Final whose scenarios never ran then publishes nothing, instead of the old run's steps
+    const stale = clearOldShots(SHOTS_DIR);
+    if (stale) unverified(stale);
     const bootMs = Number(process.env.ARC_FINAL_BOOT_MS) || DEFAULT_BOOT_MS;
     const lockWaitMs = Number(process.env.ARC_FINAL_LOCK_WAIT_MS) || DEFAULT_LOCK_WAIT_MS;
     mkdirSync(FINAL_BASE, { recursive: true });

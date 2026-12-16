@@ -2,10 +2,19 @@
 // (pkg/orchestrate/finalshots.go). final-verify.mjs does it once the run ends; verify.mjs does it after each scenario
 // as well when it is given the dir (ARC_VERIFY_OUT), so a Final the engine kills at its time limit still leaves the
 // scenarios it finished, and which ones it never reached.
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const SHOTS_DIR = "cdp-shots";
+
+// Removes the tree's shots dir (cdp-shots/, gitignored output of verify.mjs) before a Final's run starts it, so the dir
+// publishShots reads afterwards holds only this run's shots, or does not exist. Nothing cleared it before: a Final whose
+// scenarios never ran (verify.mjs died on attach) published the dir an earlier run left, and the engine read that run's
+// steps as this one's. An absent dir is not an error; any other failure throws, since the Final could not then tell
+// which shots are its own. A few retries, as on windows a viewer or a scanner can hold a png for a moment.
+export function clearShots(shotsDir, remove = rmSync) {
+    remove(shotsDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+}
 
 // verify.mjs's manifest lists files relative to cdp-shots/; the engine reads them relative to ARC_FINAL_OUT, where
 // the copied dir keeps its name
