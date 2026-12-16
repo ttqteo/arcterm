@@ -5,8 +5,9 @@
 // the rules). Chat names an item by its entry's index in the window's current entries ("you:12"). A load of earlier lines
 // puts entries in front, so every index moves; the reader's window (railtranscript.tsx) counts those in `keyOffset`, and an
 // entry's index less `keyOffset` names the same entry while the window lasts (the convention transcriptviewcache.ts, the
-// kept place and the fold store share). Whatever the window compares across a load compares `entryKey`s, not raw keys.
-// Pure.
+// kept place and the fold store share). Whatever the window compares across a load compares `entryKey`s, not raw keys:
+// the drawn-from place, the first unread turn's rule (itemAtEntry finds its item again), and the render's own `keyOffset`,
+// which chatarrival.ts reads to tell a load in front from an append. Pure.
 
 import type { AgentEntry } from "./agentsviewmodel";
 import { isBtwLink } from "./chatbtwlink";
@@ -24,6 +25,14 @@ export function keyIndex(key: string): number {
  *  a load in front (a window loaded from a prompt starts at "you:0" every time). */
 export function entryKey(key: string, keyOffset: number): number {
     return keyIndex(key) - keyOffset;
+}
+
+/** Pure: the index of the item starting at the entry named `entry` (entryKey), -1 when none does. What holds an item across
+ *  a load in front names it by this, not by its raw key: the raw key of the same item moves with every entry put in front,
+ *  and `you:K` after the read is another entry's. The link to a side chat (chatbtwlink.ts) starts at no entry, its key has
+ *  no index: it is never the item found. */
+export function itemAtEntry(items: readonly ChatItem[], entry: number, keyOffset: number): number {
+    return items.findIndex((item) => !isBtwLink(item) && entryKey(item.key, keyOffset) === entry);
 }
 
 // The index of the last item starting at or before the entry at `entry`, -1 when none does. The link to a side chat

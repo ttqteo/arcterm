@@ -104,7 +104,7 @@ import { plainText } from "./ansitext";
 import { answeredRowsByNumber, procExited, talkInRail, type HistoryRow } from "./brainstormmodel";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
-import { arrivalFrom, tailArrivals } from "./chatarrival";
+import { arrivalFrom, drawnStill, tailArrivals } from "./chatarrival";
 import { ChatAskCard } from "./chataskcard";
 import { boardsDrawn, nameKey, newestBoardCards, wordsOf } from "./chatboard";
 import { ChatBoardCard, ChatBoardChip } from "./chatboardcard";
@@ -199,7 +199,7 @@ import { ChatTurnFiles } from "./chatturnfiles";
 import { useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
-import { drawnCount, entryKey, itemHolding, keyIndex, openWindow, windowOnItems } from "./chatwindow";
+import { drawnCount, entryKey, itemAtEntry, itemHolding, keyIndex, openWindow, windowOnItems } from "./chatwindow";
 import { CommandBadge } from "./commandbadge";
 import { CommandOutput, ShellCommand } from "./commandtext";
 import { CouncilText } from "./councilchat";
@@ -1893,10 +1893,12 @@ export function ChatConversation({
     const visible = roundFold.hidden.size === 0 ? windowed : windowed.filter((item) => !roundFold.hidden.has(item.key));
     // The rule over the first unread turn, fixed the first time the conversation holds its items after the agent came on
     // screen with unread turns (not while a kept window still reads what was written meanwhile: those are the newest
-    // turns), and gone once it leaves. `key` is the item it stands over, "" when no turn was found to stand over
+    // turns), and gone once it leaves. `entry` names the item it stands over as the window names an entry (entryKey, at the
+    // keyOffset of the render that fixes the rule), null when no turn was found to stand over. Not its raw key: the reach
+    // for the unread turns reads earlier lines in front, which renumbers every key, and no item would carry the key again
     const unreadOpen = unread?.open ?? null;
     const unreadChatTurns = useUnreadChatTurns(items, unread?.agentId);
-    const [rule, setRule] = useState<{ seq: number; key: string; n: number; of: number } | null>(null);
+    const [rule, setRule] = useState<{ seq: number; entry: number | null; n: number; of: number } | null>(null);
     // more turns unread than the lines read so far hold (the first read is the transcript's last few hundred lines):
     // the rule waits while earlier lines are read
     const unreadShort =
@@ -1917,7 +1919,12 @@ export function ChatConversation({
         }
     } else if (rule?.seq !== unreadOpen.seq && items.length > 0 && !catchingUp && !unreadShort) {
         const first = unreadTurns(unreadChatTurns, unreadOpen.count);
-        setRule({ seq: unreadOpen.seq, key: first[0]?.start ?? "", n: first.length, of: unreadOpen.count });
+        setRule({
+            seq: unreadOpen.seq,
+            entry: first[0] != null ? entryKey(first[0].start, keyOffset) : null,
+            n: first.length,
+            of: unreadOpen.count,
+        });
     }
     // the open the conversation jumped for: the turns are read only once it has (useUnreadReading's `armed`)
     const [jumpedSeq, setJumpedSeq] = useState<number | null>(null);
@@ -1946,8 +1953,9 @@ export function ChatConversation({
         return (answer != null && pairedHidden(answer, doneRuns)) || endedMessages.has(item.key);
     };
     const drawnVisible = visible.filter((item) => !hiddenLine(item));
-    // what the last commit drew, to tell what is new now: a row appended at the tail, or a part landing in a row that was
-    // already there, opens on the spring (Arriving); a row the first load, Show earlier or a restored place draws does not.
+    // what the last commit drew (its rows' raw keys, and the keyOffset those name entries at), to tell what is new now: a
+    // row appended at the tail, or a part landing in a row that was already there, opens on the spring (Arriving); a row the
+    // first load, Show earlier or a restored place draws does not, nor any row in a render where keyOffset moved (`still`).
     // Your own message is drawn at once too: its pending twin (chatpane.tsx) stood in the tail until it landed, and a twin
     // swapped for a row that opens from nothing would dip. Under reduced motion nothing opens.
     const reduceMotion = useReducedMotion();
@@ -1961,21 +1969,31 @@ export function ChatConversation({
     };
     const lastDrawn = useRef<{
         items: string[];
+        // the keyOffset of the render the items were drawn in: their raw keys name entries as of it (chatarrival.ts)
+        offset: number;
         parts: Set<string>;
         judges: Set<string>;
         marks: Set<string>;
         folds: Set<string>;
     }>({
         items: [],
+        offset: keyOffset,
         parts: new Set(),
         judges: new Set(),
         marks: new Set(),
         folds: new Set(),
     });
     // nothing opens while a kept window catches up, nor in the render where it stops: the caught-up rows and the end of
-    // catching up can land in one batched render
+    // catching up can land in one batched render. Nor in a render where keyOffset moved since the last: the load in front
+    // renumbered every raw key, and whole turns loaded there realign them, so the last rows would read as arrivals
     const wasCatchingUp = useRef(false);
-    const still = reduceMotion || !!catchingUp || wasCatchingUp.current;
+    const still = drawnStill({
+        reduceMotion: !!reduceMotion,
+        catchingUp: !!catchingUp,
+        wasCatchingUp: wasCatchingUp.current,
+        keyOffset,
+        drawnAtOffset: lastDrawn.current.offset,
+    });
     useLayoutEffect(() => {
         wasCatchingUp.current = !!catchingUp;
     });
@@ -2025,6 +2043,7 @@ export function ChatConversation({
     useLayoutEffect(() => {
         lastDrawn.current = {
             items: visibleKeys,
+            offset: keyOffset,
             parts: new Set(
                 visible.flatMap((item) => (item.kind === "agent" ? item.parts.map((_, p) => `${item.key}#${p}`) : []))
             ),
@@ -2352,12 +2371,13 @@ export function ChatConversation({
             );
             return;
         }
-        const at = rule.key === "" ? -1 : items.findIndex((it) => it.key === rule.key);
+        const ruleEntry = rule.entry;
+        const at = ruleEntry == null ? -1 : itemAtEntry(items, ruleEntry, keyOffset);
         // the turn's first entry, named as the kept place names one: by its record's anchor where it has one, and by its
         // key (less the window's offset) otherwise, as a transcript with no record ids has none
         const first =
-            at >= 0
-                ? { key: keyIndex(rule.key) - keyOffset, anchor: anchorOf(entries, keyIndex(rule.key)) }
+            ruleEntry != null && at >= 0
+                ? { key: ruleEntry, anchor: anchorOf(entries, keyIndex(items[at].key)) }
                 : undefined;
         // back on the turn it already went to, which the reader left part read: the kept place restores them (the
         // effect above runs once the open is taken), where they were, not at the turn's start again
@@ -3170,9 +3190,14 @@ export function ChatConversation({
             lastAgentKey = item.key;
         }
     }
-    // the rule stands over the first unread turn's item, even one that draws nothing
-    const ruleBefore = (key: string): ReactNode[] =>
-        rule != null && rule.n > 0 && key === rule.key
+    // the rule stands over the first unread turn's item, even one that draws nothing: the item starting at its entry (not a
+    // side chat's link, which starts at none), found by `entryKey` as the entry is named across a load in front
+    const ruleBefore = (item: ChatItem): ReactNode[] =>
+        rule != null &&
+        rule.n > 0 &&
+        rule.entry != null &&
+        !isBtwLink(item) &&
+        entryKey(item.key, keyOffset) === rule.entry
             ? [<UnreadRule key="unread-rule" n={rule.n} vi={unread?.vi === true} />]
             : [];
     // The last item, and the one after each, as the turn before reads them: a link to a side chat (chatbtwlink.ts) stands
@@ -3182,7 +3207,7 @@ export function ChatConversation({
     const lastDrawnKey = lastItemKey(drawnVisible);
     const rows = visible.flatMap((item) => {
         if (hiddenLine(item)) {
-            return [...ruleBefore(item.key), ...endedAfter(item.key)];
+            return [...ruleBefore(item), ...endedAfter(item.key)];
         }
         const paired = pairedOf(item);
         const last = item.key === lastKey;
@@ -3322,7 +3347,7 @@ export function ChatConversation({
             />
         );
         return [
-            ...ruleBefore(item.key),
+            ...ruleBefore(item),
             ...(paired == null ? chatStudyBefore(study, item.key, ITEM_GAP) : []),
             row,
             ...(paired == null ? chatStudyAfter(study, item.key, ITEM_GAP, model) : []),
