@@ -15,6 +15,12 @@
 // (answered), searched, said where it stood, ran a command and answered: the ask card splits it into two folds. The agent
 // is idle for the first four steps (every turn finished), working for the next (turn 2 is under way) and idle again after
 // it (the turn ends). Nothing runs and nothing is written into ~/.claude/projects.
+// The fixture's records carry no uuid, on purpose: it is an anchor-less transcript, as Pi, Codex, OpenCode, Agy and an older
+// Claude session write them. Step 8 comes back to a turn Chat already opened at (turn 2 stays unread: the window is not the
+// focused one), which Chat then names by its key (unreadturns.ts returnsToKeptPlace) and goes back to the kept place
+// instead of jumping to the "new turn" rule. Do not add uuids to the records to "fix" it: that would test the other path.
+// A surface switch keeps Chat mounted, so step 8 never reads the place Chat kept: step 8b takes the agent's cell to Terminal
+// (Chat leaves the page) and back, which mounts it again over the same folded turn (place-over-folds spec, decisions 3 and 4).
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -615,43 +621,85 @@ export default function (kit) {
                     await polishNap(400);
                 });
 
+                // steps 8 and 8b: the turn with the compaction (P.e) at the top of the view, a few px into its first row (its
+                // first agent row 8 px above the view's top), and what is at the top of the view then
+                const putCompactedAtTop = () =>
+                    ev(`const t = turnOf(P.e); const row = agentRow(t) ?? t.rows[0]; const sr = scroller.getBoundingClientRect(); scroller.scrollTop += row.getBoundingClientRect().top - sr.top + 8; scroller.dispatchEvent(new Event("scroll")); return true;`);
+                const readTop = () =>
+                    ev(`
+                        const sr = scroller.getBoundingClientRect();
+                        const rows = rowsNow();
+                        const top = rows.find((r) => r.getBoundingClientRect().bottom > sr.top + 2) ?? null;
+                        const t = turnOf(P.e);
+                        const hidden = (t?.rows ?? []).filter((r) => r.getClientRects().length === 0);
+                        // the "N new turns" rule drawn in the layer: its number, or null with none (a diagnostic only)
+                        const ruleAt = layer?.querySelector("[data-chat-unread-rule]");
+                        return {
+                            rule: ruleAt != null ? Number(ruleAt.getAttribute("data-chat-unread-rule")) : null,
+                            key: top?.getAttribute("data-chat-item") ?? null,
+                            offset: top != null ? Math.round(top.getBoundingClientRect().top - sr.top) : null,
+                            scrollTop: Math.round(scroller.scrollTop),
+                            height: scroller.scrollHeight,
+                            client: scroller.clientHeight,
+                            turnRows: t?.rows.length ?? null,
+                            hiddenRows: hidden.length,
+                            lines: within(t, "[data-chat-turn-fold]").length,
+                            foldedShown: within(t, "[data-chat-folded]").filter(shown).length,
+                        };`);
+                // where a row sits under the view's top, by its data-chat-item key (null when it is not drawn)
+                const offsetOf = (key) =>
+                    ev(`
+                        const sr = scroller.getBoundingClientRect();
+                        const row = rowsNow().find((r) => r.getAttribute("data-chat-item") === ${JSON.stringify(key)});
+                        return row == null ? null : Math.round(row.getBoundingClientRect().top - sr.top);`);
+
                 await run("8. place kept over folded rows", async (name) => {
-                    const turnRead = (body) => ev(`const t = turnOf(P.e); ${body}`);
-                    // the turn with the compaction at the top of the view, a few px into its first row
-                    await turnRead(`const row = agentRow(t) ?? t.rows[0]; const sr = scroller.getBoundingClientRect(); scroller.scrollTop += row.getBoundingClientRect().top - sr.top + 8; scroller.dispatchEvent(new Event("scroll")); return true;`);
+                    await putCompactedAtTop();
                     await polishNap(800);
-                    const readTop = () =>
-                        ev(`
-                            const sr = scroller.getBoundingClientRect();
-                            const rows = rowsNow();
-                            const top = rows.find((r) => r.getBoundingClientRect().bottom > sr.top + 2) ?? null;
-                            const t = turnOf(P.e);
-                            const hidden = (t?.rows ?? []).filter((r) => r.getClientRects().length === 0);
-                            return {
-                                key: top?.getAttribute("data-chat-item") ?? null,
-                                offset: top != null ? Math.round(top.getBoundingClientRect().top - sr.top) : null,
-                                scrollTop: Math.round(scroller.scrollTop),
-                                height: scroller.scrollHeight,
-                                client: scroller.clientHeight,
-                                turnRows: t?.rows.length ?? null,
-                                hiddenRows: hidden.length,
-                                lines: within(t, "[data-chat-turn-fold]").length,
-                                foldedShown: within(t, "[data-chat-folded]").filter(shown).length,
-                            };`);
                     const before = await readTop();
                     await h.shot("cdp-shots/chat-calm-work-8-place-before.png");
                     await awayAndBack();
                     const after = await readTop();
-                    const same = await ev(`
-                        const sr = scroller.getBoundingClientRect();
-                        const row = rowsNow().find((r) => r.getAttribute("data-chat-item") === ${JSON.stringify(before.key)});
-                        return row == null ? null : Math.round(row.getBoundingClientRect().top - sr.top);`);
+                    const same = await offsetOf(before.key);
                     await h.shot("cdp-shots/chat-calm-work-8-place-after.png");
                     rec(
                         `${name}: with a folded turn (a compaction divider folded into it) scrolled to the top of the view, going to another surface and back keeps the same row at the top at the same offset (within 2 px), with the turn's rows still folded`,
                         before.key != null && before.scrollTop > 0 && before.foldedShown === 0 && before.lines === 1 &&
                             after.key === before.key && same != null && Math.abs(same - before.offset) <= 2 && after.foldedShown === 0,
                         { before, after, sameOffset: same }
+                    );
+                });
+
+                await run("8b. place kept over folded rows when Chat mounts again", async (name) => {
+                    // a surface switch (step 8) keeps Chat mounted, so it never reads the place it kept. Terminal takes Chat out of
+                    // the page (its layer fades out and is dropped), and back to Chat it mounts again and restores the place
+                    // (transcriptPlace) over the rows a closed fold hides: the row holding the fold's line is measured for them
+                    const setMode = (mode) =>
+                        AC.agentPage(h, `const M = await mod("app/view/agents/chatmodestore.ts"); M.setChatMode(${JSON.stringify(id)}, ${JSON.stringify(mode)}); return true;`);
+                    let before = null;
+                    let gone = false;
+                    try {
+                        await putCompactedAtTop();
+                        await polishNap(800);
+                        before = await readTop();
+                        await h.shot("cdp-shots/chat-calm-work-8b-place-before.png");
+                        await setMode("terminal");
+                        gone = await polishWaitFor(h, `!${layerOf(id)}`, WAIT_MS);
+                        await polishNap(500);
+                    } finally {
+                        // the cell is left in Chat, however the step went
+                        await setMode("chat");
+                    }
+                    const back = await until(`return rowsNow().length >= 10;`);
+                    await polishNap(2_000);
+                    const after = await readTop();
+                    const same = before?.key != null ? await offsetOf(before.key) : null;
+                    await h.shot("cdp-shots/chat-calm-work-8b-place-after.png");
+                    rec(
+                        `${name}: with the folded turn at the top of the view, taking the agent's cell to Terminal (Chat leaves the page) and back to Chat puts the same row at the top at the same offset (within 2 px), the turn's folded members still not shown and as many of its rows hidden as before`,
+                        gone && back && before?.key != null && before.scrollTop > 0 && before.foldedShown === 0 && before.lines === 1 && before.hiddenRows >= 1 &&
+                            after.key === before.key && same != null && Math.abs(same - before.offset) <= 2 && after.foldedShown === 0 && after.hiddenRows === before.hiddenRows,
+                        { gone, back, before, after, sameOffset: same }
                     );
                 });
                 return steps;

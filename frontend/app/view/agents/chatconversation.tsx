@@ -176,6 +176,7 @@ import {
 } from "./chatquotejump";
 import { ChatQuoteMenu } from "./chatquotemenu";
 import { findQuoteSource } from "./chatquotesource";
+import { rowDrawn, shownRowBottom } from "./chatrows";
 import { ChatRunCard } from "./chatruncard";
 import {
     itemTimes,
@@ -196,7 +197,7 @@ import { recentPrompts, writesVietnamese } from "./chatsuggest";
 import { chatJudgeAtom } from "./chatsuggeststore";
 import { TaggedPromptText } from "./chattagblock";
 import { ChatTurnFiles } from "./chatturnfiles";
-import { rowDrawn, shownRowBottom, useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
+import { useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
 import { CommandBadge } from "./commandbadge";
@@ -2403,7 +2404,12 @@ export function ChatConversation({
             return;
         }
         const at = rule.key === "" ? -1 : items.findIndex((it) => it.key === rule.key);
-        const first = at >= 0 ? anchorOf(entries, keyIndex(rule.key)) : undefined;
+        // the turn's first entry, named as the kept place names one: by its record's anchor where it has one, and by its
+        // key (less the window's offset) otherwise, as a transcript with no record ids has none
+        const first =
+            at >= 0
+                ? { key: keyIndex(rule.key) - keyOffset, anchor: anchorOf(entries, keyIndex(rule.key)) }
+                : undefined;
         // back on the turn it already went to, which the reader left part read: the kept place restores them (the
         // effect above runs once the open is taken), where they were, not at the turn's start again
         if (
@@ -2447,7 +2453,7 @@ export function ChatConversation({
                 layoutPerScreenPx(scroller.offsetHeight, box.height) -
             UNREAD_JUMP_MARGIN;
         root.dispatchEvent(new Event(RELEASE_TAIL_EVENT, { bubbles: true }));
-    }, [sized, rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
+    }, [sized, rule, jumpedSeq, items, visible.length, placeId, unreadOpen, keyOffset]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
 
     // A click on a quote in your bubble goes to the turn it came from (chatquotesource.ts): the window draws back to it if
