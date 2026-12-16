@@ -1183,14 +1183,10 @@ export default function (kit) {
                     const heads20 = (await blocksNow()).find((b) => b.agents.includes(id("nosess")))?.key ?? null;
                     const right20 = rowUp20 && (await click(h, `[data-agent-row="${id("nosess")}"]`, "right"));
                     const menu20 = right20 && (await until(`!!document.querySelector('${menuItem("Rename")}')`, 5000));
-                    // the menu is this agent's: Copy id shows its short id (the first 8 characters)
                     const item20 = menu20
                         ? await h.ev(`(() => {
                             const el = document.querySelector('${menuItem("Move to block")}');
-                            return {
-                                copyId: (document.querySelector('${menuItem("Copy id")}')?.textContent ?? "").trim(),
-                                item: el == null ? null : { disabled: el.getAttribute("aria-disabled") === "true", title: el.getAttribute("title") },
-                            };
+                            return el == null ? null : { disabled: el.getAttribute("aria-disabled") === "true", title: el.getAttribute("title") };
                         })()`)
                         : null;
                     // ↓ round the whole menu once: the highlight never stands on the off row
@@ -1206,6 +1202,9 @@ export default function (kit) {
                     await polishNap(300);
                     const submenu20 = await h.ev(`!!document.querySelector("[data-context-submenu]")`);
                     await shot(h, "20-no-transcript-menu");
+                    // the menu is this agent's: Copy id, under More, shows its short id (the first 8 characters)
+                    const more20 = menu20 && (await hover(h, "[data-agent-menu-more]")) && (await until(`!!document.querySelector('${subMenuItem("Copy id")}')`, 5000));
+                    const copyId20 = more20 ? await h.ev(`document.querySelector('${subMenuItem("Copy id")}').textContent.trim()`) : "";
                     await closeMenu();
                     await setRoster(h, roster(ctx, { late: true, late2: true }));
                     rec(
@@ -1214,15 +1213,14 @@ export default function (kit) {
                             heads20 != null &&
                             menu20 === true &&
                             item20 != null &&
-                            item20.copyId.endsWith(id("nosess").slice(0, 8)) &&
-                            item20.item != null &&
-                            item20.item.disabled === true &&
-                            /no transcript/.test(item20.item.title ?? "") &&
+                            item20.disabled === true &&
+                            /no transcript/.test(item20.title ?? "") &&
+                            copyId20.endsWith(id("nosess").slice(0, 8)) &&
                             seen20.length >= 3 &&
                             !seen20.includes("Move to block") &&
                             hovered20 === true &&
                             submenu20 === false,
-                        { rowUp20, heads20, menu20, item20, seen20, hovered20, submenu20 }
+                        { rowUp20, heads20, menu20, item20, seen20, hovered20, submenu20, more20, copyId20 }
                     );
 
                     // 21. a press on a block's divider folds it to the divider (its rows close on the spring), which keeps its
