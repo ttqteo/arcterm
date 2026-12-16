@@ -22,13 +22,11 @@ import type { FileRef } from "./agentrailtabs";
 import type { AgentsViewModel, SurfaceKey } from "./agents";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { liveEntriesFor } from "./livetranscriptatoms";
-import type { ZedWhat } from "./pathlinkmenu";
 import { knownPathMatches, knownPathTail, matchListedPath, resolvePath, transcriptCwds } from "./pathlinks";
 import { boardOwnerKey, boardRoot } from "./railowner";
 import { railStateAtom } from "./railstore";
 import { projectorFor } from "./transcriptregistry";
 import { projectRootsAtom } from "./worktreegonestore";
-import { openInZed } from "./zedstore";
 
 let boundModel: AgentsViewModel | null = null;
 
@@ -324,71 +322,6 @@ export async function revealAgentPath(agent: AgentVM, path: string): Promise<voi
         return;
     }
     getApi().revealPath(abs);
-}
-
-// a transcript link's Zed rows: the file at its line in the window of the agent's folder, that folder alone, or the
-// file's change. The file is found as a click finds it
-export async function zedAgentPath(agent: AgentVM, what: ZedWhat, path: string, line?: number): Promise<void> {
-    const cwd = await resolveCwd(agent.transcriptPath, agent.blockId);
-    const folder = cwd == null ? null : resolvePath(null, cwd, await homeDir());
-    if (what === "folder") {
-        if (folder == null) {
-            pushToast({ title: "The agent's folder is not known", message: "", level: "warn" });
-            return;
-        }
-        await openInZed({ kind: "folder", folder });
-        return;
-    }
-    const abs = await locateAgentPath(agent, cwd, path);
-    if (abs == null) {
-        pushToast({ title: `File not found: ${path}`, message: "", level: "warn" });
-        return;
-    }
-    const r = await openInZed(
-        what === "file"
-            ? { kind: what, path: abs, ...(folder != null ? { folder } : {}), ...(line != null ? { line } : {}) }
-            : { kind: what, path: abs }
-    );
-    if (r.notRepo) {
-        repoKnown.set(repoKey(agent, path), false);
-    }
-}
-
-// whether the file each link names is in a git repository, as far as a check found, per agent: a link's menu reads it
-// when it opens and greys Show change in Zed for a file outside any
-const repoKnown = new Map<string, boolean>();
-
-function repoKey(agent: AgentVM, path: string): string {
-    return `${agent.id}\n${path}`;
-}
-
-export function knownInRepo(agent: AgentVM, path: string): boolean | null {
-    return repoKnown.get(repoKey(agent, path)) ?? null;
-}
-
-// checks whether the file a link names is in a git repository, found as a click finds it, and keeps the answer; null
-// when the link does not resolve or git cannot tell
-export async function checkInRepo(agent: AgentVM, path: string): Promise<boolean | null> {
-    const cwd = await resolveCwd(agent.transcriptPath, agent.blockId);
-    const abs = await locateAgentPath(agent, cwd, path);
-    if (abs == null) {
-        return null;
-    }
-    const cut = Math.max(abs.lastIndexOf("/"), abs.lastIndexOf("\\"));
-    try {
-        // maxbytes 1: git names the file's size at HEAD and reads none of it
-        const r = await RpcApi.GitFileAtRefCommand(TabRpcClient, {
-            cwd: abs.slice(0, cut + 1),
-            ref: "HEAD",
-            path: abs.slice(cut + 1),
-            maxbytes: 1,
-        });
-        repoKnown.set(repoKey(agent, path), r.isrepo);
-        return r.isrepo;
-    } catch (e) {
-        console.warn(`checking whether ${abs} is in a git repository:`, e);
-        return null;
-    }
 }
 
 // a palette pick: the panel on show when the Agent surface shows it and the file is under its folder. That is the board's

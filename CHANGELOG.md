@@ -14,7 +14,7 @@ patch release, so each build has its own number, and with nothing Unreleased it 
 for a release that breaks something for the person (a feature removed, a config, `wsh` or hook contract changed without
 migrating it) and is passed by hand. Each bumped build tags its commit `v<version>`.
 
-The app reads this file for What's new (the version at the bottom right). A line about something you can open may end
+The app reads this file for What's new (the palette's About arcterm row). A line about something you can open may end
 with `<!-- try: <id> -->`, the id of a global keybinding (`buildGlobalBindings` in
 `frontend/app/store/keybindings/bindings.ts`, such as `go:usage` or `open-tool`): its note gets a Try it button that
 runs it. `whatsnew.test.ts` fails on an id that is gone.
@@ -33,23 +33,74 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
-### Fixed
-
-- Chat keeps the turns you drew with Show earlier: back on the agent they are all drawn again, a new turn no longer drops one from the top, and each press leaves the turn you were reading where it was.
-- A stretch of tools you opened in Chat stays open when you press Show earlier, and a click on a quote still goes to its own turn while earlier turns load; before, the stretch closed and the same one ten turns up opened.
 ### Changed
 
+- In the Agent tree a conductor's row now holds the runs it started, nested under it, and shows its progress: a runs
+  chip (`3 runs`) that folds them, and under it the initiative's chunk count (`48/59 chunks`), which opens the
+  initiative.
+
+## 1.19.2 — 2026-12-17
+
+### Changed
+
+- A file link's right-click menu no longer has Open in Zed, Open folder in Zed and Show change in Zed.
+
+### Added
+
+- Chat says when a Claude turn missed the prompt cache, under its reply as the terminal does: how much was re-billed, and
+  why when it is known ("Cache miss: 51k re-billed, 133m idle"). It goes when you send the next message.
+
+### Fixed
+
+- Chat's working line no longer stays invisible when a turn starts again just as the last one ends.
+- Closing an agent no longer turns the whole window blank when another agent reports at the same moment.
+
+## 1.19.1 — 2026-12-16
+
+### Changed
+
+- A wide window (from 1536 px, so a maximized one on most screens) shows its free RAM, weekly quota and Jobs chip on the
+  app bar again, and the footer with its key hints, Servers, bug report, shortcuts and version is back. A narrower window
+  stays compact, and the search box stays gone: Ctrl+P opens the palette.
+
+## 1.19.0 — 2026-12-16
+
+### Fixed
+
+- The agent header's buttons (Chat, Terminal, Pair, Close) turned into icons although there was room once the right panel left its Overview tab, and stayed so until the window got wider; they keep their words now.
+- Closing an agent or a terminal takes its row away at once and marks the one you go to next, where the list used to
+  stand still for about half a second; a whole run's rows go together, and the close key pressed twice closes two.
+- Chat keeps the turns you drew with Show earlier: back on the agent they are all drawn again, a new turn no longer drops one from the top, and each press leaves the turn you were reading where it was.
+- A stretch of tools you opened in Chat stays open when you press Show earlier, and a click on a quote still goes to its own turn while earlier turns load; before, the stretch closed and the same one ten turns up opened.
+- A turn in Chat that ended on a tool after a compaction no longer leaves a blank gap under its "Worked for …" line.
+- Opening a long "Worked for …" line in Chat no longer springs every row at once: only the rows near your view move, and the rest are drawn when they are done.
+
+### Changed
+
+- The app bar always shows your 5-hour quota, at every width, and the footer and the search box are gone: Ctrl+P opens
+  the palette, where Servers, Báo lỗi arcterm, Keyboard shortcuts and About arcterm (the version) now live. RAM, the job
+  queue, the remote and servers with no owner show in one warning chip only when something is wrong.
 - A terminal's row in the Agent list has a × while you point at it, which closes the terminal.
 - In Chat the row of buttons with the time (Copy, Fork and the rest) shows only under the last text of an agent's turn.
   Right-click any other text to copy it or fork from it.
-- In the Agent tree a conductor's row now holds the runs it started, nested under it, and shows its progress: a runs
-  chip that folds them, and the initiative's chunk count (`3 runs · 48/59 chunks`), which opens the initiative.
 
 ### Fixed
 
+- Jarvis's quiet card reads "Nothing waiting on you" whole again beside the stay pin and the Hide button, instead of
+  cutting it to "Nothing waiting o…".
+- Sprout, the walking Jarvis, walks again: since 2026-12-10 he stood where he was and only moved a step when something
+  changed (a bubble, a click, a new agent), never rested or turned on his own, and a posture did not walk him off a
+  terminal.
 - A cancelled run counts only the tasks it finished: one cancelled before any work reads 0/7 with a dim strip, not 7/7.
+- After you frame a region in the bug box (Báo lỗi arcterm), the text box has the focus again, so typing and Ctrl+Enter
+  work without a click.
+- Closing the palette or a dialog opened over Chat's message box puts the cursor back where it was, so a `/` menu you
+  had open comes back instead of staying shut.
+- New agent's agent chips wear the Christmas hat again while the Christmas decor shows.
 - Cancelling a run also closes its plan reviewer and final verifier, and a lead that had no tasks yet; their rows used
   to stay under the cancelled run.
+- A run's final stage no longer starts over when arcterm restarts in the middle of it: a Check and Verify that already
+  passed on the same commit are kept, and only the step that was cut off runs again.
 
 ## 1.18.36 — 2026-12-16
 

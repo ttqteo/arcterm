@@ -25,7 +25,8 @@ vi.mock("./devmock", async () => {
     return { devRosterAtom: atom<unknown[]>([]), devRosterReadyAtom: atom(false) };
 });
 
-import { closeTabLogged } from "./closetab";
+import { closeTabLogged, closeTabsLogged } from "./closetab";
+import { hiddenTabsAtom, isClosing, leavingTabsAtom } from "./closingstore";
 import { devRosterAtom } from "./devmock";
 import { devMockPairsAtom, devMockRestingAtom } from "./pairstore";
 
@@ -69,6 +70,39 @@ afterEach(() => {
     globalStore.set(devMockRestingAtom, null);
     globalStore.set(devMockPairsAtom, null);
     vi.restoreAllMocks();
+});
+
+describe("a closing tab leaves the cockpit before wavesrv answers", () => {
+    const gone = (id: string) => globalStore.get(leavingTabsAtom).has(id) && globalStore.get(hiddenTabsAtom).has(id);
+
+    it("is hidden while the close runs, and stays hidden after it", async () => {
+        let answer!: (v: unknown) => void;
+        mocks.closeTab.mockReturnValueOnce(new Promise((r) => (answer = r)));
+        const done = closeTabLogged(WS, "slow", "x");
+        expect(gone("slow")).toBe(true);
+        expect(isClosing("slow")).toBe(true);
+        answer({});
+        await done;
+        expect(gone("slow")).toBe(true);
+        expect(isClosing("slow")).toBe(false);
+    });
+
+    it("comes back when the close fails", async () => {
+        mocks.closeTab.mockRejectedValueOnce(new Error("busy"));
+        await expect(closeTabLogged(WS, "stuck", "x")).rejects.toThrow("busy");
+        expect(gone("stuck")).toBe(false);
+    });
+
+    it("goes with the rest of its batch; a failure brings back that tab and those not closed yet", async () => {
+        mocks.closeTab.mockImplementationOnce(async () => {
+            expect(["r1", "r2", "r3"].map(gone)).toEqual([true, true, true]);
+            return {};
+        });
+        mocks.closeTab.mockRejectedValueOnce(new Error("busy"));
+        await expect(closeTabsLogged(WS, ["r1", "r2", "r3"], "run")).rejects.toThrow("busy");
+        expect(closed()).toStrictEqual(["r1", "r2"]);
+        expect(["r1", "r2", "r3"].map(gone)).toEqual([true, false, false]);
+    });
 });
 
 describe("closeTabLogged", () => {

@@ -806,12 +806,22 @@ type FinalStage struct {
 	Step          string   `json:"step,omitempty"`      // the command running: tree | check | verify | final; empty when none is
 	StepTs        int64    `json:"stepts,omitempty"`    // when Step started
 	Output        string   `json:"output,omitempty"`    // the running command's output tail
+	// StepsPassed is the round's Check and Verify that passed, so a stage a restart or a pause cut off runs neither again
+	StepsPassed []FinalStepPass `json:"stepspassed,omitempty"`
 	// Shots is what the Final command wrote into OutDir, read once it exited
 	Shots         []FinalShot `json:"shots,omitempty"`
 	ShotsManifest bool        `json:"shotsmanifest,omitempty"` // Shots came from shots.json (verdicts and steps); false is a plain PNG listing
 
 	// EndReview is a fast-track dag's review of the whole merged diff, beside the commands. Nil on the full path.
 	EndReview *FinalEndReview `json:"endreview,omitempty"`
+}
+
+// FinalStepPass is a Check or Verify that passed in a final stage: it stands for that command on that commit only.
+type FinalStepPass struct {
+	Step   string   `json:"step"` // check | verify
+	Cmd    string   `json:"cmd"`
+	Commit string   `json:"commit"`
+	Flaky  []string `json:"flaky,omitempty"` // the tests that Verify reported flaky
 }
 
 // FinalEndReview is a fast-track dag's review of the whole merged diff, beside the final stage's commands.

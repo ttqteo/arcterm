@@ -57,7 +57,7 @@ export function SubagentInterior({
     const working = subagentWorking(siblings, sub.agentId);
     // none while its parent's list holds no entry for it (the first read has not come back)
     const vm = siblings?.find((s) => s.id === sub.agentId);
-    const { scrollRef, onScroll, atBottom, jumpToBottom } = useStickToBottom(entries, streamId);
+    const { scrollRef, onScroll, atBottom, jumpToBottom, isStuck } = useStickToBottom(entries, streamId);
     return (
         <motion.div
             className="flex min-h-0 flex-1 flex-col"
@@ -97,7 +97,13 @@ export function SubagentInterior({
             <div className="relative min-h-0 flex-1">
                 <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto px-[22px] pb-[12px]">
                     {entries.length > 0 ? (
-                        <ChatConversation entries={entries} placeId={streamId} active working={working} />
+                        <ChatConversation
+                            entries={entries}
+                            placeId={streamId}
+                            active
+                            working={working}
+                            isStuck={isStuck}
+                        />
                     ) : (
                         <TranscriptSkeleton />
                     )}

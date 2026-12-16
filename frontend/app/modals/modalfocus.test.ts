@@ -220,6 +220,108 @@ describe("takeModalFocus", () => {
         expect(restoringModalFocus()).toBe(false);
     });
 
+    // Chat's message box is a contenteditable: focus() on it while the selection sits in the palette's input puts the
+    // caret at the start of the text, and the `/` menu, which reads the caret, stays shut once the dialog closes
+    describe("a contenteditable's caret", () => {
+        const textNode = (isConnected = true) => ({ isConnected }) as unknown as Node;
+
+        // the selection `focus()` leaves on the editable root: the start of its text, as Chromium does
+        function editableAt(text: string, at: Node, offset: number, owns = true) {
+            const selection = {
+                anchorNode: at as Node | null,
+                anchorOffset: offset,
+                focusNode: at as Node | null,
+                focusOffset: offset,
+                setBaseAndExtent: vi.fn(),
+            };
+            const root = Object.assign(fakeNode(true), {
+                isContentEditable: true,
+                textContent: text as string | null,
+                contains: () => owns,
+            });
+            const focus = root.focus;
+            root.focus = vi.fn((options?: FocusOptions) => {
+                focus.call(root, options);
+                selection.anchorOffset = 0;
+                selection.focusOffset = 0;
+            });
+            vi.stubGlobal("document", {
+                activeElement: null,
+                body: documentBody,
+                querySelectorAll: () => [],
+                getSelection: () => selection,
+            });
+            return { root, selection };
+        }
+
+        it("puts the caret back after handing focus to the box, where it was before the dialog opened", () => {
+            const at = textNode();
+            const { root, selection } = editableAt("/", at, 1);
+            const restore = takeModalFocus(fakePanel(false), root);
+            // the dialog's own input took the selection while it was open; focus() then resets it to the start
+            restore();
+            expect(selection.setBaseAndExtent).toHaveBeenCalledOnce();
+            expect(selection.setBaseAndExtent).toHaveBeenCalledWith(at, 1, at, 1);
+            expect(vi.mocked(root.focus).mock.invocationCallOrder[0]).toBeLessThan(
+                selection.setBaseAndExtent.mock.invocationCallOrder[0]
+            );
+        });
+
+        it("keeps a selection's direction", () => {
+            const anchor = textNode();
+            const focus = textNode();
+            const { root, selection } = editableAt("ab", anchor, 2);
+            selection.focusNode = focus;
+            selection.focusOffset = 0;
+            takeModalFocus(fakePanel(false), root)();
+            expect(selection.setBaseAndExtent).toHaveBeenCalledWith(anchor, 2, focus, 0);
+        });
+
+        it("leaves the caret an action set alone when the box's text changed meanwhile", () => {
+            const { root, selection } = editableAt("/", textNode(), 1);
+            const restore = takeModalFocus(fakePanel(false), root);
+            root.textContent = "/context ";
+            restore();
+            expect(root.focus).toHaveBeenCalledOnce();
+            expect(selection.setBaseAndExtent).not.toHaveBeenCalled();
+        });
+
+        it("skips a node the editor drew again", () => {
+            const at = textNode();
+            const { root, selection } = editableAt("/", at, 1);
+            const restore = takeModalFocus(fakePanel(false), root);
+            (at as { isConnected: boolean }).isConnected = false;
+            restore();
+            expect(selection.setBaseAndExtent).not.toHaveBeenCalled();
+        });
+
+        it("survives an offset past the end of a node", () => {
+            const { root, selection } = editableAt("/", textNode(), 1);
+            selection.setBaseAndExtent.mockImplementation(() => {
+                throw new Error("IndexSizeError");
+            });
+            expect(() => takeModalFocus(fakePanel(false), root)()).not.toThrow();
+        });
+
+        it("records nothing for a selection outside the box", () => {
+            const { root, selection } = editableAt("/", textNode(), 1, false);
+            takeModalFocus(fakePanel(false), root)();
+            expect(selection.setBaseAndExtent).not.toHaveBeenCalled();
+        });
+
+        it("reads no selection for an element that is not editable", () => {
+            const getSelection = vi.fn();
+            vi.stubGlobal("document", {
+                activeElement: null,
+                body: documentBody,
+                querySelectorAll: () => [],
+                getSelection,
+            });
+            takeModalFocus(fakePanel(false), fakeNode(true))();
+            expect(getSelection).not.toHaveBeenCalled();
+        });
+    });
+
     describe("with a fallback", () => {
         let unset: () => void = () => {};
         afterEach(() => unset());

@@ -8,7 +8,8 @@
 // the caller puts in it (`*:has(> [data-…])`); the step waits until that panel and every ancestor are at opacity 1 before it
 // probes, since a PopoverReveal fade makes its motion.div a backdrop root while it runs. Steps:
 //   1. the Jobs popover (cockpit/jobqueuepanel.tsx) over the working agent, a running and a queued heavy job injected through
-//      the chip's dev hook (the way the jobqueue-chip scenario's later steps do)
+//      the chip's dev hook (the way the jobqueue-chip scenario's later steps do), and opened by the palette's Jobs row: the
+//      app bar has no Jobs chip at any width now
 //   2. Jarvis' pet, on the Agent surface: its bubble (a notify), its peek (the creature clicked), the peek's stay-put menu
 //      and its hide menu. The bubble, the peek and the stay menu draw a solid fill in the folded window (the see-through
 //      mini window, sprout-mini.tsx), which a CDP page cannot be: that variant is read in the code, not here
@@ -81,9 +82,12 @@ const FADED_IN = (sel) =>
 export default function (kit) {
     const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, GRID_KEY, GRID_EMPTY } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
+    // Jarvis's form (petstore.ts petFormAtom): the hologram by default, which has no stay pin in its peek (it never walks, so
+    // there is nothing to pin), and the pin and its menu are what 2c opens. Step 2 sets Sprout and puts the form back after 2d.
+    const FORM_KEY = "jarvis.pet.form";
     // the keys the steps change and teardown puts back. code.drafts and code.reviews are not here: the Code stores write
     // them on pagehide, so the atoms are put back instead (teardown)
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "code.project.last", "code.project.recents"];
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "code.project.last", "code.project.recents", FORM_KEY];
 
     // the roster row of the one agent, working: the backdrop every panel is drawn over
     const roster = (ctx) => [
@@ -122,6 +126,30 @@ export default function (kit) {
         return true;
     }
     const click = (h, sel) => h.ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); b?.click(); return !!b; })()`);
+    // The palette's Jobs row, the way a person reaches the popover: Mod+P, "Jobs" typed, the row clicked by its key (so
+    // another row ranked above it for the query cannot run instead). True once the row was clicked.
+    const PALETTE_INPUT = `document.querySelector('input[data-palette-input]')`;
+    const PALETTE_TOGGLE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, bubbles: true }))`;
+    const PALETTE_CLOSE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
+    const JOBS_ROW = `${PALETTE_INPUT}?.closest('[role="dialog"]')?.querySelector('button[data-palette-key="cmd:jobs"]')`;
+    async function openJobsFromPalette(h) {
+        // Mod+P toggles, so a palette an earlier step left open is closed first
+        if (await h.ev(`!!${PALETTE_INPUT}`)) {
+            await h.ev(PALETTE_CLOSE);
+            await polishWaitFor(h, `!${PALETTE_INPUT}`, SHORT_MS);
+        }
+        await h.ev(PALETTE_TOGGLE);
+        if (!(await polishWaitFor(h, `!!${PALETTE_INPUT}`, SHORT_MS))) return false;
+        await h.ev(`(() => {
+            const el = ${PALETTE_INPUT};
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "Jobs");
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            return true;
+        })()`);
+        if (!(await polishWaitFor(h, `!!${JOBS_ROW}`, SHORT_MS))) return false;
+        await h.ev(`${JOBS_ROW}.click()`);
+        return true;
+    }
     async function shot(h, name) {
         try {
             await h.shot(`cdp-shots/overlays-frost-jarvis-${name}.png`);
@@ -240,8 +268,7 @@ export default function (kit) {
                         { id: "ofj2", name: "go test ./...", bytes: 2147483648, position: 1, reason: "slot busy", queuedts: Date.now() },
                     ],
                 })`);
-                const chip = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-chip]")`, SHORT_MS);
-                const clicked = await click(h, "[data-job-queue-chip]");
+                const clicked = await openJobsFromPalette(h);
                 const v = await look(h, PANEL.jobs, "1-jobs");
                 const rows = await h.ev(`document.querySelectorAll("[data-job-queue-panel] [data-job-row]").length`);
                 // Escape closes it and nothing else: the dispatcher counts the open popover as a modal, so the Agent
@@ -250,16 +277,31 @@ export default function (kit) {
                 const escClosed = await gone(h, "[data-job-queue-panel]");
                 const stayed = await h.ev(`!!${layerOf(A)}?.querySelector("[data-chat-box]")?.checkVisibility()`);
                 // a click away closes it too
-                const reopened = await click(h, "[data-job-queue-chip]");
+                const reopened = await openJobsFromPalette(h);
                 await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, SHORT_MS);
                 const away = await click(h, "[data-job-queue-backdrop]");
                 const closed = await gone(h, "[data-job-queue-panel]");
                 await h.ev(`window.__jobQueueInject({ slots: 1, jobs: [] })`);
-                rec(`${name}: the Jobs chip opens the popover over the working agent, which draws the frost class with no backdrop root above it; Escape closes it and leaves the agent's Chat on screen, and a click away closes it`, chip && clicked && rows === 2 && v.up && v.faded && v.ok && escClosed && stayed && reopened && away && closed, { rows, escClosed, stayed, reopened, away, closed, ...v });
+                rec(`${name}: the palette's Jobs row opens the popover over the working agent, which draws the frost class with no backdrop root above it; Escape closes it and leaves the agent's Chat on screen, and a click away closes it`, clicked && rows === 2 && v.up && v.faded && v.ok && escClosed && stayed && reopened && away && closed, { rows, escClosed, stayed, reopened, away, closed, ...v });
             });
 
             // 2. Jarvis' pet: the bubble, the peek and the peek's two menus
-            const creature = await polishWaitFor(h, `!!document.querySelector('[aria-label="Jarvis condition"]')`, SHORT_MS);
+            const setForm = (form) =>
+                AC.agentPage(h, `const P = await mod("app/view/jarvis/petstore.ts"); globalStore.set(P.petFormAtom, ${JSON.stringify(form)}); return true;`);
+            const formBefore = (() => {
+                try {
+                    return JSON.parse(ctx.prev[FORM_KEY] ?? '"hologram"');
+                } catch {
+                    return "hologram";
+                }
+            })();
+            await setForm("sprout").catch((e) => console.error(`overlays-frost-jarvis: Sprout was not picked: ${e?.message ?? e}`));
+            // Sprout is the one creature named so: the hologram it replaces plays its power-down under the same name first
+            const creature = await polishWaitFor(
+                h,
+                `document.querySelectorAll('[aria-label="Jarvis condition"]').length === 1 && !!document.querySelector('[data-pet-sprite]')`,
+                SHORT_MS
+            );
             const noCreature = "no Jarvis creature on the Agent surface";
             await run("2a. pet bubble", async (name) => {
                 if (!creature) return rec(`${name}: a notify opens the bubble beside the pet`, false, noCreature);
@@ -322,6 +364,8 @@ export default function (kit) {
                 const peekGone = await gone(h, "[data-pet-peek]");
                 rec(`${name}: the peek's Hide button opens the hide menu, which draws the frost class with no backdrop root above it, and Escape closes it`, there && v.up && v.faded && v.ok && closed && peekGone, { there, closed, peekGone, ...v });
             });
+            // the form the run found, for the steps below (teardown restores the stored key in any case)
+            await setForm(formBefore).catch(() => {});
 
             // 3. the terminal's find bar, opened as a server's Log opens it
             await run("3. terminal find bar", async (name) => {
