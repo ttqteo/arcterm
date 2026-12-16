@@ -365,6 +365,10 @@ fs.writeFileSync(path.join(data, "waveapp.log"), "boot log");
         // the profile lives in the store, so dropping the store drops it
         expect(env.WEBVIEW2_USER_DATA_FOLDER).toBe(join(env.ARC_DEV_DATA_DIR, "webview2-profile"));
         expect(existsSync(join(out, "webview2-profile"))).toBe(false);
+        // a covered or minimized Final window keeps drawing, so its screenshots get a frame
+        expect(env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toContain("CalculateNativeWinOcclusion");
+        expect(env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toContain("--disable-backgrounding-occluded-windows");
+        expect(env.ARC_KEEP_PAGE_SHOWN).toBe("1");
     });
 
     it("in browser mode starts dev:browser's stand-in on its own CDP and vite ports and store, with no tauri config", async () => {
