@@ -5,7 +5,7 @@
 // "Starting it", D2). It opens Review the sidebar (reviewpage.tsx). While the page shows it is pressed, and pressing it
 // again closes the page as Cancel does. While a review waits behind an agent the person opened from a row or from the
 // sidebar it reads Back to review, and pressing it brings the page back with its picks. Below 1200px the words go (the bar has
-// no room: HINT_FIT in app-bar.tsx) and the icon alone stays; the title and the screen reader still name it.
+// no room) and the icon alone stays; the title and the screen reader still name it.
 
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
