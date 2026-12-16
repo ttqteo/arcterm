@@ -420,6 +420,18 @@ describe("authorInitials", () => {
     });
 });
 
+describe("toRow", () => {
+    it("shows the author time, not a rebase's commit time", () => {
+        const week = 7 * 24 * 3600_000;
+        const row = toRow(commit("aaa", { ts: NOW - 20 * 60_000, authorts: NOW - week }), NOW);
+        expect(row.ts).toBe(NOW - week);
+        expect(row.when).not.toBe("20m");
+    });
+    it("falls back to the commit time when the author time is missing", () => {
+        expect(toRow(commit("aaa", { ts: NOW - 60_000 }), NOW).ts).toBe(NOW - 60_000);
+    });
+});
+
 describe("rowTitle", () => {
     it("names the author, their email and the commit's date", () => {
         const t = rowTitle(toRow(commit("aaa"), NOW))!;

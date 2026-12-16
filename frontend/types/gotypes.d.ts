@@ -5390,6 +5390,7 @@ declare global {
         author: string;
         email: string;
         ts: number;
+        authorts?: number;
         subject: string;
         refs?: string[];
     };

@@ -4,14 +4,17 @@
 // Inside an agent's terminal it reports the run to wavesrv as it goes (`wsh verify report`, report.mjs's makeRunReporter),
 // for the agent's Verify tile.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { SHOT_TIMEOUT_ERROR, attach } from "./attach.mjs";
+import { NoMainPageError, SHOT_TIMEOUT_ERROR, attach } from "./attach.mjs";
 import { notDrawingReason, probeDrawing } from "./drawrate.mjs";
 import { publishShots } from "./finalshots.mjs";
 import {
     EXIT_NOT_DRAWING,
     EXIT_UNVERIFIED,
+    LOAD_WAIT_MS,
     contactSheetHtml,
     exitCode,
+    failedAgainReason,
+    failedFirst,
     formatResults,
     NOT_REACHED_STEP,
     makeRunReporter,
@@ -30,10 +33,22 @@ if (unknown.length) {
     console.error(`no scenario is named ${unknown.join(", ")}. available: ${SCENARIOS.map((s) => s.name).join(", ")}`);
     process.exit(2);
 }
-const chosen = only.length ? SCENARIOS.filter((s) => only.includes(s.name)) : SCENARIOS;
+// ARC_VERIFY_FIRST, set by final-verify.mjs from the last round's manifest: the scenarios that failed there run first, and
+// when one of them fails again the rest are not run, since the round fails either way. When they pass, the rest run too
+const firstNames = new Set((process.env.ARC_VERIFY_FIRST ?? "").split(",").filter(Boolean));
+const chosen = failedFirst(only.length ? SCENARIOS.filter((s) => only.includes(s.name)) : SCENARIOS, firstNames);
+if (firstNames.size) console.log(`failed last round, run first: ${chosen.filter((s) => firstNames.has(s.name)).map((s) => s.name).join(", ")}`);
 
 const cdpPort = Number(process.env.CDP_PORT) || 9222; // worktree dev app can run on another port (see task worktree:prepare)
-const h = await attach(cdpPort);
+// A dev app answers CDP before its main page has loaded the dev url (a cold build took 76 s in round 2's Final), and
+// /json/list holds no page until then: attach waits for one as long as the render wait below waits for the app's code
+// (LOAD_WAIT_MS). No page by then ran nothing, so it is unverified, as the code that never started is; any other attach
+// error (CDP unreachable) is a failure.
+const h = await attach(cdpPort, { waitMs: LOAD_WAIT_MS }).catch((e) => {
+    if (!(e instanceof NoMainPageError)) throw e;
+    console.log(`no arcterm page on :${cdpPort} after ${Math.round(e.waitedMs / 1000)}s, so no scenario ran`);
+    process.exit(EXIT_UNVERIFIED);
+});
 console.log(`attached to ${h.url}`);
 
 // wait for the first render (renderWait in report.mjs has the deadlines). A boot error, or an app that started and
@@ -159,9 +174,12 @@ if (!draw.drawing) {
 }
 // set when a screenshot timed out and the page then measured as not drawing: the scenarios left are not run
 let stoppedDrawing = null;
+// the scenarios of ARC_VERIFY_FIRST that failed again
+const failedAgain = [];
 
 for (const scenario of chosen) {
     if (stoppedDrawing) break;
+    if (failedAgain.length && !firstNames.has(scenario.name)) break;
     saveProgress({ running: scenario.name, pending: notYetRun().filter((n) => n !== scenario.name) });
     if (inBrowser && scenario.host) {
         results.push({ name: scenario.name, steps: [{ step: "needs the Tauri host, which the browser app has not: run it on Windows", ok: false, skip: true }] });
@@ -203,6 +221,7 @@ for (const scenario of chosen) {
         // a slow scenario, or one that ran out every wait after a failed step, shows here
         console.log(`${scenario.name}: ${((Date.now() - scenarioStart) / 1000).toFixed(1)}s`);
         reporter.scenarioDone(results.at(-1), shotsByScenario[scenario.name]);
+        if (firstNames.has(scenario.name) && exitCode([results.at(-1)]) !== 0) failedAgain.push(scenario.name);
         // a shot that timed out is the sign of a page that stopped drawing mid-run: measure it before the next scenario
         if (JSON.stringify(results.at(-1)).includes(SHOT_TIMEOUT_ERROR)) {
             const again = await probeDrawing(h.ev, sleep);
@@ -246,6 +265,21 @@ if (stoppedDrawing) {
     }
     console.log(reason);
     process.exit(EXIT_NOT_DRAWING);
+}
+if (failedAgain.length && notYetRun().length) {
+    const reason = failedAgainReason(failedAgain);
+    const left = notYetRun();
+    writeFileSync(`${SHOTS_DIR}/shots.json`, JSON.stringify(progressManifest(results, shotsByScenario, { pending: left, stopReason: reason }), null, 2));
+    for (const name of left) shotsByScenario[name] = [];
+    reporter.end(
+        [...results, ...left.map((name) => ({ name, steps: [{ step: NOT_REACHED_STEP, ok: false, skip: true, detail: reason }] }))],
+        shotsByScenario,
+        SHOTS_DIR
+    );
+    console.log(`\ncontact sheet: ${SHOTS_DIR}/index.html`);
+    console.log(`${left.length} scenario(s) not run: ${left.join(", ")}`);
+    console.log(reason);
+    process.exit(1);
 }
 writeFileSync(`${SHOTS_DIR}/shots.json`, JSON.stringify(shotsManifest(results, shotsByScenario), null, 2));
 reporter.end(results, shotsByScenario, SHOTS_DIR);

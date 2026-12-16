@@ -14,6 +14,9 @@
 //
 //   ARC_FINAL_OUT=<dir> node scripts/cdp/final-verify.mjs [scenario...]   (no ARC_FINAL_OUT: a new temp dir)
 //
+// In a fix round the engine sets ARC_FINAL_PREV to the round before's shots.json: the scenarios that failed there run
+// first, and the rest only when those pass (failedLastRound).
+//
 // ARC_FINAL_DEV_CMD (default `task dev:final` with the port override, `task dev` without go mod tidy and generate, or
 // `task dev:browser`), ARC_FINAL_BOOT_MS (default 10 min, a cold cargo
 // build), ARC_FINAL_VITE_PORT (the first port tried) and ARC_FINAL_LOCK_WAIT_MS (default 10 min) exist so the test
@@ -33,10 +36,11 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { pickMainTarget } from "./attach.mjs";
 import { devRoots, killTree, startWatchdog, stopDevTree } from "./devtree.mjs";
 import { MIN_DRAW_FPS } from "./drawrate.mjs";
-import { SHOTS_DIR, copyRunShots, finalManifest, publishShots, writeFinalManifest } from "./finalshots.mjs";
-import { EXIT_NOT_DRAWING, EXIT_UNVERIFIED, makeRunReporter, unknownScenarios } from "./report.mjs";
+import { SHOTS_DIR, clearRunShots, copyRunShots, finalManifest, freshShots, publishShots, writeFinalManifest } from "./finalshots.mjs";
+import { EXIT_NOT_DRAWING, EXIT_UNVERIFIED, failedScenarios, makeRunReporter, unknownScenarios } from "./report.mjs";
 // verify.mjs writes its shots, contact sheet and shots.json under SHOTS_DIR, relative to the tree it runs in
 export { EXIT_UNVERIFIED, copyRunShots, finalManifest, killTree, writeFinalManifest };
 
@@ -257,10 +261,12 @@ export async function inUse(port) {
     return hits.some(Boolean);
 }
 
+// the app answers once its main page is listed, the page verify.mjs attaches to. CDP answers a moment before WebView2
+// lists that page, and verify.mjs attaching in that moment threw "no arcterm page" (run e690b339's Final round 2)
 async function answers(port) {
     try {
-        const res = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
-        return res.ok;
+        const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+        return res.ok && pickMainTarget(await res.json()) !== undefined;
     } catch {
         return false;
     }
@@ -379,13 +385,28 @@ export function verifyEnv(port, store, runId, command, out, env = process.env) {
     };
 }
 
-function runVerify(port, scenarios, store, runId, command, out) {
+// The scenarios of this Final (names) that failed in the round before, whose shots.json the engine names in
+// ARC_FINAL_PREV. verify.mjs runs them first and stops when one fails again (ARC_VERIFY_FIRST): a fix round that did not
+// fix them learns so in a minute, not after every scenario. None with no round before or a manifest it cannot read.
+export function failedLastRound(prevManifest, names) {
+    if (!prevManifest) return [];
+    let manifest;
+    try {
+        manifest = JSON.parse(readFileSync(prevManifest, "utf8"));
+    } catch {
+        return [];
+    }
+    const failed = new Set(failedScenarios(manifest));
+    return names.filter((n) => failed.has(n));
+}
+
+function runVerify(port, scenarios, store, runId, command, out, first) {
     const script = fileURLToPath(new URL("./verify.mjs", import.meta.url));
     return new Promise((resolve) => {
         // node 20 (what a Mac often has) has no global WebSocket without the flag, which attach.mjs needs; later nodes take it
         const child = spawn(process.execPath, ["--experimental-websocket", script, ...scenarios], {
             stdio: "inherit",
-            env: verifyEnv(port, store, runId, command, out),
+            env: { ...verifyEnv(port, store, runId, command, out), ARC_VERIFY_FIRST: first.join(",") },
         });
         child.on("exit", (code) => resolve(code ?? 1));
         child.on("error", () => resolve(1));
@@ -525,7 +546,12 @@ async function main() {
                     ? `dev app did not answer on :${port}`
                     : `dev app exited with code ${dev.exitCode} before answering on :${port}`) + (said ? `: ${said}` : "");
         } else {
-            code = await runVerify(port, scenarios, store, runId, command, out);
+            clearRunShots(SHOTS_DIR);
+            // a second back, for a file system that stamps times coarsely; the folder was emptied just above
+            const verifyStart = Date.now() - 1000;
+            const first = failedLastRound(process.env.ARC_FINAL_PREV, scenarios.length ? scenarios : SCENARIOS.map((s) => s.name));
+            code = await runVerify(port, scenarios, store, runId, command, out, first);
+            const fresh = freshShots(SHOTS_DIR, verifyStart);
             // its reason line is printed already, but the store cleanup below may print after it; say it again last
             if (code === EXIT_UNVERIFIED) reason = `the dev app's code on :${vitePort} did not start, so no scenario ran`;
             if (code === EXIT_NOT_DRAWING) {
@@ -539,7 +565,13 @@ async function main() {
                     reason = `${hostOnly.join(", ")} need the Tauri host, which the browser app on ${process.platform} has not: run them on Windows`;
                 }
             }
-            if (existsSync(SHOTS_DIR)) publishShots(SHOTS_DIR, out);
+            if (!fresh && code !== 0 && !reason) {
+                // verify.mjs ended before it wrote a manifest (it threw on attach, say): it judged no scenario, so this
+                // is no failure a fix round could fix, and what the folder held is not this run's
+                reason = `verify.mjs ended (exit ${code}) before it ran a scenario; its error is above`;
+                code = EXIT_UNVERIFIED;
+            }
+            if (fresh) publishShots(SHOTS_DIR, out);
         }
     } finally {
         stop();

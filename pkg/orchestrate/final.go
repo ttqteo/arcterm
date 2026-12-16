@@ -75,6 +75,9 @@ const FinalTimeout = 30 * time.Minute
 // finalOutEnv names the directory the Final command writes its screenshots and reports into.
 const finalOutEnv = "ARC_FINAL_OUT"
 
+// finalPrevEnv is set in a fix round's Final command to the shots.json the round before left (finalCommandEnv)
+const finalPrevEnv = "ARC_FINAL_PREV"
+
 // finalCommandTimeout is FinalTimeout, a var so a test can time a hanging command out in a second.
 var finalCommandTimeout = FinalTimeout
 
@@ -429,7 +432,7 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	var tail string
 	step(FinalStep_Final, func(progress planProgress) (bool, string) {
 		finalCtx := jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Final", Always: true, Peak: memgate.DevBytes})
-		exit, tail, err = runFinalCommand(withRunCmdOwner(finalCtx, owner.ID, PlanCmd_Final, ""), tree, g.FinalCmd, g.Final.OutDir, finalCommandTimeout, progress)
+		exit, tail, err = runFinalCommand(withRunCmdOwner(finalCtx, owner.ID, PlanCmd_Final, ""), tree, g.FinalCmd, g.Final.OutDir, finalCommandEnv(dagID, res.round), finalCommandTimeout, progress)
 		// whatever the exit: a failing scenario's screenshots are the ones worth seeing
 		res.shots, res.shotsManifest = readFinalShots(dagID, g.Final.OutDir)
 		// a failure leads with the steps the manifest marks failed, which the tail may have lost: the kept output and
@@ -1025,10 +1028,32 @@ func finalSetup(ctx context.Context, g *waveobj.TaskGroup, owner *waveobj.Run, t
 	return fmt.Errorf("Setup failed in the %s: %s", tree, failureDetail(err))
 }
 
-// runFinalCommand runs the plan's Final command in tree with ARC_FINAL_OUT set to a fresh outDir, and returns
+// prevFinalManifest is the shots.json of the latest round before round that left one (outDir names a round's dir), or
+// "" in the first round. A round whose Check or Verify failed ran no Final and left none, so the one before it counts.
+func prevFinalManifest(outDir func(round int) string, round int) string {
+	for r := round - 1; r >= 1; r-- {
+		p := filepath.Join(outDir(r), shotsManifestName)
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return filepath.ToSlash(p)
+		}
+	}
+	return ""
+}
+
+// finalCommandEnv is what a round's Final command gets beside ARC_FINAL_OUT: in a fix round, ARC_FINAL_PREV names the
+// round before's shots.json, so the command can run what failed there first (this repo's scripts/cdp/final-verify.mjs).
+func finalCommandEnv(dagID string, round int) []string {
+	prev := prevFinalManifest(func(r int) string { return finalOutDir(dagID, r) }, round)
+	if prev == "" {
+		return nil
+	}
+	return []string{finalPrevEnv + "=" + prev}
+}
+
+// runFinalCommand runs the plan's Final command in tree with ARC_FINAL_OUT set to a fresh outDir and env beside it, and returns
 // its exit code and output tail, handing progress the tail while it runs. err is set only when there is no exit
 // code to judge: the command timed out, was killed from outside, or could not start.
-func runFinalCommand(ctx context.Context, tree, cmd, outDir string, timeout time.Duration, progress planProgress) (int, string, error) {
+func runFinalCommand(ctx context.Context, tree, cmd, outDir string, env []string, timeout time.Duration, progress planProgress) (int, string, error) {
 	// a stage the server lost runs again into the same round's directory; the old screenshots would pass for new ones
 	if err := os.RemoveAll(outDir); err != nil {
 		return -1, "", fmt.Errorf("clearing %s %s: %w", finalOutEnv, outDir, err)
@@ -1036,7 +1061,7 @@ func runFinalCommand(ctx context.Context, tree, cmd, outDir string, timeout time
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return -1, "", fmt.Errorf("creating %s %s: %w", finalOutEnv, outDir, err)
 	}
-	out, err := runPlanCommand(ctx, tree, cmd, []string{finalOutEnv + "=" + outDir}, timeout, progress)
+	out, err := runPlanCommand(ctx, tree, cmd, append([]string{finalOutEnv + "=" + outDir}, env...), timeout, progress)
 	if err == nil {
 		return 0, out, nil
 	}

@@ -9,7 +9,9 @@
 // This is the ONE palette: a new findable kind is a new entry source here, never a second overlay or a
 // second shortcut. The rules live in the pure palette-*.ts modules; this file wires sources to them.
 
+import { appBarOpener } from "@/app/cockpit/app-bar";
 import { launchAgent } from "@/app/cockpit/cockpit-actions";
+import { openJobQueue } from "@/app/cockpit/jobqueuestore";
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { indicatorSlide } from "@/app/element/motiontokens";
 import { ModalShell } from "@/app/modals/modalshell";
@@ -26,6 +28,7 @@ import { listCanvasTopics } from "@/app/view/agents/canvaslist";
 import { canvasOwner } from "@/app/view/agents/canvasstore";
 import { sendChannelMessage } from "@/app/view/agents/channelactions";
 import { activeChannelAtom, channelsAtom, primeChannels } from "@/app/view/agents/channelsstore";
+import { openConsumers } from "@/app/view/agents/consumersstore";
 import { harnessesAtom, harnessPreferenceAtom, resolveDefaultRuntime } from "@/app/view/agents/harnessstore";
 import type { Runtime } from "@/app/view/agents/launch";
 import { openLauncher } from "@/app/view/agents/launcherstore";
@@ -577,6 +580,9 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                 reloadWindow: () => window.location.reload(),
                 jarvisHidden,
                 showJarvis,
+                // ranked by tokens, as a click on the usage button outside its RAM half opens it
+                openUsage: () => openConsumers("tokens", appBarOpener("[data-app-usage]")),
+                openJobs: () => openJobQueue(appBarOpener("[data-job-queue-chip]")),
             }),
         ];
         const goto: PaletteItem[] = all

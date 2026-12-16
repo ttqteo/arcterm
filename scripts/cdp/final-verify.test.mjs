@@ -22,6 +22,7 @@ import {
     EXIT_UNVERIFIED,
     acquireBuildSlot,
     buildLockPath,
+    failedLastRound,
     finalManifest,
     finalOutDir,
     copyRunShots,
@@ -67,7 +68,10 @@ const close = (srv) => new Promise((r) => srv.close(r));
 // that gives blockId reports, and it reports to the wsh stand-in of its own env
 function run(env, timeout = 30_000, { args = [], files = {}, blockId } = {}) {
     const cwd = mkdtempSync(join(tmpdir(), "final-cwd-"));
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(cwd, name), text);
+    for (const [name, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(cwd, name)), { recursive: true });
+        writeFileSync(join(cwd, name), text);
+    }
     env = { ...env };
     for (const key of ["WAVETERM_BLOCKID", "ARC_VERIFY_RUNID", "ARC_VERIFY_COMMAND"]) delete env[key];
     if (blockId) env.WAVETERM_BLOCKID = blockId;
@@ -292,6 +296,62 @@ setInterval(() => {}, 1000);
             }
             dir = undefined;
         }
+    }, 60_000);
+
+    // stands in for the dev app: serves CDP's /json/list on the port the stage gave it, listing pages (a JSON array)
+    function fakeCdpApp(dir, pages) {
+        const file = join(dir, "fake-cdp-app.cjs");
+        writeFileSync(
+            file,
+            `const port = Number(/--remote-debugging-port=(\\d+)/.exec(process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS)[1]);
+require("http").createServer((req, res) => res.end(${JSON.stringify(JSON.stringify(pages))})).listen(port, "127.0.0.1");
+`
+        );
+        return file;
+    }
+
+    // CDP answers before WebView2 lists the main page; verify.mjs attaching then threw "no arcterm page" (run e690b339)
+    it("waits for the app's main page, not only for CDP to answer", async () => {
+        dir = mkdtempSync(join(tmpdir(), "final-verify-"));
+        const fakeDev = fakeCdpApp(dir, [{ type: "page", url: "about:blank" }]);
+        const r = await run({
+            ...process.env,
+            LOCALAPPDATA: join(dir, "localappdata"),
+            ARC_FINAL_OUT: join(dir, "out"),
+            ARC_FINAL_BOOT_MS: "3000",
+            ARC_FINAL_DEV_CMD: `node "${fakeDev}"`,
+            ARC_FINAL_VITE_PORT: String(await freePort()),
+            ARC_FINAL_BROWSER: "0",
+        });
+        expect(r.code).toBe(EXIT_UNVERIFIED);
+        expect(r.last).toMatch(/^dev app did not answer on :\d+$/);
+    }, 30_000);
+
+    // run e690b339's Final round 2: verify.mjs threw before its first write, and the cdp-shots/ round 1 left in the tree
+    // was published as round 2's result, its failed step with it
+    it("is unverified when verify.mjs ran no scenario, and never publishes the shots an earlier run left", async () => {
+        dir = mkdtempSync(join(tmpdir(), "final-verify-"));
+        const out = join(dir, "out");
+        // listed, so the stage runs verify.mjs, whose attach then fails on the socket nothing serves
+        const fakeDev = fakeCdpApp(dir, [{ type: "page", url: "http://localhost:5175/", webSocketDebuggerUrl: "ws://127.0.0.1:9/page" }]);
+        const stale = [{ name: "chat-calm-work", files: ["chat-calm-work.png"], steps: [{ step: "8. stale", state: "fail" }] }];
+        const r = await run(
+            {
+                ...process.env,
+                LOCALAPPDATA: join(dir, "localappdata"),
+                ARC_FINAL_OUT: out,
+                ARC_FINAL_BOOT_MS: "10000",
+                ARC_FINAL_DEV_CMD: `node "${fakeDev}"`,
+                ARC_FINAL_VITE_PORT: String(await freePort()),
+                ARC_FINAL_BROWSER: "0",
+            },
+            60_000,
+            { files: { "cdp-shots/shots.json": JSON.stringify(stale), "cdp-shots/chat-calm-work.png": "old" } }
+        );
+        expect(r.code).toBe(EXIT_UNVERIFIED);
+        expect(r.last).toMatch(/^verify\.mjs ended \(exit \d+\) before it ran a scenario/);
+        expect(existsSync(join(out, "shots.json"))).toBe(false);
+        expect(existsSync(join(out, "cdp-shots"))).toBe(false);
     }, 60_000);
 
     // a dev app is running on the vite port most of the time here: the final one takes another port, and builds
@@ -846,6 +906,38 @@ describe("sweepStaleStores", () => {
     it("is a no-op when no stage has made a store yet", () => {
         dir = mkdtempSync(join(tmpdir(), "final-stores-"));
         expect(() => sweepStaleStores(join(dir, "missing"))).not.toThrow();
+    });
+});
+
+describe("failedLastRound", () => {
+    let dir;
+    afterEach(() => {
+        if (dir) rmSync(dir, { recursive: true, force: true });
+        dir = undefined;
+    });
+
+    // run e690b339 reran all five scenarios, 55 steps, in its fix round for the one step that had failed
+    it("names this Final's scenarios that failed in the round before, in this Final's order", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-prev-"));
+        const prev = join(dir, "shots.json");
+        writeFileSync(
+            prev,
+            JSON.stringify([
+                { name: "chat-calm-work", files: [], steps: [{ step: "8. place kept", state: "fail" }] },
+                { name: "study-chat", files: [], steps: [{ step: "1", state: "pass" }] },
+                { name: "gone-from-the-plan", files: [], steps: [{ step: "1", state: "fail" }] },
+                { name: "launcher-resume", files: [], steps: [{ step: "the scenario threw", state: "fail" }] },
+            ])
+        );
+        expect(failedLastRound(prev, ["launcher-resume", "study-chat", "chat-calm-work"])).toEqual(["launcher-resume", "chat-calm-work"]);
+    });
+
+    it("names none in the first round or when the manifest cannot be read", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-prev-"));
+        expect(failedLastRound(undefined, ["a"])).toEqual([]);
+        expect(failedLastRound(join(dir, "missing.json"), ["a"])).toEqual([]);
+        writeFileSync(join(dir, "bad.json"), "{not json");
+        expect(failedLastRound(join(dir, "bad.json"), ["a"])).toEqual([]);
     });
 });
 

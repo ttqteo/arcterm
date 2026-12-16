@@ -8,11 +8,11 @@ Add one line in the same commit as any change a user would notice, under `Added`
 the version dates it as that version and opens a new, empty `## Unreleased` above it
 (`scripts/release-build.mjs`); commit that with the bump.
 
-The section decides the version: `task tauri:build BUMP=auto` makes a minor release when it holds 60 lines or more,
-of any section, or 5 `<!-- big -->` lines; with fewer lines it makes a patch release, so each build has its own number,
-and with none it builds without a bump. A major bump is for a release that breaks something for
-the person (a feature removed, a config, `wsh` or hook contract changed without migrating it) and is passed by hand.
-Each bumped build tags its commit `v<version>`.
+The lines decide the version: `task tauri:build BUMP=auto` makes a minor release when 200 lines, of any section, or 10
+`<!-- big -->` lines landed since the last minor release, the patch releases since then included; with fewer it makes a
+patch release, so each build has its own number, and with nothing Unreleased it builds without a bump. A major bump is
+for a release that breaks something for the person (a feature removed, a config, `wsh` or hook contract changed without
+migrating it) and is passed by hand. Each bumped build tags its commit `v<version>`.
 
 The app reads this file for What's new (the version at the bottom right). A line about something you can open may end
 with `<!-- try: <id> -->`, the id of a global keybinding (`buildGlobalBindings` in
@@ -37,6 +37,40 @@ and a picture given to a line that is not big.
 
 - Chat keeps the turns you drew with Show earlier: back on the agent they are all drawn again, a new turn no longer drops one from the top, and each press leaves the turn you were reading where it was.
 - A stretch of tools you opened in Chat stays open when you press Show earlier, and a click on a quote still goes to its own turn while earlier turns load; before, the stretch closed and the same one ten turns up opened.
+### Changed
+
+- A terminal's row in the Agent list has a × while you point at it, which closes the terminal.
+- In Chat the row of buttons with the time (Copy, Fork and the rest) shows only under the last text of an agent's turn.
+  Right-click any other text to copy it or fork from it.
+
+### Fixed
+
+- A cancelled run counts only the tasks it finished: one cancelled before any work reads 0/7 with a dim strip, not 7/7.
+- Cancelling a run also closes its plan reviewer and final verifier, and a lead that had no tasks yet; their rows used
+  to stay under the cancelled run.
+
+## 1.18.36 — 2026-12-16
+
+### Changed
+
+- Selecting text in Chat with the mouse copies it at once, and the selection bar's Copy button shows its check.
+- In a narrow window the app bar hides the job and usage chips, and shows one only when something needs you: low RAM, a stuck job, a plan past 85% or Arc running hot. Open them any time from the palette: Usage & RAM, Jobs. <!-- try: palette -->
+- A run's fix round runs the Final scenarios that failed last time first, and stops there if one fails again, so a
+  failed fix shows in about a minute instead of after every scenario.
+
+### Fixed
+
+- A quick `sed` piped into `cut` or `head` no longer waits in Heavy jobs behind check:ts runs when it always ran light
+  in this project.
+- An agent's command that Heavy jobs measured under 0.5 GB in this project runs at once instead of waiting for a
+  slot; one heavy run makes it wait again.
+- The Diff surface's commit list shows when a commit was written, as other git tools do: a rebased commit no longer
+  reads "20m" for a week-old change.
+- A run's Final no longer reports the last round's failed step again when its scenarios could not start: it comes back
+  unverified, with the reason.
+- Coming back to the Agent surface after turns ended there, Chat opens at the first of them under the new-turns rule and counts them all; it used to open at a turn you had already read and count one too few.
+- Chat comes back to where you were in a turn you had read only part way for agents whose transcripts carry no record ids (Pi, Codex and others, or an older Claude session), instead of jumping back up to that turn each time.
+- Pressing a judge round's first line over Chat's pinned band scrolls to the turn's folded line when the reply it names is folded away, instead of an unrelated spot.
 
 ## 1.18.35 — 2026-12-16
 
@@ -52,8 +86,6 @@ and a picture given to a line that is not big.
 
 - The folded Agent list in By work shows its blocks again: the card lists agents under each block's name, and the dots leave a gap between blocks.
 - Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
-- Chat comes back to where you were in a turn you had read only part way for agents whose transcripts carry no record ids (Pi, Codex and others, or an older Claude session), instead of jumping back up to that turn each time.
-- Pressing a judge round's first line over Chat's pinned band scrolls to the turn's folded line when the reply it names is folded away, instead of an unrelated spot.
 
 ## 1.18.34 — 2026-12-16
 
@@ -123,7 +155,7 @@ and a picture given to a line that is not big.
 
 - A board can show a clean status board: lanes of status cards in four colors, tables and answer boxes, drawn with no
   rough lines, in a plain font that reads Vietnamese. Double-click an answer box to type your answer in it, and the
-  answer goes to the board's agent in Chat. <!-- big --> <!-- shot: none -->
+  answer goes to the board's agent in Chat. <!-- big --> <!-- shot: 1.19.0-board-clean-look.webp -->
 
 ## 1.18.31 — 2026-12-15
 

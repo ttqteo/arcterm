@@ -1285,9 +1285,16 @@ func (ws *WshServer) CancelRunCommand(ctx context.Context, data wshrpc.CommandCa
 	}
 	clearPauseAfterCancel(ctx, data.ChannelId, data.RunId)
 	publishRunUpdate(data.ChannelId, data.RunId)
-	if run, err := wstore.GetRun(ctx, data.ChannelId, data.RunId); err == nil && run.DagORef != "" {
-		if dag, err := wstore.GetDag(ctx, run.DagORef); err == nil {
-			_, _ = orchestrate.MaybeCloseOrchestratorLead(ctx, run, dag)
+	if run, err := wstore.GetRun(ctx, data.ChannelId, data.RunId); err == nil {
+		// a lead cancelled before it submitted a dag has no children to wait for, so its tab closes too
+		var dag *waveobj.TaskGroup
+		if run.DagORef != "" {
+			if dag, err = wstore.GetDag(ctx, run.DagORef); err != nil {
+				return nil
+			}
+		}
+		if _, err := orchestrate.MaybeCloseOrchestratorLead(ctx, run, dag); err != nil {
+			log.Printf("CancelRun: closing the lead of run %s: %v", data.RunId, err)
 		}
 	}
 	return nil
