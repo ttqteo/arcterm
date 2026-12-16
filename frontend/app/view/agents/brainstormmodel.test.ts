@@ -17,6 +17,7 @@ import {
     answerLine,
     answeredLine,
     answeredQuestions,
+    answeredRowsByNumber,
     approveBlocker,
     asksUser,
     awaitsReview,
@@ -903,6 +904,22 @@ describe("historyRows", () => {
         ]);
         expect(r.answer).toBeNull();
         expect(r.ownWords).toBe(false);
+    });
+
+    it("finds each answered question by its number for Chat's ✓ row, never a dropped one or recon", () => {
+        const f = file({
+            history: [
+                { kind: "question", n: 3, q: "dropped", a: "", into: [], superseded: true },
+                { kind: "recon", q: "rq", a: "ra", into: [] },
+                { kind: "question", n: 3, q: "asked again", a: "Both", into: [], options: opts, picked: 2 },
+                { kind: "question", n: 4, q: "typed", a: "my own words", into: [], options: opts },
+            ],
+        });
+        const byN = answeredRowsByNumber(f);
+        expect([...byN.keys()]).toEqual([3, 4]);
+        expect(byN.get(3)!.q).toBe("asked again");
+        expect(byN.get(3)!.options.map((o) => o.picked)).toEqual([false, false, true]);
+        expect([byN.get(4)!.answer, byN.get(4)!.ownWords]).toEqual(["my own words", true]);
     });
 
     it("keeps why it asked, and has reasons to show while an option not picked says what it is", () => {

@@ -35512,20 +35512,30 @@ const brainstormMode = {
             { ...bsBrief(s1), talk: s1.talk, terminal: s1.terminal, phase: s1d.phase, progress: s1d.progress, question: s1.question, skipNote: s1.skipNote, reviewShown: s1d.reviewShown, guessFor: s1.guessFor, designBtn: s1.designBtn, folds: folds1, track: s1.track }
         );
         const asked1 = bsPart(s1d, "intent");
+        // the design's own column lists Decided so far, so the tab's fold of it is closed while the design is open
+        await polishNap(400);
+        const foldsOver = await bsFolds(h);
         rec(
-            "1b. The design opens over the terminal from the tab's Open the design: its one part Asked now · question 1, More parts appear, Close the design",
+            "1b. The design opens over the terminal from the tab's Open the design: its one part Asked now · question 1, More parts appear, Close the design; the tab's Decided so far fold closes, the design's column showing it",
             opened1 &&
                 s1d.back === "Close the design" &&
                 s1d.text.includes("More parts appear as the conversation finds them.") &&
                 s1d.parts.length === 1 &&
                 asked1?.state === "asked" &&
                 asked1.text.includes("Asked now · question 1") &&
-                asked1.text.includes("Written from your answer to question 1."),
-            { opened1, back: s1d.back, parts: s1d.parts }
+                asked1.text.includes("Written from your answer to question 1.") &&
+                folds1.decided?.expanded === "true" &&
+                foldsOver.decided?.expanded === "false",
+            { opened1, back: s1d.back, parts: s1d.parts, foldsBefore: folds1, foldsOver }
         );
         const closed1 = await bsCloseDesign(h);
         const s1c = await bsUntil(h, ctx, (s) => s.view == null && s.terminal === true && s.question.includes(BS_Q1.text), 3000);
-        rec("1c. Close the design leaves it: the terminal is the center again and the tab still shows question 1", closed1 && s1c.ok, { closed1, view: s1c.view, terminal: s1c.terminal });
+        const foldsBack = await bsFolds(h);
+        rec(
+            "1c. Close the design leaves it: the terminal is the center again, the tab still shows question 1 and its Decided so far fold is open again",
+            closed1 && s1c.ok && foldsBack.decided?.expanded === "true",
+            { closed1, view: s1c.view, terminal: s1c.terminal, foldsBack }
+        );
         ctx.agentName = (await h.ev(BS_ROW_READ))?.name ?? "";
 
         // 2. mid-conversation

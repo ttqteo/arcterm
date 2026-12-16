@@ -40,12 +40,15 @@ and a picture given to a line that is not big.
 ### Changed
 
 - An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
+- In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
+  picked.
 
 ### Fixed
 
 - The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.
 - A small command such as `sed -n 1,60p` no longer waits in the job queue because one run in another project read
   heavy: where its own runs stayed under 0.5 GB, it runs at once.
+- With the design open, the agent panel's Brainstorm tab folds its Decided so far, which the design already shows.
 
 ## 1.18.33 — 2026-12-16
 
