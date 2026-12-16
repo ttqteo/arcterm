@@ -1,10 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Focus read in Chat, the pure half (docs/superpowers/specs/2026-11-17-chat-focus-read-design.md): a reading line (a third
-// of the way down the conversation's scroller to start; the reader drags its tick higher or lower) lights the block it
-// crosses and dims the rest. The wheel scrolls freely and the lit block follows the line; J/K step a block at a time.
-// This file holds the geometry: which block is on the line and where J/K step to. The DOM side, which finds the blocks
+// Focus read in Chat, the pure half (docs/superpowers/specs/2026-11-17-chat-focus-read-design.md): a reading band (its top
+// edge, the line, a third of the way down the conversation's scroller to start; the reader drags its ends and its middle)
+// lights the block on the line and the blocks after it that reach into the band, and dims the rest. The wheel scrolls
+// freely and the lit group follows the band; J/K step a block at a time. This file holds the geometry: which blocks the
+// band lights, where J/K step to and what a drag does to the band. The DOM side, which finds the blocks
 // and marks them, is chatfocusreadview.ts; the toggle and the per-agent registry are chatfocusreadstore.ts.
 
 /** A block's place in the scroller's content, in px from the content's top (scrollTop's coordinates). */
@@ -13,8 +14,9 @@ export interface Span {
     bottom: number;
 }
 
-/** Where the reading line sits to start, as a share of the scroller's visible height. The reader drags the tick to move
- *  it (one place for every agent and document, remembered: chatfocusreadstore.ts), between LINE_MIN and LINE_MAX. */
+/** Where the reading line, the band's top, sits to start, as a share of the scroller's visible height. The reader drags
+ *  the band to move it (one place for every agent and document, remembered: chatfocusreadstore.ts), between LINE_MIN
+ *  and LINE_MAX. */
 export const LINE_AT = 1 / 3;
 /** The highest the line goes: under the pinned prompt bar that floats over the scroller's top. */
 export const LINE_MIN = 0.08;
@@ -37,13 +39,6 @@ export function parseLineAt(raw: string | null): number {
     return clampLineAt(Number(raw));
 }
 
-/** The line share a drag puts the tick at: the pointer's offset from the scroller's top over its visible height. */
-export function lineAtFromPointer(pointerY: number, scrollerTop: number, clientHeight: number): number {
-    if (clientHeight <= 0) {
-        return LINE_AT;
-    }
-    return clampLineAt((pointerY - scrollerTop) / clientHeight);
-}
 /** How far above the line a block's top lands when it is put on the line: the line then crosses its first line. A block
  *  shorter than twice this is centred on the line instead. */
 export const TOP_ABOVE = 12;
@@ -96,15 +91,11 @@ export function scrollTopFor(span: Span, line: number, max: number): number {
     return Math.min(Math.max(Math.round(target), 0), max);
 }
 
-/** Where the tick marks the lit block, in px from the scroller's top: beside the block itself, where the step puts it
- *  on the line, so it rides the block wherever it sits (above the line at the start, below it at the end, wherever a
- *  reply that grew left it), kept inside the view. On the line with nothing lit. `span` is the lit block in content px. */
-export function tickTop(line: number, span: Span | null, scrollTop: number, height: number): number {
-    if (span == null) {
-        return line;
-    }
-    const at = Math.round(span.top - scrollTop + Math.min((span.bottom - span.top) / 2, TOP_ABOVE));
-    return Math.min(Math.max(at, 0), height);
+/** Where the band's bar starts, in px from the scroller's top: at the band's anchor (content px), which is the line
+ *  while the reader scrolls and rides the lit block where a step could not scroll it onto the line (at either end of
+ *  the conversation), kept inside the view. */
+export function bandTop(anchor: number, scrollTop: number, height: number): number {
+    return Math.min(Math.max(Math.round(anchor - scrollTop), 0), height);
 }
 
 /** The block a reply that just ended starts at: the first after your last message, or none when nothing follows it
@@ -114,24 +105,82 @@ export function latestReplyStart(kinds: readonly string[]): number {
     return kinds.findIndex((k, i) => i > you && k !== "you");
 }
 
-/** How many blocks the line lights at a time: the one on it and the ones after it. The reader picks one of these. */
-export const FOCUS_READ_SIZES = [1, 2, 3, 4, 5] as const;
-export type FocusReadSize = (typeof FOCUS_READ_SIZES)[number];
+// The reading band (2026-12-16, the reader's call, in place of the ×1…×5 size button): the line is the band's top edge,
+// and the band reaches down from it. Every block whose first line reaches into the band is lit with the one on the line.
+// The reader drags the band's ends to resize it and its middle to move it, one band for every agent and document.
 
-/** The size a reader starts at: a short paragraph is too little to read alone. */
-export const FOCUS_READ_DEFAULT_SIZE: FocusReadSize = 3;
+/** The band's height to start, as a share of the scroller's visible height: about three short paragraphs. */
+export const BAND_AT = 0.25;
+/** The band's bottom never goes lower than this share: further down the chat box covers the conversation. */
+export const BAND_BOTTOM = 0.85;
+/** The band is never drawn thinner than this, in px: dragged to nothing, it is a line that lights one block. */
+export const BAND_MIN_PX = 20;
+/** A block joins the lit group once this much of it, in px, lies inside the band: about half its first line. */
+export const BAND_JOIN = 12;
 
-/** The stored size, FOCUS_READ_DEFAULT_SIZE when it is missing or not one of FOCUS_READ_SIZES. */
-export function parseFocusReadSize(raw: string | null): FocusReadSize {
-    const n = Number(raw);
-    return raw != null && (FOCUS_READ_SIZES as readonly number[]).includes(n)
-        ? (n as FocusReadSize)
-        : FOCUS_READ_DEFAULT_SIZE;
+export interface Band {
+    /** the top edge, the reading line, as a share of the visible height (LINE_MIN..LINE_MAX) */
+    top: number;
+    /** the height, as a share of the visible height (0 is a line; the bottom stays above BAND_BOTTOM) */
+    height: number;
 }
 
-/** The size after this one, wrapping from the largest back to 1: what the size button cycles to. */
-export function nextFocusReadSize(size: FocusReadSize): FocusReadSize {
-    return FOCUS_READ_SIZES[(FOCUS_READ_SIZES.indexOf(size) + 1) % FOCUS_READ_SIZES.length];
+/** A band kept in its bounds: the top inside LINE_MIN..LINE_MAX, the height not below 0 and the bottom not past
+ *  BAND_BOTTOM. */
+export function clampBand(band: Band): Band {
+    const top = clampLineAt(band.top);
+    const height = Number.isFinite(band.height) ? band.height : BAND_AT;
+    return { top, height: Math.min(Math.max(height, 0), BAND_BOTTOM - top) };
+}
+
+/** The remembered band height, as localStorage holds it: BAND_AT when missing or unreadable. */
+export function parseBandHeight(raw: string | null): number {
+    if (raw == null || raw.trim() === "") {
+        return BAND_AT;
+    }
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.min(Math.max(n, 0), BAND_BOTTOM - LINE_MIN) : BAND_AT;
+}
+
+/** The band's height in px, never under BAND_MIN_PX. */
+export function bandPx(clientHeight: number, height: number): number {
+    return Math.max(BAND_MIN_PX, Math.round(clientHeight * height));
+}
+
+/** The lit group for a band from content y `from` to `to`: the block on the line (litAt) and every block after it whose
+ *  top lies BAND_JOIN or more above the band's bottom. -1 / 0 with no blocks. */
+export function litIn(spans: readonly Span[], from: number, to: number): { first: number; count: number } {
+    const first = litAt(spans, from);
+    if (first < 0) {
+        return { first: -1, count: 0 };
+    }
+    let count = 1;
+    while (first + count < spans.length && spans[first + count].top + BAND_JOIN <= to) {
+        count++;
+    }
+    return { first, count };
+}
+
+/** Where the line sits on a block put on it, in content px: TOP_ABOVE under its top, a short block's middle. */
+export function anchorOf(span: Span): number {
+    return span.top + Math.min((span.bottom - span.top) / 2, TOP_ABOVE);
+}
+
+/** Which part of the band a drag holds: an end resizes it, the middle moves it. */
+export type BandPart = "top" | "bottom" | "move";
+
+/** The band a drag leaves, from the band it started on and the pointer's travel `dy` as a share of the visible height:
+ *  the top end moves the top and keeps the bottom, the bottom end moves the bottom, the middle moves both. */
+export function dragBand(part: BandPart, start: Band, dy: number): Band {
+    if (part === "bottom") {
+        return clampBand({ top: start.top, height: start.height + dy });
+    }
+    if (part === "top") {
+        const top = clampLineAt(start.top + dy);
+        return clampBand({ top, height: start.top + start.height - top });
+    }
+    const top = Math.min(Math.max(start.top + dy, LINE_MIN), Math.min(LINE_MAX, BAND_BOTTOM - start.height));
+    return clampBand({ top, height: start.height });
 }
 
 /** The blocks lit together: `size` blocks from the first, those that exist. None with nothing lit. */
@@ -143,10 +192,9 @@ export function litGroup(first: number, count: number, size: number = 1): number
 }
 
 /** The first block J (dir 1) or K (dir -1) lights from the lit group's first: one block on, so the group slides a block
- *  at a time, or null past either end. Past the point where the group ends on the last block, J keeps going and the
- *  group shrinks to the blocks left, down to the last one alone, so every block can lead the group. With none lit, J
- *  takes the first and K none. */
-export function stepFrom(lit: number, dir: 1 | -1, count: number, size: number = 1): number | null {
+ *  at a time, or null past either end. Near the end the band holds fewer blocks, down to the last one alone, so every
+ *  block can lead the group. With none lit, J takes the first and K none. */
+export function stepFrom(lit: number, dir: 1 | -1, count: number): number | null {
     if (count === 0) {
         return null;
     }

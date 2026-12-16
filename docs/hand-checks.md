@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Focus read: free wheel and a reading band** (`chatfocusreadview.ts`, `focusreadpill.tsx`
+  FocusReadBand, branch `fix/focus-read-free-wheel`). Turn on Focus read (Alt+R) in a long Chat and spin the wheel: the
+  page scrolls at normal speed, the lit blocks change as they pass the band, and nothing snaps when you stop. The gutter
+  shows a bar with a cap at each end: drag the bottom cap down and more blocks light; drag the top cap and the bottom
+  stays; drag the middle and the band moves whole. The caps are easy to grab; the bar does not flicker while dragging.
+  Same in a markdown Preview with Focus read on.
 - [ ] (arcterm) **Copy id is out of More** (`agenttree.tsx` agentRowMenuItems / bubbleMenuItems, `agentrowmodel.ts`):
   right-click an agent in the tree, a board bubble and a rail row. Copy id with its short id shows right above More;
   More holds Duplicate (tree only), Copy name and Delete. Press Copy id and paste: the bare 8-char id.

@@ -3,8 +3,16 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    anchorOf,
     atEnd,
+    BAND_AT,
+    BAND_BOTTOM,
+    BAND_MIN_PX,
+    bandPx,
+    bandTop,
+    clampBand,
     clampLineAt,
+    dragBand,
     FOCUS_READ_KEEP,
     focusReadEscapeTarget,
     GLIDE_LAND,
@@ -14,18 +22,16 @@ import {
     LINE_AT,
     LINE_MAX,
     LINE_MIN,
-    lineAtFromPointer,
     lineOffset,
     litAt,
     litGroup,
+    litIn,
     nearOf,
-    nextFocusReadSize,
+    parseBandHeight,
     parseFocusReadIds,
-    parseFocusReadSize,
     parseLineAt,
     scrollTopFor,
     stepFrom,
-    tickTop,
     TOP_ABOVE,
     withFocusRead,
 } from "./chatfocusread";
@@ -123,25 +129,25 @@ describe("litGroup", () => {
     });
 });
 
-describe("stepFrom with a group", () => {
+describe("stepFrom near the ends", () => {
     it("slides the group one block on and back", () => {
-        expect(stepFrom(2, 1, 10, 3)).toBe(3);
-        expect(stepFrom(5, -1, 10, 3)).toBe(4);
+        expect(stepFrom(2, 1, 10)).toBe(3);
+        expect(stepFrom(5, -1, 10)).toBe(4);
     });
     it("goes back to the first block, and no further", () => {
-        expect(stepFrom(1, -1, 10, 3)).toBe(0);
-        expect(stepFrom(0, -1, 10, 3)).toBeNull();
+        expect(stepFrom(1, -1, 10)).toBe(0);
+        expect(stepFrom(0, -1, 10)).toBeNull();
     });
-    it("goes on past the group's end, shrinking it, to the last block alone, and no further", () => {
-        expect(stepFrom(7, 1, 10, 3)).toBe(8);
-        expect(stepFrom(8, 1, 10, 3)).toBe(9);
-        expect(stepFrom(9, 1, 10, 3)).toBeNull();
+    it("goes on to the last block alone, and no further", () => {
+        expect(stepFrom(7, 1, 10)).toBe(8);
+        expect(stepFrom(8, 1, 10)).toBe(9);
+        expect(stepFrom(9, 1, 10)).toBeNull();
         expect(litGroup(9, 10, 3)).toEqual([9]);
     });
     it("steps through a conversation shorter than the group too", () => {
-        expect(stepFrom(-1, 1, 2, 3)).toBe(0);
-        expect(stepFrom(0, 1, 2, 3)).toBe(1);
-        expect(stepFrom(1, 1, 2, 3)).toBeNull();
+        expect(stepFrom(-1, 1, 2)).toBe(0);
+        expect(stepFrom(0, 1, 2)).toBe(1);
+        expect(stepFrom(1, 1, 2)).toBeNull();
     });
 });
 
@@ -186,22 +192,6 @@ describe("glideStep", () => {
     });
 });
 
-describe("tickTop", () => {
-    const span = { top: 900, bottom: 960 };
-    it("rides the lit block: its top TOP_ABOVE down, a short block's middle", () => {
-        // 900 - 700 = 200 px down, plus TOP_ABOVE (12)
-        expect(tickTop(200, span, 700, 600)).toBe(212);
-        expect(tickTop(200, { top: 40, bottom: 50 }, 0, 600)).toBe(45);
-    });
-    it("stays inside the view", () => {
-        expect(tickTop(200, span, 0, 600)).toBe(600);
-        expect(tickTop(200, span, 2000, 600)).toBe(0);
-    });
-    it("stays on the line with nothing lit", () => {
-        expect(tickTop(200, null, 0, 600)).toBe(200);
-    });
-});
-
 describe("latestReplyStart", () => {
     it("is the first block after your last message", () => {
         expect(latestReplyStart(["you", "text", "you", "text", "code"])).toBe(3);
@@ -209,24 +199,6 @@ describe("latestReplyStart", () => {
     it("is none when nothing follows it, and the first block with no message of yours", () => {
         expect(latestReplyStart(["text", "you"])).toBe(-1);
         expect(latestReplyStart(["text", "text"])).toBe(0);
-    });
-});
-
-describe("focus read size", () => {
-    it("reads 1 to 5, else 3", () => {
-        expect(parseFocusReadSize("1")).toBe(1);
-        expect(parseFocusReadSize("2")).toBe(2);
-        expect(parseFocusReadSize("5")).toBe(5);
-        expect(parseFocusReadSize(null)).toBe(3);
-        expect(parseFocusReadSize("")).toBe(3);
-        expect(parseFocusReadSize("7")).toBe(3);
-        expect(parseFocusReadSize("x")).toBe(3);
-    });
-    it("cycles 1 to 5 and back to 1", () => {
-        expect(nextFocusReadSize(1)).toBe(2);
-        expect(nextFocusReadSize(3)).toBe(4);
-        expect(nextFocusReadSize(4)).toBe(5);
-        expect(nextFocusReadSize(5)).toBe(1);
     });
 });
 
@@ -248,12 +220,79 @@ describe("the reading line's place", () => {
         expect(parseLineAt("")).toBe(LINE_AT);
         expect(parseLineAt("high")).toBe(LINE_AT);
     });
-    it("follows the pointer down the scroller", () => {
-        // a 600px scroller whose top is at 100 on screen
-        expect(lineAtFromPointer(220, 100, 600)).toBeCloseTo(0.2);
-        expect(lineAtFromPointer(90, 100, 600)).toBe(LINE_MIN);
-        expect(lineAtFromPointer(900, 100, 600)).toBe(LINE_MAX);
-        expect(lineAtFromPointer(300, 100, 0)).toBe(LINE_AT);
+});
+
+describe("the reading band", () => {
+    // blocks of 60px with 20px gaps: 0-60, 80-140, 160-220, 240-300, 320-380
+    const five = [0, 80, 160, 240, 320].map((top) => ({ top, bottom: top + 60 }));
+    it("lights the block on the line and each block whose first line reaches into the band", () => {
+        // a band from 100 to 260: block 1 on the line, block 2 inside, block 3 (top 240) reaches 20px in
+        expect(litIn(five, 100, 260)).toEqual({ first: 1, count: 3 });
+        // to 250: block 3 reaches only 10px in, under BAND_JOIN
+        expect(litIn(five, 100, 250)).toEqual({ first: 1, count: 2 });
+    });
+    it("lights one block for a band no taller than a line", () => {
+        expect(litIn(five, 100, 100 + BAND_MIN_PX)).toEqual({ first: 1, count: 1 });
+    });
+    it("lights the next block below when the line is in a gap, and stops at the last block", () => {
+        expect(litIn(five, 65, 100)).toEqual({ first: 1, count: 1 });
+        expect(litIn(five, 300, 2000)).toEqual({ first: 3, count: 2 });
+    });
+    it("lights none with no blocks", () => {
+        expect(litIn([], 0, 100)).toEqual({ first: -1, count: 0 });
+    });
+    it("is drawn at least BAND_MIN_PX tall", () => {
+        expect(bandPx(600, 0)).toBe(BAND_MIN_PX);
+        expect(bandPx(600, 0.25)).toBe(150);
+    });
+    it("puts the line TOP_ABOVE under a block's top, or a short block's middle", () => {
+        expect(anchorOf({ top: 100, bottom: 400 })).toBe(100 + TOP_ABOVE);
+        expect(anchorOf({ top: 100, bottom: 110 })).toBe(105);
+    });
+    it("sits at its anchor, kept inside the view", () => {
+        expect(bandTop(900, 700, 600)).toBe(200);
+        expect(bandTop(900, 0, 600)).toBe(600);
+        expect(bandTop(900, 2000, 600)).toBe(0);
+    });
+    it("stays in its bounds", () => {
+        expect(clampBand({ top: 0, height: 0.2 })).toEqual({ top: LINE_MIN, height: 0.2 });
+        const low = clampBand({ top: 0.7, height: 0.5 });
+        expect(low.top).toBe(0.7);
+        expect(low.height).toBeCloseTo(BAND_BOTTOM - 0.7);
+        expect(clampBand({ top: 0.3, height: -1 })).toEqual({ top: 0.3, height: 0 });
+        expect(clampBand({ top: 0.3, height: Number.NaN })).toEqual({ top: 0.3, height: BAND_AT });
+    });
+    it("reads back the stored height, or BAND_AT", () => {
+        expect(parseBandHeight("0.4")).toBe(0.4);
+        expect(parseBandHeight(null)).toBe(BAND_AT);
+        expect(parseBandHeight("")).toBe(BAND_AT);
+        expect(parseBandHeight("tall")).toBe(BAND_AT);
+        expect(parseBandHeight("-2")).toBe(0);
+    });
+    it("grows and shrinks from its bottom end, the top staying", () => {
+        const b = dragBand("bottom", { top: 0.3, height: 0.2 }, 0.1);
+        expect(b.top).toBe(0.3);
+        expect(b.height).toBeCloseTo(0.3);
+        expect(dragBand("bottom", { top: 0.3, height: 0.2 }, -0.5)).toEqual({ top: 0.3, height: 0 });
+        expect(dragBand("bottom", { top: 0.3, height: 0.2 }, 0.9).height).toBeCloseTo(BAND_BOTTOM - 0.3);
+    });
+    it("moves its top end and keeps its bottom", () => {
+        const b = dragBand("top", { top: 0.3, height: 0.2 }, -0.1);
+        expect(b.top).toBeCloseTo(0.2);
+        expect(b.top + b.height).toBeCloseTo(0.5);
+        // the top dragged past the bottom closes the band to a line there
+        const c = dragBand("top", { top: 0.3, height: 0.2 }, 0.3);
+        expect(c.top).toBeCloseTo(0.6);
+        expect(c.height).toBe(0);
+    });
+    it("moves whole from its middle, inside its bounds", () => {
+        const b = dragBand("move", { top: 0.3, height: 0.2 }, 0.1);
+        expect(b.top).toBeCloseTo(0.4);
+        expect(b.height).toBeCloseTo(0.2);
+        expect(dragBand("move", { top: 0.3, height: 0.2 }, -1)).toEqual({ top: LINE_MIN, height: 0.2 });
+        const low = dragBand("move", { top: 0.3, height: 0.2 }, 1);
+        expect(low.top).toBeCloseTo(BAND_BOTTOM - 0.2);
+        expect(low.height).toBeCloseTo(0.2);
     });
 });
 

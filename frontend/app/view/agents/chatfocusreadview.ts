@@ -3,7 +3,7 @@
 //
 // Focus read in Chat, the DOM half (chatfocusread.ts is the pure geometry, chatfocusreadstore.ts the toggle and the
 // registry). useFocusRead finds the conversation's blocks, marks each `data-fr-block`, the one on the reading line and
-// the ones after it up to the chosen size (1 to 5) `data-fr-lit`, the one before that group and the one after it
+// the ones after it that reach into the reading band `data-fr-lit`, the one before that group and the one after it
 // `data-fr-near`, and the scroller `data-focus-read` while it dims; the
 // opacity is tailwindsetup.css's. Marks, not React state: the line moves on every scroll frame, and a render of the
 // conversation per frame would redraw it.
@@ -22,29 +22,32 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { useEffect, useRef, type RefObject } from "react";
 import {
+    anchorOf,
+    bandPx,
+    bandTop,
+    dragBand,
     glideStep,
     latestReplyStart,
-    lineAtFromPointer,
     lineOffset,
     litAt,
     litGroup,
+    litIn,
     maxScroll,
     nearOf,
     scrollTopFor,
     stepFrom,
-    tickTop,
+    type Band,
+    type BandPart,
     type Span,
 } from "./chatfocusread";
-import { chatFocusReadLineAtom, registerFocusReader, saveFocusReadLine } from "./chatfocusreadstore";
+import { chatFocusReadBandAtom, registerFocusReader, saveFocusReadBand } from "./chatfocusreadstore";
 
 type BlockKind = "text" | "you" | "code" | "table" | "card";
 
-// the reading line's tick, Chat's and a document Preview's alike: a short accent bar in the gutter that a drag moves up
-// or down (its hit area reaches a few px past the bar on every side)
-export const FOCUS_LINE_CLASS =
-    "absolute z-10 h-[20px] w-[3px] -translate-y-1/2 cursor-ns-resize touch-none rounded-full bg-accent " +
-    "before:absolute before:-inset-x-[6px] before:-inset-y-[4px] before:content-[''] hover:w-[4px] data-[dragging]:w-[4px]";
-export const FOCUS_LINE_TITLE = "Drag to move the reading line";
+// the reading band's bar, Chat's and a document Preview's alike (FocusReadBand, focusreadpill.tsx, draws it): a thin
+// accent bar in the gutter from the band's top to its bottom, its ends turned toward the text; useFocusRead places and
+// sizes it, and a drag on an end resizes the band, on the middle moves it
+export const FOCUS_BAND_TITLE = "Drag an end to resize the reading band, the middle to move it";
 
 export interface FocusBlock {
     el: HTMLElement;
@@ -192,9 +195,9 @@ const PROGRAMMATIC_MS = 1200;
 const GLIDE_SETTLE_MS = 150;
 
 /** Focus read over one Chat scroller: `on` is the toggle, and it dims for as long as it is on, at the bottom of a
- *  working agent's Chat too (a reply still being written is never dimmed); `size` how many blocks the line lights at a
- *  time (the one on it and the ones after it; J/K slide it one block). `tickRef` is the accent tick in the gutter beside
- *  the lit block. `following`: you sit at the bottom of a working agent's Chat; `working`: the agent's turn is under
+ *  working agent's Chat too (a reply still being written is never dimmed). The reading band (chatFocusReadBandAtom)
+ *  lights the block on its top edge, the line, and every block after it that reaches into it; J/K slide the group one
+ *  block. `tickRef` is the band's bar in the gutter. `following`: you sit at the bottom of a working agent's Chat; `working`: the agent's turn is under
  *  way. A turn that ends while you follow it lights the reply it wrote, from its start, so focus read picks the new
  *  reply up. */
 export function useFocusRead(
@@ -203,7 +206,6 @@ export function useFocusRead(
     tickRef: RefObject<HTMLDivElement | null>,
     on: boolean,
     following: boolean,
-    size: number = 1,
     working: boolean = false,
     kind: FocusReadKind = "chat"
 ): void {
@@ -212,9 +214,6 @@ export function useFocusRead(
     const prevRef = useRef({ following, working });
     // the running machinery's way to light the reply a turn just ended with
     const applyLatest = useRef<() => void>(() => {});
-    const sizeRef = useRef(size);
-    // and to light a group of the new size when `size` changes
-    const applySize = useRef<(next: number) => void>(() => {});
 
     useEffect(() => {
         const scroller = scrollRef.current;
@@ -225,7 +224,11 @@ export function useFocusRead(
         let blocks: FocusBlock[] = [];
         let skipped: FocusBlock[] = [];
         let spans: Span[] = [];
+        // the lit group: its first block and how many; `anchor` is where the band's top sits in content px, the line
+        // while the reader scrolls, the lit block's place on the line after a step (below the line at the end)
         let lit = -1;
+        let litCount = 0;
+        let anchor = 0;
         let programmatic = false;
         let programmaticTimer: ReturnType<typeof setTimeout> | undefined;
         let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -239,10 +242,9 @@ export function useFocusRead(
         const marked = (b: FocusBlock) => [b.el, ...b.extra];
         // the lit group's marks (`lit` is its first block) and its neighbours', put on or taken off
         const paint = (put: boolean) => {
-            const size = sizeRef.current;
             const marks: [number, string][] = [
-                ...litGroup(lit, blocks.length, size).map((i): [number, string] => [i, LIT_ATTR]),
-                ...nearOf(lit, blocks.length, size).map((i): [number, string] => [i, NEAR_ATTR]),
+                ...litGroup(lit, blocks.length, litCount).map((i): [number, string] => [i, LIT_ATTR]),
+                ...nearOf(lit, blocks.length, litCount).map((i): [number, string] => [i, NEAR_ATTR]),
             ];
             for (const [i, attr] of marks) {
                 const b = blocks[i];
@@ -258,17 +260,23 @@ export function useFocusRead(
                 }
             }
         };
-        const setLit = (next: number) => {
+        const band = () => globalStore.get(chatFocusReadBandAtom);
+        const line = () => lineOffset(scroller.clientHeight, band().top);
+        const bandHeight = () => bandPx(scroller.clientHeight, band().height);
+        // lights the group the band holds from `anchor`
+        const relight = () => {
+            const g = litIn(spans, anchor, anchor + bandHeight());
             paint(false);
-            lit = next;
+            lit = g.first;
+            litCount = g.count;
             paint(true);
             placeTick();
         };
-        const lineAt = () => globalStore.get(chatFocusReadLineAtom);
-        const line = () => lineOffset(scroller.clientHeight, lineAt());
-        // while the tick is dragged it sits on the line under the pointer, not beside the lit block
         let dragging = false;
-        const pickFromLine = () => setLit(litAt(spans, scroller.scrollTop + line()));
+        const pickFromLine = () => {
+            anchor = scroller.scrollTop + line();
+            relight();
+        };
 
         const placeTick = () => {
             const tick = tickRef.current;
@@ -282,11 +290,10 @@ export function useFocusRead(
             }
             const base = scroller.getBoundingClientRect();
             tick.style.display = "block";
-            const top = dragging
-                ? line()
-                : tickTop(line(), spans[lit] ?? null, scroller.scrollTop, scroller.clientHeight);
+            const top = bandTop(anchor, scroller.scrollTop, scroller.clientHeight);
             tick.style.top = `${top}px`;
-            tick.style.left = `${Math.max(4, conv.getBoundingClientRect().left - base.left - 12)}px`;
+            tick.style.height = `${Math.max(0, Math.min(bandHeight(), scroller.clientHeight - top))}px`;
+            tick.style.left = `${Math.max(2, conv.getBoundingClientRect().left - base.left - 14)}px`;
         };
         // the blocks and where they are; the lit one stays lit while it is still drawn, else the line picks again
         const collect = () => {
@@ -299,6 +306,8 @@ export function useFocusRead(
             const keep = new Set(next.flatMap(marked));
             const keepSkipped = new Set(nextSkipped.flatMap(marked));
             const litEl = lit >= 0 ? blocks[lit]?.el : undefined;
+            // the band keeps its place on the lit block, which content above it may have moved
+            const anchorOff = lit >= 0 && spans[lit] != null ? anchor - spans[lit].top : 0;
             paint(false);
             for (const el of blocks.flatMap(marked)) {
                 if (!keep.has(el)) {
@@ -322,12 +331,13 @@ export function useFocusRead(
             spans = blocks.map((b) => spanOf(b.el, scroller, top));
             const again = litEl != null ? blocks.findIndex((b) => b.el === litEl) : -1;
             lit = -1;
+            litCount = 0;
             if (again >= 0) {
-                setLit(again);
+                anchor = spans[again].top + anchorOff;
+                relight();
             } else {
                 pickFromLine();
             }
-            placeTick();
         };
         const scheduleCollect = () => {
             if (collectTimer != null) {
@@ -425,13 +435,19 @@ export function useFocusRead(
         scroller.addEventListener("touchstart", onIntent, { passive: true });
         scroller.addEventListener("pointerdown", onIntent);
 
-        // drag the tick up or down to move the reading line: the line follows the pointer and lights the block it
-        // crosses, the conversation stays put; where it lets go is remembered for every agent and document
+        // drag the band's bar: an end resizes the band, the middle moves it (dragBand); the blocks it holds light as it
+        // goes (the band atom's subscription below), the conversation stays put; where it lets go is remembered for every
+        // agent and document
         const tickEl = tickRef.current;
+        let dragPart: BandPart = "move";
+        let dragFromY = 0;
+        let dragFrom: Band = band();
         const dragTo = (e: PointerEvent) => {
-            const box = scroller.getBoundingClientRect();
-            globalStore.set(chatFocusReadLineAtom, lineAtFromPointer(e.clientY, box.top, scroller.clientHeight));
-            pickFromLine();
+            const h = scroller.clientHeight;
+            globalStore.set(
+                chatFocusReadBandAtom,
+                dragBand(dragPart, dragFrom, h > 0 ? (e.clientY - dragFromY) / h : 0)
+            );
         };
         const onTickDown = (e: PointerEvent) => {
             if (e.button !== 0 || tickEl == null) {
@@ -441,9 +457,13 @@ export function useFocusRead(
             stopGlide();
             programmatic = false;
             dragging = true;
+            const edge =
+                e.target instanceof Element ? e.target.closest("[data-fr-edge]")?.getAttribute("data-fr-edge") : null;
+            dragPart = edge === "top" || edge === "bottom" ? edge : "move";
+            dragFromY = e.clientY;
+            dragFrom = band();
             tickEl.setPointerCapture(e.pointerId);
-            tickEl.setAttribute("data-dragging", "");
-            dragTo(e);
+            tickEl.setAttribute("data-dragging", dragPart);
         };
         const onTickMove = (e: PointerEvent) => {
             if (dragging) {
@@ -459,9 +479,11 @@ export function useFocusRead(
                 tickEl.releasePointerCapture(e.pointerId);
             }
             tickEl.removeAttribute("data-dragging");
-            saveFocusReadLine();
+            saveFocusReadBand();
             placeTick();
         };
+        // the band changed (a drag here, or in another pane): the band lights again from the line
+        const unsubBand = globalStore.sub(chatFocusReadBandAtom, pickFromLine);
         tickEl?.addEventListener("pointerdown", onTickDown);
         tickEl?.addEventListener("pointermove", onTickMove);
         tickEl?.addEventListener("pointerup", onTickUp);
@@ -490,31 +512,31 @@ export function useFocusRead(
         collect();
         scroller.setAttribute(ON_ATTR, "");
 
+        // puts block n on the line and lights the band from it; at the end of the conversation the scroll stops short and
+        // the band rides the block below the line
+        const lightAt = (n: number) => {
+            anchor = anchorOf(spans[n]);
+            relight();
+            scrollTo(scrollTopFor(spans[n], line(), maxScroll(scroller.scrollHeight, scroller.clientHeight)));
+        };
+
         applyLatest.current = () => {
             collect();
             const n = latestReplyStart(blocks.map((b) => b.kind));
             if (n < 0) {
                 return;
             }
-            setLit(n);
-            scrollTo(scrollTopFor(spans[n], line(), maxScroll(scroller.scrollHeight, scroller.clientHeight)));
-        };
-
-        applySize.current = (next) => {
-            paint(false);
-            sizeRef.current = next;
-            paint(true);
+            lightAt(n);
         };
 
         // false when there is no block that way
         const step = (dir: 1 | -1): boolean => {
             const from = lit >= 0 ? lit : litAt(spans, scroller.scrollTop + line());
-            const n = stepFrom(from, dir, blocks.length, sizeRef.current);
+            const n = stepFrom(from, dir, blocks.length);
             if (n == null) {
                 return false;
             }
-            setLit(n);
-            scrollTo(scrollTopFor(spans[n], line(), maxScroll(scroller.scrollHeight, scroller.clientHeight)));
+            lightAt(n);
             return true;
         };
         const unregister = registerFocusReader(agentId, { step });
@@ -522,7 +544,7 @@ export function useFocusRead(
 
         return () => {
             unregister();
-            applySize.current = () => {};
+            unsubBand();
             applyLatest.current = () => {};
             scroller.removeEventListener("scroll", onScroll);
             scroller.removeEventListener("scrollend", stopped);
@@ -563,11 +585,4 @@ export function useFocusRead(
             applyLatest.current();
         }
     }, [following, working]);
-
-    useEffect(() => {
-        if (size !== sizeRef.current) {
-            applySize.current(size);
-            sizeRef.current = size;
-        }
-    }, [size]);
 }
