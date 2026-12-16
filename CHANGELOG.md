@@ -40,6 +40,7 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
+- Coming back to the Agent surface after turns ended there, Chat opens at the first of them under the new-turns rule and counts them all; it used to open at a turn you had already read and count one too few.
 
 ## 1.18.34 — 2026-12-16
 
