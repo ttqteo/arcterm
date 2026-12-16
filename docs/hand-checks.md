@@ -25,9 +25,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-15
-- [ ] (arcterm) **A board reads in one face per style** (`excalidrawfonts.ts` `CLEAN_FACE_FILE`, `boardmodel.ts`
+- [ ] (arcterm) **Every board reads in Shantell Sans** (`excalidrawfonts.ts` `CLEAN_FACE_FILE`, `boardmodel.ts`
   `withReadableFont`, `boardcanvas.tsx` `currentItemFontFamily`). The `board-clean-look` run of 2026-12-16 showed the
-  clean text in Be Vietnam Pro, inside its cards with the Vietnamese marks whole, and a hand-drawn landing in Nunito.
+  clean text in Shantell Sans, inside its cards with the Vietnamese marks whole, and a hand-drawn landing in Nunito.
   Still to see by hand: double-click a clean text to edit it and the words do not jump. Open an old hand-drawn board in
   English only: its text turns to Shantell Sans as it opens, every label still inside its box. Add a text by hand: it
   starts in Shantell Sans.
