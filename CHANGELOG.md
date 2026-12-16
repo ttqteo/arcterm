@@ -45,6 +45,7 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - Chat's working line no longer stays invisible when a turn starts again just as the last one ends.
+- Closing an agent no longer turns the whole window blank when another agent reports at the same moment.
 
 ## 1.19.1 — 2026-12-16
 

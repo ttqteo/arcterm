@@ -9,10 +9,12 @@ import {
     initiativeTitle,
     initiativeTitleShown,
     modelShown,
+    nextHeaderFit,
     nextHeaderLabels,
     runLink,
     runMenuSections,
     unlinkedText,
+    type HeaderFit,
 } from "./headermodel";
 
 const RUN = "094a3c28-1111-2222-3333-444455556666";
@@ -55,6 +57,31 @@ describe("nextHeaderLabels", () => {
 
     it("ignores a header not laid out yet", () => {
         expect(nextHeaderLabels(shown, 0, 50)).toEqual(shown);
+    });
+});
+
+describe("nextHeaderFit", () => {
+    const fit: HeaderFit = { width: "wide", labels: { shown: true, need: null } };
+
+    // the header reads its fit after every draw and sets state only when this is another object: a set with nothing
+    // changed, while a transition waits on the header, drew it again without end (React error 185)
+    it("is the same object while nothing changed", () => {
+        expect(nextHeaderFit(fit, 900, 0)).toBe(fit);
+        expect(nextHeaderFit(fit, 0, 0)).toBe(fit);
+        const icons: HeaderFit = { width: "wide", labels: { shown: false, need: 802 } };
+        expect(nextHeaderFit(icons, 760, 10)).toBe(icons);
+    });
+
+    it("takes a new width level and keeps the labels", () => {
+        const next = nextHeaderFit(fit, 600, 0);
+        expect(next).toEqual({ width: "narrow", labels: fit.labels });
+        expect(nextHeaderFit(next, 600, 0)).toBe(next);
+    });
+
+    it("takes new labels, and settles on them", () => {
+        const next = nextHeaderFit(fit, 760, 42);
+        expect(next).toEqual({ width: "wide", labels: { shown: false, need: 802 } });
+        expect(nextHeaderFit(next, 760, 0)).toBe(next);
     });
 });
 
