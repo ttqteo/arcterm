@@ -38,6 +38,16 @@ pub fn browser_args(existing: Option<&str>) -> String {
     args.join(" ")
 }
 
+/// Set by a Final stage (scripts/cdp/final-verify.mjs) for its dev app: the page stays shown whatever its window does, so
+/// a screenshot taken while the window is minimized still gets a frame.
+pub const KEEP_SHOWN_ENV: &str = "ARC_KEEP_PAGE_SHOWN";
+
+/// Whether the page follows its window, from KEEP_SHOWN_ENV's value.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn follows_window(keep_shown: Option<&str>) -> bool {
+    keep_shown.map_or(true, |v| v.trim().is_empty() || v.trim() == "0")
+}
+
 /// Whether the page shows: its window is shown and not minimized.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn page_shows(window_visible: bool, minimized: bool) -> bool {
@@ -117,6 +127,10 @@ mod imp {
 
     pub fn follow_window(window: &tauri::WebviewWindow) {
         let label = window.label().to_string();
+        if !follows_window(std::env::var(KEEP_SHOWN_ENV).ok().as_deref()) {
+            log_line(&format!("[tauri] {label} page stays shown when its window is minimized ({KEEP_SHOWN_ENV} is set)"));
+            return;
+        }
         let hwnd = match window.hwnd() {
             Ok(h) => h,
             Err(e) => {
@@ -184,6 +198,14 @@ mod tests {
     fn arguments_already_there_are_not_added_twice() {
         let once = browser_args(Some("--remote-debugging-port=9222"));
         assert_eq!(browser_args(Some(&once)), once);
+    }
+
+    #[test]
+    fn a_final_stage_keeps_the_page_shown() {
+        assert!(follows_window(None));
+        assert!(follows_window(Some("")));
+        assert!(follows_window(Some("0")));
+        assert!(!follows_window(Some("1")));
     }
 
     #[test]
