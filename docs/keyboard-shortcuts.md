@@ -57,7 +57,7 @@ Design spec: [`docs/superpowers/specs/2026-07-03-keyboard-operability-design.md`
 | `Mod`+`J` | What's waiting: the avatar popup (Jarvis peek), on any surface, from inside a terminal too (on Windows it takes `Ctrl`+`J` there; Shift+Enter is the newline). Hold `Mod` on its own and the creature shows a `J` |
 | `Mod`+`,` | Settings, as in VS Code and every Mac app |
 | `Ctrl`+`Tab` / `Ctrl`+`Shift`+`Tab` | On the Agent surface (a float and fullscreen included): the tab switcher, as the system's app switcher works. Hold `Ctrl`, press `Tab` to move through your agents and terminals (recent first; `Shift`+`Tab` goes back), and let go of `Ctrl` to open the one picked; `Esc` stays where you are. A quick `Ctrl`+`Tab` flips to the tab you were on before without drawing it. `Option`+`Tab` / `Option`+`Shift`+`Tab` too on a Mac, letting go of `Option` |
-| `Mod`+`Shift`+`W` | Archive the agent in focus (its conversation stays in History; `Mod`+`Shift`+`T` reopens it), or close the terminal in focus, as a terminal app closes its tab: the pane you are typing in, else the selected agent. Works from inside the terminal and asks first. Delete has no key: it is in the agent's More menu and row menu. It has no plain `Mod`+`W` form: on Windows `Ctrl`+`W` deletes a word in the terminal, and a Mac uses the same shape |
+| `Mod`+`Shift`+`W` | Close the agent in focus (its conversation stays in History; `Mod`+`Shift`+`T` reopens it), or close the terminal in focus, as a terminal app closes its tab: the pane you are typing in, else the selected agent. Works from inside the terminal and asks first. Delete has no key: it is under More in the agent's menus. It has no plain `Mod`+`W` form: on Windows `Ctrl`+`W` deletes a word in the terminal, and a Mac uses the same shape |
 | `Cmd`+`K` (macOS) | Clear the focused terminal's screen |
 | `Mod`+`=` / `Mod`+`-` / `Mod`+`0` | Zoom the window in / out / back to the default 110% (`Cmd` on macOS) |
 | `Mod`+`M` | Fold the window into Sprout, from the cockpit or a float, even from inside a terminal; folded, the same key brings the window back. Settings → Jarvis & Office → Folding → Minimize: Dock sends it to the Dock or taskbar instead |
@@ -452,7 +452,7 @@ worker's transcript each show one thing in place of the grid; the grid comes bac
 |---|---|
 | `c` | Show the agent's canvas; from the canvas, back to the terminal. An agent with no canvas that started a council: show that council's chat on the Agent panel's Council tab (opening the panel) |
 | `Alt`+`C` | Switch Chat → Terminal → Canvas → Review, skipping the ones the agent doesn't have (Chat is a Claude agent's only; an agent with a brainstorm has Brainstorm in the canvas's place, except while it asks its design questions: the rail's Brainstorm tab holds those, so the key skips Brainstorm then). A sleeping Claude agent's Chat and Terminal are disabled, so the key walks only its Canvas (or Brainstorm) and Review. Works from inside the terminal, where a bare `c` is typed into it; with only one of them, the key goes to the terminal |
-| `Alt`+`W` | Archive the agent whose header shows **✓ Archive · N tok** (its last turn committed and you have read it). Works from inside the terminal; when the header offers no Archive, the key goes to the terminal |
+| `Alt`+`W` | Close the agent whose header shows **✓ Close · N tok** (its last turn committed and you have read it). Works from inside the terminal; when the header offers no Close, the key goes to the terminal |
 | `Alt`+`S` | Ship the agent whose header shows **Ship**: it commits its own changes, pulls and resolves conflicts, then pushes. Works from inside the terminal; when the header offers no Ship, the key goes to the terminal |
 | `Alt`+`J` | Read the code and pick: when the agent's last message ends on a choice question (A or B?), Chat shows a suggested answer under it, and this starts a fresh sonnet session that reads the code without seeing the agent's lean (30–90 s; it may name a better option). After a failed run it is Retry. Works from the chat box too; with no Read the code and pick on the line, the key goes on to the terminal |
 | `[` / `]` or `←` / `→` | Previous / next board |
@@ -490,7 +490,7 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 | `Enter` | In the review: show or hide what the cursor decision was (a focused button keeps its own `Enter`) |
 | `y` | In the review: keep the cursor decision's change; on a guess, confirm it |
 | `u` | In the review: put mine back |
-| `Mod`+`Shift`+`W` | Archive the agent, from the pane as from the terminal (the chord is live anywhere on the Agent surface, with focus in the pane's answer box too; it asks first) |
+| `Mod`+`Shift`+`W` | Close the agent, from the pane as from the terminal (the chord is live anywhere on the Agent surface, with focus in the pane's answer box too; it asks first) |
 
 ### Jarvis
 

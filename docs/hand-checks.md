@@ -304,8 +304,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   agent, so no CDP and no motion was watched: the `sidebar-review` scenario asserts each end state and that each row is
   drawn once, not the frames between). Press Review with a few agents: a summary that arrives fades in (about 140 ms, no
   slide) and its row slides to its group on the layout spring, with no copy left behind; a group's heading folds in
-  with its first row and away with its last. Flipping an Archive / Keep switch moves no row. Press Archive N: the
-  archived rows fold to height 0 before the page leaves. Open and fold Kept earlier on its head: its rows fold open and
+  with its first row and away with its last. Flipping a Close / Keep switch moves no row. Press Close N: the
+  closed rows fold to height 0 before the page leaves. Open and fold Kept earlier on its head: its rows fold open and
   shut on the same spring, and pressing the head twice fast leaves them at a full height or gone, never half-way. Close
   the page with Esc, reopen it and press Read again: no row reading "Reading…" stays under the list. With reduced
   motion on, every one of these snaps to its end state.
@@ -424,9 +424,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   path), and a folder click shows it in Files. Open `⋯`: it grows from the button as other menus do, Wrap shows `Alt+Z`
   and a tick when on, Blame shows `B` (press `b` with the menu open), Pin ticks. In the agent panel's File tab at 300 px
   the name never cuts below a few letters; Esc in its menu closes only the menu, not the file.
-- [ ] (arcterm) **Archive asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `archiveAsks`;
-  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Archive, press Ctrl+Shift+W on
-  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
+- [ ] (arcterm) **Close asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `closeAsks`;
+  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Close, press Ctrl+Shift+W on
+  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Closed "<name>"`
   with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
   their dialog.
 - [ ] (arcterm) **Chat reads in a wider column** (`--container-read` 880px, `--container-readbox` 840px in

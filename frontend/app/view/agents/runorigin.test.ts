@@ -446,7 +446,7 @@ more`,
     });
 
     it("names the entry for one run and for several", () => {
-        expect(closeFinishedRunsLabel(1)).toBe("Archive the finished run");
-        expect(closeFinishedRunsLabel(12)).toBe("Archive the 12 finished runs");
+        expect(closeFinishedRunsLabel(1)).toBe("Close the finished run");
+        expect(closeFinishedRunsLabel(12)).toBe("Close the 12 finished runs");
     });
 });

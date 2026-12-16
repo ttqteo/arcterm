@@ -619,8 +619,8 @@ export default function (kit) {
                 c.eq("codex's line, faint", { summary: rowOf(ctx, s, "codex")?.summary, faint: rowOf(ctx, s, "codex")?.faint }, { summary: CODEX_LINE, faint: true });
                 c.eq("the no-transcript row's line, faint", { summary: rowOf(ctx, s, "noTranscript")?.summary, faint: rowOf(ctx, s, "noTranscript")?.faint }, { summary: EMPTY_LINE, faint: true });
                 c.eq("haiku's summary on a read row", rowOf(ctx, s, "haikuA")?.summary, BY_KEY.haikuA.answer.summary);
-                c.eq("the footer's button", s.footer?.close, "Archive 3 agents");
-                c.has("the footer's line", s.footer?.line ?? "", "3 agents will be archived. Their conversations stay in History.");
+                c.eq("the footer's button", s.footer?.close, "Close 3 agents");
+                c.has("the footer's line", s.footer?.line ?? "", "3 agents will be closed. Their conversations stay in History.");
                 c.eq("no warning yet", s.footer?.warnings, []);
                 c.eq(ONCE, once.wrong, []);
                 rec(name, c, { clicked, ready: ready.held, info, s: trim(s) });
@@ -653,7 +653,7 @@ export default function (kit) {
                 c.eq("the row stays in its suggestion's group", row?.group, "keep");
                 c.has("its title is the fixture's", row?.title ?? "", BY_KEY.working.name);
                 c.eq("one warning, naming the agent", s.footer?.warnings, [`${row?.title} is still working and will be stopped.`]);
-                c.eq("the footer's button", s.footer?.close, "Archive 4 agents");
+                c.eq("the footer's button", s.footer?.close, "Close 4 agents");
                 c.is("its title is dimmed: a colour of its own, the same as a Close row's", before != null && row != null && row.color !== before.color && row.color === rowOf(ctx, s, "rule")?.color, { before: before?.color, after: row?.color, rule: rowOf(ctx, s, "rule")?.color });
                 c.eq("the held row is still reading", rowOf(ctx, s, "held")?.summary, READING);
                 c.eq("the header line is unchanged", s.header, HEADER_6);
@@ -676,7 +676,7 @@ export default function (kit) {
                 c.eq("its summary is haiku's, not faint", { summary: rowOf(ctx, s, "held")?.summary, faint: rowOf(ctx, s, "held")?.faint }, { summary: BY_KEY.held.answer.summary, faint: false });
                 c.eq("the header line", s.header, HEADER_7);
                 c.eq("the groups' counts", { close: s.groups?.close, keep: s.groups?.keep, reading: s.groups?.reading ?? 0, kept: s.groups?.kept }, { close: 3, keep: 6, reading: 0, kept: 2 });
-                c.eq("the step 2 flip is kept: Archive 4 agents", { close: s.footer?.close, working: rowOf(ctx, s, "working")?.pick }, { close: "Archive 4 agents", working: "close" });
+                c.eq("the step 2 flip is kept: Close 4 agents", { close: s.footer?.close, working: rowOf(ctx, s, "working")?.pick }, { close: "Close 4 agents", working: "close" });
                 c.eq(ONCE, once.wrong, []);
                 rec(name, c, { landed: landed.held, s: trim(s) });
             });
@@ -704,7 +704,7 @@ export default function (kit) {
                 c.eq("the cached summary, not faint", { summary: a?.summary, faint: a?.faint }, { summary: BY_KEY.keptA.answer.summary, faint: false });
                 c.eq("the row with none reads Kept earlier., faint", { summary: b?.summary, faint: b?.faint }, { summary: KEPT_LINE, faint: true });
                 c.eq("their switches start on Keep", { a: [a?.close, a?.keep], b: [b?.close, b?.keep] }, { a: ["false", "true"], b: ["false", "true"] });
-                c.eq("the footer is unchanged", s.footer?.close, "Archive 4 agents");
+                c.eq("the footer is unchanged", s.footer?.close, "Close 4 agents");
                 c.eq(ONCE, once.wrong, []);
                 rec(name, c, { open: open.held, s: trim(s) });
             });
@@ -734,7 +734,7 @@ export default function (kit) {
                 c.is("pressed Back to review", back, back);
                 c.is("the page is back", returned.held, s.page);
                 c.eq("the button is pressed again", s.button?.pressed, "true");
-                c.eq("the step 2 flip is kept", { pick: rowOf(ctx, s, "working")?.pick, close: s.footer?.close }, { pick: "close", close: "Archive 4 agents" });
+                c.eq("the step 2 flip is kept", { pick: rowOf(ctx, s, "working")?.pick, close: s.footer?.close }, { pick: "close", close: "Close 4 agents" });
                 c.eq("the session was kept: no new stream", info?.streams, streamsBefore);
                 c.eq(ONCE, once.wrong, []);
                 rec(name, c, { streamsBefore, info, s: trim(s) });
@@ -759,7 +759,7 @@ export default function (kit) {
                 await shot(h, "6-closed");
 
                 const c = checks();
-                c.is("pressed Archive 4 agents", clicked, clicked);
+                c.is("pressed Close 4 agents", clicked, clicked);
                 c.eq("one keep command went out", calls.length, 1);
                 c.eq("its paths: the Keep rows that were read, kept or skipped, and no Close row", paths, want);
                 c.eq("the four Close rows' tabs are gone from wavesrv's workspace", closedKeys.filter((k) => tabs.includes(ID(k))), []);
@@ -858,7 +858,7 @@ export default function (kit) {
                 const joined = await untilSnap(h, (s) => s.page && (s.rows ?? []).some((r) => r.id === GHOST_ID && r.summary === GHOST_ANSWER.summary), WAIT_MS);
                 const ghostFlip = await click(h, switchExpr(GHOST_ID, "close"));
                 const keeperFlip = await click(h, switchExpr(ID("keeper"), "close"));
-                const armed = await untilSnap(h, (s) => s.footer?.close === "Archive 2 agents", SHORT_MS);
+                const armed = await untilSnap(h, (s) => s.footer?.close === "Close 2 agents", SHORT_MS);
                 await shot(h, "10-before-close");
                 await clearCalls(h);
                 const clicked = await click(h, `document.querySelector("[data-review-close]")`);
@@ -880,8 +880,8 @@ export default function (kit) {
                 c.is("pressed Read again", again, again);
                 c.is("the new row joined at Read again", joined.held, joined.s.rows?.map((r) => keyById(ctx)[r.id] ?? r.id));
                 c.is("flipped the new row and the keeper to Close", ghostFlip && keeperFlip, { ghostFlip, keeperFlip });
-                c.eq("the footer reads Archive 2 agents", armed.s.footer?.close, "Archive 2 agents");
-                c.is("pressed Archive 2 agents", clicked, clicked);
+                c.eq("the footer reads Close 2 agents", armed.s.footer?.close, "Close 2 agents");
+                c.is("pressed Close 2 agents", clicked, clicked);
                 c.eq("one keep command went out", calls.length, 1);
                 c.eq("the real tab is gone from wavesrv's workspace", tabs.includes(ID("keeper")), false);
                 c.eq("the other tabs remain", ["asking", "held", "keptA", "keptB", "codex", "noTranscript"].filter((k) => !tabs.includes(ID(k))), []);
