@@ -137,7 +137,7 @@ and a picture given to a line that is not big.
 
 - A board can show a clean status board: lanes of status cards in four colors, tables and answer boxes, drawn with no
   rough lines, in a plain font that reads Vietnamese. Double-click an answer box to type your answer in it, and the
-  answer goes to the board's agent in Chat. <!-- big --> <!-- shot: none -->
+  answer goes to the board's agent in Chat. <!-- big --> <!-- shot: 1.19.0-board-clean-look.webp -->
 
 ## 1.18.31 — 2026-12-15
 
