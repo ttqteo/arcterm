@@ -147,16 +147,28 @@ export function countAfterRead(count: number, found: number, read: number): numb
     return read >= found ? 0 : Math.max(0, count - read);
 }
 
+/** A turn's first entry, named as the kept place names an entry (transcriptplace.ts TranscriptPlace): `key` is the entry's
+ *  index less the window's keyOffset, `anchor` the record uuid of the nearest entry at or before it that has one, where
+ *  any does (a transcript of Pi, Codex, OpenCode or Agy, or an older Claude session, has none). */
+export interface TurnAt {
+    key: number;
+    anchor?: PlaceAnchor;
+}
+
 /** Pure: whether Chat, on screen again with unread turns, goes back to the reader's kept place rather than up to the
- *  first unread turn: it already opened at that same turn once (`opened`, the anchor of the turn it went to; `first`,
- *  the first unread turn's now) and the reader left a place since, not the end. A turn read only part way stays unread,
- *  so each return used to throw the reader back up to its start (2026-12-10). */
-export function returnsToKeptPlace(
-    opened: PlaceAnchor | undefined,
-    first: PlaceAnchor | undefined,
-    hasPlace: boolean
-): boolean {
-    return hasPlace && opened != null && first != null && opened.uuid === first.uuid && opened.back === first.back;
+ *  first unread turn: it already opened at that same turn once (`opened`, the turn it went to; `first`, the first unread
+ *  turn's now) and the reader left a place since, not the end. The two turns are the same one by their anchors when both
+ *  have one (the same record, whatever line the window was read from), else by their keys. A turn read only part way
+ *  stays unread, so each return used to throw the reader back up to its start (2026-12-10; for a transcript with no
+ *  record ids, every one until 2026-12-16). */
+export function returnsToKeptPlace(opened: TurnAt | undefined, first: TurnAt | undefined, hasPlace: boolean): boolean {
+    if (!hasPlace || opened == null || first == null) {
+        return false;
+    }
+    if (opened.anchor != null && first.anchor != null) {
+        return opened.anchor.uuid === first.anchor.uuid && opened.anchor.back === first.anchor.back;
+    }
+    return opened.key === first.key;
 }
 
 /** Pure: the rule's label over the first unread turn, in the conversation's language (chatsuggest.ts writesVietnamese). */
