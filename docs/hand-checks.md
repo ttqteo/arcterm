@@ -25,6 +25,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **A folded By project folder keeps its live rows** (`railblocks.ts` `foldedFolderRows`, unit tests
+  only). In By project, pin one agent, start one working, leave one idle, and fold the folder: the pinned and the
+  working agent stay under the folder's row, the idle one, the divider and the terminals fold away. When the working
+  one goes idle (and you read it) it folds away too. Fold and open again: the kept rows do not flash or jump.
 - [ ] (arcterm) **Delete under More, and a submenu near the window's bottom** (`agentmoremenu.tsx`, `contextmenu.tsx`
   `submenuTop`; `tree-multi-close` step 4b saw More open with Duplicate and the two copies, but no fixture agent has a
   transcript, so no Delete showed, and its menu was not near the bottom). Right-click a Claude agent low in a full
