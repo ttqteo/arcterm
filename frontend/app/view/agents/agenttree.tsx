@@ -234,6 +234,7 @@ import { requestChatJump } from "./chatjump";
 import { compactingNow } from "./chatmodel";
 import { selectCellView } from "./chatmodestore";
 import { useChristmasDecor } from "./christmasstore";
+import { leavingTabsAtom, withoutTabs } from "./closingstore";
 import { canSleep, closePickedLabel } from "./consumers";
 import { CouncilAvatar } from "./councilchat";
 import type { CouncilTone } from "./councilmodel";
@@ -5686,7 +5687,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     useDetachedPoll();
     // the roster as far as it lays the tree out: an event that changes only what a row draws of its agent (ROW_ONLY in
     // rostershare.ts) leaves this as it was, and that row reads it for itself (useLiveAgent)
-    const agents = useAtomValue(useMemo(() => selectAtom(model.agentsAtom, (list) => list, sameRosterShape), [model]));
+    const roster = useAtomValue(useMemo(() => selectAtom(model.agentsAtom, (list) => list, sameRosterShape), [model]));
+    // a row goes at the press of its close; the roster follows once the surface has drawn the next agent (closingstore.ts)
+    const leaving = useAtomValue(leavingTabsAtom);
+    const agents = useMemo(() => withoutTabs(roster, leaving), [roster, leaving]);
     const order = useAtomValue(model.orderAtom);
     const lineage = useAtomValue(model.lineageAtom);
     const folds = useAtomValue(treeFoldsAtom);
@@ -5740,7 +5744,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     });
     const projectGrids = useAtomValue(projectGridsAtom);
     const seeded = useAtomValue(rosterSeededAtom);
-    const terminals = useAtomValue(model.terminalsAtom);
+    const allTerminals = useAtomValue(model.terminalsAtom);
+    const terminals = useMemo(() => withoutTabs(allTerminals, leaving), [allTerminals, leaving]);
     const dockedId = useAtomValue(dockedTerminalAtom);
     // every project's split as the surface reconciles it: each is one row in its folder (projectTree)
     const splits = treeSplits(projectGrids, { focusId, agents, terminals, dockedId, seeded });
