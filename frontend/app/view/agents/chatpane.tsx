@@ -347,7 +347,7 @@ function PendingBubble({ pending, first }: { pending: PendingMessage; first: boo
             style={{ transformOrigin: "bottom right" }}
             // where its transcript row lands: mt-2 over the conversation's pb-2 is the conversation's gap-4 above it,
             // and -mb-1 under the bubble's mb-1 leaves the tail's gap-3 as the row's mb-1 + pb-2 under it
-            className={cn("-mb-1 flex flex-col items-end tracking-[-0.01em]", first ? undefined : "mt-2")}
+            className={cn("-mb-1 flex flex-col items-end", first ? undefined : "mt-2")}
         >
             <div
                 data-chat-pending-queued={pending.queued === true ? "" : undefined}

@@ -237,11 +237,12 @@ import { chatTurns, returnsToKeptPlace, turnsFromItem, unreadRuleLabel, unreadTu
 /** A sent card shows this many of its lines until it is opened. */
 const SENT_FOLD_LINES = 3;
 
-// The agent's prose: 14px on a 1.5 line (Claude Code's; tailwindsetup.css sets its paragraphs 10px apart), and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
+// The agent's prose: 14px on a 1.65 line (1.5 packed Vietnamese's stacked marks against the line above;
+// tailwindsetup.css sets its paragraphs 10px apart), and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
 // are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`). The rail's side chat
 // draws its answers with it too (railaskpane.tsx)
 export const CHAT_PROSE = [
-    "text-[14px] leading-[1.5] text-ink-hi",
+    "text-[14px] leading-[1.65] text-ink-hi",
     "[&_h1]:text-[15px]! [&_h2]:text-[15px]! [&_h3]:text-[15px]! [&_h4]:text-[15px]!",
     "[&_h1]:font-semibold! [&_h2]:font-semibold! [&_h3]:font-semibold! [&_h4]:font-semibold!",
     "[&_h1]:leading-[1.4]! [&_h2]:leading-[1.4]! [&_h3]:leading-[1.4]! [&_h4]:leading-[1.4]!",
@@ -3075,10 +3076,7 @@ export function ChatConversation({
             onClick={onQuoteClick}
             // reads the quote under the pointer once, so the hand shows only on one that goes somewhere (quoteAt)
             onMouseOver={(e) => quoteAt(e.target)}
-            className={cn(
-                "mx-auto flex w-full max-w-read flex-col gap-4 pb-2 pt-4 leading-relaxed tracking-[-0.01em]",
-                className
-            )}
+            className={cn("mx-auto flex w-full max-w-read flex-col gap-4 pb-2 pt-4 leading-relaxed", className)}
         >
             {/* the sticky row is a flex child of a gap-4 column: -mb-4 cancels the gap its zero-height row would add. The
                 card spans the column, which Chat's scroller already keeps clear of the Focus read and Skim toggles in the
