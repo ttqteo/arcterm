@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.18.35 — 2026-12-16
+
 ### Changed
 
 - Copy id sits in an agent's right-click menu itself, no longer under More.
