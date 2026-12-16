@@ -20,8 +20,13 @@ import { globalStore } from "@/app/store/jotaiStore";
 import {
     askSideChat,
     clearPendingQuote,
+    closedChatsAtom,
+    closeNewTab,
+    closeSideChat,
     loadSideChats,
+    newTabAtom,
     openChatIdsAtom,
+    openNewTab,
     openSideChat,
     openSideChatAtom,
     pendingQuoteAtom,
@@ -74,6 +79,7 @@ function forgetLoaded(): void {
 
 beforeEach(() => {
     resetSideChat();
+    globalStore.set(closedChatsAtom, []);
     for (const f of [...Object.values(rpc), ...Object.values(rail)]) {
         f.mockReset();
     }
@@ -435,14 +441,34 @@ describe("askSideChat", () => {
         expect(chatById("b1", "c1")?.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
     });
 
-    it("sends a staged passage with the question, and makes the ask a new chat even when a chat is named", async () => {
+    it("sends a staged passage with a question that names no chat, which makes it a new one", async () => {
         setPendingQuote("b1", "the passage");
         const c = chat("c2", "b1", msg({ id: "m1", quote: "the passage" }));
         rpc.SideChatAskCommand.mockResolvedValue(c);
-        await askSideChat("b1", { question: "why this?", turns: ["person: go"], chatId: "c1" });
+        await askSideChat("b1", { question: "why this?", turns: ["person: go"] });
         const sent = rpc.SideChatAskCommand.mock.calls[0][1];
         expect(sent).toEqual({ blockid: "b1", question: "why this?", quote: "the passage", turns: ["person: go"] });
         expect(sent.chatid).toBeUndefined();
+    });
+
+    it("leaves the staged passage in the new tab when the question is typed in a chat's own tab", async () => {
+        rpc.SideChatListCommand.mockResolvedValue([chat("c1", "b1", msg({ id: "m1", state: "done" }))]);
+        await loadSideChats("b1");
+        setPendingQuote("b1", "the passage");
+        openSideChat("b1", "c1");
+        rpc.SideChatAskCommand.mockResolvedValue(
+            chat("c1", "b1", msg({ id: "m1", state: "done" }), msg({ id: "m2", ts: 2_000 }))
+        );
+        await askSideChat("b1", { question: "and?", turns: [], chatId: "c1" });
+        expect(rpc.SideChatAskCommand.mock.calls[0][1]).toEqual({
+            blockid: "b1",
+            question: "and?",
+            turns: [],
+            chatid: "c1",
+        });
+        expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
+        expect(globalStore.get(newTabAtom)).toEqual({ b1: false });
+        expect(openOf("b1")?.id).toBe("c1");
     });
 
     describe("a passage chat's first question", () => {
@@ -468,7 +494,7 @@ describe("askSideChat", () => {
             expect(openOf("b1")).toBeUndefined();
             let answer: (c: SideChatThread) => void = () => {};
             rpc.SideChatAskCommand.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-            const p = askSideChat("b1", { question: "why this?", turns: [], chatId: "c1" });
+            const p = askSideChat("b1", { question: "why this?", turns: [] });
             expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
             expect(openOf("b1")).toBeUndefined();
             answer(asked);
@@ -526,11 +552,13 @@ describe("askSideChat", () => {
             expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
             answer(chat("c3", "b1", msg({ id: "m3", ts: 3_000 })));
             await p;
+            // the /btw's own tab is shown, and the passage waits in the new tab behind it
             expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
-            expect(openOf("b1")).toBeUndefined();
+            expect(openOf("b1")?.id).toBe("c3");
+            expect(globalStore.get(newTabAtom)).toEqual({ b1: false });
         });
 
-        it("changes nothing for a follow-up with no passage staged: it opens the chat it went into", async () => {
+        it("changes nothing for a follow-up with no passage staged: its chat stays the one shown", async () => {
             rpc.SideChatListCommand.mockResolvedValue([older]);
             await loadSideChats("b1");
             rpc.SideChatAskCommand.mockResolvedValue(
@@ -580,14 +608,12 @@ describe("askSideChat", () => {
         expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
     });
 
-    it("keeps a /btw's chat even while a passage is staged, and the passage stays staged when the chat is shown", async () => {
+    it("shows a /btw's chat even while a passage is staged, and the passage stays staged behind it", async () => {
         setPendingQuote("b1", "the passage");
         rpc.SideChatAskCommand.mockResolvedValue(chat("c1", "b1", msg({})));
         await askSideChat("b1", { question: "by the way?", turns: [], btw: true });
         expect(ids("b1")).toEqual(["c1"]);
-        expect(openOf("b1")).toBeUndefined();
-        // showing it (a link in Chat, the toast's chat) leaves the passage for the box's next question
-        openSideChat("b1", "c1");
+        expect(openOf("b1")?.id).toBe("c1");
         expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
         clearPendingQuote("b1");
         expect(openOf("b1")?.id).toBe("c1");
@@ -603,7 +629,7 @@ describe("askSideChat", () => {
         expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
     });
 
-    it("makes the chat it answered the open one, and puts a new chat first", async () => {
+    it("shows a new chat and puts it first; a follow-up shows nothing: the person may be in another tab by then", async () => {
         rpc.SideChatListCommand.mockResolvedValue([chat("c1", "b1", msg({ id: "m1", ts: 1_000, state: "done" }))]);
         await loadSideChats("b1");
         expect(openOf("b1")?.id).toBe("c1");
@@ -611,13 +637,13 @@ describe("askSideChat", () => {
         await askSideChat("b1", { question: "new", turns: [] });
         expect(ids("b1")).toEqual(["c2", "c1"]);
         expect(openOf("b1")?.id).toBe("c2");
-        // a follow-up in the older chat opens it, and does not move its chip
+        // a follow-up in the older chat does not move its tab
         rpc.SideChatAskCommand.mockResolvedValue(
             chat("c1", "b1", msg({ id: "m1", ts: 1_000, state: "done" }), msg({ id: "m3", ts: 3_000 }))
         );
         await askSideChat("b1", { question: "more", turns: [], chatId: "c1" });
         expect(ids("b1")).toEqual(["c2", "c1"]);
-        expect(openOf("b1")?.id).toBe("c1");
+        expect(openOf("b1")?.id).toBe("c2");
     });
 
     it("does not count the block as read: its other chats are still listed on the first load", async () => {
@@ -742,13 +768,15 @@ describe("the open chat", () => {
         expect(openOf("b1")?.id).toBe("c2");
     });
 
-    it("openSideChat leaves a staged passage staged: the box still asks about it", () => {
+    it("openSideChat shows the chat and leaves a staged passage waiting in the new tab", () => {
         setPendingQuote("b1", "the passage");
         openSideChat("b1", "c1");
-        expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
-        expect(openOf("b1")).toBeUndefined();
-        clearPendingQuote("b1");
         expect(openOf("b1")?.id).toBe("c1");
+        expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
+        expect(globalStore.get(newTabAtom)).toEqual({ b1: false });
+        openNewTab("b1");
+        expect(openOf("b1")).toBeUndefined();
+        expect(globalStore.get(pendingQuoteAtom("b1"))).toBe("the passage");
     });
 
     it("keeps each block's own open chat and passage", async () => {
@@ -762,22 +790,83 @@ describe("the open chat", () => {
     });
 });
 
+describe("the tabs", () => {
+    beforeEach(async () => {
+        rpc.SideChatListCommand.mockResolvedValue([
+            chat("c3", "b1", msg({ id: "m3", ts: 3_000 })),
+            chat("c2", "b1", msg({ id: "m2", ts: 2_000 })),
+            chat("c1", "b1", msg({ id: "m1", ts: 1_000 })),
+        ]);
+        await loadSideChats("b1");
+    });
+
+    it("closing the tab shown shows the one to its right (the newer), else the one to its left, and keeps every chat", () => {
+        openSideChat("b1", "c2");
+        closeSideChat("b1", "c2");
+        expect(openOf("b1")?.id).toBe("c3");
+        closeSideChat("b1", "c3");
+        expect(openOf("b1")?.id).toBe("c1");
+        expect(ids("b1")).toEqual(["c3", "c2", "c1"]);
+        expect(globalStore.get(closedChatsAtom)).toEqual(["c2", "c3"]);
+    });
+
+    it("closing a tab that is not shown leaves the one shown", () => {
+        openSideChat("b1", "c1");
+        closeSideChat("b1", "c3");
+        expect(openOf("b1")?.id).toBe("c1");
+    });
+
+    it("closing the only tab shows no chat, or the new tab waiting behind it", () => {
+        closeSideChat("b1", "c3");
+        closeSideChat("b1", "c2");
+        setPendingQuote("b1", "the passage");
+        openSideChat("b1", "c1");
+        closeSideChat("b1", "c1");
+        expect(openOf("b1")).toBeUndefined();
+        expect(globalStore.get(newTabAtom)).toEqual({ b1: true });
+    });
+
+    it("opening a closed chat brings its tab back, and so does a question in it", async () => {
+        closeSideChat("b1", "c1");
+        openSideChat("b1", "c1");
+        expect(globalStore.get(closedChatsAtom)).toEqual([]);
+        expect(openOf("b1")?.id).toBe("c1");
+        closeSideChat("b1", "c1");
+        rpc.SideChatAskCommand.mockResolvedValue(chat("c1", "b1", msg({ id: "m1", ts: 1_000 })));
+        await askSideChat("b1", { question: "q", turns: [], chatId: "c1" });
+        expect(globalStore.get(closedChatsAtom)).toEqual([]);
+    });
+
+    it("an answer arriving in a closed chat does not bring its tab back", () => {
+        closeSideChat("b1", "c3");
+        pushUpdate({ blockid: "b1", chatid: "c3", msgid: "m3", state: "done", answer: "x" });
+        expect(globalStore.get(closedChatsAtom)).toEqual(["c3"]);
+        expect(openOf("b1")?.id).toBe("c2");
+    });
+
+    it("the new tab shows no chat, starts one with its question and goes once that chat is there", async () => {
+        openNewTab("b1");
+        expect(openOf("b1")).toBeUndefined();
+        rpc.SideChatAskCommand.mockResolvedValue(chat("c4", "b1", msg({ id: "m4", ts: 4_000 })));
+        await askSideChat("b1", { question: "q", turns: [] });
+        expect(openOf("b1")?.id).toBe("c4");
+        expect(globalStore.get(newTabAtom)).toEqual({});
+    });
+
+    it("closing the new tab takes its passage back and shows the chat shown before", () => {
+        openSideChat("b1", "c1");
+        setPendingQuote("b1", "the passage");
+        closeNewTab("b1");
+        expect(globalStore.get(pendingQuoteAtom("b1"))).toBeUndefined();
+        expect(openOf("b1")?.id).toBe("c1");
+        expect(globalStore.get(newTabAtom)).toEqual({});
+    });
+});
+
 describe("showSideChat", () => {
-    it("opens the chat, then the agent's Ask tab, and on the next frame scrolls to the chat and puts the caret in the box", () => {
+    it("opens the chat, then the agent's Ask tab, and on the next frame puts the caret in the box", () => {
         const focus = vi.fn();
-        const other = { dataset: { railAskChat: "c2" }, getBoundingClientRect: () => ({ top: 900 }) };
-        const start = { dataset: { railAskChat: "c1" }, getBoundingClientRect: () => ({ top: 340 }) };
-        const feed = {
-            scrollTop: 50,
-            getBoundingClientRect: () => ({ top: 100 }),
-            querySelectorAll: vi.fn(() => [start, other]),
-        };
-        const pane = {
-            querySelector: vi.fn((sel: string) =>
-                sel === "[data-rail-ask-feed]" ? feed : sel === "[data-rail-ask-input]" ? { focus } : null
-            ),
-        };
-        const doc = { querySelector: vi.fn(() => pane) };
+        const doc = { querySelector: vi.fn(() => ({ focus })) };
         let frame: (() => void) | undefined;
         vi.stubGlobal("document", doc);
         vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
@@ -801,9 +890,7 @@ describe("showSideChat", () => {
         expect(focus).not.toHaveBeenCalled();
         expect(frame).toBeDefined();
         frame!();
-        expect(doc.querySelector).toHaveBeenCalledWith('[data-rail-ask="b1"]');
-        // the feed scrolls by how far the chat's start sits below the feed's top
-        expect(feed.scrollTop).toBe(50 + 340 - 100);
+        expect(doc.querySelector).toHaveBeenCalledWith('[data-rail-ask="b1"] [data-rail-ask-input]');
         expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     });
 

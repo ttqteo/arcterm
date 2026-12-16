@@ -7,27 +7,32 @@
 // answer so far. The events are folded in here, in one subscription that no pane owns: the rail's panes unmount when the
 // person switches tabs and the answer must keep arriving.
 //
-// A block holds several chats, newest first by when each started (so the pane's order never moves because a chat was answered),
-// and has one open: the one a link in Chat (or the last ask) opened, else the newest; the pane scrolls to it, and draws
-// every chat in one scroll. The passage the person selected is
-// staged here (pendingQuotesAtom) until the ask that carries it returns, and while it waits the box is in "new chat"
-// mode: no chat is open, and the question starts one. It is never written to a chat, so pressing `a` and changing your
-// mind leaves nothing behind.
+// A block holds several chats, newest first by when each started (so a tab never moves because its chat was answered). The
+// pane draws one tab per chat and shows one of them: the one pressed, opened by a link in Chat, or asked last, else the
+// newest whose tab is not closed. Closing a tab (closedChatsAtom) deletes nothing: the chat stays in wavesrv, and opening it
+// again, or asking in it, brings its tab back.
+//
+// Beside the chats a block can have one "New side chat" tab (newTabAtom), where a question starts a chat: the + opens it, and
+// so does staging a passage. The passage the person selected is staged here (pendingQuotesAtom) until the ask that carries it
+// returns; it belongs to that tab, so it waits there while another tab is shown. It is never written to a chat, so pressing
+// `a` and changing your mind leaves nothing behind.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { atomFamily, atomWithStorage, selectAtom } from "jotai/utils";
 import { openRailAsk } from "./agentrailstore";
-import { applyUpdate, isOlderNews } from "./sidechatmodel";
+import { applyUpdate, isOlderNews, neighbourTab, withTab } from "./sidechatmodel";
 
 // the updates kept for a message the window does not hold yet (see holdLate): past this the oldest go
 const LATE_KEEP = 50;
+// the closed tabs remembered, oldest first to go: wavesrv keeps no more chats than this (pkg/sidechat MaxThreads)
+const CLOSED_KEEP = 200;
 
 /** One question to put in a block's chats. `chatId` names the chat it goes into (a follow-up); without it the question
- *  starts a chat. A staged passage makes any non-/btw question a new chat. `btw` and `anchor` are a /btw's (the chat is
+ *  starts a chat, which takes the staged passage unless it is a /btw. `btw` and `anchor` are a /btw's (the chat is
  *  linked from Chat at the entry `anchor`); `engine` "resumed" is "Ask the whole session"'s. */
 export interface SideChatAsk {
     question: string;
@@ -66,8 +71,17 @@ export const sideChatAtom = atom<Record<string, SideChatThread[]>>({}) as Primit
 >;
 
 /** the chat each block has open, by chat id: what the person (or a link in Chat) opened last. A block with none chosen,
- *  or whose chosen one is gone, shows its newest. */
+ *  or whose chosen one is gone or closed, shows its newest one with a tab. */
 export const openChatIdsAtom = atom<Record<string, string>>({}) as PrimitiveAtom<Record<string, string>>;
+
+/** the "New side chat" tab, by block id: true while it is the tab shown, false while it waits behind another, absent for a
+ *  block that has none */
+export const newTabAtom = atom<Record<string, boolean>>({}) as PrimitiveAtom<Record<string, boolean>>;
+
+/** the ids of the chats whose tab was closed, oldest first; kept over a restart, as the chats are */
+export const closedChatsAtom = atomWithStorage<string[]>("agent.sidechat.closed", [], undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<string[]>;
 
 /** the passage each block is about to ask about, by block id: one at a time */
 export const pendingQuotesAtom = atom<Record<string, string>>({}) as PrimitiveAtom<Record<string, string>>;
@@ -80,17 +94,17 @@ export const sideChatsAtom = (blockId: string): Atom<SideChatThread[]> => chatsF
 
 const openFamily = atomFamily((blockId: string) =>
     atom((get): SideChatThread | undefined => {
-        if (get(pendingQuotesAtom)[blockId] != null) {
+        if (get(newTabAtom)[blockId] === true) {
             return undefined;
         }
-        const chats = get(sideChatAtom)[blockId] ?? NO_CHATS;
+        const chats = withTab(get(sideChatAtom)[blockId] ?? NO_CHATS, get(closedChatsAtom));
         const id = get(openChatIdsAtom)[blockId];
         return chats.find((c) => c.id === id) ?? chats[0];
     })
 );
 
-/** The chat a block's pane shows: none while a passage is staged (the pane is in new-chat mode), else the chat opened,
- *  else the newest, or undefined for a block with no chat. The same object until that chat itself changes. */
+/** The chat a block's pane shows: none while the New side chat tab is shown, else the chat opened, else the newest with a
+ *  tab, or undefined for a block with no tab. The same object until that chat itself changes. */
 export const openSideChatAtom = (blockId: string): Atom<SideChatThread | undefined> => openFamily(blockId);
 
 /** A block's chats, newest first; [] for none. */
@@ -103,6 +117,18 @@ export function useOpenSideChat(blockId: string | null | undefined): SideChatThr
     return useAtomValue(openSideChatAtom(blockId ?? ""));
 }
 
+const newTabFamily = atomFamily((blockId: string) => selectAtom(newTabAtom, (m) => m[blockId]));
+
+/** A block's New side chat tab: true while shown, false while behind another tab, undefined for none. */
+export function useNewTab(blockId: string | null | undefined): boolean | undefined {
+    return useAtomValue(newTabFamily(blockId ?? ""));
+}
+
+/** The ids of the closed tabs, of every block. */
+export function useClosedChats(): string[] {
+    return useAtomValue(closedChatsAtom);
+}
+
 const pendingFamily = atomFamily((blockId: string) => selectAtom(pendingQuotesAtom, (m) => m[blockId]));
 
 /** One block's staged passage, or undefined when none waits. */
@@ -112,8 +138,64 @@ export function usePendingQuote(blockId: string | null | undefined): string | un
     return useAtomValue(pendingQuoteAtom(blockId ?? ""));
 }
 
-/** Stages `text` as the passage the block's next question is about. A second call replaces the first, so there is never
- *  more than one waiting; a blank one takes the staged passage back. Nothing is written to a chat. */
+// sets or drops (undefined) a block's New side chat tab; the same value again writes nothing
+function setNewTab(blockId: string, shown: boolean | undefined): void {
+    const cur = globalStore.get(newTabAtom);
+    if (cur[blockId] === shown) {
+        return;
+    }
+    const next = { ...cur };
+    if (shown == null) {
+        delete next[blockId];
+    } else {
+        next[blockId] = shown;
+    }
+    globalStore.set(newTabAtom, next);
+}
+
+/** Shows the block's New side chat tab, making it when there is none: a block has one at most. */
+export function openNewTab(blockId: string): void {
+    setNewTab(blockId, true);
+}
+
+/** Closes the New side chat tab, and takes back the passage staged in it. */
+export function closeNewTab(blockId: string): void {
+    clearPendingQuote(blockId);
+    setNewTab(blockId, undefined);
+}
+
+/** Closes a chat's tab; the chat itself stays. When it was the tab shown, the one after it is shown (the one before it for
+ *  the last tab), as a browser does. */
+export function closeSideChat(blockId: string, chatId: string): void {
+    const closed = globalStore.get(closedChatsAtom);
+    if (closed.includes(chatId)) {
+        return;
+    }
+    if (globalStore.get(openSideChatAtom(blockId))?.id === chatId) {
+        const next = neighbourTab(withTab(globalStore.get(sideChatAtom)[blockId] ?? NO_CHATS, closed), chatId);
+        if (next != null) {
+            globalStore.set(openChatIdsAtom, { ...globalStore.get(openChatIdsAtom), [blockId]: next.id });
+        } else if (globalStore.get(newTabAtom)[blockId] === false) {
+            setNewTab(blockId, true);
+        }
+    }
+    globalStore.set(closedChatsAtom, [...closed, chatId].slice(-CLOSED_KEEP));
+}
+
+// a chat that is opened or asked in has its tab again
+function reopenTab(chatId: string): void {
+    const closed = globalStore.get(closedChatsAtom);
+    if (closed.includes(chatId)) {
+        globalStore.set(
+            closedChatsAtom,
+            closed.filter((id) => id !== chatId)
+        );
+    }
+}
+
+/** Stages `text` as the passage the block's next new chat is about, and shows the New side chat tab, where it waits. A
+ *  second call replaces the first, so there is never more than one waiting; a blank one takes the staged passage back.
+ *  Nothing is written to a chat. */
 export function setPendingQuote(blockId: string, text: string): void {
     if (text.trim() === "") {
         clearPendingQuote(blockId);
@@ -123,9 +205,11 @@ export function setPendingQuote(blockId: string, text: string): void {
     if (cur[blockId] !== text) {
         globalStore.set(pendingQuotesAtom, { ...cur, [blockId]: text });
     }
+    setNewTab(blockId, true);
 }
 
-/** Takes the block's staged passage back; a block with none is left as it is (nothing is written). */
+/** Takes the block's staged passage back, and the New side chat tab with it, so the chat shown before is shown again; a
+ *  block with none is left as it is (nothing is written). */
 export function clearPendingQuote(blockId: string): void {
     const cur = globalStore.get(pendingQuotesAtom);
     if (!(blockId in cur)) {
@@ -134,34 +218,32 @@ export function clearPendingQuote(blockId: string): void {
     const next = { ...cur };
     delete next[blockId];
     globalStore.set(pendingQuotesAtom, next);
+    setNewTab(blockId, undefined);
 }
 
-/** Opens one of the block's chats (a link in Chat): the pane scrolls to where it starts. A staged passage stays staged:
- *  the pane draws every chat in one scroll, and the box keeps meaning what it meant (a question on the passage). */
+/** Shows one of the block's chats (its tab pressed, a link in Chat), bringing its tab back when it was closed. The New side
+ *  chat tab stays behind it, with the passage staged there. */
 export function openSideChat(blockId: string, chatId: string): void {
     const cur = globalStore.get(openChatIdsAtom);
     if (cur[blockId] !== chatId) {
         globalStore.set(openChatIdsAtom, { ...cur, [blockId]: chatId });
     }
+    reopenTab(chatId);
+    if (globalStore.get(newTabAtom)[blockId] === true) {
+        setNewTab(blockId, false);
+    }
 }
 
 /** Shows a chat to the person: opens it, opens the agent's Ask tab (showing the rail when it is hidden), and on the next
- *  frame scrolls the pane to where that chat starts and puts the caret in the Ask box, as Chat's `a` does
- *  (chatquotemenu.tsx). The pane does both itself when it mounts or the open chat changes, so the frame is for a pane
- *  already open on the same chat (the same link pressed again), which that does not move. */
+ *  frame puts the caret in the Ask box, as Chat's `a` does (chatquotemenu.tsx). The pane does that itself when it mounts or
+ *  the chat shown changes, so the frame is for a pane already open on the same chat (the same link pressed again). */
 export function showSideChat(agentId: string, blockId: string, chatId: string): void {
     openSideChat(blockId, chatId);
     openRailAsk(agentId);
     requestAnimationFrame(() => {
-        const pane = document.querySelector<HTMLElement>(`[data-rail-ask="${blockId}"]`);
-        const feed = pane?.querySelector<HTMLElement>("[data-rail-ask-feed]");
-        const start = Array.from(feed?.querySelectorAll<HTMLElement>("[data-rail-ask-chat]") ?? []).find(
-            (el) => el.dataset.railAskChat === chatId
-        );
-        if (feed != null && start != null) {
-            feed.scrollTop += start.getBoundingClientRect().top - feed.getBoundingClientRect().top;
-        }
-        pane?.querySelector<HTMLTextAreaElement>("[data-rail-ask-input]")?.focus({ preventScroll: true });
+        document
+            .querySelector<HTMLTextAreaElement>(`[data-rail-ask="${blockId}"] [data-rail-ask-input]`)
+            ?.focus({ preventScroll: true });
     });
 }
 
@@ -308,28 +390,26 @@ export async function loadSideChats(blockId: string): Promise<void> {
  *  and becomes the block's open one. The answer then arrives as sidechat:update events. `turns` are the agent's recent
  *  turns as they are now (sidechatmodel.turnLines).
  *
- *  The block's staged passage goes with a question that is not a /btw; the question is then a new chat, whatever chat it
- *  named. The passage stays staged while the ask is out, so the pane stays in new-chat mode and does not show the chat
- *  opened before; it is taken back when the ask returns, in the step that keeps the answered chat and opens it, so the pane
- *  goes from new-chat mode straight to the new chat. (A second press cannot send it twice: the pane locks its box while an
- *  ask is out.) A passage staged meanwhile is another one and stays. A call that fails leaves the passage staged, there
- *  is nothing to put back, and rejects with its error, for the caller to show. A /btw never takes the staged passage: it
- *  starts its own chat and the passage stays for its own question. Nor does "Ask the whole session" (engine resumed). A blank question, or no block, is no ask and
- *  rejects. */
+ *  The block's staged passage goes with a question that names no chat and is not a /btw: the one typed in the New side chat
+ *  tab. The passage and that tab stay while the ask is out, so the pane does not show the chat opened before; both go when
+ *  the ask returns, after the answered chat is kept and opened, so the pane goes from the new tab straight to the chat's.
+ *  (A second press cannot send it twice: the pane locks that tab's box while its ask is out.) A passage staged meanwhile is
+ *  another one and stays, with its tab. A call that fails leaves the passage staged, there is nothing to put back, and
+ *  rejects with its error, for the caller to show. A /btw starts its own chat and shows it; the passage stays for its own
+ *  question. A blank question, or no block, is no ask and rejects. */
 export async function askSideChat(blockId: string, ask: SideChatAsk): Promise<SideChatThread> {
     const text = ask.question.trim();
     if (blockId === "" || text === "") {
         throw new Error("side chat: nothing to ask");
     }
     setupSideChatSubscription();
-    // a /btw never takes the staged passage, and neither does "Ask the whole session" (engine resumed), which asks an
-    // answered question again in its own chat
-    const quote =
-        ask.btw === true || ask.engine === "resumed" ? undefined : globalStore.get(pendingQuotesAtom)[blockId];
+    const named = ask.chatId != null && ask.chatId !== "";
+    // a question in a chat's own tab leaves the staged passage where it waits, and so does a /btw
+    const quote = named || ask.btw === true ? undefined : globalStore.get(pendingQuotesAtom)[blockId];
     const data: CommandSideChatAskData = { blockid: blockId, question: text, turns: ask.turns };
     if (quote != null) {
         data.quote = quote;
-    } else if (ask.chatId != null && ask.chatId !== "") {
+    } else if (named) {
         data.chatid = ask.chatId;
     }
     if (ask.btw === true) {
@@ -347,20 +427,30 @@ export async function askSideChat(blockId: string, ask: SideChatAsk): Promise<Si
     if (kept.length === 0) {
         throw new Error("side chat: wavesrv answered no chat");
     }
-    // the chat is kept and opened while the passage still holds the pane in new-chat mode, and the passage goes last: that
-    // is the one change the pane sees, from no chat to the new one, never the chat that was open before it
+    // the person may have gone to another tab while a follow-up was out: it lands in its chat and takes them nowhere
+    if (named) {
+        reopenTab(kept[0].id);
+        return kept[0];
+    }
+    // the chat is kept and opened while the new tab still holds the pane, and that tab goes last: that is the one change
+    // the pane sees, from no chat to the new one, never the chat that was open before it
     globalStore.set(openChatIdsAtom, { ...globalStore.get(openChatIdsAtom), [blockId]: kept[0].id });
-    if (quote != null && globalStore.get(pendingQuotesAtom)[blockId] === quote) {
-        clearPendingQuote(blockId);
+    if (ask.btw === true) {
+        if (globalStore.get(newTabAtom)[blockId] === true) {
+            setNewTab(blockId, false);
+        }
+    } else if (globalStore.get(pendingQuotesAtom)[blockId] === quote) {
+        closeNewTab(blockId);
     }
     return kept[0];
 }
 
-/** Forgets every chat, open chat, staged passage and waiting update, and which blocks were read: what an app restart
- *  does (DEV: window.__sideChatReset). The subscription stays. */
+/** Forgets every chat, open chat, new tab, staged passage and waiting update, and which blocks were read: what an app
+ *  restart does (DEV: window.__sideChatReset). The subscription stays, and so do the closed tabs, which are stored. */
 export function resetSideChat(): void {
     globalStore.set(sideChatAtom, {});
     globalStore.set(openChatIdsAtom, {});
+    globalStore.set(newTabAtom, {});
     globalStore.set(pendingQuotesAtom, {});
     loaded.clear();
     late.clear();
