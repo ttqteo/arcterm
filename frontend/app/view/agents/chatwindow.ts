@@ -8,8 +8,12 @@
 // kept place and the fold store share). Whatever the window compares across a load compares `entryKey`s, not raw keys:
 // the drawn-from place, the first unread turn's rule (itemAtEntry finds its item again), and the render's own `keyOffset`,
 // which chatarrival.ts reads to tell a load in front from an append. What it holds by a key (the stretches of tools the
-// reader opened, the item a quote jumps to) holds the `stableKey`: the key with that index less `keyOffset`. A key with no
-// index (the link to a side chat, a lost `!`) starts at no entry, and is passed over by every lookup of an item by entry. Pure.
+// reader opened, the item a quote jumps to) holds the `stableKey`: the key with that index less `keyOffset`. So does what
+// React names: the row of an item, its parts, the line and the step list of a fold, and the rows drawn beside it are keyed
+// by their stableKey, so a load in front keeps every element (a raw key goes to another entry then, and would mount the
+// open stretch again in another turn). The raw key stays in `data-chat-item`, which every lookup of a row reads, and in the
+// comparisons between two renders (arrivals, the elements kept), guarded by `keyOffset`. A key with no index (the link to a
+// side chat, a lost `!`) starts at no entry, and is passed over by every lookup of an item by entry. Pure.
 
 import type { AgentEntry } from "./agentsviewmodel";
 import { CHAT_EARLIER_TURNS, CHAT_RENDER_STEP, earlierTurnStart, type ChatItem } from "./chatmodel";
