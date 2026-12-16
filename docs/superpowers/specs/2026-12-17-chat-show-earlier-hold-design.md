@@ -21,6 +21,13 @@ press to after everything settled. Its top reads 57.5 px before the press, as in
 | a turn lands at the end while the lines are read | **-472.1** | **-494.1** | -0.1 |
 | the reader scrolls 300 px while the lines are read | **pulled back by 300** | **pulled back by 300** | stays where they scrolled |
 
+Two more, found by the Final's first round on the merged change (its step 7, and step 6's 1.7 px):
+
+| Press, with decisions 1 and 2 | note retaken at each scroll event | note retaken as the items are drawn, scale without rounding |
+|---|---|---|
+| the reader scrolls 20 px on each of six frames from the press, the lines arriving 0 to 300 ms after it | **100.1** of the 120 px at 20 and 40 ms: the last scroll before the draw is undone | 120.1 |
+| the view is 780.4 or 779.6 px tall, 10 turns loaded (5,369 px) | **2.3, -2.7** | 0.3 |
+
 1,132.9 px is the stretch's height open (1,158.4) less its line alone (25.9). "Stable keys" is decisions 1 and
 2 without 3. The two rows about the press on an opening stretch and the landing turn depend on when the lines arrive (300 ms
 here), so their size is an example, not a constant.
@@ -46,6 +53,13 @@ was loaded, 2,663.9 px for 5 turns, with or without a stretch open. That run's `
    it starts from is the one at the press, so a scroll made meanwhile is undone. The automatic load starts 600 px before
    the top, while the reader is scrolling, so it meets this more than the press does.
 
+4. Found in the Final's first round: **a `scroll` event comes a frame after the scroll.** A note retaken on the event is
+   older than a scroll made in the frame before the items are drawn, and the hold undoes that scroll. The app's own read of
+   the lines landed in that frame (chat-switch-back step 7: 120 px undone).
+5. Found there too: **`layoutPerScreenPx` took a rounding for a scale.** It divides `offsetHeight`, a whole number, by the
+   rect's height, which has a fraction. The 0.03 to 0.05% it is off by is nothing over the few px of a kept place, and 1.7
+   to 2.8 px over the 5,400 px a hold moves by, growing with what is loaded.
+
 ## Decisions
 
 1. **What Chat draws for an item is keyed, for React, by its `stableKey`**: the row, its parts, the line and the step list
@@ -57,8 +71,12 @@ was loaded, 2,663.9 px for 5 turns, with or without a stretch open. That run's `
    runs the reader opened in it. `StepList` belongs to one stretch, so the place is enough.
 3. **The scroll is held by the rows in view, not by the page's height.** At the press, the drawn rows from the head of the
    view down to its foot are noted with their tops. After the load, the first of them still on the page and drawn is put
-   back at its top. The note is taken again at each scroll while the lines are read, so it starts from where the reader is.
-   When none of them is left (the whole view was inside one turn the window had cut, which the load merges into a whole
+   back at its top. The note is taken again as the items are drawn: in the render whose first entry is another, while the
+   page still holds the old rows, so it starts from where the reader is at that moment, whatever moved the scroll. (It was
+   retaken at each scroll event until the Final's first round, cause 4; the listener goes.) That is a read of the page in a
+   render, which React's own place for it (`getSnapshotBeforeUpdate`) would need a class component for. It is safe here:
+   the lines arrive in a plain state update, which React renders and commits in one task, and a render thrown away only
+   leaves a newer note. When none of them is left (the whole view was inside one turn the window had cut, which the load merges into a whole
    turn), the old rule by the page's height stands.
 4. **`data-chat-item` stays the raw key.** The quote jump, the pinned prompt, the unread count, study and the scenarios look
    a row up by it, and every row draws again when `keyOffset` moves, so it is always the current one. The comparisons made
@@ -68,6 +86,17 @@ was loaded, 2,663.9 px for 5 turns, with or without a stretch open. That run's `
 6. **Chat-switch-back's fixture grows from 90 to 100 turns.** Step 7 needs a load of its own after step 6. Every step
    counts from the end, so steps 1 to 5 test what they tested; step 6's press now loads 10 whole turns, which fails on
    HEAD by the same 1,132.8 px, and step 7's press is the one that reaches the start of the file.
+
+7. **A difference of under one px between `offsetHeight` and the rect's height is no scale** (`layoutPerScreenPx`): it is
+   the rounding of `offsetHeight`. Fixed there, not in the hold, so every reader of it gets the same answer.
+8. **Step 7 scrolls on every frame across the draw,** 20 px six times, the first in the press's own task. One scroll a frame
+   after the press tested the case only when the lines happened to land in the next frame, and would have failed for nothing
+   when they landed before it. This way some scroll is always the last before the draw, and the first is always made while
+   the lines are read.
+9. **Chat-judge puts the pointer aside before its first step.** Its step 4 reads the first chip's `title`, which the title
+   tip takes off the element under the pointer (`titletiphost.tsx`). Study-chat, which the Final ran just before it for the
+   first time, leaves the pointer where that chip is drawn: the title read `""` from step 1 on, and full in the five earlier
+   Finals that ran another scenario before it. No check of it changes.
 
 ## Out of scope
 
