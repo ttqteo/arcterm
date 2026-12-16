@@ -37,6 +37,7 @@ and a picture given to a line that is not big.
 
 - Pausing, archiving, unarchiving, pinning or unpinning an initiative changes its row at the press. It used to wait a second or more for the whole Brief to load again.
 - Retry, Skip, Approve, Send back, Merge and Escalate on a run's task say they are on their way (Retrying…) until the engine answers, in Needs you, on the Brief, on the run's card and in its graph, and no longer read as failed while a busy engine still carries them out.
+- Reopening a closed agent (Ctrl+Shift+T) no longer reads every past conversation on disk first, so its tab opens about half a second sooner.
 
 ## 1.19.2 — 2026-12-17
 

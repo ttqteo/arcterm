@@ -17,6 +17,7 @@ const controllerInput = vi.fn().mockResolvedValue(undefined);
 
 const controllerStatus = vi.fn().mockResolvedValue(null);
 const toast = vi.fn();
+const sessions = vi.fn();
 vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast: (...a: any[]) => toast(...a) }));
 // the store's tabs and blocks by oref, as WOS has them cached
 let stored: Record<string, any> = {};
@@ -32,6 +33,7 @@ vi.mock("@/app/store/wshclientapi", () => ({
         AgentSyncApplyCommand: (...a: any[]) => agentSyncApply(...a),
         AgentsWakeCommand: (...a: any[]) => wake(...a),
         ControllerInputCommand: (...a: any[]) => controllerInput(...a),
+        GetSessionsActivityCommand: (...a: any[]) => sessions(...a),
     },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
@@ -49,7 +51,8 @@ vi.mock("@/app/store/wos", () => ({
 
 import { atoms } from "@/app/store/global-atoms";
 import { hideClosing, noteTabClosed } from "@/app/view/agents/closingstore";
-import { launchAgent } from "./cockpit-actions";
+import { sessionsArchiveAtom } from "@/app/view/agents/sessionsarchivestore";
+import { launchAgent, reopenSession } from "./cockpit-actions";
 
 function fakeModel(agents: any[] = []) {
     return {
@@ -73,6 +76,49 @@ afterEach(() => {
     toast.mockClear();
     stored = {};
     globalStore.set(atoms.workspace as any, { oid: "ws1", tabids: [] });
+});
+
+describe("reopenSession", () => {
+    const PATH = "C:\\p\\a.jsonl";
+    const ended = (over = {}) =>
+        ({
+            id: "a",
+            runtime: "claude",
+            projectpath: "C:/p",
+            projectname: "p",
+            task: "fix it",
+            model: "opus",
+            lastactivets: 100,
+            resumecommand: "claude --resume a",
+            transcriptpath: PATH,
+            ...over,
+        }) as any;
+
+    it("opens the session the archive already holds without waiting for a scan", async () => {
+        globalStore.set(sessionsArchiveAtom, [ended()]);
+        sessions.mockReset().mockReturnValue(new Promise(() => {}));
+        await reopenSession(fakeModel(), PATH, "agent", 900);
+        expect(sessions).not.toHaveBeenCalled();
+        expect(createTab).toHaveBeenCalledTimes(1);
+        // asleep since its tab closed, not since the archive last read it
+        expect(JSON.stringify(setMeta.mock.calls)).toContain("900");
+    });
+
+    it("scans for one the archive does not know yet", async () => {
+        globalStore.set(sessionsArchiveAtom, []);
+        sessions.mockReset().mockResolvedValue({ sessions: [ended()], nextcursor: "" });
+        await reopenSession(fakeModel(), PATH);
+        expect(sessions).toHaveBeenCalledTimes(1);
+        expect(createTab).toHaveBeenCalledTimes(1);
+    });
+
+    it("says so when the scan does not find it either", async () => {
+        globalStore.set(sessionsArchiveAtom, []);
+        sessions.mockReset().mockResolvedValue({ sessions: [], nextcursor: "" });
+        await reopenSession(fakeModel(), PATH, "agent");
+        expect(createTab).not.toHaveBeenCalled();
+        expect(toast.mock.calls[0][0].title).toBe("Couldn't reopen agent");
+    });
 });
 
 describe("launchAgent", () => {
