@@ -680,6 +680,38 @@ func TestRunCancelWritesRunCancelledEvent(t *testing.T) {
 	}
 }
 
+// A lead cancelled before it submitted a dag was stopped with its tab left open, a dead row under a cancelled run.
+func TestCancelRunClosesALeadWithNoDag(t *testing.T) {
+	ctx := context.Background()
+	ch, err := wstore.CreateChannel(ctx, "cancel-no-dag", t.TempDir())
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+	ws := &waveobj.Workspace{OID: uuid.NewString(), Meta: waveobj.MetaMapType{}}
+	tab := &waveobj.Tab{OID: uuid.NewString(), Meta: waveobj.MetaMapType{}}
+	other := &waveobj.Tab{OID: uuid.NewString(), Meta: waveobj.MetaMapType{}}
+	ws.TabIds = []string{tab.OID, other.OID}
+	for _, obj := range []waveobj.WaveObj{ws, tab, other} {
+		if err := wstore.DBInsert(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := jarvis.NewRun("plan it", ws.OID, ch.ProjectPath, nil, jarvis.RunMode_Orchestrator, jarvis.DefaultOrchestratorPlaybook(), 1)
+	run.Phases[0].WorkerOrefs = []string{"tab:" + tab.OID}
+	if err := wstore.AppendRun(ctx, ch.OID, run); err != nil {
+		t.Fatalf("AppendRun: %v", err)
+	}
+	if err := (&WshServer{}).CancelRunCommand(ctx, wshrpc.CommandCancelRunData{ChannelId: ch.OID, RunId: run.ID}); err != nil {
+		t.Fatalf("CancelRunCommand: %v", err)
+	}
+	if got, _ := wstore.DBGet[*waveobj.Tab](ctx, tab.OID); got != nil {
+		t.Fatal("the cancelled lead's tab must close")
+	}
+	if got, _ := wstore.DBGet[*waveobj.Tab](ctx, other.OID); got == nil {
+		t.Fatal("another tab must stay")
+	}
+}
+
 // A done run is terminal: cancelling it would rewrite a finished run's status to cancelled, which no
 // later action can undo, so the RPC refuses and leaves the run as it was.
 func TestCancelRunRefusesDoneRun(t *testing.T) {

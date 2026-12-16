@@ -38,14 +38,21 @@ export const STRIP_MAX = 24;
 
 export type TaskStrip = { kind: "segments"; states: LaneState[] } | { kind: "bar"; done: number; total: number };
 
-// a paused run (runStage().paused) has nothing at work: its working tasks hold still in the muted grey instead of pulsing
+// a paused run (runStage().paused) has nothing at work: its working tasks hold still in the muted grey instead of pulsing.
+// A cancelled run's dropped tasks take the not-started grey: the muted one is brighter than done, so a run that did
+// nothing drew a full bar
 export function taskStrip(
     dag: TaskGroup | undefined,
     digest: DagStatusDigest | undefined,
     paused = false
 ): TaskStrip | undefined {
     const live = runSegments(dag, digest);
-    const states = paused ? live.map((s): LaneState => (s === "working" ? "muted" : s)) : live;
+    const states = live.map((s): LaneState => {
+        if (dag?.status === "cancelled" && s === "muted") {
+            return "pending";
+        }
+        return paused && s === "working" ? "muted" : s;
+    });
     if (states.length === 0) {
         return undefined;
     }

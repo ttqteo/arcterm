@@ -142,7 +142,7 @@ import { openMessageCard, useMessageCards } from "./chatinitiativestore";
 import { sameChatItem, samePart } from "./chatitemeq";
 import { judgeKeysByItem } from "./chatjudge";
 import { ChatJudgeLine } from "./chatjudgeline";
-import { judgeReplyParts } from "./chatjudgereply";
+import { judgeReplyParts, lastReplyOf } from "./chatjudgereply";
 import { linkAt } from "./chatlink";
 import { liveTexts, withLiveReply, type LiveReply } from "./chatlive";
 import { withLostBash, type LostBash } from "./chatlostbash";
@@ -2852,16 +2852,20 @@ export function ChatConversation({
                                 <ProseText text={part.text} muted={muted} />
                             </StepsPart>
                         )}
-                        <BubbleCopy
-                            text={copyText}
-                            align="left"
-                            at={part.at}
-                            onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
-                            onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
-                            judgeFrom={judgeParts.get(key)}
-                            unreadFrom={item.key}
-                            listenFrom={p === item.parts.map((q) => q.kind).lastIndexOf("prose") ? item.key : undefined}
-                        />
+                        {/* only the turn's last text has the row: the text between tool calls is not a reply of its
+                            own, and its right-click menu still copies it and forks from it */}
+                        {p === lastReplyOf(item.parts) ? (
+                            <BubbleCopy
+                                text={copyText}
+                                align="left"
+                                at={part.at}
+                                onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
+                                onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
+                                judgeFrom={judgeParts.get(key)}
+                                unreadFrom={item.key}
+                                listenFrom={item.key}
+                            />
+                        ) : null}
                     </div>
                 );
             }

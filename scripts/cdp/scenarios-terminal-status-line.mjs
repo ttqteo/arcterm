@@ -295,6 +295,55 @@ export default function (kit) {
                             many.height > noGroup[0].height,
                         JSON.stringify({ many, singleLine: noGroup[0].height })
                     );
+
+                    // 5. the × at the end of the name: hidden until the pointer is on the row, and its click asks first
+                    const ROW = `document.querySelector('[data-tree-terminal-row="${ctx.idle.tabId}"]')`;
+                    const closeState = () =>
+                        h.ev(`(() => {
+                            const row = ${ROW};
+                            const b = row?.querySelector("[data-terminal-close]");
+                            if (!b) return null;
+                            const r = b.getBoundingClientRect();
+                            const name = row.querySelector("span[title]").getBoundingClientRect();
+                            return {
+                                opacity: getComputedStyle(b).opacity,
+                                label: b.getAttribute("aria-label"),
+                                x: r.x + r.width / 2,
+                                y: r.y + r.height / 2,
+                                onNameLine: Math.abs(r.y + r.height / 2 - (name.y + name.height / 2)) <= 2,
+                                inRow: r.right <= row.getBoundingClientRect().right,
+                            };
+                        })()`);
+                    const DIALOG = `[...document.querySelectorAll("button")].filter((b) => b.textContent.trim().startsWith("Close terminal"))`;
+                    const atRest = await closeState();
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: atRest?.x ?? 0, y: atRest?.y ?? 0 });
+                    await polishNap(300);
+                    const hovered = await closeState();
+                    await h.shot("cdp-shots/terminal-status-line-5-close.png");
+                    for (const type of ["mousePressed", "mouseReleased"]) {
+                        await h.cdp("Input.dispatchMouseEvent", { type, x: hovered?.x ?? 0, y: hovered?.y ?? 0, button: "left", clickCount: 1 });
+                    }
+                    const asked = await polishWaitFor(h, `${DIALOG}.length === 1`, 5000);
+                    const keptWhileAsked = await h.ev(`!!${ROW}`);
+                    await h.shot("cdp-shots/terminal-status-line-5-asks.png");
+                    await h.ev(`${DIALOG}[0]?.click()`);
+                    const gone = await polishWaitFor(h, `!${ROW}`, 10_000);
+                    // the pointer off the tree: the next scenario reads its rows at rest
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 600 });
+                    const otherStays = await h.ev(`!!document.querySelector('[data-tree-terminal-row="${ctx.busy.tabId}"]')`);
+                    rec(
+                        "5. a terminal's row has a × on its name's line, hidden until the pointer is on the row; a click asks, and Close terminal closes that terminal alone",
+                        atRest?.opacity === "0" &&
+                            hovered?.opacity === "1" &&
+                            hovered.label === `Close ${IDLE_LABEL}` &&
+                            hovered.onNameLine &&
+                            hovered.inRow &&
+                            asked &&
+                            keptWhileAsked &&
+                            gone &&
+                            otherStays,
+                        JSON.stringify({ atRest, hovered, asked, keptWhileAsked, gone, otherStays })
+                    );
                 } catch (e) {
                     rec("the scenario stopped early: a page call failed", false, String(e?.message ?? e));
                 }
