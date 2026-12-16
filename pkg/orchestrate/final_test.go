@@ -285,6 +285,34 @@ func TestAFinalCommandThatHangsTimesOut(t *testing.T) {
 	}
 }
 
+// run 0b3a8217's round 2 Final timed out with no result for any scenario, though half of them had run: verify.mjs saves
+// its manifest as it goes, and the stage says how far it got from it
+func TestATimedOutFinalSaysHowFarItGot(t *testing.T) {
+	orig := finalCommandTimeout
+	finalCommandTimeout = time.Second
+	restoreAfterStages(t, func() { finalCommandTimeout = orig })
+	shots := []waveobj.FinalShot{
+		{Name: "board", Files: []string{"cdp-shots/board.png"}, Steps: []waveobj.FinalShotStep{{Step: "open", State: "pass"}}},
+		{Name: "save-later", Steps: []waveobj.FinalShotStep{{Step: finalRunningStep, State: "fail", Detail: "the run was stopped"}}},
+		{Name: "launcher", Steps: []waveobj.FinalShotStep{{Step: finalNotReachedStep, State: "skip"}}},
+	}
+	data, err := json.Marshal(shots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := finalFixture(t, passVerify, "", `printf '%s' '`+string(data)+`' > "$ARC_FINAL_OUT/shots.json"; sleep 30`)
+
+	g := runFinal(t, f)
+
+	want := "Before it was stopped, the Final finished 1 of 3 scenarios: 1 passed. It was running save-later. Not reached: launcher."
+	if g.Final.State != FinalState_Failed || !strings.Contains(g.Final.Detail, "timed out") || !strings.Contains(g.Final.Detail, want) {
+		t.Fatalf("a timed-out Final says how far it got, got %s:\n%s", g.Final.State, g.Final.Detail)
+	}
+	if !strings.Contains(g.Final.Detail, "- save-later: "+finalRunningStep) {
+		t.Fatalf("the scenario it was running is named as failing, got:\n%s", g.Final.Detail)
+	}
+}
+
 func TestFinalWithOnlyAPassingVerifyPasses(t *testing.T) {
 	lead := newFakeLead(t)
 	f := finalFixture(t, passVerify, "", "")
