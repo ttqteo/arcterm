@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 - A terminal's row in the Agent list has a × while you point at it, which closes the terminal.
 - In Chat the row of buttons with the time (Copy, Fork and the rest) shows only under the last text of an agent's turn.
   Right-click any other text to copy it or fork from it.
+- In the Agent tree a conductor's row now holds the runs it started, nested under it, and shows its progress: a runs
+  chip that folds them, and the initiative's chunk count (`3 runs · 48/59 chunks`), which opens the initiative.
 
 ### Fixed
 
