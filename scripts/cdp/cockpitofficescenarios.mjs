@@ -44,10 +44,15 @@ const BOSS_HALF_W = 30;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A palette row by its key, the way a person reaches what the app bar no longer has a chip for: Mod+P, the query typed, the
-// row clicked (its key, so another row ranked above it for the query cannot run instead). Returns what went wrong, or null.
+// row clicked (its key, so another row ranked above it for the query cannot run instead). Returns what went wrong (null
+// when nothing did) and whether the palette, scrim included, was gone from the page before it returned.
 const PALETTE_INPUT = `document.querySelector('input[data-palette-input]')`;
 const PALETTE_TOGGLE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, bubbles: true }))`;
 const PALETTE_CLOSE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
+// The palette is a frosted ModalShell: its scrim (fixed, z-[70]) leaves through AnimatePresence and still covers the page
+// while it fades, so what is sent at once lands on the leaving scrim. `[data-modal-scrim]` is the frosted shell's alone
+// (scenarios.mjs paletteRun waits on it the same way).
+const PALETTE_GONE = `!${PALETTE_INPUT} && !document.querySelector('[data-modal-scrim]')`;
 async function waitFor(h, expr, ms) {
     for (let t = 0; t <= ms; t += 100) {
         if (await h.ev(expr).catch(() => false)) return true;
@@ -57,22 +62,22 @@ async function waitFor(h, expr, ms) {
 }
 async function openPaletteRow(h, query, key) {
     const row = `${PALETTE_INPUT}?.closest('[role="dialog"]')?.querySelector('button[data-palette-key="${key}"]')`;
-    // Mod+P toggles, so a palette an earlier step left open is closed first
+    // Mod+P toggles, so a palette an earlier step left open is closed first, and its scrim let go
     if (await h.ev(`!!${PALETTE_INPUT}`)) {
         await h.ev(PALETTE_CLOSE);
-        await waitFor(h, `!${PALETTE_INPUT}`, 2000);
+        await waitFor(h, PALETTE_GONE, 3000);
     }
     await h.ev(PALETTE_TOGGLE);
-    if (!(await waitFor(h, `!!${PALETTE_INPUT}`, 4000))) return "Mod+P did not open the palette";
+    if (!(await waitFor(h, `!!${PALETTE_INPUT}`, 4000))) return { fault: "Mod+P did not open the palette", closed: false };
     await h.ev(`(() => {
         const el = ${PALETTE_INPUT};
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(query)});
         el.dispatchEvent(new Event("input", { bubbles: true }));
         return true;
     })()`);
-    if (!(await waitFor(h, `!!${row}`, 4000))) return `the palette has no ${key} row for "${query}"`;
+    if (!(await waitFor(h, `!!${row}`, 4000))) return { fault: `the palette has no ${key} row for "${query}"`, closed: false };
     await h.ev(`${row}.click()`);
-    return null;
+    return { fault: null, closed: await waitFor(h, PALETTE_GONE, 3000) };
 }
 
 const HOLD_MS = 30000;
@@ -1225,9 +1230,14 @@ export function makeCockpitOfficeScenarios(fx) {
             );
 
             // 16. RamPanel: the office's cost, and its button. The app bar's RAM chip is gone (it draws on Float's ledge only),
-            // so the Consumers panel opens from the palette's Usage & RAM row
-            const ramFault = await openPaletteRow(h, "Usage & RAM", "cmd:usage-ram");
-            await sleep(1500);
+            // so the Consumers panel opens from the palette's Usage & RAM row. The row ranks the list by tokens where the chip
+            // ranked it by RAM, which the Office line under the list does not read. Where the Resource Manager runs (Windows)
+            // the panel is the compact one, which draws that line only once its first reading is in (CompactOwn is null
+            // until then): wait for the line, not a fixed time, then let the panel's reveal finish before the shot
+            const ram = await openPaletteRow(h, "Usage & RAM", "cmd:usage-ram");
+            const ramFault = ram.fault;
+            const lineShown = await waitFor(h, `(document.querySelector("[data-consumers-office]")?.textContent ?? "").includes("DOM nodes")`, 10000);
+            await sleep(700);
             const line = await h.ev(`document.querySelector("[data-consumers-office]")?.textContent ?? ""`);
             await h.shot("cdp-shots/cockpit-office-ram.png");
             await h.ev(`document.querySelector("[data-consumers-office-toggle]")?.click()`);
@@ -1242,7 +1252,7 @@ export function makeCockpitOfficeScenarios(fx) {
                     ["Office JS", "People", "Images", "DOM nodes"].every((w) => line.includes(w)) &&
                     offLine.includes("animation off") &&
                     stopped?.clock?.frame === false,
-                JSON.stringify({ ramFault, line, offLine, clock: stopped?.clock })
+                JSON.stringify({ ramFault, paletteClosed: ram.closed, lineShown, line, offLine, clock: stopped?.clock })
             );
 
             // 17. Settings → Jarvis & Office → Office: the office's animation switch and the work hours, and the switch is
@@ -2037,20 +2047,25 @@ export function makeCockpitOfficeScenarios(fx) {
             const bar = await h.ev(`(() => {
                 const b = document.querySelector("[data-office-bar]");
                 const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+                const menu = flat(b?.querySelector("[data-office-footer-menu]"));
+                const event = flat(b?.querySelector("[data-office-footer-event]"));
+                const text = flat(b);
                 return {
                     bar: !!b,
-                    menu: flat(b?.querySelector("[data-office-footer-menu]")),
-                    event: flat(b?.querySelector("[data-office-footer-event]")),
-                    // the menu button and the event line are the bar's only buttons, and it draws no key chips
+                    menu,
+                    event,
+                    // the menu button and the event line are the bar's only buttons
                     others: [...(b?.querySelectorAll("button") ?? [])].filter((x) => !x.matches("[data-office-footer-menu], [data-office-footer-event]")).length,
-                    kbd: b?.querySelectorAll("kbd").length ?? 0,
-                    text: flat(b),
+                    // what the bar says besides those two. A hint chip is a span, never a kbd or a button (the old bar's were
+                    // spans too), so only its words, left over here, show that one is back
+                    rest: text.replace(menu, "").replace(event, "").replace(/\\s+/g, ""),
+                    text,
                 };
             })()`);
             rec(
                 "10b. the Office bar shows m menu and the newest event, with no hints",
                 // the key chip and its word are two nodes with no space between: "m" + "menu"
-                bar.bar && /^m ?menu$/.test(bar.menu) && bar.event.includes("finished") && bar.others === 0 && bar.kbd === 0 && !bar.text.includes("column"),
+                bar.bar && /^m ?menu$/.test(bar.menu) && bar.event.includes("finished") && bar.others === 0 && bar.rest === "" && !bar.text.includes("column"),
                 JSON.stringify(bar)
             );
 
@@ -2058,8 +2073,11 @@ export function makeCockpitOfficeScenarios(fx) {
             // the Cockpit
             await h.ev(`window.__cockpitOfficeDiff(${JSON.stringify("fx-office-loom")}, { files: 3, adds: 42, dels: 7 })`);
             await h.ev(`document.querySelector(${JSON.stringify(desk("fx-office-loom"))})?.click()`);
-            await settleBoss(h);
-            p = await press("ArrowDown", 2);
+            const atLoom = await settleBoss(h);
+            // the ▶ starts on the first item and Diff stands after Open, Reply and Terminal: press ↓ as many times as it
+            // takes to reach it, not a count the box's items outgrew (Terminal came back to the box after this step was written)
+            const diffAt = atLoom?.items?.indexOf("Diff") ?? -1;
+            p = await press("ArrowDown", diffAt > 0 ? diffAt - (atLoom?.sel ?? 0) : 0);
             const onDiff = p?.items?.[p.sel] ?? null;
             await press("Enter");
             await sleep(400);
@@ -2068,7 +2086,7 @@ export function makeCockpitOfficeScenarios(fx) {
             rec(
                 "11. ↵ on Diff in loom's box opens the Diff surface",
                 onDiff === "Diff" && diffSurface === "Diff",
-                JSON.stringify({ onDiff, surface: diffSurface })
+                JSON.stringify({ items: atLoom?.items, diffAt, onDiff, surface: diffSurface })
             );
             await h.ev(`window.__cockpitOfficeDiff(${JSON.stringify("fx-office-loom")}, null)`);
 
