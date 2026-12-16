@@ -178,6 +178,75 @@ func clipStepText(s string) string {
 	return strings.ToValidUTF8(s[:failingStepTextLen], "") + "…"
 }
 
+// The steps scripts/cdp/report.mjs (NOT_REACHED_STEP, STOPPED_WHILE_RUNNING_STEP) gives a scenario a run had not
+// reached when it stopped, and the one it was running then. verify.mjs saves its manifest that way before and after
+// each scenario, so a Final the engine stops still says how far it got.
+const (
+	finalNotReachedStep = "not reached"
+	finalRunningStep    = "was running when the run stopped"
+)
+
+// finalStopNamesShown is how many scenario names a list of finalStopSummary names before "and N more".
+const finalStopNamesShown = 8
+
+// finalStopSummary says how far a Final that was stopped (timed out or killed) got, from the manifest it saved as it
+// ran: which scenarios passed, which failed, the one it was in and those it never reached. Run 0b3a8217's round 2 Final
+// timed out with no result for any scenario, though half of them had run. "" when the manifest lists no scenario.
+func finalStopSummary(shots []waveobj.FinalShot) string {
+	var passed, failed, notReached []string
+	running := ""
+	for _, s := range shots {
+		reached, ok := true, true
+		for _, st := range s.Steps {
+			switch {
+			case st.Step == finalRunningStep:
+				running = s.Name
+			case st.Step == finalNotReachedStep:
+				reached = false
+			case st.State == "fail":
+				ok = false
+			}
+		}
+		switch {
+		case s.Name == running:
+		case !reached:
+			notReached = append(notReached, s.Name)
+		case ok:
+			passed = append(passed, s.Name)
+		default:
+			failed = append(failed, s.Name)
+		}
+	}
+	ran := len(passed) + len(failed)
+	total := ran + len(notReached)
+	if running != "" {
+		total++
+	}
+	if total == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Before it was stopped, the Final finished %d of %d scenarios: %d passed", ran, total, len(passed))
+	if len(failed) > 0 {
+		fmt.Fprintf(&b, ", %d failed (%s)", len(failed), scenarioNames(failed))
+	}
+	b.WriteString(".")
+	if running != "" {
+		fmt.Fprintf(&b, " It was running %s.", running)
+	}
+	if len(notReached) > 0 {
+		fmt.Fprintf(&b, " Not reached: %s.", scenarioNames(notReached))
+	}
+	return b.String()
+}
+
+func scenarioNames(names []string) string {
+	if len(names) <= finalStopNamesShown {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:finalStopNamesShown], ", ") + fmt.Sprintf(" and %d more", len(names)-finalStopNamesShown)
+}
+
 // listFinalShots is every PNG under outDir, sorted by path, as one shot each with no steps.
 func listFinalShots(dagID, outDir string) []waveobj.FinalShot {
 	var files []string

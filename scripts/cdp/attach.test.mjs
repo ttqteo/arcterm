@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findPageByUrl, pickMainTarget, waitFor } from "./attach.mjs";
+import { SHOT_TIMEOUT_ERROR, commandTimeoutMessage, commandTimeoutMs, findPageByUrl, pickMainTarget, waitFor } from "./attach.mjs";
 
 // an ev that answers from a script of results, one per call; an Error entry throws like a destroyed context
 const scripted = (answers) => {
@@ -108,5 +108,20 @@ describe("waitFor", () => {
         const s = scripted([true]);
         expect(await waitFor(s.ev, "x", 0)).toBe(true);
         expect(s.calls()).toBe(1);
+    });
+});
+
+// a page that is not drawing answers no screenshot: run 0b3a8217 round 2 waited 120 s on each, until the Final ran out of time
+describe("commandTimeoutMs", () => {
+    it("gives a screenshot far less time than a command that may await an RPC", () => {
+        expect(commandTimeoutMs("Page.captureScreenshot")).toBe(30_000);
+        expect(commandTimeoutMs("Runtime.evaluate")).toBe(120_000);
+    });
+
+    it("says a screenshot that timed out got no frame, in words verify.mjs looks for", () => {
+        const msg = commandTimeoutMessage("Page.captureScreenshot", 30_000);
+        expect(msg.startsWith(SHOT_TIMEOUT_ERROR)).toBe(true);
+        expect(msg).toContain("covered or minimized");
+        expect(commandTimeoutMessage("Runtime.evaluate", 5)).toBe("CDP Runtime.evaluate timed out after 5ms");
     });
 });
