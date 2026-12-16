@@ -14,6 +14,7 @@ import {
     openSubmenu,
     hasLeadingColumn,
     siblingsAt,
+    submenuTop,
     visibleItems,
 } from "./contextmenu";
 import { globalStore } from "./jotaiStore";
@@ -155,5 +156,21 @@ describe("accelKeyItem", () => {
     it("answers nothing for a key no item names", () => {
         expect(accelKeyItem([reply, copy], "x")).toBeUndefined();
         expect(accelKeyItem([reply, copy], "Enter")).toBeUndefined();
+    });
+});
+
+describe("submenuTop", () => {
+    it("stands level with its row when it fits", () => {
+        expect(submenuTop(100, 150, 200, 800)).toBe(100);
+    });
+    it("lifts just enough to keep its last row in the window", () => {
+        // the menu starts at 500, the row 250 down: 750 + 150 runs past 800 - 8
+        expect(submenuTop(250, 150, 500, 800)).toBe(142);
+    });
+    it("never goes above the window's top, even when taller than the window", () => {
+        expect(submenuTop(250, 900, 100, 800)).toBe(-92);
+    });
+    it("leaves a row that is already above the top gap where it is", () => {
+        expect(submenuTop(-5, 100, 8, 800)).toBe(-5);
     });
 });

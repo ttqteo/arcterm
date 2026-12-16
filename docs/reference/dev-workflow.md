@@ -317,6 +317,12 @@ over with `wsh jarvis dag submit --plan`) follow `jarvis.PlanFormat` (`pkg/jarvi
   surface it sits on does not count; with a Prototype, every board in its folder needs one). Final starts its own dev
   app, runs only the named scenarios (a name no scenario has fails it before the app starts) and stops the app, and the
   final verifier judges only their screenshots, so a UI no scenario opens goes unverified.
+- **At most 8 scenarios in a Final:** name only those for the views the plan changes, not every scenario near them.
+  They run one after another, so each adds its whole time. A plan that changes more views than 8 scenarios cover still
+  names them all, and says why in its text. Of the 145 Finals saved from 2026-11-16 to 2026-12-16, the median named 3
+  and took 3.6 minutes; the three that named 16 or more took about 25 minutes each. Those few are also why Final does
+  not run scenarios in parallel groups: at best it would save about 50 minutes a month, for a second app's RAM and
+  scenarios that share the home folder.
 - **Tasks** are `### Task N: <title>` (or `##`) headings numbered 1, 2, 3…, with, as a task's first line, an optional
   `**Depends on:**` — `none`, or `Task 1, Task 3`; left out, the task runs after the previous one, so a plan with no
   Depends lines is serial. The engine runs tasks with nothing between them at the same time, so split a plan by what

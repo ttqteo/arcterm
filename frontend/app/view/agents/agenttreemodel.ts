@@ -1000,7 +1000,7 @@ export function closingRow<T extends { name: string; state: string; sleeping?: u
  *  closes alone; one that works for a run (a lead, a Quick run's agent, a worker or stage session drawn as a row of its
  *  own) closes that whole run: every session it still holds (runSessionsOf), each run once however many of its rows are
  *  picked. `runOf` reads what the label and confirm say of a run. Empty with no row picked; the select bar closes one,
- *  while a row's menu offers it only from two on (one row's own menu has Archive). */
+ *  while a row's menu offers it only from two on (one row's own menu has Close). */
 export function closablePicked<
     T extends { id: string; name: string; state: string; runId?: string; sleeping?: unknown },
 >(

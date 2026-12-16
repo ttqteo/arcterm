@@ -25,6 +25,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Delete under More, and a submenu near the window's bottom** (`agentmoremenu.tsx`, `contextmenu.tsx`
+  `submenuTop`; `tree-multi-close` step 4b saw More open with Duplicate and the two copies, but no fixture agent has a
+  transcript, so no Delete showed, and its menu was not near the bottom). Right-click a Claude agent low in a full
+  sidebar and open More: it moves up to fit, with a red Delete `to trash` last. The header's … menu has More › Delete.
 - [ ] (arcterm) **The Edited N files card opens and folds on the spring** (`chatturnfiles.tsx` `ManyFiles`): in Chat,
   at the end of a turn that edited 2+ files, the card is one line, "Edited N files +N −N ›". Click it: the rows and See
   all slide open, no snap. Click again fast twice: it ends folded or open, never half-way. Branch `turn-files-fold`.
@@ -165,12 +169,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   `faultFailure`, `diffBody`'s `listFailed`, `GitChangesCommand` at 15 s in `filesstore.ts`; unit tests only, a slow
   disk was not staged). While D: is busy (a big `git log` or a build), open Diff on an agent in a large repo: you should
   see the loading state, then the list, or "Couldn't read this repository" with a Retry. Never the not-a-repo panel.
-- [ ] (arcterm) **Jarvis's panel opens at the top right from the corner hologram** (`petview.tsx` `topPeek`,
-  `hologrammodel.ts` `peekFromTop`; no scenario ran it and nobody watched it open). With Jarvis as the hologram and no
-  board on screen, click the hologram: the panel should drop down from the window's top right, just under the app
-  bar, growing from its top right corner, and be whole on screen. Hide Jarvis and open the panel with its chord: same
-  place. Open a board: Jarvis moves to the rail or app bar, and the panel opens from that button as before. In Float
-  the panel still opens by the ledge.
+- [ ] (arcterm) **Jarvis's panel rises from the corner hologram again** (`petview.tsx`, undoing dbbf8877b; nobody
+  watched it open). With Jarvis as the hologram and no board on screen, click the hologram: the panel should open just
+  above it, growing from its bottom right corner, and be whole on screen. Hide Jarvis and open the panel with its chord:
+  same place. Open a board: the panel opens from Jarvis's button in the rail or app bar.
 - [ ] (arcterm) **The marks on new shapes wait until the view is still for about 0.4 s** (`boardcanvas.tsx`
   `MARKS_STILL_MS`; the `board-new-shapes` scenario presses chips and History rows, but no step pans by hand, and nobody
   watched the wait). Let the drawer add a shape to a drawing you are not looking at, then pan or zoom by hand onto that
@@ -310,8 +312,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   agent, so no CDP and no motion was watched: the `sidebar-review` scenario asserts each end state and that each row is
   drawn once, not the frames between). Press Review with a few agents: a summary that arrives fades in (about 140 ms, no
   slide) and its row slides to its group on the layout spring, with no copy left behind; a group's heading folds in
-  with its first row and away with its last. Flipping an Archive / Keep switch moves no row. Press Archive N: the
-  archived rows fold to height 0 before the page leaves. Open and fold Kept earlier on its head: its rows fold open and
+  with its first row and away with its last. Flipping a Close / Keep switch moves no row. Press Close N: the
+  closed rows fold to height 0 before the page leaves. Open and fold Kept earlier on its head: its rows fold open and
   shut on the same spring, and pressing the head twice fast leaves them at a full height or gone, never half-way. Close
   the page with Esc, reopen it and press Read again: no row reading "Reading…" stays under the list. With reduced
   motion on, every one of these snaps to its end state.
@@ -430,9 +432,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   path), and a folder click shows it in Files. Open `⋯`: it grows from the button as other menus do, Wrap shows `Alt+Z`
   and a tick when on, Blame shows `B` (press `b` with the menu open), Pin ticks. In the agent panel's File tab at 300 px
   the name never cuts below a few letters; Esc in its menu closes only the menu, not the file.
-- [ ] (arcterm) **Archive asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `archiveAsks`;
-  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Archive, press Ctrl+Shift+W on
-  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Archived "<name>"`
+- [ ] (arcterm) **Close asks no more** (`agentactions.ts` `confirmCloseSession`, `sessiondelete.ts` `closeAsks`;
+  unit-tested, not tried in the app). Right-click an idle agent in the tree and pick Close, press Ctrl+Shift+W on
+  one, and press a × (sleeping row, chat chip): each closes at once, no dialog, and a toast reads `Closed "<name>"`
   with the reopen keys; Ctrl+Shift+T brings it back. A working agent, a lead with a run and a terminal still show
   their dialog.
 - [ ] (arcterm) **Chat reads in a wider column** (`--container-read` 880px, `--container-readbox` 840px in
