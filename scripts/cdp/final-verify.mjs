@@ -310,6 +310,18 @@ export function linkTree(link, root) {
     }
 }
 
+// The Final app's webview arguments. Windows tells WebView2 that a covered window needs no drawing, and Chromium then
+// draws about one frame a second: Page.captureScreenshot waits for a frame and hit attach.mjs's 120 s limit on each shot
+// (2026-12-16, two Finals behind the person's arcterm, one minimized). The occlusion flags keep it drawing. A
+// --disable-features of our own replaces wry's default list (pagevisible.rs browser_args), so that list is carried here.
+export function finalWebviewArgs(port) {
+    return [
+        `--remote-debugging-port=${port}`,
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion",
+        "--disable-backgrounding-occluded-windows",
+    ].join(" ");
+}
+
 // merged over src-tauri/tauri.conf.json by `cargo tauri dev --config`, which pins vite to 5174. viteCwd keeps vite in
 // the tree's own path when the dev command runs through the link: vite reads its modules at their real paths, which
 // sit outside a root reached through a link
@@ -469,7 +481,9 @@ async function main() {
             const profile = join(store, "webview2-profile");
         mkdirSync(profile, { recursive: true });
         devEnv = {
-            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: finalWebviewArgs(port),
+            // read by src-tauri/src/pagevisible.rs: the page stays shown while its window is minimized
+            ARC_KEEP_PAGE_SHOWN: "1",
             WEBVIEW2_USER_DATA_FOLDER: profile,
             CARGO_TARGET_DIR: slotPath("target", slot),
         };
