@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Click the command at the top of a background task's quick view to see it whole, wrapped over several lines. Click again to fold it.
+
 ### Changed
 
 - An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
