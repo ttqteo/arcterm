@@ -60,7 +60,8 @@ export type AgentTreeRow =
     // a waiter further down a chain of waits (left out at one level); `pair`: it works
     // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them;
     // `bubbleOf`: the board it is a bubble of (agentsidebarmodel.ts markBubbles), drawn ` › <board>` beside its name;
-    // `where`: flatlist.ts's, the No grouping list's line naming the project and that board
+    // `where`: flatlist.ts's, the No grouping list's line naming the project and that board; `conductor`: a conductor's
+    // fold of the orchestrator runs nested under its row (ConductorFold), left out on any other agent
     | {
           kind: "parent";
           agent: AgentVM;
@@ -69,6 +70,7 @@ export type AgentTreeRow =
           depth?: number;
           waitsFor?: string;
           checks?: ChecksFold;
+          conductor?: ConductorFold;
           pair?: TreePair;
           bubbleOf?: { project: string; boardId: string; name: string };
           where?: RowWhere;
@@ -83,10 +85,21 @@ export type AgentTreeRow =
           state: BuilderCheckRecord["state"];
           depth?: number;
       }
-    // an orchestrator lead; `live` counts its workers that are not done
-    | { kind: "lead"; agent: AgentVM; project: string; run: RunInfo; open: boolean; live: number; where?: RowWhere }
+    // an orchestrator lead; `live` counts its workers that are not done. Every row of a run (this one, `run`, `worker`,
+    // `stage`, `final`, `done` and `queued`) may carry `depth`: the row's own level, set only while the run nests under
+    // a conductor's row (ConductorFold) and left out at the top level, where the row's fixed level holds
+    | {
+          kind: "lead";
+          agent: AgentVM;
+          project: string;
+          run: RunInfo;
+          open: boolean;
+          live: number;
+          where?: RowWhere;
+          depth?: number;
+      }
     // a run whose workers are in the roster but whose lead is not: a plan-path run before its first lead
-    | { kind: "run"; project: string; run: RunInfo; open: boolean; live: number }
+    | { kind: "run"; project: string; run: RunInfo; open: boolean; live: number; depth?: number }
     // a task's worker; a done task whose session is gone has no agent. `extras` counts the task's other tabs (its
     // reviewer, an earlier attempt), listed as `nested` rows beneath it while `extrasOpen`. `gate` is a done lane
     // tip's merge gate line (mergeGateLine) while it waits to merge
@@ -100,6 +113,7 @@ export type AgentTreeRow =
           nested?: boolean;
           extras?: number;
           extrasOpen?: boolean;
+          depth?: number;
       }
     // a session the engine started to judge the whole run: its plan reviewer, its final verifier. `outcome` is its
     // verdict once it has one; `lens` is a current-round plan reviewer's
@@ -111,12 +125,22 @@ export type AgentTreeRow =
           stageRole: string;
           outcome?: StageOutcome;
           lens?: string;
+          depth?: number;
       }
     // the run's final stage, one per run: `agent` is the current round's verifier session while it is in the roster
-    | { kind: "final"; project: string; run: RunInfo; agent?: AgentVM }
+    | { kind: "final"; project: string; run: RunInfo; agent?: AgentVM; depth?: number }
     // the fold of what finished: `count` done tasks and `stages` stages with a verdict, the passed final stage included
-    | { kind: "done"; project: string; run: RunInfo; count: number; stages: number; failed: number; open: boolean }
-    | { kind: "queued"; project: string; run: RunInfo; count: number; open: boolean };
+    | {
+          kind: "done";
+          project: string;
+          run: RunInfo;
+          count: number;
+          stages: number;
+          failed: number;
+          open: boolean;
+          depth?: number;
+      }
+    | { kind: "queued"; project: string; run: RunInfo; count: number; open: boolean; depth?: number };
 
 /** Pure: how many tree levels in an agent's row sits: a row that says so (`depth`: a nested run, a waiter down a chain),
  *  else a nested row is one level in, the rest are at the top. */
@@ -164,6 +188,19 @@ export interface ChecksFold {
     states: BuilderCheckRecord["state"][];
     open: boolean;
     key: string;
+}
+
+// A conductor's fold of the orchestrator runs nested under its row (the agent bound to an initiative, whose runs and
+// its workers' runs carry RunInfo.conductorEffort). Its runs chip toggles `open`.
+export interface ConductorFold {
+    // the runs nested under it, folded or not
+    runs: number;
+    // !folds.collapsed.has(<conductor tab id>)
+    open: boolean;
+    // what waits on you inside those runs: their workers that need you and their leads asking
+    attn: number;
+    // a run under it is not complete (runmodel.ts runComplete)
+    live: boolean;
 }
 
 /** Pure: the identity of a set of check and judge sessions, which a fold of them is kept against. */

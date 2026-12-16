@@ -6385,6 +6385,7 @@ declare global {
         originnotify?: boolean;
         originnotifiedts?: number;
         effortref?: RunEffortRef;
+        conductoreffort?: string;
         dagoref?: string;
         sessionid?: string;
         leadsessionids?: string[];
