@@ -115,7 +115,8 @@ The run that builds this spec had nobody at the cockpit, so the calls below were
    part to its last. A compaction or interruption marker, a `/btw` and its side-chat link that sit strictly inside that
    span fold with it (whole rows hidden); one before the span or after it (an `Interrupted` divider that ends the turn)
    stays in view. Why: the spec says a turn spanning several agent items folds as one, and a marker that ends the turn
-   says how it ended.
+   says how it ended. The turn's last agent row folds whole too when nothing is drawn under it
+   (`2026-12-16-chat-fold-follow-ups-design.md`, decisions 1 and 2).
 2. **The live turn is the last turn while Chat's `active` is true** (`liveTurn` in `chatlive.ts`: working or waiting
    on you). It folds nothing and shows no file line; every other turn is finished. Why: that is the notion Chat already
    uses to hold back the files card, and a turn waiting on an ask is not over.
@@ -147,7 +148,9 @@ The run that builds this spec had nobody at the cockpit, so the calls below were
     a turn ending or a fold opening never remounts a reply or a tool line. Closed members are `display: none` at rest
     (no flex gap, no client rects); closing and opening run height, the gap's negative margin and opacity on
     `MOTION.spring` / the micro ease imperatively, as `Arriving` does (no motion component per part). The line arrives
-    on the spring at turn end. Catching up and reduced motion draw at once.
+    on the spring at turn end. Catching up and reduced motion draw at once. Which members move is chosen once per
+    commit, from one reading of the open layout: only those near the view when a fold opens, the others waiting hidden
+    (`2026-12-16-chat-fold-follow-ups-design.md`, decisions 3-8).
 11. **Opened members are "a little muted"** by the ink ramp, not opacity: their prose draws in `text-secondary`
     (DESIGN.md's contrast steps).
 12. **The light file line** names files by their basename while the names fit in 48 characters (at least one, at most

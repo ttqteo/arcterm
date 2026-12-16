@@ -4,26 +4,40 @@
 //   the line          button[data-chat-turn-fold="<fold key>"][aria-expanded] holding [data-worked-time],
 //                     [data-worked-counts] and [data-worked-failed]; never inside [data-chat-work]
 //   folded members    [data-chat-folded="<fold key>"]: every folded part wrapper and row; no client rects while its fold is
-//                     closed, drawn when it is open
+//                     closed, drawn when it is open. A member in motion has an inline `height`; one that waits to be drawn
+//                     (a long fold opening, steps 10 and 11) has no client rects; at rest, open, it has no inline `height`,
+//                     `margin-top`, `opacity`, `overflow` or `display` (2026-12-16-chat-fold-follow-ups-design.md, DOM contract)
+//   last row          a turn's last agent row with nothing drawn under it (no board, canvas peek or file line) is a folded row
+//                     itself: the [data-chat-item] row carries `data-chat-folded` (same spec, decision 1)
 //   lifted steps      [data-chat-fold-steps="<fold key>"] holding the usual [data-chat-steps] list, just above the line
 //   light file line   [data-chat-turn-files="<n>"] with [data-chat-turn-files-name], -more, -total, -toggle, -list and the
 //                     rows [data-chat-turn-file]
-// One fixture Claude agent over a real tab, whose transcript (a temp file, with timestamps) holds eight turns. Six earlier
-// ones, each a short reply, a stretch of tools and an answer, give Chat room to scroll; the third has a compaction in the
-// middle of it, so a whole row (its divider) folds. Turn 1 wrote an arc-steps list, read two files, ran a test that failed,
-// said where it stood, edited four files and answered: its wall clock is 3m 12s. Turn 2 read two files, asked a question
-// (answered), searched, said where it stood, ran a command and answered: the ask card splits it into two folds. The agent
-// is idle for the first four steps (every turn finished), working for the next (turn 2 is under way) and idle again after
-// it (the turn ends). Nothing runs and nothing is written into ~/.claude/projects.
+// One fixture Claude agent over a real tab, whose transcript (a temp file, with timestamps) holds nine turns. Six earlier
+// ones give Chat room to scroll, a short reply, a stretch of tools and an answer each, except three. The third has a
+// compaction in the middle of it, so a whole row (its divider) folds. The fourth is long: 24 rounds of a reply (two short
+// paragraphs) and one Read, then its answer, with no edit, so its fold has 48 members (step 10). The fifth ends on a tool
+// after a compaction: no text after the divider, no answer, no edit, so its last agent row holds nothing but folded work
+// (step 9). Turn 1 wrote an arc-steps list, read two files, ran a test that failed, said where it stood, edited four files
+// and answered: its wall clock is 3m 12s. Turn 2 read two files, asked a question (answered), searched, said where it stood,
+// ran a command and answered: the ask card splits it into two folds. The agent is idle for the first four steps (every turn
+// finished), working for the next (turn 2 is under way) and idle again after it (the turn ends). Step 11 then appends a ninth
+// turn as long as the fourth. The transcript stays under FILL_LINES (300, transcriptviewcache.ts), that turn included: a
+// longer one would not be drawn whole. Nothing runs and nothing is written into ~/.claude/projects.
 // The fixture's records carry no uuid, on purpose: it is an anchor-less transcript, as Pi, Codex, OpenCode, Agy and an older
 // Claude session write them. Step 8 comes back to a turn Chat already opened at (turn 2 stays unread: the window is not the
 // focused one), which Chat then names by its key (unreadturns.ts returnsToKeptPlace) and goes back to the kept place
 // instead of jumping to the "new turn" rule. Do not add uuids to the records to "fix" it: that would test the other path.
 // A surface switch keeps Chat mounted, so step 8 never reads the place Chat kept: step 8b takes the agent's cell to Terminal
 // (Chat leaves the page) and back, which mounts it again over the same folded turn (place-over-folds spec, decisions 3 and 4).
+// Steps 9 to 11 are the fold follow-ups (2026-12-16-chat-fold-follow-ups-design.md). Step 9 reads turn 5, whose last agent row
+// folds whole with its gap: the next turn's row stands 16 px under the row holding the line, and a press opens and shuts it.
+// Steps 10 and 11 press the line of a long turn (48 members) and read every frame of it opening: the members near the view
+// spring (each with an inline height) while the rest wait undrawn, and are drawn at once, out of sight, when the last spring
+// is over. Step 10 puts the line near the top of the view, with Chat above its end, and the line must not move; step 11 presses
+// the line of a turn appended at the end, with Chat following its end, and the answer must not move.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
@@ -35,15 +49,23 @@ const WAIT_MS = 15_000;
 
 const EARLIER = 6; // turns before turn 1, to scroll over
 const COMPACTED = 3; // the earlier turn with a compaction in the middle of it
+const LONG = 4; // the earlier turn that is long (step 10)
+const ENDS_ON_TOOL = 5; // the earlier turn that ends on a tool after a compaction, with no answer (step 9)
+const ROUNDS = 24; // rounds in a long turn: a reply and a Read each, so its fold has two members a round
+const LONG_LINES = 2 + 3 * ROUNDS; // a long turn's records: your message, a reply and a Read pair a round, the answer
+const LONG_S = 10 + ROUNDS * 20; // a long turn's answer, in seconds after its start: inside its TURN_S slot
 const TURN_S = 600; // seconds between the starts of two turns
+const FILL_LINES = 300; // transcriptviewcache.ts FILL_LINES: what Chat draws once it has filled its window
 
 // what each turn's you-row says: unique among all rows, so a row is found by it
 const P = {
     earlier: (n) => `Earlier question ${n}: how does part ${n} of the sync client work?`,
     t1: "Tidy the sync client so a failed upload retries.",
     t2: "Check the queue backoff and tell me the cap you would pick.",
+    // step 11's turn, appended while the agent is idle
+    long: "List every retry the sync client makes, one round at a time.",
 };
-const PROMPTS = [...Array.from({ length: EARLIER }, (_, i) => P.earlier(i + 1)), P.t1, P.t2];
+const PROMPTS = [...Array.from({ length: EARLIER }, (_, i) => P.earlier(i + 1)), P.t1, P.t2, P.long];
 
 // the words the page looks for in a reply (no apostrophes or typography: the page matches them as written)
 const TEXT = {
@@ -53,6 +75,9 @@ const TEXT = {
     intro2: "Reading the queue backoff code first.",
     update2: "Update: the cap is read in two places so I will check the callers too.",
     answer2: "I would pick 30 seconds as the cap",
+    // the answers of the two long turns (the fourth earlier one, and step 11's)
+    answerLong4: "Turn four is done: the delay doubles up to its cap and every attempt is logged",
+    answerLong9: "The long turn is done: the queue keeps its order and each file is retried in turn",
 };
 
 const STEPS = ["Read the upload client and its retry timer", "Fix the retry test", "Check the queue and the log"];
@@ -70,36 +95,76 @@ const ADDS = EDITS.reduce((n, e) => n + lineCount(e.next), 0);
 const DELS = EDITS.reduce((n, e) => n + lineCount(e.old), 0);
 const WALL_S = 192; // turn 1's wall clock: its you-row to its answer, "Worked for 3m 12s"
 
+// a turn's clock: o(s) is s seconds after the start of turn n
+const turnClock = (dir, base) => (n) => (s) => ({ cwd: dir, ts: new Date(base + (n * TURN_S + s) * 1000).toISOString() });
+const fileIn = (dir) => (name) => join(dir, "src", "sync", name);
+
+// a tool call and its result, pushed on `lines`: the call at o(start), the result at o(end)
+const pairLines = (lines, id, name, input, result, o, start, end, extra = {}) => {
+    lines.push(AC.toolUse(id, name, input, o(start)));
+    lines.push(AC.toolResult(id, result, { ...o(end), ...extra }));
+};
+
+// the two records Claude writes at a compaction: the boundary, and the summary it goes on from
+const compaction = (dir, at) => [
+    JSON.stringify({
+        type: "system",
+        subtype: "compact_boundary",
+        timestamp: at.ts,
+        cwd: dir,
+        sessionId: "arc-verify-agent-session",
+        compactMetadata: { trigger: "manual", preTokens: 144000, postTokens: 11000 },
+    }),
+    JSON.stringify({ ...JSON.parse(AC.userText("1. Primary Request\n- Explain how the sync client works.", at)), isCompactSummary: true }),
+];
+
+// A finished long turn (LONG_LINES records): ROUNDS rounds of a reply of two short paragraphs and one Read, then the answer. It
+// edits nothing and ends LONG_S seconds after its start, inside its TURN_S slot, so its fold holds two members a round. `id`
+// keeps the tool ids of two long turns apart.
+function longTurnLines(dir, o, prompt, id, answer) {
+    const file = fileIn(dir);
+    const lines = [AC.userText(prompt, o(0))];
+    for (let r = 1; r <= ROUNDS; r++) {
+        const at = 10 + (r - 1) * 20;
+        lines.push(
+            AC.assistantText(
+                `Round ${r}: reading the retry path for batch ${r} before I change anything, so I know where its delay is chosen.\n\nThe next file in the sync folder should show where the cap is applied.`,
+                o(at)
+            )
+        );
+        pairLines(lines, `toolu_${id}_${r}`, "Read", { file_path: file(`${id}-${r}.ts`) }, `contents of ${id} ${r}`, o, at + 4, at + 5);
+    }
+    lines.push(AC.assistantText(answer, o(LONG_S)));
+    return lines;
+}
+
+// The transcript's path and the base its turn clocks run from (step 11 appends a turn on the same clock)
 function writeFixture(dir) {
     const base = Date.now() - 3 * 3_600_000;
-    // a turn's clock: o(s) is s seconds after the turn's start
-    const turnAt = (n) => (s) => ({ cwd: dir, ts: new Date(base + (n * TURN_S + s) * 1000).toISOString() });
-    const file = (name) => join(dir, "src", "sync", name);
+    const turnAt = turnClock(dir, base);
+    const file = fileIn(dir);
     const lines = [];
-    const pair = (id, name, input, result, o, start, end, extra = {}) => {
-        lines.push(AC.toolUse(id, name, input, o(start)));
-        lines.push(AC.toolResult(id, result, { ...o(end), ...extra }));
-    };
+    const pair = (...args) => pairLines(lines, ...args);
 
     for (let n = 1; n <= EARLIER; n++) {
         const o = turnAt(n);
+        if (n === LONG) {
+            lines.push(...longTurnLines(dir, o, P.earlier(n), `l${n}`, TEXT.answerLong4));
+            continue;
+        }
         lines.push(AC.userText(P.earlier(n), o(0)));
         lines.push(AC.assistantText(`Reading part ${n} first.`, o(3)));
         pair(`toolu_e${n}a`, "Read", { file_path: file(`part${n}.ts`) }, `contents of part ${n}`, o, 5, 6);
         pair(`toolu_e${n}b`, "Grep", { pattern: `part${n}`, path: dir }, `src/sync/part${n}.ts:3:export const part${n} = 1;`, o, 8, 9);
+        if (n === ENDS_ON_TOOL) {
+            // a compaction, one more tool and nothing else: no text after the divider and no answer, so the turn's last agent row
+            // holds only work, and nothing is drawn under it
+            lines.push(...compaction(dir, o(20)));
+            pair(`toolu_e${n}c`, "Read", { file_path: file(`more${n}.ts`) }, `contents of more ${n}`, o, 27, 28);
+            continue;
+        }
         if (n === COMPACTED) {
-            const at = o(20);
-            lines.push(
-                JSON.stringify({
-                    type: "system",
-                    subtype: "compact_boundary",
-                    timestamp: at.ts,
-                    cwd: dir,
-                    sessionId: "arc-verify-agent-session",
-                    compactMetadata: { trigger: "manual", preTokens: 144000, postTokens: 11000 },
-                }),
-                JSON.stringify({ ...JSON.parse(AC.userText("1. Primary Request\n- Explain how the sync client works.", at)), isCompactSummary: true })
-            );
+            lines.push(...compaction(dir, o(20)));
             lines.push(AC.assistantText(`Back after the compaction, on part ${n}.`, o(25)));
             pair(`toolu_e${n}c`, "Read", { file_path: file(`more${n}.ts`) }, `contents of more ${n}`, o, 27, 28);
         }
@@ -162,7 +227,11 @@ function writeFixture(dir) {
     lines.push(AC.assistantText(TEXT.update2, t2(100)));
     pair("toolu_cw2_b1", "Bash", { command: "node scripts/backoff-check.mjs", description: "Check the backoff" }, "cap 30000", t2, 110, 118);
     lines.push(AC.assistantText(`${TEXT.answer2}: a file that has not gone through in 30 seconds is not going through on a flaky link either.`, t2(150)));
-    return AC.writeTranscript(dir, SESSION, lines);
+    // step 11 appends a turn: the whole transcript, that turn included, must stay inside the window Chat fills
+    if (lines.length + LONG_LINES >= FILL_LINES) {
+        throw new Error(`the fixture holds ${lines.length} records and step 11 adds ${LONG_LINES}: over FILL_LINES (${FILL_LINES}), so the earliest turns would not be drawn`);
+    }
+    return { path: AC.writeTranscript(dir, SESSION, lines), base };
 }
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
@@ -193,10 +262,119 @@ const lib = (id) => `
     const within = (t, sel) => (t?.rows ?? []).flatMap((r) => [...r.querySelectorAll(sel)]);
     const proseOf = (t, text) => within(t, "[data-chat-prose]").find((p) => p.textContent.includes(text)) ?? null;
     const agentRow = (t) => (t?.rows ?? []).find((r) => r.querySelector("[data-chat-agent]")) ?? null;
+    const agentRows = (t) => (t?.rows ?? []).filter((r) => r.querySelector("[data-chat-agent]"));
     const follows = (a, b) => a != null && b != null && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 `;
 // an expression that runs `body` (a function body that returns) with the helpers above
 const page = (id, body) => `(() => { ${lib(id)} ${body} })()`;
+// the same for a body that awaits: its promise is what the expression evaluates to
+const pageAsync = (id, body) => `(async () => { ${lib(id)} ${body} })()`;
+
+// The page side of steps 10 and 11: presses the first fold line of the turn that opens with `prompt` and reads its members
+// (the [data-chat-folded] of the turn) in every frame until all are drawn and at rest, each frame read after its paint (an
+// animation frame, then a macrotask). `answerText` finds the turn's answer. Returns what the checks read: the first sample
+// (how many members move, with an inline height, and how many other ones are drawn), how far the line's top and the answer's
+// bottom drifted from where they stood at the press, where each member that waited was in the view in the first frame that drew
+// it, the end state and a short trace. `found: false` says what was missing.
+const OPEN_LIMIT_MS = 8_000;
+const openingBody = (prompt, answerText) => `
+    const t = turnOf(${JSON.stringify(prompt)});
+    const line = within(t, "[data-chat-turn-fold]")[0] ?? null;
+    const members = within(t, "[data-chat-folded]");
+    const answer = proseOf(t, ${JSON.stringify(answerText)});
+    if (t == null || line == null || answer == null || members.length < 2) {
+        return { found: false, turn: t != null, line: line != null, answer: answer != null, members: members.length };
+    }
+    const AT_REST = ["height", "margin-top", "opacity", "overflow", "display"];
+    const atRest = (m) => AT_REST.every((p) => m.style.getPropertyValue(p) === "");
+    // one frame, read after its paint; a page that draws no frame for a second is read anyway
+    const frame = () =>
+        new Promise((resolve) => {
+            const stalled = setTimeout(resolve, 1000);
+            requestAnimationFrame(() =>
+                setTimeout(() => {
+                    clearTimeout(stalled);
+                    resolve();
+                }, 0)
+            );
+        });
+    const lineTop = () => line.getBoundingClientRect().top;
+    const answerBottom = () => answer.getBoundingClientRect().bottom;
+    const before = { line: lineTop(), answer: answerBottom() };
+    const samples = [];
+    const drift = { line: 0, answer: 0 };
+    // the members with no client rects in the first sample, and each one's box against the view in the first sample that drew it
+    let waiting = [];
+    const released = new Map();
+    let done = false;
+    let late = 0;
+    const t0 = performance.now();
+    line.click();
+    while (performance.now() - t0 < ${OPEN_LIMIT_MS}) {
+        await frame();
+        // the press has not reached a frame yet: its samples start with the first frame of the open fold
+        if (line.getAttribute("aria-expanded") !== "true") {
+            if (samples.length === 0 && ++late < 30) continue;
+            break;
+        }
+        const at = Math.round(performance.now() - t0);
+        const sr = scroller.getBoundingClientRect();
+        const drawn = members.map(shown);
+        const moving = members.map((m) => m.style.height !== "");
+        drift.line = Math.max(drift.line, Math.abs(lineTop() - before.line));
+        drift.answer = Math.max(drift.answer, Math.abs(answerBottom() - before.answer));
+        if (samples.length === 0) {
+            waiting = members.map((_, i) => i).filter((i) => !drawn[i]);
+        }
+        for (const i of waiting) {
+            if (drawn[i] && !released.has(i)) {
+                const b = members[i].getBoundingClientRect();
+                released.set(i, { at, belowBottom: b.top - sr.bottom, aboveTop: b.bottom - sr.top });
+            }
+        }
+        samples.push({
+            at,
+            drawn: drawn.filter(Boolean).length,
+            moving: moving.filter(Boolean).length,
+            otherShown: members.filter((_, i) => drawn[i] && !moving[i]).length,
+            lastMoving: moving[members.length - 1],
+            firstDrawn: drawn[0],
+        });
+        if (members.every((m, i) => drawn[i] && atRest(m))) {
+            done = true;
+            break;
+        }
+    }
+    const sr = scroller.getBoundingClientRect();
+    const freed = [...released.values()];
+    const round = (n) => Math.round(n * 10) / 10;
+    return {
+        found: true,
+        members: members.length,
+        expanded: line.getAttribute("aria-expanded"),
+        first: samples[0] ?? null,
+        waiting: waiting.length,
+        released: freed.length === 0 ? null : {
+            drawn: freed.length,
+            of: waiting.length,
+            firstAt: Math.min(...freed.map((f) => f.at)),
+            lastAt: Math.max(...freed.map((f) => f.at)),
+            belowBottom: round(Math.min(...freed.map((f) => f.belowBottom))),
+            aboveTop: round(Math.max(...freed.map((f) => f.aboveTop))),
+        },
+        drift: { line: round(drift.line), answer: round(drift.answer) },
+        samples: samples.length,
+        ms: samples.length === 0 ? null : samples[samples.length - 1].at,
+        done,
+        end: {
+            drawn: members.filter(shown).length,
+            atRest: members.filter(atRest).length,
+            inline: members.filter((m) => !atRest(m)).slice(0, 3).map((m) => m.getAttribute("style")),
+            distance: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight),
+        },
+        view: { top: Math.round(sr.top), bottom: Math.round(sr.bottom) },
+        trace: samples.slice(0, 40).map((s) => [s.at, s.drawn, s.moving]),
+    };`;
 
 export default function (kit) {
     const { polishWaitFor, polishNap } = kit;
@@ -225,7 +403,9 @@ export default function (kit) {
             async arrange(h) {
                 const ctx = { dir: mkdtempSync(join(tmpdir(), "verify-chat-calm-work-")) };
                 try {
-                    ctx.path = writeFixture(ctx.dir);
+                    const fixture = writeFixture(ctx.dir);
+                    ctx.path = fixture.path;
+                    ctx.base = fixture.base;
                     await h.goto("agent");
                     const { tabId, blockId } = await makeTab(h, ctx, { label: AGENT_NAME });
                     ctx.id = tabId;
@@ -248,6 +428,7 @@ export default function (kit) {
                 }
                 const id = ctx.id;
                 const ev = (body) => h.ev(page(id, body));
+                const evAsync = (body) => h.ev(pageAsync(id, body));
                 const until = (body, ms = WAIT_MS) => polishWaitFor(h, page(id, body), ms);
                 const run = async (name, fn) => {
                     try {
@@ -700,6 +881,201 @@ export default function (kit) {
                         gone && back && before?.key != null && before.scrollTop > 0 && before.foldedShown === 0 && before.lines === 1 && before.hiddenRows >= 1 &&
                             after.key === before.key && same != null && Math.abs(same - before.offset) <= 2 && after.foldedShown === 0 && after.hiddenRows === before.hiddenRows,
                         { gone, back, before, after, sameOffset: same }
+                    );
+                });
+
+                // step 9: the fifth earlier turn ends on a tool after a compaction, with no answer and no edit, so nothing is drawn
+                // under its last agent row, which then folds whole with its gap (a turn's last row used to stay in the column, 0 px
+                // tall, with the column's 16 px on both sides)
+                await run("9. no empty row", async (name) => {
+                    const prompt = P.earlier(ENDS_ON_TOOL);
+                    const nextPrompt = P.earlier(ENDS_ON_TOOL + 1);
+                    // the turn as it stands: its first fold line, the row holding it, its last agent row with the tool stretch in
+                    // it, and the gap from the row holding the line to the next turn's row
+                    const read = () =>
+                        ev(`
+                            const t = turnOf(${JSON.stringify(prompt)});
+                            const next = turnOf(${JSON.stringify(nextPrompt)})?.you ?? null;
+                            const line = within(t, "[data-chat-turn-fold]")[0] ?? null;
+                            const agents = agentRows(t);
+                            const holder = line?.closest("[data-chat-item]") ?? null;
+                            const last = agents[agents.length - 1] ?? null;
+                            const work = last?.querySelector("[data-chat-work]") ?? null;
+                            return {
+                                found: t != null && next != null && line != null && last != null && work != null,
+                                turn: t != null,
+                                next: next != null,
+                                line: line != null,
+                                last: last != null,
+                                work: work != null,
+                                lines: within(t, "[data-chat-turn-fold]").length,
+                                agentRows: agents.length,
+                                holdsLine: holder != null && holder === agents[0],
+                                expanded: line?.getAttribute("aria-expanded") ?? null,
+                                key: line?.getAttribute("data-chat-turn-fold") ?? null,
+                                lastFold: last?.getAttribute("data-chat-folded") ?? null,
+                                lastRects: last?.getClientRects().length ?? null,
+                                workRects: work?.getClientRects().length ?? null,
+                                lastTag: last?.__calm ?? null,
+                                workTag: work?.__calm ?? null,
+                                lastStyle: last?.getAttribute("style") ?? null,
+                                gap: holder != null && next != null ? Math.round((next.getBoundingClientRect().top - holder.getBoundingClientRect().bottom) * 10) / 10 : null,
+                            };`);
+                    await closeFolds();
+                    await scrollTo(prompt);
+                    await polishNap(700);
+                    const folded = await read();
+                    await h.shot("cdp-shots/chat-calm-work-9-no-empty-row.png");
+                    if (folded.found !== true) {
+                        rec(`${name}: the fifth earlier turn, its fold line, its last agent row (with a tool stretch) or the next turn's row was not found`, false, folded);
+                        return;
+                    }
+                    // tagged first: a node that is redrawn instead of kept loses its property
+                    const tagged = await ev(`
+                        const a = agentRows(turnOf(${JSON.stringify(prompt)}));
+                        const last = a[a.length - 1];
+                        const work = last?.querySelector("[data-chat-work]");
+                        if (last == null || work == null) return false;
+                        last.__calm = "last";
+                        work.__calm = "work";
+                        return true;`);
+                    await pressLine(prompt);
+                    const opened = await until(
+                        `const t = turnOf(${JSON.stringify(prompt)}); const a = agentRows(t); const last = a[a.length - 1];
+                        return within(t, "[data-chat-turn-fold]")[0]?.getAttribute("aria-expanded") === "true" && shown(last) && shown(last?.querySelector("[data-chat-work]"));`
+                    );
+                    await polishNap(700);
+                    const open = await read();
+                    await pressLine(prompt);
+                    const shut = await until(
+                        `const t = turnOf(${JSON.stringify(prompt)}); const a = agentRows(t); const last = a[a.length - 1];
+                        return within(t, "[data-chat-turn-fold]")[0]?.getAttribute("aria-expanded") === "false" && !!last && !shown(last);`
+                    );
+                    await polishNap(500);
+                    const closed = await read();
+                    const gap16 = (g) => g != null && Math.abs(g - 16) <= 1;
+                    rec(
+                        `${name}: the fifth earlier turn (a compaction, then a tool, no answer, no edit) folds to one line whose row holds the line; its last agent row has no client rects and carries the fold's key in data-chat-folded, so the next turn's row stands 16 px (not 32) under the row holding the line; pressed, that row and its tool stretch are drawn and are the nodes tagged before the press; pressed again, the row is hidden and the 16 px are back`,
+                        folded.found === true && folded.lines === 1 && folded.agentRows === 2 && folded.holdsLine && folded.expanded === "false" &&
+                            folded.lastRects === 0 && folded.key != null && folded.lastFold === folded.key && gap16(folded.gap) &&
+                            tagged && opened && open.found === true && open.expanded === "true" && open.lastRects > 0 && open.workRects > 0 &&
+                            open.lastTag === "last" && open.workTag === "work" &&
+                            shut && closed.found === true && closed.expanded === "false" && closed.lastRects === 0 && closed.lastFold === folded.key &&
+                            closed.lastTag === "last" && gap16(closed.gap),
+                        { folded, tagged, opened, open, shut, closed }
+                    );
+                });
+
+                // the rest of steps 10 and 11: a long fold opened, read in every frame (openingBody)
+                const LINE_AT_PX = 60; // step 10: how far under the top of the view the line stands
+                // the members of a turn, and whether the turn's first fold line reads open
+                const foldedTurn = (prompt) =>
+                    ev(`
+                        const t = turnOf(${JSON.stringify(prompt)});
+                        const m = within(t, "[data-chat-folded]");
+                        return {
+                            expanded: within(t, "[data-chat-turn-fold]")[0]?.getAttribute("aria-expanded") ?? null,
+                            members: m.length,
+                            shown: m.filter(shown).length,
+                        };`);
+
+                // step 10: turn 4 is long (48 members); its line is 60 px under the top of the view and Chat is far above its end.
+                // Only the members near the view move (each with an inline height) while the rest wait undrawn, then are drawn at
+                // once below the view; nothing above the members moves
+                await run("10. a long fold opens calmly", async (name) => {
+                    const prompt = P.earlier(LONG);
+                    await closeFolds();
+                    await scrollTo(prompt);
+                    await polishNap(500);
+                    const put = await ev(
+                        `const line = within(turnOf(${JSON.stringify(prompt)}), "[data-chat-turn-fold]")[0];
+                        if (line == null) return false;
+                        scroller.scrollTop += line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - ${LINE_AT_PX};
+                        scroller.dispatchEvent(new Event("scroll"));
+                        return true;`
+                    );
+                    await polishNap(800);
+                    const placed = await ev(`
+                        const line = within(turnOf(${JSON.stringify(prompt)}), "[data-chat-turn-fold]")[0] ?? null;
+                        const sr = scroller.getBoundingClientRect();
+                        return {
+                            line: line != null,
+                            offset: line == null ? null : Math.round(line.getBoundingClientRect().top - sr.top),
+                            distance: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight),
+                            height: Math.round(sr.height),
+                        };`);
+                    if (!put || !placed.line || placed.offset == null || Math.abs(placed.offset - LINE_AT_PX) > 6 || placed.distance <= 24) {
+                        rec(`${name}: the long turn's line could not be put ${LINE_AT_PX} px under the top of the view with Chat above its end (the turn, its line or the place was not found)`, false, { put, ...placed });
+                        return;
+                    }
+                    // the press and its frames are one page expression; the shot is asked a moment into it, so it lands mid-motion
+                    // when the spring is still running and just after when it is not
+                    const watching = evAsync(openingBody(prompt, TEXT.answerLong4));
+                    let s;
+                    try {
+                        await polishNap(60);
+                        await h.shot("cdp-shots/chat-calm-work-10-long-fold-opening.png");
+                    } finally {
+                        s = await watching;
+                    }
+                    await polishNap(500);
+                    await h.shot("cdp-shots/chat-calm-work-10-long-fold.png");
+                    const f = s.first;
+                    rec(
+                        `${name}: with the long turn's line ${LINE_AT_PX} px under the top of the view and Chat above its end, the first frame of the press has at least one member with an inline height and at most half of them, and every other member has no client rects; the line's top stays within 2 px in every frame; the members that waited are first drawn starting at or below the bottom of the view; and at the end every member is drawn with no inline height, margin-top, opacity, overflow or display`,
+                        s.found === true && f != null && f.moving >= 1 && f.moving <= s.members / 2 && f.otherShown === 0 && s.drift.line <= 2 &&
+                            s.released != null && s.released.belowBottom >= -1 && s.done === true && s.end.drawn === s.members && s.end.atRest === s.members,
+                        { placed, ...s }
+                    );
+                    if (s.found !== true) {
+                        return;
+                    }
+                    // a second press folds the turn again
+                    await pressLine(prompt);
+                    const again = await until(
+                        `const t = turnOf(${JSON.stringify(prompt)}); const m = within(t, "[data-chat-folded]");
+                        return within(t, "[data-chat-turn-fold]")[0]?.getAttribute("aria-expanded") === "false" && m.length > 0 && m.every((el) => !shown(el));`
+                    );
+                    await polishNap(400);
+                    const after = await foldedTurn(prompt);
+                    rec(
+                        `${name}: a second press folds the turn again: the line reads closed and none of its members has client rects`,
+                        again && after.expanded === "false" && after.members === s.members && after.shown === 0,
+                        { again, ...after }
+                    );
+                });
+
+                // step 11: a turn as long as turn 4 is appended while the agent is idle, and Chat goes to its end and follows it. The
+                // members near the answer move, the first ones wait undrawn and are drawn at once above the view, and the answer
+                // does not move
+                await run("11. a long fold at the end of Chat", async (name) => {
+                    const prompt = P.long;
+                    await AC.setRoster(h, roster(ctx, "idle"));
+                    appendFileSync(ctx.path, longTurnLines(ctx.dir, turnClock(ctx.dir, ctx.base)(EARLIER + 3), P.long, "l9", TEXT.answerLong9).join("\n") + "\n");
+                    const drawn = await until(
+                        `const t = turnOf(${JSON.stringify(prompt)}); const m = within(t, "[data-chat-folded]"); const answer = proseOf(t, TEXT.answerLong9);
+                        return within(t, "[data-chat-turn-fold]").length === 1 && m.length >= ${ROUNDS} && m.every((el) => !shown(el)) && shown(answer) && agentRow(t)?.style.height === "";`
+                    );
+                    await polishNap(1_500);
+                    // to the end of Chat, which then follows it: the pill that brings you back there is gone
+                    await ev(`layer.querySelector("[data-chat-jump]")?.click(); scroller.scrollTop = scroller.scrollHeight; return true;`);
+                    const atEnd = await until(`return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2 && layer.querySelector("[data-chat-jump]") == null;`);
+                    await polishNap(800);
+                    if (!drawn || !atEnd) {
+                        const state = await foldedTurn(prompt);
+                        rec(`${name}: the appended long turn was not drawn folded, or Chat did not reach its end and follow it`, false, { drawn, atEnd, ...state });
+                        return;
+                    }
+                    const s = await evAsync(openingBody(prompt, TEXT.answerLong9));
+                    await polishNap(500);
+                    await h.shot("cdp-shots/chat-calm-work-11-long-fold-at-the-end.png");
+                    const f = s.first;
+                    rec(
+                        `${name}: with a long turn appended at the end and Chat following its end, the first frame of the press has at least one member with an inline height and at most half of them, the last member among them, and the first member has no client rects; the answer's bottom stays within 2 px in every frame; the members that waited are first drawn ending at or above the top of the view; and at the end every member is drawn with no inline height, margin-top, opacity, overflow or display, and Chat is still at its end`,
+                        s.found === true && f != null && f.moving >= 1 && f.moving <= s.members / 2 && f.lastMoving === true && f.firstDrawn === false &&
+                            s.drift.answer <= 2 && s.released != null && s.released.aboveTop <= 1 &&
+                            s.done === true && s.end.drawn === s.members && s.end.atRest === s.members && s.end.distance <= 2,
+                        { drawn, atEnd, ...s }
                     );
                 });
                 return steps;

@@ -776,13 +776,13 @@ export default function (kit) {
                 await shot(h, "9-type-rhythm");
                 const px = (v) => parseFloat(v ?? "");
                 const line = px(got.para?.line);
-                const spacing = px(got.root?.spacing);
-                // -0.01em on a 16px root computes -0.16px, the band's edge: the epsilon keeps float rounding from failing it
-                const EPS = 1e-6;
+                // main's 9cf760ecb: line 1.65 (23.1px at 14px, the band is ±0.2 for float rounding) and no tracking, which
+                // computes as the keyword `normal` (a `0px` would be the same)
+                const noTracking = got.root?.spacing === "normal" || px(got.root?.spacing) === 0;
                 rec(
-                    `${name}: prose computes 14px with line-height 20.7-21.3px (1.5), a reply heading 15px weight 600, [data-chat-conversation] letter-spacing -0.14px (±0.02), a user bubble radius 16px`,
-                    got.para?.size === "14px" && line >= 20.7 && line <= 21.3 && got.heading?.size === "15px" && Number(got.heading?.weight) === 600 &&
-                        Math.abs(spacing + 0.14) <= 0.02 + EPS && got.bubble?.radius === "16px",
+                    `${name}: prose computes 14px with line-height 22.9-23.3px (1.65), a reply heading 15px weight 600, [data-chat-conversation] letter-spacing normal (no tracking), a user bubble radius 16px`,
+                    got.para?.size === "14px" && line >= 22.9 && line <= 23.3 && got.heading?.size === "15px" && Number(got.heading?.weight) === 600 &&
+                        noTracking && got.bubble?.radius === "16px",
                     got
                 );
             });

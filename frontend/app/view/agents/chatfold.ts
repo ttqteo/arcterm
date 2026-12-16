@@ -29,7 +29,7 @@ export interface Fold {
     side: number; // 0 for the turn's first fold; n for the fold after the n-th outside card
     line: string; // part key "<item key>#<p>": the line draws just before this part, in its item
     parts: readonly string[]; // the part keys it folds, in order
-    items: readonly string[]; // whole rows it folds (markers, a /btw, its side-chat link, an agent item every part of which folds, never the line's own item nor the turn's last agent item, which carries the turn's files and boards)
+    items: readonly string[]; // whole rows it folds (markers, a /btw, its side-chat link, an agent item every part of which folds, never the line's own item; the turn's last agent item only when nothing is drawn under it: `drawsUnder`)
     steps: string | null; // the prose part key whose step list draws above the line (lifted), or null
     time: string; // workedFor(...) per spec decision 5
     edits: { adds: number; dels: number } | null; // null when nothing it holds edited
@@ -108,7 +108,10 @@ function foldTime(startAt: number | undefined, stamps: number[], answerAt: numbe
  * under way, and folds nothing; its `turns` entry says so. `placed` is placeStepLists' result, which says what the step list
  * a fold lifts is. `staysOut` says whether a part that is neither prose nor work is a card that stays outside the fold and
  * splits the turn (default: verdict, handoff, docreview, ask and runstart), so the caller can let a runstart that draws no
- * card fold. Every turn with an agent item has a `turns` entry, folded or not.
+ * card fold. `drawsUnder` says whether anything is drawn under a turn's last agent item (its boards, canvas peek and files
+ * line), given every agent part of the turn; it is asked only when that item's parts all fold, and when it says no the item
+ * folds whole, as any middle row does, rather than stay as an empty row with its gap (default: yes, the row stays). Every
+ * turn with an agent item has a `turns` entry, folded or not.
  */
 export function foldTurns(
     items: readonly ChatItem[],
@@ -116,9 +119,11 @@ export function foldTurns(
         live: boolean;
         placed?: ReadonlyMap<string, PlacedSteps | null>;
         staysOut?: (part: AgentPart, partKey: string) => boolean;
+        drawsUnder?: (parts: readonly AgentPart[]) => boolean;
     }
 ): TurnFolds {
     const staysOut = opts.staysOut ?? defaultStaysOut;
+    const drawsUnder = opts.drawsUnder ?? (() => true);
     const folds: Fold[] = [];
     const byPart = new Map<string, Fold>();
     const byItem = new Map<string, Fold>();
@@ -157,7 +162,16 @@ export function foldTurns(
         }
         const opener = opensTurn(items[from]) ? items[from] : null;
         const endRow = agentRows[agentRows.length - 1];
-        for (const fold of foldsOfTurn(items, items[from].key, opener, flat, endRow, staysOut, opts.placed)) {
+        for (const fold of foldsOfTurn(
+            items,
+            items[from].key,
+            opener,
+            flat,
+            endRow,
+            staysOut,
+            drawsUnder,
+            opts.placed
+        )) {
             folds.push(fold);
             fold.parts.forEach((key) => byPart.set(key, fold));
             fold.items.forEach((key) => byItem.set(key, fold));
@@ -175,6 +189,7 @@ function foldsOfTurn(
     flat: readonly Placed[],
     endRow: number,
     staysOut: (part: AgentPart, partKey: string) => boolean,
+    drawsUnder: (parts: readonly AgentPart[]) => boolean,
     placed: ReadonlyMap<string, PlacedSteps | null> | undefined
 ): Fold[] {
     let lastWork = -1;
@@ -259,7 +274,7 @@ function foldsOfTurn(
             side: n,
             line: lineAtPart.key,
             parts: held.map((m) => m.key),
-            items: rowsOf(items, held, lineAtPart.row, endRow, keys),
+            items: rowsOf(items, held, lineAtPart.row, endRow, keys, () => drawsUnder(flat.map((f) => f.part))),
             steps,
             time: foldTime(n === 0 ? sentAt(opener) : undefined, stamps, s === sides.length - 1 ? answerAt : [], works),
             edits: edited ? { adds, dels } : null,
@@ -270,15 +285,18 @@ function foldsOfTurn(
 }
 
 // The whole rows a fold hides: from its first part's row to its last, every agent item all of whose parts fold (not the
-// row that carries the line, nor the turn's last agent item, under which its files, boards and canvas peek are drawn), and
-// the compaction or interruption markers, the /btw and its side-chat link strictly inside (spec decision 1): the same kinds
-// before the span or after it stay in view, as an Interrupted divider that ends the turn does.
+// row that carries the line, nor the turn's last agent item while `drawsUnder` says its files, boards or canvas peek are
+// drawn under it; with nothing under it that row folds whole like any other, so no empty row is left in the column with its
+// gap: the follow-ups spec's decision 1), and the compaction or interruption markers, the /btw and its side-chat link
+// strictly inside (spec decision 1): the same kinds before the span or after it stay in view, as an Interrupted divider
+// that ends the turn does. `drawsUnder` is asked only for that last row, and only when all its parts fold.
 function rowsOf(
     items: readonly ChatItem[],
     held: readonly Placed[],
     lineRow: number,
     endRow: number,
-    keys: ReadonlySet<string>
+    keys: ReadonlySet<string>,
+    drawsUnder: () => boolean
 ): string[] {
     let first = Infinity;
     let last = -Infinity;
@@ -290,7 +308,11 @@ function rowsOf(
     for (let row = first; row <= last; row++) {
         const item = items[row];
         if (item.kind === "agent") {
-            if (row !== lineRow && row !== endRow && item.parts.every((_, p) => keys.has(stepsPartKey(item.key, p)))) {
+            if (
+                row !== lineRow &&
+                item.parts.every((_, p) => keys.has(stepsPartKey(item.key, p))) &&
+                (row !== endRow || !drawsUnder())
+            ) {
                 out.push(item.key);
             }
         } else if (row > first && row < last && hidesInside(item)) {
