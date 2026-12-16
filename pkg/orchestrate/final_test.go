@@ -659,13 +659,55 @@ func TestFinalCommandGetsAFreshOutDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	exit, tail, err := runFinalCommand(context.Background(), t.TempDir(), `test -d "$ARC_FINAL_OUT" && echo "$ARC_FINAL_OUT"`, out, time.Minute, nil)
+	exit, tail, err := runFinalCommand(context.Background(), t.TempDir(), `test -d "$ARC_FINAL_OUT" && echo "$ARC_FINAL_OUT"`, out, nil, time.Minute, nil)
 
 	if err != nil || exit != 0 || tail != out {
 		t.Fatalf("ARC_FINAL_OUT is set to an existing directory, got exit %d tail %q err %v", exit, tail, err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatalf("an earlier attempt's output is cleared, stat err %v", err)
+	}
+}
+
+func TestFinalCommandGetsTheEnvBesideItsOutDir(t *testing.T) {
+	out := filepath.ToSlash(filepath.Join(t.TempDir(), "arc-final", "2"))
+	exit, tail, err := runFinalCommand(context.Background(), t.TempDir(), `echo "$ARC_FINAL_PREV"`, out, []string{"ARC_FINAL_PREV=/rounds/1/shots.json"}, time.Minute, nil)
+	if err != nil || exit != 0 || tail != "/rounds/1/shots.json" {
+		t.Fatalf("the command sees ARC_FINAL_PREV, got exit %d tail %q err %v", exit, tail, err)
+	}
+}
+
+// a fix round's Final runs first what failed in the round before (run e690b339 reran all 55 steps for one)
+func TestPrevFinalManifestIsTheLatestEarlierRoundsManifest(t *testing.T) {
+	root := t.TempDir()
+	outDir := func(r int) string { return filepath.Join(root, fmt.Sprint(r)) }
+	write := func(r int) string {
+		if err := os.MkdirAll(outDir(r), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(outDir(r), shotsManifestName)
+		if err := os.WriteFile(p, []byte("[]"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.ToSlash(p)
+	}
+	if got := prevFinalManifest(outDir, 1); got != "" {
+		t.Fatalf("the first round has no round before, got %q", got)
+	}
+	first := write(1)
+	if got := prevFinalManifest(outDir, 2); got != first {
+		t.Fatalf("round 2 gets round 1's manifest, got %q want %q", got, first)
+	}
+	// round 2 failed its Check and ran no Final: round 3 goes back to round 1's
+	if err := os.MkdirAll(outDir(2), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := prevFinalManifest(outDir, 3); got != first {
+		t.Fatalf("a round with no manifest is passed over, got %q want %q", got, first)
+	}
+	second := write(2)
+	if got := prevFinalManifest(outDir, 3); got != second {
+		t.Fatalf("the latest round before wins, got %q want %q", got, second)
 	}
 }
 

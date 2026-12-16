@@ -126,6 +126,8 @@ describe("buildExtraItems", () => {
         reloadWindow: vi.fn(),
         jarvisHidden: false,
         showJarvis: vi.fn(),
+        openUsage: vi.fn(),
+        openJobs: vi.fn(),
     });
 
     it("offers the chordless modals and one drill row each for themes and open brainstorms", () => {
@@ -135,6 +137,8 @@ describe("buildExtraItems", () => {
             ["cmd:new-study-agent", undefined],
             ["cmd:open-tool", undefined],
             ["cmd:reload-window", undefined],
+            ["cmd:usage-ram", undefined],
+            ["cmd:jobs", undefined],
             ["cmd:theme", "theme"],
             ["cmd:resume-brainstorm", "brainstorm"],
         ]);
@@ -175,6 +179,19 @@ describe("buildExtraItems", () => {
         expect(item).toMatchObject({ title: "Show Jarvis", group: "Global" });
         item?.run();
         expect(d.showJarvis).toHaveBeenCalled();
+    });
+    it("opens the Consumers panel from Usage & RAM and the Jobs popover from Jobs, whatever the width", () => {
+        const d = deps();
+        const items = buildExtraItems(d);
+        const usage = items.find((i) => i.key === "cmd:usage-ram");
+        const jobs = items.find((i) => i.key === "cmd:jobs");
+        expect(usage).toMatchObject({ title: "Usage & RAM", group: "Global" });
+        expect(jobs).toMatchObject({ title: "Jobs", group: "Global" });
+        usage?.run();
+        expect(d.openUsage).toHaveBeenCalledTimes(1);
+        expect(d.openJobs).not.toHaveBeenCalled();
+        jobs?.run();
+        expect(d.openJobs).toHaveBeenCalledTimes(1);
     });
     it("opens the tool picker from Open a tool…", () => {
         const d = deps();
