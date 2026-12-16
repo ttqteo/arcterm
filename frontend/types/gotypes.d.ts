@@ -3561,6 +3561,13 @@ declare global {
         account: string;
     };
 
+    // wshrpc.CommandSetProjectDisplayData
+    type CommandSetProjectDisplayData = {
+        name: string;
+        label: string;
+        group: string;
+    };
+
     // wshrpc.CommandSetRTInfoData
     type CommandSetRTInfoData = {
         oref: ORef;
@@ -6165,6 +6172,8 @@ declare global {
     type ProjectKeywords = {
         path?: string;
         claudeaccount?: string;
+        label?: string;
+        group?: string;
     };
 
     // wshrpc.ProjectWork

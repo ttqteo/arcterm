@@ -36,6 +36,7 @@ and a picture given to a line that is not big.
 ### Added
 
 - Click the command at the top of a background task's quick view to see it whole, wrapped over several lines. Click again to fold it.
+- The project switcher can show a project under a name you choose and file projects under groups: hover a project and press the pencil. The project itself keeps its name, so agents and runs are not touched. <!-- big --> <!-- shot: 1.19.0-project-groups.webp -->
 
 ### Changed
 

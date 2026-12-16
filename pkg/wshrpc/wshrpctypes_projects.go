@@ -9,6 +9,7 @@ type ProjectCommands interface {
 	CreateProjectCommand(ctx context.Context, data CommandCreateProjectData) error
 	DeleteProjectCommand(ctx context.Context, data CommandDeleteProjectData) error
 	SetProjectClaudeAccountCommand(ctx context.Context, data CommandSetProjectClaudeAccountData) error // "" follows the active account
+	SetProjectDisplayCommand(ctx context.Context, data CommandSetProjectDisplayData) error             // the switcher's label and group
 	CreateWorktreeCommand(ctx context.Context, data CommandCreateWorktreeData) (CommandCreateWorktreeRtnData, error)
 	ListBranchesCommand(ctx context.Context, data CommandListBranchesData) (CommandListBranchesRtnData, error)
 	GitChangesCommand(ctx context.Context, data CommandGitChangesData) (*CommandGitChangesRtnData, error)
@@ -33,6 +34,13 @@ type CommandDeleteProjectData struct {
 type CommandSetProjectClaudeAccountData struct {
 	Name    string `json:"name"`
 	Account string `json:"account"` // a claude account id; "" follows the active account
+}
+
+// CommandSetProjectDisplayData sets both fields at once: "" clears one, and a Label equal to Name clears it too.
+type CommandSetProjectDisplayData struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Group string `json:"group"`
 }
 
 type CommandCreateWorktreeData struct {
