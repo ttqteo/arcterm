@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Show earlier leaves the end of a long Chat still** (`chatarrival.ts` `drawnStill`,
+  `chatconversation.tsx`; positions checked in CDP by chat-switch-back, motion not traced; 5e5f24d7b, d4302db4c). In a
+  long Chat read to the end, scroll to the top and press Show earlier a few times, then scroll back down: the rows at
+  the end did not open again on the spring. A turn that ends afterwards still opens on the spring. Open a "Worked"
+  stretch in the top turn and press Show earlier: the stretch stays open on its turn, and the turn stays where it was
+  (the last may move by the stretch's height: the spec's out-of-scope note).
 - [ ] (arcterm) **Focus read: free wheel and a reading band** (`chatfocusreadview.ts`, `focusreadpill.tsx`
   FocusReadBand, branch `fix/focus-read-free-wheel`). Turn on Focus read (Alt+R) in a long Chat and spin the wheel: the
   page scrolls at normal speed, the lit blocks change as they pass the band, and nothing snaps when you stop. The gutter
