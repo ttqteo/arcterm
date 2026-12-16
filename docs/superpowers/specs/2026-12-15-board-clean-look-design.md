@@ -202,6 +202,12 @@ update), and `wsh board set-text --kind` reads it there. TypeScript never maps a
   any was Vietnamese: `withReadableFont` now turns every text in families 1 and 5 to Nunito, and a text the person adds
   starts in it (`currentItemFontFamily`), so a hand-drawn board has one face whatever its language. A restyle to
   hand-drawn still sets Excalifont, which the same pass turns.
+- **Changed again (2026-12-16): the clean face is Shantell Sans too.** The person wanted one face on every board, the
+  hand-written one. Family 9 stays the clean text's family (the restyles and `withReadableFont` tell the styles apart by
+  it); only the file served for Liberation Sans changed: Shantell Sans instanced at Regular and cut to one 60 KB woff2
+  of the latin, latin-ext and vietnamese ranges. Centred in family 9's 1.15 line, its baseline is 0.004 em from where
+  its own metrics would put it. A clean drawing now differs from a hand-drawn one by its shapes (roughness 0, stroke 1,
+  rounded) and the grid layouts, not its letters.
 - Clean styling is applied to the skeletons before they are converted (so text is measured in the clean face when it
   lands); icon holders and their parts, and the parts of a lane board, table or answer box (always clean already), are
   left alone.

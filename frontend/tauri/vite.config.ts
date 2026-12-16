@@ -15,7 +15,7 @@ const outDir = resolve(__dirname, "dist");
 const EXCALIDRAW_FONTS_URL = "/excalidraw/fonts/";
 const excalidrawFontsDir = resolve(fe, "../node_modules/@excalidraw/excalidraw/dist/prod/fonts");
 
-// Some of those files are swapped for others (Nunito for Shantell Sans, Liberation Sans for Be Vietnam Pro): see
+// Some of those files are swapped for others (Nunito and Liberation Sans for Shantell Sans): see
 // excalidrawfonts.ts for which and why.
 // Xiaolai, Excalidraw's hand-drawn Chinese face, is 209 woff2 files and 13 MB: two thirds of everything else the
 // frontend puts in the app. It is left out, and a board's Chinese text draws in the system's CJK font instead.
