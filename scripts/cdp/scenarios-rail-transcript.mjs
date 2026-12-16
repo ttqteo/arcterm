@@ -609,6 +609,8 @@ export default function (kit) {
                     let sp = root?.parentElement;
                     while (sp && !["auto", "scroll"].includes(getComputedStyle(sp).overflowY)) sp = sp.parentElement;
                     const prompts = [...(root?.querySelectorAll("[data-user-prompt]") ?? [])];
+                    // the prompt the first band stands for: the first number of its counter ("32/68" is 32)
+                    const stands = parseInt(s.querySelector("[data-pinned-prompt]")?.querySelector("[data-prompt-counter]")?.textContent ?? "", 10);
                     return {
                         pad: getComputedStyle(s).paddingTop,
                         inBand: !!hit?.closest("[data-pinned-prompt]"),
@@ -619,16 +621,21 @@ export default function (kit) {
                         prompts: prompts.length,
                         above: prompts.filter((p) => p.getBoundingClientRect().bottom < r.top).length,
                         pinnedNodes: s.querySelectorAll("[data-pinned-prompt]").length,
+                        standsFor: Number.isNaN(stands) ? null : stands,
                     };
                 })()`;
                 const covered9 = await polishWaitFor(h, `(${PROBE}).inBand`, 6000);
+                // a jump draws the old prompt's band beside the new one for about 0.43 s: the old one's springPop exit keeps
+                // the props of its last render, so it is invisible after the first part of it, with the padding it had (28px
+                // or 0 by the moment of the jump). Wait for the band that stays: one band, standing for the last prompt above
+                const stayed9 = await polishWaitFor(h, `(() => { const p = ${PROBE}; return p.pinnedNodes === 1 && p.standsFor === p.above; })()`, 6000);
                 await polishNap(300);
                 const probe9 = await h.ev(PROBE);
                 await h.shot("cdp-shots/rail-transcript-tab-padded-band.png");
                 rec(
                     "9. with a 28px top padding on the Transcript's scroller, scrolled mid-transcript, the element 1px below the scroller's top is the pinned prompt's band, which starts at the scroller's top",
-                    covered9 && probe9.pad === PAD_TOP && probe9.inBand && probe9.bandTop != null && Math.abs(probe9.bandTop) <= 1,
-                    JSON.stringify({ covered9, probe9 })
+                    covered9 && stayed9 && probe9.pad === PAD_TOP && probe9.inBand && probe9.pinnedNodes === 1 && probe9.bandTop != null && Math.abs(probe9.bandTop) <= 1,
+                    JSON.stringify({ covered9, stayed9, probe9 })
                 );
 
                 // 10. a jump to a compaction marker (the padding still on) leaves it just below the band, not under it
