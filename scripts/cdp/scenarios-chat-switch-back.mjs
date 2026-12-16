@@ -12,9 +12,10 @@
 // turn drawn (its "Worked for" line, then the stretch's own line) and presses Show earlier once more, which loads 10
 // whole turns (Questions 6 to 15): the turn that headed the view stays where it was, and the stretch the reader opened
 // is still open, in the same nodes and the same turn, with no other stretch reading open; step 7 presses Show earlier
-// at the top while the stretch of the first turn drawn (Question 6) is still springing open, and moves the view 120 px
-// while the lines are read: the last 5 turns come in (Questions 1 to 5, the start of the file), the turn that headed the
-// view is where that scroll left it, and the two stretches the reader opened read open.
+// at the top while the stretch of the first turn drawn (Question 6) is still springing open, and scrolls the view 20 px
+// six times, the first in the press's own task and one on each of the next five frames (120 px in all, whether or not
+// the lines have landed): the last 5 turns come in (Questions 1 to 5, the start of the file), the turn that headed the
+// view is where those scrolls left it, and the two stretches the reader opened read open.
 // The unread count is set on the page's atom while the agent is off screen. Nothing runs and nothing is written into
 // ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap).
@@ -30,7 +31,9 @@ const SHORT = "switch back short";
 const TURNS = 100; // 100 so that step 6's press loads 10 whole turns (from Question 16) and step 7's reaches Question 1
 const TOOLS = 28; // tool calls per turn: ~58 lines a turn, so the 2,000 kept lines hold ~34 turns
 const PRESSES = 6; // Show earlier presses: 10 turns each, past what the kept lines hold
-const SCROLL_PX = 120; // step 7's scroll while the earlier lines are read
+const SCROLL_STEP_PX = 20; // step 7's scroll while the earlier lines are read: this much, six times (SCROLLS)
+const SCROLLS = 6; // the first in the press's own task, the other five on the next five animation frames
+const SCROLLED_MIN_PX = 100; // what step 7 must have moved in all (6 x 20 = 120 less what a scroller may not give)
 const WAIT_MS = 20_000;
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
@@ -147,9 +150,14 @@ const stretchNodes = (id, n) => `(() => {
 
 // Step 7's presses in one page expression, so the frames are counted where they happen: turn n's stretch line is pressed
 // (its box springs open), two frames later the top of Question q's row and the box's height are read, Show earlier is
-// pressed, and on the next frame the scroller is moved down by SCROLL_PX and by how much it moved is read, with the number
-// of items drawn at the press and at the scroll (it is a scroll while the lines are read only if they land after it: the
-// two counts are the same). `missing` names what is not drawn
+// pressed and the scroller is moved down by SCROLL_STEP_PX in that same task, and then by as much again on each of the
+// next SCROLLS - 1 animation frames, whether or not the lines have landed. Each move is read around its own write (what
+// the scroller gave, which is the sum `scrolled` of them), with the number of items drawn at the press and at each scroll:
+// the first scroll is made in the press's own task, so it is always a scroll while the lines are read (the two counts are
+// the same), and where the count goes up says where the lines landed. Why every frame: a `scroll` event comes a frame
+// after the scroll, so a hold that notes the place on that event is a frame old, and the last scroll before the lines are
+// drawn is the one it undoes. Scrolling on every frame makes some scroll the last before the draw, wherever the draw falls.
+// `missing` names what is not drawn
 const pressOpeningThenScroll = (id, n, q) => `(async () => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
     // one frame; a page that draws none for a second goes on anyway, as chat-calm-work's does
@@ -188,16 +196,28 @@ const pressOpeningThenScroll = (id, n, q) => `(async () => {
     const earlier = layer.querySelector("[data-chat-earlier]");
     if (earlier == null) return { missing: "the Show earlier button, after the stretch's line was pressed" };
     const itemsAtPress = items().length;
+    const moves = [];
+    const itemsAtScrolls = [];
+    // one scroll: how far the scroller moved (read around the write) and how many items were drawn by then
+    const scrollOnce = () => {
+        const from = scroller.scrollTop;
+        scroller.scrollTop = from + ${SCROLL_STEP_PX};
+        moves.push(Math.round((scroller.scrollTop - from) * 10) / 10);
+        itemsAtScrolls.push(items().length);
+    };
     earlier.click();
-    await frame();
-    const from = scroller.scrollTop;
-    scroller.scrollTop = from + ${SCROLL_PX};
+    scrollOnce();
+    for (let k = 1; k < ${SCROLLS}; k++) {
+        await frame();
+        scrollOnce();
+    }
     return {
         topAtPress,
         stretchAtPress,
-        scrolled: Math.round((scroller.scrollTop - from) * 10) / 10,
+        scrolled: Math.round(moves.reduce((sum, m) => sum + m, 0) * 10) / 10,
+        moves,
         itemsAtPress,
-        itemsAtScroll: items().length,
+        itemsAtScrolls,
     };
 })()`;
 
@@ -546,11 +566,16 @@ export default function (kit) {
                     );
                 });
 
-                // Show earlier pressed while a stretch is still springing open, and the view moved while the lines are read:
-                // the place the press notes is noted again at the scroll, so the reader's own scroll stands, and a stretch
-                // that opens meanwhile (above or below what is in view) is not taken for lines drawn in front. After step 6
-                // the window starts on Question 6, with 5 turns above it unread: this press reaches the start of the file
-                await run("7. Show earlier pressed while a stretch is still opening, and the view scrolled while the lines are read", async (name) => {
+                // Show earlier pressed while a stretch is still springing open, and the view scrolled on every frame while the lines
+                // are read: the place the press notes is noted again as the items are drawn, so the reader's own scroll stands,
+                // and a stretch that opens meanwhile (above or below what is in view) is not taken for lines drawn in front.
+                // The scrolls are SCROLL_STEP_PX each, the first in the press's own task and one on each of the next five
+                // frames, with no wait for the lines: a `scroll` event comes a frame after the scroll, so the last scroll
+                // before the draw is the one a hold that noted the place on the event would undo, and scrolling on every
+                // frame makes some scroll that one wherever the draw falls (a single scroll a frame after the press tests it
+                // only when the lines happen to land in the next frame). After step 6 the window starts on Question 6, with
+                // 5 turns above it unread: this press reaches the start of the file
+                await run("7. Show earlier pressed while a stretch is still opening, and the view scrolled on every frame while the lines are read", async (name) => {
                     if (openedTurn == null) {
                         rec(name, false, "step 6 opened no stretch, so there is no second open stretch to find after this press");
                         return;
@@ -593,13 +618,14 @@ export default function (kit) {
                     const openAfter = turns.filter((t) => t.stretchOpen).map((t) => t.turn);
                     const expected = pressed.topAtPress - pressed.scrolled;
                     // a scroll made after the lines were drawn tests nothing the earlier steps do not: the same count of items
-                    // at the scroll as at the press says it was made while they were still being read
-                    const whileRead = pressed.itemsAtScroll === pressed.itemsAtPress;
+                    // at the first scroll (made in the press's own task) as at the press says that one was made while the
+                    // lines were still being read. The counts at the other five say where they landed
+                    const whileRead = pressed.itemsAtScrolls[0] === pressed.itemsAtPress;
                     await h.shot("cdp-shots/chat-switch-back-7-opening-and-scrolled.png");
                     rec(
-                        `${name}: the press reaches the start of the file (Question 1 drawn, no Show earlier), the turn that headed the view (Question ${head}) stands where the ${pressed.scrolled} px scroll left it (under 3 px), made while the lines were still being read, and the stretches of Turn ${head} (opening at the press) and Turn ${n} (opened in step 6) read open and shown, with no other open`,
+                        `${name}: the press reaches the start of the file (Question 1 drawn, no Show earlier), the turn that headed the view (Question ${head}) stands where the ${pressed.scrolled} px of scrolls (${SCROLLS} of ${SCROLL_STEP_PX}, the first in the press's own task and one on each of the next ${SCROLLS - 1} frames) left it (under 3 px), the first made while the lines were still being read, and the stretches of Turn ${head} (opening at the press) and Turn ${n} (opened in step 6) read open and shown, with no other open`,
                         whileRead &&
-                            pressed.scrolled > 0 &&
+                            pressed.scrolled >= SCROLLED_MIN_PX &&
                             topAfter != null &&
                             Math.abs(topAfter - expected) < 3 &&
                             mine != null &&
@@ -620,11 +646,13 @@ export default function (kit) {
                             topAfter,
                             expected,
                             scrolled: pressed.scrolled,
+                            moves: pressed.moves,
                             stretchAtPress: pressed.stretchAtPress,
                             stretchAtEnd: mine?.stretchHeight ?? null,
                             whileRead,
                             itemsAtPress: pressed.itemsAtPress,
-                            itemsAtScroll: pressed.itemsAtScroll,
+                            // the items drawn at each of the six scrolls: where the count goes up is where the lines landed
+                            itemsAtScrolls: pressed.itemsAtScrolls,
                             itemsAtEnd: after.items,
                             firstQuestion: after.firstQuestion,
                             earlier: after.earlier,

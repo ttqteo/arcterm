@@ -232,6 +232,11 @@ export default function (kit) {
             console.error(`chat-judge: the shot ${name} failed: ${e?.message ?? e}`);
         }
     }
+    // The pointer to the window's top left corner, over nothing. The app's title tip takes the `title` off the element
+    // under the pointer (titletiphost.tsx), and a scenario that ran before this one (study-chat) leaves the pointer where
+    // the first chip is drawn: step 4 reads that chip's `title` and got "". So the arrange puts the pointer aside before
+    // the fixture's tab is drawn, and the steps that hover a line's name use it to leave it.
+    const pointerAside = (h) => h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
 
     // --- the RPC mock -----------------------------------------------------------------------------------------------
 
@@ -338,6 +343,9 @@ export default function (kit) {
                 await h.ev(`localStorage.removeItem("agent.chatmode")`);
                 if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
                 await h.goto("agent");
+
+                at = "putting the pointer aside";
+                await pointerAside(h);
 
                 at = "making the tab";
                 ctx.tab = await makeTab(h, ctx, { label: NAME });
@@ -583,7 +591,7 @@ export default function (kit) {
                 await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
                 return true;
             }
-            const leaveName = () => h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
+            const leaveName = () => pointerAside(h);
 
             // 6. under the question message (the last one) the light mark is a card: a small head "Gợi ý · haiku, chỉ đọc
             // reply" with the magnifier icon, the light pick, the reason written out (no hover hint), Đọc code rồi chọn as its
