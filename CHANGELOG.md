@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.
+- A small command such as `sed -n 1,60p` no longer waits in the job queue because one run in another project read
+  heavy: where its own runs stayed under 0.5 GB, it runs at once.
 
 ## 1.18.33 — 2026-12-16
 

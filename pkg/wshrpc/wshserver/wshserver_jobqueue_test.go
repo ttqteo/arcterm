@@ -590,6 +590,40 @@ func TestJobSlotMeasuredLightProgramStaysLight(t *testing.T) {
 	}
 }
 
+// a pattern learned from one bad reading in another project runs at once where its own runs stayed light, and
+// queues again once a run here reads past jobpeaks.LightPeak
+func TestJobSlotLearnedPatternLightHereRunsAtOnce(t *testing.T) {
+	q := installQueue(t, 4)
+	store := installPeaks(t)
+	thesis, arc := repoAt(t), repoAt(t)
+	store.Record("sed 1,60p", thesis, false, 11*testGB)
+	store.Record("sed 1,60p", arc, false, 10<<20)
+
+	ch := openJobSlotIn(context.Background(), "sed -n 1,60p frontend/app/x.ts", blockWithCwd(t, arc))
+	requireRun(t, nextSlotUpdate(t, ch))
+	requireStreamClosed(t, ch)
+	if n := len(q.Snapshot().Jobs); n != 0 {
+		t.Fatalf("%d jobs queued for a sed that ran light here", n)
+	}
+
+	// still a slot where it read heavy, and where it never ran
+	if job := holdJobSlot(t, q, "sed -n 1,60p x.tex", blockWithCwd(t, thesis)); job.Name != "sed 1,60p" {
+		t.Fatalf("job in the heavy project = %+v, want sed 1,60p", job)
+	}
+}
+
+func TestJobSlotLearnedPatternQueuesAfterAHeavyRunHere(t *testing.T) {
+	q := installQueue(t, 4)
+	store := installPeaks(t)
+	thesis, arc := repoAt(t), repoAt(t)
+	store.Record("sed 1,60p", thesis, false, 11*testGB)
+	store.Record("sed 1,60p", arc, false, 10<<20)
+	store.Record("sed 1,60p", arc, false, jobpeaks.LightPeak+1)
+	if job := holdJobSlot(t, q, "sed -n 1,60p x.ts", blockWithCwd(t, arc)); job.Name != "sed 1,60p" || !job.Basis.Measured {
+		t.Fatalf("job = %+v, want sed 1,60p measured here", job)
+	}
+}
+
 // commands that never reached wavesrv come with the next request and count, whatever that request is
 func TestJobSlotCountsTheMissedItCarries(t *testing.T) {
 	q := installQueue(t, 1)

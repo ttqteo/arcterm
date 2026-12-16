@@ -332,6 +332,34 @@ func TestRecordUnknownPatternStaysWhileAnyProjectIsHeavy(t *testing.T) {
 	}
 }
 
+// a learned pattern is light in a project whose kept runs all stayed under LightPeak, never where it has no runs, ran
+// heavy, or is a table job
+func TestLightHere(t *testing.T) {
+	s := newEnv(t).open()
+	s.Record("sed 1,60p", "/thesis", false, 11*gb)
+	s.Record("sed 1,60p", "/arc", false, 10*mb)
+	s.Record("sed 1,60p", "/mid", false, 10*mb)
+	s.Record("sed 1,60p", "/mid", false, LightPeak) // at the line is not under it
+	s.Record("task check:ts", "/arc", true, 100*mb)
+	for _, c := range []struct {
+		pattern, project string
+		want             bool
+	}{
+		{"sed 1,60p", "/arc", true},
+		{"sed 1,60p", "/thesis", false},
+		{"sed 1,60p", "/mid", false},
+		{"sed 1,60p", "/never", false},
+		{"task check:ts", "/arc", false},
+	} {
+		if got := s.LightHere(c.pattern, c.project); got != c.want {
+			t.Errorf("LightHere(%q, %q) = %v, want %v", c.pattern, c.project, got, c.want)
+		}
+	}
+	if (*Store)(nil).LightHere("sed 1,60p", "/arc") {
+		t.Error("a nil store called a pattern light")
+	}
+}
+
 func TestRecordKnownRunIsAlwaysKept(t *testing.T) {
 	e := newEnv(t)
 	s := e.open()
