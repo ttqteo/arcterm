@@ -45368,6 +45368,20 @@ const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
 const CAPACITY_HOT_CPU_CHIP = "1 GB free·95% CPU";
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
 
+// The app bar draws the Jobs chip and the usage button (the RAM chip and plan meters in it) only from 1536 CSS px
+// (app-bar.tsx WIDE_ONLY); below that they are hidden and a warning chip stands in (app-bar-narrow). verify.mjs's
+// 1600px window is about 1454 CSS px at the app's 1.1 zoom (chrome.ts DefaultZoom), so a scenario about those chips, or
+// one that opens a panel from them, first widens the window to 1600 CSS px, whatever the zoom: the chip is then on
+// screen to click, and the panel hangs from it. verify.mjs puts its own viewport back after each scenario.
+const APP_BAR_CHIPS_WIDTH = 1600;
+async function widenForAppBarChips(h) {
+    const base = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
+    await h.cdp("Emulation.setDeviceMetricsOverride", base);
+    const css = await h.ev("window.innerWidth");
+    await h.cdp("Emulation.setDeviceMetricsOverride", { ...base, width: Math.ceil(APP_BAR_CHIPS_WIDTH * (base.width / css)) });
+    await polishNap(300);
+}
+
 // Answers getworkercapacity with `reading` from the page, through RpcApi's mock client (installAhMock's pattern),
 // and passes every other command to what was there. Writing workerCapacityAtom would not hold: globalStore is
 // not on window, and the 5 s poll would overwrite it; the mock is what the poll itself reads. A reload drops it,
@@ -45414,6 +45428,8 @@ const workerCapacity = {
         return {};
     },
     async assert(h) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
@@ -45696,6 +45712,8 @@ const consumersPopover = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
@@ -46168,6 +46186,8 @@ const consumersClosePicked = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const closed = () => h.ev(`window.${CP_CLOSE_KEY}?.calls ?? []`);
@@ -46443,6 +46463,8 @@ const agentSleep = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
@@ -57973,6 +57995,8 @@ const machineServers = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
@@ -58808,14 +58832,61 @@ const capacityWarn = {
 // dev hooks in harnessupdatestore.ts stand in a newer release for claude, each update state, and an empty install list.
 // The app bar at a 1000px window: every part fits inside it, so the window's own buttons stay on screen. On 2026-11-05
 // the usage meters (5h and wk bars, the countdown) pushed Close past the right edge and "All projects" wrapped onto two
-// lines. Below 1536px the meters keep their label and percent only (usagemeters.tsx). On 2026-12-16 a 1366px window (1242
-// CSS px at the app's 1.1 zoom) lost Close again and the search shrank to its chip: the bar went compact only below
-// 1200px. So the widths between are walked too, in CSS px (the page's own width, the zoom taken out), with a saved plan
-// reading so the meters draw.
+// lines. On 2026-12-16 a 1366px window (1242 CSS px at the app's 1.1 zoom) lost Close again and the search shrank to its
+// chip: the bar went compact only below 1200px. So the widths between are walked too, in CSS px (the page's own width,
+// the zoom taken out), with a saved plan reading so the meters draw where the bar has them.
+// The compact bar (spec 2026-12-16-compact-cockpit-design.md): below 1536px the Jobs chip and the usage button are not
+// drawn, and one warning chip stands in only at the red level. The readings are pinned, so the machine's own state
+// cannot raise a warning: a calm capacity, no Resource Manager reading, and a queue with one job running so the Jobs
+// chip has something to draw in a wide window. The saved plan reading is amber (80%), which raises none either.
 const APP_BAR_NARROW = { width: 1000, height: 950, deviceScaleFactor: 1, mobile: false };
 const APP_BAR_WIDTHS = [1200, 1242, 1366, 1535, 1536];
 // the search keeps at least its icon and a few words
 const APP_BAR_SEARCH_MIN = 150;
+// CSS px: a narrow window, as the person's (1370px at the 1.1 zoom), and a wide one
+const APP_BAR_COMPACT = 1240;
+const APP_BAR_WIDE = 1600;
+// a queue with one job running, and the same with a job queued past the 5-minute warning (jobqueue.ts LONG_WAIT_MS)
+const appBarQueue = (now, waiting) => ({
+    slots: 1,
+    mode: "auto",
+    jobs: [
+        { id: "cdp-run", name: "task build", bytes: 2 ** 30, queuedts: now, startedts: now, running: true },
+        ...(waiting ? [{ id: "cdp-wait", name: "task check:ts", bytes: 2 ** 30, queuedts: now - 6.5 * 60_000 }] : []),
+    ],
+});
+// what the bar draws, in the page: which status chip shows (getClientRects is empty for one CSS hides), the warning
+// chip's kind and text, and whether every button ends inside the window
+const APP_BAR_STATUS = `(() => {
+    const bar = document.querySelector("[data-app-bar]");
+    if (!bar) return null;
+    const shown = (sel) => { const el = bar.querySelector(sel); return el != null && el.getClientRects().length > 0; };
+    const alert = bar.querySelector("[data-app-alert]");
+    const rights = [...bar.querySelectorAll("button")].filter((b) => b.getClientRects().length > 0).map((b) => b.getBoundingClientRect().right);
+    // the plan meters' percents, drawn or not: the quota poll may put the account's own reading over the saved one
+    const pcts = [...(bar.querySelector("[data-usage-meters]")?.textContent ?? "").matchAll(/(\\d+)%/g)].map((m) => Number(m[1]));
+    return {
+        width: window.innerWidth,
+        overflow: bar.scrollWidth - bar.clientWidth,
+        lastRight: Math.round(Math.max(...rights)),
+        jobs: shown("[data-job-queue-chip]"),
+        jobsWarn: bar.querySelector("[data-job-queue-warn]") != null,
+        usage: shown("[data-app-usage]"),
+        hotUsage: pcts.some((p) => p > 85),
+        alert: alert != null && alert.getClientRects().length > 0 ? alert.getAttribute("data-app-alert") : null,
+        alertText: alert ? alert.textContent.replace(/\\s+/g, " ").trim() : null,
+        alertWarns: alert ? alert.querySelector(".text-warning") != null : false,
+    };
+})()`;
+// where an open panel hangs (the Consumers panel or the Jobs popover), against the app bar's bottom and the window's
+// right edge
+const appBarPanelAt = (sel) => `(() => {
+    const p = document.querySelector(${JSON.stringify(sel)});
+    const bar = document.querySelector("[data-app-bar]");
+    if (!p || !bar) return null;
+    const r = p.getBoundingClientRect();
+    return { top: Math.round(r.top), right: Math.round(window.innerWidth - r.right), barBottom: Math.round(bar.getBoundingClientRect().bottom) };
+})()`;
 const appBarNarrow = {
     name: "app-bar-narrow",
     surface: "agent",
@@ -58839,11 +58910,25 @@ const appBarNarrow = {
         return { prevRate };
     },
     async teardown(h, ctx) {
+        // the pinned readings go with the reload too; these first, in case the reload fails
+        await removeCapacityMock(h).catch(() => {});
+        await h.ev(`window.__resmonFixture?.clear()`).catch(() => {});
         await h.ev(restoreStorageKey("wave:ratelimits", ctx.prevRate));
         await ahReload(h);
     },
     async assert(h) {
         const steps = [];
+        // the calm readings (APP_BAR_NARROW's comment), pinned before anything is measured; the capacity mock answers
+        // from the next poll on, so wait until its reading is the one drawn
+        const pinned = await h.ev(`typeof window.__resmonFixture?.set === "function" && typeof window.__jobQueueInject === "function"`);
+        const mocked = await installCapacityMock(h, CAPACITY_FULL);
+        await h.ev(`window.__resmonFixture?.set(null)`);
+        await h.ev(`window.__jobQueueInject?.(${JSON.stringify(appBarQueue(Date.now(), false))})`);
+        const calmCapacity = await polishWaitFor(
+            h,
+            `(document.querySelector("[data-worker-capacity]")?.textContent ?? "").includes(${JSON.stringify(CAPACITY_FULL_CHIP)})`,
+            8000
+        );
         // the goto after arrange may have re-laid the bar: let it settle at the narrow width
         await h.ev(`new Promise((r) => setTimeout(r, 600))`);
         const bar = await h.ev(`(() => {
@@ -58852,7 +58937,6 @@ const appBarNarrow = {
             const right = (el) => Math.round(el.getBoundingClientRect().right);
             const left = bar.firstElementChild;
             const close = bar.querySelector('button[aria-label="Close"]');
-            const meters = bar.querySelector("[data-usage-meters]");
             return {
                 width: window.innerWidth,
                 overflow: bar.scrollWidth - bar.clientWidth,
@@ -58860,8 +58944,6 @@ const appBarNarrow = {
                 closeRight: close ? right(close) : null,
                 leftH: Math.round(left.getBoundingClientRect().height),
                 leftText: left.textContent.replace(/\\s+/g, " ").trim(),
-                meters: meters ? meters.textContent.replace(/\\s+/g, " ").trim() : null,
-                bars: meters ? [...meters.querySelectorAll("[data-usage-bar]")].filter((e) => e.offsetParent != null).length : null,
             };
         })()`);
         await h.shot("cdp-shots/app-bar-narrow.png");
@@ -58876,11 +58958,6 @@ const appBarNarrow = {
             ok: bar != null && bar.leftH <= 32,
             detail: JSON.stringify({ leftH: bar?.leftH, leftText: bar?.leftText }),
         });
-        steps.push({
-            step: "the usage meters, when there are any, show no bar at this width (label and percent only)",
-            ok: bar != null && (bar.meters == null || bar.bars === 0),
-            detail: JSON.stringify({ meters: bar?.meters, bars: bar?.bars }),
-        });
         const walked = [];
         // the app's zoom: the override is in window px, the bar's breakpoints in CSS px
         const zoom = APP_BAR_NARROW.width / bar.width;
@@ -58891,28 +58968,129 @@ const appBarNarrow = {
                 await h.ev(`(() => {
                     const bar = document.querySelector("[data-app-bar]");
                     const search = bar.querySelector("[data-xmas-post]");
-                    const meters = bar.querySelector("[data-usage-meters]");
+                    const usage = bar.querySelector("[data-app-usage]");
                     return {
                         width: window.innerWidth,
                         overflow: bar.scrollWidth - bar.clientWidth,
                         lastRight: Math.round(Math.max(...[...bar.querySelectorAll("button")].map((b) => b.getBoundingClientRect().right))),
                         search: Math.round(search.getBoundingClientRect().width),
                         searchSpill: search.scrollWidth - search.clientWidth,
-                        meters: meters ? meters.textContent.replace(/\\s+/g, " ").trim() : null,
+                        usage: usage != null && usage.getClientRects().length > 0,
                     };
                 })()`)
             );
             if (width === 1242) await h.shot("cdp-shots/app-bar-1242.png");
         }
         steps.push({
-            step: "from 1200 to 1536 CSS px, with the plan meters drawn, every button ends inside the window",
-            ok: walked.every((w) => w.meters != null && w.overflow <= 0 && w.lastRight <= w.width),
+            step: "from 1200 to 1536 CSS px every button ends inside the window, and the usage button, plan meters and all, draws only from 1536",
+            ok: walked.every((w) => w.overflow <= 0 && w.lastRight <= w.width && w.usage === (w.width >= 1536)),
             detail: JSON.stringify(walked),
         });
         steps.push({
             step: `at those widths the search keeps ${APP_BAR_SEARCH_MIN}px or more and nothing spills out of it`,
             ok: walked.every((w) => w.search >= APP_BAR_SEARCH_MIN && w.searchSpill <= 0),
             detail: JSON.stringify(walked.map((w) => [w.width, w.search, w.searchSpill])),
+        });
+
+        // --- the compact bar: one warning chip, only at the red level ---
+        const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
+        const setWidth = async (width) => {
+            await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
+            await settle(400);
+        };
+        const inject = (waiting) => h.ev(`window.__jobQueueInject?.(${JSON.stringify(appBarQueue(Date.now(), waiting))})`);
+        await setWidth(APP_BAR_COMPACT);
+        const calm = await h.ev(APP_BAR_STATUS);
+        // only the account's own plan reading is out of the scenario's hands: past 85% it rightly shows the chip
+        const calmAlert = (s) => (s.hotUsage ? "usage" : null);
+        steps.push({
+            step: `at ${APP_BAR_COMPACT} CSS px, with nothing at the red level, the bar draws neither the Jobs chip nor the usage button, and no warning chip`,
+            ok: pinned === true && calmCapacity && calm != null && !calm.jobs && !calm.usage && calm.alert === calmAlert(calm),
+            detail: JSON.stringify({ pinned, mocked, calmCapacity, calm }),
+        });
+
+        // a job queued past 5 minutes: the job queue warns; the chip folds open on the spring, so it is read once it settled
+        await inject(true);
+        await settle(900);
+        const warned = await h.ev(APP_BAR_STATUS);
+        await h.shot("cdp-shots/app-bar-narrow-warning.png");
+        steps.push({
+            step: "a job waiting past 5 minutes shows one warning chip, 'Jobs waiting 6m' in the warning tone, and every button still ends inside the window",
+            ok:
+                warned != null &&
+                warned.alert === "jobs" &&
+                warned.alertText === "Jobs waiting 6m" &&
+                warned.alertWarns &&
+                !warned.jobs &&
+                !warned.usage &&
+                warned.overflow <= 0 &&
+                warned.lastRight <= warned.width,
+            detail: JSON.stringify(warned),
+        });
+
+        await h.ev(`document.querySelector("[data-app-alert]")?.click()`);
+        const jobsOpen = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, 2000);
+        const jobsFromChip = await h.ev(appBarPanelAt("[data-job-queue-panel]"));
+        steps.push({
+            step: "a click on the warning chip opens the Jobs popover, under the bar",
+            ok: jobsOpen && jobsFromChip != null && jobsFromChip.top >= jobsFromChip.barBottom,
+            detail: JSON.stringify({ jobsOpen, jobsFromChip }),
+        });
+        await h.ev(PEEKS_ESC);
+        const jobsClosed = await polishWaitFor(h, `!document.querySelector("[data-job-queue-panel]")`, 2000);
+
+        // the warning clears: the chip folds away
+        await inject(false);
+        await settle(900);
+        const cleared = await h.ev(APP_BAR_STATUS);
+        steps.push({
+            step: "once the job starts the warning chip goes, and the bar is back to its calm state",
+            ok: jobsClosed && cleared != null && cleared.alert === calmAlert(cleared) && !cleared.jobs && !cleared.usage,
+            detail: JSON.stringify({ jobsClosed, cleared }),
+        });
+
+        // the palette reaches both panels with no chip on screen: they hang from the bar's right end. The row is clicked by
+        // its key, so another row ranked above it for the query cannot run instead
+        const fromPalette = async (query, key, panel) => {
+            if (!(await openPalette(h))) return { opened: false };
+            await h.ev(setInputExpr(PALETTE_INPUT, query));
+            const row = `${PALETTE}?.querySelector('button[data-palette-key="${key}"]')`;
+            const listed = await polishWaitFor(h, `!!${row}`, 3000);
+            await h.ev(`${row}?.click()`);
+            const open = await polishWaitFor(h, `!!document.querySelector(${JSON.stringify(panel)})`, 2000);
+            await settle(400);
+            const at = await h.ev(appBarPanelAt(panel));
+            return { opened: true, listed, open, at };
+        };
+        const hangsAtBarEnd = (r) => r.open && r.at != null && r.at.top >= r.at.barBottom && r.at.top <= r.at.barBottom + 16 && r.at.right <= 24;
+        const usageRun = await fromPalette("Usage & RAM", "cmd:usage-ram", "[data-consumers-panel]");
+        await h.shot("cdp-shots/app-bar-narrow-palette-usage.png");
+        steps.push({
+            step: "the palette's Usage & RAM opens the Consumers panel at the right end of the app bar, just under it",
+            ok: hangsAtBarEnd(usageRun),
+            detail: JSON.stringify(usageRun),
+        });
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-consumers-panel]")`, 2000);
+        const jobsRun = await fromPalette("Jobs", "cmd:jobs", "[data-job-queue-panel]");
+        steps.push({
+            step: "the palette's Jobs opens the Jobs popover at the right end of the app bar, just under it",
+            ok: hangsAtBarEnd(jobsRun),
+            detail: JSON.stringify(jobsRun),
+        });
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-job-queue-panel]")`, 2000);
+
+        // a wide window keeps the bar as it was, even while a job warns
+        await inject(true);
+        await setWidth(APP_BAR_WIDE);
+        await settle(500);
+        const wide = await h.ev(APP_BAR_STATUS);
+        await h.shot("cdp-shots/app-bar-wide.png");
+        steps.push({
+            step: `at ${APP_BAR_WIDE} CSS px both the Jobs chip (in its warning tone) and the usage button draw as before, and no warning chip does`,
+            ok: wide != null && wide.jobs && wide.jobsWarn && wide.usage && wide.alert == null && wide.overflow <= 0,
+            detail: JSON.stringify(wide),
         });
         return steps;
     },
@@ -63052,6 +63230,8 @@ const jobqueueChip = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
@@ -64403,6 +64583,8 @@ const jobqueueMeasured = {
         return {};
     },
     async assert(h) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const hooked = await h.ev(`typeof window.__jobQueueInject === "function"`);
@@ -70994,6 +71176,7 @@ const RT_KIT = {
     waveService,
     polishWaitFor,
     polishNap,
+    widenForAppBarChips,
     openRailTerminal,
     ahReload,
     waitForProjectInConfig,

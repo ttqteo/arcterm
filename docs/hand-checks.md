@@ -25,6 +25,14 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **A calmer app bar in a narrow window** (`app-bar.tsx`, `compactalertchip.tsx`, `compactalert.ts`;
+  the CDP scenario `app-bar-narrow` checks the end states, written in an Arc run that ran no CDP, so never run yet).
+  In a window under 1536 CSS px (about 1690px at the 1.1 zoom), the Jobs chip and the usage button are gone and nothing
+  stands in while all is well. Let a heavy job wait past 5 minutes (or free RAM drop under 512 MB): "▲ Jobs waiting 6m"
+  folds open left of New on the spring, New and Sidecar sliding aside rather than jumping; once the job starts it folds
+  shut the same way. Drag the window's edge across 1536 with the chip up: the chips and the warning swap at once, with no
+  fold. Ctrl+P, Usage & RAM and Jobs open their panels under the bar's right end. With either panel open from its chip in
+  a wide window, narrow the window past 1536: the panel stays put instead of jumping to the top left.
 - [ ] (arcterm) **Focus read: free wheel and a reading band** (`chatfocusreadview.ts`, `focusreadpill.tsx`
   FocusReadBand, branch `fix/focus-read-free-wheel`). Turn on Focus read (Alt+R) in a long Chat and spin the wheel: the
   page scrolls at normal speed, the lit blocks change as they pass the band, and nothing snaps when you stop. The gutter
