@@ -137,6 +137,24 @@ export function progressManifest(results, shotsByScenario, { running, pending = 
     return entries;
 }
 
+// The scenarios a shots.json manifest marks failed: any step failed, the scenario threw, or it was running when the run
+// stopped. One that was not reached failed nothing. A manifest that is not a list names none.
+export function failedScenarios(manifest) {
+    if (!Array.isArray(manifest)) return [];
+    return manifest.filter((s) => (s?.steps ?? []).some((st) => st?.state === "fail")).map((s) => s.name);
+}
+
+// scenarios with those named in first moved to the front, each group in the order it had
+export function failedFirst(scenarios, first) {
+    const set = new Set(first);
+    return [...scenarios.filter((s) => set.has(s.name)), ...scenarios.filter((s) => !set.has(s.name))];
+}
+
+// the not-reached detail of the scenarios a failed-first run left: those that failed last round failed again
+export function failedAgainReason(names) {
+    return `${names.join(", ")} failed again, as in the last round, so the rest were not run`;
+}
+
 // a stuck wsh (wavesrv hung) must not hold a verification run: past this the report is given up on and logged
 const REPORT_TIMEOUT_MS = 10_000;
 
