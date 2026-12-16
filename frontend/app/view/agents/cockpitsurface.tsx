@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { useWideWindow } from "@/app/cockpit/widewindow";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, useSetAtom, type PrimitiveAtom } from "jotai";
@@ -77,6 +78,7 @@ import { CockpitRail } from "./cockpitrail";
 import { useRailEvents, useRailTracking } from "./cockpiteventsrail";
 import { footerEvent } from "./cockpitevents";
 import { HintsBar } from "./cockpithelp";
+import { OfficeBar } from "./officebar";
 import { RollingCount } from "./rollingcount";
 import { ensureRunEvents, runEventsAtom } from "./runeventstore";
 import { loadRunUsage, runUsageAtom } from "./runtokenstore";
@@ -555,7 +557,9 @@ export function CockpitSurface({ model }: { model: AgentsViewModel }) {
 
     const cursorIdRef = useRef(cursorId);
     cursorIdRef.current = cursorId;
-    // the Events rail is hidden in Office until the office menu (or the footer's event line) shows it
+    // a wide window keeps its hints bar under Cards, a narrow one ends at the grid (widewindow.ts)
+    const wide = useWideWindow();
+    // the Events rail is hidden in Office until the office menu (or the Office bar's event line) shows it
     const eventsOpen = useAtomValue(officeEventsOpenAtom);
     const railEvents = useRailEvents(lineage, runEvents);
     const setOfficeEvents = (open: boolean) => {
@@ -1255,19 +1259,16 @@ export function CockpitSurface({ model }: { model: AgentsViewModel }) {
                     </div>
                 </div>
 
-                <HintsBar
-                    model={model}
-                    hints={phase === "ready"}
-                    office={
-                        view === "office"
-                            ? {
-                                  event: footerEvent(railEvents.all, railEvents.fresh),
-                                  onMenu: () => officeRef.current?.toggleMenu(),
-                                  onEvents: () => setOfficeEvents(true),
-                              }
-                            : undefined
-                    }
-                />
+                {view === "office" ? (
+                    <OfficeBar
+                        model={model}
+                        event={footerEvent(railEvents.all, railEvents.fresh)}
+                        onMenu={() => officeRef.current?.toggleMenu()}
+                        onEvents={() => setOfficeEvents(true)}
+                    />
+                ) : wide ? (
+                    <HintsBar model={model} hints={phase === "ready"} />
+                ) : null}
             </div>
 
             {view !== "office" || eventsOpen ? (

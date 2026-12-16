@@ -22,6 +22,7 @@ import {
     EXIT_UNVERIFIED,
     acquireBuildSlot,
     buildLockPath,
+    clearLeftoverRoster,
     failedLastRound,
     finalManifest,
     finalOutDir,
@@ -880,6 +881,52 @@ describe("unlinkBuildJunctions", () => {
         writeFileSync(join(dir, "dist", "bin", "wavesrv.x64.exe"), "x");
         unlinkBuildJunctions(dir);
         expect(existsSync(join(dir, "dist", "bin", "wavesrv.x64.exe"))).toBe(true);
+    });
+});
+
+describe("clearLeftoverRoster", () => {
+    let dir;
+    afterEach(() => {
+        if (dir) rmSync(dir, { recursive: true, force: true });
+        dir = undefined;
+    });
+    const fixtureIn = (root) => join(root, "public", "cockpit-fixtures", "active.json");
+    function treeWithRoster() {
+        dir = mkdtempSync(join(tmpdir(), "final-roster-"));
+        mkdirSync(join(dir, "public", "cockpit-fixtures"), { recursive: true });
+        writeFileSync(fixtureIn(dir), "[]");
+        return dir;
+    }
+
+    it("removes a roster fixture the engine's Final finds in the tree, and says so", () => {
+        const root = treeWithRoster();
+        const lines = [];
+        expect(clearLeftoverRoster(root, true, (l) => lines.push(l))).toBe(true);
+        expect(existsSync(fixtureIn(root))).toBe(false);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain("leftover roster fixture");
+    });
+
+    it("leaves the file alone by hand, where a developer may have put it there", () => {
+        const root = treeWithRoster();
+        const lines = [];
+        expect(clearLeftoverRoster(root, false, (l) => lines.push(l))).toBe(false);
+        expect(existsSync(fixtureIn(root))).toBe(true);
+        expect(lines).toEqual([]);
+    });
+
+    it("does nothing, and logs nothing, when the tree holds none", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-roster-"));
+        const lines = [];
+        expect(clearLeftoverRoster(dir, true, (l) => lines.push(l))).toBe(false);
+        expect(lines).toEqual([]);
+    });
+
+    it("keeps the rest of the fixtures dir", () => {
+        const root = treeWithRoster();
+        writeFileSync(join(root, "public", "cockpit-fixtures", "other.json"), "[]");
+        clearLeftoverRoster(root, true, () => {});
+        expect(existsSync(join(root, "public", "cockpit-fixtures", "other.json"))).toBe(true);
     });
 });
 

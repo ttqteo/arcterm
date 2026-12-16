@@ -11,6 +11,7 @@ import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { BRIEFING_FIXTURES, type BriefingFixtureName } from "./briefingfixtures";
 import { SEVEN_DAYS_MS } from "./briefingmodel";
+import { effortOverlaysAtom, overlaidEfforts } from "./effortoverlay";
 
 export interface BriefingSnapshot {
     state: WorkState;
@@ -31,7 +32,9 @@ export const briefingCursorAtom = atomWithStorage<number | null>("jarvis.briefin
     getOnInit: true,
 });
 
-const fetchedBriefingStateAtom = atom<BriefingLoadState>({
+// the briefing as the server last gave it, without what the person did since (effortoverlay.ts): for a reader that must
+// not act on a change the server may still refuse. Everything else reads briefingStateAtom.
+export const fetchedBriefingStateAtom = atom<BriefingLoadState>({
     snapshot: null,
     loading: false,
     error: null,
@@ -42,6 +45,13 @@ const fetchedBriefingStateAtom = atom<BriefingLoadState>({
 const DEV_FIXTURES = import.meta.env.DEV;
 export const briefingFixtureAtom = atom<BriefingFixtureName | null>(null) as PrimitiveAtom<BriefingFixtureName | null>;
 
+// The archived initiatives as the server last gave them, and when they were asked for. Here rather than in
+// effortstore.ts because an initiative just unarchived is drawn from this list until the briefing holds it.
+export const fetchedArchivedAtom = atom<{ efforts: EffortSummary[]; askedAt: number }>({
+    efforts: [],
+    askedAt: 0,
+}) as PrimitiveAtom<{ efforts: EffortSummary[]; askedAt: number }>;
+
 export const briefingStateAtom: Atom<BriefingLoadState> = atom((get) => {
     if (DEV_FIXTURES) {
         const fixture = get(briefingFixtureAtom);
@@ -49,7 +59,20 @@ export const briefingStateAtom: Atom<BriefingLoadState> = atom((get) => {
             return BRIEFING_FIXTURES[fixture].load;
         }
     }
-    return get(fetchedBriefingStateAtom);
+    const load = get(fetchedBriefingStateAtom);
+    const snap = load.snapshot;
+    if (snap == null) {
+        return load;
+    }
+    const own = snap.state.efforts ?? [];
+    const efforts = overlaidEfforts(
+        own,
+        snap.queryStartedAt,
+        get(fetchedArchivedAtom).efforts,
+        get(effortOverlaysAtom),
+        true
+    );
+    return efforts === own ? load : { ...load, snapshot: { ...snap, state: { ...snap.state, efforts } } };
 });
 
 // FetchWorkState walks every ledger leg (channel runs, transcript scans, vault) and routinely takes

@@ -26,16 +26,14 @@ Design spec: [`docs/superpowers/specs/2026-07-03-keyboard-operability-design.md`
     ("đ" for `dd`, "ư" for `w`, "á" for `a` `s`) acts as the key pressed. One that moves a tone back onto an earlier
     vowel (free tone placement) sends more than one letter, and only the last counts.
 - **Leader (`Mod`+`G`, "go").** Press `Mod`+`G`, then a letter, to teleport. It works the same everywhere,
-  inside the terminal too; a bare `g` is never a leader. A hint bar appears at the bottom of the screen showing
-  the available next keys.
-- **Which-key bar.** The transient bottom bar shown after pressing a leader — it only lists keys
-  that will work in your current context.
-- **Held modifier.** Hold `Mod` or `Alt` on its own a moment and the bottom bar lists every chord on that key that
-  works right now — inside the terminal, the only keys that reach the cockpit. The digit jumps show as one chip
-  (`Mod`+`1`–`7`, `Alt`+`1`–`9`) while the rail and the Agent surface's project tree number their rows.
-- **Cheat sheet.** Press `?` (while not typing), or click the `?` button at the right end of the bottom bar (on every
-  surface, while typing too), to open a searchable modal of every shortcut. From the keyboard while typing, open it via
-  Search (`Mod`+`P`) → Commands → "Keyboard shortcuts".
+  inside the terminal too; a bare `g` is never a leader. In a wide window (1536 CSS px and up) the
+  footer lists the next keys; a narrower one has no footer and draws nothing. The letters are in the table below and in
+  the cheat sheet too, and `Esc` cancels.
+- **Held modifier.** Hold `Mod` or `Alt` on its own a moment and the rail and the Agent surface's project tree number
+  their rows (`Mod`+`1`–`7`, `Alt`+`1`–`9`). In a wide window the footer also lists every chord on
+  that key that works right now; the full list is the cheat sheet.
+- **Cheat sheet.** Press `?` (while not typing) to open a searchable modal of every shortcut. With the mouse, or
+  while typing, click the `?` at the right end of the footer (a wide window), or open it via Search (`Mod`+`P`) → Commands → "Keyboard shortcuts".
 
 ## Global (work anywhere, including inside the terminal)
 
@@ -181,7 +179,7 @@ cancelled now, in All and in Commands, so it never starts a run named "cancel".
 
 ## The avatar popup (what's waiting)
 
-Click the creature on the footer, or press `Mod`+`G` `w`, to open it.
+Click the creature that walks the footer (the window's bottom edge in a narrow window), or press `Mod`+`G` `w`, to open it.
 
 | Keys | Action |
 |---|---|
@@ -475,7 +473,7 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 
 ### Agent: brainstorm mode
 
-`b` works when the focused agent has a brainstorm (the Cockpit's own `b`, Background, is live on the Cockpit surface only, so the two never meet). Such an agent never shows canvas mode, so `c` does nothing for it: the Terminal | Brainstorm | Review control takes the canvas's place. Brainstorm mode is the center showing the brainstorm: its design, the builder check's questions and the review of what the check changed. While the agent asks its design questions (a question, the judge's wait, the agent writing) the question is the right rail's Brainstorm tab's, not the center's; the center is on the brainstorm then only once you open the design over Chat (a link in the tab, `b` there), and the details rail stays on the right with the tab. In brainstorm mode, `d`, `f` and `F11` do not do their usual jobs, and `Esc` steps back inside the brainstorm instead of leaving the surface; the agent keys (`j` / `k`, the arrows, `Ctrl`+`Tab`) still move between agents, since the tree stays beside the brainstorm, except that `j` / `k` move between decisions while the builder check's review fills the main area (the arrows and `Ctrl`+`Tab` still move between agents there). The first time a brainstorm pane opens, a card at its top says how to use it; its ✕ keeps it away for good. The footer lists the pane's keys while it is up.
+`b` works when the focused agent has a brainstorm (the Cockpit's own `b`, Background, is live on the Cockpit surface only, so the two never meet). Such an agent never shows canvas mode, so `c` does nothing for it: the Terminal | Brainstorm | Review control takes the canvas's place. Brainstorm mode is the center showing the brainstorm: its design, the builder check's questions and the review of what the check changed. While the agent asks its design questions (a question, the judge's wait, the agent writing) the question is the right rail's Brainstorm tab's, not the center's; the center is on the brainstorm then only once you open the design over Chat (a link in the tab, `b` there), and the details rail stays on the right with the tab. In brainstorm mode, `d`, `f` and `F11` do not do their usual jobs, and `Esc` steps back inside the brainstorm instead of leaving the surface; the agent keys (`j` / `k`, the arrows, `Ctrl`+`Tab`) still move between agents, since the tree stays beside the brainstorm, except that `j` / `k` move between decisions while the builder check's review fills the main area (the arrows and `Ctrl`+`Tab` still move between agents there). The first time a brainstorm pane opens, a card at its top says how to use it; its ✕ keeps it away for good. The cheat sheet (`?`) lists the pane's keys; nothing at the window's bottom does.
 
 | Keys | Action |
 |---|---|
@@ -699,10 +697,11 @@ underneath takes no keys while it is open.
 | Keys | Action |
 |---|---|
 | `?` (`Shift`+`/`) | Open the shortcut cheat sheet (Navigate posture) |
-| The `?` button at the bottom bar's right end | Open the cheat sheet with the mouse, on every surface |
-| Search → Commands → "Keyboard shortcuts" | Open the cheat sheet while typing |
-| `Ctrl`+`Alt`+`R` | Report an arcterm bug: capture the window, then a box takes a line of text; works inside the terminal (`Ctrl`+`Enter` sends, `Esc` closes) |
-| The bug button at the bottom bar's right end, or Search → Commands → "Báo lỗi arcterm" | Open the same box with the mouse, or while typing |
+| Search → Commands → "Keyboard shortcuts" | Open the cheat sheet with the mouse, or while typing; a wide window also has a `?` button in the footer |
+| `Ctrl`+`Alt`+`R` | Report an arcterm bug: capture the window, then a box takes a line of text; works inside the terminal (`Ctrl`+`Enter` sends, `Esc` closes). The box sits above the footer's bug button, or under the app bar's right end in a window with no footer |
+| Search → Commands → "Báo lỗi arcterm" | Open the same box with the mouse, or while typing; a wide window also has a bug button in the footer |
+| Search → Commands → "About arcterm" | Open What's new; the row shows the installed version (`v<version>`), which a wide window also draws at the footer's right end |
+| Search → Commands → "Servers" | Open the Servers popover (every process listening on this machine, grouped by repo); it hangs from the footer's Servers chip in a wide window, from the warning chip when that shows servers with no owner, else from the app bar's right end |
 
 ---
 

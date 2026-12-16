@@ -8,7 +8,8 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
 import { settingsChangePayload } from "../jarvis/runsettings";
-import { dagActionRoute } from "../orchestrate/dagstore";
+import { DAG_ACTION_TIMEOUT_MS, sendDagAction, whileDagPending } from "../orchestrate/dagsend";
+import { dagActionRoute, dagErrorReason } from "../orchestrate/dagstore";
 import type { RowAction, TaskRowVM } from "./leadcardmodel";
 import type { RunInfo } from "./runlineage";
 
@@ -30,25 +31,28 @@ export async function runCardAction(runId: string, label: string, fn: () => Prom
     try {
         await fn();
     } catch (e) {
-        setRunError(runId, `${label} failed: ${e instanceof Error ? e.message : String(e)}`);
+        setRunError(runId, `${label} failed: ${dagErrorReason(e)}`);
     }
 }
 
-export function dagAction(
+export async function dagAction(
     run: Pick<RunInfo, "runId" | "channelId">,
     taskId: string,
     action: string,
     notes?: string
 ): Promise<void> {
-    return runCardAction(run.runId, `${action} ${taskId}`, () =>
-        RpcApi.DagActionCommand(TabRpcClient, {
-            channelid: run.channelId,
-            runid: run.runId,
-            taskid: taskId,
-            action,
-            ...(notes ? { notes } : {}),
-        })
-    );
+    const send = () =>
+        runCardAction(run.runId, `${action} ${taskId}`, () =>
+            sendDagAction({
+                channelid: run.channelId,
+                runid: run.runId,
+                taskid: taskId,
+                action,
+                ...(notes ? { notes } : {}),
+            })
+        );
+    // a message to the worker changes nothing about the task: its buttons stay as they are
+    await (action === "tell" ? send() : whileDagPending(run.runId, taskId, action, send));
 }
 
 // setRunParallelism is the Adjust panel's Save. SetRunSettings applies every dial it is sent, so the rest go as
@@ -65,23 +69,26 @@ export function setRunParallelism(
 
 // rowAction runs a task row's action, clicked or keyed. Tell opens the row's input; Continue is the DAG view's
 // resolve (merge --continue), which lands a merge fixed in the project tree or re-runs its Verify.
-export function rowAction(
+export async function rowAction(
     run: Pick<RunInfo, "runId" | "channelId">,
     row: Pick<TaskRowVM, "key" | "taskId">,
     action: RowAction | string
 ): Promise<void> {
     if (action === "tell") {
         globalStore.set(tellingRowAtom, row.key);
-        return Promise.resolve();
+        return;
     }
     if (dagActionRoute(action) === "continue") {
-        return runCardAction(run.runId, `continue ${row.taskId}`, () =>
-            RpcApi.DagMergeContinueCommand(TabRpcClient, {
-                channelid: run.channelId,
-                runid: run.runId,
-                taskid: row.taskId,
-            })
+        await whileDagPending(run.runId, row.taskId, action, () =>
+            runCardAction(run.runId, `continue ${row.taskId}`, () =>
+                RpcApi.DagMergeContinueCommand(
+                    TabRpcClient,
+                    { channelid: run.channelId, runid: run.runId, taskid: row.taskId },
+                    { timeout: DAG_ACTION_TIMEOUT_MS }
+                )
+            )
         );
+        return;
     }
-    return dagAction(run, row.taskId, action);
+    await dagAction(run, row.taskId, action);
 }

@@ -24,7 +24,36 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-17
+- [ ] (arcterm) **Ctrl+Shift+T opens the closed agent's tab at once** (`cockpit-actions.ts` `reopenSession`; unit tests only).
+  Close an idle Claude agent, then press Ctrl+Shift+T right away: its tab should open asleep with its Chat whole, with no
+  half-second wait, and read as asleep since the close. Try it once more within a second of the close, while the old tab
+  is still closing.
+- [ ] (arcterm) **A conductor's count line opens and folds on the tree's reveal** (`agenttree.tsx` `ParentRow`, the
+  `AnimatePresence` over `ConductorCount`, `composerReveal`; the CDP scenario `conductor-tree` steps 1 and 8 check the
+  end states, written in an Arc run that ran no CDP, so the motion was never watched). In the Agent tree with a
+  conductor on the roster, reload the app: when its summary loads, the count line (`2/6 chunks`) opens under the runs
+  chip with the rows below sliding down with it, not from under it. Give that conductor's tab a kickoff brainstorm and
+  press Hand off: the brainstorm's line leaves the second line and the count line opens under it the same way. A
+  kickoff opening on a conductor folds the count line shut. Under reduced motion each of these happens at once.
+
 ## 2026-12-16
+- [ ] (arcterm) **Sprout steps on his own again** (`onscreen.ts` `followOnScreen`, `petview.tsx`; unit tests only, the CDP run
+  has no app for it). Settings → Jarvis → Form → Character, with an agent's terminal on Agent: Sprout walks along the
+  window's bottom edge by himself (a cell every 125 ms, walk1 and walk2 alternating), and off the terminal to the clear
+  end at the left; he rests there, turns, walks again. Before this he sat still after boot, moving one cell each time
+  something else changed (since 2026-12-10, the on-screen gate). Also fold to Sprout and unfold: he walks on.
+- [ ] (arcterm) **The warning chip folds on the spring, and the window ends cleanly with no footer** (`compactalertchip.tsx`,
+  `app-bar.tsx`, the 2026-12-16 compact-cockpit-2 spec; the CDP scenarios check the end states, never the motion). Make the window
+  1240px wide (the chip and the missing footer are a narrow window's, under 1536 CSS px). Lower the free RAM (a stub, or a heavy build) until the warning chip shows, then let it clear:
+  the chip folds in and out on the spring, and New and Sidecar slide aside rather than jump. Then walk
+  every surface (Cockpit in Cards and Office, Jarvis, Agent, Usage, Library, Code, Diff, Setup, Settings): the window's
+  bottom edge reads cleanly, with no footer strip, no gap and nothing cut off, and Sprout walks that bottom edge.
+- [ ] (arcterm) **New agent's Christmas hats sit right on the route buttons** (`launchermodal.tsx`: the agent chips'
+  marks and the footer's Quick run, Orchestrate, Tool and Council buttons; the `christmas-theme` step 8c checks only
+  that each carries a hat, not where it sits). With the Christmas decor on, open New agent: each agent chip's mark
+  wears the hat as the nav rail's icons do, and each footer route wears a small one on its top-left corner, clear of
+  its label and not cut off by the footer's edge, at the default width and at 640px.
 - [ ] (arcterm) **A long "Worked for" line opens with only the rows near the view moving** (`chatfoldrun.ts` `moveFolds`,
   `chatfoldmotion.ts` `foldChoices`, `chatconversation.tsx` `Arriving`; chat-calm-work steps 10 and 11 check the end
   states and sample every frame, the feel nobody watched). In a long finished turn (dozens of tool lines), scroll the
@@ -58,14 +87,6 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   <name>"; if it fails again the other scenarios read "not reached … failed again" and the round fails in about a
   minute after boot; if it passes, every other scenario runs too. A Final whose app never lists its page comes back
   unverified, not with the last round's failure. Commits 5b28cc18d, 3ea76fc39.
-- [ ] (arcterm) **A calmer app bar in a narrow window** (`app-bar.tsx`, `compactalertchip.tsx`, `compactalert.ts`;
-  the CDP scenario `app-bar-narrow` checks the end states, written in an Arc run that ran no CDP, so never run yet).
-  In a window under 1536 CSS px (about 1690px at the 1.1 zoom), the Jobs chip and the usage button are gone and nothing
-  stands in while all is well. Let a heavy job wait past 5 minutes (or free RAM drop under 512 MB): "▲ Jobs waiting 6m"
-  folds open left of New on the spring, New and Sidecar sliding aside rather than jumping; once the job starts it folds
-  shut the same way. Drag the window's edge across 1536 with the chip up: the chips and the warning swap at once, with no
-  fold. Ctrl+P, Usage & RAM and Jobs open their panels under the bar's right end. With either panel open from its chip in
-  a wide window, narrow the window past 1536: the panel stays put instead of jumping to the top left.
 - [ ] (arcterm) **Focus read: free wheel and a reading band** (`chatfocusreadview.ts`, `focusreadpill.tsx`
   FocusReadBand, branch `fix/focus-read-free-wheel`). Turn on Focus read (Alt+R) in a long Chat and spin the wheel: the
   page scrolls at normal speed, the lit blocks change as they pass the band, and nothing snaps when you stop. The gutter

@@ -1,12 +1,14 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// The bug box: a popover above the footer's right group (docs/superpowers/specs/2026-11-19-bug-report-design.md, "The
-// button and its box"). Title and the count waiting for Jarvis on one line, the window's picture beside the "Chuyện gì
+// The bug box: a popover above the footer's bug button, or under the app bar's right end in a narrow window (docs/superpowers/specs/2026-11-19-bug-report-design.md, "The
+// button and its box"; a narrow window has no footer, widewindow.ts, so there it follows the rule for a panel opened from
+// code). Title and the count waiting for Jarvis on one line, the window's picture beside the "Chuyện gì
 // sai?" text box, one line saying what goes with the report, then Huỷ and Gửi. Under the picture, Khoanh vùng lays the
 // picture over the whole window to drag a rectangle on (RegionPicker, the canvas bug-report's Region boards); the box
-// stays mounted, hidden, so its text and focus come back as they were. Mounted once in the always-mounted shell
-// (cockpit-root.tsx); the footer's button, Ctrl+Alt+R and the palette all open it through bugreportstore.ts.
+// stays mounted, hidden, so its text comes back as it was, and the text box takes the focus back (hiding drops it).
+// Mounted once in the always-mounted shell (cockpit-root.tsx); the footer's button, Ctrl+Alt+R and the palette's "Báo lỗi arcterm" open it
+// through bugreportstore.ts.
 
 import { takeModalFocus } from "@/app/modals/modalfocus";
 import { isTopModal, registerModal } from "@/app/modals/modalstack";
@@ -15,6 +17,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useId, useRef, useState } from "react";
 import {
     anchorRight,
+    anchorTop,
     BOX_WIDTH,
     canSend,
     dragRect,
@@ -35,18 +38,24 @@ import {
     setBugReportText,
     startBugRegion,
 } from "./bugreportstore";
+import { useWideWindow } from "./widewindow";
 
 // the thumb's size in CSS px (h-[60px] w-24)
 const THUMB: Size = { w: 96, h: 60 };
 
-// the footer's bug button that is showing: the Cockpit surface draws its own footer beside the global one
-function visibleButtonRight(): number | null {
+// where the box hangs: above the footer's bug button while a footer is on screen (a wide window; the Cockpit surface draws
+// its own beside the global one, so the button is the one that shows), else its right edge on the app bar's right end and
+// its top under the bar, or the window's bottom right with no app bar on screen (Float draws its own bar and ledge,
+// neither of which carries the marker)
+function boxPlace(): { right: number; top: number | null } {
     for (const b of document.querySelectorAll<HTMLElement>("[data-bug-report-button]")) {
         if (b.checkVisibility()) {
-            return b.getBoundingClientRect().right;
+            return { right: anchorRight(b.getBoundingClientRect().right, window.innerWidth), top: null };
         }
     }
-    return null;
+    const end = document.querySelector<HTMLElement>("[data-app-bar-end]");
+    const rect = end != null && end.checkVisibility() ? end.getBoundingClientRect() : null;
+    return { right: anchorRight(rect?.right ?? null, window.innerWidth), top: anchorTop(rect?.bottom ?? null) };
 }
 
 // the capture as a picture for as long as the box shows it
@@ -237,9 +246,11 @@ function RegionPicker({ url, image }: { url: string; image: Size }) {
 
 function OpenBox({ box }: { box: BugReportOpen }) {
     const panelRef = useRef<HTMLDivElement>(null);
+    const textRef = useRef<HTMLTextAreaElement>(null);
+    const wasSelecting = useRef(false);
     const url = useObjectUrl(box.capture);
     const boxId = useId();
-    const [right, setRight] = useState(() => anchorRight(visibleButtonRight(), window.innerWidth));
+    const [place, setPlace] = useState(boxPlace);
     const sendable = canSend(box.text, box.sending);
 
     // an open box owns the keyboard like a dialog: the surface's keys stand down under it (a modal is "open" to the key
@@ -253,6 +264,16 @@ function OpenBox({ box }: { box: BugReportOpen }) {
             restore();
         };
     }, [boxId]);
+
+    // The picker hides the box (display: none), which drops the focus its text box held to <body>, and showing the box
+    // again does not give it back: Ctrl+Enter only counts from inside the box, and typed keys would land on nothing.
+    // So the text box takes the focus as the picker closes, by Enter or Esc.
+    useEffect(() => {
+        if (wasSelecting.current && !box.selecting) {
+            textRef.current?.focus();
+        }
+        wasSelecting.current = box.selecting;
+    }, [box.selecting]);
 
     // Esc from anywhere, Ctrl+Enter from the box: on window capture, ahead of a focused terminal, which stops Escape
     // and Enter from reaching a bubble listener (modalfocus.ts). Only the topmost modal answers, so a palette opened over
@@ -276,12 +297,15 @@ function OpenBox({ box }: { box: BugReportOpen }) {
         return () => window.removeEventListener("keydown", onKey, true);
     }, [boxId]);
 
-    // the window resized under the open box: the button moved, so the box follows
+    // the window resized under the open box: its anchor moved, so the box follows. Crossing the breakpoint mounts or drops
+    // the footer after the resize event, so it is measured again then
+    const wide = useWideWindow();
     useEffect(() => {
-        const onResize = () => setRight(anchorRight(visibleButtonRight(), window.innerWidth));
+        const onResize = () => setPlace(boxPlace());
+        onResize();
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
-    }, []);
+    }, [wide]);
 
     return (
         <>
@@ -294,9 +318,10 @@ function OpenBox({ box }: { box: BugReportOpen }) {
                 role="dialog"
                 aria-label="Báo lỗi arcterm"
                 tabIndex={-1}
-                style={{ right, width: BOX_WIDTH }}
+                style={{ right: place.right, top: place.top ?? undefined, width: BOX_WIDTH }}
                 className={cn(
-                    "frost fixed bottom-9 z-[60] flex max-w-[calc(100vw-16px)] flex-col gap-2.5 rounded-[10px] border border-edge-strong p-3.5 shadow-popover outline-none",
+                    "frost fixed z-[60] flex max-w-[calc(100vw-16px)] flex-col gap-2.5 rounded-[10px] border border-edge-strong p-3.5 shadow-popover outline-none",
+                    place.top == null && "bottom-9",
                     box.selecting && "hidden"
                 )}
             >
@@ -315,6 +340,7 @@ function OpenBox({ box }: { box: BugReportOpen }) {
                         <label className="flex flex-col gap-1 text-[12px] text-secondary">
                             Chuyện gì sai?
                             <textarea
+                                ref={textRef}
                                 data-bug-report-text=""
                                 autoFocus
                                 rows={3}

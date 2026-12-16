@@ -115,15 +115,15 @@ import { headerButtonsAtom } from "./headerbuttonsstore";
 import {
     foldsIntoMore,
     headerLayout,
-    headerWidth,
     initiativeTitle,
     initiativeTitleShown,
     modelShown,
-    nextHeaderLabels,
+    nextHeaderFit,
     runLink,
     runMenuSections,
     unlinkedText,
-    type HeaderLabels,
+    UNREAD_FIT,
+    type HeaderFit,
     type HeaderWidth,
 } from "./headermodel";
 import { initiativeLinkPickerAtom } from "./initiativepopover";
@@ -678,12 +678,16 @@ export function AgentHeader({
     // The header's width level (headermodel.headerWidth), read from its own width: a 2x2 split's cell is narrow. Every
     // cluster stays; their words shorten, and Split, Float and Fullscreen fold into More.
     const rootRef = useRef<HTMLDivElement>(null);
-    const [width, setWidth] = useState<HeaderWidth>("wide");
     // The right side's words (Chat, Terminal, Ship, Close · tokens) give way to their icons when the left side does not
     // fit beside them (headermodel.nextHeaderLabels): what the header measures past its edge, plus what the name, the
     // project and the clusters have had cut. Read on every draw as well as on a resize, since a longer state or token
     // count changes the fit without changing the header's width.
-    const [labels, setLabels] = useState<HeaderLabels>({ shown: true, need: null });
+    // State is set only when the fit changed (headermodel.nextHeaderFit), never on every draw: while a transition waits on
+    // this header (an agent closing) and the roster moves meanwhile, jotai's useAtomValue hands React a new value on each
+    // draw, so a set that changes nothing is not dropped: it drew the header again, which read and set again, until React
+    // gave up (error 185) and the whole cockpit went blank.
+    const [{ width, labels }, setFit] = useState<HeaderFit>(UNREAD_FIT);
+    const fitRef = useRef<HeaderFit>(UNREAD_FIT);
     const nameRef = useRef<HTMLSpanElement>(null);
     const projectRef = useRef<HTMLSpanElement>(null);
     const clustersRef = useRef<HTMLDivElement>(null);
@@ -695,10 +699,13 @@ export function AgentHeader({
         // a surface switch re-renders this header off screen too: its reads are timed into the switch's line
         const t0 = openProbeActive() ? performance.now() : null;
         const px = el.getBoundingClientRect().width;
-        setWidth(headerWidth(px));
         const cut = (e: HTMLElement | null) => (e == null ? 0 : Math.max(0, e.scrollWidth - e.clientWidth));
         const overflow = cut(el) + cut(clustersRef.current) + cut(nameRef.current) + cut(projectRef.current);
-        setLabels((prev) => nextHeaderLabels(prev, px, overflow));
+        const next = nextHeaderFit(fitRef.current, px, overflow);
+        if (next !== fitRef.current) {
+            fitRef.current = next;
+            setFit(next);
+        }
         if (t0 != null) {
             noteOpenRead("header fit", performance.now() - t0);
         }

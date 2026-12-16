@@ -398,6 +398,399 @@ describe("rowDepth", () => {
     });
 });
 
+// a conductor: the agent bound to an initiative, whose orchestrator runs (and those of its workers) are stamped with that
+// initiative (RunInfo.conductorEffort) and nest under its row
+describe("buildAgentTree with a conductor's runs", () => {
+    const EFF = "eff-1";
+    const task = (id: string, state: string, more: Partial<TaskNode> = {}): TaskNode =>
+        ({ id, label: id, state, ...more }) as TaskNode;
+    // a run stamped with the conductor's initiative; `dag` adds to its dag
+    const run = (
+        runId: string,
+        tasks: TaskNode[],
+        more: Partial<RunInfo> = {},
+        dag: Partial<TaskGroup> = {}
+    ): RunInfo => ({
+        runId,
+        channelId: "ch",
+        title: runId,
+        project: "waveterm",
+        dag: { oid: `dag-${runId}`, runid: runId, tasks, ...dag } as TaskGroup,
+        conductorEffort: EFF,
+        ...more,
+    });
+    // done with nothing to land: complete (runComplete)
+    const finished = (runId: string, tasks: TaskNode[] = [task("t-1", "done")], more: Partial<RunInfo> = {}) =>
+        run(runId, tasks, { status: "done", ...more }, { status: "done" });
+    const agent = (id: string, state: AgentVM["state"] = "idle", more: Partial<AgentVM> = {}): AgentVM => ({
+        ...vm(id, state),
+        project: "waveterm",
+        ...more,
+    });
+    const conductor = (id: string, more: Partial<AgentVM> = {}) =>
+        agent(id, "idle", { conductor: true, effortId: EFF, ...more });
+    const lead = (id: string, state: AgentVM["state"] = "idle", more: Partial<AgentVM> = {}) => agent(id, state, more);
+    const lineage = (runs: RunInfo[], roles: Lineage["roles"], origins?: Record<string, string>): Lineage => ({
+        roles,
+        runs: Object.fromEntries(runs.map((r) => [r.runId, r])),
+        ...(origins != null ? { origins } : {}),
+    });
+    const leads = (...pairs: [string, string][]): Lineage["roles"] =>
+        Object.fromEntries(pairs.map(([id, runId]) => [id, { kind: "lead" as const, runId }]));
+    const folds = (more: Partial<TreeFolds> = {}): TreeFolds => ({
+        collapsed: new Set(),
+        doneOpen: new Map(),
+        queuedOpen: new Set(),
+        extrasOpen: new Set(),
+        ...more,
+    });
+    const build = (agents: AgentVM[], lin: Lineage, f: TreeFolds = folds(), waits: [string, string][] = []) =>
+        buildAgentTree(
+            agents,
+            agents.map((a) => a.id),
+            lin,
+            f,
+            undefined,
+            new Map(waits)
+        );
+    // each row as `kind:name@level`, where level is its `depth` (rowDepth): 0 for a row that leaves it out
+    const shape = (rows: AgentTreeRow[]) =>
+        rows.map((r) => {
+            switch (r.kind) {
+                case "group":
+                    return `group:${r.project}:${r.count}:${r.attn}:${r.running}`;
+                case "parent":
+                    return `parent:${r.agent.id}@${rowDepth(r)}`;
+                case "lead":
+                    return `lead:${r.agent.id}@${rowDepth(r)}`;
+                case "run":
+                    return `run:${r.run.runId}@${rowDepth(r)}`;
+                case "worker":
+                    return `${r.nested ? "nested" : "worker"}:${r.task.id}:${r.agent?.id ?? "-"}@${rowDepth(r)}`;
+                case "stage":
+                    return `stage:${r.agent.id}@${rowDepth(r)}`;
+                case "final":
+                    return `final@${rowDepth(r)}`;
+                case "done":
+                case "queued":
+                    return `${r.kind}:${r.count}@${rowDepth(r)}`;
+                case "check":
+                    return `check:${r.agent.id}`;
+            }
+        });
+    const conductorRow = (rows: AgentTreeRow[], id = "c") =>
+        rows.find((r): r is Extract<AgentTreeRow, { kind: "parent" }> => r.kind === "parent" && r.agent.id === id);
+
+    // a run still under way with a worker, an extra tab of it, a plan reviewer, a final stage, a done task and one to
+    // come (run-a, led by la); a finished one (run-b, led by lb); and one with no lead in the roster (run-r)
+    const fixture = () => {
+        const runA = run(
+            "run-a",
+            [task("t-1", "done"), task("t-2", "running", { runid: "wa2-run" }), task("t-3", "pending")],
+            {},
+            { status: "finalizing", final: { state: "checking", round: 1, step: "tree" } as FinalStage }
+        );
+        const runB = finished("run-b");
+        const runR = run("run-r", [task("t-1", "running", { runid: "wr-run" })]);
+        const agents = [
+            conductor("c"),
+            lead("lb"),
+            lead("la", "working"),
+            agent("wa2", "working", { runId: "wa2-run" }),
+            agent("wa2x", "idle", { runId: "old-run" }),
+            agent("rva", "idle"),
+            agent("wr", "working", { runId: "wr-run" }),
+        ];
+        const roles: Lineage["roles"] = {
+            ...leads(["la", "run-a"], ["lb", "run-b"]),
+            wa2: { kind: "worker", leadRunId: "run-a", taskId: "t-2" },
+            wa2x: { kind: "worker", leadRunId: "run-a", taskId: "t-2" },
+            rva: { kind: "stage", leadRunId: "run-a", stageRole: "plan-reviewer" },
+            wr: { kind: "worker", leadRunId: "run-r", taskId: "t-1" },
+        };
+        return { agents, lin: lineage([runA, runB, runR], roles) };
+    };
+
+    it("nests its runs, leads and leadless, under its row with their rows a level further, unfinished runs first", () => {
+        const { agents, lin } = fixture();
+        const rows = build(agents, lin, folds({ extrasOpen: new Set(["run-a:t-2"]) }));
+        expect(shape(rows)).toEqual([
+            "group:waveterm:6:0:3",
+            "parent:c@0",
+            "lead:la@1",
+            "done:1@2",
+            "worker:t-2:wa2@2",
+            "nested:t-2:wa2x@3",
+            "stage:rva@2",
+            "final@2",
+            "queued:1@2",
+            "run:run-r@1",
+            "worker:t-1:wr@2",
+            "lead:lb@1",
+            "done:1@2",
+        ]);
+        expect(conductorRow(rows)?.conductor).toEqual({ runs: 3, open: true, attn: 0, live: true });
+    });
+
+    it("sits every row of a nested run in the conductor's folder, whatever the run's own project", () => {
+        const { agents, lin } = fixture();
+        const other = agents.map((a) => (a.id === "c" ? a : { ...a, project: "loom" }));
+        const loom = lineage(
+            Object.values(lin.runs).map((r) => ({ ...r, project: "loom" })),
+            lin.roles
+        );
+        const rows = build(other, loom, folds({ extrasOpen: new Set(["run-a:t-2"]) }));
+        const placed = rows.filter((r) => r.kind !== "group");
+        expect(placed).toHaveLength(12);
+        expect(placed.every((r) => "project" in r && r.project === "waveterm")).toBe(true);
+        expect(rows.filter((r) => r.kind === "group").map((r) => r.project)).toEqual(["waveterm"]);
+        expect(rows[0]).toMatchObject({ kind: "group", count: 6 });
+    });
+
+    it("orders the runs not complete before the complete ones, each in the tree's order", () => {
+        const runs = [finished("x1", []), run("y1", []), finished("x2", []), run("y2", [])];
+        const agents = [conductor("c"), ...["x1", "y1", "x2", "y2"].map((id) => lead(`l-${id}`))];
+        const rows = build(
+            agents,
+            lineage(runs, leads(["l-x1", "x1"], ["l-y1", "y1"], ["l-x2", "x2"], ["l-y2", "y2"]))
+        );
+        expect(shape(rows)).toEqual([
+            "group:waveterm:5:0:0",
+            "parent:c@0",
+            "lead:l-y1@1",
+            "lead:l-y2@1",
+            "lead:l-x1@1",
+            "lead:l-x2@1",
+        ]);
+        expect(conductorRow(rows)?.conductor).toMatchObject({ runs: 4, live: true });
+    });
+
+    it("says no run is live when every one is complete", () => {
+        const rows = build([conductor("c"), lead("l")], lineage([finished("x")], leads(["l", "x"])));
+        expect(conductorRow(rows)?.conductor).toEqual({ runs: 1, open: true, attn: 0, live: false });
+    });
+
+    it("puts its check rows before its runs, and the workers it started and the agents waiting on it after them", () => {
+        const brainstorm = conductor("c", { builderCheck: { state: "reading", ts: 1, runId: "chk-1" } });
+        const agents = [
+            brainstorm,
+            agent("rv", "working", { runId: "chk-1" }),
+            agent("w", "idle"),
+            agent("d", "idle"),
+            lead("la"),
+        ];
+        const rows = build(agents, lineage([run("run-a", [])], leads(["la", "run-a"]), { w: "c" }), folds(), [
+            ["d", "c"],
+        ]);
+        expect(shape(rows)).toEqual([
+            "group:waveterm:5:0:1",
+            "parent:c@0",
+            "check:rv",
+            "lead:la@1",
+            "parent:w@1",
+            "parent:d@1",
+        ]);
+    });
+
+    it("leaves a run on the same initiative with no conductoreffort a top-level row", () => {
+        const person = run("run-p", [], { conductorEffort: undefined });
+        const agents = [conductor("c"), lead("lp"), lead("la")];
+        const rows = build(agents, lineage([person, run("run-a", [])], leads(["lp", "run-p"], ["la", "run-a"])));
+        expect(shape(rows)).toEqual(["group:waveterm:3:0:0", "parent:c@0", "lead:la@1", "lead:lp@0"]);
+        expect(rows.find((r) => r.kind === "lead" && r.agent.id === "lp")).not.toHaveProperty("depth");
+        expect(conductorRow(rows)?.conductor).toMatchObject({ runs: 1 });
+    });
+
+    it("leaves a run top-level while no agent holds it: no conductor on the roster, one of another initiative, or none", () => {
+        const lin = lineage([run("run-a", [])], leads(["la", "run-a"]));
+        const cases: { why: string; others: AgentVM[]; fold: boolean }[] = [
+            { why: "no conductor on the roster", others: [], fold: false },
+            { why: "bound to another initiative", others: [conductor("c", { effortId: "eff-2" })], fold: true },
+            { why: "bound to it, but no conductor", others: [agent("c", "idle", { effortId: EFF })], fold: false },
+            { why: "a conductor of no initiative", others: [conductor("c", { effortId: undefined })], fold: false },
+        ];
+        for (const { why, others, fold } of cases) {
+            const rows = build([...others, lead("la")], lin);
+            const head = rows.find((r) => r.kind === "lead");
+            expect(head, why).toMatchObject({ kind: "lead", run: { runId: "run-a" } });
+            expect(head, why).not.toHaveProperty("depth");
+            // the one that is a conductor of another initiative holds its own, none
+            expect(conductorRow(rows)?.conductor, why).toEqual(
+                fold ? { runs: 0, open: true, attn: 0, live: false } : undefined
+            );
+        }
+    });
+
+    it("holds nothing for a conductor tab that has no plain row: it leads a run itself", () => {
+        const lin = lineage([run("run-a", []), run("run-c", [])], leads(["la", "run-a"], ["c", "run-c"]));
+        const rows = build([conductor("c"), lead("la")], lin);
+        expect(shape(rows)).toEqual(["group:waveterm:2:0:0", "lead:c@0", "lead:la@0"]);
+    });
+
+    it("lets only the first of two tabs bound to one initiative hold its runs", () => {
+        const lin = lineage([run("run-a", [])], leads(["la", "run-a"]));
+        const first = build([conductor("c1"), conductor("c2"), lead("la")], lin);
+        expect(shape(first)).toEqual(["group:waveterm:3:0:0", "parent:c1@0", "lead:la@1", "parent:c2@0"]);
+        expect(conductorRow(first, "c1")?.conductor).toMatchObject({ runs: 1 });
+        expect(conductorRow(first, "c2")).not.toHaveProperty("conductor");
+        // the tree's order decides, not the run's: the run goes to whichever of them `order` puts first
+        const agents = [conductor("c1"), conductor("c2"), lead("la")];
+        const swapped = buildAgentTree(agents, ["c2", "c1", "la"], lin);
+        expect(shape(swapped)).toEqual(["group:waveterm:3:0:0", "parent:c2@0", "lead:la@1", "parent:c1@0"]);
+        expect(conductorRow(swapped, "c1")).not.toHaveProperty("conductor");
+    });
+
+    it("holds its runs one level under its row when that row is under the agent that started it", () => {
+        const { agents, lin } = fixture();
+        const nested = lineage(Object.values(lin.runs), lin.roles, { c: "p" });
+        const rows = build([agent("p"), ...agents], nested);
+        expect(shape(rows).slice(0, 8)).toEqual([
+            "group:waveterm:7:0:3",
+            "parent:p@0",
+            "parent:c@1",
+            "lead:la@2",
+            "done:1@3",
+            "worker:t-2:wa2@3",
+            "stage:rva@3",
+            "final@3",
+        ]);
+        expect(conductorRow(rows)).toMatchObject({ nested: true, depth: 1, conductor: { runs: 3 } });
+    });
+
+    it("holds its runs one level under its row when that row is under the agent it waits on", () => {
+        const { agents, lin } = fixture();
+        const rows = build([agent("p"), ...agents], lin, folds(), [["c", "p"]]);
+        expect(shape(rows).slice(0, 7)).toEqual([
+            "group:waveterm:7:0:3",
+            "parent:p@0",
+            "parent:c@1",
+            "lead:la@2",
+            "done:1@3",
+            "worker:t-2:wa2@3",
+            "stage:rva@3",
+        ]);
+        expect(conductorRow(rows)).toMatchObject({ nested: true, conductor: { runs: 3 } });
+    });
+
+    it("sets the runs of a conductor nested two levels down, deeper by one per link", () => {
+        const lin = lineage([run("run-a", [task("t-1", "running", { runid: "w-run" })])], {
+            ...leads(["la", "run-a"]),
+            w: { kind: "worker", leadRunId: "run-a", taskId: "t-1" },
+        });
+        const agents = [agent("p"), agent("q"), conductor("c"), lead("la"), agent("w", "idle", { runId: "w-run" })];
+        const rows = build(agents, lin, folds(), [
+            ["q", "p"],
+            ["c", "q"],
+        ]);
+        expect(shape(rows)).toEqual([
+            "group:waveterm:5:0:0",
+            "parent:p@0",
+            "parent:q@1",
+            "parent:c@2",
+            "lead:la@3",
+            "worker:t-1:w@4",
+        ]);
+    });
+
+    it("counts a run in the conductor's folder when the run's project differs, and asks nothing of a folder for it", () => {
+        const stray = run("run-x", [task("t-1", "running", { runid: "wx-run" })], { project: "loom" });
+        const agents = [
+            conductor("c"),
+            lead("lx", "asking", { project: "loom" }),
+            agent("wx", "working", { project: "", runId: "wx-run", transcriptPath: LOOM }),
+        ];
+        const rows = build(
+            agents,
+            lineage([stray], { ...leads(["lx", "run-x"]), wx: { kind: "worker", leadRunId: "run-x", taskId: "t-1" } })
+        );
+        expect(shape(rows)).toEqual(["group:waveterm:3:1:1", "parent:c@0", "lead:lx@1", "worker:t-1:wx@2"]);
+        expect(rows.filter((r) => r.kind === "group")).toHaveLength(1);
+        for (const r of rows.slice(1)) {
+            expect(r).toMatchObject({ project: "waveterm" });
+        }
+        expect(conductorRow(rows)?.conductor).toMatchObject({ runs: 1, attn: 1 });
+    });
+
+    describe("folded", () => {
+        const shut = (extra: string[] = []) => folds({ collapsed: new Set(["c", ...extra]) });
+        const asking = () => {
+            const { agents, lin } = fixture();
+            return { agents: agents.map((a) => (a.id === "wa2" ? { ...a, state: "asking" as const } : a)), lin };
+        };
+
+        it("draws none of its runs' rows, and says what waits on you inside them", () => {
+            const { agents, lin } = asking();
+            const rows = build(agents, lin, shut());
+            expect(shape(rows)).toEqual(["group:waveterm:6:1:2", "parent:c@0"]);
+            expect(conductorRow(rows)?.conductor).toEqual({ runs: 3, open: false, attn: 1, live: true });
+        });
+
+        it("adds the leads that are asking to what waits on you", () => {
+            const { agents, lin } = asking();
+            const lit = agents.map((a) => (a.id === "la" ? { ...a, state: "asking" as const } : a));
+            expect(conductorRow(build(lit, lin, shut()))?.conductor).toMatchObject({ attn: 2 });
+        });
+
+        it("leaves the group's counts as they are with the runs shown", () => {
+            const { agents, lin } = asking();
+            const [shown, folded] = [build(agents, lin), build(agents, lin, shut())];
+            expect(folded[0]).toEqual(shown[0]);
+            expect(shown[0]).toMatchObject({ kind: "group", count: 6, attn: 1 });
+        });
+
+        it("folds a nested run's own rows by its run id, the conductor's open", () => {
+            const { agents, lin } = fixture();
+            const rows = build(agents, lin, folds({ collapsed: new Set(["run-a"]) }));
+            expect(shape(rows).slice(1, 5)).toEqual(["parent:c@0", "lead:la@1", "run:run-r@1", "worker:t-1:wr@2"]);
+            expect(rows.find((r) => r.kind === "lead" && r.agent.id === "la")).toMatchObject({ open: false });
+            expect(conductorRow(rows)?.conductor).toMatchObject({ open: true });
+        });
+    });
+
+    it("gives a conductor with no runs a fold of none", () => {
+        const rows = build([conductor("c")], lineage([], {}));
+        expect(shape(rows)).toEqual(["group:waveterm:1:0:0", "parent:c@0"]);
+        expect(conductorRow(rows)?.conductor).toEqual({ runs: 0, open: true, attn: 0, live: false });
+    });
+
+    it("leaves every row of a top-level run, and every agent that is no conductor, as it was", () => {
+        const lin = lineage(
+            [run("run-a", [task("t-1", "running", { runid: "w-run" })], { conductorEffort: undefined })],
+            {
+                ...leads(["la", "run-a"]),
+                w: { kind: "worker", leadRunId: "run-a", taskId: "t-1" },
+            }
+        );
+        const rows = build([agent("p"), lead("la"), agent("w", "idle", { runId: "w-run" })], lin);
+        expect(shape(rows)).toEqual(["group:waveterm:3:0:0", "parent:p@0", "lead:la@0", "worker:t-1:w@0"]);
+        for (const r of rows) {
+            expect(r).not.toHaveProperty("depth");
+            expect(r).not.toHaveProperty("conductor");
+        }
+    });
+
+    it("puts its runs under it whichever side of it the roster lists them", () => {
+        const { agents, lin } = fixture();
+        const [c, ...rest] = agents;
+        // the roster lists the conductor last, so the runs come first in it; their rows still go under the conductor's
+        const rows = build([...rest, c], lin);
+        expect(shape(rows)).toEqual([
+            "group:waveterm:6:0:3",
+            "parent:c@0",
+            "lead:la@1",
+            "done:1@2",
+            "worker:t-2:wa2@2",
+            "stage:rva@2",
+            "final@2",
+            "queued:1@2",
+            "run:run-r@1",
+            "worker:t-1:wr@2",
+            "lead:lb@1",
+            "done:1@2",
+        ]);
+    });
+});
+
 describe("buildAgentTree with a builder check", () => {
     // the brainstorming agent's tab names its check's run (brainstorm:checkrun); the reviewer's tab is that run's
     const brainstorm = (state: BuilderCheckRecord["state"], runId = "chk-1"): AgentVM => ({

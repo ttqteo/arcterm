@@ -498,7 +498,9 @@ export function queueKindLabel(row: QueueRow): KindWord {
 // A blocked chunk's row settles it in place: Unblock returns it to pending, Done finishes it. The Brief writes the chunk's
 // status itself (briefqueueactions.ts), so these two are not among the acts the Cockpit and the peek share.
 export type ChunkAct = { label: "Unblock"; kind: "unblock-chunk" } | { label: "Done"; kind: "done-chunk" };
-export type QueueAct = AttentionAct | ChunkAct;
+// `waiting`: the engine has not answered an action on this row's task, and `says` is what the button reads meanwhile
+// (attentionrun.ts attentionActFace)
+export type QueueAct = (AttentionAct | ChunkAct) & { waiting?: boolean; says?: string };
 
 // What the row's button does in place (design L1598-1609); the creature's peek offers the same one (attentionact.ts).
 export function queueAction(row: QueueRow): AttentionAct {

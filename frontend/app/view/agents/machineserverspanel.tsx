@@ -1,9 +1,10 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The footer's Servers popover (docs/superpowers/specs/2026-10-08-machine-servers-design.md): every listening process
-// on the machine grouped by repo, each with what holds it, and per row open a port, read the log, copy, stop. Opened
-// from the Servers chip. machineservers.ts decides what each row shows; this draws, and machineserversstore.ts polls.
+// The Servers popover (docs/superpowers/specs/2026-10-08-machine-servers-design.md): every listening process on the
+// machine grouped by repo, each with what holds it, and per row open a port, read the log, copy, stop. Opened from the
+// palette's Servers command or the warning chip, and it hangs from whichever opened it (machineserversopen.ts).
+// machineservers.ts decides what each row shows; this draws, and machineserversstore.ts polls.
 // A stray server (no owner) can be restarted in arcterm: stopped, then run again in a terminal, whose pane is its log.
 
 import { launchAgent } from "@/app/cockpit/cockpit-actions";
@@ -19,32 +20,27 @@ import { openTarget } from "@/app/view/jarvis/openref";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { ChevronRight, Copy, FileText, Pin, RotateCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openFileInPanel, openRefInCode } from "./agentrailstore";
 import type { AgentsViewModel } from "./agents";
-import { projectOf } from "./agentsviewmodel";
 import { pinServerAsApp, suggestForFolder } from "./appsuggeststore";
+import { PANEL_MAX_WIDTH } from "./consumers";
+import { usePanelPlacement } from "./consumerspanel";
 import { copyText, portsLabel, serverUrl, stopRefusal, uptimeLabel, type TerminalLog } from "./devserversmodel";
-import {
-    buildMachineServers,
-    logHost,
-    restartPlan,
-    withProjectRoots,
-    type MachineBadge,
-    type MachineRow,
-} from "./machineservers";
+import { logHost, restartPlan, type MachineBadge, type MachineRow } from "./machineservers";
 import {
     forgetMachineServer,
     loadMachineServers,
     machineServersOpenAtom,
+    machineServersOpenerAtom,
     machineServersReadingAtom,
     useMachineServersPoll,
 } from "./machineserversstore";
-import { projectListAtom, projectsAtom } from "./projectsstore";
+import { projectListAtom } from "./projectsstore";
 import { ACTION_BTN, ServerStopButton } from "./railservers";
-import { ensureServicesFeed, servicesAtom, stopService } from "./servicesstore";
-import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { stopService } from "./servicesstore";
 import { openTerminalLog } from "./terminallog";
+import { useMachineServersView } from "./usemachineservers";
 
 // how often the uptimes are recomputed while the popover is open
 const NOW_TICK_MS = 30_000;
@@ -59,8 +55,11 @@ const RESTART_TIP = "Restart in arcterm: stop it and run it again in a terminal,
 const RESTART_CONFIRM_MS = 3000;
 const BADGE = "rounded-[4px] px-1 text-[10.5px]";
 
+// the opener goes with the popover, so the next opening that names none (code, not a control) hangs from the app bar's
+// end; the exit animation keeps the place it had
 function close(): void {
     globalStore.set(machineServersOpenAtom, false);
+    globalStore.set(machineServersOpenerAtom, null);
 }
 
 async function stopServer(row: MachineRow): Promise<void> {
@@ -349,16 +348,12 @@ function ServerRow({ row, model, now }: { row: MachineRow; model: AgentsViewMode
 export function MachineServersPanel({ model }: { model: AgentsViewModel }) {
     const open = useAtomValue(machineServersOpenAtom);
     const reading = useAtomValue(machineServersReadingAtom);
-    const agents = useAtomValue(model.agentsAtom);
-    const terminals = useAtomValue(model.terminalsAtom);
-    const bgTasks = useAtomValue(backgroundTasksByIdAtom);
-    const services = useAtomValue(servicesAtom);
-    const projects = useAtomValue(projectsAtom);
-    useEffect(() => ensureServicesFeed(), []);
+    const view = useMachineServersView(model);
+    const placement = usePanelPlacement(open, useAtomValue(machineServersOpenerAtom));
     // the panel is always mounted, so this keeps its state between openings
     const [otherOpen, setOtherOpen] = useState(false);
     const [now, setNow] = useState(() => Date.now());
-    // the one poll for chip and popover
+    // the one poll for the warning chip and the popover
     useMachineServersPoll(open);
     useEffect(() => {
         if (!open) {
@@ -383,27 +378,22 @@ export function MachineServersPanel({ model }: { model: AgentsViewModel }) {
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, [open]);
-    const view = useMemo(
-        () =>
-            reading.servers == null
-                ? null
-                : buildMachineServers(
-                      reading.servers,
-                      withProjectRoots([...agents, ...terminals], projectOf, projects),
-                      bgTasks,
-                      (services ?? []).map((s) => ({ id: s.id, name: s.name, tabid: s.tabid }))
-                  ),
-        [reading.servers, agents, terminals, bgTasks, services, projects]
-    );
     return (
         <>
             {open ? <div data-machine-servers-backdrop className="fixed inset-0 z-50" onClick={close} /> : null}
             <PopoverReveal
                 open={open}
-                origin="bottom right"
-                // its chip sits at the footer's right end, so it rises from just above it. z-[63]: over Jarvis's corner
-                // hologram (z-[60]) and its bubble (z-[61]), under the peek (z-[64]), the toasts (z-[72]) and modals
-                className="fixed bottom-[42px] right-4 z-[63] w-[520px] max-h-[60vh] overflow-y-auto rounded-lg border border-edge-strong frost shadow-popover"
+                origin={placement.origin}
+                // it hangs from what opened it (the warning chip; the app bar's end for the palette and for code).
+                // z-[63]: over Jarvis's corner hologram (z-[60]) and its bubble (z-[61]), under the peek (z-[64]), the
+                // toasts (z-[72]) and modals
+                style={{
+                    right: placement.right,
+                    top: placement.top,
+                    bottom: placement.bottom,
+                    maxWidth: PANEL_MAX_WIDTH,
+                }}
+                className="fixed z-[63] w-[520px] max-h-[60vh] overflow-y-auto rounded-lg border border-edge-strong frost shadow-popover"
             >
                 <div data-machine-servers-panel role="dialog" aria-label="Servers on this machine">
                     <div className="flex items-center gap-2 border-b border-border px-3 py-2">

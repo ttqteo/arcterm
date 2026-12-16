@@ -8,6 +8,8 @@
 // with nobody to judge. A judge the person picked from the live list is theirs and stays. Each ended pair keeps both
 // sides' session ids, so a resume of the worker in a new tab offers to resume its judge too (pairmodel.ts
 // resumableJudgeOf).
+//
+// The tab leaves the cockpit before wavesrv is asked, and comes back if the close fails (closingstore.ts).
 
 import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -17,6 +19,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import type { LiveAgent } from "./agentblocks";
 import { shortTabId } from "./agentrowmodel";
 import { closeLogLine, type CloseEvent } from "./closelog";
+import { hideClosing, noteTabClosed, showAgain } from "./closingstore";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
 
 export function logClose(e: CloseEvent): void {
@@ -112,9 +115,31 @@ async function dropEmptyBlocks(tabId: string): Promise<void> {
 
 export async function closeTabLogged(workspaceId: string, tabId: string, why: string): Promise<CloseTabRtnType> {
     logClose({ kind: "close", tabId, why });
-    const rtn = mayHaveJudges(tabId)
-        ? await closeWithJudges(workspaceId, tabId)
-        : await WorkspaceService.CloseTab(workspaceId, tabId);
+    hideClosing([tabId]);
+    let rtn: CloseTabRtnType;
+    try {
+        rtn = mayHaveJudges(tabId)
+            ? await closeWithJudges(workspaceId, tabId)
+            : await WorkspaceService.CloseTab(workspaceId, tabId);
+    } catch (err) {
+        showAgain([tabId]);
+        throw err;
+    }
+    noteTabClosed(tabId);
     void dropEmptyBlocks(tabId);
     return rtn;
+}
+
+// Closes these tabs one after another, all of them leaving the cockpit at once. A close that fails stops the rest, and
+// those tabs come back with it.
+export async function closeTabsLogged(workspaceId: string, tabIds: readonly string[], why: string): Promise<void> {
+    hideClosing(tabIds);
+    for (let i = 0; i < tabIds.length; i++) {
+        try {
+            await closeTabLogged(workspaceId, tabIds[i], why);
+        } catch (err) {
+            showAgain(tabIds.slice(i));
+            throw err;
+        }
+    }
 }

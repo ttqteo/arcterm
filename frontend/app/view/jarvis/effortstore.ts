@@ -8,9 +8,24 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { atom, type PrimitiveAtom } from "jotai";
-import { briefingStateAtom, loadBriefingAsync, stateRpcTimeoutMs } from "./briefingstore";
+import { loadConductorSummaries } from "@/app/view/agents/conductorsummarystore";
+import { atom, type Atom, type PrimitiveAtom } from "jotai";
+import {
+    briefingStateAtom,
+    fetchedArchivedAtom,
+    fetchedBriefingStateAtom,
+    loadBriefingAsync,
+    stateRpcTimeoutMs,
+} from "./briefingstore";
 import { chunkTone, type ChunkTone } from "./effortmodel";
+import {
+    dropOverlay,
+    effortOverlaysAtom,
+    overlaidEfforts,
+    pressOverlay,
+    settleOverlay,
+    type EffortOverlay,
+} from "./effortoverlay";
 import { acceptOps, attachAgentOp, dropOps, linkOp, restoreOps, unacceptOps } from "./proposedmodel";
 import { chunkRef, type EditChunk } from "./trackeredit";
 
@@ -52,7 +67,8 @@ export function effortChunkRows(effort: Effort): ChunkRowModel[] {
 
 const effortOid = (oref: string) => oref.replace(/^effort:/, "");
 
-async function mutateEffort(oref: string, ops: EffortOp[]): Promise<void> {
+// `onAnswer` runs with the effort the server answered, before the lists are read again
+async function mutateEffort(oref: string, ops: EffortOp[], onAnswer?: (effort: Effort) => void): Promise<void> {
     const rtn = await RpcApi.EffortMutateCommand(
         TabRpcClient,
         { effortoid: effortOid(oref), ops, author: "you" },
@@ -61,7 +77,11 @@ async function mutateEffort(oref: string, ops: EffortOp[]): Promise<void> {
     const cache = new Map(globalStore.get(effortDetailAtom));
     cache.set(oref, rtn.effort);
     globalStore.set(effortDetailAtom, cache);
+    onAnswer?.(rtn.effort);
     void loadBriefingAsync(); // summary leg refresh; failure degrades to the next load
+    // the Agent tree's conductor row reads its count and mark from the summaries store, and an idle conductor starts no
+    // turn on a person's edit, so nothing else would move it
+    void loadConductorSummaries();
     // archive and unarchive move a row between the Brief's two initiative lists
     void loadArchivedEfforts().catch(() => {});
 }
@@ -72,13 +92,21 @@ export const mutateEffortOps = mutateEffort;
 
 // the archived initiatives the Brief can reveal (design L251, "Show N archived"); the briefing leg drops
 // archived efforts server-side, so these come from the effort list with includearchived.
-export const archivedEffortsAtom = atom<EffortSummary[]>([]) as PrimitiveAtom<EffortSummary[]>;
+export const archivedEffortsAtom: Atom<EffortSummary[]> = atom((get) => {
+    const { efforts, askedAt } = get(fetchedArchivedAtom);
+    const live = get(fetchedBriefingStateAtom).snapshot?.state.efforts ?? [];
+    return overlaidEfforts(efforts, askedAt, live, get(effortOverlaysAtom), false);
+});
 export async function loadArchivedEfforts(): Promise<void> {
+    const askedAt = Date.now();
     const rtn = await RpcApi.EffortListCommand(TabRpcClient, { includearchived: true }, { timeout: stateRpcTimeoutMs });
-    globalStore.set(
-        archivedEffortsAtom,
-        (rtn.efforts ?? []).filter((e) => e.status === "archived")
-    );
+    // two loads can answer out of order: an older list never replaces a newer one
+    if (askedAt >= globalStore.get(fetchedArchivedAtom).askedAt) {
+        globalStore.set(fetchedArchivedAtom, {
+            efforts: (rtn.efforts ?? []).filter((e) => e.status === "archived"),
+            askedAt,
+        });
+    }
 }
 
 // The cache was fetch-once, and only a mutate made THROUGH this store replaced an entry. An effort
@@ -164,14 +192,82 @@ export async function setChunkStage(oref: string, chunks: string[], stage: strin
 export async function appendChunkNote(oref: string, chunk: string | null, text: string): Promise<void> {
     await mutateEffort(oref, [{ op: "appendNote", chunk: chunk ?? undefined, note: text }]);
 }
-export async function setEffortStatus(oref: string, status: string): Promise<void> {
-    await mutateEffort(oref, [{ op: "setStatus", status }]);
+
+let overlaySeq = 0;
+
+// lays a press over the lists; the id is what its answer settles or drops
+function press(change: Omit<EffortOverlay, "id" | "settledAt">): number {
+    const id = ++overlaySeq;
+    globalStore.set(effortOverlaysAtom, (list) => pressOverlay(list, { ...change, id }));
+    return id;
 }
 
+// the cached detail with some fields as the person just set them; returns the way back, which leaves an entry that
+// has been replaced since (a write's answer, a read) alone
+function patchDetail(oref: string, patch: Partial<Pick<Effort, "status" | "pinnedts">>): () => void {
+    const put = (effort: Effort) =>
+        globalStore.set(effortDetailAtom, new Map(globalStore.get(effortDetailAtom)).set(oref, effort));
+    const was = globalStore.get(effortDetailAtom).get(oref);
+    if (was == null) {
+        return () => {};
+    }
+    const now = { ...was, ...patch };
+    put(now);
+    return () => {
+        if (globalStore.get(effortDetailAtom).get(oref) === now) {
+            put(was);
+        }
+    };
+}
+
+// A status the person sets shows at the press: the lists move the row now, the write and the briefing's reload (a
+// second or more) follow. A refusal puts the row back and throws to the caller, which says why. Writes to one
+// initiative go out in order, so an Undo pressed while its Pause is still on its way lands after it.
+function pressStatus(oref: string, status: string, op: EffortOp): Promise<void> {
+    // archiving unpins, and an unarchived initiative comes back unpinned
+    const change = op.op === "unarchive" || status === "archived" ? { status, pinnedts: 0 } : { status };
+    const id = press({ oref, ...change });
+    const revertDetail = patchDetail(oref, change);
+    return serialWrite(oref, async () => {
+        try {
+            await mutateEffort(oref, [op], (effort) =>
+                globalStore.set(effortOverlaysAtom, (list) =>
+                    settleOverlay(list, id, Date.now(), { status: effort.status, updatedts: effort.updatedts })
+                )
+            );
+        } catch (e) {
+            globalStore.set(effortOverlaysAtom, (list) => dropOverlay(list, id));
+            revertDetail();
+            throw e;
+        }
+    });
+}
+
+export function setEffortStatus(oref: string, status: string): Promise<void> {
+    if (status === "archived") {
+        const was = statusNow(oref);
+        if (was != null && was !== "archived") {
+            archivedFrom.set(oref, was);
+        }
+    }
+    return pressStatus(oref, status, { op: "setStatus", status });
+}
+
+function statusNow(oref: string): string | undefined {
+    return (
+        globalStore.get(briefingStateAtom).snapshot?.state.efforts?.find((e) => e.oref === oref)?.status ??
+        globalStore.get(effortDetailAtom).get(oref)?.status
+    );
+}
+
+// what each initiative archived since launch was before, so its Undo draws it as it was without asking
+const archivedFrom = new Map<string, string>();
+
 // not setStatus("active"): the server restores whatever the archive replaced, which is the only
-// place that knows — an initiative archived while paused or done comes back as it went in.
-export async function unarchiveEffort(oref: string): Promise<void> {
-    await mutateEffort(oref, [{ op: "unarchive" }]);
+// place that knows — an initiative archived while paused or done comes back as it went in. Until it answers the row
+// reads as archivedFrom has it, else active, the status the server falls back to.
+export function unarchiveEffort(oref: string): Promise<void> {
+    return pressStatus(oref, archivedFrom.get(oref) ?? "active", { op: "unarchive" });
 }
 
 // hard delete: the record and its whole note trail go. Callers gate this behind an archived status
@@ -226,7 +322,7 @@ export async function setEffortDetails(oref: string, cur: EffortDetails, next: E
 // cached and cannot read one, for the order a batch removes in.
 const effortWrites = new Map<string, Promise<unknown>>();
 
-function serialWrite(oref: string, write: () => Promise<void>): Promise<void> {
+function serialWrite<T>(oref: string, write: () => Promise<T>): Promise<T> {
     const run = (effortWrites.get(oref) ?? Promise.resolve()).then(write);
     effortWrites.set(
         oref,
@@ -319,7 +415,7 @@ export async function linkEffort(oref: string, parentOref: string): Promise<void
     await mutateEffort(oref, [linkOp(parentOref)]);
 }
 
-// The pin as the app last read it: the briefing's summary (reloaded after each pin), else the cached detail.
+// The pin as the app shows it: the briefing's summary with the presses over it, else the cached detail.
 function pinnedNow(oref: string): { pinned: boolean; title: string } {
     const summary = globalStore.get(briefingStateAtom).snapshot?.state.efforts?.find((e) => e.oref === oref);
     const detail = globalStore.get(effortDetailAtom).get(oref);
@@ -329,28 +425,48 @@ function pinnedNow(oref: string): { pinned: boolean; title: string } {
     };
 }
 
-// a pin moves no updatedts, so effortDetailIsFresh would never refetch the cached detail: patch its pin here
-function patchDetailPin(oref: string, pinned: boolean): void {
-    const cached = globalStore.get(effortDetailAtom).get(oref);
-    if (cached == null || (cached.pinnedts ?? 0) > 0 === pinned) {
-        return;
-    }
-    const cache = new Map(globalStore.get(effortDetailAtom));
-    cache.set(oref, { ...cached, pinnedts: pinned ? Date.now() : 0 });
-    globalStore.set(effortDetailAtom, cache);
+// Whether the server would refuse this pin for the cap, as far as the last briefing knows: then nothing is drawn at the
+// press, since the answer is a question and not a pin.
+function atPinCap(): boolean {
+    const efforts = globalStore.get(briefingStateAtom).snapshot?.state.efforts ?? [];
+    return efforts.filter((e) => (e.pinnedts ?? 0) > 0).length >= MAX_PINNED_EFFORTS;
 }
 
-async function requestPin(oref: string, pin: boolean, title: string, replaceOldest: boolean): Promise<void> {
+// the pin drawn now, over the lists and the cached detail (a pin moves no updatedts, so effortDetailIsFresh would never
+// refetch the detail for it)
+function pressPin(oref: string, pin: boolean): { settle: () => void; revert: () => void } {
+    const pinnedts = pin ? Date.now() : 0;
+    const id = press({ oref, pinnedts });
+    const revertDetail = patchDetail(oref, { pinnedts });
+    return {
+        settle: () => globalStore.set(effortOverlaysAtom, (list) => settleOverlay(list, id, Date.now())),
+        revert: () => {
+            globalStore.set(effortOverlaysAtom, (list) => dropOverlay(list, id));
+            revertDetail();
+        },
+    };
+}
+
+// `oldest` is the pin this one takes the place of, named by the cap toast that offered it
+async function requestPin(oref: string, pin: boolean, title: string, oldest?: EffortPinRef): Promise<void> {
+    const pressed = oldest != null ? [pressPin("effort:" + oldest.oid, false)] : [];
+    if (!pin || oldest != null || !atPinCap()) {
+        pressed.push(pressPin(oref, pin));
+    }
+    const revert = () => pressed.forEach((p) => p.revert());
     let rtn: CommandEffortPinRtnData;
     try {
-        rtn = await RpcApi.EffortPinCommand(
-            TabRpcClient,
-            replaceOldest
-                ? { effortoid: effortOid(oref), pin, replaceoldest: true }
-                : { effortoid: effortOid(oref), pin },
-            { timeout: stateRpcTimeoutMs }
+        rtn = await serialWrite(oref, () =>
+            RpcApi.EffortPinCommand(
+                TabRpcClient,
+                oldest != null
+                    ? { effortoid: effortOid(oref), pin, replaceoldest: true }
+                    : { effortoid: effortOid(oref), pin },
+                { timeout: stateRpcTimeoutMs }
+            )
         );
     } catch (err) {
+        revert();
         pushToast({
             title: `Couldn't ${pin ? "pin" : "unpin"} ${title ? `“${title}”` : "the initiative"}`,
             message: err instanceof Error ? err.message : String(err),
@@ -359,16 +475,20 @@ async function requestPin(oref: string, pin: boolean, title: string, replaceOlde
         return;
     }
     if (rtn.capreached) {
-        const oldest = rtn.oldest?.title || "the oldest pin";
+        revert();
+        const name = rtn.oldest?.title || "the oldest pin";
         pushToast({
             title: `${MAX_PINNED_EFFORTS} initiatives are pinned`,
-            message: `Unpin “${oldest}” to pin ${title ? `“${title}”` : "this one"} in its place.`,
+            message: `Unpin “${name}” to pin ${title ? `“${title}”` : "this one"} in its place.`,
             level: "info",
-            action: { label: `Unpin ${oldest}`, run: () => void requestPin(oref, pin, title, true) },
+            action: { label: `Unpin ${name}`, run: () => void requestPin(oref, pin, title, rtn.oldest) },
         });
         return;
     }
-    patchDetailPin(oref, rtn.pinned);
+    if (pressed.length === 0) {
+        pressed.push(pressPin(oref, rtn.pinned)); // the briefing had the cap wrong: a pin was free
+    }
+    pressed.forEach((p) => p.settle());
     void loadBriefingAsync(); // the cards and the list read the pin off the summary
 }
 
@@ -380,7 +500,7 @@ export const MAX_PINNED_EFFORTS = 6;
 // toast, never thrown to the control.
 export async function togglePin(oref: string): Promise<void> {
     const { pinned, title } = pinnedNow(oref);
-    await requestPin(oref, !pinned, title, false);
+    await requestPin(oref, !pinned, title);
 }
 
 // an idea is a title written down to come back to: no chunks, no form. It returns the new initiative's oref, for a

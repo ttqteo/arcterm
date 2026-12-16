@@ -3,7 +3,6 @@
 
 import { ArctermMark } from "@/app/element/arctermmark";
 import { springFoldWidth } from "@/app/element/motiontokens";
-import { ShortcutHint } from "@/app/element/shortcuthint";
 import { usePartMotion } from "@/app/element/springbatch";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { atoms, getSettingsKeyAtom, isDev } from "@/app/store/global";
@@ -40,6 +39,7 @@ import { CompactAlertChip } from "./compactalertchip";
 import { JobQueueChip } from "./jobqueuechip";
 import { openSidecar } from "./sidecaropen";
 import { versionInfoAtom } from "./versioninfo";
+import { useWideWindow } from "./widewindow";
 
 // Handoff top app bar (38px). Replaces CockpitTitlebar + the old "+ New Agent" strip.
 // Windows adaptation (spec D1): functional min/max/close on the right; no mac traffic-lights.
@@ -104,6 +104,7 @@ export function showFoldMenu(e: React.MouseEvent): void {
 
 export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     const mac = isMacOS();
+    const wide = useWideWindow();
     // the lights hide in macOS fullscreen, so their room goes with them
     const fullscreen = useAtomValue(atoms.isFullScreen);
     const newAgentKeys = useBindingKeys("new-agent");
@@ -133,7 +134,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 order, and the wire tucks behind the boxes' corners (christmaslights.tsx); data-xmas-* name the boxes
                 it hangs between */}
             {christmas ? <ChristmasLights model={model} /> : null}
-            {/* shrink-0: the search in the middle gives way first; this group shrinking wrapped "All projects" */}
+            {/* shrink-0: the empty middle gives way first; this group shrinking wrapped "All projects" */}
             <div data-tauri-drag-region data-xmas-start className="relative flex shrink-0 items-center gap-[9px]">
                 {/* the mark alone names the app: no "arcterm" wordmark beside it, only for a screen reader */}
                 <span
@@ -164,33 +165,13 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 {onAgent ? <ReviewButton model={model} /> : null}
             </div>
 
-            {/* the padding is drag room: at a narrow window the search otherwise fills the whole middle, and
-                the bar leaves nothing to grab but the wordmark and the 16px gaps. Below 1536px it is 10px: a 1240px
-                window needs that room, or the search shrinks to its chip and the window's Close goes past the bar's
-                edge (app-bar-narrow). The bar gives way in two steps: below 1536px this, the shortcut chips, and the
-                Jobs chip and usage button, one warning chip standing in only while something needs you; below 1200px
-                the words too (Review, the list's mode) */}
-            <div
-                data-tauri-drag-region
-                className="relative flex min-w-0 flex-1 justify-center px-[clamp(24px,5vw,72px)] max-[1536px]:px-[10px]"
-            >
-                <button
-                    type="button"
-                    data-xmas-post
-                    onClick={() => globalStore.set(model.paletteOpenAtom, true)}
-                    className="flex h-[26px] w-full max-w-[360px] cursor-text items-center gap-2 rounded-[7px] border border-edge-mid bg-surface-raised px-2.5 text-muted hover:border-edge-strong hover:bg-surface-hover"
-                >
-                    <svg width="12" height="12" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <circle cx="5.5" cy="5.5" r="4" />
-                        <path d="M9 9l3 3" strokeLinecap="round" />
-                    </svg>
-                    <span className="min-w-0 flex-1 truncate text-left text-[12.5px]">Search, or type a goal…</span>
-                    <ShortcutHint id="palette" className={clsx(HINT_SM, HINT_FIT, "border-border")} />
-                </button>
-            </div>
+            {/* the middle holds nothing: it is the bar's drag room, and the first thing to give way. Ctrl+P opens the palette.
+                It gives way in two steps: below 1536px the status at rest (widewindow.ts), below 1200px the words (Review,
+                the list's mode) */}
+            <div data-tauri-drag-region className="relative flex-1" />
 
-            {/* data-app-bar-end: what a panel opened from the palette hangs from when its chip is not on screen
-                (appBarOpener) */}
+            {/* data-app-bar-end: what a panel opened from code or from the palette hangs from when no chip of its own is
+                on screen (appBarOpener) */}
             <div
                 data-tauri-drag-region
                 data-xmas-posts
@@ -198,13 +179,16 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 className="relative flex h-full shrink-0 items-center gap-2.5"
             >
                 <VersionMismatchPill />
-                <JobQueueChip className={WIDE_ONLY} />
-                {/* the free RAM and the plan meters: one button, since both open the one Consumers panel */}
-                <HeaderUsage model={model} className={WIDE_ONLY} />
-                {/* in a narrow window, in their place: one chip, only while something is at the red level */}
-                <CompactAlertChip model={model} className={NARROW_ONLY} />
+                {/* wide: the heavy jobs, then the free RAM and every plan meter. Narrow: each provider's 5h quota, the one
+                    thing the bar keeps in sight at rest, and one chip for everything else, only while it needs the
+                    person: low RAM, remote down, the job queue, a weekly window, Arc busy, servers with no owner
+                    (compactalert.ts). A wide window has each of those on the bar or in the footer, so no chip */}
+                {wide ? <JobQueueChip /> : null}
+                <HeaderUsage model={model} full={wide} />
+                {wide ? null : <CompactAlertChip model={model} />}
                 {/* one button, one dialog: it opens on whatever the last open left picked, and the digits switch
-                    between an agent and a run. Cmd+N and Cmd+Shift+R open it on an agent or a run row. */}
+                    between an agent and a run. Cmd+N and Cmd+Shift+R open it on an agent or a run row. The title names
+                    the chord: no chip beside the word, the bar keeps its room for the quota */}
                 <button
                     type="button"
                     data-launcher-open
@@ -214,10 +198,6 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                     className="flex h-[26px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] bg-accent px-2.5 text-[12px] font-semibold text-background hover:bg-accenthover"
                 >
                     <span className="-mt-px text-[14px] leading-none">+</span>New
-                    <ShortcutHint
-                        id="new-agent"
-                        className={clsx(HINT_SM, HINT_FIT, "border-background/30 text-background/75")}
-                    />
                 </button>
                 {/* Sidecar, the second window: every agent at a glance on another screen (sidecaropen.ts). In the fold
                     button's old place: the fold is ⌘M / Ctrl+M or the window's −, its options in Settings → Jarvis */}
@@ -254,19 +234,9 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     );
 }
 
-// The bar's one breakpoint, 1536px: below it the bar gives way (the shortcut chips, the Jobs chip and the usage button)
-// and the warning chip stands in. A CSS pair rather than a width hook, so crossing it while resizing does not animate.
-// Tailwind 4 reads max-[N] as width < N and min-[N] as width >= N, so the two meet at 1536px with no width showing both.
-const WIDE_ONLY = "max-[1536px]:hidden";
-const NARROW_ONLY = "min-[1536px]:hidden";
-// The shortcut chips, cut down to sit inside the bar's 26px controls.
-const HINT_SM = "px-1 py-0 text-[10.5px] leading-4";
-// A button's chips go below the breakpoint, where the bar has no room left for them; the title still names the chord.
-const HINT_FIT = `ml-0.5 ${WIDE_ONLY}`;
-
-/** What a panel opened from the palette hangs from: its own chip in the app bar while that is on screen (a wide window),
- * else the bar's right end, where the chips sit in a wide window. Null without an app bar (Float): the panel then opens
- * at the footer's corner, as one opened from code does (panelPlacement). */
+/** What a panel opened from the palette hangs from: its own chip while that is on screen (the usage button, a warning
+ * chip, the footer's Servers chip), else the bar's right end, where those chips sit. Null without an app bar (Float): the panel then
+ * opens at Float's corner, as one opened from code does (panelPlacement). */
 export function appBarOpener(chip: string): Element | null {
     const shown = document.querySelector(chip);
     if (shown != null && shown.getClientRects().length > 0) {

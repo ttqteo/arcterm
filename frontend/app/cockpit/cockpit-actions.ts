@@ -28,6 +28,7 @@ import { backgroundAgentsAtom } from "@/app/view/agents/backgroundagentsstore";
 import { SESSION_BRAINSTORM } from "@/app/view/agents/brainstormstore";
 import { pendsAsBubble } from "@/app/view/agents/chatpending";
 import { addPending } from "@/app/view/agents/chatpendingstore";
+import { closeAnswered, isClosing } from "@/app/view/agents/closingstore";
 import { buildLaunchMeta, runtimeCreatesAgentPanel, type Runtime } from "@/app/view/agents/launch";
 import { launchTitlesAtom } from "@/app/view/agents/launchtitles";
 import { archivedSession, nextToReopen, recentlyClosedAtom, sessionById } from "@/app/view/agents/recentlyclosed";
@@ -253,6 +254,13 @@ function storedBlocks(): StoredAgentBlock[] {
 // sleeps, or while its process runs (one that exited holds nothing, and the resume opens a tab as before).
 async function storedHolder(model: AgentsViewModel, transcriptPath: string | undefined): Promise<Holder | undefined> {
     for (const b of storedSessionHolders(storedBlocks(), transcriptPath)) {
+        // its close is still running (closingstore.ts): the session is free once that is done, and not before
+        if (isClosing(b.tabId)) {
+            await closeAnswered(b.tabId);
+            if (WOS.getObjectValue<Tab>(WOS.makeORef("tab", b.tabId)) == null) {
+                continue;
+            }
+        }
         const sleeping = sleepingOf(b.meta);
         if (!sleeping) {
             const status = await BlockService.GetControllerStatus(b.blockId).catch((): null => null);
@@ -326,7 +334,7 @@ export async function attachBackgroundAgent(
 
 // Reopen the agent closed last (Mod+Shift+T, as a browser reopens a closed tab): its conversation in a new tab, asleep
 // when its harness can sleep, so it costs nothing until a Wake or a message; a harness that cannot (codex) resumes awake.
-// The resume command comes from the sessions archive, rescanned first so a conversation that just ended is on it.
+// The resume command comes from the sessions archive (reopenSession).
 export async function reopenClosedAgent(model: AgentsViewModel): Promise<void> {
     const { entry, rest } = nextToReopen(globalStore.get(recentlyClosedAtom), globalStore.get(model.agentsAtom));
     globalStore.set(recentlyClosedAtom, rest);
@@ -334,14 +342,9 @@ export async function reopenClosedAgent(model: AgentsViewModel): Promise<void> {
         pushToast({ title: "No closed agent to reopen", message: "", level: "info" });
         return;
     }
-    await reopenSession(model, entry.transcriptPath, entry.name);
+    await reopenSession(model, entry.transcriptPath, entry.name, entry.closedAt);
 }
 
-// Open the session whose transcript is transcriptPath again in a tab of its own: asleep when its harness can sleep, so it
-// costs nothing until a Wake or a message; a harness that cannot (codex) resumes awake; a tab that already holds it is
-// gone to (resumeOf). The resume command comes from the sessions archive, rescanned first so a conversation that just
-// ended is on it. `name` words the toast when it cannot (empty: the session's own title). Mod+Shift+T and a closed
-// council chat seat (its name, avatar or chip) both open a session this way.
 // Open the session with this id (or a unique prefix of it) again, as reopenSession does: asleep when its harness can
 // sleep, in the tab that already holds it when one does. Gives the tab, or why it could not, for `wsh ui reveal
 // session:<id>`, whose caller then hands the tab a message with `wsh agents send`, which wakes it.
@@ -372,9 +375,28 @@ export async function reopenSessionById(
     return { tabId, title };
 }
 
-export async function reopenSession(model: AgentsViewModel, transcriptPath: string, name = ""): Promise<void> {
-    await loadSessionsArchive();
-    const session = archivedSession(globalStore.get(sessionsArchiveAtom), transcriptPath);
+// Open the session whose transcript is transcriptPath again in a tab of its own: asleep when its harness can sleep, so it
+// costs nothing until a Wake or a message; a harness that cannot (codex) resumes awake; a tab that already holds it is
+// gone to (resumeOf). The resume command comes from the sessions archive as it is held, since a session's never changes: a
+// scan of the disk takes 0.4 s and up, and is waited for only when the archive does not know the session yet. `name` words
+// the toast when it cannot (empty: the session's own title); `endedAt` is when its tab closed, if the caller knows, which
+// the held archive may not. Mod+Shift+T and a closed council chat seat (its name, avatar or chip) both open a session
+// this way.
+export async function reopenSession(
+    model: AgentsViewModel,
+    transcriptPath: string,
+    name = "",
+    endedAt = 0
+): Promise<void> {
+    const find = () => {
+        const s = archivedSession(globalStore.get(sessionsArchiveAtom), transcriptPath);
+        return s?.resumecommand ? { ...s, lastactivets: Math.max(s.lastactivets, endedAt) } : s;
+    };
+    let session = find();
+    if (!session?.resumecommand) {
+        await loadSessionsArchive();
+        session = find();
+    }
     const what = name || session?.task?.trim() || "the session";
     if (!session?.resumecommand) {
         pushToast({

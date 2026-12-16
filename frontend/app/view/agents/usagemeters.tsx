@@ -1,14 +1,17 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The app bar's usage button: the free RAM (WorkerCapacityChip), then the plan-usage meters: each provider's logo, then
-// its 5-hour and weekly windows as two small bars (a model's own weekly window, a Team seat's Fable share, is left to
-// the Usage surface), each with a tick at how much of its window has passed and coloured by
-// how much is used (usageLevel, not by pace: a fast start read red at 27%), and the 5-hour window's countdown. Tokens
-// and the time each window resets are on hover. RAM and tokens open the one Consumers panel (consumerspanel.tsx), so
-// they are one button: a click on the RAM half ranks it by RAM, anywhere else by tokens. Float has no app bar: its
-// ledge shows FloatUsage, the free RAM short, then each provider's first window alone (the 5-hour one), the rest in its
-// tooltip, one borderless button onto the same Consumers panel.
+// The app bar's usage button, at every width. A wide window (widewindow.ts) has the full one: the free RAM
+// (WorkerCapacityChip), then each provider's logo and its 5-hour and weekly windows as small bars, each with a tick at how
+// much of its window has passed, and the 5-hour countdown; a click on the RAM half ranks the Consumers panel by RAM,
+// anywhere else by tokens. A narrow one has FiveHourUsage: each provider's 5-hour window as its logo, a muted "5h" and the
+// percent, coloured by how much is used (usageLevel, not by pace: a fast start read red at 27%). No bar and no countdown,
+// so the quota stays in sight without taking the room the bar's other boxes need; every window's line (the weekly ones
+// too, a model's own weekly window, a Team seat's Fable share, is left to the Usage surface), its tokens, its reset
+// time and the 5-hour countdown are on hover. A click opens the Consumers panel ranked by tokens (consumerspanel.tsx).
+// There the weekly window and the free RAM are not drawn at rest: they raise the warning chip when they warn
+// (compactalert.ts). Float has no app bar: its ledge shows FloatUsage, the free RAM short, then each provider's first
+// window alone (the 5-hour one), the rest in its tooltip, one borderless button onto the same Consumers panel.
 
 import { readout } from "@/app/cockpit/resmon";
 import { resmonSnapshotAtom } from "@/app/cockpit/resmonstore";
@@ -72,7 +75,10 @@ export interface MeterItem {
     first: boolean;
     short: string;
     pct: number;
+    // how much of the window has passed, 0 to 1: the pace tick on its bar
     elapsed: number | null;
+    // the 5-hour window's time left; a weekly window is days out and nobody waits it out: its tick says the pace, the
+    // tooltip the time
     countdown: string | null;
     title: string;
     // the same reading with its use toned, for the hover tip (cockpitrailmodel.ts meterTip)
@@ -94,8 +100,12 @@ export function useMeterItems(model: AgentsViewModel): MeterItem[] {
     return meterItems(donuts, windowTokens, now);
 }
 
-// className: the app bar hides it below its breakpoint, where compactalertchip.tsx stands in (app-bar.tsx WIDE_ONLY)
-export function HeaderUsage({ model, className }: { model: AgentsViewModel; className?: string }) {
+/** The app bar's usage button. full: a wide window's (widewindow.ts), the free RAM and every meter; else the 5h figures. */
+export function HeaderUsage({ model, full }: { model: AgentsViewModel; full: boolean }) {
+    return full ? <FullUsage model={model} /> : <FiveHourUsage model={model} />;
+}
+
+function FullUsage({ model }: { model: AgentsViewModel }) {
     const items = useMeterItems(model);
     const cap = useWorkerCapacity();
     // what Arc and its agents use, where the Resource Manager reads it (Windows): the chip warns when Arc is busy
@@ -115,10 +125,7 @@ export function HeaderUsage({ model, className }: { model: AgentsViewModel; clas
                     e.currentTarget
                 )
             }
-            className={cn(
-                "flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised",
-                className
-            )}
+            className="flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised"
         >
             {cap != null ? <WorkerCapacityChip cap={cap} busy={arc.busy} arc={arc.ready ? arc : null} /> : null}
             {cap != null && items.length > 0 ? <span className="h-3.5 w-px bg-edge-mid" /> : null}
@@ -127,11 +134,60 @@ export function HeaderUsage({ model, className }: { model: AgentsViewModel; clas
     );
 }
 
+function FiveHourUsage({ model }: { model: AgentsViewModel }) {
+    // no refresh button here: the poll keeps the reading current and an account switch asks at once
+    // (claudequota.ts); the Usage surface keeps the manual one
+    const items = useMeterItems(model);
+    const fiveHour = items.filter((m) => m.short === "5h");
+    // nothing until a provider has a 5-hour reading
+    if (fiveHour.length === 0) {
+        return null;
+    }
+    // every window's line, the 5-hour one with the time it has left, which the bar itself does not draw
+    const tip = [
+        "Token use by agent",
+        "",
+        ...items.map((m) => (m.short === "5h" && m.countdown != null ? `${m.tip} · ${m.countdown} left` : m.tip)),
+    ].join("\n");
+    return (
+        <button
+            type="button"
+            data-app-usage
+            aria-haspopup="dialog"
+            title={tipPlain(tip)}
+            data-tip={tip}
+            onClick={(e) => toggleConsumers("tokens", e.currentTarget)}
+            className="flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised"
+        >
+            <span data-usage-meters className="flex items-center gap-2.5">
+                {fiveHour.map((m, i) => (
+                    <Fragment key={m.key}>
+                        {i > 0 ? <span className="h-3.5 w-px bg-edge-mid" /> : null}
+                        <span className="flex items-center gap-1">
+                            <RuntimeMark
+                                runtime={m.provider}
+                                imageClassName="h-3 w-3 shrink-0"
+                                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", providerDot(m.provider))}
+                            />
+                            {/* named, so it is never read as the weekly figure */}
+                            <span className="text-[10.5px] text-muted">{m.short}</span>
+                            <span
+                                className={cn("text-[11px] font-semibold tabular-nums", LEVEL_TXT[usageLevel(m.pct)])}
+                            >
+                                {Math.round(m.pct)}%
+                            </span>
+                        </span>
+                    </Fragment>
+                ))}
+            </span>
+        </button>
+    );
+}
+
 /** Float's usage, on the ledge (float-ledge.tsx): the free RAM (the GB alone), then each provider's first window, its
- *  logo and the percent alone, kept compact for a narrow float; the bars, the 5-hour countdown and every window are in
- *  the tooltip. One borderless button, as
- *  HeaderUsage is: the RAM half opens the Consumers panel ranked by RAM, where an agent is put to sleep or stopped to
- *  free memory, anywhere else ranked by tokens; the panel narrows to the float (PANEL_MAX_WIDTH). */
+ *  logo and the percent alone, kept compact for a narrow float; the 5-hour countdown and every window are in the
+ *  tooltip. One borderless button: the RAM half opens the Consumers panel ranked by RAM, where an agent is put to sleep
+ *  or stopped to free memory, anywhere else ranked by tokens; the panel narrows to the float (PANEL_MAX_WIDTH). */
 export function FloatUsage({ model }: { model: AgentsViewModel }) {
     const items = useMeterItems(model);
     const cap = useWorkerCapacity();
@@ -204,7 +260,6 @@ function meterItems(
                     short: p.short,
                     pct: p.w.pct!,
                     elapsed: windowElapsed(reset, p.windowMs, now),
-                    // a weekly window is days out and nobody waits it out: its tick says the pace, the tooltip the time
                     countdown: p.key === "fivehour" && reset ? formatResetShort(reset, now) : null,
                     title: meterTitle(p.label, p.w.pct!, used, reset, now),
                     tip: meterTip(p.label, p.w.pct!, usageLevel(p.w.pct!), used, reset, now),

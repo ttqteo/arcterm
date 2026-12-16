@@ -35,12 +35,12 @@ describe("ledgeShift", () => {
         expect(ledgeShift(null, { top: 972, vh: 1000 })).toBe(0);
     });
 
-    // the Cockpit's HintsBar is taller than the footer, so switching to it raises the ledge
+    // Office's bar rises over the window's bottom edge, so switching to Office raises the ledge
     it("starts the sprite below a ledge that rose, where it stood a moment ago", () => {
         expect(ledgeShift({ top: 972, vh: 1000 }, { top: 965, vh: 1000 })).toBe(7);
     });
 
-    // the Cockpit before its roster is ready draws no bar, so the window's bottom is the ledge
+    // Cards, or any surface with no bar, has the window's bottom for its ledge
     it("starts the sprite above a ledge that fell away", () => {
         expect(ledgeShift({ top: 972, vh: 1000 }, { top: 1000, vh: 1000 })).toBe(-28);
     });
