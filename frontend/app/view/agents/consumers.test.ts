@@ -496,7 +496,7 @@ describe("holdOrder", () => {
 describe("panelPlacement", () => {
     const view = { width: 1600, height: 900 };
 
-    it("rises from a footer opener, its right edge on the opener's", () => {
+    it("rises from an opener in the window's lower half, its right edge on the opener's", () => {
         expect(panelPlacement({ top: 880, bottom: 896, right: 1400 }, view)).toEqual({
             right: 200,
             bottom: 26,
@@ -517,7 +517,7 @@ describe("panelPlacement", () => {
         expect(panelPlacement({ top: 880, bottom: 896, right: 100 }, view).right).toBe(1600 - PANEL_WIDTH - 8);
     });
 
-    it("keeps the footer's right end when nothing opened it", () => {
+    it("keeps the bottom-right corner when there is no opener to hang from", () => {
         expect(panelPlacement(null, view)).toEqual({ right: 16, bottom: 42, origin: "bottom right" });
     });
 });

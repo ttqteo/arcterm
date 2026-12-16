@@ -513,7 +513,7 @@ export function AnsweredRail({ f, agent }: { f: BrainstormFile; agent?: AgentVM 
     );
 }
 
-// the review's own keys, in the hints footer's style (hints-footer.tsx), under the main area and the rail
+// the review's own keys, as a row of hint chips under the main area and the rail
 export function ReviewHints() {
     return (
         <div

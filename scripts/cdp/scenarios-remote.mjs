@@ -1,8 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Remote mode's scenarios, ported from the kael fork: remote-switch (Settings > Remote and the footer's Remote chip)
-// and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its two
+// Remote mode's scenarios, ported from the kael fork: remote-switch (Settings > Remote and the app bar's warning chip,
+// the only thing that shows of Remote on the bar) and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its two
 // follow-ups on the same preview: remote-phone-new (the New agent sheet), remote-phone-stream (the chat that
 // draws only what changed, pages older messages in by itself and answers asks) and remote-chat-steps (the chat drawn as
 // the desk's Chat draws it: folded stretches of calls, commands, chips, dividers). scenarios.mjs passes the helpers it
@@ -18,13 +18,17 @@ import { captureWhatsnewShot } from "./whatsnewshot.mjs";
 
 let lookEval, polishNap, polishWaitFor;
 
-// --- remote-switch: Settings > Remote and the footer's remote chip ----------------------------------------------
+// --- remote-switch: Settings > Remote and the app bar's remote warning ---------------------------------------------
+// The footer's Remote pill is gone (docs/superpowers/specs/2026-12-16-compact-cockpit-2-design.md section 3): off, starting
+// and on show nothing on the bar, and only the tunnel being down raises the warning chip, `[data-app-alert="remote"]`
+// reading "Remote down", whose click lands on Settings > Remote. Another warning that outranks it (low free RAM comes
+// first, compactalert.ts) would show its own kind instead: each read carries the kind on screen.
 // Step 1 reads the dev store's real status (no remote setup). The rest are fixtures set into remoteStatusAtom
 // through the app's own store module; nothing reaches wavesrv but step 7's switch click, which the real
 // RemoteOnCommand refuses because the dev store has no setup, and step 9's bad team, which the real
 // RemoteSetupCommand refuses before storing anything. Teardown reloads the real status.
 const REMOTE_PANE = `document.querySelector('[data-settings-section="remote"]')`;
-const REMOTE_PILL = `document.querySelector('[data-remote-pill]')`;
+const REMOTE_ALERT = `document.querySelector('[data-app-alert="remote"]')`;
 const REMOTE_HOST = "arc.example.com";
 const REMOTE_TUNNEL_ERROR = "failed to dial edge: connection refused";
 const REMOTE_TS_HOST = "pc.tail123.ts.net";
@@ -50,6 +54,7 @@ const REMOTE_FIELDS = `(() => {
 })()`;
 const REMOTE_FIXTURES = {
     up: { ...REMOTE_SET_UP, on: true, tunnel: "up", subscriptions: 1 },
+    starting: { ...REMOTE_SET_UP, on: true, tunnel: "starting" },
     down: { ...REMOTE_SET_UP, on: true, tunnel: "down", tunnelerror: REMOTE_TUNNEL_ERROR, subscriptions: 1 },
     nocloudflared: { ...REMOTE_SET_UP, cloudflaredmissing: true },
     tailscale: { ...REMOTE_SET_UP, provider: "tailscale", hostname: REMOTE_TS_HOST, on: true, tunnel: "up", subscriptions: 1 },
@@ -73,9 +78,10 @@ const REMOTE_READ = `(() => {
     const text = (el) => (el?.textContent || "").trim();
     return {
         pane: pane != null,
-        pill: ${REMOTE_PILL} != null,
-        pillTone: ${REMOTE_PILL}?.getAttribute("data-remote-pill") ?? null,
-        pillText: (${REMOTE_PILL}?.textContent || "").trim(),
+        // the warning chip's remote kind, its text, and whichever kind the bar shows (null: no chip at all)
+        alert: ${REMOTE_ALERT} != null,
+        alertText: (${REMOTE_ALERT}?.textContent || "").trim(),
+        alertKind: document.querySelector('[data-app-alert]')?.getAttribute("data-app-alert") ?? null,
         switchOn: sw?.getAttribute("aria-checked") === "true",
         switchDisabled: sw?.disabled ?? null,
         note: text(pane?.querySelector('[data-testid="remote-switch-note"]')),
@@ -95,6 +101,8 @@ const remoteSwitchScenario = {
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const shot = (n) => h.shot(`cdp-shots/remote-switch-${n}.png`);
         const settle = () => polishNap(300);
+        // the warning chip folds shut on a spring, so a step that expects no remote chip waits for the fold to end
+        const chipGone = () => polishWaitFor(h, `${REMOTE_ALERT} == null`, 3000);
 
         await h.cdp("Emulation.setDeviceMetricsOverride", { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false });
         await h.goto("settings");
@@ -105,57 +113,81 @@ const remoteSwitchScenario = {
         await shot("1-unset");
         const unset = await h.ev(REMOTE_READ);
         rec(
-            "1. with no setup the switch is disabled, says to run wsh remote setup, and no pill shows",
-            unset.pane && unset.switchDisabled === true && !unset.switchOn && unset.note.includes("wsh remote setup") && !unset.pill && /^Setup incomplete/.test(unset.lines.setup ?? ""),
+            "1. with no setup the switch is disabled, says to run wsh remote setup, and the bar shows no remote warning",
+            unset.pane && unset.switchDisabled === true && !unset.switchOn && unset.note.includes("wsh remote setup") && !unset.alert && /^Setup incomplete/.test(unset.lines.setup ?? ""),
             JSON.stringify(unset)
         );
 
         await remoteSetStatus(h, "up");
-        await polishWaitFor(h, `${REMOTE_PILL} != null`, 3000);
+        await polishWaitFor(h, `${REMOTE_PANE}?.querySelector('[data-remote-line="tunnel"]')?.textContent?.trim() === "Tunnel up"`, 3000);
         await settle();
+        await chipGone();
         await shot("2-up");
         const up = await h.ev(REMOTE_READ);
-        const pillText = await h.ev(`(${REMOTE_PILL}?.textContent || "").trim()`);
         rec(
-            "2. on with the tunnel up: the pill shows, the section shows on, the address and subscribed",
-            up.pill && pillText === "Remote on" && up.switchOn && up.switchDisabled === false && up.lines.tunnel === "Tunnel up" && up.lines.address === `https://${REMOTE_HOST}` && up.lines.phone === "Phone subscribed",
-            JSON.stringify({ ...up, pillText })
+            "2. on with the tunnel up: the bar shows no remote warning, and the section shows on, the address and subscribed",
+            !up.alert && up.switchOn && up.switchDisabled === false && up.lines.tunnel === "Tunnel up" && up.lines.address === `https://${REMOTE_HOST}` && up.lines.phone === "Phone subscribed",
+            JSON.stringify(up)
         );
 
-        await h.goto("agent");
+        // on, the tunnel not up yet: still Settings > Remote's to show, nothing on the bar
+        await remoteSetStatus(h, "starting");
         await settle();
-        await h.ev(`${REMOTE_PILL}?.click()`);
+        await chipGone();
+        await shot("2b-starting");
+        const starting = await h.ev(REMOTE_READ);
+        rec(
+            "2b. on with the tunnel still starting: the section shows on, and the bar shows no remote warning",
+            starting.pane && starting.switchOn && !starting.alert,
+            JSON.stringify(starting)
+        );
+
+        // the tunnel down is the one state that raises the chip, on any surface: it reads Remote down and a click on it
+        // lands on Settings > Remote (what the pill's click did)
+        await h.goto("agent");
+        await remoteSetStatus(h, "down");
+        await polishWaitFor(h, `${REMOTE_ALERT} != null`, 5000);
+        await settle();
+        await shot("3-chip-down");
+        const chip = await h.ev(`({ text: (${REMOTE_ALERT}?.textContent || "").trim(), kind: document.querySelector('[data-app-alert]')?.getAttribute("data-app-alert") ?? null, settings: ${REMOTE_PANE} != null })`);
+        await h.ev(`${REMOTE_ALERT}?.click()`);
         const opened = await polishWaitFor(h, `${REMOTE_PANE} != null`, 5000);
         await settle();
-        await shot("3-pill-opens");
+        await shot("3-chip-opens");
         const selected = await h.ev(`document.querySelector('[data-section="remote"]')?.className.includes("bg-surface-selected") ?? false`);
-        rec("3. clicking the pill on the Agent surface opens Settings > Remote", opened && selected, JSON.stringify({ opened, selected }));
+        rec(
+            "3. with the tunnel down the warning chip on the Agent surface reads Remote down, and a click on it opens Settings > Remote",
+            chip.text === "Remote down" && !chip.settings && opened && selected,
+            JSON.stringify({ chip, opened, selected })
+        );
 
         await remoteSetStatus(h, "down");
         await settle();
         await shot("4-down");
         const down = await h.ev(REMOTE_READ);
         rec(
-            "4. on with the tunnel down: the section shows the down line with its error, and the chip reads down",
-            down.lines.tunnel === `Tunnel down: ${REMOTE_TUNNEL_ERROR}` && down.switchOn && down.pillTone === "down",
+            "4. on with the tunnel down: the section shows the down line with its error, and the warning chip reads Remote down",
+            down.lines.tunnel === `Tunnel down: ${REMOTE_TUNNEL_ERROR}` && down.switchOn && down.alert && down.alertText === "Remote down",
             JSON.stringify(down)
         );
 
         await remoteSetStatus(h, "nocloudflared");
+        await chipGone();
         await settle();
         await shot("5-no-cloudflared");
         const nocf = await h.ev(REMOTE_READ);
         rec(
-            "5. set up but cloudflared missing: the switch is disabled with the winget line",
-            nocf.switchDisabled === true && nocf.note.includes("winget install --id Cloudflare.cloudflared") && !nocf.pill && nocf.lines.setup === "Setup complete",
+            "5. set up but cloudflared missing: the switch is disabled with the winget line, and the warning chip is gone",
+            nocf.switchDisabled === true && nocf.note.includes("winget install --id Cloudflare.cloudflared") && !nocf.alert && nocf.lines.setup === "Setup complete",
             JSON.stringify(nocf)
         );
 
         await remoteSetStatus(h, "off");
+        await chipGone();
         await settle();
         await shot("6-off");
         const off = await h.ev(REMOTE_READ);
-        rec("6. set up and off: the chip reads Remote off", off.pillTone === "off" && off.pillText === "Remote off", JSON.stringify(off));
+        rec("6. set up and off: the bar shows no remote warning, and the switch is off", off.pane && !off.alert && !off.switchOn, JSON.stringify(off));
         await h.ev(`${REMOTE_PANE}?.querySelector('[role="switch"]')?.click()`);
         await polishWaitFor(h, `${REMOTE_PANE}?.querySelector('[data-testid="remote-error"]') != null`, 20000);
         await settle();
@@ -163,7 +195,7 @@ const remoteSwitchScenario = {
         const refused = await h.ev(REMOTE_READ);
         rec(
             "7. set up and off: the switch's real RemoteOnCommand refuses, and the section shows the error inline",
-            refused.error !== "" && !refused.switchOn && !refused.pill,
+            refused.error !== "" && !refused.switchOn && !refused.alert,
             JSON.stringify(refused)
         );
 

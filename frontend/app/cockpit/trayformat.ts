@@ -114,6 +114,7 @@ export const LEVEL_BAR: Record<TrayLevel, string> = {
     critical: "bg-error",
     unknown: "bg-muted",
 };
-// the 5h chip, as the app bar's meter colours it (usagemeters.tsx LEVEL_BAR / LEVEL_TXT)
+// the 5h chip, as the app bar's meter colours its percent (usagemeters.tsx LEVEL_TXT) and the Usage surface its bars
+// (usagesurface.tsx LEVEL_FILL): neutral while ok, amber and red as the signal
 export const USAGE_BAR = { ok: "bg-muted", warn: "bg-warning", hot: "bg-error" } as const;
 export const USAGE_TEXT = { ok: "text-primary", warn: "text-warning", hot: "text-error" } as const;

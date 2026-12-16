@@ -5,9 +5,9 @@
 // 2026-11-05-christmas-nav-icons-design.md, board A). Static, aria-hidden and catching no pointer; placed inside the
 // icon's relatively positioned span, over its top-left corner, so the count badge (top right) and the working count
 // (bottom right) stay clear. Off the theme, or with its effects off, it draws nothing and the rail is as before.
-// The New agent dialog's Start column and the cockpit's empty state put the same hat on their marks; SantaHatSvg is
-// the hat alone, ungated, which the Christmas theme chip in Settings → Appearance wears the way the Spider chip shows
-// its spider.
+// The New agent dialog's agent chips and routes and the cockpit's empty state put the same hat on their marks;
+// SantaHatSvg is the hat alone, ungated, which the Christmas theme chip in Settings → Appearance wears the way the
+// Spider chip shows its spider.
 
 import { cn } from "@/util/util";
 import type { CSSProperties } from "react";

@@ -995,7 +995,7 @@ export function PetPeek({
     const rows = queueRows(items, agents, channelMessages);
     const updates = dedupeUpdates(said, items);
     const quiet = rows.length === 0;
-    // the ideas line and its chips want the busy card's width even when nothing else waits: at the quiet card's 332px the four
+    // the ideas line and its chips want the busy card's width even when nothing else waits: at the quiet card's 364px the four
     // chips would stack on four lines. Read here (not only in PetIdeas) because the panel's width is this component's.
     const ideasWaiting = reviewRows(sessionIdeas).length > 0;
     const focusedRow = rows[Math.min(cursor, Math.max(0, rows.length - 1))];
@@ -1268,12 +1268,13 @@ export function PetPeek({
                                     // folded: Sprout's 80px box and the offset share the window with the panel
                                     corner === "mini" ? "max-h-[calc(100vh-104px)]" : "max-h-[calc(100vh-16px)]",
                                     // quiet: 300px, the width its title once had beside Full view and close, plus the stay
-                                    // pin's 28px and the 4px gap before it (332px), so "Nothing waiting on you" reads whole
-                                    // docked and folded (Terminal and the fold chevron take the place of Full view and close)
+                                    // pin's and the Hide button's 28px each and the 4px gap before each (364px), so "Nothing
+                                    // waiting on you" reads whole docked; folded draws no Hide button (Terminal and the fold
+                                    // chevron take the place of Hide, Full view and close), so it has room to spare
                                     item != null
                                         ? "max-w-[560px]"
                                         : quiet && !ideasWaiting
-                                          ? "max-w-[332px]"
+                                          ? "max-w-[364px]"
                                           : "max-w-[420px]"
                                 )}
                             >

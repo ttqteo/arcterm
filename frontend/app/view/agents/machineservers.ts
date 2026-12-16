@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The footer's Servers popover as pure functions (docs/superpowers/specs/2026-10-08-machine-servers-design.md): every
+// The Servers popover as pure functions (docs/superpowers/specs/2026-10-08-machine-servers-design.md): every
 // listening process grouped by repo, each row's owner badge, the log a background task wrote for it (else the file
 // its output goes to), its Stop confirm, what Restart in arcterm runs, and the chip's counts. machineserversstore.ts
 // polls; machineserverspanel.tsx draws.
@@ -218,7 +218,7 @@ export function buildMachineServers(
     };
 }
 
-// how often the footer asks for every listener: fast while the popover is open
+// how often the app asks for every listener: fast while the popover is open
 export function machinePollMs(open: boolean): number {
     return open ? 3000 : 15000;
 }

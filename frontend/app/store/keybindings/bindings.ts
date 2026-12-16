@@ -350,8 +350,8 @@ const ESC_HOME_SURFACES = new Set<SurfaceKey>(["jarvis", "files", "usage", "stud
 // What Library has open past its lists, whichever tab shows: a canvas, clean up or the version scan's review in the gallery
 // (its card grid is the gallery at rest), and on Conversations a session, a run or a pair (`detail`) or a council (`council`,
 // which keeps the council's own keys, and whose Escape stands down while the council's panel holds it). Each says so in its
-// own atom and only on its own tab. Every atom is read whatever the others hold, so the PREDICATE_ATOMS completeness sweep
-// (whenstate.ts) sees each of them.
+// own atom and only on its own tab. A when() reads them straight from globalStore: the dispatcher re-evaluates every
+// predicate on each keydown, so none of them needs a subscription.
 function libraryOpen(): { gallery: boolean; detail: boolean; council: boolean } {
     const tab = globalStore.get(libraryTabAtom);
     const conv = globalStore.get(libraryConvViewAtom);
@@ -408,8 +408,8 @@ const escapeNavigates = (ctx: KeyContext): boolean =>
     // itself, but only if this capture-phase handler leaves the key alone
     globalStore.get(escapeMenusOpenAtom) === 0;
 
-// Usage's By work Back step while Usage shows, else null. The three atoms are read whatever they hold, so the
-// PREDICATE_ATOMS completeness sweep sees each of them.
+// Usage's By work Back step while Usage shows, else null. The three atoms are read straight from globalStore: the
+// dispatcher re-evaluates every predicate on each keydown, so none needs a subscription.
 const usageBack = (ctx: KeyContext) => {
     const step = usageBackStep(
         globalStore.get(usageLensAtom),
@@ -596,8 +596,7 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
         },
         {
             // Documentation only: matcher.ts LEADER_ALIASES performs the leader entry, because the
-            // dispatcher owns leader state and a binding cannot set it. This exists so the footer
-            // (footer-visible.ts renders a chip only for an ACTIVE binding id) and the Shift+? cheat
+            // dispatcher owns leader state and a binding cannot set it. This exists so the Shift+? cheat
             // sheet can advertise the chord. Same shape as the cockpit-grid documentation bindings.
             // The matcher checks LEADER_ALIASES ahead of the singles pass, so this never wins the key.
             id: "leader:enter",
@@ -605,9 +604,9 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
             group: "Navigation",
             label: "Go to… (works inside the agent terminal too)",
             paletteHidden: true, // a palette row for a key the palette itself would swallow
-            // The only way into the go-to leader: a bare `g` opens nothing (matcher.ts), so the footer
-            // advertises this chord in every posture. The `when` is presentation only; the matcher opens
-            // the leader from this chord regardless.
+            // The only way into the go-to leader: a bare `g` opens nothing (matcher.ts), so the cheat sheet
+            // lists this chord whenever no modal covers the window. The `when` is presentation only; the
+            // matcher opens the leader from this chord regardless.
             when: (ctx) => !ctx.modalOpen,
             run: () => false, // never consume — the matcher already handled it
         },
@@ -815,7 +814,7 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
         },
         {
             // Not Ctrl+Shift+B: agent:view-chord has it. A chord, so it works from inside a terminal like Ctrl+Tab; the
-            // footer's bug button and this palette row open the same box (bugreportstore.ts). It yields to an open modal:
+            // palette row opens the same box (bugreportstore.ts). It yields to an open modal:
             // the capture would hold the dialog, and the box would stack on it.
             id: "global:bug-report",
             keys: "Ctrl:Alt:r",
@@ -2331,7 +2330,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             // which `i` selects (showing the rail), or, when it is already the shown tab, steps back from to the tab
             // before it (toggleRailInitiative); an agent with none gets the Link to initiative picker, when the header
             // carries its chip (Chat's lean header and Terminal's both do). The focused agent is in the model's atoms,
-            // which a when() cannot read (whenstate.ts), so run() looks it up and lets the key pass when there is
+            // which this when() does not read, so run() looks it up and lets the key pass when there is
             // nothing to open. With focus inside the tab the pane owns its keys (it is data-owns-keys, so the
             // dispatcher reads focus there as typing and this binding stands down), and its own handler answers `i`
             // the same way.
@@ -2412,9 +2411,8 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             keys: "r",
             group: "Agent",
             label: "Review",
-            // the focused agent's ask lives in model atoms, which a when() cannot read (whenstate.ts watches
-            // module atoms and the focused agent's canvas and review only), so run() checks it and lets the key
-            // pass when there is nothing to review. Hidden from the palette for the same reason: its row would be
+            // the focused agent's ask lives in model atoms, which this when() does not read, so run() checks it
+            // and lets the key pass when there is nothing to review. Hidden from the palette for the same reason: its row would be
             // dead on most agents. In review mode r goes back to the terminal (agent:review-close).
             paletteHidden: true,
             when: (ctx) => agentNav(ctx) && docReview()?.mode !== "review",
@@ -2486,7 +2484,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             // surface (Code's own Mod+Shift+F is code:search). Deliberately NOT gated on !editable, like fullscreen's
             // chords: it is reached from inside the terminal and Chat's box. Whose Files: the board's while a board owns
             // the panel, else the focused agent's, which needs a folder to list (railCwdsAtom, else its cwd). The agent
-            // is in the model's atoms, which a when() cannot read (whenstate.ts), so run() looks it up.
+            // is in the model's atoms, which this when() does not read, so run() looks it up.
             id: "agent:files-filter",
             keys: "Mod:Shift:f",
             group: "Agent",
@@ -2675,7 +2673,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             },
         },
         // c and m change meaning with the canvas's state, so each is two bindings with exclusive when()s
-        // and every footer chip keeps a static label; in review mode c is the review's
+        // and every cheat-sheet row keeps a static label; in review mode c is the review's
         {
             id: "agent:canvas-open",
             keys: "c",
@@ -2708,8 +2706,8 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 openRailCouncil(id);
             },
         },
-        // b changes meaning with the brainstorm's state, so it is two bindings with exclusive when()s and every footer
-        // chip keeps a static label. It is an Agent-surface key: the Cockpit's own b (cockpit:background) is live on the
+        // b changes meaning with the brainstorm's state, so it is two bindings with exclusive when()s and every
+        // cheat-sheet row keeps a static label. It is an Agent-surface key: the Cockpit's own b (cockpit:background) is live on the
         // Cockpit surface only, so the two never fire in the same context
         {
             id: "agent:brainstorm-open",
@@ -2748,7 +2746,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             },
         },
         {
-            // Documentation for the footer's "⏎ send" chip, as the Cockpit's doc bindings are: the pane's own fields
+            // Documentation for the cheat sheet's "⏎ send" row, as the Cockpit's doc bindings are: the pane's own fields
             // (the answer box, an edit box) send on Enter themselves (onEnter in brainstormui.tsx), so run() never
             // consumes the key. Live only while one of the pane's fields has focus, which is the one time Enter sends:
             // in the center's pane, or in the rail's Brainstorm tab during the talk phase (the center is on Chat then)
@@ -2795,8 +2793,8 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
         ),
         {
             // the header's ✓ Close, from inside the terminal too. Whether it is offered is read in run(), not
-            // when(): the offer follows the roster, unread counts and runs, none of them a predicate atom
-            // (whenstate.ts), so the key is live on the surface and passes to the TUI when nothing is offered
+            // when(): the offer follows the roster, unread counts and runs, none of which a when() reads, so the
+            // key is live on the surface and passes to the TUI when nothing is offered
             id: "agent:done-close",
             keys: "Alt:w",
             group: "Agent",
@@ -2974,7 +2972,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             run: () => clickThrough("[data-doc-review-edit-sel]"),
         },
         // Ctrl+Enter sends whichever answer is the tray's accent button: Request changes once there is something
-        // to send, else Approve. Two bindings with exclusive when()s so the footer chip names the answer
+        // to send, else Approve. Two bindings with exclusive when()s so the cheat sheet names the answer
         {
             id: "agent:review-approve",
             keys: "Mod:Enter",
@@ -3291,7 +3289,7 @@ export function buildFilesBindings(): Binding[] {
         },
         {
             // Shift:g, not bare "g": g is the leader key for the surface chords, and a bare letter
-            // that shadows a leader can never fire. The footer shows it as "⇧G".
+            // that shadows a leader can never fire. The cheat sheet shows it as "⇧G".
             id: "files:toggle-graph",
             keys: "Shift:g",
             group: "Diff",
