@@ -29371,6 +29371,47 @@ const launcherResume = {
             JSON.stringify({ newFooter, picked: s.footer })
         );
 
+        // a second account with a long email puts the account picker beside the crumbs: the title row's parts truncate,
+        // none is drawn over the next, and the footer's routes and buttons fit on one line
+        const longEmail = "verify.launcher.long.account.name@example.com";
+        await agentPageFixtures.agentPage(
+            h,
+            `const R = await mod("app/view/agents/ratelimitstore.ts");
+            window.__launcherResumePrevIdentity = globalStore.get(R.claudeIdentityAtom);
+            globalStore.set(R.claudeIdentityAtom, { ...window.__launcherResumePrevIdentity, loginEmail: ${JSON.stringify(longEmail)}, accounts: [{ id: "averify", label: ${JSON.stringify(longEmail)} }] });
+            return true;`
+        );
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('button[data-launcher-footer="account"]')`, 3000);
+        await polishNap(200);
+        const fit = await h.ev(`(() => {
+            const d = ${LAUNCHER};
+            const q = (sel) => d.querySelector(sel);
+            const edge = (el) => {
+                const r = el?.getBoundingClientRect();
+                return r == null ? null : { l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height) };
+            };
+            const routes = q('[data-launcher-routes]');
+            return {
+                title: [q('h2'), q('[data-launcher-crumb="start"]'), q('[data-launcher-crumb="project"]'), q('button[data-launcher-footer="account"]'), q('[data-launcher-model]'), q('[aria-label="Close"]')].map(edge),
+                routesCut: routes.scrollWidth - routes.clientWidth,
+                footer: [routes, q('[data-launcher-back]'), q('[data-launcher-primary]')].map(edge),
+            };
+        })()`);
+        await h.shot("cdp-shots/launcher-resume-2b-long-account.png");
+        await agentPageFixtures.agentPage(
+            h,
+            `const R = await mod("app/view/agents/ratelimitstore.ts");
+            globalStore.set(R.claudeIdentityAtom, window.__launcherResumePrevIdentity);
+            delete window.__launcherResumePrevIdentity;
+            return true;`
+        );
+        const inOrder = (parts) => parts.every((p, i) => p != null && p.r > p.l && (i === 0 || p.l >= parts[i - 1].r));
+        rec(
+            "1f. with a long account name no part of the step's title row is drawn over another, and the footer's routes and buttons are whole, each on one line",
+            inOrder(fit.title) && fit.title[0].h < 30 && inOrder(fit.footer) && fit.routesCut <= 0 && fit.footer[1].h < 40 && fit.footer[2].h < 40,
+            JSON.stringify(fit)
+        );
+
         const cmdShown = await launcherOpenCommand(h);
         s = await state();
         rec(
