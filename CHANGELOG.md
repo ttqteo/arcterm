@@ -14,7 +14,7 @@ patch release, so each build has its own number, and with nothing Unreleased it 
 for a release that breaks something for the person (a feature removed, a config, `wsh` or hook contract changed without
 migrating it) and is passed by hand. Each bumped build tags its commit `v<version>`.
 
-The app reads this file for What's new (the version at the bottom right). A line about something you can open may end
+The app reads this file for What's new (the palette's About arcterm row). A line about something you can open may end
 with `<!-- try: <id> -->`, the id of a global keybinding (`buildGlobalBindings` in
 `frontend/app/store/keybindings/bindings.ts`, such as `go:usage` or `open-tool`): its note gets a Try it button that
 runs it. `whatsnew.test.ts` fails on an id that is gone.
