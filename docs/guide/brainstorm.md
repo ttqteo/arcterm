@@ -18,7 +18,7 @@ nằm ở tab **Brainstorm** trên rail, cạnh Chat. Khi bản thiết kế xon
 - `b` (khi focus không ở trong terminal) hoặc `Ctrl+Shift+B` (cả trong terminal): chuyển giữa terminal và brainstorm.
 - `Alt+C`: lần lượt Terminal → Brainstorm → Review (bỏ qua Brainstorm lúc agent còn đang hỏi).
 - Lần đầu mở, một thẻ trên đầu pane (**How to use a brainstorm**) chỉ cách dùng; ✕ ẩn nó đi luôn. Phím của pane có trong bảng
-  phím tắt (`?`); cửa sổ không còn footer để liệt kê chúng.
+  phím tắt (`?`), và ở footer khi cửa sổ rộng.
 
 Trong cây Agent, agent đang chờ bạn trả lời brainstorm nhấp nháy như một câu hỏi, và ghi "confirm N decisions" khi thiết
 kế đang chờ bạn xác nhận các phỏng đoán của agent.

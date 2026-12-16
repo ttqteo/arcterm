@@ -13,12 +13,12 @@ import {
     type WorkerCapacity,
 } from "./workercapacity";
 
-// The RAM half of Float's usage button (usagemeters.tsx FloatUsage), on Float's ledge only: the app bar draws no RAM at
-// rest and raises its warning chip when it runs low (compactalert.ts). The free RAM and the machine's CPU, with how many
+// The RAM half of the usage button, on a wide window's app bar (usagemeters.tsx FullUsage) and on Float's ledge
+// (FloatUsage): a narrow app bar draws no RAM at rest and raises its warning chip when it runs low (compactalert.ts). The free RAM and the machine's CPU, with how many
 // more workers that holds in the tooltip, and where the Resource Manager runs (Windows), what Arc and its agents use. A
 // click on it opens the Consumers panel sorted by RAM. When the free RAM is low (lowRam) or the Resource Manager reads
 // Arc as busy, it takes the warning tone. Float has it short: the GB alone, "free" and "CPU" left to the tooltip; the
-// full words ("3.8 GB free · 30% CPU", amber from 90%) are the non-short form, which no caller draws now.
+// full words ("3.8 GB free · 30% CPU", amber from 90%) are the app bar's.
 export function WorkerCapacityChip({
     cap,
     busy = null,
