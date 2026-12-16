@@ -58640,14 +58640,39 @@ const capacityWarn = {
 // dev hooks in harnessupdatestore.ts stand in a newer release for claude, each update state, and an empty install list.
 // The app bar at a 1000px window: every part fits inside it, so the window's own buttons stay on screen. On 2026-11-05
 // the usage meters (5h and wk bars, the countdown) pushed Close past the right edge and "All projects" wrapped onto two
-// lines. Below 1200px the meters keep their label and percent only (usagemeters.tsx).
+// lines. Below 1536px the meters keep their label and percent only (usagemeters.tsx). On 2026-12-16 a 1366px window (1242
+// CSS px at the app's 1.1 zoom) lost Close again and the search shrank to its chip: the bar went compact only below
+// 1200px. So the widths between are walked too, in CSS px (the page's own width, the zoom taken out), with a saved plan
+// reading so the meters draw.
 const APP_BAR_NARROW = { width: 1000, height: 950, deviceScaleFactor: 1, mobile: false };
+const APP_BAR_WIDTHS = [1200, 1242, 1366, 1535, 1536];
+// the search keeps at least its icon and a few words
+const APP_BAR_SEARCH_MIN = 150;
 const appBarNarrow = {
     name: "app-bar-narrow",
     surface: "agent",
     async arrange(h) {
+        const prevRate = await h.ev(`localStorage.getItem("wave:ratelimits")`);
+        const now = Date.now();
+        const nowSec = Math.floor(now / 1000);
+        const rate = {
+            "claude:default": {
+                fivehourpct: 5,
+                fivehourreset: nowSec + 4.5 * 3600,
+                weekpct: 80,
+                weekreset: nowSec + 14 * 3600,
+                capturedAt: now,
+            },
+        };
+        await h.ev(`localStorage.setItem("wave:ratelimits", ${JSON.stringify(JSON.stringify(rate))})`);
+        // the snapshot seeds an atom at module load
+        await ahReload(h);
         await h.cdp("Emulation.setDeviceMetricsOverride", APP_BAR_NARROW);
-        return {};
+        return { prevRate };
+    },
+    async teardown(h, ctx) {
+        await h.ev(restoreStorageKey("wave:ratelimits", ctx.prevRate));
+        await ahReload(h);
     },
     async assert(h) {
         const steps = [];
@@ -58687,6 +58712,39 @@ const appBarNarrow = {
             step: "the usage meters, when there are any, show no bar at this width (label and percent only)",
             ok: bar != null && (bar.meters == null || bar.bars === 0),
             detail: JSON.stringify({ meters: bar?.meters, bars: bar?.bars }),
+        });
+        const walked = [];
+        // the app's zoom: the override is in window px, the bar's breakpoints in CSS px
+        const zoom = APP_BAR_NARROW.width / bar.width;
+        for (const width of APP_BAR_WIDTHS) {
+            await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
+            await h.ev(`new Promise((r) => setTimeout(r, 400))`);
+            walked.push(
+                await h.ev(`(() => {
+                    const bar = document.querySelector("[data-app-bar]");
+                    const search = bar.querySelector("[data-xmas-post]");
+                    const meters = bar.querySelector("[data-usage-meters]");
+                    return {
+                        width: window.innerWidth,
+                        overflow: bar.scrollWidth - bar.clientWidth,
+                        lastRight: Math.round(Math.max(...[...bar.querySelectorAll("button")].map((b) => b.getBoundingClientRect().right))),
+                        search: Math.round(search.getBoundingClientRect().width),
+                        searchSpill: search.scrollWidth - search.clientWidth,
+                        meters: meters ? meters.textContent.replace(/\\s+/g, " ").trim() : null,
+                    };
+                })()`)
+            );
+            if (width === 1242) await h.shot("cdp-shots/app-bar-1242.png");
+        }
+        steps.push({
+            step: "from 1200 to 1536 CSS px, with the plan meters drawn, every button ends inside the window",
+            ok: walked.every((w) => w.meters != null && w.overflow <= 0 && w.lastRight <= w.width),
+            detail: JSON.stringify(walked),
+        });
+        steps.push({
+            step: `at those widths the search keeps ${APP_BAR_SEARCH_MIN}px or more and nothing spills out of it`,
+            ok: walked.every((w) => w.search >= APP_BAR_SEARCH_MIN && w.searchSpill <= 0),
+            detail: JSON.stringify(walked.map((w) => [w.width, w.search, w.searchSpill])),
         });
         return steps;
     },

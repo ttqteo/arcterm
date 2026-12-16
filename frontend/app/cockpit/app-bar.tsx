@@ -164,11 +164,13 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
             </div>
 
             {/* the padding is drag room: at a narrow window the search otherwise fills the whole middle, and
-                the bar leaves nothing to grab but the wordmark and the 16px gaps. Below 1200px it is 10px: at a 1000px
-                window the bar needs that room, or the window's Close goes past its edge (app-bar-narrow) */}
+                the bar leaves nothing to grab but the wordmark and the 16px gaps. Below 1536px it is 10px: a 1240px
+                window needs that room, or the search shrinks to its chip and the window's Close goes past the bar's
+                edge (app-bar-narrow). The bar gives way in two steps: below 1536px this, the chips, and the meters'
+                bars and countdown; below 1200px the words too (Review, the list's mode, free, CPU) */}
             <div
                 data-tauri-drag-region
-                className="relative flex min-w-0 flex-1 justify-center px-[clamp(24px,5vw,72px)] max-[1199px]:px-[10px]"
+                className="relative flex min-w-0 flex-1 justify-center px-[clamp(24px,5vw,72px)] max-[1535px]:px-[10px]"
             >
                 <button
                     type="button"
@@ -243,8 +245,8 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
 
 // The shortcut chips, cut down to sit inside the bar's 26px controls.
 const HINT_SM = "px-1 py-0 text-[10.5px] leading-4";
-// A button's chips go at a narrow window, where the bar has no room left for them; the title still names the chord.
-const HINT_FIT = "ml-0.5 max-[1199px]:hidden";
+// A button's chips go below 1536px, where the bar has no room left for them; the title still names the chord.
+const HINT_FIT = "ml-0.5 max-[1535px]:hidden";
 
 // a title with its shortcut in trailing parentheses, which the tooltip shows apart (DESIGN.md "Tooltips")
 function withChord(label: string, keys: string | undefined): string {

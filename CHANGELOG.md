@@ -51,6 +51,8 @@ and a picture given to a line that is not big.
 
 - New agent's Resume step no longer draws the project, account and model over each other: long names are cut with "…"
   and show whole on hover. The buttons at the bottom fit on one line.
+- In a medium-width window, the top bar no longer pushes the Close button off its edge or squeezes the
+  search to nothing. The usage bars and the key hints step aside there; hover the usage to see them.
 - The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.
 - A small command such as `sed -n 1,60p` no longer waits in the job queue because one run in another project read
   heavy: where its own runs stayed under 0.5 GB, it runs at once.
