@@ -121,12 +121,6 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   Still to see by hand: double-click a clean text to edit it and the words do not jump. Open an old hand-drawn board in
   English only: its text turns to Shantell Sans as it opens, every label still inside its box. Add a text by hand: it
   starts in Shantell Sans.
-- [ ] (arcterm) **Swap `shot: none` for the clean look's What's new picture** (the CHANGELOG line on clean status boards
-  ends `<!-- big --> <!-- shot: none -->` because the run's workers run no CDP, so no task could commit a picture; step 1
-  of the `board-clean-look` scenario takes it with `h.whatsnewShot("board-clean-look", { selector })` on the lane board,
-  in the light theme). After the Final run, find `public/whatsnew/<version>-board-clean-look.webp` it wrote in its tree,
-  open it (the lane board whole: five lanes in two rows, the cards' words readable), commit it, and replace `shot: none`
-  on that line with `shot: <version>-board-clean-look.webp`.
 - [ ] (arcterm) **Ask the `thesis-status` board again, as a lane board, and judge it against the claude.ai whiteboard**
   (the build did not redraw it: that takes your board and a real drawer turn, and every check so far used a stubbed
   drawer; spec §9). In an agent on that project, ask for the thesis experiments' status as a lane board with each
