@@ -46,12 +46,12 @@ it, and names the installer `<commit>-fast`. Vite (about 4 minutes) is the same 
 commit the bump. An agent that builds for the person to install passes `BUMP=auto` unasked (`--bump auto --dry-run` on
 `scripts/release-build.mjs` previews the pick).
 
-- `auto` reads the built commit's `CHANGELOG.md` Unreleased lines (`scripts/release-bump.mjs`). It makes a minor
-  release when the Unreleased section holds 60 lines or more (`MIN_RELEASE_LINES`), whatever their sections, or 5
-  `<!-- big -->` lines (What's new's cards are full). With fewer lines it makes a patch release, so every build the
-  person installs has its own number (their ask, 2026-12-10; from 2026-11-19 until then it built with no bump and the
-  lines waited for the next minor). With no lines at all it builds with no bump. The minor's bar was raised from one
-  big line or 20 lines on 2026-11-22, after 1.0.0 to 1.9.0 came out in 18 days.
+- `auto` reads the built commit's `CHANGELOG.md` (`scripts/release-bump.mjs`). It counts the lines since the last minor
+  release: the Unreleased section and the patch releases under it. At 200 lines (`MIN_RELEASE_LINES`), whatever their
+  sections, or 10 `<!-- big -->` lines (`MIN_RELEASE_BIG`) it makes a minor release, about one a week. With fewer it
+  makes a patch release, so every build the person installs has its own number (their ask, 2026-12-10). With nothing
+  Unreleased it builds with no bump. Until 2026-12-16 it counted the Unreleased lines alone (60, or 5 big), which each
+  patch build empties: 36 patch builds with 222 lines never reached 1.19.
 - Major is always by hand, for a release that breaks something for the person (a feature removed, a config or
   `wsh`/hook contract changed without migrating). A hand-picked bump smaller than the lines call for stops the build
   unless `FORCE=1`.
@@ -76,6 +76,11 @@ It installs the last `tauri:build` over the installed arcterm and reopens it: on
 the app it closes; on a Mac `scripts/install-mac.mjs`, which quits arcterm, swaps in the built `arcterm.app` under
 `/Applications` and reopens it from a detached process (so it works from a terminal inside arcterm; log in
 `$TMPDIR/arcterm-install.log`, `--dry-run` to preview).
+
+It first asks the running arcterm (`scripts/install-guard.mjs`) whether a run's final stage is running, and stops and
+names the run if so: closing arcterm cuts off the command the stage is on, and a Final command starts over from its
+first scenario. `task install FORCE=1` installs anyway. With no arcterm to ask (it is closed, or the shell is not one of
+its terminals) it installs without the check and says so.
 
 It closes the running arcterm and every agent in it, so an agent never runs it, even when asked to "build and
 install": build, check the installer landed in `releases/`, finish the rest (commit, notes, what to try), then end the
@@ -312,11 +317,29 @@ over with `wsh jarvis dag submit --plan`) follow `jarvis.PlanFormat` (`pkg/jarvi
   Tauri's modules swapped for the stand-ins in `frontend/tauri/browsershim/`). A scenario marked `host: true` drives
   the Tauri host itself and is skipped there, which ends that Final unverified; WebKit-only behaviour stays a hand
   check. Don't add a `uname -s` guard to a Final.
+  On Windows the Final app's window opens off screen and out of the taskbar (`ARC_WINDOW_OFFSCREEN`,
+  `src-tauri/src/offscreen.rs`), at the config's 1440x900, so it never covers the person's work; CDP shoots it there.
+  `ARC_FINAL_SHOW_WINDOW=1` puts it on a screen to watch a run. Windows a scenario opens itself (Sidecar, a file
+  window) still open on a screen.
+  A covered or minimized window can stop the page drawing, so every screenshot waits out its 30 s limit
+  (`CDP_SHOT_TIMEOUT_MS`): `verify.mjs` measures the frame rate before the first scenario and after a shot times out,
+  and under 10 frames a second it stops with that reason, unverified (`scripts/cdp/drawrate.mjs`). It saves its
+  manifest into `ARC_FINAL_OUT` before and after each scenario, so a Final stopped at its 30 minutes still says which
+  scenarios passed, failed, ran last or were never reached.
+  CDP can answer before the app's page is listed: `verify.mjs` waits for it up to `LOAD_WAIT_MS` (`attach`'s `waitMs`),
+  and a page never listed ends unverified. A Final first clears the tree's `cdp-shots/`, so a run that never started
+  reports none of an earlier run's steps; shots a hand run left there go with it.
 - **Scenarios:** name a scenario (`scripts/cdp/scenarios.mjs`) for each UI the plan changes, and have each task that
   builds a view, visual state or interaction name the step that shows it, adding the step if none does (opening the
   surface it sits on does not count; with a Prototype, every board in its folder needs one). Final starts its own dev
   app, runs only the named scenarios (a name no scenario has fails it before the app starts) and stops the app, and the
   final verifier judges only their screenshots, so a UI no scenario opens goes unverified.
+- **At most 8 scenarios in a Final:** name only those for the views the plan changes, not every scenario near them.
+  They run one after another, so each adds its whole time. A plan that changes more views than 8 scenarios cover still
+  names them all, and says why in its text. Of the 145 Finals saved from 2026-11-16 to 2026-12-16, the median named 3
+  and took 3.6 minutes; the three that named 16 or more took about 25 minutes each. Those few are also why Final does
+  not run scenarios in parallel groups: at best it would save about 50 minutes a month, for a second app's RAM and
+  scenarios that share the home folder.
 - **Tasks** are `### Task N: <title>` (or `##`) headings numbered 1, 2, 3…, with, as a task's first line, an optional
   `**Depends on:**` — `none`, or `Task 1, Task 3`; left out, the task runs after the previous one, so a plan with no
   Depends lines is serial. The engine runs tasks with nothing between them at the same time, so split a plan by what

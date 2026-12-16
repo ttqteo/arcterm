@@ -93,6 +93,7 @@ import { goAt, linkDrawing, linkGo, linkHoverAt, sceneAt, type BackSpot, type Li
 import { marksToShow, type ShapeMark } from "./boardmarks";
 import {
     facesToLoad,
+    NUNITO,
     parseBoardFile,
     serializeBoard,
     spreadGrown,
@@ -1135,7 +1136,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                 // a board the drawer drew on before drawings is wrapped in one Earlier drawings frame; saved once the
                 // canvas has it. One only you drew on keeps your shapes loose.
                 const wrapped = wrapEarlierIfDrawn(parsed, read.info, Date.now());
-                // a board drawn before its text had a face that shows it (Vietnamese in Excalifont) turns on opening
+                // a board drawn before its hand-drawn text had one face (Excalifont) turns to it on opening
                 const fonted = withReadableFont(wrapped.elements, Date.now());
                 const scene = { ...wrapped, elements: fonted.elements };
                 changedOnOpenRef.current = fonted.changed.length > 0 || wrapped !== parsed;
@@ -1669,6 +1670,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
                             // transparent: the dark theme inverts the canvas's own colour, so the board's `background`
                             // comes from boardcanvas.css instead
                             viewBackgroundColor: "transparent",
+                            // a text you add is in the board's hand-drawn face (withReadableFont), not Excalifont
+                            currentItemFontFamily: NUNITO,
                             ...(viewport != null
                                 ? {
                                       scrollX: viewport.scrollX,

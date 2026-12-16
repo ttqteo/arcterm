@@ -421,7 +421,12 @@ export const MarkdownMessage = memo(function MarkdownMessage({
         return paintSelectionIn(rootRef.current, layerRef.current);
     }, []);
     return (
-        <div ref={rootRef} className={cn("agent-md relative", className)} onMouseUp={trimTripleClick}>
+        <div
+            ref={rootRef}
+            className={cn("agent-md relative", className)}
+            data-md-sections={sections ? "" : undefined}
+            onMouseUp={trimTripleClick}
+        >
             <div
                 ref={layerRef}
                 aria-hidden

@@ -24,6 +24,7 @@ import { attentionAtom } from "@/app/view/agents/attentionstore";
 import { channelMessagesAtom } from "@/app/view/agents/channelsstore";
 import { useChristmasDecor } from "@/app/view/agents/christmasstore";
 import { floatMiniAtom, floatModeAtom, floatSwitchingAtom } from "@/app/view/agents/floatstore";
+import { railNarrowAtom, railVisibleAtom } from "@/app/view/agents/railstore";
 import { workingCount } from "@/app/view/agents/sproutroster";
 import { usePlanDonuts } from "@/app/view/agents/usagemeters";
 import { useWorkerCapacity } from "@/app/view/agents/workercapacitystore";
@@ -48,7 +49,6 @@ import {
     hologramPose,
     hologramRetry,
     hologramSize,
-    peekFromTop,
     petForm,
 } from "./hologrammodel";
 import { HologramView, useAskingCount } from "./hologramview";
@@ -434,7 +434,11 @@ export function PetView({ model }: { model: AgentsViewModel }) {
     // office, where the boss is the creature; hidden, it shows nowhere.
     const boardShown = useAtomValue(boardCanvasesShownAtom) > 0;
     const railHere = useAtomValue(railJarvisHostsAtom) > 0;
-    const docked = boardShown && !floating && !folded && !inOffice && !hidden;
+    // In a narrow window with the rail folded (railnarrow.ts) Chat reaches the corner, and the hologram stood on its Send
+    // button: it takes the same place at the rail's foot.
+    const railFolded = !useAtomValue(railVisibleAtom);
+    const railTight = useAtomValue(railNarrowAtom) && railFolded && railHere && hologram;
+    const docked = (boardShown || railTight) && !floating && !folded && !inOffice && !hidden;
     const inRail = docked && railHere;
     const inAppBar = docked && !inRail;
     useEffect(() => {
@@ -464,10 +468,6 @@ export function PetView({ model }: { model: AgentsViewModel }) {
     // on the app bar the peek and the bubble drop down from the button, as from the float bar's top right; at the rail's
     // foot they rise from it, as from the window's corner
     const shownCorner: PeekCorner = inAppBar ? "top-right" : inRail ? "bottom-right" : creatureCorner;
-    // the corner hologram's peek drops down from the window's top right, under the app bar, as it does from the app
-    // bar's button; the bubble still speaks from the hologram
-    const topPeek = peekFromTop({ hologram, floating, inOffice, docked });
-    const [topAnchor, setTopAnchor] = useState<HTMLDivElement | null>(null);
 
     // Push once per event (pet spec §4 decision 8). Advancing the watermark re-runs this effect, which then
     // finds nothing new — so the loop settles after one push rather than repeating it. While hidden the watermark moves
@@ -658,14 +658,6 @@ export function PetView({ model }: { model: AgentsViewModel }) {
                     style={{ width: hologramPx, height: hologramPx }}
                 />
             ) : null}
-            {topPeek ? (
-                <div
-                    ref={setTopAnchor}
-                    aria-hidden
-                    data-pet-top-anchor
-                    className="pointer-events-none fixed right-[18px] top-[38px] h-0 w-0"
-                />
-            ) : null}
             {/* Float has no nav badge: hidden, what waits and what works keep their place on the floor, where Sprout would
                 wear them */}
             {hidden && floating && !folded && (waiting > 0 || working > 0) ? (
@@ -685,14 +677,7 @@ export function PetView({ model }: { model: AgentsViewModel }) {
             )}
             {/* the peek derives its own ranked condition LIST from the same signals — expressionFor is
                 the creature's single face, and passing it here would cap the panel at one condition */}
-            {folded ? null : (
-                <PetPeek
-                    model={model}
-                    anchor={topPeek ? topAnchor : shownAnchor}
-                    corner={topPeek ? "top-right" : shownCorner}
-                    signals={signals}
-                />
-            )}
+            {folded ? null : <PetPeek model={model} anchor={shownAnchor} corner={shownCorner} signals={signals} />}
         </>
     );
 }
@@ -700,7 +685,7 @@ export function PetView({ model }: { model: AgentsViewModel }) {
 // The hologram in Float: the ledge slot's size (30px box), where the corner's S is 80
 const FLOAT_HOLOGRAM_PX = 24;
 
-// Jarvis while a board shows: a still icon at the foot of the right rail (PetView's inRail) or, with no rail on screen, in
+// Jarvis while a board shows, or the rail is folded in a narrow window: a still icon at the foot of the right rail (PetView's inRail) or, with no rail on screen, in
 // the Sidecar button's box on the app bar (inAppBar), since a creature in the window's corner covered the board. It opens
 // the peek as the creature does; the peek and the bubble hang from its box (rise from it, at the rail's foot). The unread marker sits on its corner, and an agent asking turns the icon to the warning tone, as
 // the hologram turns to its asking pose; how many wait stays the nav's badge.

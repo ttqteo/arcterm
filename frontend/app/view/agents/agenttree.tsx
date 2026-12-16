@@ -34,7 +34,6 @@ import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import {
     AppWindow,
-    Archive,
     ArrowDown,
     ArrowRight,
     ArrowUp,
@@ -116,13 +115,7 @@ import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "../library/boarddelete";
 import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "../library/boardrename";
 import { showLibraryBoard } from "../library/librarystore";
 import { activeNavRows } from "./activenav";
-import {
-    confirmCloseAgents,
-    confirmCloseProject,
-    confirmCloseRun,
-    confirmCloseSession,
-    confirmDeleteAgent,
-} from "./agentactions";
+import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
 import {
     blockDropTarget,
     canPlaceBlock,
@@ -160,6 +153,7 @@ import {
     runGroupingTurn,
     syncBlockLinks,
 } from "./agentgroupstore";
+import { moreMenuItems } from "./agentmoremenu";
 import { agentOwnRamAtom, agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
@@ -398,7 +392,7 @@ import {
     subagentExpanded,
     visibleSubagents,
 } from "./session-models/sessionviewmodel";
-import { ARCHIVE_LABEL, canDeleteAgent, DELETE_AGENT_LABEL } from "./sessiondelete";
+import { CLOSE_AGENT_LABEL } from "./sessiondelete";
 import { sessionsArchiveAtom } from "./sessionsarchivestore";
 import { openSettingsSection } from "./settingsstore";
 import { startingMeta, type StartingRun } from "./startingrunsmodel";
@@ -780,37 +774,32 @@ function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMe
     ];
 }
 
-// An open agent's way out, last in its menus: Archive (a plain row: the conversation stays in History and the reopen chord
-// brings it back; it closes with no dialog unless the agent is working or leads a run), then a red Delete for a Claude
-// agent outside a run (canDeleteAgent). A run's worker passes noDelete: it shares its run with the others. `from` names
-// the menu in the [close] lines.
-function archiveMenuItems(model: AgentsViewModel | undefined, agent: AgentVM, from: string): ContextMenuItem[] {
-    return [
-        {
-            label: ARCHIVE_LABEL,
-            icon: <Archive size={15} />,
-            // not while a wake relaunches it (confirmCloseSession refuses then too)
-            enabled: !isWaking(agent.id),
-            click: () => confirmCloseSession(agent, model, from),
-        },
-        ...(canDeleteAgent(agent)
-            ? [
-                  {
-                      label: DELETE_AGENT_LABEL,
-                      icon: <Trash2 size={15} />,
-                      danger: true,
-                      enabled: !isWaking(agent.id),
-                      click: () => confirmDeleteAgent(agent, from),
-                  },
-              ]
-            : []),
-    ];
+// An open agent's way out, last in its menus: Close (a plain row: the conversation stays in History and the reopen chord
+// brings it back; it closes with no dialog unless the agent is working or leads a run). Delete is under More
+// (agentmoremenu.tsx). `from` names the menu in the [close] lines.
+function closeMenuItem(model: AgentsViewModel | undefined, agent: AgentVM, from: string): ContextMenuItem {
+    return {
+        label: CLOSE_AGENT_LABEL,
+        icon: <X size={15} />,
+        // not while a wake relaunches it (confirmCloseSession refuses then too)
+        enabled: !isWaking(agent.id),
+        click: () => confirmCloseSession(agent, model, from),
+    };
 }
 
-// An agent's row menu, which ParentRow and the agent's cell in a split row (SplitCell) share. A lead's row is also its
-// run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Archive. The lead's terminal is
-// the row itself. `later` is whether its transcript is marked to read later. `selection` is what the row's menu offers for
-// the agents picked with it (Discuss together, from two).
+function copyNameItem(agent: AgentVM): ContextMenuItem {
+    return {
+        label: "Copy name",
+        icon: <Copy size={15} />,
+        click: () => void navigator.clipboard.writeText(agent.name),
+    };
+}
+
+// An agent's row menu, which ParentRow and the agent's cell in a split row (SplitCell) share: its marks and its place in
+// the list, then what is done to it, with the rare items and Delete under More, and Close alone at the end. A lead's row
+// is also its run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Close. The lead's terminal
+// is the row itself. `later` is whether its transcript is marked to read later. `selection` is what the row's menu offers
+// for the agents picked with it (Discuss together, from two).
 function agentRowMenuItems(
     model: AgentsViewModel,
     agent: AgentVM,
@@ -823,30 +812,29 @@ function agentRowMenuItems(
     return [
         ...selection,
         { label: "Rename", icon: <Pencil size={15} />, click: () => startRowRename(agent.id) },
-        { label: "Duplicate", icon: <CopyPlus size={15} />, click: () => duplicateSession(model, agent.id) },
-        ...splitMenuItem(model, agent),
-        {
-            label: "Copy name",
-            icon: <Copy size={15} />,
-            click: () => void navigator.clipboard.writeText(agent.name),
-        },
-        idMenuItem(agent),
         ...(lead == null ? [pinMenuItem(model, agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
         ...unreadMenuItems(model, agent),
         ...moveToBlockMenuItems(model, agent),
+        { type: "separator" },
+        ...splitMenuItem(model, agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
+        idMenuItem(agent),
+        ...moreMenuItems(agent, "tree menu", [
+            { label: "Duplicate", icon: <CopyPlus size={15} />, click: () => duplicateSession(model, agent.id) },
+            copyNameItem(agent),
+        ]),
         ...(runMenu != null ? [{ type: "separator" } as const, ...runMenu.items] : []),
         { type: "separator" },
         ...(runMenu?.danger ?? []),
-        ...archiveMenuItems(model, agent, "tree menu"),
+        closeMenuItem(model, agent, "tree menu"),
     ];
 }
 
 // A board bubble's right-click menu (chatbubbleview.tsx BubbleStack): its chat window first (open or fold it, show the agent
 // alone off the board), then the agent's own items that make sense away from its tree row (no Rename: its box is the
-// row's), Remove from board, and Archive (and Delete) last.
+// row's), Remove from board, Copy id, More with Copy name and Delete, and Close last.
 export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
     const open = globalStore.get(bubbleOpenAtom).has(agent.id);
     return [
@@ -861,28 +849,24 @@ export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): Context
             click: () => dockBubble(model, agent.id),
         },
         { type: "separator" },
-        {
-            label: "Copy name",
-            icon: <Copy size={15} />,
-            click: () => void navigator.clipboard.writeText(agent.name),
-        },
-        idMenuItem(agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
+        idMenuItem(agent),
+        ...moreMenuItems(agent, "bubble menu", [copyNameItem(agent)]),
         { type: "separator" },
-        ...archiveMenuItems(model, agent, "bubble menu"),
+        closeMenuItem(model, agent, "bubble menu"),
     ];
 }
 
 // The short menu of a run's worker or stage row (WorkerRow, StageRow) and of its cell in a split row: the split items
-// (none once the task is `ended`, whose transcript has no terminal to split), a separator, Archive. No Delete: a worker
+// (none once the task is `ended`, whose transcript has no terminal to split), a separator, Close. No Delete: a worker
 // shares its run (canDeleteAgent says no for any agent with a runId).
 function taskRowMenuItems(model: AgentsViewModel, agent: AgentVM, ended = false): ContextMenuItem[] {
     const split = ended ? [] : splitMenuItem(model, agent);
     return [
         ...split,
         ...(split.length > 0 ? [{ type: "separator" as const }] : []),
-        ...archiveMenuItems(undefined, agent, "tree menu"),
+        closeMenuItem(undefined, agent, "tree menu"),
     ];
 }
 
@@ -2637,8 +2621,8 @@ function RunRow({
             { type: "separator" },
             ...runMenu.danger,
             {
-                label: "Archive run",
-                icon: <Archive size={15} />,
+                label: "Close run",
+                icon: <X size={15} />,
                 click: () => confirmCloseRun(run.title, tabIds),
             },
         ];
@@ -3033,8 +3017,7 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
         if (agent == null) {
             return;
         }
-        const items: ContextMenuItem[] = archiveMenuItems(undefined, agent, "tree menu");
-        ContextMenuModel.getInstance().showContextMenu(items, e);
+        ContextMenuModel.getInstance().showContextMenu([closeMenuItem(undefined, agent, "tree menu")], e);
     };
     return (
         <div
@@ -3271,20 +3254,48 @@ function SleepingCloseButton({
     marked: boolean;
 }) {
     return (
+        <RowCloseButton
+            data-agent-sleep-close={agent.id}
+            title="Close this sleeping agent"
+            name={agent.name}
+            selected={selected}
+            className={marked ? "right-[4px]" : "right-0"}
+            onClose={() => confirmCloseSession(agent, model, "tree sleeping ×")}
+        />
+    );
+}
+
+// The × itself, a sleeping agent's and a plain terminal's: it needs a `relative` box to sit at the end of and a row that
+// is `group/agentrow`.
+function RowCloseButton({
+    name,
+    selected,
+    onClose,
+    className,
+    ...rest
+}: {
+    name: string;
+    selected: boolean;
+    onClose: () => void;
+    className?: string;
+    title: string;
+    "data-agent-sleep-close"?: string;
+    "data-terminal-close"?: string;
+}) {
+    return (
         <button
             type="button"
-            data-agent-sleep-close={agent.id}
+            {...rest}
             onClick={(e) => {
                 e.stopPropagation();
-                confirmCloseSession(agent, model, "tree sleeping ×");
+                onClose();
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            title="Archive this sleeping agent"
-            aria-label={`Archive ${agent.name}`}
+            aria-label={`Close ${name}`}
             className={cn(
                 "pointer-events-none absolute top-1/2 flex h-[18px] -translate-y-1/2 w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
-                marked ? "right-[4px]" : "right-0",
-                selected ? "bg-surface-selected" : "bg-surface-hover"
+                selected ? "bg-surface-selected" : "bg-surface-hover",
+                className
             )}
         >
             <X size={12} strokeWidth={2} aria-hidden />
@@ -3660,7 +3671,8 @@ function useTerminalStatusLine(blockId: string | undefined): TerminalStatusLine 
 // A click gives it the centre, as an agent's row does. It drags onto the grid and takes an Alt digit like one, and its
 // menu (showTerminalMenu) can open it in a split or move it to the panel. An install terminal reads installing, or
 // install failed once it exited non-zero; one whose folder was removed (worktreegone.ts) strikes its folder through and
-// reads removed. Under the name, a second line says what its shell runs (useTerminalStatusLine): a dot, the command and
+// reads removed. A × at the end of its name closes it (RowCloseButton), while the row is hovered or the × has the
+// keyboard. Under the name, a second line says what its shell runs (useTerminalStatusLine): a dot, the command and
 // its run time or "idle", and a chip with the TCP port its processes listen on; none while the sample cannot say.
 function TerminalRow({
     model,
@@ -3702,7 +3714,7 @@ function TerminalRow({
                 onContextMenu={(e) => showTerminalMenu(model, terminal, e, name)}
                 {...dragSource(terminal, true)}
                 className={cn(
-                    "relative flex cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
+                    "group/agentrow relative flex cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
                     selected ? "bg-surface-selected" : "hover:bg-surface-hover"
                 )}
             >
@@ -3716,32 +3728,46 @@ function TerminalRow({
                 </span>
                 <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-[9px]">
-                        {renaming ? (
-                            <RenameBox tabId={terminal.id} shown={name} />
-                        ) : (
-                            <span
-                                title={name}
-                                className={cn(
-                                    "truncate text-[13px]",
-                                    // the name takes the row unless a branch chip shares it
-                                    chip == null ? "min-w-0 flex-1" : "min-w-0 shrink-0 max-w-[60%]",
-                                    selected ? "text-primary" : "text-secondary"
-                                )}
-                            >
-                                {name}
-                            </span>
-                        )}
-                        {chip != null ? (
-                            <span
-                                data-terminal-branch
-                                data-tree-row-project={place != null ? flatProject : undefined}
-                                title={removed ? `${chip} was removed` : `Runs in ${chip}`}
-                                className="flex min-w-0 flex-1 items-center gap-[3px] overflow-hidden text-[11px] text-muted"
-                            >
-                                <GitBranch size={10} aria-hidden className="flex-none" />
-                                <span className={cn("truncate", removed && "line-through")}>{chip}</span>
-                            </span>
-                        ) : null}
+                        {/* the name and its branch chip share the box that holds the ×, so the × covers their end and
+                            never the marks after them (the dot, the ports, where it shows) */}
+                        <span className="relative flex min-w-0 flex-1 items-center gap-[9px]">
+                            {renaming ? (
+                                <RenameBox tabId={terminal.id} shown={name} />
+                            ) : (
+                                <span
+                                    title={name}
+                                    className={cn(
+                                        "truncate text-[13px]",
+                                        // the name takes the row unless a branch chip shares it
+                                        chip == null ? "min-w-0 flex-1" : "min-w-0 shrink-0 max-w-[60%]",
+                                        selected ? "text-primary" : "text-secondary"
+                                    )}
+                                >
+                                    {name}
+                                </span>
+                            )}
+                            {chip != null ? (
+                                <span
+                                    data-terminal-branch
+                                    data-tree-row-project={place != null ? flatProject : undefined}
+                                    title={removed ? `${chip} was removed` : `Runs in ${chip}`}
+                                    className="flex min-w-0 flex-1 items-center gap-[3px] overflow-hidden text-[11px] text-muted"
+                                >
+                                    <GitBranch size={10} aria-hidden className="flex-none" />
+                                    <span className={cn("truncate", removed && "line-through")}>{chip}</span>
+                                </span>
+                            ) : null}
+                            {renaming ? null : (
+                                <RowCloseButton
+                                    data-terminal-close={terminal.id}
+                                    title="Close terminal"
+                                    name={name}
+                                    selected={selected}
+                                    className="right-0"
+                                    onClose={() => confirmCloseSession(terminal, undefined, "tree terminal ×")}
+                                />
+                            )}
+                        </span>
                         {state === "installing" || state === "failed" ? <InstallState state={state} /> : null}
                         {removed ? (
                             <span className="flex-none whitespace-nowrap text-[11px] text-muted">removed</span>
@@ -5862,6 +5888,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
     const autoSort = useAtomValue(autoSortAtom);
     const unreadAgents = useAtomValue(unreadAgentsAtom);
+    // the agents a fold keeps drawn besides those asking you and working: the one open, the unread ones (a folded By
+    // project folder, foldedFolderRows; a folded block, foldMarks)
+    const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
     const renamingRow = useAtomValue(renamingRowAtom);
     // the agent whose menu opened the name box of a new block, drawn above its row while `renamingRow` is that box's id
     const newBlockAt = useAtomValue(newBlockAtAtom);
@@ -5885,6 +5914,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         pinned: pinnedList,
         pinnedAgents,
         laterAgents,
+        keptAgents,
+        focusId,
     };
     // An item the list shows for the first time takes its place in the hand-set order (reconcileOrder): by its anchor (the
     // places its nested agents had), else at the front, so a board just drawn heads its Boards block. The list is drawn
@@ -5903,7 +5934,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // drawing you have not seen
     const stageBoard = useAtomValue(stageShownAtom(model));
     const keptBoards = useMemo(() => boardsKept(stageBoard, unreadBoards), [stageBoard, unreadBoards]);
-    const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
     // `levels[i]` is how many blocks deep row `i` is drawn: its own `blockDepth`, or the folded divider's for a row kept under
     // a fold (the rows keep their own `blockDepth`, so a kept agent's drag still knows its real block)
     const { rows, shut, levels } = foldMarks(orderedRows, collapsedBlocks, keptAgents, keptBoards, focusId);
@@ -6109,11 +6139,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     click: () => showCouncilSetupWithAgents(seats, model),
                 });
             }
-            // from two on: one row's own menu has Archive
+            // from two on: one row's own menu has Close
             if (picked.length >= 2 && closable.agents.length + closable.runs.length > 0) {
                 items.push({
                     label: closePickedLabel(closable.agents, closable.runs),
-                    icon: <Archive size={15} />,
+                    icon: <X size={15} />,
                     click: () => closePicked(closable),
                 });
             }

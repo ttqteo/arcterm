@@ -211,7 +211,7 @@ const readExpr = (agentId, needle) => `(() => {
     const next = row.nextElementSibling;
     const prev = row.previousElementSibling;
     const you = next?.hasAttribute("data-chat-study-you") ? next : null;
-    // Listen is in the reply's own row of buttons (the last one, [data-chat-copy]), not in a row after it
+    // Listen is in the reply's own row of buttons (the last button of it, [data-chat-copy]), not in a row after it
     const listenBtn = row.querySelector("[data-chat-copy] [data-chat-study-listen]");
     const mark = prev?.hasAttribute("data-chat-study-mark") ? prev : null;
     const folds = (el) => [...(el?.querySelectorAll("[data-chat-study-fold]") ?? [])].map((b) => ({
@@ -270,8 +270,8 @@ const readExpr = (agentId, needle) => `(() => {
                   listen: listenBtn.getAttribute("aria-label"),
                   // how many buttons carry Listen in this reply: one, on its last text
                   count: row.querySelectorAll("[data-chat-study-listen]").length,
-                  // Listen is the last button of its row
-                  last: listenBtn.parentElement?.lastElementChild === listenBtn,
+                  // Listen is the last button of its row: the sent-ago stamp (a span, 09185f60a) ends the row after it
+                  last: [...(listenBtn.closest("[data-chat-copy]")?.querySelectorAll("button") ?? [])].at(-1) === listenBtn,
                   width: Math.round(listenBtn.getBoundingClientRect().width),
               }
             : null,
@@ -668,7 +668,7 @@ export default function (kit) {
                 const got = await read(REPLY);
                 await shot(h, "6-reply-listen");
                 rec(
-                    `${name}: the reply's row of buttons ([data-chat-copy]) ends with one [data-chat-study-listen] labelled Listen, an icon (under 30 px wide); no study row follows the reply, so none of the old note's In short or Tóm tắt tiếng Việt is drawn`,
+                    `${name}: the reply's row of buttons ([data-chat-copy]) ends with one [data-chat-study-listen] labelled Listen, an icon (under 30 px wide), as its last button (the sent-ago stamp comes after it); no study row follows the reply, so none of the old note's In short or Tóm tắt tiếng Việt is drawn`,
                     got?.reply != null &&
                         got.reply.listen === "Listen" &&
                         got.reply.count === 1 &&
@@ -699,7 +699,7 @@ export default function (kit) {
                 await polishNap(500);
                 const on = await read(REPLY);
                 rec(
-                    `${name}: chatListenOnAtom off writes chat.listen=false and Listen leaves the reply's row of buttons; on brings it back as the row's last button`,
+                    `${name}: chatListenOnAtom off writes chat.listen=false and Listen leaves the reply's row of buttons; on brings it back as the row's last button (before the sent-ago stamp)`,
                     stored === "false" &&
                         gone &&
                         off?.reply == null &&

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from "fs";
 import { basename, dirname, resolve } from "path";
 import { describe, expect, it } from "vitest";
 import { brotliDecompressSync } from "zlib";
-import { ARIMO_FILE, EXCALIDRAW_FONT_OVERRIDES, LIBERATION_FILE, NUNITO_FILES } from "./excalidrawfonts";
+import { CLEAN_FACE_FILE, EXCALIDRAW_FONT_OVERRIDES, LIBERATION_FILE, NUNITO_FILES } from "./excalidrawfonts";
 
 // every Vietnamese letter, lower and upper case: ă â đ ê ô ơ ư, then each vowel with its five tones
 const VIETNAMESE = "ăâđêôơưĂÂĐÊÔƠƯàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ";
@@ -117,10 +117,11 @@ describe("Excalidraw font overrides", () => {
         }
     });
 
-    it("serve Arimo for Liberation Sans, the clean face of a board", () => {
+    it("serve Shantell Sans for Liberation Sans, the clean face of a board, from one file of its own", () => {
         expect(LIBERATION_FILE).toBe("Liberation/LiberationSans-Regular.woff2");
-        expect(EXCALIDRAW_FONT_OVERRIDES[LIBERATION_FILE]).toBe(ARIMO_FILE);
-        expect(basename(dirname(ARIMO_FILE))).toBe("Arimo");
+        expect(EXCALIDRAW_FONT_OVERRIDES[LIBERATION_FILE]).toBe(CLEAN_FACE_FILE);
+        expect(basename(dirname(CLEAN_FACE_FILE))).toBe("ShantellSans");
+        expect(basename(CLEAN_FACE_FILE)).toBe("shantell-sans-400-normal.woff2");
     });
 
     it("serve Shantell Sans for the five Nunito subsets, as before", () => {
@@ -138,16 +139,16 @@ describe("Excalidraw font overrides", () => {
     });
 });
 
-describe("the Arimo file", () => {
-    const file = readFileSync(ARIMO_FILE);
+describe("the clean face file", () => {
+    const file = readFileSync(CLEAN_FACE_FILE);
 
     it("is a woff2 under 120 KB", () => {
         expect(file.toString("latin1", 0, 4)).toBe("wOF2");
-        expect(statSync(ARIMO_FILE).size).toBeLessThan(120 * 1024);
+        expect(statSync(CLEAN_FACE_FILE).size).toBeLessThan(120 * 1024);
     });
 
     it("keeps its license beside it", () => {
-        expect(existsSync(resolve(dirname(ARIMO_FILE), "LICENSE.txt"))).toBe(true);
+        expect(existsSync(resolve(dirname(CLEAN_FACE_FILE), "OFL.txt"))).toBe(true);
     });
 
     it("draws every Vietnamese letter", () => {

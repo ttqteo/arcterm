@@ -194,6 +194,11 @@ type ProjectKeywords struct {
 	// the Claude account (a pkg/claudeaccount id) agents and terminals launched into this project run on; empty
 	// follows the app's active account (claude:activeaccount)
 	ClaudeAccount string `json:"claudeaccount,omitempty"`
+	// Label is the name the project switcher shows in place of the key; empty shows the key. The key stays the
+	// project's identity everywhere (agents, channels, efforts), so a label renames nothing.
+	Label string `json:"label,omitempty"`
+	// Group is the heading the project switcher files this project under; empty leaves it ungrouped.
+	Group string `json:"group,omitempty"`
 }
 
 // ToolKeywords is one entry of tools.json, keyed by tool id: a terminal tool the user added, or a built-in of

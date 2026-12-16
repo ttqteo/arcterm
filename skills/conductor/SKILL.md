@@ -115,6 +115,17 @@ Size each chunk and give it the workflow that fits:
 | A cross-cutting chunk | Your harness's own in-process fork (in Claude Code, a forked subagent that inherits your conversation) writes the spec at `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`; then start a bounded run whose brief names that spec. On pi, which has no such fork, it is a bounded chunk whose lead designs. |
 | Too small for any of these | Fold it into a neighbouring chunk's run, and note that on both chunks. |
 
+**One run per chunk, unless the chunks are small and related.** Group chunks into one run only when both hold:
+
+- each chunk is small: a single change or a few, with no design question of its own;
+- they are related: they touch the same code, or one needs the other's result, and no gate stands between them.
+
+Then start one orchestrator run with a plan that has one task per chunk. A run names one chunk, so `--chunk` names
+the first; note on every grouped chunk that it rides in that run, and why. When the run lands, tick each grouped
+chunk that it finished. When it is held, the retry and the park count for every grouped chunk. Chunks that are big,
+unrelated, or that need a worker, a spec or a gate each get their own run: a held run should stop one piece of work,
+and each run's report is what you re-plan from.
+
 - **No quick runs.** Every chunk that changes code lands through an orchestrator run, so task review, Verify and
   Final always apply. Arc refuses a quick or pipeline run from you (EC-CONDUCTOR-MODE); pass `--mode orchestrator`.
   A run one of your workers starts is held to the same rules as yours (orchestrator, its chunk named, autonomous, and

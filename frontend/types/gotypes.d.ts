@@ -2577,6 +2577,7 @@ declare global {
         ref?: string;
         sessionstartts?: number;
         branchbase?: boolean;
+        baseonly?: boolean;
         end?: string;
         countsonly?: boolean;
     };
@@ -3558,6 +3559,13 @@ declare global {
     type CommandSetProjectClaudeAccountData = {
         name: string;
         account: string;
+    };
+
+    // wshrpc.CommandSetProjectDisplayData
+    type CommandSetProjectDisplayData = {
+        name: string;
+        label: string;
+        group: string;
     };
 
     // wshrpc.CommandSetRTInfoData
@@ -5216,9 +5224,18 @@ declare global {
         step?: string;
         stepts?: number;
         output?: string;
+        stepspassed?: FinalStepPass[];
         shots?: FinalShot[];
         shotsmanifest?: boolean;
         endreview?: FinalEndReview;
+    };
+
+    // waveobj.FinalStepPass
+    type FinalStepPass = {
+        step: string;
+        cmd: string;
+        commit: string;
+        flaky?: string[];
     };
 
     // wconfig.FullConfigType
@@ -5382,6 +5399,7 @@ declare global {
         author: string;
         email: string;
         ts: number;
+        authorts?: number;
         subject: string;
         refs?: string[];
     };
@@ -6164,6 +6182,8 @@ declare global {
     type ProjectKeywords = {
         path?: string;
         claudeaccount?: string;
+        label?: string;
+        group?: string;
     };
 
     // wshrpc.ProjectWork

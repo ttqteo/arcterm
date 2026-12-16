@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/gitexec"
 )
 
 // maxPatchBytes is the Diff pane's MAX_DIFF_BYTES, so one stray lockfile cannot stall the Changes tab.
@@ -40,9 +42,14 @@ func GetPatch(ctx context.Context, cwd, ref, end, path string, ignoreWs bool) (*
 		return &Patch{}, nil
 	}
 	pathspec := patchPathspec(path)
-	tracked, err := trackedPatch(ctx, cwd, ref, end, facts.head, pathspec, ignoreWs)
+	tracked, cut, err := trackedPatch(ctx, cwd, ref, end, facts.head, pathspec, ignoreWs)
 	if err != nil {
 		return nil, err
+	}
+	entries := splitPatchFiles(tracked)
+	if cut {
+		// the cap stopped git inside the last entry (or at its very end, which reads the same): it is not whole
+		entries = entries[:max(len(entries)-1, 0)]
 	}
 	untrackedZ := ""
 	if end == "" {
@@ -56,11 +63,14 @@ func GetPatch(ctx context.Context, cwd, ref, end, path string, ignoreWs bool) (*
 
 	var b strings.Builder
 	fits := func(n int) bool { return b.Len()+n <= maxPatchBytes }
-	for _, entry := range splitPatchFiles(tracked) {
+	for _, entry := range entries {
 		if !fits(len(entry)) {
 			return &Patch{Patch: b.String(), IsRepo: true, Truncated: true}, nil
 		}
 		b.WriteString(entry)
+	}
+	if cut {
+		return &Patch{Patch: b.String(), IsRepo: true, Truncated: true}, nil
 	}
 	for _, entry := range strings.Split(untrackedZ, "\x00") {
 		if len(entry) < 3 {
@@ -123,11 +133,12 @@ func isBinary(content []byte) bool {
 	return bytes.IndexByte(content[:min(len(content), binarySniffBytes)], 0) >= 0
 }
 
-// trackedPatch is git's own diff of the tracked files. With no commits and no ref there is nothing to
-// diff against, so only the untracked entries answer, as GetChanges does for numstat.
-func trackedPatch(ctx context.Context, cwd, ref, end, head, pathspec string, ignoreWs bool) (string, error) {
+// trackedPatch is git's own diff of the tracked files, at most maxPatchBytes of it: cut says git was stopped there, so
+// the last file in it is not whole. With no commits and no ref there is nothing to diff against, so only the
+// untracked entries answer, as GetChanges does for numstat.
+func trackedPatch(ctx context.Context, cwd, ref, end, head, pathspec string, ignoreWs bool) (string, bool, error) {
 	if ref == "" && head == "" {
-		return "", nil
+		return "", false, nil
 	}
 	if ref == "" {
 		ref = "HEAD"
@@ -147,11 +158,11 @@ func trackedPatch(ctx context.Context, cwd, ref, end, head, pathspec string, ign
 	if pathspec != "." {
 		args = append(args, pathspec)
 	}
-	out, err := run(ctx, cwd, args...)
+	out, cut, err := gitexec.OutputCapped(ctx, maxPatchBytes, append([]string{"-C", cwd}, args...)...)
 	if err != nil {
-		return "", errors.New(describeGitError(args, err))
+		return "", false, errors.New(describeGitError(args, err))
 	}
-	return out, nil
+	return out, cut, nil
 }
 
 // patchPathspec is the pathspec both git calls take: the whole cwd for "", else the one path as a literal,

@@ -1,8 +1,10 @@
 // chat-read-picture: a picture the agent read, in Chat's steps (frontend/app/view/agents/chatstepsview.tsx PictureThumb,
 // chatsteps.ts pictureOf). One fixture Claude agent over a real tab, whose transcript (a temp file) holds one finished
 // turn: the agent reads a picture (a copy of the app's logo in the temp folder) and a source file, then answers. The
-// stretch's folded line ends with the picture's thumbnail; opened, the Read row of the picture ends with it too, and a
-// click on that row opens the picture under it. Nothing runs and nothing is written into ~/.claude/projects.
+// finished turn is one "Worked for" line over its answer (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md): the
+// stretch is inside it, out of sight until the line is pressed. Then the stretch's folded line ends with the picture's
+// thumbnail; opened, the Read row of the picture ends with it too, and a click on that row opens the picture under it.
+// Nothing runs and nothing is written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -17,12 +19,22 @@ const WAIT_MS = 15_000;
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 
-// what the agent's Chat shows of its one stretch, read in one call
+// what the agent's Chat shows of its one stretch, read in one call: the turn's folded line, whether the stretch is drawn,
+// and the stretch's own line and rows
 const seen = (id) => `(() => {
-    const work = ${layerOf(id)}?.querySelector("[data-chat-work]");
+    const layer = ${layerOf(id)};
+    const work = layer?.querySelector("[data-chat-work]");
+    const turn = layer?.querySelector("[data-chat-turn-fold]");
     const loaded = (el) => el?.tagName === "IMG" && el.complete && el.naturalWidth > 0;
     const rows = [...(work?.querySelectorAll("[data-chat-step]") ?? [])];
     return {
+        turn: {
+            lines: layer?.querySelectorAll("[data-chat-turn-fold]").length ?? 0,
+            expanded: turn?.getAttribute("aria-expanded") ?? null,
+            text: (turn?.textContent ?? "").replace(/\\s+/g, " ").trim(),
+            inWork: turn?.closest("[data-chat-work]") != null,
+        },
+        workShown: work != null && work.getClientRects().length > 0,
         work: work != null,
         line: work?.querySelector("[data-fold-sentence]")?.textContent.trim() ?? null,
         lineThumbs: [...(work?.querySelectorAll("[data-fold-thumbs] [data-chat-step-thumb]") ?? [])].map(loaded),
@@ -111,11 +123,23 @@ export default function (kit) {
                     h.ev(`(() => { const el = ${layerOf(id)}?.querySelector(${JSON.stringify(sel)}); el?.scrollIntoView({ block: "center" }); el?.click(); return !!el; })()`);
 
                 await run("1. folded line", async (name) => {
-                    const ok = await until(`s.work && s.lineThumbs.length === 1 && s.lineThumbs[0]`);
+                    // the finished turn is one "Worked for" line over its answer; the stretch is inside it, out of sight
+                    const turnUp = await until(`s.turn.lines === 1 && s.work`);
                     await polishNap(400);
+                    const closed = await h.ev(seen(id));
+                    await h.shot("cdp-shots/chat-read-picture-1-turn-folded.png");
+                    // the line opens the turn: the stretch is drawn, and its folded line ends with the picture's thumbnail
+                    await click("[data-chat-turn-fold]");
+                    const ok = await until(`s.turn.expanded === "true" && s.workShown && s.lineThumbs.length === 1 && s.lineThumbs[0]`);
+                    await polishNap(500);
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-read-picture-1-folded.png");
-                    rec(`${name}: the stretch's folded line ends with the thumbnail of the one picture it read`, ok && s.rows.length === 0, s);
+                    rec(
+                        `${name}: the finished turn is one "Worked for" line with its stretch out of sight; pressed, the stretch's folded line ends with the thumbnail of the one picture it read`,
+                        turnUp && closed.turn.expanded === "false" && closed.turn.text.startsWith("Worked") && !closed.turn.inWork && !closed.workShown &&
+                            ok && s.rows.length === 0,
+                        { closed, s }
+                    );
                 });
 
                 await run("1b. thumbnail zooms", async (name) => {

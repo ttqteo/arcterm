@@ -33,6 +33,13 @@ const (
 	Threshold = memgate.LearnedBytes
 	// Expiry is how long a key may go without a run before it is dropped.
 	Expiry = 30 * 24 * time.Hour
+	// LightPeak is the peak under which a learned pattern runs with no slot in a project where every kept run stayed
+	// under it (LightHere).
+	LightPeak = Threshold / 2
+	// RunFree is the measured figure (Estimate, the largest peak × 1.2) under which a heavy command runs with no slot,
+	// a table job included: the person asked that a job the popover shows under 0.5 GB never wait (2026-12-16). The
+	// meter still measures it, so a heavy run lifts the figure and the command queues again.
+	RunFree = memgate.LearnedBytes / 2
 
 	// keep is how many runs' peaks a key holds; jobqueue.Basis defines it once.
 	keep = len(jobqueue.Basis{}.Peaks)
@@ -231,6 +238,44 @@ func (s *Store) Has(pattern, project string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.keys[key{pattern, project}] != nil
+}
+
+// LightHere reports whether an unknown pattern, learned from a peak in some project, ran light in this one: the key
+// (pattern, project) keeps peaks and all of them are under LightPeak. The learned set is shared by every project, so
+// one mis-measured run elsewhere (`sed 1,60p` read 11.3 GB in one repo and 0.01 GB in another, 2026-12) would
+// otherwise queue the command everywhere. A table job (Known) never answers true: its light peaks can be skipped
+// runs, and it queues for the CPU as well. A heavy run here later makes the pattern queue here again.
+func (s *Store) LightHere(pattern, project string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lightHere(pattern, project)
+}
+
+// lightHere is LightHere with s.mu held.
+func (s *Store) lightHere(pattern, project string) bool {
+	e := s.keys[key{pattern, project}]
+	return e != nil && !e.Known && len(e.Peaks) > 0 && slices.Max(e.Peaks) < LightPeak
+}
+
+// LearnedIn is Learned less the patterns that ran light in project (LightHere): the set a command run there is
+// classified with, so a light-here step reads light in a pipeline or compound too, not only as a command of its own
+// (`sed -n 1,25p f | cut -c1-220` queued behind two check:ts runs, 2026-12-16).
+func (s *Store) LearnedIn(project string) map[string]bool {
+	set := s.Learned()
+	if s == nil {
+		return set
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for pattern := range set {
+		if s.lightHere(pattern, project) {
+			delete(set, pattern)
+		}
+	}
+	return set
 }
 
 // Forget drops kept peaks of the key (pattern, project), for `wsh jobslot forget`: the largest one, the peak the

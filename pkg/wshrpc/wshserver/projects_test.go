@@ -111,3 +111,43 @@ func TestDeleteProjectCommandRejectsEmptyName(t *testing.T) {
 		t.Fatal("expected error for an empty name")
 	}
 }
+
+// The switcher's label and group are written beside the path and read back at once; the key and path stay put, and
+// clearing both leaves no empty keys in projects.json.
+func TestSetProjectDisplayCommandSetsAndClears(t *testing.T) {
+	withConfigHome(t, t.TempDir())
+	ws := &WshServer{}
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := ws.CreateProjectCommand(ctx, wshrpc.CommandCreateProjectData{Name: "SIEM-parser", Path: dir}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := ws.SetProjectDisplayCommand(ctx, wshrpc.CommandSetProjectDisplayData{Name: "SIEM-parser", Label: " Parser ", Group: " SIEM "}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	p := wconfig.GetWatcher().GetFullConfig().Projects["SIEM-parser"]
+	if p.Label != "Parser" || p.Group != "SIEM" || p.Path != dir {
+		t.Fatalf("after set got %+v", p)
+	}
+	// a label equal to the key is no label
+	if err := ws.SetProjectDisplayCommand(ctx, wshrpc.CommandSetProjectDisplayData{Name: "SIEM-parser", Label: "SIEM-parser"}); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	p = wconfig.GetWatcher().GetFullConfig().Projects["SIEM-parser"]
+	if p.Label != "" || p.Group != "" || p.Path != dir {
+		t.Fatalf("after clear got %+v", p)
+	}
+	m, _ := wconfig.ReadWaveHomeConfigFile(wconfig.ProjectsFile)
+	if _, ok := m.GetMap("SIEM-parser")["label"]; ok {
+		t.Fatal("a cleared label left its key in projects.json")
+	}
+}
+
+func TestSetProjectDisplayCommandRejectsAnUnknownProject(t *testing.T) {
+	withConfigHome(t, t.TempDir())
+	ws := &WshServer{}
+	err := ws.SetProjectDisplayCommand(context.Background(), wshrpc.CommandSetProjectDisplayData{Name: "nope", Label: "x"})
+	if err == nil {
+		t.Fatal("expected an unknown project to be refused")
+	}
+}

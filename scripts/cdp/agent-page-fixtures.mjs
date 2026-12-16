@@ -12,6 +12,8 @@ import { join } from "node:path";
 
 export const FIXTURE_DIR = "C:\\arc-verify-agent-fixture";
 const DEFAULT_SESSION_ID = "arc-verify-agent-session";
+// the backend's own timeout, as waveService words it (scenarios.mjs: `${service}.${method}: ${body.error}`)
+const DEADLINE_RE = /context deadline exceeded/;
 
 // the app's own module instances, and the app's one AgentsViewModel
 const LIB = `
@@ -150,6 +152,26 @@ export async function quietUntil(h, blockId, minutes, seen) {
 export function tabFixtures({ waveService }) {
     if (typeof waveService !== "function") throw new Error("tabFixtures needs the kit's waveService");
 
+    // wavesrv answers "object.GetObject: error getting object: context deadline exceeded" when it is loaded, right after
+    // CreateTab: a timeout inside the backend, not a missing tab. One more ask, and only for that error; if the second
+    // fails too, the throw carries both, so nothing is swallowed.
+    async function getTab(h, tabId) {
+        const args = [`tab:${tabId}`];
+        try {
+            return await waveService(h, "object", "GetObject", args);
+        } catch (first) {
+            if (!DEADLINE_RE.test(String(first?.message ?? first))) throw first;
+            try {
+                return await waveService(h, "object", "GetObject", args);
+            } catch (second) {
+                throw new Error(
+                    `${first?.message ?? first}; asked again, and again: ${second?.message ?? second}`,
+                    { cause: second }
+                );
+            }
+        }
+    }
+
     // A real tab made as launchAgent makes it (cockpit-actions.ts): CreateTab, the block's meta, the tab's session
     // meta. No controller unless the caller's blockMeta names one, so nothing runs. pending: true also adds a pending
     // launch (PendingLaunch: tabId, blockId, name, project, ts), which keeps the row booting.
@@ -163,7 +185,7 @@ export function tabFixtures({ waveService }) {
         ctx.tabIds ??= [];
         const tabId = await waveService(h, "workspace", "CreateTab", [ctx.workspaceId, label, false]);
         ctx.tabIds.push(tabId);
-        const tab = await waveService(h, "object", "GetObject", [`tab:${tabId}`]);
+        const tab = await getTab(h, tabId);
         const blockId = tab?.blockids?.[0];
         if (!blockId) throw new Error(`the new tab ${label} has no block`);
         await h.rpc("setmeta", { oref: `block:${blockId}`, meta: blockMeta });

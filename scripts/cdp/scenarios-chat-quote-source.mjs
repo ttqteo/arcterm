@@ -2,7 +2,10 @@
 // chatquotejump.ts scrolls and paints). One fixture Claude agent over a real tab, as scenarios-chat-quote-command.mjs makes
 // it: its first reply holds the passage, with markdown inside it; more turns than Chat draws at first (CHAT_RENDER_STEP)
 // stand between it and the bubbles at the end, so the jump has to draw the window back; then a bubble quoting the
-// passage, one quoting a file (its `path:N-M` line), and one quoting what nobody said.
+// passage, one quoting a file (its `path:N-M` line), and one quoting what nobody said. Last in the transcript, a finished
+// turn that read a file between a reply and its answer: the reply is folded into the turn's "Worked for" line
+// (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md decision 15), and a bubble at the end quotes it, so the jump has
+// to open the line before it can paint the passage (step 6).
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +22,10 @@ const SOURCE = "Not yet. Every number **rests on it**, so it is the one real gat
 const PASSAGE = "Every number rests on it, so it is the one real gate";
 const FILE_QUOTE = "docs/oracle.md:3-4\n> Pick thirty cases at random.\n\nis that enough?";
 const MISSING = "> a sentence no turn above ever said\n\nwhere was this?";
+// a mid-turn reply (a reply, a tool call, then the answer): the reply folds under its turn's line; the passage as a selection copies it
+const MID_REPLY = "Short answer: a retry is tested **offline** with a fake clock, so no network is needed. Let me read the test to confirm.";
+const MID_PASSAGE = "a retry is tested offline with a fake clock";
+const MID_QUOTE = `> ${MID_PASSAGE}\n\nhow does it advance the clock?`;
 // chatquotejump.ts QUOTE_PAINT_MS + QUOTE_FADE_MS, QUOTE_MISSING_MS
 const PAINT_GONE_MS = 1600 + 700;
 const MISSING_GONE_MS = 2000;
@@ -60,11 +67,19 @@ export default function (kit) {
                         lines.push(AC.userText(`step ${i + 1}?`, o(10 + i * 4)));
                         lines.push(AC.assistantText(`Step ${i + 1} is done.`, o(11 + i * 4)));
                     }
-                    const end = 10 + FILLER * 4;
+                    // the finished turn with a mid-turn reply, after the filler so it is always in the window that is drawn at first
+                    const fold = 10 + FILLER * 4;
+                    lines.push(AC.userText("can the retry be tested offline?", o(fold)));
+                    lines.push(AC.assistantText(MID_REPLY, o(fold + 1)));
+                    lines.push(AC.toolUse("toolu_qs_read", "Read", { file_path: join(ctx.dir, "retry.test.ts") }, o(fold + 2)));
+                    lines.push(AC.toolResult("toolu_qs_read", "const clock = fakeClock();", o(fold + 3)));
+                    lines.push(AC.assistantText("Yes: the test advances the fake clock by hand and checks each delay.", o(fold + 4)));
+                    const end = fold + 6;
                     lines.push(AC.userText(`> ${PASSAGE}\n\nwhy is it the only gate?`, o(end)));
                     lines.push(AC.assistantText("Because every later test is scored against it.", o(end + 1)));
                     lines.push(AC.userText(FILE_QUOTE, o(end + 2)));
                     lines.push(AC.userText(MISSING, o(end + 3)));
+                    lines.push(AC.userText(MID_QUOTE, o(end + 4)));
                     ctx.transcript = AC.writeTranscript(ctx.dir, TAG, lines);
                     at = "resetting the grid";
                     await h.ev(`localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))})`);
@@ -187,6 +202,28 @@ export default function (kit) {
                 await h.ev(`(() => { ${quoteOf(A, "Pick thirty")}?.click(); return true; })()`);
                 const fileClick = await h.ev(`({ paint: CSS.highlights.has("chat-quote-source"), note: (${quoteOf(A, "Pick thirty")})?.dataset.quoteSourceMissing ?? null })`);
                 rec("5. clicking a File tab quote paints nothing and says nothing", !fileClick.paint && fileClick.note == null, fileClick);
+
+                // 6. a quote of a mid-turn reply of a finished turn: the reply is folded under the turn's "Worked for" line, where the
+                // passage has no rect, so the jump opens that line (it stays open, as a press would leave it), then scrolls the passage
+                // to the middle and paints it
+                const midProse = `[...(${layer(A)}?.querySelectorAll("[data-chat-prose]") ?? [])].find((p) => p.textContent.includes("Short answer:"))`;
+                // the line of the fold that holds the reply
+                const midLine = `(() => { const key = (${midProse})?.closest("[data-chat-folded]")?.getAttribute("data-chat-folded") ?? null; return key == null ? null : ${layer(A)}?.querySelector('[data-chat-turn-fold="' + CSS.escape(key) + '"]') ?? null; })()`;
+                const readMid = `(() => { const p = ${midProse}; const line = ${midLine}; return { drawn: p != null, folded: p?.closest("[data-chat-folded]") != null, rects: p?.getClientRects().length ?? null, line: line != null, expanded: line?.getAttribute("aria-expanded") ?? null }; })()`;
+                await h.ev(`(() => { window.getSelection()?.removeAllRanges(); return true; })()`);
+                const before6 = await h.ev(readMid);
+                await h.ev(`(() => { ${quoteOf(A, MID_PASSAGE)}?.click(); return true; })()`);
+                const paintedUp6 = await polishWaitFor(h, `${painted(A, "chat-quote-source")}?.inView === true`, WAIT_MS);
+                const paint6 = await h.ev(painted(A, "chat-quote-source"));
+                await h.shot("cdp-shots/chat-quote-source-6-opens-fold.png");
+                const after6 = await h.ev(readMid);
+                rec(
+                    "6. jump opens a closed fold: a quote of a mid-turn reply of a finished turn, whose reply is folded away (no rects) under the turn's closed line, opens that line (aria-expanded true, the reply drawn) and paints the passage in view",
+                    before6.drawn && before6.folded && before6.rects === 0 && before6.line && before6.expanded === "false" &&
+                        paintedUp6 && paint6?.text.replace(/\s+/g, " ").trim() === MID_PASSAGE &&
+                        after6.expanded === "true" && after6.rects > 0,
+                    { before6, paintedUp6, paint6, after6 }
+                );
                 return steps;
             },
 

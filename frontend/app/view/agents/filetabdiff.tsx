@@ -14,6 +14,7 @@ import { fireAndForget } from "@/util/util";
 import type * as MonacoTypes from "monaco-editor";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { FileRef } from "./agentrailtabs";
+import { isNewFile } from "./diffoptions";
 import { savedScroll, saveScroll } from "./filescroll";
 import { loadDiffBase, shownDiff, type LoadedBase } from "./filetabdiffload";
 
@@ -68,7 +69,21 @@ export function FileTabDiff({
     // the working copy as the read finds it: compared, not a reason to read again (the tab rereads on its own)
     const modifiedNow = useRef(modified);
     modifiedNow.current = modified;
-    const options = useMemo(() => ({ ...OPTIONS, wordWrap: wrap ? ("on" as const) : ("off" as const) }), [wrap]);
+    // what to show of the base read: the commit's change while the working copy still matches HEAD, the diff against
+    // HEAD once it is edited again, and no diff at all when nothing differs (an undone edit): one with every line
+    // folded away reads as broken
+    const shown = orig.kind === "text" ? shownDiff(orig, modified, base) : null;
+    // a new file is drawn as "replace line 1 with everything": its markers and bands say nothing, as on the Diff
+    // surface ([data-diff-new-file] in tailwindsetup.css)
+    const newFile = shown?.kind === "diff" && isNewFile(shown.before, shown.after);
+    const options = useMemo(
+        () => ({
+            ...OPTIONS,
+            ...(newFile ? { renderIndicators: false } : {}),
+            wordWrap: wrap ? ("on" as const) : ("off" as const),
+        }),
+        [wrap, newFile]
+    );
     useEffect(() => {
         let live = true;
         setOrig({ kind: "loading" });
@@ -94,11 +109,7 @@ export function FileTabDiff({
             </div>
         );
     }
-    // what to show of it now: the commit's change while the working copy still matches HEAD, the diff against HEAD
-    // once it is edited again, and no diff at all when nothing differs (an undone edit): one with every line folded
-    // away reads as broken
-    const shown = shownDiff(orig, modified, base);
-    if (shown.kind === "same") {
+    if (shown == null || shown.kind === "same") {
         return (
             <div
                 data-file-diff-same={abs}
@@ -113,7 +124,11 @@ export function FileTabDiff({
     }
     const { commit } = shown;
     return (
-        <div data-file-diff={abs} className="flex min-h-0 flex-1 flex-col">
+        <div
+            data-file-diff={abs}
+            data-diff-new-file={newFile ? "" : undefined}
+            className="flex min-h-0 flex-1 flex-col"
+        >
             {commit != null ? (
                 // the working copy matches HEAD: this is the change the newest commit made to the file
                 <div

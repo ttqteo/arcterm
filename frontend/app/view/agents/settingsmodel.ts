@@ -135,7 +135,7 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                         {
                             id: "general.rail",
                             title: "Show details rail by default",
-                            desc: "The per-agent rail on the Agent surface: changed files, artifacts, uploads and terminals. On unless you turn it off.",
+                            desc: "The per-agent rail on the Agent surface: changed files, artifacts, uploads and terminals. On unless you turn it off. In a narrow window it starts folded, and keeps what you choose there.",
                             key: "agent.rail.visible",
                             scope: "local",
                         },

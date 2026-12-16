@@ -20,7 +20,7 @@ import { breakLabel, type MeasureLabel } from "./boardlayout";
 /** One text as it lands in the clean face at `fontSize`, newlines kept. */
 export type MeasureAt = (text: string, fontSize: number) => { width: number; height: number };
 
-/** Excalidraw's family 9 ("Liberation Sans"), which the app serves as Arimo: a plain sans with Vietnamese. */
+/** Excalidraw's family 9 ("Liberation Sans"), which the app serves as Shantell Sans, with Vietnamese. */
 export const CLEAN_FACE = 9;
 export const INK = "#1e1e1e"; // text
 export const GREY = "#868e96"; // outlines, a card's detail line, an answer's hint

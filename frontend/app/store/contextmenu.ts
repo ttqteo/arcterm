@@ -113,6 +113,17 @@ export function closeSubmenu(path: MenuPath): MenuPath | null {
     return path.length <= 1 ? null : path.slice(0, -1);
 }
 
+// how far a submenu keeps from the window's edge, as the root menu does
+export const SUBMENU_EDGE_GAP = 8;
+
+// Where a submenu's top stands, from the menu's own top (`hostTop`, in the window): level with its row (`top`), or lifted just
+// enough for its last row to stay in the window, and never above the window's top.
+export function submenuTop(top: number, height: number, hostTop: number, windowHeight: number): number {
+    const lowest = windowHeight - SUBMENU_EDGE_GAP - height - hostTop;
+    const highest = SUBMENU_EDGE_GAP - hostTop;
+    return Math.max(Math.min(top, lowest), Math.min(top, highest));
+}
+
 type ShowContextMenuOpts = {
     onSelect?: (item: ContextMenuItem) => void;
     onCancel?: () => void;

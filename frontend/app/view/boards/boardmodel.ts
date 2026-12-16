@@ -207,41 +207,24 @@ const LABEL_FONT_SIZE = 20;
 const LABEL_FONT_FAMILY = 5;
 const LABEL_LINE_HEIGHT = 1.25;
 
-// --- the board's face. The hand-drawn fonts (Virgil 1, Excalifont 5) have no Vietnamese ơ ư đ ạ ế…: the browser borrows
-// another font for each such letter, the words come out in mixed faces, and the box Excalidraw measured in the hand-drawn
-// one clips their end. Nunito (6) is the one face Excalidraw ships with a Vietnamese subset; the app serves its files
-// as Shantell Sans, a hand-drawn face (frontend/tauri/vite.config.ts), so the board still reads hand-drawn.
+// --- the board's hand-drawn face. Excalidraw's hand-drawn fonts (Virgil 1, Excalifont 5) have no Vietnamese ơ ư đ ạ ế…:
+// the browser borrows another font for each such letter, the words come out in mixed faces, and the box Excalidraw
+// measured in the hand-drawn one clips their end. Nunito (6) is the one face Excalidraw ships with a Vietnamese subset;
+// the app serves its files as Shantell Sans, a hand-drawn face (frontend/tauri/excalidrawfonts.ts). So hand-drawn text is
+// always in Nunito, English as much as Vietnamese: a board reads in the same face whatever its language.
 
-/** Excalidraw's font family number for Nunito. */
+/** Excalidraw's font family number for Nunito, the face every hand-drawn text is in. */
 export const NUNITO = 6;
 const HAND_DRAWN = new Set([1, 5]);
-// Vietnamese letters outside Latin-1 (ă đ ơ ư, the dotted and hooked vowels) and the marks of a decomposed one
-const LACKS_HAND_DRAWN = /[ĂăĐđĨĩŨũƠơƯưẠ-ỹ̀-̣]/;
 
-/** Pure: whether a text has a letter the hand-drawn fonts lack. */
-export function needsNunito(text: string): boolean {
-    return LACKS_HAND_DRAWN.test(text);
-}
-
-/** Pure: the board's text in one face that can show it: when any live text has a letter the hand-drawn fonts lack, every
- *  live text in a hand-drawn font turns to Nunito (all of it, so a board does not read in two faces). `changed` is the
- *  ids of the text it turned, whose boxes need measuring again. A board with no such letter is returned as it is. Text in
- *  the clean face (a clean drawing, a lane board) holds those letters already: it neither asks for the change nor is
- *  turned by it. */
+/** Pure: the board's hand-drawn text in its one face: every live text in Virgil or Excalifont (a new text's default,
+ *  and every board drawn before) turns to Nunito. `changed` is the ids of the text it turned, whose boxes need measuring
+ *  again. A board with no such text is returned as it is. Text in the clean face, a code face or any other the person
+ *  picked stays. */
 export function withReadableFont(
     elements: readonly ExcalidrawElement[],
     now: number
 ): { elements: ExcalidrawElement[]; changed: string[] } {
-    const live = elements.filter((el) => !el.isDeleted && el.type === "text");
-    if (
-        !live.some(
-            (el) =>
-                (el as { fontFamily?: number }).fontFamily !== CLEAN_FACE &&
-                needsNunito((el as { text?: string }).text ?? "")
-        )
-    ) {
-        return { elements: [...elements], changed: [] };
-    }
     const changed: string[] = [];
     const out = elements.map((el) => {
         if (el.isDeleted || el.type !== "text" || !HAND_DRAWN.has((el as { fontFamily?: number }).fontFamily ?? 0)) {
@@ -292,14 +275,14 @@ function skeletonText(node: unknown, texts: string[], families: Set<number>): vo
 
 /** Pure: the faces landing an answer measures in, to load before it does: the faces of the board's live text and of the
  *  answer's (`skeleton`, its `add`, and `graph`, when it has them; a text that names no face takes Excalidraw's default),
- *  Nunito too when any of that text needs it (withReadableFont turns the board to it), each with every letter of that
+ *  Nunito too when any of that text is hand-drawn (withReadableFont turns it to Nunito), each with every letter of that
  *  text. A skeleton or graph that does not parse adds nothing: landing it throws, and the turn fails there.
  *
  *  The clean face (family 9) joins them for every lanes, table or answer entry of the `add` (boardgrid.ts lays those out
  *  clean in any drawing, so their words, found by gridEntryTexts, are in it), and for the whole landing when `landing`
  *  says it is clean: the skeleton's and the graph's text are in it then, not in the face they name (a code face stays), and
  *  so, once the drawing is restyled, is the text it already holds, whose letters are on the list. A switch back to
- *  hand-drawn needs Excalifont for that text. Text in the clean face never asks for Nunito. */
+ *  hand-drawn needs Nunito for that text. Text in the clean face never asks for Nunito. */
 export function facesToLoad(
     elements: readonly ExcalidrawElement[],
     skeleton?: string,
@@ -309,7 +292,7 @@ export function facesToLoad(
     const clean = landing?.style === "clean";
     const toHand = landing?.switches === true && !clean;
     const texts: string[] = []; // every letter to load
-    const plain: string[] = []; // the text in a face the hand-drawn fonts lack letters of: what turns the board to Nunito
+    let hand = false; // some of the text lands hand-drawn, so in Nunito
     const families = new Set<number>();
     for (const el of elements) {
         if (!el.isDeleted && el.type === "text") {
@@ -317,9 +300,9 @@ export function facesToLoad(
             const family = (el as { fontFamily?: number }).fontFamily ?? LABEL_FONT_FAMILY;
             texts.push(words);
             families.add(family);
-            // a switch to hand-drawn turns the drawing's clean text to Excalifont, and so to Nunito where it has to
-            if (family !== CLEAN_FACE || toHand) {
-                plain.push(words);
+            // a switch to hand-drawn turns the drawing's clean text to Excalifont, and so to Nunito
+            if (HAND_DRAWN.has(family) || (family === CLEAN_FACE && toHand)) {
+                hand = true;
             }
         }
     }
@@ -351,8 +334,7 @@ export function facesToLoad(
             } else {
                 named.forEach((f) => families.add(f));
                 if (found.length > 0) {
-                    families.add(LABEL_FONT_FAMILY);
-                    plain.push(...found);
+                    hand = true;
                 }
             }
         } catch {
@@ -362,10 +344,7 @@ export function facesToLoad(
     if (clean) {
         families.add(CLEAN_FACE);
     }
-    if (toHand) {
-        families.add(LABEL_FONT_FAMILY);
-    }
-    if (needsNunito(plain.join(""))) {
+    if (hand || toHand) {
         families.add(NUNITO);
     }
     const chars = [...new Set(Array.from(texts.join("").replace(/\s/g, "")))].join("");

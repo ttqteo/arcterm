@@ -250,6 +250,19 @@ export default function (kit) {
                     const open = await readPeek(h, `(tid(p, "background-task-peek-output")?.textContent ?? "").includes(${JSON.stringify(LOG_FIRST)})`);
                     const pressed = await readRow(h, A, ROW);
                     await h.shot("cdp-shots/detached-tree-2.png");
+                    // the title pressed shows the whole command under the header, wrapped; pressed again it folds back
+                    const full = await page(
+                        h,
+                        `const t = tid(peek(), "background-task-peek-title");
+                        t?.click();
+                        await until(() => tid(peek(), "background-task-peek-command") != null, 3000);
+                        await nap(300);
+                        const c = tid(peek(), "background-task-peek-command");
+                        const shown = { tag: t?.tagName ?? null, expanded: t?.getAttribute("aria-expanded") ?? null, text: text(c), full: c?.hasAttribute("data-full") ?? false, wraps: c ? getComputedStyle(c).whiteSpace : null };
+                        t?.click();
+                        const folded = await until(() => tid(peek(), "background-task-peek-command") == null, 3000);
+                        return { shown, folded, after: t?.getAttribute("aria-expanded") ?? null };`
+                    );
                     await clickRow(h, A);
                     const closed = await peekGone(h);
                     const released = await readRow(h, A, ROW);
@@ -266,10 +279,22 @@ export default function (kit) {
                             !open.output.includes(LOG_LAST) &&
                             open.tabs === false &&
                             open.stop === false &&
+                            open.command === null &&
                             pressed.expanded === "true" &&
                             closed &&
                             released.expanded === "false",
                         { open, pressed: pressed.expanded, closed, released: released.expanded }
+                    );
+                    rec(
+                        `2b. Full command: pressing the peek's title shows "$ ${CMD}" whole under the header, wrapping, and the title reads expanded; pressing it again folds it back`,
+                        full.shown.tag === "BUTTON" &&
+                            full.shown.expanded === "true" &&
+                            full.shown.full === true &&
+                            full.shown.text === `$ ${CMD}` &&
+                            full.shown.wraps === "pre-wrap" &&
+                            full.folded === true &&
+                            full.after === "false",
+                        full
                     );
 
                     // 3. the process ends: the next reading marks it stopped, with the time and the log's last line

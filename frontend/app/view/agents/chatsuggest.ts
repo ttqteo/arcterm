@@ -354,7 +354,7 @@ export function wantsModelSuggest(i: {
  *  header's ✓ Close and the sidebar row's read too, so the three come and go together), or none. An action, as a
  *  `done` chip is: a click closes the agent the way the header's ✓ does, and sends nothing. */
 export function closeChip(done: boolean, vi: boolean): ChatChip | undefined {
-    return done ? { text: vi ? "lưu trữ agent" : "archive agent", kind: "close", source: "rule" } : undefined;
+    return done ? { text: vi ? "đóng agent" : "close agent", kind: "close", source: "rule" } : undefined;
 }
 
 /** Pure: the row's chips, all of them: the row draws those that fit on its one line (fitChips). A question's are the
@@ -628,7 +628,7 @@ export function tabWalk(chips: readonly ChatChip[], typed: string): ChatChip[] {
 
 /** Pure: the ghost text the box shows after what is typed: the rest of the first chip in the row the typed text starts
  *  (chipMatch's prefix) whose text can go in the box (chipEditable: a close or done chip does more than send its words).
- *  `take` is what → or Tab puts in the box: the chip's whole text, so "luu" becomes "lưu trữ agent", marks and all. Null
+ *  `take` is what → or Tab puts in the box: the chip's whole text, so "dong" becomes "đóng agent", marks and all. Null
  *  when no chip is started or the typed text is the whole chip already. */
 export function chipGhost(
     chips: readonly ChatChip[],

@@ -6,11 +6,13 @@
 // it has reported) and an Output tab, a background shell only its output. A running task's output is re-read on a timer
 // and followed at the tail; an ended one is read once. A running task of a live agent has a Stop in the header.
 // It opens at a set size (long lines wrap) and its right edge, bottom edge and corner drag it larger; it keeps that size.
+// The header cuts the command to one line; a press on the title shows it whole under the header, wrapped and selectable.
 // The task is open while monitorPeekAtom names it (subagentsstore.ts); Esc and a press outside clear it. The root
 // is data-owns-keys, so while focus is in the peek the Agent surface's Escape (agent:back) stands down and Esc closes
 // only the peek. The task's words (state, footer, kind) are monitortasks.ts; this file is the view.
 
-import { viewFade } from "@/app/element/motiontokens";
+import { springFoldHeight, viewFade } from "@/app/element/motiontokens";
+import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import { isWindows } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
@@ -27,7 +29,7 @@ import {
 } from "@floating-ui/react";
 import { useAtomValue } from "jotai";
 import { PanelBottom, Radio, Terminal, X } from "lucide-react";
-import { motion, MotionConfig } from "motion/react";
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import {
     createContext,
     useCallback,
@@ -554,6 +556,10 @@ export function BackgroundTaskPeek({
     });
     const rootRef = useRef<HTMLDivElement | null>(null);
     const { size: peekSize, gripProps } = usePeekResize(rootRef);
+    // a press on the title shows the whole command, wrapped and selectable, under the header; another folds it back
+    const [showFull, setShowFull] = useState(false);
+    const foldMotion = usePartMotion(springFoldHeight);
+    const fullCommand = current.command ?? current.label;
     // the anchor row counts as inside, so pressing it again toggles the peek instead of closing and reopening it.
     // Esc is the root's own (below): left on, it would also reach agent:back
     const { getFloatingProps } = useInteractions([useDismiss(context, { escapeKey: false })]);
@@ -644,13 +650,16 @@ export function BackgroundTaskPeek({
             >
                 <div className="flex items-center gap-[8px] px-[10px] py-[8px]">
                     <Mark size={12} aria-hidden className="flex-none text-accent" />
-                    <span
+                    <button
+                        type="button"
                         data-testid="background-task-peek-title"
-                        title={current.label}
-                        className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-secondary"
+                        aria-expanded={showFull}
+                        onClick={() => setShowFull((v) => !v)}
+                        title={showFull ? "Click to fold the command" : `${current.label}\n\nClick to show it whole`}
+                        className="min-w-0 flex-1 cursor-pointer truncate text-left text-[11.5px] font-medium text-secondary transition-colors duration-150 hover:text-primary"
                     >
                         {current.label}
-                    </span>
+                    </button>
                     <span
                         data-testid="background-task-peek-state"
                         className={cn("flex-none text-[10.5px] font-semibold", STATE_TONE[state])}
@@ -684,15 +693,31 @@ export function BackgroundTaskPeek({
                         <X size={13} aria-hidden />
                     </button>
                 </div>
-                {current.command != null && current.command !== current.label ? (
-                    <div
-                        data-testid="background-task-peek-command"
-                        title={current.command}
-                        className="truncate px-[10px] pb-[8px] font-mono text-[10.5px] text-muted"
-                    >
-                        {`$ ${current.command}`}
-                    </div>
-                ) : null}
+                {/* the whole command folds open under the header; a one-line command row, where there is one, folds
+                    away as it opens */}
+                <AnimatePresence initial={false}>
+                    {showFull ? (
+                        <motion.div key="full" {...foldMotion}>
+                            <div
+                                data-testid="background-task-peek-command"
+                                data-full=""
+                                className="max-h-[160px] select-text overflow-auto whitespace-pre-wrap px-[10px] pb-[8px] font-mono text-[10.5px] leading-[1.5] text-secondary wrap-anywhere"
+                            >
+                                {`$ ${fullCommand}`}
+                            </div>
+                        </motion.div>
+                    ) : current.command != null && current.command !== current.label ? (
+                        <motion.div key="line" {...foldMotion}>
+                            <div
+                                data-testid="background-task-peek-command"
+                                title={current.command}
+                                className="truncate px-[10px] pb-[8px] font-mono text-[10.5px] text-muted"
+                            >
+                                {`$ ${current.command}`}
+                            </div>
+                        </motion.div>
+                    ) : null}
+                </AnimatePresence>
                 <PeekBodyContext.Provider value={peekSize.body}>
                     {monitor ? (
                         <MonitorBody key={current.toolUseId} task={current} now={now} />

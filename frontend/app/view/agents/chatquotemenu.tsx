@@ -15,6 +15,9 @@
 // selection as the conversation scrolls. QuoteMenu is the same over any box (a council's chat, councilchat.tsx): the
 // box is named by `target`, given the selection.
 //
+// A selection made with the mouse is copied as soon as the button is let go (copy on select), the copy button showing
+// its check, so c and Copy are only needed again after the clipboard has changed.
+//
 // Ask privately (chatquoteask.ts, the side chat on the right rail) is Chat's alone: ChatQuoteMenu gives QuoteMenu an
 // `ask` for an agent that has a block, which adds a third button (the a key) and an item under Copy; the QuoteMenu of a
 // council's chat and the File tab gets none, so it stays as it was. Asking stages the passage as the side chat's pending
@@ -429,12 +432,29 @@ function sentenceOfPicked(root: HTMLElement, p: Picked): string {
     return sentenceAround(text, start, end);
 }
 
+// The passage put back as the page's selection when the press on a menu row took it: the rows are plain text, not controls
+// that are select-none, so a press on one collapses the selection into a caret in the menu. A selection made since is left
+// alone, and the range is looked at again on the next frame, once the menu has closed and given its focus up.
+function reselect(range: Range) {
+    const put = () => {
+        const sel = window.getSelection();
+        if (sel != null && sel.isCollapsed) {
+            sel.removeAllRanges();
+            sel.addRange(range.cloneRange());
+        }
+    };
+    put();
+    requestAnimationFrame(put);
+}
+
 // the passage added to the words with its sentence. A selection that is no word or short phrase is refused (addStudyWord
-// toasts why, and nothing is sent): it keeps its selection, to be shortened, and this answers false. Taken, its selection
-// goes first, as Ask's does, so the toast is not under a bar for the word just added.
+// toasts why, and nothing is sent): it keeps its selection, to be shortened (put back, if the press that chose this took it),
+// and this answers false. Taken, its selection goes first, as Ask's does, so the toast is not under a bar for the word just
+// added.
 function addToWords(addWord: (word: string, sentence: string) => void, root: HTMLElement | null, p: Picked): boolean {
     if (checkAddWord(p.text).error !== "") {
         addWord(p.text, "");
+        reselect(p.range);
         return false;
     }
     const sentence = root != null ? sentenceOfPicked(root, p) : "";
@@ -689,6 +709,27 @@ export function QuoteMenu({
         );
         return true;
     }, [rootRef, target]);
+    // copy on select: a selection made with the mouse (a drag, a double or triple click) goes to the clipboard when the
+    // button is let go, and the copy button shows its check. Read on the next frame: a click inside a selection collapses
+    // it only after the release, and a collapsed one copies nothing. A right-click's release is not a selection's end
+    useEffect(() => {
+        const onUp = (e: MouseEvent) => {
+            const root = rootRef.current;
+            // Ctrl+click opens the menu on a Mac
+            if (
+                e.button !== 0 ||
+                e.ctrlKey ||
+                root == null ||
+                !(e.target instanceof Node) ||
+                !root.contains(e.target)
+            ) {
+                return;
+            }
+            requestAnimationFrame(() => void copy());
+        };
+        document.addEventListener("mouseup", onUp, true);
+        return () => document.removeEventListener("mouseup", onUp, true);
+    }, [rootRef, copy]);
     // q replies, c copies and (where it is offered) a asks, bare, while the buttons show: never from a box being typed in,
     // which takes the key. Ctrl+C (⌘C on a Mac) copies as well, with the button's check, as the system's chord would
     const shown = at != null;

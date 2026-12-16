@@ -8,11 +8,11 @@ Add one line in the same commit as any change a user would notice, under `Added`
 the version dates it as that version and opens a new, empty `## Unreleased` above it
 (`scripts/release-build.mjs`); commit that with the bump.
 
-The section decides the version: `task tauri:build BUMP=auto` makes a minor release when it holds 60 lines or more,
-of any section, or 5 `<!-- big -->` lines; with fewer lines it makes a patch release, so each build has its own number,
-and with none it builds without a bump. A major bump is for a release that breaks something for
-the person (a feature removed, a config, `wsh` or hook contract changed without migrating it) and is passed by hand.
-Each bumped build tags its commit `v<version>`.
+The lines decide the version: `task tauri:build BUMP=auto` makes a minor release when 200 lines, of any section, or 10
+`<!-- big -->` lines landed since the last minor release, the patch releases since then included; with fewer it makes a
+patch release, so each build has its own number, and with nothing Unreleased it builds without a bump. A major bump is
+for a release that breaks something for the person (a feature removed, a config, `wsh` or hook contract changed without
+migrating it) and is passed by hand. Each bumped build tags its commit `v<version>`.
 
 The app reads this file for What's new (the version at the bottom right). A line about something you can open may end
 with `<!-- try: <id> -->`, the id of a global keybinding (`buildGlobalBindings` in
@@ -33,13 +33,131 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Chat keeps the turns you drew with Show earlier: back on the agent they are all drawn again, a new turn no longer drops one from the top, and each press leaves the turn you were reading where it was.
+- A stretch of tools you opened in Chat stays open when you press Show earlier, and a click on a quote still goes to its own turn while earlier turns load; before, the stretch closed and the same one ten turns up opened.
+### Changed
+
+- A terminal's row in the Agent list has a × while you point at it, which closes the terminal.
+- In Chat the row of buttons with the time (Copy, Fork and the rest) shows only under the last text of an agent's turn.
+  Right-click any other text to copy it or fork from it.
+
+### Fixed
+
+- A cancelled run counts only the tasks it finished: one cancelled before any work reads 0/7 with a dim strip, not 7/7.
+- Cancelling a run also closes its plan reviewer and final verifier, and a lead that had no tasks yet; their rows used
+  to stay under the cancelled run.
+- A run's final stage no longer starts over when arcterm restarts in the middle of it: a Check and Verify that already
+  passed on the same commit are kept, and only the step that was cut off runs again.
+
+## 1.18.36 — 2026-12-16
+
+### Changed
+
+- Selecting text in Chat with the mouse copies it at once, and the selection bar's Copy button shows its check.
+- In a narrow window the app bar hides the job and usage chips, and shows one only when something needs you: low RAM, a stuck job, a plan past 85% or Arc running hot. Open them any time from the palette: Usage & RAM, Jobs. <!-- try: palette -->
+- A run's fix round runs the Final scenarios that failed last time first, and stops there if one fails again, so a
+  failed fix shows in about a minute instead of after every scenario.
+
+### Fixed
+
+- A quick `sed` piped into `cut` or `head` no longer waits in Heavy jobs behind check:ts runs when it always ran light
+  in this project.
+- An agent's command that Heavy jobs measured under 0.5 GB in this project runs at once instead of waiting for a
+  slot; one heavy run makes it wait again.
+- The Diff surface's commit list shows when a commit was written, as other git tools do: a rebased commit no longer
+  reads "20m" for a week-old change.
+- A run's Final no longer reports the last round's failed step again when its scenarios could not start: it comes back
+  unverified, with the reason.
+- Coming back to the Agent surface after turns ended there, Chat opens at the first of them under the new-turns rule and counts them all; it used to open at a turn you had already read and count one too few.
+- Chat comes back to where you were in a turn you had read only part way for agents whose transcripts carry no record ids (Pi, Codex and others, or an older Claude session), instead of jumping back up to that turn each time.
+- Pressing a judge round's first line over Chat's pinned band scrolls to the turn's folded line when the reply it names is folded away, instead of an unrelated spot.
+
+## 1.18.35 — 2026-12-16
+
+### Changed
+
+- Copy id sits in an agent's right-click menu itself, no longer under More.
+- With Focus read on, the mouse wheel and trackpad scroll freely again: the lit blocks follow the reading line as you
+  scroll and stay where you stop. J and K still step one block.
+- Focus read lights a band, not a fixed count of blocks: drag the bar in the gutter by its ends to make the band taller
+  or shorter, or by its middle to move it. Every block inside the band is lit. The ×1 to ×5 button is gone.
+
+### Fixed
+
+- The folded Agent list in By work shows its blocks again: the card lists agents under each block's name, and the dots leave a gap between blocks.
+- Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
+
+## 1.18.34 — 2026-12-16
+
+### Added
+
+- Click the command at the top of a background task's quick view to see it whole, wrapped over several lines. Click again to fold it.
+- The project switcher can show a project under a name you choose and file projects under groups: hover a project and press the pencil. The project itself keeps its name, so agents and runs are not touched. <!-- big --> <!-- shot: 1.19.0-project-groups.webp -->
+
+### Changed
+
+- Chat's text has more room: lines sit further apart and letters are no longer squeezed, so Vietnamese accents stop
+  crowding the line above.
+- A folded project folder in By project still shows its pinned agents, the ones asking you or working, the one open
+  and those with a reply you have not read, as a folded block in By work already does. Only the quiet rows fold away.
+- Side chats are tabs now: each `/btw` or private question opens its own tab, `+` starts a new one, and two can be
+  answered at once. Closing a tab keeps its chat: reopen it from the `⌄` menu or from its link in Chat.
+- The side chat (`/btw` and Ask privately) looks like the main Chat: the same text size and spacing, the same message
+  bubble, and the same box with a Send button. The box grows as you type more lines.
+- Right-click an agent: the menu is shorter, and Archive is called Close again, here and everywhere else an agent or a
+  run is closed. Close still keeps the conversation in History. Duplicate, Copy name, Copy id and the red Delete are now
+  under More, so Delete is no longer right beside Close.
+- An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
+- In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
+  picked.
+- A finished turn in Chat folds its tool lines and short updates into one "Worked for 3m 12s +225 −118" line over the
+  agent's final answer, and the files it changed sit as a light line under the answer. Click the line to open the turn
+  as it was; the turn still under way shows as before.
+- An app pinned on the rail opens in the agent's right panel, beside its Chat, instead of taking the whole window. Its
+  Open full size button, or Open full size in the pin's menu, still opens it alone.
+- A click on Jarvis's hologram in the window's corner opens its panel right above the hologram again, instead of at the
+  top right of the window.
+- In a narrower window, the agent's right panel folds by itself so Chat keeps its room. Open it there with `d` or its
+  arrow and it stays open at that size; a wide window keeps its own choice.
+- When the usage limit and the context both warn over Chat's box, they share one row: the context warning, with a +1 that
+  opens the usage one.
+- The agent header leaves the model and context to the right panel while its Overview shows them.
+
+### Fixed
+
+- A run's Final whose app window stops drawing (covered or minimized) now stops within a minute and says why, instead of timing out after 30 minutes. A Final that does time out now says which scenarios passed, failed or were never reached.
+- A submenu opened near the bottom of the window now moves up to fit, so its last rows are not cut off.
+- The branch under Chat's box no longer shrinks to a single letter: with no room for it, it steps aside.
+- New agent's Resume step no longer draws the project, account and model over each other: long names are cut with "…"
+  and show whole on hover. The buttons at the bottom fit on one line.
+- In a medium-width window, the top bar no longer pushes the Close button off its edge or squeezes the
+  search to nothing. The usage bars and the key hints step aside there; hover the usage to see them.
+- The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.
+- A small command such as `sed -n 1,60p` no longer waits in the job queue because one run in another project read
+  heavy: where its own runs stayed under 0.5 GB, it runs at once.
+- Opening a run from Jarvis no longer waits 1–2 seconds the first time in a project with thousands of past runs.
+- With the design open, the agent panel's Brainstorm tab folds its Decided so far, which the design already shows.
+- Opening Changes on a branch with thousands of changed files no longer freezes arcterm: the tab shows the first 200
+  files and a line with View diff for the rest, and the branch's files are only read while Branch is chosen.
+
+## 1.18.33 — 2026-12-16
+
+### Changed
+
+- Chat's replies are easier to scan: lines in a paragraph sit closer, and paragraphs stand further apart.
+- A clean board's text is in the same hand-written font as a hand-drawn board, so it no longer looks like Arial.
+- A hand-drawn board's text is always in the same hand-written font, whether it is in English or Vietnamese. Boards
+  you drew before change to it when you open them, and so does text you type on a board.
+
 ## 1.18.32 — 2026-12-15
 
 ### Added
 
 - A board can show a clean status board: lanes of status cards in four colors, tables and answer boxes, drawn with no
   rough lines, in a plain font that reads Vietnamese. Double-click an answer box to type your answer in it, and the
-  answer goes to the board's agent in Chat. <!-- big --> <!-- shot: none -->
+  answer goes to the board's agent in Chat. <!-- big --> <!-- shot: 1.19.0-board-clean-look.webp -->
 
 ## 1.18.31 — 2026-12-15
 

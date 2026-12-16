@@ -18,14 +18,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { burstRenderMode, conversationText, isNearBottom, type AgentEntry, type EditFile } from "./agentsviewmodel";
 import { linkAt } from "./chatlink";
-import {
-    filesChangedLabel,
-    groupCompact,
-    toolCountLabel,
-    workedFor,
-    type CompactItem,
-    type WorkItem,
-} from "./compacttimeline";
+import { filesChangedLabel, groupCompact, workedFor, type CompactItem, type WorkItem } from "./compacttimeline";
 import {
     drawnToReach,
     firstDrawn,
@@ -51,6 +44,7 @@ import {
 } from "./narrationtimeline";
 import { PinnedPromptBar, scrollParent, usePinnedPrompt } from "./pinnedpromptbar";
 import { firstItemBelow, keepTranscriptPlace, transcriptPlace } from "./transcriptplace";
+import { WorkedLine } from "./workedline";
 
 // the top of the list counts as reached this far before it is in view, so the earlier items are drawn (or asked for) by
 // the time the reader gets there
@@ -184,7 +178,8 @@ function AssistantMessage({
     );
 }
 
-// "Worked for 24s ›": everything the agent did between two pieces of prose, folded; opens to its tool lines
+// "Worked for 24s +5 −2 ›": everything the agent did between two pieces of prose, folded; opens to its tool lines. The line
+// is Chat's own (workedline.tsx), so a finished turn and an old transcript read alike; the tool count is not on it.
 function WorkLine({
     work,
     open,
@@ -204,20 +199,14 @@ function WorkLine({
     const lines = work.actions.map((action, k) => <ToolLine key={work.startIndex + k} action={action} />);
     return (
         <div className="mt-2">
-            <button
-                type="button"
-                data-fold
-                aria-expanded={shown}
-                onClick={onToggle}
-                className="flex cursor-pointer items-center gap-1 rounded-[6px] px-1 py-[3px] text-[12.5px] text-muted hover:text-secondary"
-            >
-                {workedFor(work.durationMs)}
-                <Caret open={shown} />
-                <span className="ml-1 text-[11px] tabular-nums text-ink-faint">{toolCountLabel(work.actions.length)}</span>
-                {work.failed > 0 ? (
-                    <span className="ml-1 text-[11px] tabular-nums text-error">{work.failed} failed</span>
-                ) : null}
-            </button>
+            <WorkedLine
+                time={workedFor(work.durationMs)}
+                edits={work.files.length > 0 ? { adds: work.adds, dels: work.dels } : null}
+                failed={work.failed}
+                open={shown}
+                onToggle={onToggle}
+                attrs={{ "data-fold": "" }}
+            />
             {/* "reveal" (opened by hand) grows in; "open" (the trailing run of a live session) renders plain so it never strobes */}
             {mode === "reveal" ? (
                 <motion.div variants={composerReveal} initial="initial" animate="animate" className="overflow-hidden">

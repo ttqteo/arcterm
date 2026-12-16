@@ -50,7 +50,9 @@ import {
 } from "./agentrailtabs";
 import { navRailLabelsAtom } from "./navrailstore";
 import { navRailNarrow } from "./navrailwidth";
+import { closeRailApp } from "./railappsstore";
 import { railCouncilTab } from "./railcouncil";
+import { RailAppIcon } from "./railiconpicker";
 import { sideFade, sideFadeMask, sideWheel, type SideFade } from "./railsidescroll";
 import { verifyStripIcon, verifyStripTone } from "./railverify";
 import { AGENT_TREE_PX } from "./rowfields";
@@ -125,10 +127,13 @@ export function RailTabStrip({
     initiativeDot,
     decidedDot,
     studyDot,
+    app = null,
 }: {
     owner: string;
     panel: PanelState;
     has: RailHas;
+    // the pinned app the App tab shows (railappsstore.ts railAppAtom), none while no app is open in the rail
+    app?: ServiceStatus | null;
     council: Council | null; // the council the agent started: the Council tab's, none without one
     // the Ask tab's dot (ASK_DOT_RUNNING): working while a question of the side chat is queued or answering, so the
     // person on another tab can see it answer
@@ -307,7 +312,47 @@ export function RailTabStrip({
                     tabProps={tabProps("study")}
                 />
             ) : null}
+            {has.app && app != null ? <RailAppTab s={app} on={current === "app"} tabProps={tabProps("app")} /> : null}
         </div>
+    );
+}
+
+// The App tab: the pinned app's own icon (the one its pin wears), and an x that closes it for every agent's panel, as a
+// middle click does. It fades in as the other tabs that come and go do; it leaves at once, with the page it held
+function RailAppTab({ s, on, tabProps }: { s: ServiceStatus; on: boolean; tabProps: TabProps }) {
+    return (
+        <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+            onAuxClick={(e) => {
+                if (e.button === 1) {
+                    e.preventDefault();
+                    closeRailApp();
+                }
+            }}
+            className={cn("flex h-[28px] shrink-0 items-center rounded-full", on ? TAB_ON : TAB_OFF)}
+        >
+            <button
+                type="button"
+                {...tabProps}
+                aria-label={s.name}
+                title={s.name}
+                className="flex cursor-pointer items-center border-0 bg-transparent py-0 pl-2 pr-1 text-inherit outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            >
+                <RailAppIcon s={s} />
+            </button>
+            <button
+                type="button"
+                aria-label={`Close ${s.name}`}
+                data-rail-app-close
+                onClick={closeRailApp}
+                className="mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-pill hover:text-primary"
+            >
+                <X size={12} strokeWidth={2} aria-hidden />
+            </button>
+        </motion.div>
     );
 }
 

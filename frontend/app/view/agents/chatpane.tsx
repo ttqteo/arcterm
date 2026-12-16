@@ -83,8 +83,8 @@ import { ChatDocReviewCard } from "./chatdocreviewcard";
 import { chatEmptyError, chatEmptyView, processEnded } from "./chatempty";
 import { ChatFileCards } from "./chatfilecards";
 import { splitAttachments } from "./chatfiles";
-import { chatFocusReadOnAtom, chatFocusReadSizeAtom } from "./chatfocusreadstore";
-import { FOCUS_LINE_CLASS, FOCUS_LINE_TITLE, useFocusRead } from "./chatfocusreadview";
+import { chatFocusReadOnAtom } from "./chatfocusreadstore";
+import { useFocusRead } from "./chatfocusreadview";
 import { forkShowsSource, turnInFork } from "./chatfork";
 import { ChatGoalStrip } from "./chatgoal";
 import { boxAnswersAsk, isHandoffAsk } from "./chathandoff";
@@ -154,7 +154,7 @@ import { noteTakenBack, takeBackDropped, useTakenBack } from "./chattakebackstor
 import { VERDICT_TOPIC } from "./chatverdict";
 import { ChatVisualHost } from "./chatvisualview";
 import { doneSuggestion } from "./donesuggest";
-import { FocusReadPill } from "./focusreadpill";
+import { FocusReadBand, FocusReadPill } from "./focusreadpill";
 import { switchAgentChunk } from "./initiativebandstore";
 import { startTranscriptStream, stopTranscriptStream } from "./livetranscript";
 import { activityAtomFor } from "./livetranscriptatoms";
@@ -347,7 +347,7 @@ function PendingBubble({ pending, first }: { pending: PendingMessage; first: boo
             style={{ transformOrigin: "bottom right" }}
             // where its transcript row lands: mt-2 over the conversation's pb-2 is the conversation's gap-4 above it,
             // and -mb-1 under the bubble's mb-1 leaves the tail's gap-3 as the row's mb-1 + pb-2 under it
-            className={cn("-mb-1 flex flex-col items-end tracking-[-0.01em]", first ? undefined : "mt-2")}
+            className={cn("-mb-1 flex flex-col items-end", first ? undefined : "mt-2")}
         >
             <div
                 data-chat-pending-queued={pending.queued === true ? "" : undefined}
@@ -1046,7 +1046,11 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     const inBubble = useAtomValue(bubbleOpenAtom).has(agent.id);
     const ownPath = agent.transcriptPath ?? "";
     const surface = useAtomValue(model.surfaceAtom);
-    const own = useTranscriptWindow(ownPath, agent.agent);
+    // Chat reads its transcript only while the Agent surface is the one seen (it stays mounted under another surface). The
+    // same value is `live` of its own window, so one back on the Agent surface is behind until it has read what was
+    // written meanwhile (catchingUp), and the stream below follows it
+    const streaming = surface === "agent";
+    const own = useTranscriptWindow(ownPath, agent.agent, streaming);
     // a fork shows the transcript it resumes until its own holds a message (chatfork.ts forkShowsSource): Claude Code
     // writes the history it copies only at the fork's first message. The live stream stays on its own file, which
     // says when that happens.
@@ -1262,11 +1266,9 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     // lights the new reply when that turn ends
     const focusRead = useAtomValue(chatFocusReadOnAtom(agent.id)) && !inBubble;
     const focusTickRef = useRef<HTMLDivElement>(null);
-    const focusReadSize = useAtomValue(chatFocusReadSizeAtom);
-    useFocusRead(agent.id, scrollRef, focusTickRef, focusRead, agentWorking && atBottom, focusReadSize, agentWorking);
+    useFocusRead(agent.id, scrollRef, focusTickRef, focusRead, agentWorking && atBottom, agentWorking);
     // false while ChatLayer's exit plays: the pane is still drawn (fading) but already gone as far as input goes
     const present = useIsPresent();
-    const streaming = surface === "agent";
     const streamId = ownPath ? `chat:${agent.id}:${ownPath}` : "";
     useEffect(() => {
         if (!streaming || !streamId) {
@@ -1833,17 +1835,8 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         <FocusReadToggle agentId={agent.id} scrollRef={scrollRef} />
                     </>
                 )}
-                {/* focus read's reading line: a short accent tick in the gutter, placed by useFocusRead */}
-                {focusRead ? (
-                    <div
-                        ref={focusTickRef}
-                        data-chat-focus-line
-                        aria-hidden
-                        title={FOCUS_LINE_TITLE}
-                        style={{ display: "none" }}
-                        className={FOCUS_LINE_CLASS}
-                    />
-                ) : null}
+                {/* focus read's reading band: a bar in the gutter, placed and sized by useFocusRead */}
+                {focusRead ? <FocusReadBand bandRef={focusTickRef} /> : null}
                 {/* the conversation runs out under the box: transparent at the top, the pane's background from DOCK_FADE down
                     (a functional fade, DESIGN.md), clear of the scrollbar so that stays whole; useDockPadding sizes it to
                     the dock, so the strips and chips over the box always sit on the solid part, and shows it only as far as
@@ -1921,7 +1914,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         />
                         {/* the account's usage-limit warning, above the chips (it is about the account,
                             not the turn); only a Claude agent shown in Chat has one */}
-                        <ChatLimitStrip model={model} agent={agent} />
+                        <ChatLimitStrip key={`limit:${agent.id}`} model={model} agent={agent} />
                         <ChatComposer
                             key={agent.id}
                             model={model}

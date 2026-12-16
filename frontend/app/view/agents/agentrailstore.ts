@@ -24,6 +24,7 @@ import {
     openSummary,
     panelFor,
     previewFile,
+    RAIL_APP_DEFAULT_PX,
     RAIL_BRAINSTORM_DEFAULT_PX,
     RAIL_FILES_DEFAULT_PX,
     RAIL_HAS_NONE,
@@ -89,13 +90,19 @@ export const railBrainstormWidthAtom = atomWithStorage<number>(
     { getOnInit: true }
 ) as PrimitiveAtom<number>;
 
+// the App tab's own remembered width (a pinned app's page, RAIL_APP_DEFAULT_PX by default)
+export const railAppWidthAtom = atomWithStorage<number>("agent.rail.appWidth", RAIL_APP_DEFAULT_PX, undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<number>;
+
 // Transcript and the tabs that widen with the shared grip (Council, Ask, Summary, Changes) read and write the one
-// remembered width; Files and Brainstorm each read and write their own
+// remembered width; Files, Brainstorm and App each read and write their own
 export const railWidthAtoms: Record<ResizableTab, PrimitiveAtom<number>> = {
     wide: railWideWidthAtom,
     files: railFilesWidthAtom,
     transcript: railWideWidthAtom,
     brainstorm: railBrainstormWidthAtom,
+    app: railAppWidthAtom,
 };
 
 // what the details rail draws now: whose rail it is and which tab (AgentDetailsRail sets it, and clears it while it still
@@ -140,6 +147,13 @@ export function selectRailTab(owner: string, tab: RailTab, has: RailHas): void {
 // a pair; Decided's place in the strip depends on nothing else.
 export function openRailDecided(agentId: string): void {
     update(agentId, (p) => selectTab(p, "decided", { ...RAIL_HAS_NONE, decided: true }));
+    globalStore.set(railVisibleAtom, true);
+}
+
+// Opens the rail on the agent's App tab (a pinned app's page, the nav rail's pin), showing the rail when it is hidden.
+// The caller has set the app (railappsstore.ts railAppAtom); App's place in the strip depends on nothing else.
+export function openRailApp(agentId: string): void {
+    update(agentId, (p) => selectTab(p, "app", { ...RAIL_HAS_NONE, app: true }));
     globalStore.set(railVisibleAtom, true);
 }
 

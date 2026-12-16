@@ -9,70 +9,53 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom } from "jotai";
 import {
-    clampLineAt,
-    FOCUS_READ_DEFAULT_SIZE,
+    BAND_AT,
+    clampBand,
     LINE_AT,
+    parseBandHeight,
     parseFocusReadIds,
-    parseFocusReadSize,
     parseLineAt,
     withFocusRead,
-    type FocusReadSize,
+    type Band,
 } from "./chatfocusread";
 
 const STORAGE_KEY = "chat.focusRead";
-const SIZE_KEY = "chat.focusRead.size";
 const LINE_KEY = "chat.focusRead.line";
+const BAND_KEY = "chat.focusRead.band";
 
-function readLine(): number {
+function readBand(): Band {
     try {
-        return parseLineAt(localStorage.getItem(LINE_KEY));
+        return clampBand({
+            top: parseLineAt(localStorage.getItem(LINE_KEY)),
+            height: parseBandHeight(localStorage.getItem(BAND_KEY)),
+        });
     } catch {
-        return LINE_AT;
+        return { top: LINE_AT, height: BAND_AT };
     }
 }
 
-const lineBase = atom<number>(readLine());
+const bandBase = atom<Band>(readBand());
 
-// where the reading line sits, as a share of the scroller's height (LINE_MIN..LINE_MAX, a third to start): the reader
-// drags the tick to move it, one place for every agent's Chat and every document Preview, remembered
-export const chatFocusReadLineAtom = atom(
-    (get) => get(lineBase),
-    (_get, set, next: number) => {
-        set(lineBase, clampLineAt(next));
+// the reading band: its top edge is the reading line (a third of the way down to start), its height how far down it
+// lights blocks (a quarter of the scroller to start); the reader drags its ends to resize it and its middle to move it,
+// one band for every agent's Chat and every document Preview, remembered
+export const chatFocusReadBandAtom = atom(
+    (get) => get(bandBase),
+    (_get, set, next: Band) => {
+        set(bandBase, clampBand(next));
     }
 );
 
-// remember the line where a drag let go (a drag writes the atom on every move, storage only once)
-export function saveFocusReadLine(): void {
+// remember the band where a drag let go (a drag writes the atom on every move, storage only once)
+export function saveFocusReadBand(): void {
+    const band = globalStore.get(bandBase);
     try {
-        localStorage.setItem(LINE_KEY, String(globalStore.get(lineBase)));
+        localStorage.setItem(LINE_KEY, String(band.top));
+        localStorage.setItem(BAND_KEY, String(band.height));
     } catch {
-        // storage unavailable: the line holds for this session
+        // storage unavailable: the band holds for this session
     }
 }
-
-function readSize(): FocusReadSize {
-    try {
-        return parseFocusReadSize(localStorage.getItem(SIZE_KEY));
-    } catch {
-        return FOCUS_READ_DEFAULT_SIZE;
-    }
-}
-
-const sizeBase = atom<FocusReadSize>(readSize());
-
-// how many blocks the line lights at a time (1 to 5, 3 to start): one reading preference for every agent, remembered
-export const chatFocusReadSizeAtom = atom(
-    (get) => get(sizeBase),
-    (_get, set, next: FocusReadSize) => {
-        set(sizeBase, next);
-        try {
-            localStorage.setItem(SIZE_KEY, String(next));
-        } catch {
-            // storage unavailable: the size holds for this session
-        }
-    }
-);
 
 // the toggle's key (agent:chat-focus-read), here so the button's tooltip names it without importing the bindings
 export const FOCUS_READ_KEYS = "Alt:r";

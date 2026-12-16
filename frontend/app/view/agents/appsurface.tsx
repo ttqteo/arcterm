@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The app surface (spec 2026-10-20-rail-apps-design.md): a service pinned to the nav rail, with its page filling the
-// surface under the Agent header's own buttons. The page is not drawn here: AppSlotView leaves the slot and AppFrames
+// surface under the Agent header's own buttons. AppView is also the details rail's App tab (railappopen.ts), where a
+// click on the pin opens it beside an agent. The page is not drawn here: AppSlotView leaves the slot and AppFrames
 // in the shell moves the one frame over it, so the page Agent showed stays loaded. What it shows is railapps.ts's
 // (appSurfaceBody, appCard); the services' state is wavesrv's. This reports nothing to wavesrv's seen set: AgentSurface,
 // always mounted, already counts this surface's service as on screen (serviceseen.ts), and a second reporter would
@@ -12,13 +13,26 @@ import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { openTarget } from "@/app/view/jarvis/openref";
 import { isWindows } from "@/util/platformutil";
+import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ArrowLeft, ArrowRight, ExternalLink, House, PinOff, Play, RotateCw, Square, Terminal } from "lucide-react";
+import {
+    ArrowLeft,
+    ArrowRight,
+    ExternalLink,
+    House,
+    Maximize2,
+    PinOff,
+    Play,
+    RotateCw,
+    Square,
+    Terminal,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentsViewModel } from "./agents";
 import { appWaitLine } from "./appmodel";
 import { AppSlotView } from "./apppane";
 import { appHistory, appStatesAtom, homeApp, openAppInBrowser, reloadAppPage, setAppView } from "./appstore";
+import { openPinnedAppFull } from "./railappopen";
 import { appCard, appSurfaceBody, appSurfaceService, appWaitTitle } from "./railapps";
 import { appSurfaceIdAtom, railPinsAtom, setRailPinned } from "./railappsstore";
 import { canRestart, canStart, canStop, serviceHeaderLine, serviceRowWords } from "./servicesmodel";
@@ -49,22 +63,30 @@ function openLog(model: AgentsViewModel, tabId: string): void {
     void openTarget(model, { kind: "agent", tabId });
 }
 
+// Where the app shows: full size on the app surface, or on the details rail's App tab beside an agent's Chat, where the
+// header drops the project and Log's word to fit the narrower panel, and offers full size in Unpin's place (Unpin stays
+// in the pin's menu)
+export type AppPlace = "surface" | "rail";
+
 function AppHeader({
     model,
     service,
     tabId,
     onPage,
     now,
+    place,
 }: {
     model: AgentsViewModel;
     service: ServiceStatus;
     tabId: string | null;
     onPage: boolean;
     now: number;
+    place: AppPlace;
 }) {
     const tools = useAtomValue(toolsStatusAtom);
     const words = serviceRowWords(service, now);
     const url = service.url;
+    const inRail = place === "rail";
     return (
         <div
             data-app-surface-head={service.id}
@@ -75,7 +97,7 @@ function AppHeader({
             <span title={service.name} className="min-w-0 truncate text-[13px] font-semibold text-primary">
                 {service.name}
             </span>
-            {service.project ? (
+            {service.project && !inRail ? (
                 <span className="min-w-0 shrink truncate text-[11px] text-ink-faint">{service.project}</span>
             ) : null}
             <span data-app-surface-line className="flex min-w-0 items-center gap-[6px]">
@@ -153,10 +175,10 @@ function AppHeader({
                 title="Its log, in Agent"
                 disabled={tabId == null}
                 onClick={() => tabId != null && openLog(model, tabId)}
-                className={LOG_BUTTON}
+                className={inRail ? BUTTON : LOG_BUTTON}
             >
-                <Terminal size={13} aria-hidden />
-                Log
+                <Terminal size={inRail ? 14 : 13} aria-hidden />
+                {inRail ? null : "Log"}
             </button>
             {canRestart(service) ? (
                 <button
@@ -196,16 +218,29 @@ function AppHeader({
                     Start
                 </button>
             ) : null}
-            <button
-                type="button"
-                data-app-unpin
-                aria-label={`Unpin ${service.name} from the rail`}
-                title="Unpin from the rail"
-                onClick={() => setRailPinned(service.id, false)}
-                className={BUTTON}
-            >
-                <PinOff size={14} aria-hidden />
-            </button>
+            {inRail ? (
+                <button
+                    type="button"
+                    data-app-full
+                    aria-label={`Open ${service.name} full size`}
+                    title="Open full size"
+                    onClick={() => openPinnedAppFull(model, service.id)}
+                    className={BUTTON}
+                >
+                    <Maximize2 size={14} aria-hidden />
+                </button>
+            ) : (
+                <button
+                    type="button"
+                    data-app-unpin
+                    aria-label={`Unpin ${service.name} from the rail`}
+                    title="Unpin from the rail"
+                    onClick={() => setRailPinned(service.id, false)}
+                    className={BUTTON}
+                >
+                    <PinOff size={14} aria-hidden />
+                </button>
+            )}
         </div>
     );
 }
@@ -271,26 +306,8 @@ export function AppSurface({ model }: { model: AgentsViewModel }) {
     const id = useAtomValue(appSurfaceIdAtom);
     const pins = useAtomValue(railPinsAtom);
     const services = useAtomValue(servicesAtom);
-    const states = useAtomValue(appStatesAtom);
-    const tools = useAtomValue(toolsStatusAtom);
     useEffect(() => ensureServicesFeed(), []);
-    // the header's icon is the tool's category, which the library names
-    useEffect(() => {
-        if (tools == null) {
-            void loadTools();
-        }
-    }, [tools]);
     const service = services == null ? null : appSurfaceService(id, pins, services);
-    const tabId = service?.tabid ?? null;
-
-    // A shown service with no tab yet gets one (a pin made from the tree has one; a hand-edited list may not).
-    const opening = useRef<string | null>(null);
-    useEffect(() => {
-        if (service != null && service.tabid == null && opening.current !== service.id) {
-            opening.current = service.id;
-            void openService(service.id);
-        }
-    }, [service]);
 
     // Leaving: the shown service unpinned and still there goes to Agent on its tab, so the same page stays on screen;
     // one gone from tools.json (or no id at all) goes to the Agent surface as it was. Once, and not before the first
@@ -314,37 +331,81 @@ export function AppSurface({ model }: { model: AgentsViewModel }) {
         }
     }, [services, service, id, model]);
 
-    const body = service != null ? appSurfaceBody(service) : null;
+    if (service == null) {
+        // services not read yet, or this surface is on its way out
+        return <div data-app-surface={id ?? ""} className="flex h-full w-full flex-col bg-background" />;
+    }
+    return <AppView model={model} service={service} place="surface" />;
+}
+
+// A pinned app shown: its header, then its page (over the slot AppSlotView leaves), its waiting card or its crash card.
+// The app surface and the details rail's App tab both draw it; `active` false (the rail's Agent surface out of sight)
+// keeps the slot from publishing, so the other one's slot holds the page. Both carry data-app-surface, which the CDP
+// scenarios scope by, and data-app-place says which it is.
+export function AppView({
+    model,
+    service,
+    place,
+    active = true,
+}: {
+    model: AgentsViewModel;
+    service: ServiceStatus;
+    place: AppPlace;
+    active?: boolean;
+}) {
+    const states = useAtomValue(appStatesAtom);
+    const tools = useAtomValue(toolsStatusAtom);
+    // the header's icon is the tool's category, which the library names
+    useEffect(() => {
+        if (tools == null) {
+            void loadTools();
+        }
+    }, [tools]);
+    const tabId = service.tabid ?? null;
+
+    // A shown service with no tab yet gets one (a pin made from the tree has one; a hand-edited list may not).
+    const opening = useRef<string | null>(null);
+    useEffect(() => {
+        if (service.tabid == null && opening.current !== service.id) {
+            opening.current = service.id;
+            void openService(service.id);
+        }
+    }, [service]);
+
+    const body = appSurfaceBody(service);
     // a clock for the state line and the cards, only while one of them has a clock in it
-    const ticking =
-        service != null && (service.state === "running" || service.state === "retrying" || body === "waiting");
+    const ticking = service.state === "running" || service.state === "retrying" || body === "waiting";
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
         if (!ticking) {
             return;
         }
         setNow(Date.now());
-        const every = service?.state === "running" ? STATE_LINE_TICK_MS : 1000;
+        const every = service.state === "running" ? STATE_LINE_TICK_MS : 1000;
         const timer = setInterval(() => setNow(Date.now()), every);
         return () => clearInterval(timer);
-    }, [ticking, service?.state]);
+    }, [ticking, service.state]);
 
-    if (service == null || body == null) {
-        // services not read yet, or this surface is on its way out
-        return <div data-app-surface={id ?? ""} className="flex h-full w-full flex-col bg-background" />;
-    }
     return (
-        <div data-app-surface={service.id} className="flex h-full w-full flex-col bg-background">
+        <div
+            data-app-surface={service.id}
+            data-app-place={place}
+            className={cn(
+                "flex flex-col bg-background",
+                place === "surface" ? "h-full w-full" : "min-h-0 min-w-0 flex-1"
+            )}
+        >
             <AppHeader
                 model={model}
                 service={service}
                 tabId={tabId}
                 onPage={body === "page" && states[tabId ?? ""] != null}
                 now={now}
+                place={place}
             />
             <div className="flex min-h-0 flex-1 flex-col">
                 {tabId == null ? null : body === "page" ? (
-                    <AppSlotView tabId={tabId} />
+                    <AppSlotView tabId={tabId} active={active} />
                 ) : body === "waiting" ? (
                     <WaitingCard service={service} tabId={tabId} now={now} />
                 ) : (

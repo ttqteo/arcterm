@@ -32,6 +32,7 @@ import { isClosedCouncil, isUnreadCouncil, keptSince, type CouncilOpenedMap } fr
 import { HOME_NAME } from "./launcher";
 import { normPath } from "./normpath";
 import { pinAgentRows } from "./pinmodel";
+import { foldedFolderRows } from "./railblocks";
 import type { Lineage, RunInfo } from "./runlineage";
 import type { QueuedRow } from "./runqueuemodel";
 import { overlayLive } from "./sessionsarchivestore";
@@ -590,7 +591,8 @@ export function newCouncilRoot(focus: AgentVM | undefined, projects: ProjectRegi
  *  tools (liveTerminalsAtom). Each project's folder lists its agent rows, a divider when terminals follow, then its
  *  terminals in the order given. The folders are the agents' projects in the tree's order, then the projects only
  *  terminals or queued plans are in, then Home (the terminals with no project). A collapsed project keeps its group row,
- *  which counts what it hides, and loses the rows under it.
+ *  which counts what it holds, and loses the rows under it but what a fold keeps (railblocks.ts foldedFolderRows): its
+ *  pinned agents, those asking you or working, the one open and the unread ones, each with what nests under it.
  *
  *  `queue` (queuedRows) is the plans waiting to start: each goes in its project's folder right after the project's
  *  agent rows, in queue order, ahead of the divider and the terminals. They are not agents, so the group row does not
@@ -656,6 +658,10 @@ export function projectTree(input: {
     pinned?: readonly string[];
     pinnedAgents?: ReadonlySet<string>; // the agents the person pinned (pinnedAgentIds): their folder's top
     laterAgents?: ReadonlySet<string>; // the agents marked for later (markedAgentIds): counted on their folder's row
+    // what a folded folder keeps drawn besides its pinned agents and those asking or working (railblocks.ts
+    // foldedFolderRows): `keptAgents` (agentsKept: the one open, the unread ones) and `focusId`, the one open
+    keptAgents?: ReadonlySet<string>;
+    focusId?: string | null;
 }): ProjectTreeRow[] {
     const { tree, filter, roots } = input;
     const pinned = new Set((input.pinned ?? []).filter((p) => p !== "" && p !== HOME_PROJECT));
@@ -869,9 +875,7 @@ export function projectTree(input: {
             ...(pin && folder == null && body.length === 0 ? { empty: true as const } : {}),
             ...laterOf(folder?.body ?? []),
         });
-        if (open) {
-            out.push(...rows);
-        }
+        out.push(...(open ? rows : foldedFolderRows(rows, input.keptAgents, pinnedAgents, input.focusId)));
     }
     return out;
 }

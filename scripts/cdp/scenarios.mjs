@@ -85,6 +85,7 @@ import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
 import railBlocksScenarios from "./scenarios-rail-blocks.mjs";
 import subBlocksScenarios from "./scenarios-sub-blocks.mjs";
 import railModeScenarios from "./scenarios-rail-mode.mjs";
+import projectGroupsScenarios from "./scenarios-project-groups.mjs";
 import railPinnedScenarios from "./scenarios-rail-pinned.mjs";
 import agentStreamsScenarios from "./scenarios-agent-streams.mjs";
 import chatBgTasksScenarios from "./scenarios-chat-bg-tasks.mjs";
@@ -92,6 +93,7 @@ import chatUnreadTurnsScenarios from "./scenarios-chat-unread-turns.mjs";
 import chatUnreadUnfocusedScenarios from "./scenarios-chat-unread-unfocused.mjs";
 import chatSwitchBackScenarios from "./scenarios-chat-switch-back.mjs";
 import chatStepsScenarios from "./scenarios-chat-steps.mjs";
+import chatCalmWorkScenarios from "./scenarios-chat-calm-work.mjs";
 import chatPairBlocksScenarios from "./scenarios-chat-pair-blocks.mjs";
 import chatSectionsScenarios from "./scenarios-chat-sections.mjs";
 import chatPairRelayScenarios from "./scenarios-chat-pair-relay.mjs";
@@ -133,6 +135,7 @@ import laterSectionScenarios from "./scenarios-later-section.mjs";
 import laterSheetScenarios from "./scenarios-later-sheet.mjs";
 import chatVerdictHandoffScenarios from "./scenarios-chat-verdict-handoff.mjs";
 import chatCouncilScenarios from "./scenarios-chat-council.mjs";
+import chatNarrowScenarios from "./scenarios-chat-narrow.mjs";
 import chatSuggestCardScenarios from "./scenarios-chat-suggest-card.mjs";
 import sidebarReviewScenarios from "./scenarios-sidebar-review.mjs";
 import studyToggleScenarios from "./scenarios-study-toggle.mjs";
@@ -192,6 +195,7 @@ import kael1113PickScenarios from "./scenarios-kael1113-pick.mjs";
 import kael1113TimelineScenarios from "./scenarios-kael1113-timeline.mjs";
 import endedRowChangesScenarios from "./scenarios-ended-row-changes.mjs";
 import railChangesReviewScenarios from "./scenarios-rail-changes-review.mjs";
+import railChangesBigScenarios from "./scenarios-rail-changes-big.mjs";
 import kael1125LabelScenarios from "./scenarios-kael1125-label.mjs";
 import kael1125ViewsScenarios from "./scenarios-kael1125-views.mjs";
 import modalFocusHomeScenarios from "./scenarios-modal-focus-home.mjs";
@@ -22862,23 +22866,39 @@ const leadCardMergeGate = {
             ctx.dagId = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group?.oid;
             // over whatever the engine dispatched first: teardown deletes a real worker's block with the channel's
             const runOf = { "t-1": ctx.gateRun, "t-2": ctx.liveRun };
-            await seedDag(
-                h,
-                ctx,
-                (dag) => ({
-                    ...dag,
-                    mergerequired: true,
-                    tasks: dag.tasks.map((t) => ({ ...t, state: "running", runid: runOf[t.id] })),
-                }),
-                (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
-            );
+            const seedLanes = () =>
+                seedDag(
+                    h,
+                    ctx,
+                    (dag) => ({
+                        ...dag,
+                        mergerequired: true,
+                        tasks: dag.tasks.map((t) => ({ ...t, state: "running", runid: runOf[t.id] })),
+                    }),
+                    (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
+                );
+            ctx.gateSeeds = 1;
+            await seedLanes();
             await fstWriteRun(h, ctx.gateRun, (r) => ({ ...r, status: "done", completedts: Date.now() }));
-            // the merge gate needs t-1 done by the engine (its task-done event) and the merge held
+            // the merge gate needs t-1 done by the engine (its task-done event) and the merge held. A tick that read the
+            // dag before the seed commits it whole over the seed and puts t-1 back on the worker the engine dispatched,
+            // which never finishes: the lanes are seeded again whenever t-1 reads another run
             const start = Date.now();
             while (Date.now() - start < MERGE_GATE_WAIT_MS) {
                 const group = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group;
-                ctx.gateState = group?.tasks?.find((t) => t.id === "t-1")?.state;
-                if (ctx.gateState === "done") break;
+                const t1 = group?.tasks?.find((t) => t.id === "t-1");
+                ctx.gateState = t1?.state;
+                ctx.gateSeen = t1?.runid;
+                if (t1?.runid !== ctx.gateRun) {
+                    ctx.gateSeeds++;
+                    try {
+                        await seedLanes();
+                    } catch (e) {
+                        ctx.gateSeedError = String(e?.message ?? e);
+                    }
+                } else if (t1.state === "done") {
+                    break;
+                }
                 await new Promise((r) => setTimeout(r, 1000));
             }
             ctx.doneMs = Date.now() - start;
@@ -22911,8 +22931,9 @@ const leadCardMergeGate = {
         const shown = ctx.shown ?? {};
         rec(
             "0. the engine finishes t-1 and the lead card draws its row",
-            ctx.arrangeError == null && ctx.gateState === "done" && shown.row === true,
-            ctx.arrangeError ?? `t-1 ${ctx.gateState} after ${ctx.doneMs}ms; ${JSON.stringify(shown)}`
+            ctx.arrangeError == null && ctx.gateState === "done" && ctx.gateSeen === ctx.gateRun && shown.row === true,
+            ctx.arrangeError ??
+                `t-1 ${ctx.gateState} (on run ${ctx.gateSeen}, want ${ctx.gateRun}) after ${ctx.doneMs}ms and ${ctx.gateSeeds} seed(s)${ctx.gateSeedError ? `; the last re-seed failed: ${ctx.gateSeedError}` : ""}; ${JSON.stringify(shown)}`
         );
         await h.shot("cdp-shots/lead-card-merge-gate.png");
         rec(
@@ -29369,6 +29390,47 @@ const launcherResume = {
             JSON.stringify({ newFooter, picked: s.footer })
         );
 
+        // a second account with a long email puts the account picker beside the crumbs: the title row's parts truncate,
+        // none is drawn over the next, and the footer's routes and buttons fit on one line
+        const longEmail = "verify.launcher.long.account.name@example.com";
+        await agentPageFixtures.agentPage(
+            h,
+            `const R = await mod("app/view/agents/ratelimitstore.ts");
+            window.__launcherResumePrevIdentity = globalStore.get(R.claudeIdentityAtom);
+            globalStore.set(R.claudeIdentityAtom, { ...window.__launcherResumePrevIdentity, loginEmail: ${JSON.stringify(longEmail)}, accounts: [{ id: "averify", label: ${JSON.stringify(longEmail)} }] });
+            return true;`
+        );
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('button[data-launcher-footer="account"]')`, 3000);
+        await polishNap(200);
+        const fit = await h.ev(`(() => {
+            const d = ${LAUNCHER};
+            const q = (sel) => d.querySelector(sel);
+            const edge = (el) => {
+                const r = el?.getBoundingClientRect();
+                return r == null ? null : { l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height) };
+            };
+            const routes = q('[data-launcher-routes]');
+            return {
+                title: [q('h2'), q('[data-launcher-crumb="start"]'), q('[data-launcher-crumb="project"]'), q('button[data-launcher-footer="account"]'), q('[data-launcher-model]'), q('[aria-label="Close"]')].map(edge),
+                routesCut: routes.scrollWidth - routes.clientWidth,
+                footer: [routes, q('[data-launcher-back]'), q('[data-launcher-primary]')].map(edge),
+            };
+        })()`);
+        await h.shot("cdp-shots/launcher-resume-2b-long-account.png");
+        await agentPageFixtures.agentPage(
+            h,
+            `const R = await mod("app/view/agents/ratelimitstore.ts");
+            globalStore.set(R.claudeIdentityAtom, window.__launcherResumePrevIdentity);
+            delete window.__launcherResumePrevIdentity;
+            return true;`
+        );
+        const inOrder = (parts) => parts.every((p, i) => p != null && p.r > p.l && (i === 0 || p.l >= parts[i - 1].r));
+        rec(
+            "1f. with a long account name no part of the step's title row is drawn over another, and the footer's routes and buttons are whole, each on one line",
+            inOrder(fit.title) && fit.title[0].h < 30 && inOrder(fit.footer) && fit.routesCut <= 0 && fit.footer[1].h < 40 && fit.footer[2].h < 40,
+            JSON.stringify(fit)
+        );
+
         const cmdShown = await launcherOpenCommand(h);
         s = await state();
         rec(
@@ -29563,10 +29625,11 @@ const launcherResume = {
             await polishWaitFor(h, `!!document.querySelector('[data-agent-row="${tabId}"] [data-agent-sleeping]')`, 15000);
             // the cell first draws its transcript skeleton, and the load that fills it is slow on a loaded machine
             // (run 2c5d7a8b's Final read a cell with no bubble yet): wait for the one prompt's bubble, not for the
-            // composer, whose placeholder holds the same task text from the first frame
+            // composer, whose placeholder holds the same task text from the first frame. The bubble's words are read with
+            // its copy row cut out (acWords): the row ends with the "just now" / "N minutes ago" stamp
             bubbleUp = await polishWaitFor(
                 h,
-                `(document.querySelector('[data-sleeping-transcript="${tabId}"] [data-chat-you]')?.textContent ?? '').trim() === ${JSON.stringify(LAUNCHER_RESUME_TASK)}`,
+                `${acWords(`document.querySelector('[data-sleeping-transcript="${tabId}"] [data-chat-you]')`)} === ${JSON.stringify(LAUNCHER_RESUME_TASK)}`,
                 30000
             );
             cell = await h.ev(`(() => {
@@ -29581,7 +29644,7 @@ const launcherResume = {
                     asleepNote: (document.querySelector('[data-sleeping-composer="${tabId}"] [data-chat-asleep]')?.textContent ?? '').trim(),
                     conversation: (drawn?.textContent ?? '').includes(${JSON.stringify(LAUNCHER_RESUME_TASK)}),
                     // the conversation is chat's: your message as a bubble, from the transcript's one prompt
-                    bubble: (cover?.querySelector('[data-chat-you]')?.textContent ?? '').trim(),
+                    bubble: ${acWords('cover?.querySelector("[data-chat-you]")')} ?? '',
                     // the box is the chat pane's editor (a contenteditable): its placeholder is the sibling drawn while it is empty
                     composer: document.querySelector('[data-sleeping-composer="${tabId}"] [data-chat-input]')?.parentElement?.querySelector(':scope > [aria-hidden]')?.textContent ?? null,
                 };
@@ -35512,20 +35575,30 @@ const brainstormMode = {
             { ...bsBrief(s1), talk: s1.talk, terminal: s1.terminal, phase: s1d.phase, progress: s1d.progress, question: s1.question, skipNote: s1.skipNote, reviewShown: s1d.reviewShown, guessFor: s1.guessFor, designBtn: s1.designBtn, folds: folds1, track: s1.track }
         );
         const asked1 = bsPart(s1d, "intent");
+        // the design's own column lists Decided so far, so the tab's fold of it is closed while the design is open
+        await polishNap(400);
+        const foldsOver = await bsFolds(h);
         rec(
-            "1b. The design opens over the terminal from the tab's Open the design: its one part Asked now · question 1, More parts appear, Close the design",
+            "1b. The design opens over the terminal from the tab's Open the design: its one part Asked now · question 1, More parts appear, Close the design; the tab's Decided so far fold closes, the design's column showing it",
             opened1 &&
                 s1d.back === "Close the design" &&
                 s1d.text.includes("More parts appear as the conversation finds them.") &&
                 s1d.parts.length === 1 &&
                 asked1?.state === "asked" &&
                 asked1.text.includes("Asked now · question 1") &&
-                asked1.text.includes("Written from your answer to question 1."),
-            { opened1, back: s1d.back, parts: s1d.parts }
+                asked1.text.includes("Written from your answer to question 1.") &&
+                folds1.decided?.expanded === "true" &&
+                foldsOver.decided?.expanded === "false",
+            { opened1, back: s1d.back, parts: s1d.parts, foldsBefore: folds1, foldsOver }
         );
         const closed1 = await bsCloseDesign(h);
         const s1c = await bsUntil(h, ctx, (s) => s.view == null && s.terminal === true && s.question.includes(BS_Q1.text), 3000);
-        rec("1c. Close the design leaves it: the terminal is the center again and the tab still shows question 1", closed1 && s1c.ok, { closed1, view: s1c.view, terminal: s1c.terminal });
+        const foldsBack = await bsFolds(h);
+        rec(
+            "1c. Close the design leaves it: the terminal is the center again, the tab still shows question 1 and its Decided so far fold is open again",
+            closed1 && s1c.ok && foldsBack.decided?.expanded === "true",
+            { closed1, view: s1c.view, terminal: s1c.terminal, foldsBack }
+        );
         ctx.agentName = (await h.ev(BS_ROW_READ))?.name ?? "";
 
         // 2. mid-conversation
@@ -45313,6 +45386,20 @@ const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
 const CAPACITY_HOT_CPU_CHIP = "1 GB free·95% CPU";
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
 
+// The app bar draws the Jobs chip and the usage button (the RAM chip and plan meters in it) only from 1536 CSS px
+// (app-bar.tsx WIDE_ONLY); below that they are hidden and a warning chip stands in (app-bar-narrow). verify.mjs's
+// 1600px window is about 1454 CSS px at the app's 1.1 zoom (chrome.ts DefaultZoom), so a scenario about those chips, or
+// one that opens a panel from them, first widens the window to 1600 CSS px, whatever the zoom: the chip is then on
+// screen to click, and the panel hangs from it. verify.mjs puts its own viewport back after each scenario.
+const APP_BAR_CHIPS_WIDTH = 1600;
+async function widenForAppBarChips(h) {
+    const base = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
+    await h.cdp("Emulation.setDeviceMetricsOverride", base);
+    const css = await h.ev("window.innerWidth");
+    await h.cdp("Emulation.setDeviceMetricsOverride", { ...base, width: Math.ceil(APP_BAR_CHIPS_WIDTH * (base.width / css)) });
+    await polishNap(300);
+}
+
 // Answers getworkercapacity with `reading` from the page, through RpcApi's mock client (installAhMock's pattern),
 // and passes every other command to what was there. Writing workerCapacityAtom would not hold: globalStore is
 // not on window, and the 5 s poll would overwrite it; the mock is what the poll itself reads. A reload drops it,
@@ -45359,6 +45446,8 @@ const workerCapacity = {
         return {};
     },
     async assert(h) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
@@ -45484,7 +45573,7 @@ const CONSUMERS_STOP_WORKER =
     "Stop worker t-3 of run 85548d0b? Its task stops and is not retried; tasks after it wait until you Retry or Skip it in the run.";
 // → Sonnet on a working worker re-runs its task on Sonnet (sonnetRerunMessage): /model would wait for its turn
 const CONSUMERS_SONNET_RERUN = "Re-run worker t-3 of run 85548d0b on Sonnet?";
-// Archive's confirm (archiveAgentMessage): its words depend on the agent's state, so the dialog is found by the quoted name
+// Close's confirm (closeAgentMessage): its words depend on the agent's state, so the dialog is found by the quoted name
 const CONSUMERS_STOP_MINE = `"${CONSUMERS_MINE}"`;
 const CONSUMERS_STOP_LIVE = `"${CONSUMERS_LIVE}"`;
 
@@ -45641,6 +45730,8 @@ const consumersPopover = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
@@ -45805,7 +45896,7 @@ const consumersPopover = {
         await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_MINE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Cancel"))?.click()`);
         const cancelled = await polishWaitFor(h, `!${consumersDialogExpr(CONSUMERS_STOP_MINE)} && !!${consumersRowExpr("fx-consumers-mine")}`, 3000);
         rec(
-            "9. Stop on an agent you opened asks the Archive confirm; Cancel keeps it",
+            "9. Stop on an agent you opened asks the Close confirm; Cancel keeps it",
             mineConfirm && cancelled,
             JSON.stringify({ mineConfirm, cancelled })
         );
@@ -45906,14 +45997,14 @@ const consumersPopover = {
         await polishWaitFor(h, `!!${consumersRowExpr(ctx.liveTabId)}`, 5000);
         await h.ev(`${consumersRowExpr(ctx.liveTabId)}?.querySelector("[data-consumer-stop]")?.click()`);
         const liveConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_LIVE)}`, 3000);
-        await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_LIVE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Archive"))?.click()`);
+        await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_LIVE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Close"))?.click()`);
         const liveTabOpen = async () =>
             (await h.rpc("workspacelist", null)).some((w) => (w.workspacedata?.tabids ?? []).includes(ctx.liveTabId));
         let liveGone = false;
         for (let i = 0; i < 25 && !(liveGone = !(await liveTabOpen())); i++) await settle(200);
         if (liveGone) ctx.liveTabClosed = true;
         rec(
-            "18. Stop on a live agent asks the Archive confirm, and Archive ends it: its tab leaves the workspace",
+            "18. Stop on a live agent asks the Close confirm, and Close ends it: its tab leaves the workspace",
             liveConfirm && liveGone,
             JSON.stringify({ liveConfirm, liveGone, tab: ctx.liveTabId })
         );
@@ -46113,6 +46204,8 @@ const consumersClosePicked = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const closed = () => h.ev(`window.${CP_CLOSE_KEY}?.calls ?? []`);
@@ -46155,7 +46248,7 @@ const consumersClosePicked = {
         rec("2. hovering a row shows its tick and only its", hover.idle && !hover.work, JSON.stringify({ at, ...hover }));
 
         await h.ev(`${cpProjectTick("notes")}?.click()`);
-        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 1 agent")`, 2000);
+        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 1 agent")`, 2000);
         const notes = await h.ev(`({
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z3: ${cpTick("fx-cp-z3")}?.getAttribute("aria-checked"),
@@ -46172,7 +46265,7 @@ const consumersClosePicked = {
         );
 
         await h.ev(`${CP_SLEEP_TICK}?.click()`);
-        const allSleeping = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 3 agents")`, 2000);
+        const allSleeping = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 3 agents")`, 2000);
         const picked = await h.ev(`({
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z2: ${cpTick("fx-cp-z2")}?.getAttribute("aria-checked"),
@@ -46183,14 +46276,14 @@ const consumersClosePicked = {
         })`);
         await h.shot("cdp-shots/consumers-close-picked-sleeping.png");
         rec(
-            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Archive 3 agents",
+            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Close 3 agents",
             allSleeping && picked.z1 === "true" && picked.z2 === "true" && picked.z3 === "true" && picked.head === "true" &&
                 picked.shown === 5 && /3 selected/.test(picked.bar ?? ""),
             JSON.stringify(picked)
         );
 
         await h.ev(`${cpTick("fx-cp-work")}?.click()`);
-        const withWork = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 4 agents · 1 working")`, 2000);
+        const withWork = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 4 agents · 1 working")`, 2000);
         await h.ev(`document.querySelector("[data-consumers-close-picked]")?.click()`);
         const asked = await polishWaitFor(h, `!!${consumersDialogExpr("Lumen is working")}`, 2000);
         await h.shot("cdp-shots/consumers-close-picked-confirm.png");
@@ -46205,9 +46298,9 @@ const consumersClosePicked = {
         );
 
         await h.ev(`${cpTick("fx-cp-work")}?.click()`);
-        await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Archive 3 agents")`, 2000);
+        await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 3 agents")`, 2000);
         await h.ev(`document.querySelector("[data-consumers-close-picked]")?.click()`);
-        const toast = await polishWaitFor(h, consumersToastExpr("Archived 3 agents"), 3000);
+        const toast = await polishWaitFor(h, consumersToastExpr("Closed 3 agents"), 3000);
         const calls = await closed();
         const after = await h.ev(`({ bar: !!${CP_BAR}, dialog: !!${consumersDialogExpr("Closing stops")} })`);
         rec(
@@ -46388,6 +46481,8 @@ const agentSleep = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
@@ -46426,11 +46521,11 @@ const agentSleep = {
         );
         rec(
             "1b. the sleeping row holds a hidden × named for it; the awake row has none",
-            row.close?.label === `Archive ${AS_SLEEPING_NAME}` && row.close?.opacity === "0" && !row.awakeClose,
+            row.close?.label === `Close ${AS_SLEEPING_NAME}` && row.close?.opacity === "0" && !row.awakeClose,
             JSON.stringify({ close: row.close, awakeClose: row.awakeClose })
         );
 
-        // 1c. hovered, the row shows its ×; a click asks first (Archive agent), and Escape leaves the agent where it was
+        // 1c. hovered, the row shows its ×; a click asks first (Close agent), and Escape leaves the agent where it was
         const AS_CLOSE = `document.querySelector('[data-agent-sleep-close="${AS_SLEEPING_ID}"]')`;
         const slBox = await h.ev(`(() => {
             const r = ${asRow(AS_SLEEPING_ID)}?.getBoundingClientRect();
@@ -46454,7 +46549,7 @@ const agentSleep = {
                 return { inside: r.left >= n.left - 0.5 && r.right <= n.right + 0.5, close: Math.round(r.right), box: Math.round(n.right) };
             })()`);
             await h.ev(`${AS_CLOSE}?.click()`);
-            const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Archive agent")`;
+            const dialogUp = `[...document.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Close agent")`;
             closeAsked = await polishWaitFor(h, dialogUp, 3000);
             await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
             await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -46987,9 +47082,12 @@ const AC_TASKS = [
     ["t-1", AC_ENDED_LABEL],
     ["t-2", AC_LIVE_LABEL],
 ].map(([id, label]) => ({ id, label, description: "do nothing, stop immediately", deps: [], gate: false, state: "" }));
-// the engine ticks a dag at most every 30 seconds
-// the engine's tick holds the dag lock 5 to 15 s on a loaded machine (every git launch is scanned), so t-1 can need minutes
-const AC_ENDED_WAIT_MS = 240_000;
+// t-1 is seeded done (acArrangeRun), not left for the engine's tick: the tick holds the dag lock 5 to 15 s on a loaded
+// machine (every git launch is scanned) and can be a minute behind, and a tick that began before the seed persists the dag
+// whole after it. So these two bound how long the arrange keeps putting the seed back and reading it, not a wait on the engine:
+// t-1 must read done on its stand-in run for AC_ENDED_SETTLE_MS running, within AC_ENDED_WAIT_MS of the first seed
+const AC_ENDED_WAIT_MS = 60_000;
+const AC_ENDED_SETTLE_MS = 15_000;
 const AC_WAIT_MS = 8000;
 // what the mocked ListClaudeCommandsCommand answers: a skill the `/` menu lists beside its built-ins
 const AC_COMMANDS = [{ name: "arc:council", description: "Ask a council of viewpoints", source: "skill" }];
@@ -47208,8 +47306,14 @@ function withLongRpc(h0) {
     return h;
 }
 
-// A real orchestrator run (held by deferstart) with two lanes. t-1's stand-in child run is marked done and the engine moves
-// the task to done by itself; the staged file keeps the engine from merging the lane, so the task stays an ended worker.
+// A real orchestrator run (held by deferstart) with two lanes. t-1's stand-in child run is marked done and the task is
+// seeded done on it: what the engine's own transition leaves (DeriveTaskStates sets the state and nothing else for a run
+// that committed nothing), without waiting for the watchdog's tick to make it. The engine dispatches a real worker for t-1
+// when the dag is submitted (run 7d966e4f's Final: block 3816fa49 started before the seed and was alive for the whole 240 s
+// wait, with t-1 reading running), and seedDag writes without the dag lock, so a tick that read the dag before the seed can
+// persist it whole over the seed and put t-1 back on that worker, running. So the seed is read back until it has held for
+// AC_ENDED_SETTLE_MS, and put back when it has not. The staged file keeps the engine from merging the lane, so the task
+// stays an ended worker; t-2 stays running on its own stand-in.
 async function acArrangeRun(h0, ctx) {
     const h = withLongRpc(h0);
     ctx.cwd = mkdtempSync(join(tmpdir(), "verify-agent-chat-run-"));
@@ -47245,22 +47349,45 @@ async function acArrangeRun(h0, ctx) {
     });
     ctx.dagId = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group?.oid;
     const runOf = { "t-1": ctx.endedRun, "t-2": ctx.liveRun };
-    await seedDag(
-        h,
-        ctx,
-        (dag) => ({
-            ...dag,
-            mergerequired: true,
-            tasks: dag.tasks.map((t) => ({ ...t, state: "running", runid: runOf[t.id] })),
-        }),
-        (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
-    );
+    const stateOf = { "t-1": "done", "t-2": "running" };
+    // the ended worker's run first: the dag never names an open run as done
     await fstWriteRun(h, ctx.endedRun, (r) => ({ ...r, status: "done", completedts: Date.now() }));
+    // over whatever the engine dispatched first: teardown deletes a real worker's block with the channel's
+    const seedLanes = () =>
+        seedDag(
+            h,
+            ctx,
+            (dag) => ({
+                ...dag,
+                mergerequired: true,
+                tasks: dag.tasks.map((t) => ({ ...t, state: stateOf[t.id] ?? t.state, runid: runOf[t.id] })),
+            }),
+            (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
+        );
+    ctx.endedSeeds = 1;
+    await seedLanes();
     const start = Date.now();
-    while (Date.now() - start < AC_ENDED_WAIT_MS) {
+    let heldSince = 0;
+    for (;;) {
         const group = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group;
-        ctx.endedState = group?.tasks?.find((t) => t.id === "t-1")?.state;
-        if (ctx.endedState === "done") break;
+        const t1 = group?.tasks?.find((t) => t.id === "t-1");
+        ctx.endedState = t1?.state;
+        ctx.endedSeen = t1?.runid;
+        const now = Date.now();
+        if (t1?.state === "done" && t1.runid === ctx.endedRun) {
+            heldSince ||= now;
+            if (now - heldSince >= AC_ENDED_SETTLE_MS) break;
+        } else {
+            // a tick landed over the seed (or the seed never took): put it back, until the wait is spent
+            heldSince = 0;
+            if (now - start >= AC_ENDED_WAIT_MS) break;
+            ctx.endedSeeds++;
+            try {
+                await seedLanes();
+            } catch (e) {
+                ctx.endedSeedError = String(e?.message ?? e);
+            }
+        }
         await new Promise((r) => setTimeout(r, 1000));
     }
 }
@@ -47439,16 +47566,40 @@ async function acType(h, boxExpr, text, enter = true) {
         }
     }
 }
+// The words of a message or a reply, without the row of buttons under it. Since 09185f60a that row ([data-chat-copy], which
+// ends with the "1 hour ago" stamp, SentAgo) is inside [data-chat-you] and [data-chat-prose], so their whole textContent
+// reads "add a retry to the sync client1 hour ago". The stamp stays in the product; the steps read the words with the row
+// cut out of a copy (the page's own element is left as it is). An expression that finds the element goes in: acWords(expr)
+const AC_WORDS_OF = `((el) => {
+    if (el == null) return null;
+    const c = el.cloneNode(true);
+    c.querySelectorAll("[data-chat-copy]").forEach((x) => x.remove());
+    return c.textContent.trim();
+})`;
+const acWords = (expr) => `${AC_WORDS_OF}(${expr})`;
+// The view an option of the header's control (agentheader.tsx) or of a split bar's switch (chatswitch.tsx) stands for, read
+// from what it always carries: its title ("Chat (…)", "Terminal (…)"), and a sleeping agent's Terminal, titled "Wake the
+// agent to show its terminal", carries data-chat-view-asleep. Its words ("Chat", "Terminal") give way to the icons once the
+// cell is narrow, which a file open in the rail does (headermodel.nextHeaderLabels), so only a step that means the words
+// reads them. "chat", "terminal", or null for any other option
+const AC_VIEW_OF = `((b) => {
+    const t = b?.getAttribute("title") ?? "";
+    return /^Terminal/.test(t) || b?.hasAttribute("data-chat-view-asleep") ? "terminal" : /^Chat/.test(t) ? "chat" : null;
+})`;
+// the header's view options: each with the view it stands for, its words (empty once the header is icons only) and whether it is pressed
 const acHeader = (h) =>
     h.ev(`(() => {
+        const viewOf = ${AC_VIEW_OF};
         const g = ${acHeaderGroup};
         return g
-            ? { label: g.getAttribute("aria-label"), buttons: [...g.querySelectorAll("button")].map((b) => ({ text: b.textContent.trim(), pressed: b.getAttribute("aria-pressed") === "true" })) }
+            ? { label: g.getAttribute("aria-label"), buttons: [...g.querySelectorAll("button")].map((b) => ({ view: viewOf(b), text: b.textContent.trim(), pressed: b.getAttribute("aria-pressed") === "true" })) }
             : null;
     })()`);
-const acHeaderClick = (h, label) =>
+// presses a view option of the header ("chat" or "terminal"), by its view and not by its words
+const acHeaderClick = (h, view) =>
     h.ev(`(() => {
-        const b = [...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === ${JSON.stringify(label)});
+        const viewOf = ${AC_VIEW_OF};
+        const b = [...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].find((x) => viewOf(x) === ${JSON.stringify(view)});
         b?.click();
         return !!b;
     })()`);
@@ -47811,15 +47962,18 @@ const agentChat = {
                 const sent = [...(layer?.querySelectorAll("[data-chat-sent]") ?? [])];
                 return {
                     items: layer?.querySelectorAll("[data-chat-item]").length ?? 0,
-                    you: you?.textContent.trim() ?? null,
+                    you: ${acWords("you")},
                     youGap: yr && cr ? Math.round(cr.right - yr.right) : null,
-                    prose: who?.querySelector("[data-chat-prose]")?.textContent.trim() ?? null,
+                    prose: ${acWords('who?.querySelector("[data-chat-prose]")')},
                     pill: (() => {
                         const f = layer?.querySelector("[data-chat-work] [data-fold]");
                         const t = (sel) => f?.querySelector(sel)?.textContent.trim() ?? null;
                         return f == null ? null : { state: f.getAttribute("data-fold-state"), sentence: t("[data-fold-sentence]"), counts: t("[data-fold-counts]"), time: t("[data-fold-time]") };
                     })(),
                     fileChips: layer?.querySelectorAll("[data-chat-files], [data-chat-file]").length ?? null,
+                    // the finished turns that did tool work (the first and the third; the second is a reply alone) are each one
+                    // "Worked for" line, closed, over their answer
+                    turns: [...(layer?.querySelectorAll("[data-chat-turn-fold]") ?? [])].map((l) => ({ expanded: l.getAttribute("aria-expanded"), text: l.textContent.replace(/\\s+/g, " ").trim().slice(0, 60) })),
                     sentFrom: sent.map((s) => s.getAttribute("data-chat-from")),
                     sent: sent.map((s) => s.textContent.trim().slice(0, 100)),
                     launchAsBubble: [...(layer?.querySelectorAll("[data-chat-you]") ?? [])].some((e) => /You are the worker|Your instructions are in the file/.test(e.textContent)),
@@ -47827,11 +47981,13 @@ const agentChat = {
             })()`);
             await h.shot("cdp-shots/agent-chat-1-bubbles.png");
             rec(
-                "1a. a Claude cell opens in Chat: the control reads Chat | Terminal with Chat selected; your message is a bubble on the right, the agent's prose is a page column (step 31 reads its look), the stretch folds into the sentence Edited client.ts, read client.ts with its +/− counts and no time (its 6 s are under 10 s, Calm.dc.html), no file chip follows any stretch, the run's launch prompt and a pointer line are sent cards",
+                "1a. a Claude cell opens in Chat: the control reads Chat | Terminal with Chat selected; your message is a bubble on the right, the agent's prose is a page column (step 31 reads its look), the finished first and third turns are each one closed \"Worked for\" line over their answer, the first one's stretch (inside its fold) folds into the sentence Edited client.ts, read client.ts with its +/− counts and no time (its 6 s are under 10 s, Calm.dc.html), no file chip follows any stretch, the run's launch prompt and a pointer line are sent cards",
                 loaded &&
                     header1?.buttons?.map((b) => b.text).join("|") === "Chat|Terminal" &&
                     header1.buttons[0].pressed &&
                     bubbles.items === 6 &&
+                    bubbles.turns.length === 2 &&
+                    bubbles.turns.every((t) => t.expanded === "false" && t.text.startsWith("Worked")) &&
                     bubbles.you === AC_USER_TEXT &&
                     bubbles.youGap != null && bubbles.youGap >= -1 && bubbles.youGap <= 3 &&
                     bubbles.prose === AC_PROSE_1 &&
@@ -47849,6 +48005,15 @@ const agentChat = {
             // the fold's own stretch: a later stretch of one call draws its row with no fold, so a read across the layer
             // took those rows for this fold's
             const workA = `${foldA}?.closest("[data-chat-work]")`;
+            // the first turn is finished: it is one "Worked for" line over its answer, with this stretch inside it, out of sight.
+            // The line is pressed to draw the stretch, and pressed again once the stretch has been read
+            const lineA = `${acLayer(A)}?.querySelector("[data-chat-turn-fold]")`;
+            const stretchShown = `((${workA})?.getClientRects().length ?? 0) > 0`;
+            const turnShut1a2 = await h.ev(`(${lineA})?.getAttribute("aria-expanded") ?? null`);
+            const stretchHidden1a2 = !(await h.ev(stretchShown));
+            await h.ev(`${lineA}?.click()`);
+            const turnOpened = await polishWaitFor(h, stretchShown, AC_WAIT_MS);
+            await polishNap(450);
             await h.ev(`${foldA}?.click()`);
             const foldOpened = await polishWaitFor(h, `(${workA}?.querySelectorAll("[data-chat-step]").length ?? 0) === 2`, AC_WAIT_MS);
             await polishNap(450);
@@ -47872,14 +48037,18 @@ const agentChat = {
             await h.shot("cdp-shots/agent-chat-1-fold-open.png");
             await h.ev(`${foldA}?.click()`);
             const foldRefolded = await polishWaitFor(h, `!${workA}?.querySelector("[data-chat-step]")`, AC_WAIT_MS);
+            // the turn folded again, so the steps below see the conversation as before
+            await h.ev(`${lineA}?.click()`);
+            const turnRefolded = await polishWaitFor(h, `!(${stretchShown})`, AC_WAIT_MS);
             rec(
-                "1a2. a click opens the fold into a bordered box (radius 10px, 1px border) of two rows divided by a hairline, Read client.ts then Edited client.ts with its counts, each a muted verb and a chevron with no tool icon, under the same sentence with no caret in front; a second click folds it",
-                foldOpened && foldRefolded && foldOpen.expanded === "true" && foldOpen.sentence === "Edited client.ts, read client.ts" &&
+                "1a2. the first turn's closed \"Worked for\" line hides its stretch and a press on it draws the stretch; a click on the stretch's line then opens the fold into a bordered box (radius 10px, 1px border) of two rows divided by a hairline, Read client.ts then Edited client.ts with its counts, each a muted verb and a chevron with no tool icon, under the same sentence with no caret in front; a second click folds it, and a second press on the turn's line folds the turn",
+                turnShut1a2 === "false" && stretchHidden1a2 && turnOpened && turnRefolded &&
+                    foldOpened && foldRefolded && foldOpen.expanded === "true" && foldOpen.sentence === "Edited client.ts, read client.ts" &&
                     foldOpen.firstIsSentence && foldOpen.box?.radius === "10px" && acHairline(foldOpen.box.border) && acHairline(foldOpen.hairline) &&
                     JSON.stringify(foldOpen.verbs) === JSON.stringify(["Read", "Edited"]) &&
                     foldOpen.steps[0].includes("client.ts") && foldOpen.steps[1].includes("client.ts") &&
                     foldOpen.svgs.every((n) => n === 1),
-                { foldOpened, foldRefolded, foldOpen }
+                { turnShut1a2, stretchHidden1a2, turnOpened, turnRefolded, foldOpened, foldRefolded, foldOpen }
             );
             // a codex agent has no Chat: its terminal shows, and the control (if any) has no Chat option
             await showAgent(C);
@@ -47960,8 +48129,10 @@ const agentChat = {
                 return w == null ? null : {
                     words: w.querySelector(".shimmer-jarvis")?.textContent.trim() ?? null,
                     text: w.textContent.replace(/\\s+/g, " ").trim(),
-                    // the turn under way (the last one) has no card of its files yet: only the first turn's shows
+                    // the turn under way (the last one) has no line of its files yet and is not folded (no "Worked for" line of its own):
+                    // only the first turn's one-file line shows, and its fold line
                     cards: [...(${acLayer(A)}?.querySelectorAll("[data-chat-turn-files]") ?? [])].map((c) => c.getAttribute("data-chat-turn-files")),
+                    folds: ${acLayer(A)}?.querySelectorAll("[data-chat-turn-fold]").length ?? null,
                 };
             })()`);
             await h.shot("cdp-shots/agent-chat-4-working.png");
@@ -47991,9 +48162,10 @@ const agentChat = {
             const stopped = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.some((c) => c.command === "controllerinput" && c.data.input === "\\x1b")`, 3000);
             const afterStop = (await acInputs(h, blockA)).slice(stopsBefore);
             rec(
-                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way shows no card of its files (only the first turn's one-file card is drawn); Stop sends Esc",
+                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way is not folded and shows no line of its files (only the first turn's one-file line is drawn, and only its fold line: the one turn that finished); Stop sends Esc",
                 working && workingLine4?.words === "Working" && !workingLine4.text.includes(AC_ACTIVITY) &&
                     /^Working ?(?:\(.*\))?$/.test(workingLine4.text) && JSON.stringify(workingLine4.cards) === JSON.stringify(["1"]) &&
+                    workingLine4.folds === 1 &&
                     stopped && JSON.stringify(afterStop) === JSON.stringify(["\x1b"]),
                 { working, workingLine4, afterStop }
             );
@@ -48085,74 +48257,135 @@ const agentChat = {
             await polishWaitFor(h, `!${W5}?.querySelector("[data-chat-tools]")`, 3000);
 
             // 5c. a finished stretch of one described command is its box alone, the row reading its description (a line
-            // over it said the same words); each finished turn ends in the card of the files its edits changed, the first turn's one file as a row
-            // alone (no header, no See all), the last turn's two as Edited 2 files, a row each in the order first touched with
-            // its folder and its +N, then See all with the turn's totals
+            // over it said the same words), inside its turn's closed "Worked for" line; each finished turn that edited files ends in
+            // the light line of the files its edits changed (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md section 6): the
+            // first turn's one file as its name and counts (no ›), the last turn's two as Changed client.ts, retry-notes.md with the
+            // summed counts, whose › opens a row each in the order first touched with its folder and its +N, then See all
             // with the agent idle, so its last turn is finished; working again after, as the steps below expect
             const W5c = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-work]") ?? [])][2]`;
             await AC.setRoster(h, acRoster(ctx));
             const idle5c = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')`, AC_WAIT_MS);
-            await polishNap(450);
+            // the turn folds with a spring when it ends (spec decision 10): the stretch inside it keeps its rects until that
+            // motion is over, so they are polled for, not read on a nap. A stretch not drawn at all (-1) is not the answer
+            const folded5c = await polishWaitFor(h, `(${W5c}?.getClientRects().length ?? -1) === 0`, AC_WAIT_MS);
             const turn5c = await h.ev(`(() => {
+                const layer = ${acLayer(A)};
                 const f = ${W5c}?.querySelector("[data-fold]");
-                const t = (el, sel) => el?.querySelector(sel)?.textContent.replace(/\\s+/g, " ").trim() ?? null;
-                const card = (n) => {
-                    const c = ${acLayer(A)}?.querySelector('[data-chat-turn-files="' + n + '"]');
+                const flat = (el) => el?.textContent.replace(/\\s+/g, " ").trim() ?? null;
+                const t = (el, sel) => flat(el?.querySelector(sel));
+                // the turn's answer comes before its line of files
+                const afterAnswer = (c, text) => {
+                    const p = [...(layer?.querySelectorAll("[data-chat-prose]") ?? [])].find((e) => e.textContent.includes(text));
+                    return p != null && (p.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+                };
+                // the light line of n files: no border or box, the names it gives and the totals, and whether its list is open
+                const line = (n, answer) => {
+                    const c = layer?.querySelector('[data-chat-turn-files="' + n + '"]');
                     if (c == null) return null;
                     const cs = getComputedStyle(c);
-                    const agent = c.closest("[data-chat-agent]");
                     return {
-                        head: t(c, "[data-chat-turn-files-head]"),
-                        rows: [...c.querySelectorAll("[data-chat-turn-file]")].map((r) => ({
-                            path: r.getAttribute("data-chat-turn-file"),
-                            name: t(r, "[data-chat-turn-file-name]"),
-                            folder: t(r, "[data-chat-turn-file-folder]"),
-                            counts: t(r, "[data-chat-turn-files-counts]"),
-                            button: r.tagName === "BUTTON",
-                        })),
-                        all: t(c, "[data-chat-turn-files-all]"),
-                        radius: cs.borderTopLeftRadius,
-                        border: cs.borderTopWidth,
-                        // it follows the turn's last part
-                        last: agent?.lastElementChild?.contains(c) ?? false,
+                        names: [...c.querySelectorAll("[data-chat-turn-files-name]")].map((e) => ({ path: e.getAttribute("data-chat-turn-files-name"), text: flat(e), button: e.tagName === "BUTTON" })),
+                        more: c.querySelector("[data-chat-turn-files-more]") != null,
+                        total: t(c, "[data-chat-turn-files-total]"),
+                        toggle: c.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
+                        list: c.querySelector("[data-chat-turn-files-list]") != null,
+                        borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
+                        afterAnswer: afterAnswer(c, answer),
                     };
                 };
+                // the last turn's folded line: the turns that did tool work are the first and the third
+                const folds = [...(layer?.querySelectorAll("[data-chat-turn-fold]") ?? [])];
+                const last = folds.at(-1) ?? null;
                 return {
                     fold: f == null ? null : { sentence: t(f, "[data-fold-sentence]"), counts: t(f, "[data-fold-counts]"), time: t(f, "[data-fold-time]"), state: f.getAttribute("data-fold-state") },
                     // a finished stretch of one call is its box alone, no line over it
                     single: ${W5c}?.hasAttribute("data-chat-work-single") ?? false,
                     rows: ${W5c}?.querySelectorAll("[data-chat-tools] [data-chat-step]").length ?? 0,
                     row: t(${W5c}, '[data-chat-step-chip="description"]'),
-                    one: card(1),
-                    two: card(2),
-                    cards: ${acLayer(A)}?.querySelectorAll("[data-chat-turn-files]").length ?? 0,
+                    // ... and it is inside its turn's closed fold, out of sight
+                    inFold: ${W5c}?.closest("[data-chat-folded]") != null,
+                    rects: ${W5c}?.getClientRects().length ?? null,
+                    turn: last == null ? null : {
+                        count: folds.length,
+                        expanded: last.getAttribute("aria-expanded"),
+                        text: flat(last),
+                        counts: t(last, "[data-worked-counts]"),
+                        failed: t(last, "[data-worked-failed]"),
+                        inWork: last.closest("[data-chat-work]") != null,
+                    },
+                    one: line(1, ${JSON.stringify(AC_PROSE_2)}),
+                    two: line(2, "The client retries, and the note says how."),
+                    cards: layer?.querySelectorAll("[data-chat-turn-files]").length ?? 0,
                 };
             })()`);
             await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')?.scrollIntoView({ block: "center" })`);
             await polishNap(250);
             await h.shot("cdp-shots/agent-chat-5c-turn-files.png");
+            // the › opens the two files as rows under the line; pressed again, it folds them
+            const toggle5c = `${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-toggle]')`;
+            const list5c = `${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-list]')`;
+            await h.ev(`${toggle5c}?.click()`);
+            const listUp5c = await polishWaitFor(h, `!!${list5c}`, AC_WAIT_MS);
+            await polishNap(450);
+            const rows5c = await h.ev(`(() => {
+                const c = ${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]');
+                const flat = (el) => el?.textContent.replace(/\\s+/g, " ").trim() ?? null;
+                const t = (el, sel) => flat(el?.querySelector(sel));
+                return {
+                    expanded: c?.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
+                    rows: [...(c?.querySelectorAll("[data-chat-turn-file]") ?? [])].map((r) => ({
+                        path: r.getAttribute("data-chat-turn-file"),
+                        name: t(r, "[data-chat-turn-file-name]"),
+                        folder: t(r, "[data-chat-turn-file-folder]"),
+                        counts: t(r, "[data-chat-turn-files-counts]"),
+                        button: r.tagName === "BUTTON",
+                    })),
+                    all: t(c, "[data-chat-turn-files-all]"),
+                    allButton: c?.querySelector("[data-chat-turn-files-all]")?.tagName === "BUTTON",
+                };
+            })()`);
+            await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')?.scrollIntoView({ block: "center" })`);
+            await polishNap(250);
+            await h.shot("cdp-shots/agent-chat-5c-turn-files-open.png");
+            await h.ev(`${toggle5c}?.click()`);
+            const listGone5c = await polishWaitFor(h, `!${list5c}`, AC_WAIT_MS);
             await AC.setRoster(h, acRoster(ctx, { state: "working", activity: AC_ACTIVITY, activeMs: 30_000, idleSince: undefined }));
-            const wantPaths5c = [ctx.files.edited, ctx.files.notes];
-            const sum5c = (turn5c.two?.rows ?? []).reduce((n, r) => n + Number(/^\+(\d+)/.exec(r.counts ?? "")?.[1] ?? NaN), 0);
+            // a path as the page holds it (a Windows one with backslashes) is compared as a slash path in lower case
+            const norm5c = (p) => (p ?? "").replace(/\\/g, "/").toLowerCase();
+            const wantPaths5c = [ctx.files.edited, ctx.files.notes].map(norm5c);
+            const COUNTS5c = /^\+\d+(\s*[−-]\d+)?$/;
+            const adds5c = (s) => Number(/^\+(\d+)/.exec(s ?? "")?.[1] ?? NaN);
+            const sum5c = (rows5c.rows ?? []).reduce((n, r) => n + adds5c(r.counts), 0);
+            const noBox5c = (l) => l.borders.every((b) => b === "0px");
+            // a name as the line writes it, without the comma that follows it
+            const nameOf5c = (n) => n.text.replace(/,\s*$/, "");
             rec(
-                "5c. the finished one-command stretch is its bordered box alone, with no folded line over it, its one row reading Checked the working tree after the edit; the first turn ends in a one-file card (client.ts, src/sync, +N, no header, no See all); the last turn ends in a card reading Edited 2 files, client.ts in src/sync then retry-notes.md in docs, each with its +N, then See all with the summed +N, in a 10px bordered box after the turn's last part",
-                idle5c && turn5c.fold === null && turn5c.single && turn5c.rows === 1 && turn5c.row === AC_STATUS_DESCRIPTION &&
+                "5c. the finished one-command stretch is its box alone, with no folded line over it, its one row reading Checked the working tree after the edit, inside its turn's closed fold; that turn is one closed \"Worked for\" line with its +N, no red and \"1 failed\", and the first turn ends in a light one-file line (client.ts and its +N, no ›, no border); the last turn ends in a light line reading Changed client.ts, retry-notes.md with the summed +N, no border, after its answer; its › opens client.ts in src/sync then retry-notes.md in docs, each with its +N, then See all, and folds them again",
+                idle5c && folded5c && turn5c.fold === null && turn5c.single && turn5c.rows === 1 && turn5c.row === AC_STATUS_DESCRIPTION &&
+                    turn5c.inFold && turn5c.rects === 0 &&
+                    turn5c.turn?.count === 2 && turn5c.turn.expanded === "false" && !turn5c.turn.inWork && turn5c.turn.text.startsWith("Worked") &&
+                    COUNTS5c.test(turn5c.turn.counts ?? "") && (turn5c.turn.failed ?? "").includes("1 failed") &&
                     turn5c.cards === 2 &&
-                    turn5c.one?.head === null && turn5c.one.all === null && turn5c.one.rows.length === 1 &&
-                    turn5c.one.rows[0].path === ctx.files.edited && turn5c.one.rows[0].name === "client.ts" && turn5c.one.rows[0].folder === "src/sync" &&
-                    /^\+\d+(−\d+)?$/.test(turn5c.one.rows[0].counts ?? "") && turn5c.one.rows[0].button && turn5c.one.last &&
-                    turn5c.two?.head === "Edited 2 files" &&
-                    JSON.stringify(turn5c.two.rows.map((r) => r.path)) === JSON.stringify(wantPaths5c) &&
-                    JSON.stringify(turn5c.two.rows.map((r) => r.folder)) === JSON.stringify(["src/sync", "docs"]) &&
-                    turn5c.two.rows.every((r) => /^\+\d+(−\d+)?$/.test(r.counts ?? "") && r.button) &&
-                    new RegExp(`^See all ?\\+${sum5c}(−\\d+)?$`).test(turn5c.two.all ?? "") &&
-                    turn5c.two.radius === "10px" && acHairline(turn5c.two.border) && turn5c.two.last,
-                { idle5c, turn5c, sum5c }
+                    turn5c.one != null && turn5c.one.names.length === 1 && norm5c(turn5c.one.names[0].path) === wantPaths5c[0] &&
+                    nameOf5c(turn5c.one.names[0]) === "client.ts" && turn5c.one.names[0].button && !turn5c.one.more &&
+                    COUNTS5c.test(turn5c.one.total ?? "") && turn5c.one.toggle === null && !turn5c.one.list && noBox5c(turn5c.one) && turn5c.one.afterAnswer &&
+                    turn5c.two != null && JSON.stringify(turn5c.two.names.map((n) => norm5c(n.path))) === JSON.stringify(wantPaths5c) &&
+                    JSON.stringify(turn5c.two.names.map(nameOf5c)) === JSON.stringify(["client.ts", "retry-notes.md"]) && turn5c.two.names.every((n) => n.button) &&
+                    !turn5c.two.more && COUNTS5c.test(turn5c.two.total ?? "") && turn5c.two.toggle === "false" && !turn5c.two.list && noBox5c(turn5c.two) && turn5c.two.afterAnswer &&
+                    listUp5c && rows5c.expanded === "true" &&
+                    JSON.stringify(rows5c.rows.map((r) => norm5c(r.path))) === JSON.stringify(wantPaths5c) &&
+                    JSON.stringify(rows5c.rows.map((r) => r.name)) === JSON.stringify(["client.ts", "retry-notes.md"]) &&
+                    JSON.stringify(rows5c.rows.map((r) => r.folder)) === JSON.stringify(["src/sync", "docs"]) &&
+                    rows5c.rows.every((r) => COUNTS5c.test(r.counts ?? "") && r.button) &&
+                    (rows5c.all ?? "").startsWith("See all") && rows5c.allButton &&
+                    sum5c > 0 && adds5c(turn5c.two.total) === sum5c && listGone5c,
+                { idle5c, folded5c, turn5c, listUp5c, rows5c, listGone5c, sum5c }
             );
 
             // 6. picking Terminal: the layer is gone, the xterm is the same element with focus, the rail has its Transcript
             // tab; picking Chat brings the layer back and focus to the box
-            await acHeaderClick(h, "Terminal");
+            // the options are found by their view, not their words: step 5b's open file narrows the cell, and the header then draws icons only
+            await acHeaderClick(h, "terminal");
             const gone = await polishWaitFor(h, `!${acLayer(A)}`, 3000);
             await polishWaitFor(h, `!!document.activeElement?.closest?.(".xterm")`, 3000);
             const term6 = await h.ev(`(() => {
@@ -48165,7 +48398,7 @@ const agentChat = {
             const focusTerm = await acFocusIn(h, A);
             const header6 = await acHeader(h);
             await h.shot("cdp-shots/agent-chat-6-terminal.png");
-            await acHeaderClick(h, "Chat");
+            await acHeaderClick(h, "chat");
             const back = await polishWaitFor(h, `!!${acLayer(A)}`, 3000);
             await polishWaitFor(h, `document.activeElement === ${acBox(A)}`, 3000);
             const focusChat = await acFocusIn(h, A);
@@ -48175,7 +48408,7 @@ const agentChat = {
             rec(
                 "6. picking Terminal removes the chat layer, keeps the same xterm with focus in it and shows the rail's Transcript tab; picking Chat brings the layer back with focus in the box",
                 gone && term6.sameXterm && term6.railTranscript && focusTerm.xterm &&
-                    header6?.buttons?.find((b) => b.pressed)?.text === "Terminal" &&
+                    header6?.buttons?.find((b) => b.pressed)?.view === "terminal" &&
                     back && same6 && focusChat.box && railBack === false,
                 { gone, term6, focusTerm, header6, back, same6, focusChat, railBack }
             );
@@ -48495,7 +48728,7 @@ const agentChat = {
                 const cover = ${acCell(F)}?.querySelector('[data-sleeping-transcript="${F}"]');
                 const box = cover?.querySelector('[data-sleeping-composer="${F}"]');
                 return {
-                    you: cover?.querySelector("[data-chat-you]")?.textContent.trim() ?? null,
+                    you: ${acWords('cover?.querySelector("[data-chat-you]")')},
                     agent: !!cover?.querySelector("[data-chat-agent]"),
                     placeholder: ${acPlaceholder("box")},
                     send: box?.querySelector("[data-chat-send]")?.textContent.trim() ?? null,
@@ -48506,6 +48739,7 @@ const agentChat = {
                     attach: !!box?.querySelector("[data-chat-attach]"),
                     onePane: cover?.getAttribute("data-agent-chat") === ${JSON.stringify(F)},
                     view: [...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].map((b) => ({
+                        view: ${AC_VIEW_OF}(b),
                         text: b.textContent.trim(),
                         pressed: b.getAttribute("aria-pressed") === "true",
                         disabled: b.disabled,
@@ -48526,7 +48760,7 @@ const agentChat = {
                 asleep && sleep14.you === "an earlier question" && sleep14.agent && sleep14.onePane &&
                     (sleep14.placeholder ?? "").includes("to wake it") && sleep14.send === "Wake" &&
                     sleep14.label === "opus" && !sleep14.modelChip && (sleep14.asleepNote ?? "").includes("Asleep") && !sleep14.modeChip && !sleep14.attach &&
-                    sleep14.view?.map((b) => b.text).join("|") === "Chat|Terminal" && sleep14.view[0].pressed && !sleep14.view[1].pressed && viewDim,
+                    sleep14.view?.map((b) => b.view).join("|") === "chat|terminal" && sleep14.view[0].pressed && !sleep14.view[1].pressed && viewDim,
                 sleep14
             );
 
@@ -48632,15 +48866,19 @@ const agentChat = {
             // 15. a run's ended Claude worker, read in the centre, draws bubbles
             const endedId = `ended:${ctx.runId}:t-1`;
             if (ctx.endedState !== "done") {
-                rec("15. a run's ended Claude worker, read in the centre, draws bubbles", false, `the engine left t-1 ${ctx.endedState} after ${AC_ENDED_WAIT_MS}ms`);
+                rec(
+                    "15. a run's ended Claude worker, read in the centre, draws bubbles",
+                    false,
+                    `the engine left t-1 ${ctx.endedState} (on run ${ctx.endedSeen}, want ${ctx.endedRun}) after ${AC_ENDED_WAIT_MS}ms and ${ctx.endedSeeds} seed(s)${ctx.endedSeedError ? `; the last re-seed failed: ${ctx.endedSeedError}` : ""}`
+                );
             } else {
                 await AC.focusAgent(h, endedId);
                 const endedUp = await polishWaitFor(h, `!!document.querySelector("[data-chat-conversation] [data-chat-you]") && document.body.innerText.includes("the worker's finished report")`, 15000);
                 const ended15 = await h.ev(`(() => {
                     const conv = document.querySelector("[data-chat-conversation]");
                     return {
-                        you: conv?.querySelector("[data-chat-you]")?.textContent.trim() ?? null,
-                        prose: conv?.querySelector("[data-chat-prose]")?.textContent.trim() ?? null,
+                        you: ${acWords('conv?.querySelector("[data-chat-you]")')},
+                        prose: ${acWords('conv?.querySelector("[data-chat-prose]")')},
                         banner: document.body.innerText.includes("Session ended") || document.body.innerText.includes(${JSON.stringify(AC_ENDED_LABEL)}),
                         composer: !!document.querySelector("[data-agent-chat-composer]"),
                     };
@@ -48671,14 +48909,17 @@ const agentChat = {
             const sub16 = await h.ev(`(() => {
                 const pane = ${AC_INTERIOR};
                 return {
-                    you: pane?.querySelector("[data-chat-you]")?.textContent.trim() ?? null,
-                    prose: pane?.querySelector("[data-chat-prose]")?.textContent.trim() ?? null,
+                    you: ${acWords('pane?.querySelector("[data-chat-you]")')},
+                    prose: ${acWords('pane?.querySelector("[data-chat-prose]")')},
                 };
             })()`);
             // its last tool has no result: with no entry for the subagent in subagentsByIdAtom (or one not working) it draws
             // settled, and once the entry says working it draws running
             const subTool = (attr) => `!!(${AC_INTERIOR})?.querySelector("[${attr}]")`;
             const openSubWork = async (attr) => {
+                // a subagent's turn that is over is one closed "Worked for" line with its stretch inside it: the line draws the stretch
+                const pressed = await h.ev(`(() => { const l = [...((${AC_INTERIOR})?.querySelectorAll('[data-chat-turn-fold][aria-expanded="false"]') ?? [])].pop(); l?.click(); return !!l; })()`);
+                if (pressed) await polishNap(450);
                 if (!(await h.ev(subTool(attr)))) {
                     await h.ev(`[...((${AC_INTERIOR})?.querySelectorAll("[data-chat-work] [data-fold]") ?? [])].pop()?.click()`);
                 }
@@ -48913,7 +49154,7 @@ const agentChat = {
                     items23.some((t) => t.startsWith("/arc:council")) && picked23 && fetched23.length === 0 &&
                     live23.length >= 1 && live23.every((c) => c.data.blockid === blockA) &&
                     filled23 && sentEarly23.length === 0 &&
-                    flipped23 && header23?.buttons?.find((b) => b.pressed)?.text === "Terminal" &&
+                    flipped23 && header23?.buttons?.find((b) => b.pressed)?.view === "terminal" &&
                     JSON.stringify(sentModel) === JSON.stringify(["/model", "\r"]),
                 { slashUp, items23, picked23, box23, fetched23: fetched23.length, live23: live23.length, filled23, sentEarly23, flipped23, header23, sentModel }
             );
@@ -49029,8 +49270,14 @@ const agentChat = {
             await polishNap(250);
             await h.shot("cdp-shots/agent-chat-26-tool-running.png");
             await AC.setRoster(h, acRoster(ctx));
-            // the stretch is no longer the live one, so it may have folded; its pill opens it again
             await polishNap(500);
+            // the turn is over (it ends on that read), so it is one closed "Worked for" line with the reply and its code block
+            // inside it, out of sight: the line draws them, for the hover below
+            const retryProse = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-prose]") ?? [])].find((e) => e.textContent.includes("Here is the retry"))`;
+            await h.ev(`(() => { const l = [...(${acLayer(A)}?.querySelectorAll('[data-chat-turn-fold][aria-expanded="false"]') ?? [])].pop(); l?.click(); return !!l; })()`);
+            const retryUp = await polishWaitFor(h, `((${retryProse})?.getClientRects().length ?? 0) > 0`, 5000);
+            await polishNap(450);
+            // the stretch is no longer the live one, so it may have folded; its pill opens it again
             if (!(await h.ev(`!!${acLayer(A)}?.querySelector("[data-tool-settled]")`))) {
                 await h.ev(`${lastFold}?.click()`);
             }
@@ -49066,12 +49313,21 @@ const agentChat = {
             })()`);
             await h.shot("cdp-shots/agent-chat-26-copy.png");
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
+            // the row of buttons hangs under a turn's last text only: the text between its tool calls has none
+            const rows26 = await h.ev(`[...(${acLayer(A)}?.querySelectorAll("[data-chat-item]") ?? [])]
+                .map((i) => [...i.querySelectorAll("[data-chat-prose]:not([data-chat-live])")].map((e) => !!e.querySelector("[data-chat-copy]")))
+                .filter((texts) => texts.length > 1)`);
             rec(
-                "26. a tool with no result while the agent works draws as running (Reading client.ts, a spinner at the row's end) in a stretch reading Reading client.ts with a spinner in front, and neutral once the agent is idle; hovering an agent bubble shows Copy; a fenced code block shows its Copy",
+                "26b. in a turn with several texts, the row of buttons (Copy, Fork, the time) is under the last one only",
+                rows26.length > 0 && rows26.every((texts) => texts.every((has, i) => has === (i === texts.length - 1))),
+                { rows26 }
+            );
+            rec(
+                "26. a tool with no result while the agent works draws as running (Reading client.ts, a spinner at the row's end) in a stretch reading Reading client.ts with a spinner in front, and neutral once the agent is idle (the turn then folded under its \"Worked for\" line, which draws the reply again); hovering an agent bubble shows Copy; a fenced code block shows its Copy",
                 stretchUp && runningUp && /^Reading/.test(running26.text ?? "") && running26.settled === false && running26.fold === "Reading client.ts" &&
                     running26.lineSpinner && running26.lineSecondary && running26.rowSpinner &&
-                    settledUp && spot != null && idleOpacity === "0" && hovered && code26.found && code26.shown && code26.button,
-                { stretchUp, runningUp, running26, settledUp, idleOpacity, hovered, code26 }
+                    retryUp && settledUp && spot != null && idleOpacity === "0" && hovered && code26.found && code26.shown && code26.button,
+                { stretchUp, runningUp, running26, retryUp, settledUp, idleOpacity, hovered, code26 }
             );
 
             // 27. the prompt of the turn at the top of the chat stays pinned there: above the first prompt there is no bar, with
@@ -49282,8 +49538,12 @@ const agentChat = {
             const typedE28b = (await acSettled(h, blockA)).slice(beforeE28b);
             await h.ev(`${chipQ28b}?.click()`);
             await polishWaitFor(h, `${acMenuRows("Model")}.length === 4`, 3000);
+            // the ids More models holds, read from the module that draws them (chatfootermodel.ts MORE_MODEL_CHOICES), not a
+            // count written here: a model added there (claude-mythos-5-2 and 5-1 were) would leave the step stale
+            const moreIds28b = await AC.agentPage(h, `const K = await mod("app/view/agents/chatfootermodel.ts"); return K.MORE_MODEL_CHOICES.map((c) => c.id);`);
+            const moreIdsRead28b = Array.isArray(moreIds28b) && moreIds28b.length > 0;
             await h.ev(`${acMenu("Model")}?.querySelector('[data-opens-sub="more"]')?.click()`);
-            const moreUp28b = await polishWaitFor(h, `${subRows28b("More models")}.length === 9`, 3000);
+            const moreUp28b = await polishWaitFor(h, `${subRows28b("More models")}.length === ${moreIdsRead28b ? moreIds28b.length : -1}`, 3000);
             const moreRows28b = await h.ev(`${subRows28b("More models")}.map((r) => r.getAttribute("data-chat-model-choice"))`);
             await h.shot("cdp-shots/agent-chat-28b-more-models.png");
             await h.ev(`document.querySelector('[role="menu"][aria-label="More models"] [data-chat-model-choice="claude-opus-4-8"]')?.click()`);
@@ -49297,13 +49557,14 @@ const agentChat = {
             const digitClosed28b = await polishWaitFor(h, `!${acMenu("Model")}`, 3000);
             const noEffortChip28b = await h.ev(`${acLayer(A)}?.querySelectorAll("[data-chat-effort]").length ?? -1`);
             rec(
-                "28b. the model chip's menu ends with Effort and More models; Effort opens a submenu of low…max and Auto, picking High types /effort high, closes the menu and the chip reads its model then High; More models lists the nine earlier ids and picking Opus 4.8 types /model claude-opus-4-8; with the menu open the 3 key picks Sonnet; the effort has no chip of its own",
+                "28b. the model chip's menu ends with Effort and More models; Effort opens a submenu of low…max and Auto, picking High types /effort high, closes the menu and the chip reads its model then High; More models lists the earlier ids the model list holds (chatfootermodel.ts), in its order, and picking Opus 4.8 types /model claude-opus-4-8; with the menu open the 3 key picks Sonnet; the effort has no chip of its own",
                 JSON.stringify(openers28b) === JSON.stringify(["effort", "more"]) && effortUp28b &&
                     JSON.stringify(effortRows28b) === JSON.stringify(["low", "medium", "high", "xhigh", "max", "auto"]) &&
                     effortPicked28b && effortClosed28b && JSON.stringify(typedE28b) === JSON.stringify(["/effort high", "\r"]) &&
-                    /High$/.test(chipText28b ?? "") && moreUp28b && moreRows28b.length === 9 && moreRows28b.includes("claude-opus-4-8") &&
+                    /High$/.test(chipText28b ?? "") && moreIdsRead28b && moreUp28b && JSON.stringify(moreRows28b) === JSON.stringify(moreIds28b) &&
+                    moreRows28b.includes("claude-opus-4-8") &&
                     morePicked28b && digit28b && digitClosed28b && noEffortChip28b === 1,
-                { openers28b, effortRows28b, effortPicked28b, effortClosed28b, chipText28b, typedE28b, moreRows28b, morePicked28b, digit28b, digitClosed28b, noEffortChip28b }
+                { openers28b, effortRows28b, effortPicked28b, effortClosed28b, chipText28b, typedE28b, moreIds28b, moreRows28b, morePicked28b, digit28b, digitClosed28b, noEffortChip28b }
             );
 
             // 28c. the effort Claude's hooks report (AgentStatusData.effort, on the roster row) names the chip with no effort line
@@ -49390,21 +49651,25 @@ const agentChat = {
                 const layer = ${acLayer(A)};
                 const conv = layer?.querySelector("[data-chat-conversation]")?.getBoundingClientRect();
                 const proses = [...(layer?.querySelectorAll("[data-chat-prose]") ?? [])];
+                // a reply folded away under its turn's "Worked for" line has no rect: the ones drawn (the answers, and the replies of
+                // a turn whose line was pressed) are the ones whose edge is measured
+                const drawn = proses.filter((p) => p.getClientRects().length > 0);
                 const bgs = proses.map((p) => getComputedStyle(p).backgroundColor);
                 return {
                     count: proses.length,
+                    drawn: drawn.length,
                     bgs: [...new Set(bgs)],
                     transparent: bgs.every((c) => c === "rgba(0, 0, 0, 0)" || c === "transparent"),
                     avatars: layer?.querySelectorAll('[data-chat-agent] > [aria-hidden="true"]').length ?? -1,
-                    flush: !!conv && proses.every((p) => Math.abs(p.getBoundingClientRect().left - conv.left) <= 1),
+                    flush: !!conv && drawn.every((p) => Math.abs(p.getBoundingClientRect().left - conv.left) <= 1),
                 };
             })()`);
-            await h.ev(`${acLayer(A)}?.querySelector("[data-chat-prose]")?.scrollIntoView({ block: "center" })`);
+            await h.ev(`[...(${acLayer(A)}?.querySelectorAll("[data-chat-prose]") ?? [])].find((p) => p.getClientRects().length > 0)?.scrollIntoView({ block: "center" })`);
             await polishNap(250);
             await h.shot("cdp-shots/agent-chat-31-prose.png");
             rec(
-                "31. the agent's prose has no fill behind it, no avatar beside it, and starts at the conversation's left edge",
-                prose31.count >= 2 && prose31.transparent && prose31.avatars === 0 && prose31.flush,
+                "31. the agent's prose has no fill behind it, no avatar beside it, and the replies that are drawn (not folded under a turn's \"Worked for\" line) start at the conversation's left edge",
+                prose31.count >= 2 && prose31.drawn >= 2 && prose31.transparent && prose31.avatars === 0 && prose31.flush,
                 prose31
             );
 
@@ -49453,17 +49718,20 @@ const agentChat = {
             // 33. the transitions: the header's view control has one sliding fill, which moves from the Chat option to the Terminal one
             // when Terminal is picked (mid-travel ~80 ms in, settled by ~500 ms); the chat layer leaves with pointer events off and
             // focus already in the xterm; the grid bar's switch slides the same way in a split
-            const flip33 = (group, label, exit) => `(async () => {
+            // The options are found, and the fill located, by the view an option stands for (AC_VIEW_OF: "chat", "terminal"),
+            // not by its words: step 5b's open file narrows the cell, and the header then draws icons only
+            const flip33 = (group, view, exit) => `(async () => {
                 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+                const viewOf = ${AC_VIEW_OF};
                 const grp = ${group};
-                const button = (l) => [...(grp?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === l);
+                const button = (v) => [...(grp?.querySelectorAll("button") ?? [])].find((b) => viewOf(b) === v);
                 const fills = () => [...(grp?.querySelectorAll("[data-slide-fill]") ?? [])];
-                const where = () => fills().map((f) => f.closest("button")?.textContent.trim());
+                const where = () => fills().map((f) => viewOf(f.closest("button")));
                 const rectOf = (el) => {
                     const r = el?.getBoundingClientRect();
                     return r ? { left: r.left, width: r.width } : null;
                 };
-                const target = button(${JSON.stringify(label)});
+                const target = button(${JSON.stringify(view)});
                 if (!grp || !target) return { ok: false, why: "no control or option" };
                 const out = { ok: true, start: where(), leaving: false, wrapperNone: false, focusInXterm: false, wrapperPe: [] };
                 const t0 = performance.now();
@@ -49503,22 +49771,22 @@ const agentChat = {
             await h.ev(`window.__arcChatMode.set(${JSON.stringify(A)}, "chat"); window.__arcChatMode.set(${JSON.stringify(B)}, "chat")`);
             await polishWaitFor(h, `!!${acBox(A)} && ${acLayer(A)}?.hasAttribute("data-chat-leaving") === false`, AC_WAIT_MS);
             await polishNap(500);
-            const head33 = await h.ev(`(() => { const g = ${acHeaderGroup}; return [...(g?.querySelectorAll("[data-slide-fill]") ?? [])].map((f) => f.closest("button")?.textContent.trim()); })()`);
-            const toTerm = await h.ev(flip33(acHeaderGroup, "Terminal", true)).catch((e) => ({ ok: false, why: String(e?.message ?? e) }));
+            const head33 = await h.ev(`(() => { const viewOf = ${AC_VIEW_OF}; const g = ${acHeaderGroup}; return [...(g?.querySelectorAll("[data-slide-fill]") ?? [])].map((f) => viewOf(f.closest("button"))); })()`);
+            const toTerm = await h.ev(flip33(acHeaderGroup, "terminal", true)).catch((e) => ({ ok: false, why: String(e?.message ?? e) }));
             const gone33 = await polishWaitFor(h, `!${acLayer(A)}`, 3000);
             const focus33 = await acFocusIn(h, A);
             await h.shot("cdp-shots/agent-chat-33-transitions-terminal.png");
-            await acHeaderClick(h, "Chat");
+            await acHeaderClick(h, "chat");
             const back33 = await polishWaitFor(h, `!!${acLayer(A)} && ${acLayer(A)}?.hasAttribute("data-chat-leaving") === false && document.activeElement === ${acBox(A)}`, 3000);
             // a shot while the layer is leaving
-            await acHeaderClick(h, "Terminal");
+            await acHeaderClick(h, "terminal");
             await h.shot("cdp-shots/agent-chat-33-transitions-exit.png");
             await polishWaitFor(h, `!${acLayer(A)}`, 3000);
-            await acHeaderClick(h, "Chat");
+            await acHeaderClick(h, "chat");
             await polishWaitFor(h, `!!${acLayer(A)} && ${acLayer(A)}?.hasAttribute("data-chat-leaving") === false`, 3000);
             rec(
                 "33a. the header's view control has one sliding fill, in the Chat option; picking Terminal puts the one fill in the Terminal option, and ~80 ms in it is mid-travel (its rect differs from the settled one)",
-                JSON.stringify(head33) === JSON.stringify(["Chat"]) && slid(toTerm, "Chat", "Terminal"),
+                JSON.stringify(head33) === JSON.stringify(["chat"]) && slid(toTerm, "chat", "terminal"),
                 { head33, toTerm }
             );
             rec(
@@ -49535,17 +49803,17 @@ const agentChat = {
             const barUp33 = await polishWaitFor(h, `!!${acLayer(A)} && !!${acLayer(B)} && !!document.querySelector('[data-agent-cell-bar] [data-agent-chat-switch="${A}"]')`, AC_WAIT_MS);
             await polishNap(500);
             const switchA = `document.querySelector('[data-agent-cell-bar] [data-agent-chat-switch="${A}"]')`;
-            const bar33 = await h.ev(`[...(${switchA}?.querySelectorAll("[data-slide-fill]") ?? [])].map((f) => f.closest("button")?.textContent.trim())`);
-            const barTerm = await h.ev(flip33(switchA, "Terminal", false)).catch((e) => ({ ok: false, why: String(e?.message ?? e) }));
+            const bar33 = await h.ev(`[...(${switchA}?.querySelectorAll("[data-slide-fill]") ?? [])].map((f) => (${AC_VIEW_OF})(f.closest("button")))`);
+            const barTerm = await h.ev(flip33(switchA, "terminal", false)).catch((e) => ({ ok: false, why: String(e?.message ?? e) }));
             await polishWaitFor(h, `!${acLayer(A)}`, 3000);
             await h.shot("cdp-shots/agent-chat-33-transitions-split.png");
-            await h.ev(`[...(${switchA}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === "Chat")?.click()`);
+            await h.ev(`[...(${switchA}?.querySelectorAll("button") ?? [])].find((b) => (${AC_VIEW_OF})(b) === "chat")?.click()`);
             await polishWaitFor(h, `!!${acLayer(A)} && ${acLayer(A)}?.hasAttribute("data-chat-leaving") === false`, 3000);
             await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); G.endSplit(agentsModel()); return true;`);
             await showAgent(A);
             rec(
                 "33c. in a split the grid bar's switch has one fill in the Chat option, and picking Terminal slides it to the Terminal option the same way",
-                splitB === true && barUp33 && JSON.stringify(bar33) === JSON.stringify(["Chat"]) && slid(barTerm, "Chat", "Terminal"),
+                splitB === true && barUp33 && JSON.stringify(bar33) === JSON.stringify(["chat"]) && slid(barTerm, "chat", "terminal"),
                 { splitB, barUp33, bar33, barTerm }
             );
 
@@ -49579,7 +49847,7 @@ const agentChat = {
                 const prose = marks[0]?.closest("[data-chat-prose]");
                 return {
                     marks: marks.map((m) => m.textContent),
-                    proseText: prose?.textContent.trim() ?? null,
+                    proseText: ${acWords("prose")},
                     pressed: ${toggle}?.getAttribute("aria-pressed") ?? null,
                     title: ${toggle}?.getAttribute("title") ?? null,
                 };
@@ -49597,7 +49865,7 @@ const agentChat = {
             await h.ev(`${toggle}?.click()`);
             const off35 = await polishWaitFor(h, `${toggle}?.getAttribute("aria-pressed") === "false" && ${marksIn}.length === 0`, 3000);
             const stored35 = await h.ev(`localStorage.getItem("chat.skim")`);
-            const proseOff35 = await h.ev(`[...(${acLayer(A)}?.querySelectorAll("[data-chat-prose]") ?? [])].map((p) => p.textContent.trim())`);
+            const proseOff35 = await h.ev(`[...(${acLayer(A)}?.querySelectorAll("[data-chat-prose]") ?? [])].map((p) => ${acWords("p")})`);
             await h.shot("cdp-shots/agent-chat-35-skim-off.png");
             await h.ev(`${toggle}?.click()`);
             const on35 = await polishWaitFor(h, `${toggle}?.getAttribute("aria-pressed") === "true" && ${marksIn}.some((m) => m.textContent === ${JSON.stringify(AC_SKIM_SENTENCE)})`, 3000);
@@ -49615,6 +49883,10 @@ const agentChat = {
             await showAgent(A);
             await polishWaitFor(h, `!!${acBox(A)} && ${acLayer(A)}?.hasAttribute("data-chat-leaving") === false`, AC_WAIT_MS);
             await acClear(h, acBox(A));
+            // the finished turns are each one closed "Worked for" line over their answer, which leaves less than a screen to scroll:
+            // the lines are pressed, so the conversation is as long as it is for a reader who has opened them
+            await h.ev(`[...(${acLayer(A)}?.querySelectorAll('[data-chat-turn-fold][aria-expanded="false"]') ?? [])].forEach((l) => l.click())`);
+            await polishNap(500);
             const gap36 = `(() => { const sc = ${acScroller(A)}; return sc ? sc.scrollHeight - sc.scrollTop - sc.clientHeight : null; })()`;
             const tall36 = await polishWaitFor(
                 h,
@@ -49645,7 +49917,7 @@ const agentChat = {
             })()`);
             await h.shot("cdp-shots/agent-chat-36-send-scrolls.png");
             rec(
-                "36. with the chat scrolled up to its top, sending a message from the box scrolls the chat to its end (within 40 px of it) and the message's pending bubble lies inside the scroller",
+                "36. with the chat scrolled up to its top (the finished turns opened first, so there is more than a screen to scroll), sending a message from the box scrolls the chat to its end (within 40 px of it) and the message's pending bubble lies inside the scroller",
                 tall36 && away36 && scrolledUp36 > 200 && pendingUp36 && atEnd36 && geo36.inside,
                 { tall36, away36, scrolledUp36, pendingUp36, atEnd36, geo36 }
             );
@@ -51221,10 +51493,12 @@ const agentChat = {
                 { refs87, idRefs87, want87, written87 }
             );
 
-            // 88. Calm.dc.html's card opens the file and the Diff: a click on the card's client.ts row opens that file in the
-            // agent's File tab in the rail and stays on the Agent surface (84a727091: "a turn's file card opens the file in the
-            // rail", chatconversation.tsx openTurnDiff); with the fixture folder a git repo whose client.ts has changed since its
-            // commit, See all switches to the Diff on agent A's working tree
+            // 88. The light file line opens the file and the Diff (spec section 6, chatturnfiles.tsx): its › opens the rows, a click
+            // on the client.ts row opens that file in the agent's File tab in the rail and stays on the Agent surface
+            // (84a727091: "a turn's file card opens the file in the rail", chatconversation.tsx openTurnDiff); with the
+            // fixture folder a git repo whose client.ts has changed since its commit, See all switches to the Diff on agent A's
+            // working tree. The rows and See all are drawn only while the list is open (its open state is the line's own, so a
+            // remount folds it), which is why each press below opens it first
             // a git that fails says how (a Final once saw `git init -q` fail with no output), and is tried once more
             let git88 = null;
             for (let i = 0; i < 2 && git88 !== "ok"; i++) {
@@ -51264,7 +51538,18 @@ const agentChat = {
                 await polishNap(150);
                 clean88 = await h.ev(`!${RAIL_ASIDE}?.querySelector("[data-rail-file]") && !${RAIL_ASIDE}?.querySelector("[data-rail-file-close]")`);
             }
-            await h.ev(`(() => { const r = ${card88}?.querySelector("[data-chat-turn-file]"); r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
+            // the › opens the list of the card's files (two files or more); true once the list is drawn
+            const list88 = `${card88}?.querySelector("[data-chat-turn-files-list]")`;
+            const openList88 = async () => {
+                if (await h.ev(`!!${list88}`)) return true;
+                await h.ev(`${card88}?.querySelector("[data-chat-turn-files-toggle]")?.click()`);
+                return polishWaitFor(h, `!!${list88}`, AC_WAIT_MS);
+            };
+            // the list's row for client.ts, found by its path as the page holds it (backslashes on Windows) in lower case
+            const rowOf88 = `[...(${list88}?.querySelectorAll("[data-chat-turn-file]") ?? [])].find((r) => (r.getAttribute("data-chat-turn-file") ?? "").split("\\\\").join("/").toLowerCase() === ${wantFile88})`;
+            const listUp88 = await openList88();
+            const rowUp88 = await polishWaitFor(h, `!!(${rowOf88})`, AC_WAIT_MS);
+            const rowClicked88 = await h.ev(`(() => { const r = ${rowOf88}; r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
             const file88 = await polishWaitFor(
                 h,
                 `((${RAIL_ASIDE}?.querySelector("[data-rail-file]")?.dataset.railFile ?? "").split("\\\\").join("/").toLowerCase()) === ${wantFile88}`,
@@ -51274,14 +51559,17 @@ const agentChat = {
             await h.shot("cdp-shots/agent-chat-88-card-row-file.png");
             await showAgent(A);
             await polishWaitFor(h, `!!${card88}`, AC_WAIT_MS);
-            await h.ev(`(() => { const r = ${card88}?.querySelector("[data-chat-turn-files-all]"); r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
+            const listAgain88 = await openList88();
+            const allUp88 = await polishWaitFor(h, `!!${card88}?.querySelector("[data-chat-turn-files-all]")`, AC_WAIT_MS);
+            const allClicked88 = await h.ev(`(() => { const r = ${card88}?.querySelector("[data-chat-turn-files-all]"); r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
             const all88 = await diffUntil88((s) => s?.surface === "files");
             await h.goto("agent");
             rec(
-                "88. a click on the card's client.ts row opens that file in the agent's File tab in the rail and leaves the Agent surface as it was; See all opens the Diff on agent A's working tree",
-                git88 === "ok" && cardUp88 && clean88 && file88 && row88?.surface === "agent" &&
+                "88. the light file line's › opens its rows; a click on the client.ts row opens that file in the agent's File tab in the rail and leaves the Agent surface as it was; See all opens the Diff on agent A's working tree",
+                git88 === "ok" && cardUp88 && clean88 && listUp88 && rowUp88 && rowClicked88 && file88 && row88?.surface === "agent" &&
+                    listAgain88 && allUp88 && allClicked88 &&
                     all88?.surface === "files" && all88.origin?.kind === "agent" && all88.origin.id === A,
-                { git88, cardUp88, clean88, file88, row88, all88 }
+                { git88, cardUp88, clean88, listUp88, rowUp88, rowClicked88, file88, row88, listAgain88, allUp88, allClicked88, all88 }
             );
         } catch (e) {
             rec("the scenario ran to its end", false, String(e?.message ?? e));
@@ -52798,6 +53086,57 @@ const chatQuote = {
             );
             await h.ev(`window.getSelection().removeAllRanges()`);
 
+            // 3d. copy on select: a real double-click on a word of your message selects it, and letting the button go copies
+            // it (the copy button shows its check). The clipboard is a stand-in: a CDP window has no OS focus to write with
+            await polishWaitFor(h, `!${copyBtn}`, 3000);
+            await h.ev(`(() => {
+                window.__cqAutoKeep = navigator.clipboard.writeText;
+                window.__cqAuto = [];
+                navigator.clipboard.writeText = async (s) => { window.__cqAuto.push(s); };
+                return true;
+            })()`);
+            const at3d = await h.ev(`(() => {
+                const el = ${you(1)};
+                const walk = el ? document.createTreeWalker(el, NodeFilter.SHOW_TEXT) : null;
+                for (let n = walk?.nextNode(); n; n = walk.nextNode()) {
+                    const m = /[A-Za-z]{4,}/.exec(n.data);
+                    if (m == null) continue;
+                    const r = document.createRange();
+                    r.setStart(n, m.index);
+                    r.setEnd(n, m.index + m[0].length);
+                    const b = r.getBoundingClientRect();
+                    return { x: b.left + b.width / 2, y: b.top + b.height / 2, word: m[0] };
+                }
+                return null;
+            })()`);
+            if (at3d != null) {
+                const pt = { x: Math.round(at3d.x), y: Math.round(at3d.y) };
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...pt });
+                for (const clickCount of [1, 2]) {
+                    for (const type of ["mousePressed", "mouseReleased"]) {
+                        await h.cdp("Input.dispatchMouseEvent", { type, ...pt, button: "left", clickCount });
+                    }
+                }
+            }
+            const copied3d = at3d != null && (await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000));
+            const wrote3d = await h.ev(`(() => {
+                navigator.clipboard.writeText = window.__cqAutoKeep;
+                const w = window.__cqAuto;
+                delete window.__cqAutoKeep;
+                delete window.__cqAuto;
+                return { wrote: w, sel: window.getSelection().toString() };
+            })()`);
+            rec(
+                "3d. a word selected with a real double-click is copied when the button is let go, the copy button showing its check",
+                at3d != null &&
+                    copied3d &&
+                    wrote3d?.sel.trim() === at3d.word &&
+                    wrote3d?.wrote?.length >= 1 &&
+                    wrote3d.wrote.every((s) => s.trim() === at3d.word),
+                { at3d, copied3d, wrote3d }
+            );
+            await h.ev(`window.getSelection().removeAllRanges()`);
+
             // 4. a reply of two paragraphs keeps one bare `>` between them
             const sel4 = await select(prose(0), null);
             const up4 = await openReply();
@@ -53568,8 +53907,9 @@ const chatBubbleFold = {
 // --- chat-focus-read: Focus read in Chat (chatfocusread.ts, chatfocusreadview.ts, chatfocusreadstore.ts). The toggle
 // beside Skim turns it on over a long reply: one block lit on the reading line, every other block dimmed to 32%, the
 // line's tick in the gutter, and the focus in the conversation. J steps the next block onto the line (the Agent tree's j
-// does not step agents there), a wheel notch steps as J and K do, J lights a code block and a table whole, J keeps
-// stepping at the end of the conversation without pulling the scroller off the bottom, and Alt+R turns it off again.
+// does not step agents there), the wheel scrolls freely with the lit block following the line, J lights a code block
+// and a table whole, J keeps stepping at the end of the conversation without pulling the scroller off the bottom, and
+// Alt+R turns it off again.
 // While it is on, a column of buttons under the toggle steps with its keys (K, J) on their faces, the arrows step as J
 // and K do, and the toggle is the agent's own.
 
@@ -53633,7 +53973,7 @@ const chatFocusRead = {
             prevGrid: await h.ev(`localStorage.getItem(${JSON.stringify(GRID_KEY)})`),
             prevModes: await h.ev(`localStorage.getItem("agent.chatmode")`),
             prevFocusRead: await h.ev(`localStorage.getItem("chat.focusRead")`),
-            prevFocusReadSize: await h.ev(`localStorage.getItem("chat.focusRead.size")`),
+            prevFocusReadBand: await h.ev(`localStorage.getItem("chat.focusRead.band")`),
             prevFocusReadLine: await h.ev(`localStorage.getItem("chat.focusRead.line")`),
         };
         let at = "writing the transcript";
@@ -53653,8 +53993,8 @@ const chatFocusRead = {
             await h.ev(`localStorage.removeItem("chat.focusRead")`);
             // the steps below measure against the line a third down, where it starts until the reader drags it
             await h.ev(`localStorage.removeItem("chat.focusRead.line")`);
-            // the steps below read one block at a time; ×1 is set, as a reader starts at ×3
-            await h.ev(`localStorage.setItem("chat.focusRead.size", "1")`);
+            // the steps below read one block at a time: the band is closed to a line, as a reader starts with it open
+            await h.ev(`localStorage.setItem("chat.focusRead.band", "0")`);
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
             await h.goto("agent");
             at = "making the tab";
@@ -53708,7 +54048,7 @@ const chatFocusRead = {
                     near,
                     nearOpacity: near.map((i) => getComputedStyle(blocks[i]).opacity),
                     tick: tick ? getComputedStyle(tick).display : "absent",
-                    tickAtLine: tick ? Math.abs(tick.getBoundingClientRect().top + tick.offsetHeight / 2 - sr.top - line) <= 2 : false,
+                    tickAtLine: tick ? Math.abs(tick.getBoundingClientRect().top - sr.top - line) <= 2 : false,
                     focusIn: !!document.activeElement?.closest?.("[data-chat-scroller]"),
                     scrollTop: Math.round(s.scrollTop),
                     max: Math.round(s.scrollHeight - s.clientHeight),
@@ -53723,7 +54063,7 @@ const chatFocusRead = {
         };
         const J = () => press("j", "KeyJ", 74);
         const K = () => press("k", "KeyK", 75);
-        // one wheel notch over the conversation, as a mouse sends it; the nap outlasts a gesture (WHEEL_GAP_MS) and the glide
+        // a wheel over the conversation, as a mouse sends it; the nap outlasts the scroll
         const wheel = async (deltaY) => {
             const at = await h.ev(caCenter(scroller));
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(at.x), y: Math.round(at.y), deltaX: 0, deltaY });
@@ -53820,16 +54160,27 @@ const chatFocusRead = {
                 { s2d, s2u, s2bj, s2bk }
             );
 
-            // 3. a wheel notch down slides the lit group one block on, like J, and puts it on the line; one up slides it back
+            // 3. the wheel scrolls freely: the lit block is the one the line crosses (or the next one below a gap), and the
+            // scroll stays where it stopped, with no snap onto the line; a wheel up scrolls back the same way
+            const crossesLine = (s) => s != null && s.litTop != null && s.litTop <= 24 && s.litTop + s.litH >= 0;
             const s3a = await state();
-            await wheel(100);
+            await wheel(300);
             const s3d = await state();
-            await wheel(-100);
+            await polishNap(500);
+            const s3still = await state();
+            await wheel(-300);
             const s3u = await state();
             rec(
-                "3. one wheel notch down lights the next block on the line, one up the block before, as J and K do",
-                s3a != null && s3d?.lit === s3a.lit + 1 && onLine(s3d) && s3u?.lit === s3a.lit && onLine(s3u),
-                { s3a, s3d, s3u }
+                "3. the wheel scrolls freely, lights the block on the line, and nothing snaps after it stops",
+                s3a != null &&
+                    s3d != null &&
+                    s3d.scrollTop > s3a.scrollTop + 100 &&
+                    crossesLine(s3d) &&
+                    s3still?.scrollTop === s3d.scrollTop &&
+                    s3u != null &&
+                    s3u.scrollTop < s3d.scrollTop - 100 &&
+                    crossesLine(s3u),
+                { s3a, s3d, s3still, s3u }
             );
 
             // 4. J steps on to a code block, lit whole on the line
@@ -53865,30 +54216,53 @@ const chatFocusRead = {
                 { s6a, s6, s6b }
             );
 
-            // 6c. the size button lights two blocks at a time: two lit from the line, the one before and after the pair at
-            // half strength; K slides the pair back one block; four more clicks (×3, ×4, ×5) go round to ×1
-            const sizeBtn = `${pane}?.querySelector("[data-chat-focus-read-size]")`;
-            await click(sizeBtn);
+            // 6c. dragging the band's bottom end down opens the band: the block on the line and the blocks after it that
+            // reach into the band are lit, the one before and after the group at half strength; K slides the group back
+            // one block; dragging the end back up closes the band to a line that lights one block, and the height is
+            // remembered
+            const bandBox = () =>
+                h.ev(`(() => {
+                    const b = ${pane}?.querySelector("[data-chat-focus-line]");
+                    const e = b?.querySelector('[data-fr-edge="bottom"]')?.getBoundingClientRect();
+                    const r = b?.getBoundingClientRect();
+                    return r && e ? { top: r.top, h: r.height, x: e.left + e.width / 2, y: e.top + e.height / 2, sh: ${scroller}.clientHeight } : null;
+                })()`);
+            const dragY = async (x, y0, y1, mid) => {
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(x), y: Math.round(y0) });
+                await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: Math.round(x), y: Math.round(y0), button: "left", clickCount: 1 });
+                for (let i = 1; i <= 6; i++) {
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(x), y: Math.round(y0 + ((y1 - y0) * i) / 6), button: "left", buttons: 1 });
+                    await polishNap(30);
+                }
+                const during = mid ? await h.ev(mid) : null;
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: Math.round(x), y: Math.round(y1), button: "left", clickCount: 1 });
+                await polishNap(300);
+                return during;
+            };
+            await K();
+            await K();
+            const b6c = await bandBox();
+            const dragged6c = b6c != null ? await dragY(b6c.x, b6c.y, b6c.y + b6c.sh * 0.3, `${pane}?.querySelector("[data-chat-focus-line]")?.getAttribute("data-dragging")`) : null;
             const s6c = await state();
-            const size6c = await h.ev(`${sizeBtn}?.getAttribute("data-chat-focus-read-size")`);
-            await h.shot("cdp-shots/chat-focus-read-6c-two.png");
+            const band6c = await bandBox();
+            const stored6c = Number(await h.ev(`localStorage.getItem("chat.focusRead.band")`));
+            await h.shot("cdp-shots/chat-focus-read-6c-band.png");
             await K();
             const s6k = await state();
-            await click(sizeBtn);
-            await click(sizeBtn);
-            await click(sizeBtn);
-            const size5 = await h.ev(`${sizeBtn}?.getAttribute("data-chat-focus-read-size")`);
-            const s6five = await state();
-            await click(sizeBtn);
-            const size6end = await h.ev(`${sizeBtn}?.getAttribute("data-chat-focus-read-size")`);
+            const b6end = await bandBox();
+            if (b6end != null) {
+                await dragY(b6end.x, b6end.y, b6end.top - 40);
+            }
             const s6end = await state();
+            const stored6end = Number(await h.ev(`localStorage.getItem("chat.focusRead.band")`));
             rec(
-                "6c. ×2 lights the block on the line and the one after it, with the block before and after the pair at 0.5; K slides the pair back one block; the button goes round ×3, ×4, ×5 (five lit, or as many as are left) back to ×1",
-                size6c === "2" && s6c?.litCount === 2 && s6c.near.join(",") === [s6c.lit - 1, s6c.lit + 2].filter((i) => i >= 0 && i < s6c.count).join(",") &&
-                    s6k?.lit === s6c.lit - 1 && s6k.litCount === 2 &&
-                    size5 === "5" && s6five?.litCount === Math.min(5, s6five.count - s6five.lit) &&
-                    size6end === "1" && s6end?.litCount === 1,
-                { size6c, s6c, s6k, size5, s6five, size6end, litEnd: s6end?.litCount }
+                "6c. dragging the band's bottom end down 30% opens it: several blocks lit from the line, the one before and after the group at 0.5, the height stored; K slides the group back one block; dragging the end back up closes it to one lit block",
+                dragged6c === "bottom" && s6c?.litCount >= 2 && Math.abs((band6c?.h ?? 0) - (b6c?.sh ?? 0) * 0.3) <= 24 &&
+                    s6c.near.join(",") === [s6c.lit - 1, s6c.lit + s6c.litCount].filter((i) => i >= 0 && i < s6c.count).join(",") &&
+                    Math.abs(stored6c - 0.3) <= 0.05 &&
+                    s6k?.lit === s6c.lit - 1 && s6k.litCount >= 1 &&
+                    s6end?.litCount === 1 && stored6end === 0,
+                { b6c, dragged6c, band6c, stored6c, s6c, s6k, s6end, stored6end }
             );
 
             // 6d. picking the agent's row in the tree puts the focus in its conversation, so K steps at once, no click there
@@ -53960,7 +54334,7 @@ const chatFocusRead = {
             ctx.viewport = null;
             await polishNap(500);
 
-            // 6f. dragging the tick moves the reading line: it lets go at 15% of the scroller, the conversation does not
+            // 6f. dragging the band's middle moves the reading line, its top: it lets go at 15% of the scroller, the conversation does not
             // scroll, the block that line crosses (or the next below it) is lit, the place is remembered, and J then
             // puts the next block on the new line
             const tickSel = `${pane}?.querySelector("[data-chat-focus-line]")`;
@@ -53968,11 +54342,12 @@ const chatFocusRead = {
                 const t = ${tickSel}?.getBoundingClientRect();
                 const sr = ${scroller}?.getBoundingClientRect();
                 const s = ${scroller};
-                return t && sr ? { x: t.left + t.width / 2, y: t.top + t.height / 2, top: sr.top, h: s.clientHeight, scrollTop: Math.round(s.scrollTop) } : null;
+                return t && sr ? { x: t.left + 4, y: t.top + t.height / 2, bandTop: t.top, top: sr.top, h: s.clientHeight, scrollTop: Math.round(s.scrollTop) } : null;
             })()`);
             let d6f = null;
             if (g6f != null) {
-                const toY = Math.round(g6f.top + g6f.h * 0.15);
+                // the band's middle moves it whole: its top goes as far as the pointer, to 15% of the scroller
+                const toY = Math.round(g6f.y + (g6f.top + g6f.h * 0.15 - g6f.bandTop));
                 await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(g6f.x), y: Math.round(g6f.y) });
                 await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: Math.round(g6f.x), y: Math.round(g6f.y), button: "left", clickCount: 1 });
                 for (let i = 1; i <= 6; i++) {
@@ -54004,7 +54379,7 @@ const chatFocusRead = {
             }
             await h.shot("cdp-shots/chat-focus-read-6f-dragged.png");
             rec(
-                "6f. dragging the gutter tick up to 15% of the scroller moves the reading line there: the conversation does not scroll, the block the line crosses is lit, and 0.15 is stored",
+                "6f. dragging the band's middle up until its top is at 15% of the scroller moves the reading line there: the conversation does not scroll, the block the line crosses is lit, and 0.15 is stored",
                 g6f != null && d6f != null && d6f.mid === true && d6f.dragging === false && Math.abs(d6f.stored - 0.15) <= 0.01 &&
                     Math.abs(d6f.scrollTop - g6f.scrollTop) <= 1 && d6f.lit >= 0 && d6f.crossed,
                 { g6f, d6f }
@@ -54065,7 +54440,7 @@ const chatFocusRead = {
         await step("close the fixture tab", () => acCloseTabs(h, ctx));
         await step("restore the grid, the chat modes and focus read", () =>
             h.ev(`(() => {
-                for (const [key, prev] of [[${JSON.stringify(GRID_KEY)}, ${JSON.stringify(ctx.prevGrid)}], ["agent.chatmode", ${JSON.stringify(ctx.prevModes)}], ["chat.focusRead", ${JSON.stringify(ctx.prevFocusRead)}], ["chat.focusRead.size", ${JSON.stringify(ctx.prevFocusReadSize)}], ["chat.focusRead.line", ${JSON.stringify(ctx.prevFocusReadLine)}]]) {
+                for (const [key, prev] of [[${JSON.stringify(GRID_KEY)}, ${JSON.stringify(ctx.prevGrid)}], ["agent.chatmode", ${JSON.stringify(ctx.prevModes)}], ["chat.focusRead", ${JSON.stringify(ctx.prevFocusRead)}], ["chat.focusRead.band", ${JSON.stringify(ctx.prevFocusReadBand)}], ["chat.focusRead.line", ${JSON.stringify(ctx.prevFocusReadLine)}]]) {
                     if (prev == null) localStorage.removeItem(key);
                     else localStorage.setItem(key, prev);
                 }
@@ -56711,8 +57086,11 @@ const chatCanvasPeek = {
             const seen = await h.ev(`(() => {
                 const c = ${card};
                 if (!c) return null;
-                const files = c.closest("[data-chat-agent]")?.querySelector("[data-chat-turn-files]");
+                // the turn's light line of the files it edited (the Chat's only one: the fixture has one turn); it may sit outside the
+                // agent's row, so it is looked for in the whole Chat
+                const files = c.closest("[data-agent-chat]")?.querySelector("[data-chat-turn-files]");
                 return {
+                    filesLine: files?.getAttribute("data-chat-turn-files") ?? null,
                     topic: c.getAttribute("data-chat-canvaspeek"),
                     tiles: [...c.querySelectorAll("[data-chat-canvaspeek-tile]")].map((t) => t.getAttribute("data-chat-canvaspeek-tile")),
                     titles: [...c.querySelectorAll("[data-chat-canvaspeek-tile]")].map((t) => t.textContent.trim()),
@@ -56722,9 +57100,10 @@ const chatCanvasPeek = {
             })()`);
             await h.shot("cdp-shots/chat-canvas-peek-card.png");
             rec(
-                "1. the turn ends in a Canvas card over its Edited files card: the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
+                "1. the turn ends in a Canvas card over the light line of the 3 files it edited (Changed …, no box): the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
                 shown &&
                     drawn &&
+                    seen?.filesLine === "3" &&
                     seen?.topic === CPK_TOPIC &&
                     JSON.stringify(seen?.tiles) === JSON.stringify(["Main.dc.html", "Panel.dc.html"]) &&
                     seen?.titles?.[0]?.startsWith("Wide window") &&
@@ -57730,6 +58109,8 @@ const machineServers = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
@@ -58565,17 +58946,103 @@ const capacityWarn = {
 // dev hooks in harnessupdatestore.ts stand in a newer release for claude, each update state, and an empty install list.
 // The app bar at a 1000px window: every part fits inside it, so the window's own buttons stay on screen. On 2026-11-05
 // the usage meters (5h and wk bars, the countdown) pushed Close past the right edge and "All projects" wrapped onto two
-// lines. Below 1200px the meters keep their label and percent only (usagemeters.tsx).
+// lines. On 2026-12-16 a 1366px window (1242 CSS px at the app's 1.1 zoom) lost Close again and the search shrank to its
+// chip: the bar went compact only below 1200px. So the widths between are walked too, in CSS px (the page's own width,
+// the zoom taken out), with a saved plan reading so the meters draw where the bar has them.
+// The compact bar (spec 2026-12-16-compact-cockpit-design.md): below 1536px the Jobs chip and the usage button are not
+// drawn, and one warning chip stands in only at the red level. The readings are pinned, so the machine's own state
+// cannot raise a warning: a calm capacity, no Resource Manager reading, and a queue with one job running so the Jobs
+// chip has something to draw in a wide window. The saved plan reading is amber (80%), which raises none either.
 const APP_BAR_NARROW = { width: 1000, height: 950, deviceScaleFactor: 1, mobile: false };
+const APP_BAR_WIDTHS = [1200, 1242, 1366, 1535, 1536];
+// the search keeps at least its icon and a few words
+const APP_BAR_SEARCH_MIN = 150;
+// CSS px: a narrow window, as the person's (1370px at the 1.1 zoom), and a wide one
+const APP_BAR_COMPACT = 1240;
+const APP_BAR_WIDE = 1600;
+// a queue with one job running, and the same with a job queued past the 5-minute warning (jobqueue.ts LONG_WAIT_MS)
+const appBarQueue = (now, waiting) => ({
+    slots: 1,
+    mode: "auto",
+    jobs: [
+        { id: "cdp-run", name: "task build", bytes: 2 ** 30, queuedts: now, startedts: now, running: true },
+        ...(waiting ? [{ id: "cdp-wait", name: "task check:ts", bytes: 2 ** 30, queuedts: now - 6.5 * 60_000 }] : []),
+    ],
+});
+// what the bar draws, in the page: which status chip shows (getClientRects is empty for one CSS hides), the warning
+// chip's kind and text, and whether every button ends inside the window
+const APP_BAR_STATUS = `(() => {
+    const bar = document.querySelector("[data-app-bar]");
+    if (!bar) return null;
+    const shown = (sel) => { const el = bar.querySelector(sel); return el != null && el.getClientRects().length > 0; };
+    const alert = bar.querySelector("[data-app-alert]");
+    const rights = [...bar.querySelectorAll("button")].filter((b) => b.getClientRects().length > 0).map((b) => b.getBoundingClientRect().right);
+    // the plan meters' percents, drawn or not: the quota poll may put the account's own reading over the saved one
+    const pcts = [...(bar.querySelector("[data-usage-meters]")?.textContent ?? "").matchAll(/(\\d+)%/g)].map((m) => Number(m[1]));
+    return {
+        width: window.innerWidth,
+        overflow: bar.scrollWidth - bar.clientWidth,
+        lastRight: Math.round(Math.max(...rights)),
+        jobs: shown("[data-job-queue-chip]"),
+        jobsWarn: bar.querySelector("[data-job-queue-warn]") != null,
+        usage: shown("[data-app-usage]"),
+        hotUsage: pcts.some((p) => p > 85),
+        alert: alert != null && alert.getClientRects().length > 0 ? alert.getAttribute("data-app-alert") : null,
+        alertText: alert ? alert.textContent.replace(/\\s+/g, " ").trim() : null,
+        alertWarns: alert ? alert.querySelector(".text-warning") != null : false,
+    };
+})()`;
+// where an open panel hangs (the Consumers panel or the Jobs popover), against the app bar's bottom and the window's
+// right edge
+const appBarPanelAt = (sel) => `(() => {
+    const p = document.querySelector(${JSON.stringify(sel)});
+    const bar = document.querySelector("[data-app-bar]");
+    if (!p || !bar) return null;
+    const r = p.getBoundingClientRect();
+    return { top: Math.round(r.top), right: Math.round(window.innerWidth - r.right), barBottom: Math.round(bar.getBoundingClientRect().bottom) };
+})()`;
 const appBarNarrow = {
     name: "app-bar-narrow",
     surface: "agent",
     async arrange(h) {
+        const prevRate = await h.ev(`localStorage.getItem("wave:ratelimits")`);
+        const now = Date.now();
+        const nowSec = Math.floor(now / 1000);
+        const rate = {
+            "claude:default": {
+                fivehourpct: 5,
+                fivehourreset: nowSec + 4.5 * 3600,
+                weekpct: 80,
+                weekreset: nowSec + 14 * 3600,
+                capturedAt: now,
+            },
+        };
+        await h.ev(`localStorage.setItem("wave:ratelimits", ${JSON.stringify(JSON.stringify(rate))})`);
+        // the snapshot seeds an atom at module load
+        await ahReload(h);
         await h.cdp("Emulation.setDeviceMetricsOverride", APP_BAR_NARROW);
-        return {};
+        return { prevRate };
+    },
+    async teardown(h, ctx) {
+        // the pinned readings go with the reload too; these first, in case the reload fails
+        await removeCapacityMock(h).catch(() => {});
+        await h.ev(`window.__resmonFixture?.clear()`).catch(() => {});
+        await h.ev(restoreStorageKey("wave:ratelimits", ctx.prevRate));
+        await ahReload(h);
     },
     async assert(h) {
         const steps = [];
+        // the calm readings (APP_BAR_NARROW's comment), pinned before anything is measured; the capacity mock answers
+        // from the next poll on, so wait until its reading is the one drawn
+        const pinned = await h.ev(`typeof window.__resmonFixture?.set === "function" && typeof window.__jobQueueInject === "function"`);
+        const mocked = await installCapacityMock(h, CAPACITY_FULL);
+        await h.ev(`window.__resmonFixture?.set(null)`);
+        await h.ev(`window.__jobQueueInject?.(${JSON.stringify(appBarQueue(Date.now(), false))})`);
+        const calmCapacity = await polishWaitFor(
+            h,
+            `(document.querySelector("[data-worker-capacity]")?.textContent ?? "").includes(${JSON.stringify(CAPACITY_FULL_CHIP)})`,
+            8000
+        );
         // the goto after arrange may have re-laid the bar: let it settle at the narrow width
         await h.ev(`new Promise((r) => setTimeout(r, 600))`);
         const bar = await h.ev(`(() => {
@@ -58584,7 +59051,6 @@ const appBarNarrow = {
             const right = (el) => Math.round(el.getBoundingClientRect().right);
             const left = bar.firstElementChild;
             const close = bar.querySelector('button[aria-label="Close"]');
-            const meters = bar.querySelector("[data-usage-meters]");
             return {
                 width: window.innerWidth,
                 overflow: bar.scrollWidth - bar.clientWidth,
@@ -58592,8 +59058,6 @@ const appBarNarrow = {
                 closeRight: close ? right(close) : null,
                 leftH: Math.round(left.getBoundingClientRect().height),
                 leftText: left.textContent.replace(/\\s+/g, " ").trim(),
-                meters: meters ? meters.textContent.replace(/\\s+/g, " ").trim() : null,
-                bars: meters ? [...meters.querySelectorAll("[data-usage-bar]")].filter((e) => e.offsetParent != null).length : null,
             };
         })()`);
         await h.shot("cdp-shots/app-bar-narrow.png");
@@ -58608,10 +59072,139 @@ const appBarNarrow = {
             ok: bar != null && bar.leftH <= 32,
             detail: JSON.stringify({ leftH: bar?.leftH, leftText: bar?.leftText }),
         });
+        const walked = [];
+        // the app's zoom: the override is in window px, the bar's breakpoints in CSS px
+        const zoom = APP_BAR_NARROW.width / bar.width;
+        for (const width of APP_BAR_WIDTHS) {
+            await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
+            await h.ev(`new Promise((r) => setTimeout(r, 400))`);
+            walked.push(
+                await h.ev(`(() => {
+                    const bar = document.querySelector("[data-app-bar]");
+                    const search = bar.querySelector("[data-xmas-post]");
+                    const usage = bar.querySelector("[data-app-usage]");
+                    return {
+                        width: window.innerWidth,
+                        overflow: bar.scrollWidth - bar.clientWidth,
+                        lastRight: Math.round(Math.max(...[...bar.querySelectorAll("button")].map((b) => b.getBoundingClientRect().right))),
+                        search: Math.round(search.getBoundingClientRect().width),
+                        searchSpill: search.scrollWidth - search.clientWidth,
+                        usage: usage != null && usage.getClientRects().length > 0,
+                    };
+                })()`)
+            );
+            if (width === 1242) await h.shot("cdp-shots/app-bar-1242.png");
+        }
         steps.push({
-            step: "the usage meters, when there are any, show no bar at this width (label and percent only)",
-            ok: bar != null && (bar.meters == null || bar.bars === 0),
-            detail: JSON.stringify({ meters: bar?.meters, bars: bar?.bars }),
+            step: "from 1200 to 1536 CSS px every button ends inside the window, and the usage button, plan meters and all, draws only from 1536",
+            ok: walked.every((w) => w.overflow <= 0 && w.lastRight <= w.width && w.usage === (w.width >= 1536)),
+            detail: JSON.stringify(walked),
+        });
+        steps.push({
+            step: `at those widths the search keeps ${APP_BAR_SEARCH_MIN}px or more and nothing spills out of it`,
+            ok: walked.every((w) => w.search >= APP_BAR_SEARCH_MIN && w.searchSpill <= 0),
+            detail: JSON.stringify(walked.map((w) => [w.width, w.search, w.searchSpill])),
+        });
+
+        // --- the compact bar: one warning chip, only at the red level ---
+        const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
+        const setWidth = async (width) => {
+            await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
+            await settle(400);
+        };
+        const inject = (waiting) => h.ev(`window.__jobQueueInject?.(${JSON.stringify(appBarQueue(Date.now(), waiting))})`);
+        await setWidth(APP_BAR_COMPACT);
+        const calm = await h.ev(APP_BAR_STATUS);
+        // only the account's own plan reading is out of the scenario's hands: past 85% it rightly shows the chip
+        const calmAlert = (s) => (s.hotUsage ? "usage" : null);
+        steps.push({
+            step: `at ${APP_BAR_COMPACT} CSS px, with nothing at the red level, the bar draws neither the Jobs chip nor the usage button, and no warning chip`,
+            ok: pinned === true && calmCapacity && calm != null && !calm.jobs && !calm.usage && calm.alert === calmAlert(calm),
+            detail: JSON.stringify({ pinned, mocked, calmCapacity, calm }),
+        });
+
+        // a job queued past 5 minutes: the job queue warns; the chip folds open on the spring, so it is read once it settled
+        await inject(true);
+        await settle(900);
+        const warned = await h.ev(APP_BAR_STATUS);
+        await h.shot("cdp-shots/app-bar-narrow-warning.png");
+        steps.push({
+            step: "a job waiting past 5 minutes shows one warning chip, 'Jobs waiting 6m' in the warning tone, and every button still ends inside the window",
+            ok:
+                warned != null &&
+                warned.alert === "jobs" &&
+                warned.alertText === "Jobs waiting 6m" &&
+                warned.alertWarns &&
+                !warned.jobs &&
+                !warned.usage &&
+                warned.overflow <= 0 &&
+                warned.lastRight <= warned.width,
+            detail: JSON.stringify(warned),
+        });
+
+        await h.ev(`document.querySelector("[data-app-alert]")?.click()`);
+        const jobsOpen = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, 2000);
+        const jobsFromChip = await h.ev(appBarPanelAt("[data-job-queue-panel]"));
+        steps.push({
+            step: "a click on the warning chip opens the Jobs popover, under the bar",
+            ok: jobsOpen && jobsFromChip != null && jobsFromChip.top >= jobsFromChip.barBottom,
+            detail: JSON.stringify({ jobsOpen, jobsFromChip }),
+        });
+        await h.ev(PEEKS_ESC);
+        const jobsClosed = await polishWaitFor(h, `!document.querySelector("[data-job-queue-panel]")`, 2000);
+
+        // the warning clears: the chip folds away
+        await inject(false);
+        await settle(900);
+        const cleared = await h.ev(APP_BAR_STATUS);
+        steps.push({
+            step: "once the job starts the warning chip goes, and the bar is back to its calm state",
+            ok: jobsClosed && cleared != null && cleared.alert === calmAlert(cleared) && !cleared.jobs && !cleared.usage,
+            detail: JSON.stringify({ jobsClosed, cleared }),
+        });
+
+        // the palette reaches both panels with no chip on screen: they hang from the bar's right end. The row is clicked by
+        // its key, so another row ranked above it for the query cannot run instead
+        const fromPalette = async (query, key, panel) => {
+            if (!(await openPalette(h))) return { opened: false };
+            await h.ev(setInputExpr(PALETTE_INPUT, query));
+            const row = `${PALETTE}?.querySelector('button[data-palette-key="${key}"]')`;
+            const listed = await polishWaitFor(h, `!!${row}`, 3000);
+            await h.ev(`${row}?.click()`);
+            const open = await polishWaitFor(h, `!!document.querySelector(${JSON.stringify(panel)})`, 2000);
+            await settle(400);
+            const at = await h.ev(appBarPanelAt(panel));
+            return { opened: true, listed, open, at };
+        };
+        const hangsAtBarEnd = (r) => r.open && r.at != null && r.at.top >= r.at.barBottom && r.at.top <= r.at.barBottom + 16 && r.at.right <= 24;
+        const usageRun = await fromPalette("Usage & RAM", "cmd:usage-ram", "[data-consumers-panel]");
+        await h.shot("cdp-shots/app-bar-narrow-palette-usage.png");
+        steps.push({
+            step: "the palette's Usage & RAM opens the Consumers panel at the right end of the app bar, just under it",
+            ok: hangsAtBarEnd(usageRun),
+            detail: JSON.stringify(usageRun),
+        });
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-consumers-panel]")`, 2000);
+        const jobsRun = await fromPalette("Jobs", "cmd:jobs", "[data-job-queue-panel]");
+        steps.push({
+            step: "the palette's Jobs opens the Jobs popover at the right end of the app bar, just under it",
+            ok: hangsAtBarEnd(jobsRun),
+            detail: JSON.stringify(jobsRun),
+        });
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-job-queue-panel]")`, 2000);
+
+        // a wide window keeps the bar as it was, even while a job warns
+        await inject(true);
+        await setWidth(APP_BAR_WIDE);
+        await settle(500);
+        const wide = await h.ev(APP_BAR_STATUS);
+        await h.shot("cdp-shots/app-bar-wide.png");
+        steps.push({
+            step: `at ${APP_BAR_WIDE} CSS px both the Jobs chip (in its warning tone) and the usage button draw as before, and no warning chip does`,
+            ok: wide != null && wide.jobs && wide.jobsWarn && wide.usage && wide.alert == null && wide.overflow <= 0,
+            detail: JSON.stringify(wide),
         });
         return steps;
     },
@@ -62751,6 +63344,8 @@ const jobqueueChip = {
         return ctx;
     },
     async assert(h, ctx) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
@@ -63487,6 +64082,35 @@ const jarvisHide = {
             JSON.stringify({ atRest, hovered, rightMenu })
         );
 
+        // 1c. the peek rises from the hologram: it stands just above it, its right edges in line, and opens over several
+        // frames rather than in one
+        const rise = await h.ev(`(async () => {
+            const holo = document.querySelector("[data-pet-hologram]");
+            const seen = new Set();
+            holo.click();
+            const start = performance.now();
+            while (performance.now() - start < 1200) {
+                await new Promise((r) => requestAnimationFrame(r));
+                const box = document.querySelector("[data-pet-peek]")?.parentElement;
+                if (box) seen.add(getComputedStyle(box).opacity);
+            }
+            const panel = document.querySelector("[data-pet-peek]")?.parentElement?.getBoundingClientRect();
+            const anchor = holo.getBoundingClientRect();
+            if (!panel) return null;
+            return {
+                gap: Math.round(anchor.top - panel.bottom),
+                rightOff: Math.round(anchor.right - panel.right),
+                top: Math.round(panel.top),
+                opacities: seen.size,
+            };
+        })()`);
+        await h.shot("cdp-shots/jarvis-hide-0b-peek.png");
+        rec(
+            "1c. a click on the corner hologram opens the peek just above it, in line with its right edge, over several frames",
+            rise != null && rise.gap >= 0 && rise.gap <= 24 && Math.abs(rise.rightOff) <= 12 && rise.top >= 0 && rise.opacities > 2,
+            JSON.stringify(rise)
+        );
+
         // 2. a click opens the peek, and its header's Hide opens a menu: an hour, till 8:00, and a box for a typed time
         const menuUp = await jhOpenHide(h);
         const rows = await h.ev(jhMenuRows);
@@ -63809,13 +64433,13 @@ const jobqueueRunTag = {
 // --- tree-multi-close: Close on the Agent tree's multi-selection. agent-tree-rail's fixture roster (a run's lead, two
 // askers, a scribe here made working) with the lead focused; Ctrl/Cmd+click picks rows, and the right-click menu of a
 // picked row offers one Close for them all, the picked lead's run whole (docs/superpowers/specs/
-// 2026-11-29-bulk-close-runs-design.md): "Archive 1 run and 2 agents". The confirm is only read and cancelled: the
+// 2026-11-29-bulk-close-runs-design.md): "Close 1 run and 2 agents". The confirm is only read and cancelled: the
 // fixture's tabs are not real, so nothing is closed. A pick turns select mode on: the select bar heads the tree, every
 // row shows its checkbox, Done or Escape leaves it, and a row's checkbox (shown on hover) picks that row alone.
 const TMC_TREE = `document.querySelector("[data-agent-tree]")`;
 const tmcRow = (id) => `${TMC_TREE}?.querySelector('[data-agent-row="${id}"]')`;
 // the picked lead's run (its lead alone open, working) and the wave asker and the scribe (made working)
-const TMC_CLOSE = "Archive 1 run and 2 agents · 2 working";
+const TMC_CLOSE = "Close 1 run and 2 agents · 2 working";
 
 const treeMultiClose = {
     name: "tree-multi-close",
@@ -63905,13 +64529,13 @@ const treeMultiClose = {
             const open2 = await polishWaitFor(h, menuOpen, 3000);
             const menu2 = await h.ev(`(() => {
                 const items = [...document.querySelectorAll("[data-context-menu] [data-menu-item]")];
-                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Archive 1 run"));
+                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Close 1 run"));
                 return { items: items.map((el) => el.getAttribute("data-menu-item")), close: close?.textContent.trim() ?? null };
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-menu.png");
             rec(
-                "2. the picked row's menu offers `Archive 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
+                "2. the picked row's menu offers `Close 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
                 c2 && open2 && menu2.items.includes(TMC_CLOSE) && !/in a run stay/.test(menu2.close ?? ""),
                 { c2, open2, menu2 }
             );
@@ -63923,18 +64547,18 @@ const treeMultiClose = {
                 el?.click();
                 return !!el;
             })()`);
-            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, 3000);
+            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
             const dialog3 = await h.ev(`(() => {
-                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Archive runs"));
+                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close runs"));
                 return d ? { text: d.textContent.replace(/\\s+/g, " ").trim(), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) } : null;
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-confirm.png");
             await escape();
-            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, 3000);
+            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
             const picked3 = await picked();
             rec(
-                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Archive 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
+                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Close 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
                 pressed3 &&
                     asked3 &&
                     /idle scribe and .+ are working, and ".+" is still going/.test(dialog3?.text ?? "") &&
@@ -63944,7 +64568,7 @@ const treeMultiClose = {
                 { pressed3, asked3, dialog3, gone3, picked3 }
             );
 
-            // 4. a row's menu with no multi-selection has no Close N (one row's own menu has Archive). Done leaves select
+            // 4. a row's menu with no multi-selection has no Close N (one row's own menu has Close). Done leaves select
             // mode first: in it a plain click picks
             const done4 = await h.ev(`(() => { const b = document.querySelector("[data-agent-select-done]"); b?.click(); return !!b; })()`);
             const barGone4 = await polishWaitFor(h, `!document.querySelector("[data-agent-select-bar]")`, 3000);
@@ -63953,11 +64577,35 @@ const treeMultiClose = {
             const c4 = await clickRow("fx-ask-siem", { button: "right" });
             const open4 = await polishWaitFor(h, menuOpen, 3000);
             const menu4 = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((el) => el.getAttribute("data-menu-item"))`);
+            // hovered, More opens its submenu, which stays inside the window
+            const more4 = await h.ev(caCenter(`document.querySelector("[data-agent-menu-more]")`));
+            if (more4 != null) {
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(more4.x), y: Math.round(more4.y) });
+            }
+            await polishWaitFor(h, `!!document.querySelector("[data-context-submenu]")`, 3000);
+            await polishNap(300);
+            const sub4 = await h.ev(`(() => {
+                const sub = document.querySelector("[data-context-submenu]");
+                const r = sub?.getBoundingClientRect();
+                return r == null ? null : {
+                    items: [...sub.querySelectorAll("[data-menu-item]")].map((el) => el.getAttribute("data-menu-item")),
+                    fits: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+                };
+            })()`);
+            await h.shot("cdp-shots/tree-agent-menu-more.png");
             await escape();
             rec(
-                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Archive and no Archive N agents",
-                done4 && barGone4 && c4 && open4 && menu4.includes("Archive") && !menu4.some((x) => /^Archive \d+ agents/.test(x ?? "")),
+                "4. Done leaves select mode (its bar goes), a plain click then empties the picks, and that row's menu has Close and no Close N agents",
+                done4 && barGone4 && c4 && open4 && menu4.includes("Close") && !menu4.some((x) => /^Close \d+ agents/.test(x ?? "")),
                 { done4, barGone4, c4, open4, menu4 }
+            );
+            rec(
+                "4b. that row's menu ends with More then Close, with no Duplicate, copy or Delete at its first level; More opens them inside the window, Delete last when the agent has one",
+                menu4.slice(-2).join() === "More,Close" &&
+                    !menu4.some((x) => ["Duplicate", "Copy name", "Copy id", "Delete"].includes(x)) &&
+                    sub4?.fits === true &&
+                    ["Duplicate,Copy name,Copy id", "Duplicate,Copy name,Copy id,Delete"].includes(sub4.items.join()),
+                { menu4, sub4 }
             );
 
             // 5. a row's checkbox shows on hover and picks that row alone (the focused row is not seeded); Escape leaves
@@ -64049,6 +64697,8 @@ const jobqueueMeasured = {
         return {};
     },
     async assert(h) {
+        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
+        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const hooked = await h.ev(`typeof window.__jobQueueInject === "function"`);
@@ -68589,7 +69239,7 @@ const servicesTree = {
 };
 
 // --- services-rail: a service pinned to the nav rail opens as the app surface (spec 2026-10-20-rail-apps-design.md;
-// boards RailAppSurface and RailAppCrashed). The page is the same frame Agent shows, moved over the surface's slot and
+// boards RailAppSurface and RailAppCrashed) from a terminal, and on the details rail's App tab from an agent (4b). The page is the same frame Agent shows, moved over the surface's slot and
 // back without a reload; a crashed service shows the card and a sleeping one (a Stop on screen, or a pin not yet shown) the
 // waiting card, which showing the app ends; the rail holds three, in the person's order, and keeps only the icon on a
 // narrow window. Surface-scoped queries read inside [data-app-surface]: the Agent surface stays mounted under it, with its
@@ -68792,14 +69442,17 @@ const servicesRail = {
         const logSurface = await h.activeSurfaceLabel();
         rec("3. Log opens Agent with svc-ok's terminal focused in its Log view", logged && inLog && logSurface === "Agent", JSON.stringify({ logged, inLog, logSurface }));
 
-        // 4. Stop leaves the app asleep on screen: the waiting card, no stopped card; the header's Start brings the page back
+        // 4. Stop leaves the app stopped on screen (wavesrv's Off): the stopped card with its Start, no waiting card, and
+        // its pin no dot; the header's Start brings the page back
         await ttMouse(h, RAIL_ITEM("svc-ok"));
         await polishWaitFor(h, railSurfaceUp("svc-ok"), 8000);
         const stoppedClick = await ttClick(h, '[data-app-surface="svc-ok"] [data-app-stop]');
         const asleep4 = await svcWait(h, { "svc-ok": "sleeping" }, 15000);
-        const cardUp = await polishWaitFor(h, `!!document.querySelector('[data-app-surface="svc-ok"] [data-app-waiting]')`, 15000);
-        const waitTitle = await h.ev(railSurfaceText("svc-ok", "[data-app-waiting]"));
-        const noCard = await h.ev(`!document.querySelector('[data-app-surface="svc-ok"] [data-app-card]')`);
+        const cardUp = await polishWaitFor(h, `!!document.querySelector('[data-app-surface="svc-ok"] [data-app-card]')`, 15000);
+        const cardText = await h.ev(railSurfaceText("svc-ok", "[data-app-card]"));
+        const cardStart = await h.ev(`!!document.querySelector('[data-app-surface="svc-ok"] [data-app-card-action="start"]')`);
+        const noWaiting = await h.ev(`!document.querySelector('[data-app-surface="svc-ok"] [data-app-waiting]')`);
+        const stoppedDot = await h.ev(`document.querySelector(${JSON.stringify(RAIL_ITEM("svc-ok") + " [data-nav-app-dot]")})?.getAttribute("data-nav-app-dot") ?? null`);
         // its surface stays on screen, so nothing starts it again
         await polishNap(2000);
         const stillAsleep4 = (await status())["svc-ok"]?.state === "sleeping";
@@ -68809,18 +69462,88 @@ const servicesRail = {
         const back = await svcWait(h, { "svc-ok": "running" }, 30000);
         const pageBack = await polishWaitFor(h, `(${railFrameExpr(slotSel)}).shown === "true"`, 15000);
         rec(
-            "4. Stop leaves svc-ok asleep with the waiting card `svc-ok is asleep` and no stopped card, and the header's Start brings the page back",
+            "4. Stop leaves svc-ok with the stopped card `svc-ok is stopped` and its Start, no waiting card and no dot on its pin, and the header's Start brings the page back",
             stoppedClick &&
                 asleep4.ok &&
                 cardUp &&
-                waitTitle === "svc-ok is asleep" &&
-                noCard &&
+                cardText.startsWith("svc-ok is stopped") &&
+                cardStart &&
+                noWaiting &&
+                stoppedDot === null &&
                 stillAsleep4 &&
                 startBtn &&
                 back.ok &&
                 pageBack,
-            JSON.stringify({ stoppedClick, asleep4: asleep4.ok, cardUp, waitTitle, noCard, stillAsleep4, startBtn, back: back.ok, pageBack })
+            JSON.stringify({ stoppedClick, asleep4: asleep4.ok, cardUp, cardText, cardStart, noWaiting, stoppedDot, stillAsleep4, startBtn, back: back.ok, pageBack })
         );
+
+        // 4b. with an agent in focus (it has a details rail; a terminal has none, and the steps around this one open the
+        // pin full size from one) the pin opens on the rail's App tab beside the agent, the page over the tab's slot at no
+        // less than the rail's wide min-width and the pin pressed; Open full size takes it to the surface, Agent brings it
+        // back to the rail, and the tab's x closes it
+        const prevRailVisible = await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`);
+        const railSlot = '[data-app-place="rail"] [data-app-slot]';
+        let inRailStep = {};
+        try {
+            await h.goto("agent");
+            const agentFocused =
+                (await ttMouse(h, `[data-agent-row="${TT_AGENT_ID}"]`)) && (await polishWaitFor(h, `(${TT_CENTRE}) === "agent"`, 8000));
+            await ttMouse(h, RAIL_ITEM("svc-ok"));
+            const inRail = await polishWaitFor(
+                h,
+                `!!document.querySelector('[data-rail-tab="app"][aria-selected="true"]') && (${railFrameExpr(railSlot)}).shown === "true" && (${railFrameExpr(railSlot)}).slot?.[2] > 0`,
+                8000
+            );
+            await polishNap(500);
+            const railFrame = await h.ev(railFrameExpr(railSlot));
+            const railSurface = await h.activeSurfaceLabel();
+            const centre = await h.ev(TT_CENTRE);
+            const pressed = await h.ev(`document.querySelector(${JSON.stringify(RAIL_ITEM("svc-ok"))}).className.includes("text-accent-soft")`);
+            const widths = await h.ev(`(() => {
+                const w = (sel) => Math.round(document.querySelector(sel)?.getBoundingClientRect().width ?? 0);
+                return { pane: w('[data-app-place="rail"]'), header: w("[data-agent-header]"), window: window.innerWidth };
+            })()`);
+            await h.shot("cdp-shots/services-rail-in-details-rail.png");
+            await ttClick(h, '[data-app-place="rail"] [data-app-full]');
+            const surfaceSlot = '[data-app-place="surface"] [data-app-slot]';
+            const full = await polishWaitFor(
+                h,
+                `!!document.querySelector('[data-app-place="surface"][data-app-surface="svc-ok"]') && (${railFrameExpr(surfaceSlot)}).shown === "true"`,
+                8000
+            );
+            await h.goto("agent");
+            const backInRail = await polishWaitFor(h, `(${railFrameExpr(railSlot)}).shown === "true" && (${railFrameExpr(railSlot)}).slot?.[2] > 0`, 8000);
+            await ttClick(h, "[data-rail-app-close]");
+            const closed = await polishWaitFor(
+                h,
+                `!document.querySelector('[data-rail-tab="app"]') && !document.querySelector("[data-app-place]") && !document.querySelector("[data-app-frame-shown]")`,
+                5000
+            );
+            inRailStep = { agentFocused, inRail, railFrame, railSurface, centre, pressed, widths, full, backInRail, closed };
+        } finally {
+            await h.ev(
+                prevRailVisible == null
+                    ? `localStorage.removeItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`
+                    : `localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, ${JSON.stringify(prevRailVisible)})`
+            );
+        }
+        const r4b = inRailStep;
+        rec(
+            "4b. with an agent in focus the pin opens on its details rail's App tab beside it, at least 360px wide, pressed; Open full size and back keep it, and the tab's x closes it",
+            r4b.agentFocused === true &&
+                r4b.inRail === true &&
+                railOver(r4b.railFrame) &&
+                r4b.railSurface === "Agent" &&
+                r4b.centre === "agent" &&
+                r4b.pressed === true &&
+                r4b.widths.pane >= 359 &&
+                r4b.full === true &&
+                r4b.backInRail === true &&
+                r4b.closed === true,
+            JSON.stringify(r4b)
+        );
+        // the steps after this one open the pins from svc-ok's terminal, which has no details rail: full size
+        await svcClickRow(h, "svc-ok", okTab);
 
         // 5. a crashed pin: the red dot, the card, the log
         const pinnedCrash = await railPinFromTree(h, "svc-crash");
@@ -68872,10 +69595,12 @@ const servicesRail = {
         const sleepPage = await polishWaitFor(h, `(${railFrameExpr(slotSel)}).shown === "true"`, 15000);
         await polishNap(500);
         const sleepFrame = await h.ev(railFrameExpr(slotSel));
+        // once it runs its pin says it is live: the green dot
+        const liveDot = await polishWaitFor(h, `document.querySelector(${JSON.stringify(RAIL_ITEM("svc-sleep") + " [data-nav-app-dot]")})?.getAttribute("data-nav-app-dot") === "live"`, 5000);
         rec(
-            "6. a sleeping pin (made from its Setup → Tools page, it has no tree row) has no dot and reads `sleeping`; opening it shows the waiting card, then the page over the surface's slot",
-            asleep && noRow && pinnedSleep && sleepDot === null && sleepTitle === "svc-sleep: sleeping" && stillAsleep && waiting && woke.ok && sleepPage && railOver(sleepFrame),
-            JSON.stringify({ asleep, noRow, pinnedSleep, sleepDot, sleepTitle, stillAsleep, waiting, woke: woke.ok, sleepPage, sleepFrame })
+            "6. a sleeping pin (made from its Setup → Tools page, it has no tree row) has no dot and reads `sleeping`; opening it shows the waiting card, then the page over the surface's slot, and its pin the green live dot",
+            asleep && noRow && pinnedSleep && sleepDot === null && sleepTitle === "svc-sleep: sleeping" && stillAsleep && waiting && woke.ok && sleepPage && railOver(sleepFrame) && liveDot,
+            JSON.stringify({ asleep, noRow, pinnedSleep, sleepDot, sleepTitle, stillAsleep, waiting, woke: woke.ok, sleepPage, sleepFrame, liveDot })
         );
 
         // 7. the rail is full: a fourth is refused in the menu
@@ -70565,6 +71290,7 @@ const RT_KIT = {
     waveService,
     polishWaitFor,
     polishNap,
+    widenForAppBarChips,
     openRailTerminal,
     ahReload,
     waitForProjectInConfig,
@@ -82018,6 +82744,7 @@ export const SCENARIOS = [
     ...kael1113PickScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...endedRowChangesScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...railChangesReviewScenarios(RCR_KIT),
+    ...railChangesBigScenarios(RCR_KIT),
     ...kael1125LabelScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1125ViewsScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...codeImageZoomScenarios(CODE_KIT),
@@ -82049,6 +82776,7 @@ export const SCENARIOS = [
     ...railBlocksScenarios(RT_KIT),
     ...subBlocksScenarios(RT_KIT),
     ...railModeScenarios(RT_KIT),
+    ...projectGroupsScenarios(RT_KIT),
     ...railPinnedScenarios(RT_KIT),
     ...agentStreamsScenarios(RT_KIT),
     ...chatBgTasksScenarios(RT_KIT),
@@ -82056,6 +82784,7 @@ export const SCENARIOS = [
     ...chatUnreadUnfocusedScenarios(RT_KIT),
     ...chatSwitchBackScenarios(RT_KIT),
     ...chatStepsScenarios(RT_KIT),
+    ...chatCalmWorkScenarios(RT_KIT),
     ...chatPairBlocksScenarios(RT_KIT),
     ...chatJudgeCardScenarios(RT_KIT),
     ...chatPairRelayScenarios(RT_KIT),
@@ -82128,6 +82857,7 @@ export const SCENARIOS = [
     ...brainstormNarrowScenarios(CBR_KIT),
     ...chatVerdictHandoffScenarios(CBR_KIT),
     ...chatCouncilScenarios(CR_KIT),
+    ...chatNarrowScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),
     ...sidebarReviewScenarios(CR_KIT),
     ...studyToggleScenarios(CR_KIT),

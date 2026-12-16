@@ -27,7 +27,9 @@ import { AGENT_TREE_PX } from "./rowfields";
 // there only while the agent's block has a thread or a passage waiting to be asked about
 // (docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md). Like Council it keeps the rail's own 300px.
 // "study" is English study mode's Today and Notebook (docs/superpowers/specs/2026-12-09-english-study-mode-design.md):
-// there for every Claude agent, last of the icon tabs, fixed at the rail's 300px.
+// there for every Claude agent, fixed at the rail's 300px.
+// "app" is a pinned app's page (the nav rail's pin, railappsstore.ts railAppAtom), beside the agent's Chat: one app for
+// every agent's panel, there while it is pinned, closed by its x; a wide tab with a width of its own.
 export type RailTab =
     | "overview"
     | "tree"
@@ -39,7 +41,8 @@ export type RailTab =
     | "brainstorm"
     | "initiative"
     | "summary"
-    | "study";
+    | "study"
+    | "app";
 
 /** What the panel's owner has that a tab needs: whether it is an agent at all (Overview and Changes read an agent's work;
  *  a board's panel, railowner.ts, has neither), a worktree to list (and no subagent interior open), its own transcript,
@@ -55,6 +58,7 @@ export type RailHas = {
     initiative: boolean;
     decided: boolean;
     study: boolean;
+    app: boolean;
 };
 
 export const RAIL_HAS_NONE: RailHas = {
@@ -67,6 +71,7 @@ export const RAIL_HAS_NONE: RailHas = {
     initiative: false,
     decided: false,
     study: false,
+    app: false,
 };
 
 /** Whether the Study tab shows for an agent: every Claude agent (the harness unset means Claude, as everywhere in the
@@ -162,6 +167,8 @@ export const RAIL_BORDER_PX = 1;
 // the Brainstorm tab opens wider than the shared wide tabs: a question with its options and reasons reads at about this
 // width
 export const RAIL_BRAINSTORM_DEFAULT_PX = 600;
+// a pinned app's page opens wider still: most web pages lay out for a desktop width
+export const RAIL_APP_DEFAULT_PX = 640;
 // Chat's min-width beside a wide panel: narrower than DESIGN.md's stage-min (640), so a file can be read wide (the
 // person's ask, 2026-11-22); at 420px Chat still reads
 export const CHAT_MIN_PX = 420;
@@ -257,6 +264,9 @@ export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
     if (has.study) {
         tabs.push("study");
     }
+    if (has.app) {
+        tabs.push("app");
+    }
     return tabs;
 }
 
@@ -275,6 +285,7 @@ export function shownTab(p: PanelState, has: RailHas): RailTab {
         (p.tab === "initiative" && !has.initiative) ||
         (p.tab === "decided" && !has.decided) ||
         (p.tab === "study" && !has.study) ||
+        (p.tab === "app" && !has.app) ||
         (p.tab === "summary" && !p.summary)
         ? homeTab(has)
         : p.tab;
@@ -483,17 +494,18 @@ export function wideWidthMax(windowWidth: number, navWidth: number, treeWidth = 
     return Math.max(RAIL_WIDE_MIN_PX, windowWidth - navWidth - treeWidth - CHAT_MIN_PX);
 }
 
-// the panel tabs that take a dragged width: Files (a file beside the tree), Transcript (the conversation) and Brainstorm
-// (the question being answered), each its own remembered width in the store, though Transcript shares "wide" with
+// the panel tabs that take a dragged width: Files (a file beside the tree), Transcript (the conversation), Brainstorm
+// (the question being answered) and App (a pinned app's page), each its own remembered width in the store, though Transcript shares "wide" with
 // Council, Ask, Summary and Changes (wideTabOf). "wide" is the width File had before it joined Files: its storage key
 // (agent.rail.wideWidth) stays, so a width the person dragged survives. Overview and the rest are fixed at Overview's
-export type ResizableTab = "wide" | "files" | "transcript" | "brainstorm";
+export type ResizableTab = "wide" | "files" | "transcript" | "brainstorm" | "app";
 
 export const RAIL_WIDTHS: Record<ResizableTab, { min: number; def: number }> = {
     wide: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
     files: { min: RAIL_WIDE_MIN_PX, def: RAIL_FILES_DEFAULT_PX },
     transcript: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
     brainstorm: { min: RAIL_WIDE_MIN_PX, def: RAIL_BRAINSTORM_DEFAULT_PX },
+    app: { min: RAIL_WIDE_MIN_PX, def: RAIL_APP_DEFAULT_PX },
 };
 
 // the dragged width a shown tab takes, or null for one fixed at Overview's width (Initiative, Decided and Study
@@ -508,6 +520,8 @@ export function wideTabOf(tab: RailTab): ResizableTab | null {
             return "transcript";
         case "brainstorm":
             return "brainstorm";
+        case "app":
+            return "app";
         case "council":
         case "ask":
         case "summary":

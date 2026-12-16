@@ -12,6 +12,7 @@ import {
     parseRailIconKey,
     parseRailIcons,
     parseRailPins,
+    pinnedAppOwner,
     RAIL_GLYPH_LABELS,
     RAIL_GLYPHS,
     RAIL_PICKER_H,
@@ -27,6 +28,7 @@ import {
     withRailFavicon,
     withRailIcon,
     withRailPin,
+    type RailDot,
     type RailIcon,
 } from "./railapps";
 
@@ -148,11 +150,22 @@ describe("movedRailPin", () => {
     });
 });
 
+describe("pinnedAppOwner", () => {
+    it("opens the app in the details rail drawn now", () => {
+        expect(pinnedAppOwner("a1", "tab-svc")).toBe("a1");
+        expect(pinnedAppOwner("a1", null)).toBe("a1");
+    });
+    it("goes full size with no details rail drawn (a terminal in focus), or on the app's own terminal", () => {
+        expect(pinnedAppOwner(null, "tab-svc")).toBeNull();
+        expect(pinnedAppOwner("tab-svc", "tab-svc")).toBeNull();
+    });
+});
+
 describe("railDot", () => {
-    const want: Record<string, "error" | "warning" | null> = {
-        starting: null,
-        running: null,
-        elsewhere: null,
+    const want: Record<string, RailDot | null> = {
+        starting: "starting",
+        running: "live",
+        elsewhere: "external",
         retrying: "error",
         crashed: "error",
         porttaken: "warning",
@@ -162,6 +175,10 @@ describe("railDot", () => {
 
     it.each(STATES)("%s", (state) => {
         expect(railDot(svc("x", state))).toBe(want[state]);
+    });
+
+    it("stopped by the person: no dot", () => {
+        expect(railDot(svc("x", "sleeping", { off: true }))).toBeNull();
     });
 });
 
