@@ -42,6 +42,7 @@ and a picture given to a line that is not big.
 - An app pinned on the rail shows a green dot while it runs, so you can tell it is live without opening it.
 - In Chat, an answered brainstorm question opens: click its ✓ row to see the question, every option and the one you
   picked.
+- The "Edited N files" card at the end of a Chat turn starts folded to one line with its totals. Click it to see each file.
 
 ### Fixed
 

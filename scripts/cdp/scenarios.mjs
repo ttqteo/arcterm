@@ -48104,6 +48104,20 @@ const agentChat = {
             await AC.setRoster(h, acRoster(ctx));
             const idle5c = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')`, AC_WAIT_MS);
             await polishNap(450);
+            // the two-file card starts folded to its header line; a click on the header opens its rows on the spring
+            const fold5c = await h.ev(`(() => {
+                const c = ${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]');
+                const head = c?.querySelector("[data-chat-turn-files-head]");
+                return c == null ? null : {
+                    head: head?.textContent.replace(/\\s+/g, " ").trim() ?? null,
+                    expanded: head?.getAttribute("aria-expanded") ?? null,
+                    rows: c.querySelectorAll("[data-chat-turn-file]").length,
+                    all: !!c.querySelector("[data-chat-turn-files-all]"),
+                    height: Math.round(c.getBoundingClientRect().height),
+                };
+            })()`);
+            await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-head]')?.click()`);
+            await polishNap(600);
             const turn5c = await h.ev(`(() => {
                 const f = ${W5c}?.querySelector("[data-fold]");
                 const t = (el, sel) => el?.querySelector(sel)?.textContent.replace(/\\s+/g, " ").trim() ?? null;
@@ -48146,19 +48160,21 @@ const agentChat = {
             const wantPaths5c = [ctx.files.edited, ctx.files.notes];
             const sum5c = (turn5c.two?.rows ?? []).reduce((n, r) => n + Number(/^\+(\d+)/.exec(r.counts ?? "")?.[1] ?? NaN), 0);
             rec(
-                "5c. the finished one-command stretch is its bordered box alone, with no folded line over it, its one row reading Checked the working tree after the edit; the first turn ends in a one-file card (client.ts, src/sync, +N, no header, no See all); the last turn ends in a card reading Edited 2 files, client.ts in src/sync then retry-notes.md in docs, each with its +N, then See all with the summed +N, in a 10px bordered box after the turn's last part",
+                "5c. the finished one-command stretch is its bordered box alone, with no folded line over it, its one row reading Checked the working tree after the edit; the first turn ends in a one-file card (client.ts, src/sync, +N, no header, no See all); the last turn ends in a card folded to one line, Edited 2 files with the summed +N, no rows and no See all, in a 10px bordered box after the turn's last part; a click on that line opens client.ts in src/sync then retry-notes.md in docs, each with its +N, then See all",
                 idle5c && turn5c.fold === null && turn5c.single && turn5c.rows === 1 && turn5c.row === AC_STATUS_DESCRIPTION &&
                     turn5c.cards === 2 &&
                     turn5c.one?.head === null && turn5c.one.all === null && turn5c.one.rows.length === 1 &&
                     turn5c.one.rows[0].path === ctx.files.edited && turn5c.one.rows[0].name === "client.ts" && turn5c.one.rows[0].folder === "src/sync" &&
                     /^\+\d+(−\d+)?$/.test(turn5c.one.rows[0].counts ?? "") && turn5c.one.rows[0].button && turn5c.one.last &&
-                    turn5c.two?.head === "Edited 2 files" &&
+                    fold5c?.expanded === "false" && fold5c.rows === 0 && !fold5c.all && fold5c.height < 48 &&
+                    new RegExp(`^Edited 2 files ?\\+${sum5c}(−\\d+)?$`).test(fold5c.head ?? "") &&
+                    turn5c.two?.head === fold5c.head &&
                     JSON.stringify(turn5c.two.rows.map((r) => r.path)) === JSON.stringify(wantPaths5c) &&
                     JSON.stringify(turn5c.two.rows.map((r) => r.folder)) === JSON.stringify(["src/sync", "docs"]) &&
                     turn5c.two.rows.every((r) => /^\+\d+(−\d+)?$/.test(r.counts ?? "") && r.button) &&
-                    new RegExp(`^See all ?\\+${sum5c}(−\\d+)?$`).test(turn5c.two.all ?? "") &&
+                    turn5c.two.all === "See all" &&
                     turn5c.two.radius === "10px" && acHairline(turn5c.two.border) && turn5c.two.last,
-                { idle5c, turn5c, sum5c }
+                { idle5c, fold5c, turn5c, sum5c }
             );
 
             // 6. picking Terminal: the layer is gone, the xterm is the same element with focus, the rail has its Transcript
@@ -51275,6 +51291,10 @@ const agentChat = {
                 await polishNap(150);
                 clean88 = await h.ev(`!${RAIL_ASIDE}?.querySelector("[data-rail-file]") && !${RAIL_ASIDE}?.querySelector("[data-rail-file-close]")`);
             }
+            // the card starts folded: open it to its rows first
+            const open88 = `(() => { const c = ${card88}; const hd = c?.querySelector("[data-chat-turn-files-head]"); if (hd?.getAttribute("aria-expanded") === "false") hd.click(); return !!hd; })()`;
+            await h.ev(open88);
+            await polishWaitFor(h, `!!${card88}?.querySelector("[data-chat-turn-file]")`, 3000);
             await h.ev(`(() => { const r = ${card88}?.querySelector("[data-chat-turn-file]"); r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
             const file88 = await polishWaitFor(
                 h,
@@ -51285,6 +51305,8 @@ const agentChat = {
             await h.shot("cdp-shots/agent-chat-88-card-row-file.png");
             await showAgent(A);
             await polishWaitFor(h, `!!${card88}`, AC_WAIT_MS);
+            await h.ev(open88);
+            await polishWaitFor(h, `!!${card88}?.querySelector("[data-chat-turn-files-all]")`, 3000);
             await h.ev(`(() => { const r = ${card88}?.querySelector("[data-chat-turn-files-all]"); r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
             const all88 = await diffUntil88((s) => s?.surface === "files");
             await h.goto("agent");
