@@ -22866,23 +22866,39 @@ const leadCardMergeGate = {
             ctx.dagId = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group?.oid;
             // over whatever the engine dispatched first: teardown deletes a real worker's block with the channel's
             const runOf = { "t-1": ctx.gateRun, "t-2": ctx.liveRun };
-            await seedDag(
-                h,
-                ctx,
-                (dag) => ({
-                    ...dag,
-                    mergerequired: true,
-                    tasks: dag.tasks.map((t) => ({ ...t, state: "running", runid: runOf[t.id] })),
-                }),
-                (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
-            );
+            const seedLanes = () =>
+                seedDag(
+                    h,
+                    ctx,
+                    (dag) => ({
+                        ...dag,
+                        mergerequired: true,
+                        tasks: dag.tasks.map((t) => ({ ...t, state: "running", runid: runOf[t.id] })),
+                    }),
+                    (dag) => JSON.stringify([dag?.mergerequired, (dag?.tasks ?? []).map((t) => [t.id, t.state, t.runid])])
+                );
+            ctx.gateSeeds = 1;
+            await seedLanes();
             await fstWriteRun(h, ctx.gateRun, (r) => ({ ...r, status: "done", completedts: Date.now() }));
-            // the merge gate needs t-1 done by the engine (its task-done event) and the merge held
+            // the merge gate needs t-1 done by the engine (its task-done event) and the merge held. A tick that read the
+            // dag before the seed commits it whole over the seed and puts t-1 back on the worker the engine dispatched,
+            // which never finishes: the lanes are seeded again whenever t-1 reads another run
             const start = Date.now();
             while (Date.now() - start < MERGE_GATE_WAIT_MS) {
                 const group = (await h.rpc("dagstatus", { channelid: ctx.channelId, runid: ctx.runId })).group;
-                ctx.gateState = group?.tasks?.find((t) => t.id === "t-1")?.state;
-                if (ctx.gateState === "done") break;
+                const t1 = group?.tasks?.find((t) => t.id === "t-1");
+                ctx.gateState = t1?.state;
+                ctx.gateSeen = t1?.runid;
+                if (t1?.runid !== ctx.gateRun) {
+                    ctx.gateSeeds++;
+                    try {
+                        await seedLanes();
+                    } catch (e) {
+                        ctx.gateSeedError = String(e?.message ?? e);
+                    }
+                } else if (t1.state === "done") {
+                    break;
+                }
                 await new Promise((r) => setTimeout(r, 1000));
             }
             ctx.doneMs = Date.now() - start;
@@ -22915,8 +22931,9 @@ const leadCardMergeGate = {
         const shown = ctx.shown ?? {};
         rec(
             "0. the engine finishes t-1 and the lead card draws its row",
-            ctx.arrangeError == null && ctx.gateState === "done" && shown.row === true,
-            ctx.arrangeError ?? `t-1 ${ctx.gateState} after ${ctx.doneMs}ms; ${JSON.stringify(shown)}`
+            ctx.arrangeError == null && ctx.gateState === "done" && ctx.gateSeen === ctx.gateRun && shown.row === true,
+            ctx.arrangeError ??
+                `t-1 ${ctx.gateState} (on run ${ctx.gateSeen}, want ${ctx.gateRun}) after ${ctx.doneMs}ms and ${ctx.gateSeeds} seed(s)${ctx.gateSeedError ? `; the last re-seed failed: ${ctx.gateSeedError}` : ""}; ${JSON.stringify(shown)}`
         );
         await h.shot("cdp-shots/lead-card-merge-gate.png");
         rec(
