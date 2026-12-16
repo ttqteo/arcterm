@@ -76,7 +76,7 @@ import { CockpitEmptyState } from "./cockpitemptystate";
 import { CockpitRail } from "./cockpitrail";
 import { useRailEvents, useRailTracking } from "./cockpiteventsrail";
 import { footerEvent } from "./cockpitevents";
-import { HintsBar } from "./cockpithelp";
+import { OfficeBar } from "./officebar";
 import { RollingCount } from "./rollingcount";
 import { ensureRunEvents, runEventsAtom } from "./runeventstore";
 import { loadRunUsage, runUsageAtom } from "./runtokenstore";
@@ -555,7 +555,7 @@ export function CockpitSurface({ model }: { model: AgentsViewModel }) {
 
     const cursorIdRef = useRef(cursorId);
     cursorIdRef.current = cursorId;
-    // the Events rail is hidden in Office until the office menu (or the footer's event line) shows it
+    // the Events rail is hidden in Office until the office menu (or the Office bar's event line) shows it
     const eventsOpen = useAtomValue(officeEventsOpenAtom);
     const railEvents = useRailEvents(lineage, runEvents);
     const setOfficeEvents = (open: boolean) => {
@@ -1255,19 +1255,14 @@ export function CockpitSurface({ model }: { model: AgentsViewModel }) {
                     </div>
                 </div>
 
-                <HintsBar
-                    model={model}
-                    hints={phase === "ready"}
-                    office={
-                        view === "office"
-                            ? {
-                                  event: footerEvent(railEvents.all, railEvents.fresh),
-                                  onMenu: () => officeRef.current?.toggleMenu(),
-                                  onEvents: () => setOfficeEvents(true),
-                              }
-                            : undefined
-                    }
-                />
+                {view === "office" ? (
+                    <OfficeBar
+                        model={model}
+                        event={footerEvent(railEvents.all, railEvents.fresh)}
+                        onMenu={() => officeRef.current?.toggleMenu()}
+                        onEvents={() => setOfficeEvents(true)}
+                    />
+                ) : null}
             </div>
 
             {view !== "office" || eventsOpen ? (

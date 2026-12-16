@@ -378,8 +378,12 @@ on-demand case, and reuse an existing header control before adding a region.
 "chiếm nhiều thứ quá"; the compact one was taken.)
 
 - **App bar** — fixed 38px row, `data-tauri-drag-region` for window drag;
-  left logo + switchers, center search (max 360px), right primary CTA +
-  window controls.
+  left logo + switchers, an empty middle that is drag room (no search box:
+  Ctrl+P opens the palette), on the right each provider's 5h figure, one
+  warning chip (shown only when something warns), the primary CTA and window
+  controls. The
+  bar is the same at every width; below 1200px it drops its words. There is no
+  footer on any surface.
 - **Nav rail** — fixed 78px wide (56px on narrow windows via
   `navRailCollapsed(windowWidth)` in `navrailwidth.ts`).
 - **Agent surface tree** — a "Conversation History" row and a "Canvas gallery" row

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     agentInFocus,
     anchorRight,
+    anchorTop,
     buildSavePayload,
     canSend,
     dragRect,
@@ -126,12 +127,12 @@ describe("agentInFocus", () => {
 });
 
 describe("anchorRight", () => {
-    it("lines the box's right edge up with the button's", () => {
+    it("lines the box's right edge up with the anchor's", () => {
         expect(anchorRight(1200, 1280)).toBe(80);
     });
 
     it("keeps the box on a narrow window", () => {
-        // a button 40px from the left: the box (380px) cannot hang left of it, so it stops 8px from the right edge's far side
+        // an anchor ending 40px from the left: the box (380px) cannot hang left of it, so it stops 8px from the right edge's far side
         expect(anchorRight(40, 800)).toBe(800 - 380 - 8);
     });
 
@@ -139,8 +140,18 @@ describe("anchorRight", () => {
         expect(anchorRight(1280, 1280)).toBe(8);
     });
 
-    it("falls back when there is no button on screen", () => {
+    it("falls back when there is no anchor on screen", () => {
         expect(anchorRight(null, 1280)).toBe(88);
+    });
+});
+
+describe("anchorTop", () => {
+    it("sits 6px under the anchor's bottom edge", () => {
+        expect(anchorTop(40)).toBe(46);
+    });
+
+    it("is null with no anchor on screen, so the box keeps its place above the window's bottom edge", () => {
+        expect(anchorTop(null)).toBeNull();
     });
 });
 

@@ -6,7 +6,8 @@
 // plain conditional div. A step marks it with data-ofa-panel and probes that, so a site names its panel in one expression.
 //
 // Sites, in order (each group is one fixture that its sites share, torn down after them):
-//   plain       1 project switcher, 2 consumers, 3 servers            the app bar and footer chips; no fixture
+//   plain       1 project switcher, 2 consumers, 3 servers            the app bar's switcher and the palette's Usage & RAM and
+//                                                                     Servers rows (the app bar has no chip for either); no fixture
 //   (site 4, the initiative popover, left with the popover: the Initiative tab of the rail is a panel, not an overlay)
 //   card        5 subagent peek, 6 task popover                       a working agent's Cockpit card (agentrow.tsx)
 //   tabs        7 tab switcher                                        two fixture agents, the switcher's atom set
@@ -45,6 +46,19 @@ const q = (sel) => `document.querySelector(${JSON.stringify(sel)})`;
 // a PopoverReveal's motion element, from something inside it
 const motionOf = (inner) => `${q(inner)}?.closest('[style*="transform-origin"]')`;
 const click = (h, expr) => h.ev(`(${expr})?.click()`);
+
+// the palette, driven as a person does: Mod+P, the query typed, the row clicked by its key (so another row ranked above it
+// for the query cannot run instead)
+const PALETTE_INPUT = `document.querySelector('input[data-palette-input]')`;
+const PALETTE_TOGGLE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, bubbles: true }))`;
+const PALETTE_CLOSE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`;
+const PALETTE_TYPE = (text) => `(() => {
+    const el = ${PALETTE_INPUT};
+    if (!el) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(text)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+})()`;
 
 async function pressKey(h, key, code, vk, modifiers = 0, text) {
     await h.cdp("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code, text, modifiers, windowsVirtualKeyCode: vk });
@@ -89,6 +103,21 @@ export default (kit) => {
     const { makeTab, closeTabs } = AC.tabFixtures(kit);
     // polishWaitFor reads `await h.ev(expr)` as it comes back, and a DOM node does not come back: wait on a boolean
     const waitFor = (h, expr, ms) => polishWaitFor(h, `!!(${expr})`, ms);
+    // opens the palette row `key` for `query`; true, or what went wrong (what a site's `open` returns)
+    async function openFromPalette(h, query, key) {
+        const row = `${PALETTE_INPUT}?.closest('[role="dialog"]')?.querySelector('button[data-palette-key="${key}"]')`;
+        // Mod+P toggles, so a palette an earlier site left open is closed first
+        if (await h.ev(`!!${PALETTE_INPUT}`)) {
+            await h.ev(PALETTE_CLOSE);
+            await waitFor(h, `!${PALETTE_INPUT}`, 2000);
+        }
+        await h.ev(PALETTE_TOGGLE);
+        if (!(await waitFor(h, PALETTE_INPUT, 4000))) return "Mod+P did not open the palette";
+        await h.ev(PALETTE_TYPE(query));
+        if (!(await waitFor(h, row, 4000))) return `the palette has no ${key} row for "${query}"`;
+        await h.ev(`${row}.click()`);
+        return true;
+    }
 
     // --- the sites ----------------------------------------------------------------------------------------------------
 
@@ -106,16 +135,14 @@ export default (kit) => {
             {
                 id: "consumers",
                 title: "the consumers panel",
-                open: (h) =>
-                    h.ev(`(() => { const c = ${q("[data-worker-capacity]")}; if (!c) return "no RAM chip in the app bar"; c.click(); return true; })()`),
+                open: (h) => openFromPalette(h, "Usage & RAM", "cmd:usage-ram"),
                 panel: motionOf("[data-consumers-panel]"),
                 close: (h) => click(h, q("[data-consumers-backdrop]")),
             },
             {
                 id: "servers",
                 title: "the servers on this machine panel",
-                open: (h) =>
-                    h.ev(`(() => { const c = ${q("[data-machine-servers-chip]")}; if (!c) return "no servers chip in the footer"; c.click(); return true; })()`),
+                open: (h) => openFromPalette(h, "Servers", "cmd:servers"),
                 panel: motionOf("[data-machine-servers-panel]"),
                 close: (h) => click(h, q("[data-machine-servers-backdrop]")),
             },

@@ -5,7 +5,7 @@ import { HOLOGRAM_AMBIENT_FPS, hologramWaitMs } from "@/app/view/jarvis/hologram
 import { nextTick } from "@/app/view/jarvis/petwalk";
 import { FRAME_MS as OFFICE_FRAME_MS } from "@/app/view/office/officeclock";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { observeOnScreen, whileOnScreen, type OnScreenEnv } from "./onscreen";
+import { followOnScreen, observeOnScreen, whileOnScreen, type OnScreenEnv } from "./onscreen";
 
 /**
  * A document and the two observers, driven by the test as a browser would drive them: `box` is the element's size
@@ -237,6 +237,91 @@ describe("observeOnScreen: the office clock and the pet walker", () => {
 
         screen.view(true);
         expect(counter.steps).toBe(folded + 2);
+    });
+
+    it("starts the walker's loop for a sprite that mounts one commit after the hook (the walker crawled one cell per input change)", () => {
+        vi.useFakeTimers();
+        // PetSprite renders null until its first step, so its root is not in the ref when useOnScreen's first effect
+        // runs: attached once, at mount, the observers never saw it and the loop stayed off for good (2026-12-10 on)
+        const WALK_MS = 125;
+        const screen = fakeScreen({ box: true, view: true });
+        const ref: { current: Element | null } = { current: null };
+        let onScreen = false;
+        const counter = { steps: 0 };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const run = () => {
+            clearTimeout(timer);
+            counter.steps++;
+            const delay = nextTick(WALK_MS, !onScreen);
+            timer = delay == null ? undefined : setTimeout(run, delay);
+        };
+        const follow = followOnScreen(
+            ref,
+            (on) => {
+                onScreen = on;
+                run();
+            },
+            screen.env
+        );
+        // commit 1: the hook's effect, with nothing drawn; the layout effect's first step
+        follow.sync();
+        run();
+        // commit 2: the root is drawn, and the effect that runs after every commit finds it
+        ref.current = screen.el;
+        follow.sync();
+        screen.settle();
+        vi.advanceTimersByTime(1000);
+        expect(onScreen).toBe(true);
+        expect(counter.steps).toBe(2 + 1000 / WALK_MS);
+    });
+
+    it("watches the element the ref holds now: nothing before it mounts, once after, and nothing when it leaves", () => {
+        const screen = fakeScreen({ box: true, view: true });
+        const ref: { current: Element | null } = { current: null };
+        const seen: boolean[] = [];
+        const follow = followOnScreen(ref, (on) => seen.push(on), screen.env);
+        follow.sync();
+        expect(screen.watching()).toBe(0);
+
+        ref.current = screen.el;
+        follow.sync();
+        const watching = screen.watching();
+        expect(watching).toBeGreaterThan(0);
+        screen.settle();
+        expect(seen).toEqual([true]);
+
+        // the effect runs after every commit: the same element is no new observer
+        follow.sync();
+        follow.sync();
+        expect(screen.watching()).toBe(watching);
+        expect(seen).toEqual([true]);
+
+        // unmounted: reported off, and no observer left behind
+        ref.current = null;
+        follow.sync();
+        expect(seen).toEqual([true, false]);
+        expect(screen.watching()).toBe(0);
+    });
+
+    it("moves to a new element, reporting off until the new one is seen, and stops on dispose", () => {
+        const screen = fakeScreen({ box: true, view: true });
+        const ref: { current: Element | null } = { current: screen.el };
+        const seen: boolean[] = [];
+        const follow = followOnScreen(ref, (on) => seen.push(on), screen.env);
+        follow.sync();
+        screen.settle();
+        expect(seen).toEqual([true]);
+
+        ref.current = {} as Element;
+        follow.sync();
+        expect(seen).toEqual([true, false]);
+        screen.settle();
+        expect(seen).toEqual([true, false, true]);
+
+        follow.dispose();
+        expect(screen.watching()).toBe(0);
+        screen.view(false);
+        expect(seen).toEqual([true, false, true]);
     });
 
     it("reports only changes, and nothing once disposed", () => {

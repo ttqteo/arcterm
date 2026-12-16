@@ -7,7 +7,8 @@
 // the Agent tree's top level, so a run is one tab (its lead) however many sessions it spawned, then the plain terminals
 // (sproutroster.ts floatTabs), their dots pulsing while that agent works or asks. A right-click pins a tab: pinned tabs
 // come first, in the order they were pinned, and are never cut (floattabsstore.ts). The count is set so each tab gets
-// 80px and its name reads; a tab still shrinks below that rather than be cut off when the ledge narrows under it. An
+// 80px (a tab is as wide as its name, 56 to 140px, so a short name is under that and a long one over it); the tabs shrink
+// together, down to 56px each, rather than be cut off when the ledge narrows under them. An
 // agent that asks you is never hidden under "+N", and "+N" carries, on its corner, the dot of the most urgent tab it
 // hides. On its right, since Float has no app bar, the Jobs chip while heavy jobs wait (jobqueuechip.tsx, compact) and
 // the free RAM and plan usage (usagemeters.tsx FloatUsage), which open the Jobs popover and the Consumers panel as they

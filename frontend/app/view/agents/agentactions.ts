@@ -12,7 +12,7 @@ import { projectCloseMessage, type ProjectClose } from "./agentsidebarmodel";
 import { sendToAgent } from "./agentsubmit";
 import type { AgentVM } from "./agentsviewmodel";
 import type { ConfirmHow } from "./closelog";
-import { closeTabLogged, logClose } from "./closetab";
+import { closeTabLogged, closeTabsLogged, logClose } from "./closetab";
 import { dismissKey, toggleInSet } from "./cockpitsurfacemodel";
 import {
     closedPickedToast,
@@ -52,11 +52,7 @@ type ClosingVM = Pick<AgentVM, "id" | "name" | "kind"> &
 const REOPEN_CHORD = "Mod:Shift:t";
 
 function closeTabs(workspaceId: string, tabIds: string[], why: string): void {
-    fireAndForget(async () => {
-        for (const id of tabIds) {
-            await closeTabLogged(workspaceId, id, why);
-        }
-    });
+    fireAndForget(() => closeTabsLogged(workspaceId, tabIds, why));
 }
 
 // Close a whole session (its id is the tabId). Shows the same confirm modal as the header Close

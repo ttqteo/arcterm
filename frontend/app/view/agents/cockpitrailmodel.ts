@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pure glue for the cockpit's plan-usage meters (UsageMeters). Extracted so the provider gating and
+// Pure glue for the cockpit's plan-usage meters (usagemeters.tsx). Extracted so the provider gating and
 // meter visibility are unit-testable without rendering.
 
 import { tipTone } from "@/app/element/titletip";
