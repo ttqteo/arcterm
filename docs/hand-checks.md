@@ -25,6 +25,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Copy id is out of More** (`agenttree.tsx` agentRowMenuItems / bubbleMenuItems, `agentrowmodel.ts`):
+  right-click an agent in the tree, a board bubble and a rail row. Copy id with its short id shows right above More;
+  More holds Duplicate (tree only), Copy name and Delete. Press Copy id and paste: the bare 8-char id.
 - [ ] (arcterm) **A finished Chat turn folds and opens on the spring** (`chatconversation.tsx` with `chatfold.ts`,
   `workedline.tsx`; the `chat-calm-work` scenario reads the end states and that no node is redrawn, but nobody watched
   the motion). Watch an agent's Chat while its turn ends: the step lines and short updates close up into one "Worked

@@ -71,10 +71,8 @@ export function agentRowMenuItems(flags: {
     if (flags.hasMute) {
         items.push({ key: "mute", label: "Move to background" });
     }
-    const more: AgentRowMenuItem[] = [
-        { key: "copy", label: "Copy name" },
-        { key: "id", label: "Copy id" },
-    ];
+    items.push({ key: "id", label: "Copy id" });
+    const more: AgentRowMenuItem[] = [{ key: "copy", label: "Copy name" }];
     if (flags.hasDelete) {
         more.push({ separator: true }, { key: "delete", label: "Delete", danger: true });
     }

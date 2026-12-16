@@ -820,10 +820,10 @@ function agentRowMenuItems(
         ...splitMenuItem(model, agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
+        idMenuItem(agent),
         ...moreMenuItems(agent, "tree menu", [
             { label: "Duplicate", icon: <CopyPlus size={15} />, click: () => duplicateSession(model, agent.id) },
             copyNameItem(agent),
-            idMenuItem(agent),
         ]),
         ...(runMenu != null ? [{ type: "separator" } as const, ...runMenu.items] : []),
         { type: "separator" },
@@ -834,7 +834,7 @@ function agentRowMenuItems(
 
 // A board bubble's right-click menu (chatbubbleview.tsx BubbleStack): its chat window first (open or fold it, show the agent
 // alone off the board), then the agent's own items that make sense away from its tree row (no Rename: its box is the
-// row's), Remove from board, More with the two copies and Delete, and Close last.
+// row's), Remove from board, Copy id, More with Copy name and Delete, and Close last.
 export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
     const open = globalStore.get(bubbleOpenAtom).has(agent.id);
     return [
@@ -851,7 +851,8 @@ export function bubbleMenuItems(model: AgentsViewModel, agent: AgentVM): Context
         { type: "separator" },
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
-        ...moreMenuItems(agent, "bubble menu", [copyNameItem(agent), idMenuItem(agent)]),
+        idMenuItem(agent),
+        ...moreMenuItems(agent, "bubble menu", [copyNameItem(agent)]),
         { type: "separator" },
         closeMenuItem(model, agent, "bubble menu"),
     ];

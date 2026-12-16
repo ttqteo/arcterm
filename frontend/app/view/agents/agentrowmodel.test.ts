@@ -59,18 +59,16 @@ describe("isFinishTransition", () => {
 });
 
 describe("agentRowMenuItems", () => {
-    it("always includes open, terminal, More with the two copies, a separator, and a plain Close", () => {
+    it("always includes open, terminal, Copy id, More with Copy name, a separator, and a plain Close", () => {
         const items = agentRowMenuItems({ hasDiff: false, hasMute: false });
         expect(items).toEqual([
             { key: "open", label: "Open" },
             { key: "terminal", label: "Open terminal" },
+            { key: "id", label: "Copy id" },
             {
                 key: "more",
                 label: "More",
-                items: [
-                    { key: "copy", label: "Copy name" },
-                    { key: "id", label: "Copy id" },
-                ],
+                items: [{ key: "copy", label: "Copy name" }],
             },
             { separator: true },
             { key: "close", label: "Close" },
@@ -94,10 +92,10 @@ describe("agentRowMenuItems", () => {
         const items = agentRowMenuItems({ hasDiff: false, hasMute: true });
         expect(items.some((i) => "key" in i && i.key === "mute" && i.label === "Move to background")).toBe(true);
     });
-    it("orders optional items diff -> mute between terminal and More", () => {
+    it("orders optional items diff -> mute between terminal and Copy id", () => {
         const items = agentRowMenuItems({ hasDiff: true, hasMute: true });
         const keys = items.map((i) => ("key" in i ? i.key : "sep"));
-        expect(keys).toEqual(["open", "terminal", "diff", "mute", "more", "sep", "close"]);
+        expect(keys).toEqual(["open", "terminal", "diff", "mute", "id", "more", "sep", "close"]);
     });
 });
 
