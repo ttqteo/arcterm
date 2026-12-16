@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A finished turn in Chat folds its tool lines and short updates into one "Worked for 3m 12s +225 −118" line over the
+  agent's final answer, and the files it changed sit as a light line under the answer. Click the line to open the turn
+  as it was; the turn still under way shows as before.
+
 ### Fixed
 
 - The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.

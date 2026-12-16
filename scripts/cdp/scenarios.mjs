@@ -92,6 +92,7 @@ import chatUnreadTurnsScenarios from "./scenarios-chat-unread-turns.mjs";
 import chatUnreadUnfocusedScenarios from "./scenarios-chat-unread-unfocused.mjs";
 import chatSwitchBackScenarios from "./scenarios-chat-switch-back.mjs";
 import chatStepsScenarios from "./scenarios-chat-steps.mjs";
+import chatCalmWorkScenarios from "./scenarios-chat-calm-work.mjs";
 import chatPairBlocksScenarios from "./scenarios-chat-pair-blocks.mjs";
 import chatSectionsScenarios from "./scenarios-chat-sections.mjs";
 import chatPairRelayScenarios from "./scenarios-chat-pair-relay.mjs";
@@ -47820,6 +47821,9 @@ const agentChat = {
                         return f == null ? null : { state: f.getAttribute("data-fold-state"), sentence: t("[data-fold-sentence]"), counts: t("[data-fold-counts]"), time: t("[data-fold-time]") };
                     })(),
                     fileChips: layer?.querySelectorAll("[data-chat-files], [data-chat-file]").length ?? null,
+                    // the finished turns that did tool work (the first and the third; the second is a reply alone) are each one
+                    // "Worked for" line, closed, over their answer
+                    turns: [...(layer?.querySelectorAll("[data-chat-turn-fold]") ?? [])].map((l) => ({ expanded: l.getAttribute("aria-expanded"), text: l.textContent.replace(/\\s+/g, " ").trim().slice(0, 60) })),
                     sentFrom: sent.map((s) => s.getAttribute("data-chat-from")),
                     sent: sent.map((s) => s.textContent.trim().slice(0, 100)),
                     launchAsBubble: [...(layer?.querySelectorAll("[data-chat-you]") ?? [])].some((e) => /You are the worker|Your instructions are in the file/.test(e.textContent)),
@@ -47827,11 +47831,13 @@ const agentChat = {
             })()`);
             await h.shot("cdp-shots/agent-chat-1-bubbles.png");
             rec(
-                "1a. a Claude cell opens in Chat: the control reads Chat | Terminal with Chat selected; your message is a bubble on the right, the agent's prose is a page column (step 31 reads its look), the stretch folds into the sentence Edited client.ts, read client.ts with its +/− counts and no time (its 6 s are under 10 s, Calm.dc.html), no file chip follows any stretch, the run's launch prompt and a pointer line are sent cards",
+                "1a. a Claude cell opens in Chat: the control reads Chat | Terminal with Chat selected; your message is a bubble on the right, the agent's prose is a page column (step 31 reads its look), the finished first and third turns are each one closed \"Worked for\" line over their answer, the first one's stretch (inside its fold) folds into the sentence Edited client.ts, read client.ts with its +/− counts and no time (its 6 s are under 10 s, Calm.dc.html), no file chip follows any stretch, the run's launch prompt and a pointer line are sent cards",
                 loaded &&
                     header1?.buttons?.map((b) => b.text).join("|") === "Chat|Terminal" &&
                     header1.buttons[0].pressed &&
                     bubbles.items === 6 &&
+                    bubbles.turns.length === 2 &&
+                    bubbles.turns.every((t) => t.expanded === "false" && t.text.startsWith("Worked")) &&
                     bubbles.you === AC_USER_TEXT &&
                     bubbles.youGap != null && bubbles.youGap >= -1 && bubbles.youGap <= 3 &&
                     bubbles.prose === AC_PROSE_1 &&
@@ -47849,6 +47855,15 @@ const agentChat = {
             // the fold's own stretch: a later stretch of one call draws its row with no fold, so a read across the layer
             // took those rows for this fold's
             const workA = `${foldA}?.closest("[data-chat-work]")`;
+            // the first turn is finished: it is one "Worked for" line over its answer, with this stretch inside it, out of sight.
+            // The line is pressed to draw the stretch, and pressed again once the stretch has been read
+            const lineA = `${acLayer(A)}?.querySelector("[data-chat-turn-fold]")`;
+            const stretchShown = `((${workA})?.getClientRects().length ?? 0) > 0`;
+            const turnShut1a2 = await h.ev(`(${lineA})?.getAttribute("aria-expanded") ?? null`);
+            const stretchHidden1a2 = !(await h.ev(stretchShown));
+            await h.ev(`${lineA}?.click()`);
+            const turnOpened = await polishWaitFor(h, stretchShown, AC_WAIT_MS);
+            await polishNap(450);
             await h.ev(`${foldA}?.click()`);
             const foldOpened = await polishWaitFor(h, `(${workA}?.querySelectorAll("[data-chat-step]").length ?? 0) === 2`, AC_WAIT_MS);
             await polishNap(450);
@@ -47872,14 +47887,18 @@ const agentChat = {
             await h.shot("cdp-shots/agent-chat-1-fold-open.png");
             await h.ev(`${foldA}?.click()`);
             const foldRefolded = await polishWaitFor(h, `!${workA}?.querySelector("[data-chat-step]")`, AC_WAIT_MS);
+            // the turn folded again, so the steps below see the conversation as before
+            await h.ev(`${lineA}?.click()`);
+            const turnRefolded = await polishWaitFor(h, `!(${stretchShown})`, AC_WAIT_MS);
             rec(
-                "1a2. a click opens the fold into a bordered box (radius 10px, 1px border) of two rows divided by a hairline, Read client.ts then Edited client.ts with its counts, each a muted verb and a chevron with no tool icon, under the same sentence with no caret in front; a second click folds it",
-                foldOpened && foldRefolded && foldOpen.expanded === "true" && foldOpen.sentence === "Edited client.ts, read client.ts" &&
+                "1a2. the first turn's closed \"Worked for\" line hides its stretch and a press on it draws the stretch; a click on the stretch's line then opens the fold into a bordered box (radius 10px, 1px border) of two rows divided by a hairline, Read client.ts then Edited client.ts with its counts, each a muted verb and a chevron with no tool icon, under the same sentence with no caret in front; a second click folds it, and a second press on the turn's line folds the turn",
+                turnShut1a2 === "false" && stretchHidden1a2 && turnOpened && turnRefolded &&
+                    foldOpened && foldRefolded && foldOpen.expanded === "true" && foldOpen.sentence === "Edited client.ts, read client.ts" &&
                     foldOpen.firstIsSentence && foldOpen.box?.radius === "10px" && acHairline(foldOpen.box.border) && acHairline(foldOpen.hairline) &&
                     JSON.stringify(foldOpen.verbs) === JSON.stringify(["Read", "Edited"]) &&
                     foldOpen.steps[0].includes("client.ts") && foldOpen.steps[1].includes("client.ts") &&
                     foldOpen.svgs.every((n) => n === 1),
-                { foldOpened, foldRefolded, foldOpen }
+                { turnShut1a2, stretchHidden1a2, turnOpened, turnRefolded, foldOpened, foldRefolded, foldOpen }
             );
             // a codex agent has no Chat: its terminal shows, and the control (if any) has no Chat option
             await showAgent(C);
@@ -47960,8 +47979,10 @@ const agentChat = {
                 return w == null ? null : {
                     words: w.querySelector(".shimmer-jarvis")?.textContent.trim() ?? null,
                     text: w.textContent.replace(/\\s+/g, " ").trim(),
-                    // the turn under way (the last one) has no card of its files yet: only the first turn's shows
+                    // the turn under way (the last one) has no line of its files yet and is not folded (no "Worked for" line of its own):
+                    // only the first turn's one-file line shows, and its fold line
                     cards: [...(${acLayer(A)}?.querySelectorAll("[data-chat-turn-files]") ?? [])].map((c) => c.getAttribute("data-chat-turn-files")),
+                    folds: ${acLayer(A)}?.querySelectorAll("[data-chat-turn-fold]").length ?? null,
                 };
             })()`);
             await h.shot("cdp-shots/agent-chat-4-working.png");
@@ -47991,9 +48012,10 @@ const agentChat = {
             const stopped = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.some((c) => c.command === "controllerinput" && c.data.input === "\\x1b")`, 3000);
             const afterStop = (await acInputs(h, blockA)).slice(stopsBefore);
             rec(
-                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way shows no card of its files (only the first turn's one-file card is drawn); Stop sends Esc",
+                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way is not folded and shows no line of its files (only the first turn's one-file line is drawn, and only its fold line: the one turn that finished); Stop sends Esc",
                 working && workingLine4?.words === "Working" && !workingLine4.text.includes(AC_ACTIVITY) &&
                     /^Working ?(?:\(.*\))?$/.test(workingLine4.text) && JSON.stringify(workingLine4.cards) === JSON.stringify(["1"]) &&
+                    workingLine4.folds === 1 &&
                     stopped && JSON.stringify(afterStop) === JSON.stringify(["\x1b"]),
                 { working, workingLine4, afterStop }
             );
@@ -48085,69 +48107,127 @@ const agentChat = {
             await polishWaitFor(h, `!${W5}?.querySelector("[data-chat-tools]")`, 3000);
 
             // 5c. a finished stretch of one described command is its box alone, the row reading its description (a line
-            // over it said the same words); each finished turn ends in the card of the files its edits changed, the first turn's one file as a row
-            // alone (no header, no See all), the last turn's two as Edited 2 files, a row each in the order first touched with
-            // its folder and its +N, then See all with the turn's totals
+            // over it said the same words), inside its turn's closed "Worked for" line; each finished turn that edited files ends in
+            // the light line of the files its edits changed (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md section 6): the
+            // first turn's one file as its name and counts (no ›), the last turn's two as Changed client.ts, retry-notes.md with the
+            // summed counts, whose › opens a row each in the order first touched with its folder and its +N, then See all
             // with the agent idle, so its last turn is finished; working again after, as the steps below expect
             const W5c = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-work]") ?? [])][2]`;
             await AC.setRoster(h, acRoster(ctx));
             const idle5c = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')`, AC_WAIT_MS);
             await polishNap(450);
             const turn5c = await h.ev(`(() => {
+                const layer = ${acLayer(A)};
                 const f = ${W5c}?.querySelector("[data-fold]");
-                const t = (el, sel) => el?.querySelector(sel)?.textContent.replace(/\\s+/g, " ").trim() ?? null;
-                const card = (n) => {
-                    const c = ${acLayer(A)}?.querySelector('[data-chat-turn-files="' + n + '"]');
+                const flat = (el) => el?.textContent.replace(/\\s+/g, " ").trim() ?? null;
+                const t = (el, sel) => flat(el?.querySelector(sel));
+                // the turn's answer comes before its line of files
+                const afterAnswer = (c, text) => {
+                    const p = [...(layer?.querySelectorAll("[data-chat-prose]") ?? [])].find((e) => e.textContent.includes(text));
+                    return p != null && (p.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+                };
+                // the light line of n files: no border or box, the names it gives and the totals, and whether its list is open
+                const line = (n, answer) => {
+                    const c = layer?.querySelector('[data-chat-turn-files="' + n + '"]');
                     if (c == null) return null;
                     const cs = getComputedStyle(c);
-                    const agent = c.closest("[data-chat-agent]");
                     return {
-                        head: t(c, "[data-chat-turn-files-head]"),
-                        rows: [...c.querySelectorAll("[data-chat-turn-file]")].map((r) => ({
-                            path: r.getAttribute("data-chat-turn-file"),
-                            name: t(r, "[data-chat-turn-file-name]"),
-                            folder: t(r, "[data-chat-turn-file-folder]"),
-                            counts: t(r, "[data-chat-turn-files-counts]"),
-                            button: r.tagName === "BUTTON",
-                        })),
-                        all: t(c, "[data-chat-turn-files-all]"),
-                        radius: cs.borderTopLeftRadius,
-                        border: cs.borderTopWidth,
-                        // it follows the turn's last part
-                        last: agent?.lastElementChild?.contains(c) ?? false,
+                        names: [...c.querySelectorAll("[data-chat-turn-files-name]")].map((e) => ({ path: e.getAttribute("data-chat-turn-files-name"), text: flat(e), button: e.tagName === "BUTTON" })),
+                        more: c.querySelector("[data-chat-turn-files-more]") != null,
+                        total: t(c, "[data-chat-turn-files-total]"),
+                        toggle: c.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
+                        list: c.querySelector("[data-chat-turn-files-list]") != null,
+                        borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
+                        afterAnswer: afterAnswer(c, answer),
                     };
                 };
+                // the last turn's folded line: the turns that did tool work are the first and the third
+                const folds = [...(layer?.querySelectorAll("[data-chat-turn-fold]") ?? [])];
+                const last = folds.at(-1) ?? null;
                 return {
                     fold: f == null ? null : { sentence: t(f, "[data-fold-sentence]"), counts: t(f, "[data-fold-counts]"), time: t(f, "[data-fold-time]"), state: f.getAttribute("data-fold-state") },
                     // a finished stretch of one call is its box alone, no line over it
                     single: ${W5c}?.hasAttribute("data-chat-work-single") ?? false,
                     rows: ${W5c}?.querySelectorAll("[data-chat-tools] [data-chat-step]").length ?? 0,
                     row: t(${W5c}, '[data-chat-step-chip="description"]'),
-                    one: card(1),
-                    two: card(2),
-                    cards: ${acLayer(A)}?.querySelectorAll("[data-chat-turn-files]").length ?? 0,
+                    // ... and it is inside its turn's closed fold, out of sight
+                    inFold: ${W5c}?.closest("[data-chat-folded]") != null,
+                    rects: ${W5c}?.getClientRects().length ?? null,
+                    turn: last == null ? null : {
+                        count: folds.length,
+                        expanded: last.getAttribute("aria-expanded"),
+                        text: flat(last),
+                        counts: t(last, "[data-worked-counts]"),
+                        failed: t(last, "[data-worked-failed]"),
+                        inWork: last.closest("[data-chat-work]") != null,
+                    },
+                    one: line(1, ${JSON.stringify(AC_PROSE_2)}),
+                    two: line(2, "The client retries, and the note says how."),
+                    cards: layer?.querySelectorAll("[data-chat-turn-files]").length ?? 0,
                 };
             })()`);
             await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')?.scrollIntoView({ block: "center" })`);
             await polishNap(250);
             await h.shot("cdp-shots/agent-chat-5c-turn-files.png");
+            // the › opens the two files as rows under the line; pressed again, it folds them
+            const toggle5c = `${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-toggle]')`;
+            const list5c = `${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-list]')`;
+            await h.ev(`${toggle5c}?.click()`);
+            const listUp5c = await polishWaitFor(h, `!!${list5c}`, AC_WAIT_MS);
+            await polishNap(450);
+            const rows5c = await h.ev(`(() => {
+                const c = ${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]');
+                const flat = (el) => el?.textContent.replace(/\\s+/g, " ").trim() ?? null;
+                const t = (el, sel) => flat(el?.querySelector(sel));
+                return {
+                    expanded: c?.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
+                    rows: [...(c?.querySelectorAll("[data-chat-turn-file]") ?? [])].map((r) => ({
+                        path: r.getAttribute("data-chat-turn-file"),
+                        name: t(r, "[data-chat-turn-file-name]"),
+                        folder: t(r, "[data-chat-turn-file-folder]"),
+                        counts: t(r, "[data-chat-turn-files-counts]"),
+                        button: r.tagName === "BUTTON",
+                    })),
+                    all: t(c, "[data-chat-turn-files-all]"),
+                    allButton: c?.querySelector("[data-chat-turn-files-all]")?.tagName === "BUTTON",
+                };
+            })()`);
+            await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')?.scrollIntoView({ block: "center" })`);
+            await polishNap(250);
+            await h.shot("cdp-shots/agent-chat-5c-turn-files-open.png");
+            await h.ev(`${toggle5c}?.click()`);
+            const listGone5c = await polishWaitFor(h, `!${list5c}`, AC_WAIT_MS);
             await AC.setRoster(h, acRoster(ctx, { state: "working", activity: AC_ACTIVITY, activeMs: 30_000, idleSince: undefined }));
-            const wantPaths5c = [ctx.files.edited, ctx.files.notes];
-            const sum5c = (turn5c.two?.rows ?? []).reduce((n, r) => n + Number(/^\+(\d+)/.exec(r.counts ?? "")?.[1] ?? NaN), 0);
+            // a path as the page holds it (a Windows one with backslashes) is compared as a slash path in lower case
+            const norm5c = (p) => (p ?? "").replace(/\\/g, "/").toLowerCase();
+            const wantPaths5c = [ctx.files.edited, ctx.files.notes].map(norm5c);
+            const COUNTS5c = /^\+\d+(\s*[−-]\d+)?$/;
+            const adds5c = (s) => Number(/^\+(\d+)/.exec(s ?? "")?.[1] ?? NaN);
+            const sum5c = (rows5c.rows ?? []).reduce((n, r) => n + adds5c(r.counts), 0);
+            const noBox5c = (l) => l.borders.every((b) => b === "0px");
+            // a name as the line writes it, without the comma that follows it
+            const nameOf5c = (n) => n.text.replace(/,\s*$/, "");
             rec(
-                "5c. the finished one-command stretch is its bordered box alone, with no folded line over it, its one row reading Checked the working tree after the edit; the first turn ends in a one-file card (client.ts, src/sync, +N, no header, no See all); the last turn ends in a card reading Edited 2 files, client.ts in src/sync then retry-notes.md in docs, each with its +N, then See all with the summed +N, in a 10px bordered box after the turn's last part",
+                "5c. the finished one-command stretch is its box alone, with no folded line over it, its one row reading Checked the working tree after the edit, inside its turn's closed fold; that turn is one closed \"Worked for\" line with its +N, no red and \"1 failed\", and the first turn ends in a light one-file line (client.ts and its +N, no ›, no border); the last turn ends in a light line reading Changed client.ts, retry-notes.md with the summed +N, no border, after its answer; its › opens client.ts in src/sync then retry-notes.md in docs, each with its +N, then See all, and folds them again",
                 idle5c && turn5c.fold === null && turn5c.single && turn5c.rows === 1 && turn5c.row === AC_STATUS_DESCRIPTION &&
+                    turn5c.inFold && turn5c.rects === 0 &&
+                    turn5c.turn?.count === 2 && turn5c.turn.expanded === "false" && !turn5c.turn.inWork && turn5c.turn.text.startsWith("Worked") &&
+                    COUNTS5c.test(turn5c.turn.counts ?? "") && (turn5c.turn.failed ?? "").includes("1 failed") &&
                     turn5c.cards === 2 &&
-                    turn5c.one?.head === null && turn5c.one.all === null && turn5c.one.rows.length === 1 &&
-                    turn5c.one.rows[0].path === ctx.files.edited && turn5c.one.rows[0].name === "client.ts" && turn5c.one.rows[0].folder === "src/sync" &&
-                    /^\+\d+(−\d+)?$/.test(turn5c.one.rows[0].counts ?? "") && turn5c.one.rows[0].button && turn5c.one.last &&
-                    turn5c.two?.head === "Edited 2 files" &&
-                    JSON.stringify(turn5c.two.rows.map((r) => r.path)) === JSON.stringify(wantPaths5c) &&
-                    JSON.stringify(turn5c.two.rows.map((r) => r.folder)) === JSON.stringify(["src/sync", "docs"]) &&
-                    turn5c.two.rows.every((r) => /^\+\d+(−\d+)?$/.test(r.counts ?? "") && r.button) &&
-                    new RegExp(`^See all ?\\+${sum5c}(−\\d+)?$`).test(turn5c.two.all ?? "") &&
-                    turn5c.two.radius === "10px" && acHairline(turn5c.two.border) && turn5c.two.last,
-                { idle5c, turn5c, sum5c }
+                    turn5c.one != null && turn5c.one.names.length === 1 && norm5c(turn5c.one.names[0].path) === wantPaths5c[0] &&
+                    nameOf5c(turn5c.one.names[0]) === "client.ts" && turn5c.one.names[0].button && !turn5c.one.more &&
+                    COUNTS5c.test(turn5c.one.total ?? "") && turn5c.one.toggle === null && !turn5c.one.list && noBox5c(turn5c.one) && turn5c.one.afterAnswer &&
+                    turn5c.two != null && JSON.stringify(turn5c.two.names.map((n) => norm5c(n.path))) === JSON.stringify(wantPaths5c) &&
+                    JSON.stringify(turn5c.two.names.map(nameOf5c)) === JSON.stringify(["client.ts", "retry-notes.md"]) && turn5c.two.names.every((n) => n.button) &&
+                    !turn5c.two.more && COUNTS5c.test(turn5c.two.total ?? "") && turn5c.two.toggle === "false" && !turn5c.two.list && noBox5c(turn5c.two) && turn5c.two.afterAnswer &&
+                    listUp5c && rows5c.expanded === "true" &&
+                    JSON.stringify(rows5c.rows.map((r) => norm5c(r.path))) === JSON.stringify(wantPaths5c) &&
+                    JSON.stringify(rows5c.rows.map((r) => r.name)) === JSON.stringify(["client.ts", "retry-notes.md"]) &&
+                    JSON.stringify(rows5c.rows.map((r) => r.folder)) === JSON.stringify(["src/sync", "docs"]) &&
+                    rows5c.rows.every((r) => COUNTS5c.test(r.counts ?? "") && r.button) &&
+                    (rows5c.all ?? "").startsWith("See all") && rows5c.allButton &&
+                    sum5c > 0 && adds5c(turn5c.two.total) === sum5c && listGone5c,
+                { idle5c, turn5c, listUp5c, rows5c, listGone5c, sum5c }
             );
 
             // 6. picking Terminal: the layer is gone, the xterm is the same element with focus, the rail has its Transcript
@@ -48679,6 +48759,9 @@ const agentChat = {
             // settled, and once the entry says working it draws running
             const subTool = (attr) => `!!(${AC_INTERIOR})?.querySelector("[${attr}]")`;
             const openSubWork = async (attr) => {
+                // a subagent's turn that is over is one closed "Worked for" line with its stretch inside it: the line draws the stretch
+                const pressed = await h.ev(`(() => { const l = [...((${AC_INTERIOR})?.querySelectorAll('[data-chat-turn-fold][aria-expanded="false"]') ?? [])].pop(); l?.click(); return !!l; })()`);
+                if (pressed) await polishNap(450);
                 if (!(await h.ev(subTool(attr)))) {
                     await h.ev(`[...((${AC_INTERIOR})?.querySelectorAll("[data-chat-work] [data-fold]") ?? [])].pop()?.click()`);
                 }
@@ -49029,8 +49112,14 @@ const agentChat = {
             await polishNap(250);
             await h.shot("cdp-shots/agent-chat-26-tool-running.png");
             await AC.setRoster(h, acRoster(ctx));
-            // the stretch is no longer the live one, so it may have folded; its pill opens it again
             await polishNap(500);
+            // the turn is over (it ends on that read), so it is one closed "Worked for" line with the reply and its code block
+            // inside it, out of sight: the line draws them, for the hover below
+            const retryProse = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-prose]") ?? [])].find((e) => e.textContent.includes("Here is the retry"))`;
+            await h.ev(`(() => { const l = [...(${acLayer(A)}?.querySelectorAll('[data-chat-turn-fold][aria-expanded="false"]') ?? [])].pop(); l?.click(); return !!l; })()`);
+            const retryUp = await polishWaitFor(h, `((${retryProse})?.getClientRects().length ?? 0) > 0`, 5000);
+            await polishNap(450);
+            // the stretch is no longer the live one, so it may have folded; its pill opens it again
             if (!(await h.ev(`!!${acLayer(A)}?.querySelector("[data-tool-settled]")`))) {
                 await h.ev(`${lastFold}?.click()`);
             }
@@ -49067,11 +49156,11 @@ const agentChat = {
             await h.shot("cdp-shots/agent-chat-26-copy.png");
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
             rec(
-                "26. a tool with no result while the agent works draws as running (Reading client.ts, a spinner at the row's end) in a stretch reading Reading client.ts with a spinner in front, and neutral once the agent is idle; hovering an agent bubble shows Copy; a fenced code block shows its Copy",
+                "26. a tool with no result while the agent works draws as running (Reading client.ts, a spinner at the row's end) in a stretch reading Reading client.ts with a spinner in front, and neutral once the agent is idle (the turn then folded under its \"Worked for\" line, which draws the reply again); hovering an agent bubble shows Copy; a fenced code block shows its Copy",
                 stretchUp && runningUp && /^Reading/.test(running26.text ?? "") && running26.settled === false && running26.fold === "Reading client.ts" &&
                     running26.lineSpinner && running26.lineSecondary && running26.rowSpinner &&
-                    settledUp && spot != null && idleOpacity === "0" && hovered && code26.found && code26.shown && code26.button,
-                { stretchUp, runningUp, running26, settledUp, idleOpacity, hovered, code26 }
+                    retryUp && settledUp && spot != null && idleOpacity === "0" && hovered && code26.found && code26.shown && code26.button,
+                { stretchUp, runningUp, running26, retryUp, settledUp, idleOpacity, hovered, code26 }
             );
 
             // 27. the prompt of the turn at the top of the chat stays pinned there: above the first prompt there is no bar, with
@@ -49390,21 +49479,25 @@ const agentChat = {
                 const layer = ${acLayer(A)};
                 const conv = layer?.querySelector("[data-chat-conversation]")?.getBoundingClientRect();
                 const proses = [...(layer?.querySelectorAll("[data-chat-prose]") ?? [])];
+                // a reply folded away under its turn's "Worked for" line has no rect: the ones drawn (the answers, and the replies of
+                // a turn whose line was pressed) are the ones whose edge is measured
+                const drawn = proses.filter((p) => p.getClientRects().length > 0);
                 const bgs = proses.map((p) => getComputedStyle(p).backgroundColor);
                 return {
                     count: proses.length,
+                    drawn: drawn.length,
                     bgs: [...new Set(bgs)],
                     transparent: bgs.every((c) => c === "rgba(0, 0, 0, 0)" || c === "transparent"),
                     avatars: layer?.querySelectorAll('[data-chat-agent] > [aria-hidden="true"]').length ?? -1,
-                    flush: !!conv && proses.every((p) => Math.abs(p.getBoundingClientRect().left - conv.left) <= 1),
+                    flush: !!conv && drawn.every((p) => Math.abs(p.getBoundingClientRect().left - conv.left) <= 1),
                 };
             })()`);
-            await h.ev(`${acLayer(A)}?.querySelector("[data-chat-prose]")?.scrollIntoView({ block: "center" })`);
+            await h.ev(`[...(${acLayer(A)}?.querySelectorAll("[data-chat-prose]") ?? [])].find((p) => p.getClientRects().length > 0)?.scrollIntoView({ block: "center" })`);
             await polishNap(250);
             await h.shot("cdp-shots/agent-chat-31-prose.png");
             rec(
-                "31. the agent's prose has no fill behind it, no avatar beside it, and starts at the conversation's left edge",
-                prose31.count >= 2 && prose31.transparent && prose31.avatars === 0 && prose31.flush,
+                "31. the agent's prose has no fill behind it, no avatar beside it, and the replies that are drawn (not folded under a turn's \"Worked for\" line) start at the conversation's left edge",
+                prose31.count >= 2 && prose31.drawn >= 2 && prose31.transparent && prose31.avatars === 0 && prose31.flush,
                 prose31
             );
 
@@ -49615,6 +49708,10 @@ const agentChat = {
             await showAgent(A);
             await polishWaitFor(h, `!!${acBox(A)} && ${acLayer(A)}?.hasAttribute("data-chat-leaving") === false`, AC_WAIT_MS);
             await acClear(h, acBox(A));
+            // the finished turns are each one closed "Worked for" line over their answer, which leaves less than a screen to scroll:
+            // the lines are pressed, so the conversation is as long as it is for a reader who has opened them
+            await h.ev(`[...(${acLayer(A)}?.querySelectorAll('[data-chat-turn-fold][aria-expanded="false"]') ?? [])].forEach((l) => l.click())`);
+            await polishNap(500);
             const gap36 = `(() => { const sc = ${acScroller(A)}; return sc ? sc.scrollHeight - sc.scrollTop - sc.clientHeight : null; })()`;
             const tall36 = await polishWaitFor(
                 h,
@@ -49645,7 +49742,7 @@ const agentChat = {
             })()`);
             await h.shot("cdp-shots/agent-chat-36-send-scrolls.png");
             rec(
-                "36. with the chat scrolled up to its top, sending a message from the box scrolls the chat to its end (within 40 px of it) and the message's pending bubble lies inside the scroller",
+                "36. with the chat scrolled up to its top (the finished turns opened first, so there is more than a screen to scroll), sending a message from the box scrolls the chat to its end (within 40 px of it) and the message's pending bubble lies inside the scroller",
                 tall36 && away36 && scrolledUp36 > 200 && pendingUp36 && atEnd36 && geo36.inside,
                 { tall36, away36, scrolledUp36, pendingUp36, atEnd36, geo36 }
             );
@@ -56711,8 +56808,11 @@ const chatCanvasPeek = {
             const seen = await h.ev(`(() => {
                 const c = ${card};
                 if (!c) return null;
-                const files = c.closest("[data-chat-agent]")?.querySelector("[data-chat-turn-files]");
+                // the turn's light line of the files it edited (the Chat's only one: the fixture has one turn); it may sit outside the
+                // agent's row, so it is looked for in the whole Chat
+                const files = c.closest("[data-agent-chat]")?.querySelector("[data-chat-turn-files]");
                 return {
+                    filesLine: files?.getAttribute("data-chat-turn-files") ?? null,
                     topic: c.getAttribute("data-chat-canvaspeek"),
                     tiles: [...c.querySelectorAll("[data-chat-canvaspeek-tile]")].map((t) => t.getAttribute("data-chat-canvaspeek-tile")),
                     titles: [...c.querySelectorAll("[data-chat-canvaspeek-tile]")].map((t) => t.textContent.trim()),
@@ -56722,9 +56822,10 @@ const chatCanvasPeek = {
             })()`);
             await h.shot("cdp-shots/chat-canvas-peek-card.png");
             rec(
-                "1. the turn ends in a Canvas card over its Edited files card: the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
+                "1. the turn ends in a Canvas card over the light line of the 3 files it edited (Changed …, no box): the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
                 shown &&
                     drawn &&
+                    seen?.filesLine === "3" &&
                     seen?.topic === CPK_TOPIC &&
                     JSON.stringify(seen?.tiles) === JSON.stringify(["Main.dc.html", "Panel.dc.html"]) &&
                     seen?.titles?.[0]?.startsWith("Wide window") &&
@@ -82056,6 +82157,7 @@ export const SCENARIOS = [
     ...chatUnreadUnfocusedScenarios(RT_KIT),
     ...chatSwitchBackScenarios(RT_KIT),
     ...chatStepsScenarios(RT_KIT),
+    ...chatCalmWorkScenarios(RT_KIT),
     ...chatPairBlocksScenarios(RT_KIT),
     ...chatJudgeCardScenarios(RT_KIT),
     ...chatPairRelayScenarios(RT_KIT),
