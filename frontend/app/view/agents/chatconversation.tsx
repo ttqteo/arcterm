@@ -1297,8 +1297,10 @@ function openedFor(opened: ReadonlyMap<string, boolean>, itemKey: string): strin
     return out;
 }
 
-// how many frames a quote jump waits for the fold it opened to draw its passage
-const QUOTE_FOLD_FRAMES = 20;
+// how long a quote jump waits for the passage of a closed fold to be drawn, by the clock and not by frames. It outlasts the
+// springs of a fold that is opening (about 520 to 640 ms for a member of 40 to 200 px, MOTION.spring), whose members that
+// wait hidden are drawn only when the last one is over (chatfoldrun.ts waitFold), at any frame rate: 20 frames were 333 ms
+const QUOTE_FOLD_MS = 1000;
 
 // where a chunk's work begins: the message that moved the agent to it (the Initiative tab's Work on this) carries the
 // chunk, and the rule across the column says which one the turns below are for
@@ -2471,7 +2473,8 @@ export function ChatConversation({
         }
         // a fold that hides the passage is opened, and the passage looked for again once the turn has grown
         let opens = 0;
-        let waits = 0;
+        // when the wait for a closed fold to draw the passage ends (null: not waiting yet)
+        let waitUntil: number | null = null;
         const go = () => {
             quoteFrame.current = 0;
             const range = rangeOfProbe(el, quoteJump.probe);
@@ -2486,21 +2489,24 @@ export function ChatConversation({
                 return;
             }
             // The passage is in a member of a folded turn that is closed (it has no box to scroll to): the fold opens, and
-            // stays open as a press would leave it (the spec's decision 15), and the passage is looked for again on the
-            // next frame, once the turn has drawn it. It opens at once: the passage is centred where it will stay, not
-            // where a spring has got to.
+            // stays open as a press would leave it (the spec's decision 15), and the passage is looked for again on each
+            // frame, for up to QUOTE_FOLD_MS, until the turn has drawn it. A fold the jump opens draws at once: the passage
+            // is centred where it will stay, not where a spring has got to. A fold the person had pressed open is already
+            // on its spring, its members that wait not drawn yet: the jump leaves it to its motion and waits for it.
             const closed = closedFoldAt(range);
             if (closed != null) {
                 const fold = chatFolds.folds.find((f) => f.key === closed);
-                if (fold == null || waits >= QUOTE_FOLD_FRAMES) {
+                if (fold == null || (waitUntil != null && performance.now() >= waitUntil)) {
                     quoteOpensFold.current = false;
                     return;
                 }
-                if (waits === 0) {
-                    quoteOpensFold.current = true;
-                    openTurnFold(foldScope, foldStoreKey(fold, offsetRef.current));
+                if (waitUntil == null) {
+                    waitUntil = performance.now() + QUOTE_FOLD_MS;
+                    if (!isOpen(fold)) {
+                        quoteOpensFold.current = true;
+                        openTurnFold(foldScope, foldStoreKey(fold, offsetRef.current));
+                    }
                 }
-                waits++;
                 quoteFrame.current = requestAnimationFrame(go);
                 return;
             }
