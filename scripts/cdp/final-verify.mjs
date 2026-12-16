@@ -33,9 +33,10 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { pickMainTarget } from "./attach.mjs";
 import { devRoots, killTree, startWatchdog, stopDevTree } from "./devtree.mjs";
 import { MIN_DRAW_FPS } from "./drawrate.mjs";
-import { SHOTS_DIR, copyRunShots, finalManifest, publishShots, writeFinalManifest } from "./finalshots.mjs";
+import { SHOTS_DIR, clearRunShots, copyRunShots, finalManifest, freshShots, publishShots, writeFinalManifest } from "./finalshots.mjs";
 import { EXIT_NOT_DRAWING, EXIT_UNVERIFIED, makeRunReporter, unknownScenarios } from "./report.mjs";
 // verify.mjs writes its shots, contact sheet and shots.json under SHOTS_DIR, relative to the tree it runs in
 export { EXIT_UNVERIFIED, copyRunShots, finalManifest, killTree, writeFinalManifest };
@@ -257,10 +258,12 @@ export async function inUse(port) {
     return hits.some(Boolean);
 }
 
+// the app answers once its main page is listed, the page verify.mjs attaches to. CDP answers a moment before WebView2
+// lists that page, and verify.mjs attaching in that moment threw "no arcterm page" (run e690b339's Final round 2)
 async function answers(port) {
     try {
-        const res = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
-        return res.ok;
+        const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+        return res.ok && pickMainTarget(await res.json()) !== undefined;
     } catch {
         return false;
     }
@@ -525,7 +528,11 @@ async function main() {
                     ? `dev app did not answer on :${port}`
                     : `dev app exited with code ${dev.exitCode} before answering on :${port}`) + (said ? `: ${said}` : "");
         } else {
+            clearRunShots(SHOTS_DIR);
+            // a second back, for a file system that stamps times coarsely; the folder was emptied just above
+            const verifyStart = Date.now() - 1000;
             code = await runVerify(port, scenarios, store, runId, command, out);
+            const fresh = freshShots(SHOTS_DIR, verifyStart);
             // its reason line is printed already, but the store cleanup below may print after it; say it again last
             if (code === EXIT_UNVERIFIED) reason = `the dev app's code on :${vitePort} did not start, so no scenario ran`;
             if (code === EXIT_NOT_DRAWING) {
@@ -539,7 +546,13 @@ async function main() {
                     reason = `${hostOnly.join(", ")} need the Tauri host, which the browser app on ${process.platform} has not: run them on Windows`;
                 }
             }
-            if (existsSync(SHOTS_DIR)) publishShots(SHOTS_DIR, out);
+            if (!fresh && code !== 0 && !reason) {
+                // verify.mjs ended before it wrote a manifest (it threw on attach, say): it judged no scenario, so this
+                // is no failure a fix round could fix, and what the folder held is not this run's
+                reason = `verify.mjs ended (exit ${code}) before it ran a scenario; its error is above`;
+                code = EXIT_UNVERIFIED;
+            }
+            if (fresh) publishShots(SHOTS_DIR, out);
         }
     } finally {
         stop();
