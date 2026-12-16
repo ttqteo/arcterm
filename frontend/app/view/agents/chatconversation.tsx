@@ -148,7 +148,6 @@ import { liveTexts, withLiveReply, type LiveReply } from "./chatlive";
 import { withLostBash, type LostBash } from "./chatlostbash";
 import {
     CHAT_EARLIER_TURNS,
-    CHAT_RENDER_STEP,
     agentWentOn,
     chatItems,
     earlierTurnStart,
@@ -200,6 +199,7 @@ import { ChatTurnFiles } from "./chatturnfiles";
 import { useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
+import { drawnCount, entryKey, itemHolding, keyIndex, openWindow, windowOnItems } from "./chatwindow";
 import { CommandBadge } from "./commandbadge";
 import { CommandOutput, ShellCommand } from "./commandtext";
 import { CouncilText } from "./councilchat";
@@ -234,7 +234,6 @@ import {
     keepTranscriptPlace,
     layoutPerScreenPx,
     transcriptPlace,
-    type PlaceAnchor,
 } from "./transcriptplace";
 import { markTurnsUnread, noteUnreadOpenedAt, takeUnreadOpen, unreadOpenedAt } from "./unreadagentsstore";
 import { chatTurns, returnsToKeptPlace, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
@@ -255,28 +254,6 @@ export const CHAT_PROSE = [
 ].join(" ");
 // the same one step down the ink ramp (DESIGN.md's contrast steps), for the replies of a folded turn that was opened
 const PROSE_MUTED = CHAT_PROSE.replace("text-ink-hi", "text-secondary");
-
-// the entry index an item's key starts with ("agent:12" → 12): the key transcriptplace.ts keeps a place under, the same
-// number CompactTranscript keeps for the item starting at that entry, so a place survives the switch between the two
-function keyIndex(key: string): number {
-    return Number(key.slice(key.indexOf(":") + 1));
-}
-
-// The index of the last item starting at or before the entry at `entry`, -1 when none does. The link to a side chat
-// (chatbtwlink.ts) starts at no entry of the transcript: it is passed over, and never the item that holds one.
-function itemHolding(items: readonly ChatItem[], entry: number): number {
-    let at = -1;
-    for (let i = 0; i < items.length; i++) {
-        if (isBtwLink(items[i])) {
-            continue;
-        }
-        if (!(keyIndex(items[i].key) <= entry)) {
-            break;
-        }
-        at = i;
-    }
-    return at;
-}
 
 // The /btw chats whose links Chat draws. A chat changes with every step of its answer and its link only when it starts, so
 // the array it had stands while the links are the same: the conversation is not rebuilt for each step of an answer.
@@ -1895,57 +1872,22 @@ export function ChatConversation({
         }
         return placeTrailingRuns(placed.trailing, endedMessages, { endOf, times: itemTimes(stored) });
     }, [placed, endedMessages, convRuns, stored]);
-    // How many of the last items are drawn. Entries arriving at the end are drawn on top of it, so the first drawn item
-    // stays put while the agent works; of the entries the caller put in front (onLoadEarlier), CHAT_EARLIER_TURNS turns
-    // are drawn once asked for. `exact` once the reader chose how far up it is drawn (Show earlier, or a mount drawing
-    // back to where they drew it, `reach` while that item is above the lines read): from then on the window is no longer
-    // at least CHAT_RENDER_STEP items, so a step draws its turns and no more
+    // How many of the last items are drawn (chatwindow.ts holds the rules). Entries arriving at the end are drawn on top
+    // of it, so the first drawn item stays put while the agent works; of the entries the caller put in front
+    // (onLoadEarlier: `keyOffset` moves), CHAT_EARLIER_TURNS turns are drawn once asked for. `exact` once the reader
+    // chose how far up it is drawn (Show earlier, or a mount drawing back to where they drew it, `reach` while that item
+    // is above the lines read): from then on the window is no longer at least CHAT_RENDER_STEP items, so a step draws
+    // its turns and no more
     const isTurn = (item: ChatItem) =>
         item.kind === "you" && !("command" in item) && !answers.has(item.key) && !endedMessages.has(item.key);
-    const [win, setWin] = useState(() => {
-        const base = {
-            shown: CHAT_RENDER_STEP,
-            len: items.length,
-            head: entries[0],
-            asked: false,
-            exact: false,
-            reach: undefined as PlaceAnchor | undefined,
-        };
-        const kept = placeId != null ? drawnFrom(placeId) : undefined;
-        if (kept == null) {
-            return base;
-        }
-        const entry = anchorIndex(entries, kept);
-        return entry < 0
-            ? { ...base, reach: kept }
-            : { ...base, shown: items.length - Math.max(0, itemHolding(items, entry)), exact: true };
-    });
-    if (win.len !== items.length || win.head !== entries[0]) {
-        const drawn = Math.min(win.shown, win.len);
-        // the first load (nothing drawn before) starts at a step, like a mount with the entries already there
-        let shown =
-            win.len === 0
-                ? CHAT_RENDER_STEP
-                : win.head === entries[0]
-                  ? drawn + Math.max(0, items.length - win.len)
-                  : win.asked
-                    ? items.length - (earlierTurnStart(items, items.length - drawn, CHAT_EARLIER_TURNS, isTurn) ?? 0)
-                    : drawn;
-        let { exact, reach } = win;
-        const entry = reach != null ? anchorIndex(entries, reach) : -1;
-        if (entry >= 0) {
-            shown = Math.max(shown, items.length - Math.max(0, itemHolding(items, entry)));
-            exact = true;
-            reach = undefined;
-        }
-        // an ask outlasts entries arriving at the end while its lines are read (a working agent writes every few seconds)
-        const asked = win.asked && win.head === entries[0];
-        setWin({ shown, len: items.length, head: entries[0], asked, exact, reach });
-    }
-    const windowed = shownItems(
-        items,
-        win.exact ? win.shown : Math.max(win.shown, Math.min(CHAT_RENDER_STEP, items.length))
+    const [win, setWin] = useState(() =>
+        openWindow(items, entries, keyOffset, placeId != null ? drawnFrom(placeId) : undefined)
     );
+    const fitted = windowOnItems(win, items, entries, keyOffset, isTurn);
+    if (fitted !== win) {
+        setWin(fitted);
+    }
+    const windowed = shownItems(items, drawnCount(win, items.length));
     const hidden = items.length - windowed.length;
     // a folded judge round's rows are not drawn: what they would pin, list or open goes with them
     const visible = roundFold.hidden.size === 0 ? windowed : windowed.filter((item) => !roundFold.hidden.has(item.key));
@@ -2148,8 +2090,9 @@ export function ChatConversation({
               );
           })()
         : undefined;
-    // the scroll before "Show earlier" drew items in front, and the item that was first then
-    const heightBeforeGrow = useRef<{ top: number; height: number; first: string | undefined } | null>(null);
+    // the scroll before "Show earlier" drew items in front, and the entry that was first then (entryKey: its index less
+    // keyOffset, which names it across the load; the raw key of an item drawn from a prompt is "you:0" before and after)
+    const heightBeforeGrow = useRef<{ top: number; height: number; first: number | undefined } | null>(null);
     const placedFor = useRef<string | undefined>(undefined); // the placeId whose kept place was looked up
     const live = useRef(drawnVisible);
     live.current = drawnVisible;
@@ -2160,10 +2103,14 @@ export function ChatConversation({
     const toggle = (key: string, shown: boolean) =>
         setOpened((prev) => new Map(prev).set(key, !shown));
 
+    // the entry the first visible item starts at, by its name across loads in front; a link to a side chat starts at none
+    const firstVisible = visible.find((it) => !isBtwLink(it))?.key;
+    const firstEntry = firstVisible != null ? entryKey(firstVisible, keyOffset) : undefined;
+
     const showEarlier = () => {
         const scroller = scrollParent(rootRef.current);
         heightBeforeGrow.current = scroller
-            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: visible[0]?.key }
+            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstEntry }
             : null;
         // the turns are counted above the first item drawn; fewer loaded there, earlier lines are read first
         const start = earlierTurnStart(items, hidden, CHAT_EARLIER_TURNS, isTurn);
@@ -2178,26 +2125,28 @@ export function ChatConversation({
     };
 
     // items drawn in front push what the reader is looking at down by their height: scroll by it, so it stays put. Only
-    // once the first drawn item changed, so entries arriving at the end after a load that gave nothing move nothing
+    // once the first drawn entry changed, so entries arriving at the end after a load that gave nothing move nothing
     const firstKey = visible[0]?.key;
     useLayoutEffect(() => {
         const before = heightBeforeGrow.current;
         const scroller = scrollParent(rootRef.current);
-        if (before == null || scroller == null || before.first === firstKey) {
+        if (before == null || scroller == null || before.first === firstEntry) {
             return;
         }
         heightBeforeGrow.current = null;
         scroller.scrollTop = before.top + (scroller.scrollHeight - before.height);
-    }, [firstKey]);
+    }, [firstEntry]);
 
     // How far up the reader drew it, which a mount again draws back to (transcriptplace.ts drawnFrom): kept only once
-    // they chose it, so a Chat they never drew further up opens on its default part
+    // they chose it, so a Chat they never drew further up opens on its default part. The effect runs when the first drawn
+    // entry changes, named across loads in front (entryKey): a window loaded from a prompt starts at "you:0" every time
     const drawnFirst = windowed.find((it) => !isBtwLink(it))?.key;
+    const drawnEntry = drawnFirst != null ? entryKey(drawnFirst, keyOffset) : undefined;
     useEffect(() => {
         if (placeId != null && win.exact && win.reach == null && drawnFirst != null) {
             keepDrawnFrom(placeId, anchorOf(entries, keyIndex(drawnFirst)));
         }
-    }, [placeId, win.exact, win.reach, drawnFirst]);
+    }, [placeId, win.exact, win.reach, drawnEntry]);
     // Drawing back to it while its item is above the lines read: earlier lines are read (after the fill that follows the
     // first read) until it is in, and the scroll is noted at each commit meanwhile, so what is in view stays put when the
     // items are drawn in front of it (the effect above). With the start reached and the item not found (the file was
@@ -2208,7 +2157,7 @@ export function ChatConversation({
         }
         const scroller = scrollParent(rootRef.current);
         heightBeforeGrow.current = scroller
-            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstKey }
+            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstEntry }
             : null;
     });
     useEffect(() => {

@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Chat keeps the turns you drew with Show earlier: back on the agent they are all drawn again, a new turn no longer drops one from the top, and each press leaves the turn you were reading where it was.
+
 ## 1.18.35 — 2026-12-16
 
 ### Changed
