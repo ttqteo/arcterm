@@ -259,12 +259,15 @@ export default function (kit) {
                         const before = await h.ev(seen(id));
                         const question = before.firstQuestion;
                         const topBefore = await h.ev(topOf(id, question));
+                        // the log is reset here, so each press's detail lists the scroller's own writes (as step 3 records them)
+                        await h.ev(RECORD);
                         await h.ev(`${layerOf(id)}.querySelector("[data-chat-earlier]")?.click() ?? null`);
                         await until(`s.questions > ${before.questions}`);
                         await polishNap(600);
                         const after = await h.ev(seen(id));
                         const topAfter = await h.ev(topOf(id, question));
-                        presses.push({ press: p, question, before: before.questions, after: after.questions, topBefore, topAfter });
+                        const log = await h.ev("window.__switchBackLog.slice(-40)");
+                        presses.push({ press: p, question, before: before.questions, after: after.questions, topBefore, topAfter, log });
                     }
                     await h.shot("cdp-shots/chat-switch-back-4-show-earlier.png");
                     rec(

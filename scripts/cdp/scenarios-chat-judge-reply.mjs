@@ -484,6 +484,10 @@ export default function (kit) {
                         return row != null;
                     })()`);
                     await polishNap(600);
+                    // the band is read once it shows a root, up to 5 s: a Final under load drew frames 1.2–1.6 s apart, and the
+                    // band read 600 ms after the scroll was the frame before it (run 7d966e4f, round 1). A band that never shows
+                    // a root still fails the step below: `shown.root` stays null
+                    await polishWaitFor(h, `!!${LAYER}?.querySelector("[data-pinned-prompt] [data-prompt-round-root]")`, 5_000);
                     const band = () =>
                         h.ev(`(() => {
                             const b = ${LAYER}?.querySelector("[data-pinned-prompt]");
@@ -567,6 +571,9 @@ export default function (kit) {
                             return true;
                         })()`);
                         await polishNap(600);
+                        // read once the band shows a root, up to 5 s, as in session-root above: this step read the band 600 ms after
+                        // the scroll in round 1's Final and got the frame before it ("Pick the pilot cases. 3/6", no root)
+                        await polishWaitFor(h, `!!${LAYER}?.querySelector("[data-pinned-prompt] [data-prompt-round-root]")`, 5_000);
                         const shown = await h.ev(`(() => {
                             const b = ${LAYER}?.querySelector("[data-pinned-prompt]");
                             const r = b?.querySelector("[data-prompt-round-root]");
