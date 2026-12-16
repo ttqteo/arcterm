@@ -54,6 +54,13 @@ export function toggleRunCollapsed(runId: string): void {
     globalStore.set(treeFoldsAtom, (f) => ({ ...f, collapsed: toggled(f.collapsed, runId) }));
 }
 
+// folds or unfolds the orchestrator runs nested under a conductor's row, by the conductor's tab id: the same set that
+// holds a folded run by its run id (ConductorFold.open)
+export function toggleConductorRunsCollapsed(tabId: string): void {
+    globalStore.set(treeFoldsAtom, (f) => ({ ...f, collapsed: toggled(f.collapsed, tabId) }));
+}
+
+// opens any key of `collapsed`: a run's id, or a conductor's tab id for its fold of the runs under it
 export function openRunFold(runId: string): void {
     globalStore.set(treeFoldsAtom, (f) => {
         if (!f.collapsed.has(runId)) {

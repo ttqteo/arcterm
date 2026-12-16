@@ -40,8 +40,10 @@ export type BugReportBoxState = { kind: "closed" } | { kind: "capturing" } | Bug
 
 export const BOX_WIDTH = 380;
 const EDGE_MARGIN = 8;
-/** with no bug button on screen (the Float ledge has none), the box hangs this far from the window's right edge */
+/** with no app bar on screen (Float has none), the box hangs this far from the window's right edge */
 const FALLBACK_RIGHT = 88;
+/** between the app bar's bottom and the box under it */
+const BAR_GAP = 6;
 
 /** Send needs a non-space character, and is off while a save is in flight (so a second Ctrl+Enter sends nothing). */
 export function canSend(text: string, sending: boolean): boolean {
@@ -109,14 +111,21 @@ export function agentInFocus(
     return hit == null ? null : { id: hit.id, name: hit.name };
 }
 
-/** The box's distance from the window's right edge: its right edge lines up with the button's, and the box stays whole
- *  on a narrow window. `buttonRight` is the button's right edge in window px, null when no button is on screen. */
-export function anchorRight(buttonRight: number | null, innerWidth: number): number {
-    if (buttonRight == null) {
+/** The box's distance from the window's right edge: its right edge lines up with its anchor's (the app bar's right end),
+ *  and the box stays whole on a narrow window. `anchorRightEdge` is the anchor's right edge in window px, null when no
+ *  anchor is on screen. */
+export function anchorRight(anchorRightEdge: number | null, innerWidth: number): number {
+    if (anchorRightEdge == null) {
         return FALLBACK_RIGHT;
     }
     const widest = Math.max(EDGE_MARGIN, innerWidth - BOX_WIDTH - EDGE_MARGIN);
-    return Math.min(widest, Math.max(EDGE_MARGIN, innerWidth - buttonRight));
+    return Math.min(widest, Math.max(EDGE_MARGIN, innerWidth - anchorRightEdge));
+}
+
+/** The box's top, in window px: just under its anchor's bottom edge (the app bar's), null when no anchor is on screen
+ *  (the box then sits above the window's bottom edge instead). */
+export function anchorTop(anchorBottomEdge: number | null): number | null {
+    return anchorBottomEdge == null ? null : anchorBottomEdge + BAR_GAP;
 }
 
 /** A drag shorter than this either way, in CSS px, is a click and frames nothing. */

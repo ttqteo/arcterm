@@ -490,9 +490,10 @@ const PANEL_MARGIN = 8; // the nearest it comes to the window's edge
  *  its name column narrower. */
 export const PANEL_MAX_WIDTH = `calc(100vw - ${2 * PANEL_MARGIN}px)`;
 
-/** Where the panel hangs: its right edge on its opener's right edge, above an opener in the window's lower half (the
- * footer) and below one in the upper half, kept inside the window. No opener (opened from code) keeps the footer's
- * right end. */
+/** Where the panel hangs: its right edge on its opener's right edge, above an opener in the window's lower half and below
+ * one in the upper half (the app bar's), kept inside the window. No opener is the bottom-right corner, by Float's ledge:
+ * usePanelPlacement hands the app bar's right end for a panel opened from code, so only a window with no app bar (Float)
+ * reaches it. */
 export function panelPlacement(opener: Box | null, view: { width: number; height: number }): Placement {
     if (opener == null) {
         return { right: 16, bottom: 42, origin: "bottom right" };

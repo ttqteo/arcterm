@@ -128,6 +128,9 @@ describe("buildExtraItems", () => {
         showJarvis: vi.fn(),
         openUsage: vi.fn(),
         openJobs: vi.fn(),
+        openServers: vi.fn(),
+        version: "1.18.36" as string | null,
+        openAbout: vi.fn(),
     });
 
     it("offers the chordless modals and one drill row each for themes and open brainstorms", () => {
@@ -139,8 +142,10 @@ describe("buildExtraItems", () => {
             ["cmd:reload-window", undefined],
             ["cmd:usage-ram", undefined],
             ["cmd:jobs", undefined],
+            ["cmd:servers", undefined],
             ["cmd:theme", "theme"],
             ["cmd:resume-brainstorm", "brainstorm"],
+            ["cmd:about", undefined],
         ]);
         expect(items.find((i) => i.key === "cmd:resume-brainstorm")).toMatchObject({
             title: "Resume brainstorm…",
@@ -192,6 +197,34 @@ describe("buildExtraItems", () => {
         expect(d.openJobs).not.toHaveBeenCalled();
         jobs?.run();
         expect(d.openJobs).toHaveBeenCalledTimes(1);
+    });
+    it("opens the Servers popover from Servers, a row with no chord, and touches no other panel", () => {
+        const d = deps();
+        const item = buildExtraItems(d).find((i) => i.key === "cmd:servers");
+        expect(item).toMatchObject({ title: "Servers", group: "Global" });
+        expect(item?.keys).toBeUndefined();
+        expect(item?.drill).toBeUndefined();
+        item?.run();
+        expect(d.openServers).toHaveBeenCalledTimes(1);
+        expect(d.openUsage).not.toHaveBeenCalled();
+        expect(d.openJobs).not.toHaveBeenCalled();
+    });
+    it("lists About arcterm under Help with the version in its meta, and it opens What's new", () => {
+        const d = deps();
+        const item = buildExtraItems(d).find((i) => i.key === "cmd:about");
+        expect(item).toMatchObject({ title: "About arcterm", group: "Help", meta: "v1.18.36" });
+        expect(item?.keys).toBeUndefined();
+        item?.run();
+        expect(d.openAbout).toHaveBeenCalledTimes(1);
+    });
+    it("gives About arcterm no meta while the version is unknown, and the row still opens What's new", () => {
+        const d = { ...deps(), version: null };
+        const item = buildExtraItems(d).find((i) => i.key === "cmd:about");
+        expect(item?.title).toBe("About arcterm");
+        expect(item?.meta).toBeUndefined();
+        expect(item).not.toHaveProperty("meta");
+        item?.run();
+        expect(d.openAbout).toHaveBeenCalledTimes(1);
     });
     it("opens the tool picker from Open a tool…", () => {
         const d = deps();

@@ -35,6 +35,7 @@ import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ArrowRight, ChevronRight, CircleAlert, Ellipsis, Moon, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { sendDagAction } from "../orchestrate/dagsend";
 import { confirmCloseAgents, confirmCloseSession } from "./agentactions";
 import type { AgentsViewModel } from "./agents";
 import { sleepWithConfirm, wakeAgent, wakeErrorToast } from "./agentsleep";
@@ -138,7 +139,7 @@ function rerunOnSonnet(row: ConsumerRow): void {
                         { ...base, action: "stop" },
                         { timeout: STOP_TIMEOUT_MS }
                     );
-                    await RpcApi.DagActionCommand(TabRpcClient, { ...base, action: "escalate", model: "sonnet" });
+                    await sendDagAction({ ...base, action: "escalate", model: "sonnet" });
                     pushToast({
                         title: `Worker ${dag.taskid} re-runs on Sonnet`,
                         message: "Its task starts over with a fresh worker.",
@@ -960,8 +961,9 @@ function CompactOwn({ view }: { view: ConsumersView | null }) {
 
 // measured from the opener while open, and again when the window resizes, which moves the opener. An opener drawn
 // again while the panel is open (the app bar's jobs chip after a Run now changes the queue) leaves the page, and one CSS
-// hides has no box (the app bar's chips once the window narrows past its breakpoint): either way the panel stays where it
-// last hung from it, rather than drop to the footer's corner as one opened from code does
+// hides has no box: either way the panel stays where it last hung from it, rather than drop to the corner. No opener
+// (opened from code) is the app bar's right end; a window with no app bar (Float) has none, and panelPlacement keeps the
+// corner there.
 export function usePanelPlacement(open: boolean, opener: Element | null) {
     const [, setSize] = useState(0);
     const lastRect = useRef<{ opener: Element; rect: DOMRect } | null>(null);
@@ -973,12 +975,13 @@ export function usePanelPlacement(open: boolean, opener: Element | null) {
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
     }, [open]);
-    let rect = opener?.isConnected && opener.getClientRects().length > 0 ? opener.getBoundingClientRect() : null;
-    if (!open || opener == null) {
+    const anchor = opener ?? (open ? document.querySelector("[data-app-bar-end]") : null);
+    let rect = anchor?.isConnected && anchor.getClientRects().length > 0 ? anchor.getBoundingClientRect() : null;
+    if (!open || anchor == null) {
         lastRect.current = null;
     } else if (rect != null) {
-        lastRect.current = { opener, rect };
-    } else if (lastRect.current?.opener === opener) {
+        lastRect.current = { opener: anchor, rect };
+    } else if (lastRect.current?.opener === anchor) {
         rect = lastRect.current.rect;
     }
     return panelPlacement(rect, { width: window.innerWidth, height: window.innerHeight });

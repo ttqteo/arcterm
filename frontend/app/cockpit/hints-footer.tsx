@@ -99,7 +99,9 @@ export function HintsFooter({ model }: { model: AgentsViewModel }) {
             .map((b) => ({ next: b.keys.split(" ")[1], label: b.label }));
         return (
             <FooterBar model={model}>
-                <span className="shrink-0 font-mono text-[11px] text-accent-soft">{formatChordString(leaderChord(leader))} →</span>
+                <span className="shrink-0 font-mono text-[11px] text-accent-soft">
+                    {formatChordString(leaderChord(leader))} →
+                </span>
                 <div className={CHIP_ROW}>
                     {items.map((it) => (
                         <Chip key={it.next} glyph={it.next} label={it.label} />

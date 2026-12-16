@@ -1532,18 +1532,6 @@ func LastChange(ctx context.Context, cwd, path string) (hash, subject string, er
 	return strings.TrimSpace(hash), strings.TrimSpace(subject), nil
 }
 
-// FileChanged reports whether path (relative to cwd) differs from HEAD: edited, staged, deleted or untracked. git
-// answers it rather than a byte compare, so a checkout that converts line endings does not read every file as changed.
-func FileChanged(ctx context.Context, cwd, path string) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
-	defer cancel()
-	out, err := run(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--", path)
-	if err != nil {
-		return false, err
-	}
-	return out != "", nil
-}
-
 // FileInWorktree is FileAtRef for the file on disk under cwd: the "after" side of a live diff, which a
 // blob read cannot give for an edit that is not committed (or staged). It answers the same states, and
 // also treats a NUL byte as binary, which git itself does for a worktree file. A path that leaves cwd is

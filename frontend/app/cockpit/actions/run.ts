@@ -44,6 +44,7 @@ import {
     finalStageRerunnable,
     sheetLead,
 } from "@/app/view/jarvis/runsheetmodel";
+import { sendDagAction } from "@/app/view/orchestrate/dagsend";
 import { allRunsAtom, type ProjectRun } from "../palette-data";
 import type { ThingAction, ThingKindDef } from "./types";
 
@@ -212,7 +213,7 @@ const RUN_ACTIONS: ThingAction<RunThing>[] = [
         group: "steer",
         applies: (t) => t.leadDown,
         run: (t) =>
-            RpcApi.DagActionCommand(TabRpcClient, {
+            sendDagAction({
                 channelid: t.channelId,
                 runid: t.run.id,
                 taskid: "",

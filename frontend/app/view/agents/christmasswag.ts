@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Where the app bar's Christmas lights hang (canvas xmas-lights-wrap, option B2): one swag of wire in each gap between
-// the bar's boxes (the search, the chips, New, the fold button), hooked to the top corners of the two boxes beside
+// the bar's boxes (the chips, New, the fold button), hooked to the top corners of the two boxes beside
 // it, and bulbs only along the swags, so no bulb sits on a box. The first swag hangs from the bar's top edge after the
 // project switcher, the last from the bar's top right corner (a Mac, where nothing follows the fold button).
 // Pure geometry in the bar's own px; christmaslights.tsx measures the boxes and draws it.

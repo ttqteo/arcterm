@@ -1,5 +1,7 @@
 # Open a file, its folder or its change in Zed
 
+**Removed 2026-12-17:** the person judged the Zed integration a bad idea, and all of it was taken out. Kept as a record.
+
 Brainstorm: `.superpowers/brainstorm/zed-file-view/brainstorm.json` (2026-12-14). Sits beside
 `docs/superpowers/specs/2026-12-14-file-window-design.md` (the file window, being built by run `94d91b70`).
 

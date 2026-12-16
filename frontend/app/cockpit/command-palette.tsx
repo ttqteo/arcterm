@@ -13,6 +13,8 @@ import { appBarOpener } from "@/app/cockpit/app-bar";
 import { launchAgent } from "@/app/cockpit/cockpit-actions";
 import { openJobQueue } from "@/app/cockpit/jobqueuestore";
 import { pushToast } from "@/app/cockpit/notificationstore";
+import { UNKNOWN_VERSION, versionInfoAtom } from "@/app/cockpit/versioninfo";
+import { openWhatsNew } from "@/app/cockpit/whatsnewstore";
 import { indicatorSlide } from "@/app/element/motiontokens";
 import { ModalShell } from "@/app/modals/modalshell";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -32,6 +34,7 @@ import { openConsumers } from "@/app/view/agents/consumersstore";
 import { harnessesAtom, harnessPreferenceAtom, resolveDefaultRuntime } from "@/app/view/agents/harnessstore";
 import type { Runtime } from "@/app/view/agents/launch";
 import { openLauncher } from "@/app/view/agents/launcherstore";
+import { openMachineServers } from "@/app/view/agents/machineserversopen";
 import { naFlagsAtom } from "@/app/view/agents/naflagsstore";
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
 import { openInFocusedPanel } from "@/app/view/agents/pathlinkroute";
@@ -564,6 +567,8 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
     );
 
     const jarvisHidden = useAtomValue(jarvisHiddenAtom);
+    const appVersion = useAtomValue(versionInfoAtom).app;
+    const version = appVersion === UNKNOWN_VERSION ? null : appVersion;
     // Registry-derived: the "Go to" bindings are the surfaces, everything else is a command.
     const { gotoItems, commandItems } = useMemo(() => {
         const drillMeta: Record<DrillId, string> = {
@@ -583,6 +588,12 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                 // ranked by tokens, as a click on the usage button outside its RAM half opens it
                 openUsage: () => openConsumers("tokens", appBarOpener("[data-app-usage]")),
                 openJobs: () => openJobQueue(appBarOpener("[data-job-queue-chip]")),
+                // hangs from the footer's Servers chip, or the warning chip while it shows the servers, else from the
+                // bar's right end
+                openServers: () =>
+                    openMachineServers(appBarOpener('[data-machine-servers-chip], [data-app-alert="servers"]')),
+                version,
+                openAbout: openWhatsNew,
             }),
         ];
         const goto: PaletteItem[] = all
@@ -611,7 +622,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                     search: `${c.title} ${c.group}`,
                     title: c.title,
                     chord: c.keys,
-                    meta: drill != null ? drillMeta[drill] : undefined,
+                    meta: drill != null ? drillMeta[drill] : c.meta,
                     verb: drill != null ? "Pick" : "Run",
                     echo: drill != null ? `Opens the ${DRILL_LABELS[drill].toLowerCase()} picker` : `Runs “${c.title}”`,
                     run:
@@ -624,7 +635,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                 };
             });
         return { gotoItems: goto, commandItems: commands };
-    }, [bindings, surface, model, themeItems.length, jarvisHidden]);
+    }, [bindings, surface, model, themeItems.length, jarvisHidden, version]);
 
     // The Scan workflow row is there only with a home project. Unlike the rows that open a window, it does its work
     // before the palette closes: a start that fails keeps the palette open on the error, as a launch does, and

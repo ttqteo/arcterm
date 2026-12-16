@@ -30,7 +30,14 @@ const nav = (c: KeyContext) => !c.editable && !c.modalOpen && c.surface === "age
 const bindings: Binding[] = [
     { id: "agent:move", keys: "j", group: "Agent", label: "", when: nav, run: () => {} },
     { id: "palette", keys: "Ctrl:p", group: "Global", label: "", run: () => {} },
-    { id: "agent:leave", keys: "Shift:Escape", group: "Agent", label: "", when: (c) => c.surface === "agent" && c.editable, run: () => {} },
+    {
+        id: "agent:leave",
+        keys: "Shift:Escape",
+        group: "Agent",
+        label: "",
+        when: (c) => c.surface === "agent" && c.editable,
+        run: () => {},
+    },
 ];
 const surfaceHints: FooterHint[] = [
     { ids: ["agent:move"], glyph: "↑↓", label: "move" },
@@ -44,11 +51,17 @@ const term: KeyContext = { surface: "agent", editable: true, modalOpen: false, l
 
 describe("visibleHints", () => {
     it("at rest shows nav + always-on hints, hides editable-only and dangling ones", () => {
-        expect(visibleHints(rest, bindings, surfaceHints, globalHints).map((c) => c.label)).toEqual(["move", "palette"]);
+        expect(visibleHints(rest, bindings, surfaceHints, globalHints).map((c) => c.label)).toEqual([
+            "move",
+            "palette",
+        ]);
     });
 
     it("in the terminal drops nav hints and shows editable-surviving ones", () => {
-        expect(visibleHints(term, bindings, surfaceHints, globalHints).map((c) => c.label)).toEqual(["leave", "palette"]);
+        expect(visibleHints(term, bindings, surfaceHints, globalHints).map((c) => c.label)).toEqual([
+            "leave",
+            "palette",
+        ]);
     });
 
     it("never shows a hint whose binding id does not exist", () => {
@@ -75,7 +88,11 @@ describe("agent canvas mode chips", () => {
 
     beforeEach(() => {
         attachCanvas("a1", { topic: "t", dir: "/p/.superpowers/design/t", projectDir: "/p" });
-        updateCanvas("a1", (s) => ({ ...s, status: "ready", boards: [{ name: "Main.dc.html", x: 0, y: 0, w: 1440, h: 900 }] }));
+        updateCanvas("a1", (s) => ({
+            ...s,
+            status: "ready",
+            boards: [{ name: "Main.dc.html", x: 0, y: 0, w: 1440, h: 900 }],
+        }));
     });
 
     afterEach(() => {
@@ -111,13 +128,7 @@ describe("agent canvas mode chips", () => {
     it("marking shows stop marking, then terminal", () => {
         setCanvasMode("a1", "canvas", 1);
         setMarking("a1", true);
-        expect(chips()).toEqual([
-            "Alt:c switch view",
-            "Ctrl:Tab switch",
-            "m stop marking",
-            "c terminal",
-            ...globals(),
-        ]);
+        expect(chips()).toEqual(["Alt:c switch view", "Ctrl:Tab switch", "m stop marking", "c terminal", ...globals()]);
     });
 
     it("marking with a mark puts send first", () => {

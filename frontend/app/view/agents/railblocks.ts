@@ -136,7 +136,8 @@ export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
 }
 
 // the kinds of row that head an item besides an agent's own top-level row; mirrors treeorder.ts treeItemKey, which needs
-// a whole row to name the item and so is not called here
+// a whole row to name the item and so is not called here. A lead or a run heads one only at the top level: nested under
+// a conductor's row (`depth` above 0) it belongs to the conductor's item (headsItem)
 const ITEM_HEADS = new Set(["lead", "run", "board", "split", "council", "queuedentry", "startingrun", "parked"]);
 
 /** What foldMarks reads of a row: its kind, the block a divider opens, how deep its block sits (`blockDepth`: absent at the
@@ -155,10 +156,15 @@ export type FoldRow = {
     boardId?: string;
 };
 
-// a run's head row whose run is paused: the pause ended its processes, so its agents work on nothing whatever state they
-// last reported, and none of them sleeps either
+// the head row of a paused run's item: the pause ended its processes, so its agents work on nothing whatever state they
+// last reported, and none of them sleeps either. Only a row that heads its item (headsItem) counts: foldMarks and
+// foldedFolderRows ask it of every row of an item, and a paused run nested under a conductor's row is a row of the
+// conductor's item, so without this one paused nested run would make the conductor's whole item a paused run, and a fold
+// would hide a working or unread conductor, and Other would count the item as a paused run. A conductor's item is judged
+// as any agent's, whatever its runs' status: the agents of a paused nested run count by the state they last reported, so
+// one that still reads working keeps the item drawn (a fold shows too much there, never too little)
 function headsPausedRun(r: FoldRow): boolean {
-    return (r.kind === "lead" || r.kind === "run") && r.run?.status === "paused";
+    return (r.kind === "lead" || r.kind === "run") && r.run?.status === "paused" && headsItem(r);
 }
 
 /** Pure: the boards a folded Boards divider keeps drawn, by `<project>/<boardId>` key: the one on the stage
@@ -173,9 +179,12 @@ export function agentsKept(focusId: string | null | undefined, unread: ReadonlyM
     return new Set([...(focusId != null ? [focusId] : []), ...unread.keys()]);
 }
 
+// whether a row heads an item, the answer treeorder.ts treeItemKey gives: an agent's row at the top level, a lead or a
+// run at the top level (not one nested under a conductor), and the kinds of ITEM_HEADS
 function headsItem(r: FoldRow): boolean {
     // agenttreemodel.ts rowDepth, written out so this file stays clear of that module's imports
-    return r.kind === "parent" ? (r.depth ?? (r.nested ? 1 : 0)) === 0 : ITEM_HEADS.has(r.kind);
+    const topLevel = (r.depth ?? (r.nested ? 1 : 0)) === 0;
+    return r.kind === "parent" || r.kind === "lead" || r.kind === "run" ? topLevel : ITEM_HEADS.has(r.kind);
 }
 
 function sleeps(r: FoldRow): boolean {

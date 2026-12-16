@@ -1,8 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Remote mode's footer chip: off, starting, on or down at a glance, and the door to Settings > Remote.
-// Drawn in the global footer and in the Cockpit's own hints bar, beside the resource readout.
+// Remote mode's status feed, and its footer chip: off, starting, on or down at a glance, and the door to Settings >
+// Remote. A wide window draws it, in the global footer and the Cockpit's own hints bar; a narrow one has no footer, and the
+// one state that needs the person (down) is the app bar's warning chip (compactalert.ts).
 
 import { globalStore } from "@/app/store/jotaiStore";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
@@ -27,7 +28,7 @@ const TEXT: Record<RemoteChip["tone"], string> = {
     down: "text-warning-soft",
 };
 
-// mounted once in the cockpit root, so the status stays live for Settings > Remote and both footers
+// mounted once in the cockpit root, so the status stays live for Settings > Remote, the footers and the warning chip
 export function RemoteStatusPoller() {
     useEffect(() => {
         const unsub = subscribeRemoteStatus();

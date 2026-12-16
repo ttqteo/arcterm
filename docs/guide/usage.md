@@ -3,10 +3,10 @@
 Trang này nói về những chỗ arcterm cho bạn thấy agent đang tiêu gì:
 
 - surface **Usage**: giới hạn 5 giờ và theo tuần của từng provider, lịch sử token, chi phí ước tính, và nút **Analyze** để Claude chỉ ra quota của bạn đi đâu;
-- **thanh meter quota** và **chip RAM** trên app bar, và bảng **Consumers** mở ra từ chúng;
-- chip **Jobs**: các lệnh nặng (build, typecheck, cả bộ test) của mọi agent và run chờ đến lượt trong một hàng đợi chung, và popover của nó cho thấy cái gì đang chạy, cái gì đang chờ.
+- **quota 5 giờ** của từng provider trên app bar, **chip cảnh báo** (RAM thấp, hàng đợi lệnh nặng…) và bảng **Consumers** mở ra từ chúng, hoặc từ command palette (**Usage & RAM**);
+- popover **Jobs** (palette → **Jobs**, hoặc chip cảnh báo khi hàng đợi có chuyện): các lệnh nặng (build, typecheck, cả bộ test) của mọi agent và run chờ đến lượt trong một hàng đợi chung, và popover cho thấy cái gì đang chạy, cái gì đang chờ.
 
-Các trang liên quan: [Cockpit và khung ứng dụng](cockpit.md) (app bar, footer), [Agent](agent.md) (thanh context và chi phí của từng agent), [Settings](settings.md) (tài khoản Claude), [Tích hợp agent](agent-integration.md) (agent báo usage về cockpit thế nào).
+Các trang liên quan: [Cockpit và khung ứng dụng](cockpit.md) (app bar, command palette), [Agent](agent.md) (thanh context và chi phí của từng agent), [Settings](settings.md) (tài khoản Claude), [Tích hợp agent](agent-integration.md) (agent báo usage về cockpit thế nào).
 
 ## Mở Usage
 
@@ -136,26 +136,26 @@ so các ước tính đó với các subagent thực sự đã chạy: tỉ lệ
 theo trung bình, và bao nhiêu lần rơi vào khoảng thẻ đã nêu. Một session `claude -p` không được tính: các bản ghi của nó
 bị bỏ qua.
 
-## Thanh meter quota trên app bar
+## Quota 5 giờ trên app bar
 
-Khi có ít nhất một cửa sổ quota đọc được, app bar có một nút meter cạnh nút **+ New**. Mỗi provider có logo, rồi hai thanh nhỏ **5h** và **wk**, kèm phần trăm; thanh 5 giờ có thêm đếm ngược tới lúc reset (`1h55`).
+Khi có ít nhất một cửa sổ 5 giờ đọc được, app bar có một nút quota cạnh nút **+ New**, ở mọi độ rộng cửa sổ. Khi cửa sổ rộng từ 1536 px, nút này có RAM trống và CPU, rồi mỗi provider hai thanh **5h** và **wk** kèm vạch tiến độ, và đếm ngược của cửa sổ 5 giờ. Cửa sổ hẹp hơn chỉ giữ logo, chữ **5h** mờ và phần trăm đã dùng.
 
-- Màu thanh theo mức đã dùng: màu accent đến 60%, vàng từ trên 60%, đỏ từ trên 85%.
-- Vạch sáng nhỏ trên mỗi thanh là phần cửa sổ đã trôi qua. Thanh còn ngắn hơn vạch nghĩa là bạn sẽ dùng đủ đến lúc reset; thanh vượt vạch nghĩa là đang dùng nhanh hơn thời gian trôi.
-- Rê chuột để xem token đã dùng trong cửa sổ (Claude) và giờ reset của cửa sổ tuần.
-- Bấm vào mở **Consumers** ở view **Tokens**.
+- Màu số theo mức đã dùng: màu thường đến 60%, vàng từ trên 60%, đỏ từ trên 85%.
+- Ở cửa sổ hẹp, cửa sổ tuần (**wk**) không hiện lúc bình thường. Với Claude, dải cảnh báo phía trên ô nhập của Chat nhắc khi gần giới hạn tuần hoặc 5 giờ. Với provider mà dải đó không đọc (Codex và các provider khác), khi cửa sổ tuần quá 85% thì **chip cảnh báo** hiện logo provider kèm `wk 92%` ([Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)).
+- Rê chuột để xem "Token use by agent": mọi cửa sổ (5h và wk) của từng provider kèm phần trăm, dòng 5h có đếm ngược tới lúc reset (`1h55`); với Claude có cả token đã dùng trong cửa sổ và giờ reset của cửa sổ tuần.
+- Bấm vào mở **Consumers** ở view **Tokens**; bấm vào nửa RAM (cửa sổ rộng) thì mở ở view **RAM**.
 
-Nút làm mới quota chỉ có ở surface Usage; thanh trên app bar tự cập nhật, và đổi sang tài khoản Default sẽ đọc quota ngay.
+Nút làm mới quota chỉ có ở surface Usage; số trên app bar tự cập nhật, và đổi sang tài khoản Default sẽ đọc quota ngay.
 
-Jarvis (con vật ở footer) cũng phản ánh quota: nó có dáng mệt khi cửa sổ vượt 60%. Ngoài việc giữ **Analyze** ở 95%, arcterm không có cơ chế tự giữ run hay chặn agent khi quota gần cạn: các con số để bạn tự quyết.
+Jarvis (con vật đi dọc đáy cửa sổ) cũng phản ánh quota: nó có dáng mệt khi cửa sổ vượt 60%. Ngoài việc giữ **Analyze** ở 95%, arcterm không có cơ chế tự giữ run hay chặn agent khi quota gần cạn: các con số để bạn tự quyết.
 
-![Phần phải của app bar: chip RAM "N GB free", nút meter Claude với hai thanh 5h/wk kèm vạch tiến độ, và nút + New](images/usage-appbar-meters.png)
+![Phần phải của app bar ở cửa sổ rộng: RAM trống "N GB free" và hai thanh 5h/wk kèm vạch tiến độ](images/usage-appbar-meters.png)
 
-## Chip RAM và Consumers
+## RAM và Consumers
 
-Chip RAM (biểu tượng thanh RAM và `1.3 GB free`) nằm bên trái thanh meter. Nó biến mất cho đến khi có số đọc đầu tiên. Khi RAM trống dưới 512 MB, hoặc Arc dùng nhiều CPU/RAM, chip chuyển vàng kèm dấu ⚠. Tooltip cho biết: RAM trống trên tổng, RAM ước tính mỗi worker và mỗi tác vụ nặng (đo thực hoặc mặc định), số agent đang chạy, còn chỗ cho khoảng bao nhiêu worker nữa, và CPU/RAM của Arc cùng các agent.
+RAM trống hiện trên app bar khi cửa sổ rộng từ 1536 px, và đổi màu khi sắp hết. Ở cửa sổ hẹp nó không có chip riêng: khi RAM trống dưới 512 MB, hoặc Arc dùng nhiều CPU/RAM, **chip cảnh báo** hiện kèm dấu ⚠ (xem [Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)). Tooltip của chip liệt kê mọi cảnh báo đang đúng. Muốn xem RAM bất cứ lúc nào, mở **Consumers** bằng command palette (**Usage & RAM**): đầu bảng ghi RAM trống trên tổng, các hàng ghi RAM mỗi agent. RAM ước tính mỗi worker và mỗi tác vụ nặng (đo thực hoặc mặc định), số agent đang chạy và còn chỗ cho khoảng bao nhiêu worker nữa nằm trong tooltip của chip RAM (trên app bar rộng hoặc gờ chế độ Float); hộp New và các bộ chỉnh số worker cũng cảnh báo khi bạn chọn nhiều hơn RAM chứa được.
 
-Bấm chip (view **RAM**) hoặc thanh meter (view **Tokens**) để mở **Consumers**: bảng thả xuống ngay dưới nút bạn bấm, liệt kê mọi agent đang chạy. `Esc` hoặc bấm ra ngoài để đóng. Bảng tự đọc lại mỗi 5 giây khi đang mở; nếu một lần đọc thất bại, nó mờ đi và ghi `Couldn't read usage · last at 14:02`.
+Bấm số quota trên app bar (view **Tokens**) hoặc chip cảnh báo khi nó báo RAM (view **RAM**), hoặc chọn **Usage & RAM** trong palette, để mở **Consumers**: bảng thả xuống ngay dưới nút bạn bấm (mở từ palette thì treo dưới số quota 5 giờ, hoặc ở đầu phải của app bar khi không có số nào trên màn hình), liệt kê mọi agent đang chạy. `Esc` hoặc bấm ra ngoài để đóng. Bảng tự đọc lại mỗi 5 giây khi đang mở; nếu một lần đọc thất bại, nó mờ đi và ghi `Couldn't read usage · last at 14:02`.
 
 ![Bảng Consumers ở view RAM: tiêu đề "N GB free of M GB", các hàng agent (chấm trạng thái, tên, project, model, RAM, → Sonnet, Stop), nhóm "Run xxxxxxxx" cho worker, và phần arcterm (Interface, Server, Host, Terminals, Total, with agents)](images/usage-consumers-ram.png)
 
@@ -203,17 +203,22 @@ Bộ chọn **Slots** ở đầu popover bên dưới đặt cách hàng đợi 
 | **1–4** | số lệnh đang chạy ít hơn số đã chọn, và RAM đủ | `jobs:slots`, cùng `jobs:mode` = `slots` |
 | **Off** | ngay lập tức: không lệnh nào phải chờ, kể cả khi thiếu RAM | `jobs:mode` = `off` |
 
-Ở **Auto**, lệnh vừa bắt đầu vẫn tính đủ đỉnh RAM của nó trong 60 giây đầu (trên Windows), nên hai build lớn không cùng lúc lấy hết chỗ RAM còn trống. Auto canh cả CPU: mỗi 6 luồng CPU chạy một lệnh nặng, vì 3–4 typecheck và build cùng lúc làm máy 12 luồng giật dù RAM còn dư; lệnh tiếp theo chờ với lý do `CPU busy, 2 at a time`. Lời gọi của council (`claude -p` chờ mô hình trả lời, không tốn CPU) không tính vào giới hạn này. Muốn chặt hơn nữa, chọn **1**. Riêng lệnh e2e và smoke (`scripts/e2e.sh`, `node scripts/smoke.mjs`, `npm run smoke`, `npx playwright test`, một script npm/pnpm tên có `e2e` hay `smoke`) luôn chạy từng cái một dù RAM còn đủ, vì mỗi lệnh chạy Chromium, thường còn bật server và build frontend, nên hai lệnh cùng lúc là đầy CPU (lý do `an e2e or smoke run is running`); lệnh nặng khác vẫn chạy kèm được. Lệnh bọc trong `timeout 1500 …` cũng được nhận ra. Ở **Off**, các lệnh vẫn hiện trên chip và trong popover để bạn thấy cái gì đang chạy.
+Ở **Auto**, lệnh vừa bắt đầu vẫn tính đủ đỉnh RAM của nó trong 60 giây đầu (trên Windows), nên hai build lớn không cùng lúc lấy hết chỗ RAM còn trống. Auto canh cả CPU: mỗi 6 luồng CPU chạy một lệnh nặng, vì 3–4 typecheck và build cùng lúc làm máy 12 luồng giật dù RAM còn dư; lệnh tiếp theo chờ với lý do `CPU busy, 2 at a time`. Lời gọi của council (`claude -p` chờ mô hình trả lời, không tốn CPU) không tính vào giới hạn này. Muốn chặt hơn nữa, chọn **1**. Riêng lệnh e2e và smoke (`scripts/e2e.sh`, `node scripts/smoke.mjs`, `npm run smoke`, `npx playwright test`, một script npm/pnpm tên có `e2e` hay `smoke`) luôn chạy từng cái một dù RAM còn đủ, vì mỗi lệnh chạy Chromium, thường còn bật server và build frontend, nên hai lệnh cùng lúc là đầy CPU (lý do `an e2e or smoke run is running`); lệnh nặng khác vẫn chạy kèm được. Lệnh bọc trong `timeout 1500 …` cũng được nhận ra. Ở **Off**, các lệnh vẫn hiện trong popover để bạn thấy cái gì đang chạy.
 
-Muốn tạm tắt hàng đợi, bấm **1h** hoặc **4h** ở dòng **Pause the queue for** trong popover. Trong thời gian đó mọi lệnh nặng chạy ngay như ở **Off**, chip ghi `paused 3h 12m` (kèm số lệnh đang chạy, nếu có), và khi hết giờ hàng đợi tự bật lại với lựa chọn Slots cũ. **Resume** bật lại sớm. Pause ghi giờ hết hạn vào `jobs:pauseuntil` (Unix ms) trong settings của riêng máy này, không đồng bộ qua vault sang máy khác, nên vẫn còn sau khi khởi động lại app.
+Muốn tạm tắt hàng đợi, bấm **1h** hoặc **4h** ở dòng **Pause the queue for** trong popover. Trong thời gian đó mọi lệnh nặng chạy ngay như ở **Off**, chip cảnh báo ghi `Jobs paused 3h 12m`, và khi hết giờ hàng đợi tự bật lại với lựa chọn Slots cũ. **Resume** bật lại sớm. Pause ghi giờ hết hạn vào `jobs:pauseuntil` (Unix ms) trong settings của riêng máy này, không đồng bộ qua vault sang máy khác, nên vẫn còn sau khi khởi động lại app.
 
 Khi lệnh nặng của một agent đang chờ, hàng của agent đó trong cây agent và header của nó ghi `queued #2` thay cho working; rê chuột lên để xem lệnh và lý do chờ, bấm để mở popover.
 
-### Chip Jobs và popover
+### Popover Jobs và chip cảnh báo
 
-Chip **Jobs** nằm trên app bar, bên trái chip RAM. Nó chỉ hiện khi có lệnh đang chạy hoặc đang chờ (`1 running`, hoặc `1 · 2 queued`), hoặc khi hàng đợi đang pause (`paused 58m`, kèm ⏸). Khi có lệnh đã chờ quá 5 phút, chip chuyển vàng kèm ⚠: thường là thứ đang giữ chỗ bị kẹt. Bấm chip mở popover **Heavy jobs**; `Esc` hoặc bấm ra ngoài để đóng.
+Khi cửa sổ rộng từ 1536 px, app bar có chip **Jobs** mỗi khi hàng đợi có gì (`1 running`, `1 · 2 queued`), bấm để mở popover. Ở cửa sổ hẹp, hàng đợi chạy bình thường thì không có gì hiện ở đó. Mở popover **Heavy jobs** bằng command palette (**Jobs**), hoặc bằng chip cảnh báo khi hàng đợi có chuyện; `Esc` hoặc bấm ra ngoài để đóng. Chip cảnh báo ([Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)) hiện kèm ⚠ khi:
 
-<!-- shot: usage-job-queue.png | Popover Heavy jobs mở từ chip Jobs: bộ chọn Slots ở đầu, một lệnh đang chạy (`task check:ts`, chấm accent) và ba lệnh đang chờ (`npm install`, `go test ./...`, `cargo build`) đánh số 2–4, mỗi hàng có RAM đỉnh kèm `est.` (các job tiêm vào chưa có số đo), thời gian chờ, nguồn và lý do `slot busy`, nút Run now / Skip | Scenario CDP `jobqueue-chip` (`task verify:ui -- jobqueue-chip`); ảnh `cdp-shots/jobqueue-chip-panel.png`, chip là `[data-job-queue-chip]`, popover là `[data-job-queue-panel]` -->
+- có lệnh đã chờ quá 5 phút (`Jobs waiting 12m`, thường là thứ đang giữ chỗ bị kẹt), hoặc chỉ có lệnh chạy ngoài hàng đợi (`2 jobs ran unqueued`);
+- hàng đợi đang bị giữ (`Jobs held · 2 queued`, ví dụ sau Clean Slate) hoặc đang pause (`Jobs paused 58m`).
+
+Bấm chip mở popover. Chế độ Float giữ chip Jobs gọn của nó trên gờ dưới cửa sổ.
+
+<!-- shot: usage-job-queue.png | Popover Heavy jobs mở từ command palette (Jobs): bộ chọn Slots ở đầu, một lệnh đang chạy (`task check:ts`, chấm accent) và ba lệnh đang chờ (`npm install`, `go test ./...`, `cargo build`) đánh số 2–4, mỗi hàng có RAM đỉnh kèm `est.` (các job tiêm vào chưa có số đo), thời gian chờ, nguồn và lý do `slot busy`, nút Run now / Skip | Scenario CDP `jobqueue-chip` (`task verify:ui -- jobqueue-chip`); ảnh `cdp-shots/jobqueue-chip-panel.png`, popover là `[data-job-queue-panel]` -->
 
 Popover xếp lệnh đang chạy lên trước (lệnh chạy lâu nhất ở trên cùng), rồi hàng đợi theo thứ tự sẽ được phục vụ. Mỗi hàng có hai dòng:
 
@@ -255,7 +260,7 @@ wsh protect -- python scripts/audit_guard.py
 - Yêu cầu của nó **vượt lên trước** mọi lệnh đang chờ, rồi chờ mọi lệnh nặng **đang chạy** xong (không lệnh nào bị giết). Nó chạy rồi thì mọi lệnh nặng khác chờ, của agent lẫn bước của engine (Verify, Final, Setup nặng), với lý do `protected: <lệnh> is running`.
 - Nó giữ chỗ cả khi hàng đợi **Off** hay đang **Pause**: đó là ngoại lệ duy nhất của "Off không bắt lệnh nào chờ". Lệnh kết thúc thì Off và Pause chạy lại như cũ.
 - Chỗ giữ đến khi lệnh thoát; giới hạn 60 phút không áp dụng. Chạy được từ terminal bạn gõ, từ agent (cả `run_in_background`), hay dưới `wsh detach`. Hai `wsh protect` cùng lúc thì cái sau chờ cái trước.
-- Chip Jobs ghi `Protected` (`Protected · 2 queued`, kèm khiên), và popover xếp lệnh đó lên đầu với tag **Protected** và không có Skip. Các lệnh chờ nó vẫn có **Run now** (đẩy một lệnh qua ngay) và **Skip**.
+- Chip Jobs của Float ghi `Protected` (`Protected · 2 queued`, kèm khiên), và popover xếp lệnh đó lên đầu với tag **Protected** và không có Skip. Các lệnh chờ nó vẫn có **Run now** (đẩy một lệnh qua ngay) và **Skip**.
 
 Những gì nó **không** giữ lại:
 

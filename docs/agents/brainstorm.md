@@ -385,7 +385,7 @@ to the judge**). The judge rides the builder check's machinery.
 - **A newcomer finds it.** The first pane a machine opens carries a one-time hint card (four lines, kept
   dismissed under `brainstorm.hintsSeen` in localStorage; `brainstormhints.ts`, `brainstormhintscard.tsx`),
   the Agent surface's zero-agent state and the New dialog's agent row say where a brainstorm starts, and
-  with the pane focused the footer lists its keys.
+  the cheat sheet (`?`) lists its keys, and so does the footer in a wide window.
 - **Compaction.** After a compaction the agent re-reads the file and stamps `compacted`; the terminal
   shows a banner with the counts until you next open the brainstorm.
 - **Agent exited.** The pane offers **Resume in a new agent**, which launches one in the same project
@@ -418,7 +418,7 @@ to the judge**). The judge rides the builder check's machinery.
 | The right rail: Boards tab, drag handle, the open board's dialog, the narrow-pane row | `frontend/app/view/agents/brainstormrail.tsx`, `canvasmarking.tsx` (the shared marking layer) |
 | The builder check's review and the Run step | `frontend/app/view/agents/brainstormcheck.tsx`, `brainstormreview.tsx`, `brainstormrun.tsx` |
 | The first-open hint card and the start line | `frontend/app/view/agents/brainstormhints.ts`, `brainstormhintscard.tsx` |
-| The pane's keys | `frontend/app/store/keybindings/bindings.ts` (`inBrainstorm…` predicates), `whenstate.ts` |
+| The pane's keys | `frontend/app/store/keybindings/bindings.ts` (`inBrainstorm…` predicates) |
 | Tree chip, tree line, nested check and judge rows | `frontend/app/view/agents/agenttree.tsx`, `agenttreemodel.ts`, `agentsidebarmodel.ts` |
 | Taskbar flash for an asking brainstorm | `frontend/app/view/agents/attentionstore.ts` (`brainstormAttentionItems`), `attentionpoller.tsx` |
 | The launcher handoff (`onStarted`, the run id back) | `frontend/app/view/agents/launcherstore.ts`, `launcherrun.ts`, `launchermodal.tsx` |
@@ -462,7 +462,7 @@ to the judge**). The judge rides the builder check's machinery.
   `brainstorm-new-findings`, `brainstorm-check-review`, `brainstorm-builder-ask`,
   `brainstorm-builder-tree`, `brainstorm-judge-wait`, `brainstorm-run-blocked`, `brainstorm-run-landed`,
   `brainstorm-run-missing`, `brainstorm-approve-run` (Approve opens New run prefilled, without starting
-  the run) and `brainstorm-hints` (the first-open hint card, the start lines, the footer). Every one but
+  the run) and `brainstorm-hints` (the first-open hint card and the start lines). Every one but
   `brainstorm-hints` sets `brainstorm.hintsSeen` first, so the hint card never shifts a layout assert.
 - **With a real agent:** the scenario cannot tell you whether a model follows the skill. For that,
   start a Claude Code agent in the dev app on a scratch project, ask it to brainstorm something, and

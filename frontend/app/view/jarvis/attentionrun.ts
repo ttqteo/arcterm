@@ -14,7 +14,9 @@ import { modalsModel } from "@/app/store/modalmodel";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { loadAttention } from "@/app/view/agents/attentionstore";
+import { loadConductorSummaries } from "@/app/view/agents/conductorsummarystore";
 import { fireAndForget } from "@/util/util";
+import { dagButtonLabel, dagPendingKey, sendDagAction, whileDagPending } from "../orchestrate/dagsend";
 import {
     conductorActionOf,
     initiativeOidOf,
@@ -101,18 +103,30 @@ export async function mergeInitiative(effortoid: string): Promise<string | null>
     return mergeHeldText(rtn);
 }
 
+const DAG_VERB: Partial<Record<AttentionAct["kind"], string>> = { "approve-dag": "approve", "retry-dag": "retry" };
+
+/** Pure: what a row's button reads while the engine has not answered an action on its task (dagsend.ts): "Retrying…" on the
+ *  one pressed, whichever view pressed it, and `waiting` on any that act on that task. */
+export function attentionActFace(
+    act: { kind: string; label: string },
+    row: { runId?: string | null; taskId?: string },
+    pending: Record<string, string>
+): { label: string; waiting: boolean } {
+    const verb = DAG_VERB[act.kind as AttentionAct["kind"]];
+    const on = verb != null ? pending[dagPendingKey(row.runId ?? "", row.taskId ?? "")] : undefined;
+    return { label: verb != null ? dagButtonLabel(verb, act.label, on) : act.label, waiting: on != null };
+}
+
 // returns the confirmation to say instead of attentionDoneText, for an act that went through but did not finish
 async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | void> {
     switch (act.kind) {
         case "approve-dag":
-        case "retry-dag":
-            await RpcApi.DagActionCommand(TabRpcClient, {
-                channelid: row.channelId,
-                runid: row.runId!,
-                taskid: row.taskId,
-                action: act.kind === "approve-dag" ? "approve" : "retry",
-            });
-            return;
+        case "retry-dag": {
+            const action = DAG_VERB[act.kind]!;
+            const data = { channelid: row.channelId, runid: row.runId!, taskid: row.taskId, action };
+            const sent = await whileDagPending(row.runId!, row.taskId, action, () => sendDagAction(data));
+            return sent ? undefined : `${row.taskId} is already on its way`;
+        }
         case "ack-run":
             await RpcApi.AckRunCommand(TabRpcClient, { channelid: row.channelId, runid: row.runId! });
             return;
@@ -168,8 +182,10 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
             }
             await RpcApi.EffortConductorActCommand(TabRpcClient, { effortoid, action });
             // the initiative row's word (check-in, paused, done) is read from the briefing's snapshot, which nothing else
-            // reloads on a change made here
+            // reloads on a change made here; the Agent tree's conductor row reads the summaries store, which an idle
+            // conductor's own turns do not move either
             void loadBriefingAsync();
+            void loadConductorSummaries();
             return;
         }
         case "conductor-merge": {
@@ -178,8 +194,10 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
                 throw new Error("This item names no initiative to merge");
             }
             const held = await mergeInitiative(effortoid);
-            // the row's word (review, then done) and the band's Merge are read from the briefing's snapshot
+            // the row's word (review, then done) and the band's Merge are read from the briefing's snapshot, and the Agent
+            // tree's conductor row (its mark and count) from the summaries store
             void loadBriefingAsync();
+            void loadConductorSummaries();
             if (held != null) {
                 // the server kept the hold on the record: the item's why says it once the list is read again
                 await loadAttention();

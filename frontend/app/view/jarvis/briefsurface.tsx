@@ -54,6 +54,7 @@ import { runSessionPrimary } from "@/app/view/agents/sessionsdetail";
 import { showLibrarySession } from "@/app/view/library/librarystore";
 import { DagModal } from "@/app/view/orchestrate/dagmodal";
 import { setDagModalAgentsContext } from "@/app/view/orchestrate/dagmodalstate";
+import { dagPendingAtom } from "@/app/view/orchestrate/dagsend";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtom, useAtomValue, useSetAtom, type Atom, type PrimitiveAtom } from "jotai";
@@ -80,7 +81,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityRegion } from "./activityregion";
-import { runAttentionAct } from "./attentionrun";
+import { attentionActFace, runAttentionAct } from "./attentionrun";
 import { AutonomyLadder } from "./autonomyladderview";
 import {
     activityCouncils,
@@ -796,6 +797,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
     }, []);
     // a delete waiting out its undo window is already gone as far as the reader is concerned
     const pendingDeletes = useAtomValue(pendingDeleteKeysAtom);
+    const dagPending = useAtomValue(dagPendingAtom);
     const effortGroups = useMemo(() => {
         const g = splitIdeas(efforts);
         const kept = (c: EffortCardModel) => !pendingDeletes.has(effortKey(c.oref));
@@ -1856,7 +1858,13 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
             })
         );
     };
-    const queueActsOf = (l: BriefLine) => queueActions(queueOf(l) as QueueRow);
+    const queueActsOf = (l: BriefLine): QueueAct[] => {
+        const q = queueOf(l) as QueueRow;
+        return queueActions(q).map((act) => {
+            const face = attentionActFace(act, q, dagPending);
+            return face.waiting ? { ...act, waiting: true, says: face.label } : act;
+        });
+    };
     const queueSummary = summarizeAttentionQueue(queue, Date.now());
     const ackable = ackableRuns(queue);
     // every run is accepted on its own, so one refused ack leaves the rest accepted and names how many failed
