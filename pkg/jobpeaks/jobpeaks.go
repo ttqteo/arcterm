@@ -36,6 +36,10 @@ const (
 	// LightPeak is the peak under which a learned pattern runs with no slot in a project where every kept run stayed
 	// under it (LightHere).
 	LightPeak = Threshold / 2
+	// RunFree is the measured figure (Estimate, the largest peak × 1.2) under which a heavy command runs with no slot,
+	// a table job included: the person asked that a job the popover shows under 0.5 GB never wait (2026-12-16). The
+	// meter still measures it, so a heavy run lifts the figure and the command queues again.
+	RunFree = memgate.LearnedBytes / 2
 
 	// keep is how many runs' peaks a key holds; jobqueue.Basis defines it once.
 	keep = len(jobqueue.Basis{}.Peaks)

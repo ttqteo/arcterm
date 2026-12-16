@@ -90,6 +90,10 @@ func (ws *WshServer) JobSlotCommand(ctx context.Context, data wshrpc.CommandJobS
 		// in another one, else the table's; every caller gets it, pi's included. A heavy command queues whatever the
 		// figure comes to: a small one only means it fits sooner
 		bytes, basis := jobpeaks.Default.Estimate(job.Name, project, job.Bytes)
+		if !data.Protect && basis.Measured && bytes < jobpeaks.RunFree {
+			send(wshrpc.JobSlotUpdate{Run: &yes})
+			return
+		}
 		req := jobqueue.Request{Name: job.Name, Bytes: bytes, Basis: basis, Source: src, Protect: data.Protect}
 		slot, err := q.Acquire(ctx, req, func(w jobqueue.Wait) {
 			// runs under the queue's lock: a full buffer drops the line, and the next place supersedes it

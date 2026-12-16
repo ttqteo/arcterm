@@ -639,6 +639,27 @@ func TestJobSlotLearnedPatternLightHereRunsAtOnceInACompound(t *testing.T) {
 	}
 }
 
+// a heavy command whose measured figure here is under jobpeaks.RunFree runs at once, a table job included: the person
+// asked that a job the popover shows under 0.5 GB never wait (2026-12-16). A figure at the line, or a table figure
+// nothing measured (the other tests' table jobs), still queues.
+func TestJobSlotMeasuredUnderRunFreeRunsAtOnce(t *testing.T) {
+	q := installQueue(t, 4)
+	store := installPeaks(t)
+	small, big := repoAt(t), repoAt(t)
+	store.Record("task check:ts", small, true, 300<<20) // 360 MB with the margin
+	store.Record("task check:ts", big, true, jobpeaks.RunFree)
+
+	ch := openJobSlotIn(context.Background(), "task check:ts", blockWithCwd(t, small))
+	requireRun(t, nextSlotUpdate(t, ch))
+	requireStreamClosed(t, ch)
+	if n := len(q.Snapshot().Jobs); n != 0 {
+		t.Fatalf("%d jobs queued for a check:ts measured at 360 MB", n)
+	}
+	if job := holdJobSlot(t, q, "task check:ts", blockWithCwd(t, big)); job.Name != "task check:ts" {
+		t.Fatalf("job = %+v, want task check:ts queued at its 0.6 GB figure", job)
+	}
+}
+
 func TestJobSlotLearnedPatternQueuesAfterAHeavyRunHere(t *testing.T) {
 	q := installQueue(t, 4)
 	store := installPeaks(t)
