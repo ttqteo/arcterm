@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **A background task's quick view folds its whole command open** (`backgroundtaskpeek.tsx` title
+  button, `springFoldHeight`). Open a detached command's row with a long command (an `ssh -N -o …` tunnel) and click
+  its title: the full command slides open under the header, wrapped, and you can select it. Click again: it slides shut.
+  Press twice fast: it ends folded, with no box stuck half-way. On a Monitor with a `$ …` line, that line folds away
+  as the full one opens.
 - [ ] (arcterm) **A new file's diff in the File tab has no green** (`filetabdiff.tsx` `newFile`,
   `[data-diff-new-file]` in `tailwindsetup.css`). Open an untracked `.md` in an agent's File tab and switch to Diff:
   no green bands, no `+` signs, no `1 —` row on top. Then a modified file still shows its green and red as before.
