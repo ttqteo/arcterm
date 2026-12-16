@@ -52,7 +52,21 @@ there is no fork.
 
 This overrides the Ask spec's choice of a cut transcript (2026-12-08, "Side chat chạy bằng gì").
 
-### One side chat per question, drawn as one scroll *(answer 4; changed after the run)*
+### One tab per side chat *(changed 2026-12-16; this replaces every "one scroll" below)*
+
+The person saw Claude Desktop's side chat tabs and asked for tabs here. The Ask tab shows one chat at a time under a strip
+of tabs (`railasktabs.tsx`), one per chat, named by its first question, oldest first:
+
+- The box adds to the chat shown and locks only for that chat's turn, so two tabs can each run a question. Each tab keeps
+  its own draft and its own place in the scroll. A tab whose chat is being answered wears the green dot.
+- The New side chat tab (one per agent) has no chat yet: the `+` opens it, and so does staging a passage, which waits there
+  while another tab is shown. Its question starts a chat, whose tab takes its place. A /btw opens its own tab.
+- Closing a tab (the × on the one shown, a middle click, Delete) deletes nothing. The `⌄` menu, there once the tabs do not
+  fit or one is closed, lists every chat and opens a closed one again; so do a link in Chat, a question in it, and the
+  empty new tab's Reopen button. Closed tabs are remembered over a restart, in localStorage (`agent.sidechat.closed`).
+- The pane is drawn in Chat's own styles: its prose, its bubble and its box.
+
+### One side chat per question, drawn as one scroll *(answer 4; changed after the run, replaced by tabs 2026-12-16)*
 
 Each /btw starts its own side chat, named by its question. Answer 4 had chips in the Ask tab's head switch between
 them. After the run, the person asked for no parts: "just a scroll chat is ok". So the Ask tab draws every chat of the
