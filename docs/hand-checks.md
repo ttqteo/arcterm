@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Rows written while away land at once on the return** (`railtranscript.tsx` `useTranscriptWindow`'s
+  `live`, `chatpane.tsx` `streaming`; commit 228f8e890; no scenario step watches the motion). With an agent's Chat open
+  on the Agent surface, go to another surface (Cockpit) while the agent ends one or two turns, then come back: the rows
+  written while you were away appear at once, with no spring or slide-in. Chat opens under the "N new turns" rule over
+  the first of those turns, and the view does not move again after.
 - [ ] (arcterm) **Copy id is out of More** (`agenttree.tsx` agentRowMenuItems / bubbleMenuItems, `agentrowmodel.ts`):
   right-click an agent in the tree, a board bubble and a rail row. Copy id with its short id shows right above More;
   More holds Duplicate (tree only), Copy name and Delete. Press Copy id and paste: the bare 8-char id.
