@@ -10,6 +10,17 @@ where it would plug in, and how to pick it back up. Append new entries at the to
 > Pruned 2026-10-05: 27 entries whose work shipped, was retired with its subsystem, or was superseded were
 > removed. Recover any of them with `git show c99f2041:docs/deferred.md`.
 
+## (arcterm) Remove the Cockpit Office and the Sprout fold (agreed, deferred 2026-12-16)
+
+Spec: `docs/superpowers/specs/2026-12-16-office-and-fold-removal-design.md`. The person agreed to all of it and asked to
+do it later. No phase has started.
+
+- **Phase 1, any time:** minimize goes to the taskbar or Dock by default, and Settings says both features will go.
+- **Phase 2, on or after 2027-01-02:** remove Office and the Christmas tree game. Tag `archive/cockpit-office` first.
+- **Phase 3, after phase 2 ships:** remove the fold, keep Float. Tag `archive/sprout-fold` first.
+- **Until then:** add nothing new to Office or the fold.
+- **Pick up:** write the plan for phase 1 from the spec. Phases 2 and 3 get a plan each.
+
 ## (arcterm) Words that appear often in agents' replies become words to learn (deferred 2026-12-10)
 
 Asked with the Study rail's Translate card (a word looked up 3 times goes into the notebook by itself,
