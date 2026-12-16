@@ -53024,6 +53024,57 @@ const chatQuote = {
             );
             await h.ev(`window.getSelection().removeAllRanges()`);
 
+            // 3d. copy on select: a real double-click on a word of your message selects it, and letting the button go copies
+            // it (the copy button shows its check). The clipboard is a stand-in: a CDP window has no OS focus to write with
+            await polishWaitFor(h, `!${copyBtn}`, 3000);
+            await h.ev(`(() => {
+                window.__cqAutoKeep = navigator.clipboard.writeText;
+                window.__cqAuto = [];
+                navigator.clipboard.writeText = async (s) => { window.__cqAuto.push(s); };
+                return true;
+            })()`);
+            const at3d = await h.ev(`(() => {
+                const el = ${you(1)};
+                const walk = el ? document.createTreeWalker(el, NodeFilter.SHOW_TEXT) : null;
+                for (let n = walk?.nextNode(); n; n = walk.nextNode()) {
+                    const m = /[A-Za-z]{4,}/.exec(n.data);
+                    if (m == null) continue;
+                    const r = document.createRange();
+                    r.setStart(n, m.index);
+                    r.setEnd(n, m.index + m[0].length);
+                    const b = r.getBoundingClientRect();
+                    return { x: b.left + b.width / 2, y: b.top + b.height / 2, word: m[0] };
+                }
+                return null;
+            })()`);
+            if (at3d != null) {
+                const pt = { x: Math.round(at3d.x), y: Math.round(at3d.y) };
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...pt });
+                for (const clickCount of [1, 2]) {
+                    for (const type of ["mousePressed", "mouseReleased"]) {
+                        await h.cdp("Input.dispatchMouseEvent", { type, ...pt, button: "left", clickCount });
+                    }
+                }
+            }
+            const copied3d = at3d != null && (await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000));
+            const wrote3d = await h.ev(`(() => {
+                navigator.clipboard.writeText = window.__cqAutoKeep;
+                const w = window.__cqAuto;
+                delete window.__cqAutoKeep;
+                delete window.__cqAuto;
+                return { wrote: w, sel: window.getSelection().toString() };
+            })()`);
+            rec(
+                "3d. a word selected with a real double-click is copied when the button is let go, the copy button showing its check",
+                at3d != null &&
+                    copied3d &&
+                    wrote3d?.sel.trim() === at3d.word &&
+                    wrote3d?.wrote?.length >= 1 &&
+                    wrote3d.wrote.every((s) => s.trim() === at3d.word),
+                { at3d, copied3d, wrote3d }
+            );
+            await h.ev(`window.getSelection().removeAllRanges()`);
+
             // 4. a reply of two paragraphs keeps one bare `>` between them
             const sel4 = await select(prose(0), null);
             const up4 = await openReply();
