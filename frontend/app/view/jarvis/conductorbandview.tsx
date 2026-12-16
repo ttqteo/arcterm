@@ -19,6 +19,7 @@ import { modalsModel } from "@/app/store/modalmodel";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
+import { loadConductorSummaries } from "@/app/view/agents/conductorsummarystore";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Pause, Play } from "lucide-react";
@@ -43,7 +44,9 @@ const DOT: Record<string, string> = {
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // The initiative read again after an act, and the briefing with it: the row's word and the band both read the new phase.
-// A refused act reads too, since a refusal means the record was not what the band drew.
+// The summaries go with them: the Agent tree's conductor row reads its mark and count from that store, and an idle
+// conductor starts no turn on a Pause or a Merge. A refused act reads too, since a refusal means the record was not what
+// the band drew.
 async function readAgain(oref: string): Promise<void> {
     const rtn = await RpcApi.EffortGetCommand(
         TabRpcClient,
@@ -54,6 +57,7 @@ async function readAgain(oref: string): Promise<void> {
     cache.set(oref, rtn.effort);
     globalStore.set(effortDetailAtom, cache);
     void loadBriefingAsync();
+    void loadConductorSummaries();
 }
 
 // the sheet keys the band by the initiative, so what is open or refused here never carries over to another one
