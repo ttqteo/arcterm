@@ -10,8 +10,6 @@ import { computeEntrances, initialEntranceState, springReveal, viewFade } from "
 import { PaneReveal } from "@/app/element/panereveal";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { globalStore } from "@/app/store/jotaiStore";
-import { RpcApi } from "@/app/store/wshclientapi";
-import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtom, useAtomValue } from "jotai";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -45,6 +43,7 @@ import {
     type EventGroup,
     type FoldRow as FoldRowData,
 } from "./timelinegroups";
+import { sendDagAction } from "./dagsend";
 
 const FILTERS: { id: TimelineFilter; label: string }[] = [
     { id: "all", label: "All" },
@@ -114,7 +113,7 @@ export function TimelineRail({ channelId, runId, layout, ended }: TimelineRailPr
         setRelaunching(true);
         setRelaunchError(null);
         try {
-            await RpcApi.DagActionCommand(TabRpcClient, {
+            await sendDagAction({
                 channelid: channelId,
                 runid: runId,
                 taskid: "",

@@ -8,8 +8,11 @@
 // proposed learned rule has no such button: it is Accept, Edit or Dismiss (LearnDecide), with the words that raised it
 // behind a Why toggle. Hidden when nothing waits.
 
+import { attentionActFace } from "@/app/view/jarvis/attentionrun";
 import { REGION_LABEL, ROW_BORDER, SMALL_BTN, TONE_TEXT } from "@/app/view/jarvis/briefstyle";
+import { dagPendingAtom } from "@/app/view/orchestrate/dagsend";
 import { cn, fireAndForget } from "@/util/util";
+import { useAtomValue } from "jotai";
 import { useState } from "react";
 import type { AgentsViewModel } from "./agents";
 import { useNeedsYou, type NeedsYou } from "./needsyou";
@@ -167,6 +170,7 @@ function LearnRow({
 // A row's buttons: its act, the second act of a blocked queue entry, and Open beside an act that is not Open itself.
 function RowActs({ row, ny }: { row: StripRow; ny: NeedsYou }) {
     const { busy, open, act } = ny;
+    const face = attentionActFace(row.act, row.run, useAtomValue(dagPendingAtom));
     return (
         <div className="flex flex-none items-center gap-1.5">
             {row.act.kind === "open" && row.open == null ? null : (
@@ -175,7 +179,7 @@ function RowActs({ row, ny }: { row: StripRow; ny: NeedsYou }) {
                     data-needs-you-act={row.act.kind}
                     data-strip-act={row.act.kind}
                     title={row.act.kind === "open" ? openTitle(row) : undefined}
-                    disabled={busy.has(row.key)}
+                    disabled={busy.has(row.key) || face.waiting}
                     onClick={(e) => act(row, row.act, e)}
                     className={cn(
                         ACT_BTN,
@@ -184,7 +188,7 @@ function RowActs({ row, ny }: { row: StripRow; ny: NeedsYou }) {
                             : "border-edge-mid text-secondary"
                     )}
                 >
-                    {row.act.label}
+                    {face.label}
                 </button>
             )}
             {row.secondAct != null ? (

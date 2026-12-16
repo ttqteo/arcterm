@@ -16,6 +16,7 @@ import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { agentAnswer, markAskSent, noteAnswerAccepted } from "@/app/view/agents/askanswer";
 import { loadAttention } from "@/app/view/agents/attentionstore";
 import { fireAndForget } from "@/util/util";
+import { sendDagAction } from "../orchestrate/dagsend";
 import { confirmMerge, confirmStopConductor, mergeInitiative, START_NOW_TIMEOUT_MS } from "./attentionrun";
 import { loadBriefingAsync } from "./briefingstore";
 import { workOnDueChunk } from "./initiativeworkaction";
@@ -137,7 +138,7 @@ function settleInPlace(act: PetAct): Promise<void> | null {
         case "approve-task":
         case "retry-task":
             return settle(act, () =>
-                RpcApi.DagActionCommand(TabRpcClient, {
+                sendDagAction({
                     channelid: act.channelId,
                     runid: act.runId,
                     taskid: act.taskId,

@@ -42,8 +42,10 @@ vi.mock("./landrun", () => ({
     confirmForceLand: (...a: any[]) => confirmForceLand(...a),
 }));
 
+import { DAG_ACTION_TIMEOUT_MS } from "../orchestrate/dagsend";
 import { attentionAct, attentionSecondAct } from "./attentionact";
 import {
+    attentionActFace,
     attentionDoneText,
     MERGE_RPC_TIMEOUT_MS,
     runAttentionAct,
@@ -86,17 +88,48 @@ describe("attentionDoneText", () => {
     });
 });
 
+describe("attentionActFace", () => {
+    const r = { runId: "r1", taskId: "t-1" };
+    it("says the pressed action is on its way, from whichever view it was pressed", () => {
+        const retry = { kind: "retry-dag", label: "Retry" };
+        expect(attentionActFace(retry, r, {})).toEqual({ label: "Retry", waiting: false });
+        expect(attentionActFace(retry, r, { "r1:t-1": "retry" })).toEqual({ label: "Retrying…", waiting: true });
+        // another action on the same task holds this one too, under its own name
+        expect(attentionActFace(retry, r, { "r1:t-1": "skip" })).toEqual({ label: "Retry", waiting: true });
+        expect(attentionActFace(retry, r, { "r1:t-2": "retry" }).waiting).toBe(false);
+    });
+    it("leaves an act that is not on a task alone", () => {
+        expect(attentionActFace({ kind: "open", label: "Open" }, r, { "r1:t-1": "retry" })).toEqual({
+            label: "Open",
+            waiting: false,
+        });
+    });
+});
+
 describe("runAttentionAct", () => {
+    it("sends a second press on the same task nowhere, and says the first is on its way", async () => {
+        let answer: () => void = () => {};
+        dagAction.mockReturnValueOnce(new Promise<void>((res) => (answer = res)));
+        const r = row({ taskId: "t-7" });
+        const calls = dagAction.mock.calls.length;
+        const first = runAttentionAct(attentionAct(r), r, feedback());
+        const second = feedback();
+        await runAttentionAct(attentionAct(r), r, second);
+        expect(dagAction.mock.calls.length).toBe(calls + 1);
+        expect(second.done).toHaveBeenCalledWith("t-7 is already on its way");
+        answer();
+        await first;
+    });
+
     it("approves the exact task the server named, then reloads the list and says so", async () => {
         const fb = feedback();
         const r = row();
         await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(true);
-        expect(dagAction).toHaveBeenCalledWith(expect.anything(), {
-            channelid: "ch1",
-            runid: "r1",
-            taskid: "t-1",
-            action: "approve",
-        });
+        expect(dagAction).toHaveBeenCalledWith(
+            expect.anything(),
+            { channelid: "ch1", runid: "r1", taskid: "t-1", action: "approve" },
+            { timeout: DAG_ACTION_TIMEOUT_MS }
+        );
         expect(loadAttention).toHaveBeenCalledTimes(1);
         expect(fb.done).toHaveBeenCalledWith("Approved t-1 · ship the thing");
         expect(fb.fail).not.toHaveBeenCalled();
@@ -106,12 +139,11 @@ describe("runAttentionAct", () => {
         const fb = feedback();
         const r = row({ wireKind: "dag-blocked", retry: true });
         await runAttentionAct(attentionAct(r), r, fb);
-        expect(dagAction).toHaveBeenCalledWith(expect.anything(), {
-            channelid: "ch1",
-            runid: "r1",
-            taskid: "t-1",
-            action: "retry",
-        });
+        expect(dagAction).toHaveBeenCalledWith(
+            expect.anything(),
+            { channelid: "ch1", runid: "r1", taskid: "t-1", action: "retry" },
+            { timeout: DAG_ACTION_TIMEOUT_MS }
+        );
         expect(fb.done).toHaveBeenCalledWith("Retrying t-1");
     });
 

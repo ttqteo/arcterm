@@ -15,6 +15,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { loadAttention } from "@/app/view/agents/attentionstore";
 import { fireAndForget } from "@/util/util";
+import { dagButtonLabel, dagPendingKey, sendDagAction, whileDagPending } from "../orchestrate/dagsend";
 import {
     conductorActionOf,
     initiativeOidOf,
@@ -101,18 +102,30 @@ export async function mergeInitiative(effortoid: string): Promise<string | null>
     return mergeHeldText(rtn);
 }
 
+const DAG_VERB: Partial<Record<AttentionAct["kind"], string>> = { "approve-dag": "approve", "retry-dag": "retry" };
+
+/** Pure: what a row's button reads while the engine has not answered an action on its task (dagsend.ts): "Retrying…" on the
+ *  one pressed, whichever view pressed it, and `waiting` on any that act on that task. */
+export function attentionActFace(
+    act: { kind: string; label: string },
+    row: { runId?: string | null; taskId?: string },
+    pending: Record<string, string>
+): { label: string; waiting: boolean } {
+    const verb = DAG_VERB[act.kind as AttentionAct["kind"]];
+    const on = verb != null ? pending[dagPendingKey(row.runId ?? "", row.taskId ?? "")] : undefined;
+    return { label: verb != null ? dagButtonLabel(verb, act.label, on) : act.label, waiting: on != null };
+}
+
 // returns the confirmation to say instead of attentionDoneText, for an act that went through but did not finish
 async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | void> {
     switch (act.kind) {
         case "approve-dag":
-        case "retry-dag":
-            await RpcApi.DagActionCommand(TabRpcClient, {
-                channelid: row.channelId,
-                runid: row.runId!,
-                taskid: row.taskId,
-                action: act.kind === "approve-dag" ? "approve" : "retry",
-            });
-            return;
+        case "retry-dag": {
+            const action = DAG_VERB[act.kind]!;
+            const data = { channelid: row.channelId, runid: row.runId!, taskid: row.taskId, action };
+            const sent = await whileDagPending(row.runId!, row.taskId, action, () => sendDagAction(data));
+            return sent ? undefined : `${row.taskId} is already on its way`;
+        }
         case "ack-run":
             await RpcApi.AckRunCommand(TabRpcClient, { channelid: row.channelId, runid: row.runId! });
             return;

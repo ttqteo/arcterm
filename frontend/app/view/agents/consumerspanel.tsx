@@ -35,6 +35,7 @@ import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ArrowRight, ChevronRight, CircleAlert, Ellipsis, Moon, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { sendDagAction } from "../orchestrate/dagsend";
 import { confirmCloseAgents, confirmCloseSession } from "./agentactions";
 import type { AgentsViewModel } from "./agents";
 import { sleepWithConfirm, wakeAgent, wakeErrorToast } from "./agentsleep";
@@ -138,7 +139,7 @@ function rerunOnSonnet(row: ConsumerRow): void {
                         { ...base, action: "stop" },
                         { timeout: STOP_TIMEOUT_MS }
                     );
-                    await RpcApi.DagActionCommand(TabRpcClient, { ...base, action: "escalate", model: "sonnet" });
+                    await sendDagAction({ ...base, action: "escalate", model: "sonnet" });
                     pushToast({
                         title: `Worker ${dag.taskid} re-runs on Sonnet`,
                         message: "Its task starts over with a fresh worker.",

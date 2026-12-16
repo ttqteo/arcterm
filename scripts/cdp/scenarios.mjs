@@ -166,6 +166,7 @@ import boardNewShapesScenarios from "./scenarios-board-new-shapes.mjs";
 import boardCleanLookScenarios from "./scenarios-board-clean-look.mjs";
 import agentReadingsScenarios from "./scenarios-agent-readings.mjs";
 import agentCloseSmoothScenarios from "./scenarios-agent-close-smooth.mjs";
+import pendingActionScenarios from "./scenarios-pending-actions.mjs";
 import askingJumpScenarios from "./scenarios-asking-jump.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
 import codeFixesSessionScenarios from "./scenarios-code-fixes-session.mjs";
@@ -83673,6 +83674,7 @@ export const SCENARIOS = [
     ...boardNewShapesScenarios(CR_KIT),
     ...boardCleanLookScenarios(CR_KIT),
     ...agentCloseSmoothScenarios(RT_KIT),
+    ...pendingActionScenarios({ ...JARVIS_KIT, fstGitInit }),
     ...askingJumpScenarios(CR_KIT),
     ...agentReadingsScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),
