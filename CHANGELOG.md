@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.0 — 2026-12-16
+
 ### Fixed
 
 - The agent header's buttons (Chat, Terminal, Pair, Close) turned into icons although there was room once the right panel left its Overview tab, and stayed so until the window got wider; they keep their words now.
