@@ -47,6 +47,7 @@ and a picture given to a line that is not big.
   reads "20m" for a week-old change.
 - A run's Final no longer reports the last round's failed step again when its scenarios could not start: it comes back
   unverified, with the reason.
+- Coming back to the Agent surface after turns ended there, Chat opens at the first of them under the new-turns rule and counts them all; it used to open at a turn you had already read and count one too few.
 
 ## 1.18.35 — 2026-12-16
 

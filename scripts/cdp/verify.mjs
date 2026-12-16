@@ -4,12 +4,13 @@
 // Inside an agent's terminal it reports the run to wavesrv as it goes (`wsh verify report`, report.mjs's makeRunReporter),
 // for the agent's Verify tile.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { SHOT_TIMEOUT_ERROR, attach } from "./attach.mjs";
+import { NoMainPageError, SHOT_TIMEOUT_ERROR, attach } from "./attach.mjs";
 import { notDrawingReason, probeDrawing } from "./drawrate.mjs";
 import { publishShots } from "./finalshots.mjs";
 import {
     EXIT_NOT_DRAWING,
     EXIT_UNVERIFIED,
+    LOAD_WAIT_MS,
     contactSheetHtml,
     exitCode,
     failedAgainReason,
@@ -39,7 +40,15 @@ const chosen = failedFirst(only.length ? SCENARIOS.filter((s) => only.includes(s
 if (firstNames.size) console.log(`failed last round, run first: ${chosen.filter((s) => firstNames.has(s.name)).map((s) => s.name).join(", ")}`);
 
 const cdpPort = Number(process.env.CDP_PORT) || 9222; // worktree dev app can run on another port (see task worktree:prepare)
-const h = await attach(cdpPort);
+// A dev app answers CDP before its main page has loaded the dev url (a cold build took 76 s in round 2's Final), and
+// /json/list holds no page until then: attach waits for one as long as the render wait below waits for the app's code
+// (LOAD_WAIT_MS). No page by then ran nothing, so it is unverified, as the code that never started is; any other attach
+// error (CDP unreachable) is a failure.
+const h = await attach(cdpPort, { waitMs: LOAD_WAIT_MS }).catch((e) => {
+    if (!(e instanceof NoMainPageError)) throw e;
+    console.log(`no arcterm page on :${cdpPort} after ${Math.round(e.waitedMs / 1000)}s, so no scenario ran`);
+    process.exit(EXIT_UNVERIFIED);
+});
 console.log(`attached to ${h.url}`);
 
 // wait for the first render (renderWait in report.mjs has the deadlines). A boot error, or an app that started and
