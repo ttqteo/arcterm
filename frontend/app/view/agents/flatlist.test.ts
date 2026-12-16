@@ -190,6 +190,78 @@ describe("flatTree", () => {
         expect(shape(ordered)).toEqual(["a:s2", "a:a", "a:s1"]);
     });
 
+    it("a conductor and the runs nested under it are one item: they move and pin together", () => {
+        const run = (runId: string) => ({ runId, channelId: "", title: "", project: "arcterm" }) as RunInfo;
+        const rows = (...ids: string[]): ProjectTreeRow[] => [
+            {
+                kind: "group",
+                project: "arcterm",
+                agents: 0,
+                terminals: 0,
+                services: 0,
+                attn: 0,
+                running: 0,
+                open: true,
+            },
+            ...ids.flatMap((id): ProjectTreeRow[] => {
+                const head = { kind: "parent", agent: agent(id, "arcterm"), project: "arcterm" } as ProjectTreeRow;
+                if (id !== "cond") {
+                    return [head];
+                }
+                // a conductor's runs: a lead with a worker, then a run with no lead in the roster, each at its own depth
+                return [
+                    head,
+                    {
+                        kind: "lead",
+                        agent: agent("nlead", "arcterm"),
+                        project: "arcterm",
+                        run: run("r1"),
+                        open: true,
+                        live: 1,
+                        depth: 1,
+                    },
+                    {
+                        kind: "worker",
+                        agent: agent("nw", "arcterm"),
+                        project: "arcterm",
+                        run: run("r1"),
+                        task: { id: "t" },
+                        depth: 2,
+                    },
+                    { kind: "run", project: "arcterm", run: run("r2"), open: true, live: 0, depth: 1 },
+                ] as unknown as ProjectTreeRow[];
+            }),
+        ];
+        // in the order's own order, whatever the nested runs' keys would say if they were items
+        expect(shape(flatTree(rows("cond", "other"), view({ order: ["agent:other", "agent:cond"] })))).toEqual([
+            "a:other",
+            "a:cond",
+            "lead",
+            "worker",
+            "run",
+        ]);
+        expect(shape(flatTree(rows("other", "cond"), view({ order: ["agent:cond", "agent:other"] })))).toEqual([
+            "a:cond",
+            "lead",
+            "worker",
+            "run",
+            "a:other",
+        ]);
+        // pinned: the conductor goes first with its runs; only its own row carries where it lives
+        const pinned = flatTree(
+            rows("other", "cond"),
+            view({ order: ["agent:other", "agent:cond"], pinnedAgents: new Set(["cond"]) })
+        );
+        expect(shape(pinned)).toEqual(["a:cond", "lead", "worker", "run", "a:other"]);
+        expect(pinned.map((r) => ("where" in r && r.where != null ? r.where.project : null))).toEqual([
+            "arcterm",
+            null,
+            null,
+            null,
+            "arcterm",
+        ]);
+    });
+
     it("terminals trail: a divider, then services and terminals, each place starting with its project", () => {
         const rows = flat({
             terminals: [term("t1", "arcterm", "/w/arcterm"), term("t2", "thesis", "/w/thesis/sub")],
