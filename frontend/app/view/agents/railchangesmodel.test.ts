@@ -7,6 +7,7 @@ import type { DiffLine } from "./agentsviewmodel";
 import type { GitChange } from "./gitstatus";
 import {
     anyFileOpen,
+    capChangesGroups,
     changesGroups,
     changesSegments,
     endedChangesBody,
@@ -56,6 +57,47 @@ describe("the groups the tab draws", () => {
     it("counts each group's files", () => {
         expect(groups.map((g) => g.count)).toEqual(["2 files", "2 files", "2 files"]);
         expect(changesGroups([change("a/b.ts")], null, opts)[0].count).toBe("1 file");
+    });
+});
+
+describe("the files the tab draws at most", () => {
+    const files = [
+        change("src/b.ts"),
+        change("README.md"),
+        change("pkg/x/z.go"),
+        change("src/a.ts"),
+        change("go.mod"),
+        change("pkg/x/a.go"),
+    ];
+    const groups = changesGroups(files, null, opts);
+    const drawn = (max: number) => {
+        const { groups: g, hidden } = capChangesGroups(groups, max);
+        return { rows: g.map((x) => [x.dir, x.files.map((f) => f.name)]), hidden };
+    };
+
+    it("draws every file under the cap", () => {
+        expect(capChangesGroups(groups, 6)).toEqual({ groups, hidden: 0 });
+        expect(capChangesGroups(groups, 200).hidden).toBe(0);
+    });
+
+    it("keeps the first files in display order and counts the rest", () => {
+        expect(drawn(3)).toEqual({
+            rows: [
+                ["", ["README.md", "go.mod"]],
+                ["pkg/x", ["a.go"]],
+            ],
+            hidden: 3,
+        });
+    });
+
+    it("drops a folder the cut reaches whole, and keeps a cut folder's own count", () => {
+        expect(drawn(2)).toEqual({ rows: [["", ["README.md", "go.mod"]]], hidden: 4 });
+        expect(capChangesGroups(groups, 3).groups[1].count).toBe("2 files");
+    });
+
+    it("leaves the groups it is given as they were", () => {
+        capChangesGroups(groups, 1);
+        expect(groups.map((g) => g.files.length)).toEqual([2, 2, 2]);
     });
 });
 

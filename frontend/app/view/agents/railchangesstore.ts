@@ -14,6 +14,8 @@ import type { EditFile } from "./agentsviewmodel";
 import { ignoreWsAtom } from "./diffoptions";
 import type { GitChange } from "./gitstatus";
 import {
+    capChangesGroups,
+    CHANGES_DRAW_MAX,
     changesGroups,
     hunkWalk,
     isFileOpen,
@@ -152,6 +154,17 @@ export function changesGroupsFor(
     });
 }
 
+// the groups the tab draws, cut at CHANGES_DRAW_MAX files, and how many files that left out. The tab and the change
+// counter's keys both walk these, so a step never lands on a file the tab did not draw
+export function drawnChangesGroups(
+    agentId: string,
+    key: string,
+    files: GitChange[],
+    patch: ChangesPatch | null
+): { groups: ChangesGroup[]; hidden: number } {
+    return capChangesGroups(changesGroupsFor(agentId, key, files, patch), CHANGES_DRAW_MAX);
+}
+
 function updateOpen(agentId: string, f: (s: ChangesOpen) => ChangesOpen): void {
     const a = changesOpenAtom(agentId);
     globalStore.set(a, f(globalStore.get(a)));
@@ -186,7 +199,9 @@ export function stepChangesHunk(agentId: string, dir: "next" | "previous"): bool
     if (shown == null || shown.agentId !== agentId) {
         return false;
     }
-    const walk = hunkWalk(changesGroupsFor(agentId, shown.key, shown.files, globalStore.get(changesPatchAtom)));
+    const walk = hunkWalk(
+        drawnChangesGroups(agentId, shown.key, shown.files, globalStore.get(changesPatchAtom)).groups
+    );
     if (walk.length === 0) {
         return false;
     }

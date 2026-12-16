@@ -1162,7 +1162,14 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     // Files changed lists this session's changes, or, on a branch off the default one, everything the branch carries
     const branchDiff = ended ? undefined : railState?.branchDiff;
     const onBranch = changesRange === "branch" && branchDiff != null;
-    const changes = (onBranch ? branchDiff.changes.files : railState?.changes?.files) ?? [];
+    // Branch chosen and its list not read yet: the rail read only the base while Session showed (railstore.ts)
+    const branchUnread = onBranch && branchDiff.changes == null;
+    const changes = (onBranch ? branchDiff.changes?.files : railState?.changes?.files) ?? [];
+    useEffect(() => {
+        if (branchUnread) {
+            fireAndForget(() => loadRailForAgent(agent, { silent: true }));
+        }
+    }, [branchUnread, agent.id]);
     const { shown: shownFiles } = capFiles(changes, RailFilesCap);
 
     const project = agentProject(lineage, agents, agent);
@@ -1650,6 +1657,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                             />
                         )}
                     </>
+                ) : branchUnread ? (
+                    // Branch was just chosen and its list is being read: never "No changes" meanwhile
+                    <div data-rail-branch-loading>{filesSkeleton}</div>
                 ) : (
                     <>
                         {/* the hunks' own bar counts the files: the header is the empty list's */}

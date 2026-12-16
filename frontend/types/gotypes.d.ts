@@ -2577,6 +2577,7 @@ declare global {
         ref?: string;
         sessionstartts?: number;
         branchbase?: boolean;
+        baseonly?: boolean;
         end?: string;
         countsonly?: boolean;
     };

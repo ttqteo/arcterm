@@ -199,6 +199,32 @@ export function changesSegments(files: ChangesFile[], s: ChangesOpen): ChangesSe
     return segs;
 }
 
+// the most files the Changes tab draws. Each row is layout the window pays for on every render: a branch measured
+// from an old base listed 15,434 files and froze the window for over a minute (2026-12-16). The bar still counts
+// every file, and a line under the last row names the rest and opens them on the Diff surface.
+export const CHANGES_DRAW_MAX = 200;
+
+// the groups cut to their first max files in display order; hidden is how many were left out. A cut folder keeps its
+// own count, which is the folder's, not the rows drawn
+export function capChangesGroups(groups: ChangesGroup[], max: number): { groups: ChangesGroup[]; hidden: number } {
+    const out: ChangesGroup[] = [];
+    let left = max;
+    let hidden = 0;
+    for (const g of groups) {
+        if (left <= 0) {
+            hidden += g.files.length;
+        } else if (g.files.length <= left) {
+            out.push(g);
+            left -= g.files.length;
+        } else {
+            out.push({ ...g, files: g.files.slice(0, left) });
+            hidden += g.files.length - left;
+            left = 0;
+        }
+    }
+    return { groups: out, hidden };
+}
+
 // every hunk of every file in display order, closed files included, so the counter's total holds as files toggle
 export function hunkWalk(groups: ChangesGroup[]): { path: string; hunk: number }[] {
     return groups.flatMap((g) => g.files.flatMap((f) => f.hunks.map((_, hunk) => ({ path: f.change.path, hunk }))));

@@ -76,6 +76,11 @@ type CommandGitChangesData struct {
 	// precedence over SessionStartTs and Ref; the response echoes the base in Ref and names the
 	// default branch in BaseBranch. No resolvable default falls through to the live HEAD diff.
 	BranchBase bool `json:"branchbase,omitempty"`
+	// BaseOnly, with BranchBase, answers only where the branch is measured from: Branch, IsRepo, Ref (the merge base)
+	// and BaseBranch, without listing the changes. The rail asks this while it shows the session's list, to offer the
+	// Branch view, and lists the branch only once that view is chosen: on a branch off an old base the list is
+	// thousands of files and a numstat of seconds.
+	BaseOnly bool `json:"baseonly,omitempty"`
 	// End, with Ref, lists only the commits in Ref..End. Branch and Head stay the checkout's.
 	End string `json:"end,omitempty"`
 	// CountsOnly, with Ref and End, answers only the list of Ref..End: Branch, Head and the upstream stay empty, which
