@@ -48,7 +48,8 @@ only part way threw the reader back up to its start on every return: the 2026-12
 2. **Step 8 does not change, and its fixture keeps its uuid-less records.** The records are what showed the bug, and they
    now cover the anchor-less case. The scenario's header says so, so nobody "fixes" the fixture by adding uuids. Step 8's
    detail gains whether the unread rule is drawn and the agent's unread count, as diagnostics only; its verdict is
-   unchanged.
+   unchanged. As shipped, the detail carries only `rule` (the rule's number, or null): the plan left the count out,
+   since whether the rule is drawn already tells a failure from the unread jump apart from one from the place code.
 3. **A new step 8b exercises decision 14 itself.** Step 8 never reaches the place keeper's output (the Chat stays mounted
    across a surface switch), so nothing in the Final tests "a place kept over folded rows" through a mount. 8b switches
    the agent's cell to Terminal (which unmounts its Chat) and back, with the compaction turn's first row 8 px above the

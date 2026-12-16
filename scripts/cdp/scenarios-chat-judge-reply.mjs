@@ -16,7 +16,7 @@
 //   session-root-folded  the same press with the reply the root names folded away whole (a row with no box, hidden here by
 //                 hand with display: none): it scrolls the nearest drawn row above it to just under the band, where the reply
 //                 would have gone (pinnedpromptbar.tsx scrollToItem, chatrows.ts shownRow)
-//   ended-mark   an ended round: a grey bar from its reply to the reply of its last worker message, and its one-button line
+//   ended-mark    an ended round: a grey bar from its reply to the reply of its last worker message, and its one-button line
 //                 reads "⚖ Judge round HH:MM–HH:MM · N agreed, M open"; pressing it opens the pair's page in Library
 //   two-rounds    a reply that started two rounds carries both lines, the older above, and where the bars overlap only the
 //                 newer round's is drawn
