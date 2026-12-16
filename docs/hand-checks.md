@@ -31,6 +31,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   shows a bar with a cap at each end: drag the bottom cap down and more blocks light; drag the top cap and the bottom
   stays; drag the middle and the band moves whole. The caps are easy to grab; the bar does not flicker while dragging.
   Same in a markdown Preview with Focus read on.
+- [ ] (arcterm) **Folded Agent list keeps By work's blocks** (`treepeekmodel.ts` peekGroups, `treepeek.tsx`): in By
+  work, fold the Agent list and hover its strip. The card names each block (pinned agents first with no name, Boards,
+  Other, Terminals last); a nested block's name steps in; the strip leaves a gap between blocks. Fold a block in the
+  tree: the card shows it as a › header with its count, and a click unfolds it. By project and No grouping look as
+  before (No grouping gains a Boards and a Terminals header).
 - [ ] (arcterm) **Copy id is out of More** (`agenttree.tsx` agentRowMenuItems / bubbleMenuItems, `agentrowmodel.ts`):
   right-click an agent in the tree, a board bubble and a rail row. Copy id with its short id shows right above More;
   More holds Duplicate (tree only), Copy name and Delete. Press Copy id and paste: the bare 8-char id.

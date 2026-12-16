@@ -7,7 +7,7 @@
 //   1  a relayed judge card and the brief line name the judge by its live roster name, not the name relayed
 //   1b the same once the pair has ended: the cards find the judge's tab in the pair's history
 //   2  the withheld judge reply shows under the working agent's reply it answers, marked not sent
-//   3  the pinned bar's list holds the judge's replies with your prompt, as "Judge & you"
+//   3  the pinned bar's list holds your prompt with the judge's replies one level in under it, as "Judge & you"
 //   4  a judge card's Mark unread shows on hover and puts the pair's seen count back to that reply
 //   5  a worker reply's Mark unread shows on hover and raises the worker's unread count, which scrolling does not clear
 //   6  the / menu lists /btw for `/b`, and a typed-out `/context ` becomes a command badge
@@ -17,6 +17,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { checks } from "./checks.mjs";
 import { restorePairRpc, seedPair, stubPairRpc } from "./pair-fixtures.mjs";
 
 const NAME = "chat-pair-worker";
@@ -125,6 +126,52 @@ const seen = (id) => `(() => {
     };
 })()`;
 
+// The pinned band once it has stopped changing: the same single band and counter drawn BAND_STILL_FRAMES frames in a row.
+// Resolves true then, false after WAIT_MS. Counted in frames, since the band follows a scroll one frame later
+// (usePinnedPrompt measures in an animation frame) and the band it replaces takes its exit to leave.
+const BAND_STILL_FRAMES = 10;
+const bandStill = (id) => `new Promise((resolve) => {
+    const l = ${layerOf(id)};
+    let last = null;
+    let still = 0;
+    const timer = setTimeout(() => resolve(false), ${WAIT_MS});
+    const tick = () => {
+        const counters = l?.querySelectorAll("[data-prompt-counter]") ?? [];
+        const bands = l?.querySelectorAll("[data-pinned-prompt]").length ?? 0;
+        const label = bands === 1 && counters.length === 1 ? counters[0].getAttribute("aria-label") : null;
+        still = label != null && label === last ? still + 1 : 0;
+        last = label;
+        if (still >= ${BAND_STILL_FRAMES}) {
+            clearTimeout(timer);
+            resolve(true);
+            return;
+        }
+        requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+})`;
+
+// the open Judge & you list (portalled, so read from the document), by its parts: the title and count over it, each row
+// drawn (its tag, level and text), and the fold on your prompt's row
+const listRead = `(() => {
+    const list = document.querySelector("[data-prompt-list]");
+    if (list == null) return null;
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const head = list.previousElementSibling;
+    const fold = list.querySelector("[data-prompt-fold]");
+    return {
+        title: flat(head?.children[0]),
+        count: flat(head?.children[1]),
+        rows: [...list.querySelectorAll("[data-prompt-item]")].map((r) => ({
+            tag: flat(r.querySelector("[data-prompt-tag]")),
+            level: r.getAttribute("data-prompt-level"),
+            text: flat(r.querySelector(":scope > span.truncate")),
+        })),
+        fold: fold?.getAttribute("data-prompt-fold") ?? null,
+        foldCount: flat(list.querySelector("[data-prompt-fold-count]")),
+    };
+})()`;
+
 export default function (kit) {
     const { polishWaitFor, polishNap } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures(kit);
@@ -185,8 +232,16 @@ export default function (kit) {
             },
             async assert(h, ctx) {
                 const steps = [];
-                const rec = (step, ok, detail) =>
-                    steps.push({ step, ok: ok === true, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+                // ok is a boolean, or a checks() list (checks.mjs): its verdict, and its named conditions for the report
+                const rec = (step, ok, detail) => {
+                    const c = typeof ok === "object" && ok != null ? ok : null;
+                    steps.push({
+                        step,
+                        ok: c ? c.ok : ok === true,
+                        detail: typeof detail === "string" ? detail : JSON.stringify(detail),
+                        ...(c ? { checks: c.list } : {}),
+                    });
+                };
                 if (ctx.arrangeError != null) {
                     rec(`${NAME}: arrange`, false, ctx.arrangeError);
                     return steps;
@@ -263,26 +318,52 @@ export default function (kit) {
                     // a place in the middle, so the pinned band shows; its counter opens the list
                     await scrollTo('[data-chat-relay-msg="judge"]');
                     const counter = `${layerOf(w)}?.querySelector("[data-prompt-counter]")`;
-                    // The step before ended at the end of Chat, on the band of the second prompt: scrolling up here changes the
-                    // pinned prompt, so the new band arrives while that one leaves (`key={index}`, pinnedpromptbar.tsx), and both
-                    // are drawn until the old one's exit ends. The first counter in the layer is then the leaving band's: a list
-                    // opened on it goes with the band. So the counter is pressed once one band is drawn.
                     const band = `(() => { const l = ${layerOf(w)}; return { bands: l?.querySelectorAll("[data-pinned-prompt]").length ?? 0, counters: l?.querySelectorAll("[data-prompt-counter]").length ?? 0, label: l?.querySelector("[data-prompt-counter]")?.getAttribute("aria-label") ?? null }; })()`;
-                    const settled = await polishWaitFor(h, `((b) => b.bands === 1 && b.counters === 1)(${band})`, WAIT_MS);
+                    // The band follows the scroll a frame later (usePinnedPrompt measures in an animation frame), so right after
+                    // it the band of step 2's place ("2 of 4") is still the only one drawn. Then the new band arrives while that
+                    // one leaves (`key={index}`, pinnedpromptbar.tsx), both drawn until the old one's exit ends, and the first
+                    // counter in the layer is the leaving band's: a list opened on it goes with the band. So the counter is
+                    // pressed once the band has stopped changing, not at the first single band seen.
+                    const settled = await h.ev(bandStill(w));
                     const banded = await h.ev(band);
                     await h.ev(`(() => { ${counter}?.click(); return true; })()`);
                     const opened = await polishWaitFor(h, `document.querySelector("[data-prompt-list]") != null`, WAIT_MS);
                     await polishNap(500);
-                    // the list and its title row: the title sits in the panel around the list
-                    const list = await h.ev(`(() => { const l = document.querySelector("[data-prompt-list]"); const panel = l?.parentElement?.parentElement ?? l; return panel ? panel.textContent.replace(/\\s+/g, " ").trim() : null; })()`);
+                    // The list puts each judge reply one level in under your prompt before it and opens with only the group of
+                    // the entry you are reading unfolded (initialOpenGroups, since f51fb4424): with the band on your prompt, as
+                    // here, the three replies sit folded under its row ("3 judge"). Its chevron unfolds them, as you would.
+                    const opening = await h.ev(listRead);
+                    if (opening?.fold === "folded") {
+                        await h.ev(`(() => { document.querySelector('[data-prompt-list] [data-prompt-fold="folded"]')?.click(); return true; })()`);
+                        await polishWaitFor(h, `((l) => l?.rows.length === 4)(${listRead})`, WAIT_MS);
+                        await polishNap(500);
+                    }
+                    const l = await h.ev(listRead);
                     const s = await h.ev(seen(w));
                     await shot(h, "3-jump-list");
-                    const judges = (list ?? "").split("Judge").length - 1;
+                    const rows = l?.rows ?? [];
+                    const c = checks();
+                    c.is("band still before the press", settled === true, banded);
+                    c.is("list opened", opened === true, opened);
+                    c.eq("title", l?.title, "Judge & you");
+                    c.eq("entries", l?.count, "4");
+                    if (opening?.fold === "folded") {
+                        c.eq("folded under your prompt", opening.foldCount, "3 judge");
+                    }
+                    c.eq("your prompt unfolded", l?.fold, "open");
+                    c.eq("rows (tag:level)", rows.map((r) => `${r.tag}:${r.level}`), ["You:0", "Judge:1", "Judge:1", "Judge:1"]);
+                    c.eq("your prompt", rows[0]?.text, "Plan the pilot with the judge.");
+                    c.is(
+                        "two relayed replies",
+                        rows.length === 4 && rows.slice(1, 3).every((r) => r.text !== "" && r.text !== WITHHELD),
+                        rows.slice(1, 3).map((r) => r.text)
+                    );
+                    c.eq("the not-sent reply last", rows[3]?.text, WITHHELD);
+                    c.eq("judge cards marked to pin", s.cards.map((x) => x.pinned), [true, true, true]);
                     rec(
-                        `${name}: the list opens as "Judge & you" and holds your prompt and the three judge replies (two relayed, one not sent), each judge card marked to pin`,
-                        settled && opened && list != null && list.includes("Judge & you") && list.includes("You") && judges >= 4 &&
-                            s.cards.every((c) => c.pinned),
-                        { settled, banded, opened, list, pins: s.pins, cards: s.cards.map((c) => c.pinned) }
+                        `${name}: the band's counter opens the list as "Judge & you" with 4 entries: your prompt, and one level in under it the three judge replies (two relayed, then the one not sent), each judge card marked to pin`,
+                        c,
+                        { settled, banded, opened, opening, list: l, pins: s.pins }
                     );
                     // closed by its own counter: Escape here would also take the page back to Cockpit
                     await h.ev(`(() => { ${counter}?.click(); return true; })()`);
