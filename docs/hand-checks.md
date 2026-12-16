@@ -24,6 +24,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-16
+- [ ] (arcterm) **A new file's diff in the File tab has no green** (`filetabdiff.tsx` `newFile`,
+  `[data-diff-new-file]` in `tailwindsetup.css`). Open an untracked `.md` in an agent's File tab and switch to Diff:
+  no green bands, no `+` signs, no `1 —` row on top. Then a modified file still shows its green and red as before.
+
 ## 2026-12-15
 - [ ] (arcterm) **Every board reads in Shantell Sans** (`excalidrawfonts.ts` `CLEAN_FACE_FILE`, `boardmodel.ts`
   `withReadableFont`, `boardcanvas.tsx` `currentItemFontFamily`). The `board-clean-look` run of 2026-12-16 showed the

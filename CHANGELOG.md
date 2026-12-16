@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- The File tab's diff of a new file reads like the file: no green on every line, no + signs and no removed line 1.
+
 ## 1.18.33 — 2026-12-16
 
 ### Changed
