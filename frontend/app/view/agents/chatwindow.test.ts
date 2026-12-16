@@ -17,7 +17,16 @@ import {
     shownItems,
     type ChatItem,
 } from "./chatmodel";
-import { drawnCount, entryKey, itemHolding, keyIndex, openWindow, windowOnItems, type ChatWindow } from "./chatwindow";
+import {
+    drawnCount,
+    entryKey,
+    itemAtEntry,
+    itemHolding,
+    keyIndex,
+    openWindow,
+    windowOnItems,
+    type ChatWindow,
+} from "./chatwindow";
 import {
     appendLines,
     firstWindow,
@@ -318,6 +327,38 @@ describe("the window names an entry by its index less keyOffset", () => {
         expect(itemHolding(items, -1)).toBe(-1);
     });
 
+    it("finds the item starting at an entry, never the link to a side chat", () => {
+        const link = {
+            kind: "you",
+            key: "you:btw:c1",
+            command: "/btw why",
+            sideChat: { chatId: "c1", question: "why" },
+        } as ChatItem;
+        const items = [
+            { kind: "you", key: "you:10" },
+            link,
+            { kind: "agent", key: "agent:13" },
+            { kind: "you", key: "you:20" },
+        ] as ChatItem[];
+        expect(itemAtEntry(items, 10, 0)).toBe(0);
+        expect(itemAtEntry(items, 13, 0)).toBe(2);
+        expect(itemAtEntry(items, 20, 0)).toBe(3);
+        // 5 entries are counted in front of these: the entry named 5 starts at index 10
+        expect(itemAtEntry(items, 5, 5)).toBe(0);
+        expect(itemAtEntry(items, 15, 5)).toBe(3);
+        // an entry no item starts at (inside the first item) is none, as is one the window no longer holds
+        expect(itemAtEntry(items, 11, 0)).toBe(-1);
+        expect(itemAtEntry(items, 10, 5)).toBe(-1);
+        expect(itemAtEntry([], 0, 0)).toBe(-1);
+        // the link has no index, so no entry names it
+        expect(itemAtEntry([link], 0, 0)).toBe(-1);
+        for (let entry = -3; entry < 25; entry++) {
+            for (const offset of [0, 5]) {
+                expect(itemAtEntry(items, entry, offset)).not.toBe(1);
+            }
+        }
+    });
+
     it("draws a step on the first load, and the same window while neither the items nor the keyOffset changed", () => {
         const empty = openWindow([], [], 0, undefined);
         expect(empty).toEqual({ shown: CHAT_RENDER_STEP, len: 0, offset: 0, asked: false, exact: false });
@@ -443,6 +484,31 @@ describe("back on a long agent drawn far up with Show earlier", () => {
         expect(chat.win.asked).toBe(false);
         expect(questions(drawn(chat))).toBe(drawnWhenLoaded + CHAT_EARLIER_TURNS);
         expect(drawn(chat)[0].key).toBe("you:0");
+    });
+
+    it("finds the first unread turn by its entry after 2,000 lines were read in front, where its raw key does not", () => {
+        // a 91st question was written: the 2,000 lines kept on leaving end with it, and the reach for the unread turns reads
+        // 2,000 lines more in front
+        const next = [...file, ...turnLines(TURNS + 1)];
+        const tail = readTail(next, CHUNK_LINES);
+        const itemsBefore = chatItems(tail.entries);
+        const isQuestion91 = (item: ChatItem) => "text" in item && item.text.startsWith("Question 91:");
+        const q91Before = itemsBefore.findIndex(isQuestion91);
+        expect(q91Before).toBeGreaterThan(0);
+        const rawKey = itemsBefore[q91Before].key;
+        const entry = entryKey(rawKey, tail.keyOffset);
+        expect(itemAtEntry(itemsBefore, entry, tail.keyOffset)).toBe(q91Before);
+
+        const view = loadBefore(next, tail, CHUNK_LINES);
+        expect(view.keyOffset).toBeGreaterThan(0);
+        const itemsAfter = chatItems(view.entries);
+        const at = itemAtEntry(itemsAfter, entry, view.keyOffset);
+        expect(at).toBeGreaterThan(q91Before);
+        expect(isQuestion91(itemsAfter[at])).toBe(true);
+        // the raw key, as the rule held it, names no item or another one: it is not Question 91's any more
+        const rawAt = itemsAfter.findIndex((item) => item.key === rawKey);
+        expect(rawAt).not.toBe(at);
+        expect(rawAt < 0 || !isQuestion91(itemsAfter[rawAt])).toBe(true);
     });
 
     it("is the same window when the lines are projected again to the same items (new entry objects, same keyOffset)", () => {
