@@ -301,12 +301,16 @@ const surfaceSmoke = {
     },
     async assert(h, ctx) {
         const steps = [];
+        // the hints footer and the Cockpit's own hints bar are gone from every surface: what each surface drew of them
+        const hintsDrawn = [];
         for (const surface of SMOKE_SURFACES) {
             await h.goto(surface);
             const active = await h.activeSurfaceLabel();
             const contentLen = await h.ev(
                 `(() => { const n=document.querySelector('nav'); const c=n&&n.nextElementSibling; return c?(c.textContent||'').trim().length:0; })()`
             );
+            const hintsHere = await h.ev(`document.querySelectorAll('[data-hints-footer], [data-cockpit-hints]').length`);
+            if (hintsHere > 0) hintsDrawn.push(`${surface}=${hintsHere}`);
             const expected = SURFACE_LABEL[surface];
             steps.push({
                 step: `goto ${surface} -> active nav "${expected}", content non-empty`,
@@ -394,17 +398,30 @@ const surfaceSmoke = {
         await h.goto("cockpit");
         await key("g", "KeyG", `${MOD_KEY_JS},`);
         await settleMs(300);
-        const leaderOpen = await h.ev(`document.querySelector('[data-hints-footer]')?.textContent ?? ''`);
+        // the leader waits with no list of its continuations on screen: the footer that drew them is gone
+        const hintsWhileLeader = await h.ev(
+            `document.querySelectorAll('[data-hints-footer], [data-cockpit-hints]').length`
+        );
         await key("r", "KeyR");
         await settleMs(500);
         const afterR = await h.activeSurfaceLabel();
-        const footerAfterR = await h.ev(`document.querySelector('[data-hints-footer]')?.textContent ?? ''`);
         await key("Escape", "Escape");
         await settleMs(200);
         steps.push({
-            step: "g r does nothing: the surface stays on Cockpit and the leader lists no Radar",
-            ok: afterR === SURFACE_LABEL.cockpit && !/radar/i.test(leaderOpen) && !/radar/i.test(footerAfterR),
-            detail: `surface=${afterR} leader="${leaderOpen.slice(0, 160)}"`,
+            step: "g r does nothing: the surface stays on Cockpit",
+            ok: afterR === SURFACE_LABEL.cockpit,
+            detail: `surface=${afterR}`,
+        });
+        // the continuations still work with nothing on screen to list them: g j goes to Jarvis
+        await key("g", "KeyG", `${MOD_KEY_JS},`);
+        await settleMs(300);
+        await key("j", "KeyJ");
+        await settleMs(800);
+        const afterJ = await h.activeSurfaceLabel();
+        steps.push({
+            step: "no [data-hints-footer] and no [data-cockpit-hints] on any surface; Ctrl+G then a key still goes where it went",
+            ok: hintsDrawn.length === 0 && hintsWhileLeader === 0 && afterJ === SURFACE_LABEL.jarvis,
+            detail: `drawn=[${hintsDrawn.join(",")}] whileLeader=${hintsWhileLeader} g j -> ${afterJ}`,
         });
         // B3: a notify (wsh notify / wave_notify) is spoken by the avatar, which is its only voice: the
         // bubble carries the title and leaves after 6s, and no corner toast repeats it underneath.
@@ -1306,9 +1323,9 @@ async function briefDeleteEfforts(h, title) {
     }
 }
 
-// --- brief-layout: the header, the two columns, the footer keys, the empty states, ideas ---------------------------
+// --- brief-layout: the header, the two columns, the empty states, ideas ------------------------------------------
 // The Brief at 1600x1000 against the briefing fixtures: New run is the one accent button, the strip sits above the cards
-// above the list, the side column holds Activity, Since you looked, Shipped and Ideas, the footer teaches r and w, the
+// above the list, the side column holds Activity, Since you looked, Shipped and Ideas, no hints footer draws, the
 // first-visit offer covers no control, a blocked run reads amber, Show only hides and restores the other regions, a
 // 1200px window stacks the columns, the empty boxes carry the button that starts what they say is missing, and an idea
 // saves from its input without a form.
@@ -1327,7 +1344,6 @@ const briefLayout = {
         await h.goto("jarvis");
         await briefDeleteEfforts(h, BRIEF_JOT_IDEA);
         await briefFixture(h, "attention", 900);
-        // focus in an input dims and filters the footer's chips
         await h.ev(`document.activeElement?.blur?.()`);
 
         // 1. New run is the header's one accent button
@@ -1482,15 +1498,16 @@ const briefLayout = {
         // the shot is the whole viewport, which at 1600 wide holds the side column to the right
         await h.shot("cdp-shots/brief-layout-side.png");
 
-        // 5. the footer teaches r and w while on Jarvis
-        const chips = await h.ev(`(() => {
-            const bars = [...document.querySelectorAll('[data-pet-ledge]')];
-            return bars.map((b) => (b.innerText || '').replace(/\\s+/g, ' ').trim()).join(' | ');
-        })()`);
+        // 5. no hints bar teaches r and w any more: Jarvis draws nothing along its bottom edge (the ledge boxes are Float's
+        //    and the Office bar's, and the keys still work from the page)
+        const bottomBars = await h.ev(`(() => ({
+            ledges: document.querySelectorAll('[data-pet-ledge]').length,
+            hints: document.querySelectorAll('[data-hints-footer], [data-cockpit-hints]').length,
+        }))()`);
         rec(
-            "5. the footer shows the new run and work on chips",
-            /\br new run\b/.test(chips) && /\bw work on\b/.test(chips),
-            JSON.stringify(chips)
+            "5. no hints footer draws on Jarvis: no new run and work on chips, and no ledge box along the bottom edge",
+            bottomBars.ledges === 0 && bottomBars.hints === 0,
+            JSON.stringify(bottomBars)
         );
 
         // 6. the first-visit offer sits where it covers no control: bottom right, clear of the strip's Show all
@@ -3474,8 +3491,8 @@ const peekCtrlClick = {
         if (box == null || probeReady !== true) return steps;
 
         // Ctrl held over a peekable link (ctrlheld.ts): the [data-peek] rule in tailwindsetup.css underlines it in the
-        // accent and turns the cursor to zoom-in, and the footer lights its peek chip. Colors are compared resolved,
-        // against a probe painted with the accent token.
+        // accent and turns the cursor to zoom-in. Colors are compared resolved, against a probe painted with the accent
+        // token.
         const ctrlMod = PEEK_BIT;
         const ctrlKey = PEEK_KEY;
         const affordance = () =>
@@ -3490,14 +3507,12 @@ const peekCtrlClick = {
                 const accent = getComputedStyle(probe).color;
                 probe.remove();
                 const cs = row ? getComputedStyle(row) : null;
-                const glyph = [...document.querySelectorAll("span")].find((s) => s.textContent.trim() === ${JSON.stringify(PEEK_GLYPH)});
                 return {
                     flag: document.documentElement.hasAttribute("data-ctrl-held"),
                     hovered: row?.matches(":hover") ?? false,
                     underline: cs?.textDecorationLine ?? null,
                     underlineAccent: cs != null && cs.textDecorationColor === accent,
                     cursor: cs?.cursor ?? null,
-                    chip: glyph == null ? null : getComputedStyle(glyph).borderTopColor === accent ? "lit" : "unlit",
                 };
             })()`);
         await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
@@ -3509,17 +3524,15 @@ const peekCtrlClick = {
         await settle(250);
         const released = await affordance();
         steps.push({
-            step: "2. holding Ctrl over the row underlines it in the accent, shows zoom-in and lights the footer's peek chip",
+            step: "2. holding Ctrl over the row underlines it in the accent and shows zoom-in, and releasing it puts both back",
             ok:
                 held.flag === true &&
                 held.hovered === true &&
                 held.underline === "underline" &&
                 held.underlineAccent === true &&
                 held.cursor === "zoom-in" &&
-                held.chip === "lit" &&
                 released.flag === false &&
-                released.underline !== "underline" &&
-                released.chip === "unlit",
+                released.underline !== "underline",
             detail: JSON.stringify({ held, released }),
         });
 
@@ -8716,7 +8729,7 @@ const diffCommitTab = {
     },
 };
 
-// --- jarvis pet: Sprout, walking the footer ledge ----------------------------------------------
+// --- jarvis pet: Sprout, walking the window's bottom edge --------------------------------------
 // docs/superpowers/specs/2026-10-06-jarvis-sprout-pet-design.md §5, steps 1-9, and steps 10-13 from the plan review
 // (quiet opacity, hover without scale, the hop, a posture never held on a terminal). The creature is an SVG of cell rects,
 // and petview.tsx keeps window.__jarvisPet current in DEV builds (spec §4, "The DEV contract"): the walker's state,
@@ -8724,9 +8737,9 @@ const diffCommitTab = {
 // walker's inputs so every state shows without arranging a rate limit or an attention item. The sprite's box, the
 // ledge element and the terminals are also measured from the page itself, so a contract that drifted from what is
 // drawn fails rather than vouching for itself.
-// The Final starts on an empty store, so arrange supplies what the ledge needs: a fixture roster agent, without which
-// the Cockpit roster never reaches `ready` and draws no HintsBar, and a plain terminal focused on Agent, so an .xterm
-// stands above the ledge for step 4.
+// The Final starts on an empty store, so arrange supplies what the walk needs: a fixture roster agent, so the Cockpit
+// roster reaches `ready` and draws its cards, and a plain terminal focused on Agent, so an .xterm stands above the window's
+// bottom edge for step 4.
 const PET = `document.querySelector('[aria-label="Jarvis condition"]')`;
 const PET_PX = 48;
 const PET_HOME_KEY = "wave:pet.home";
@@ -8769,7 +8782,8 @@ const PET_SVG = `(() => {
 const PET_FILL = `(r) => (r.getAttribute("fill") || r.style.fill || "").replace(/\\s+/g, "")`;
 
 // One read of the contract and of the page, in the same task: the contract minus force (a function does not survive
-// returnByValue), the sprite's box, the distinct fills of its rects, the lowest visible ledge element's top, and every
+// returnByValue), the sprite's box, the distinct fills of its rects, the lowest visible ledge element's top (the window's
+// bottom edge when no ledge element shows: nothing but Float's ledge and the Cockpit's Office bar is one), and every
 // visible .xterm whose box comes within 80px above that ledge (the spec's avoid rule).
 const PET_SNAPSHOT = `(() => {
     const p = window.__jarvisPet;
@@ -8780,7 +8794,7 @@ const PET_SNAPSHOT = `(() => {
         .map((e) => e.getBoundingClientRect())
         .filter(shown);
     const lowest = ledges.reduce((a, r) => (a == null || r.top > a.top ? r : a), null);
-    const ledgeTop = lowest?.top ?? null;
+    const ledgeTop = lowest?.top ?? window.innerHeight;
     const xterms = [...document.querySelectorAll(".xterm")].map((e) => e.getBoundingClientRect()).filter(shown);
     const b = svg?.getBoundingClientRect();
     return {
@@ -8805,12 +8819,10 @@ const PET_SNAPSHOT = `(() => {
         fills: [...new Set([...(svg?.querySelectorAll("rect") ?? [])].map(fill))],
         ledgeTop,
         ledgeBox: lowest == null ? null : { left: lowest.left, right: lowest.right },
-        nearXterms:
-            ledgeTop == null
-                ? []
-                : xterms
-                      .filter((r) => r.top < ledgeTop && r.bottom > ledgeTop - 80)
-                      .map((r) => [Math.round(r.left), Math.round(r.right)]),
+        ledgeCount: ledges.length,
+        nearXterms: xterms
+            .filter((r) => r.top < ledgeTop && r.bottom > ledgeTop - 80)
+            .map((r) => [Math.round(r.left), Math.round(r.right)]),
         xterms: xterms.map((r) => [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]),
         named: document.querySelectorAll('[aria-label="Jarvis condition"]').length,
         navNamed: document.querySelectorAll('[aria-label="Jarvis"]').length,
@@ -8904,12 +8916,13 @@ const petSnap = (h) => h.ev(PET_SNAPSHOT);
 const petMarked = (s, mark) => (s?.pet?.marks ?? []).includes(mark);
 const petOnLedge = (s) => s?.sprite != null && s.ledgeTop != null && Math.abs(s.sprite.bottom - s.ledgeTop) <= 1;
 const petInLedge = (s) => s?.pet?.ledge != null && s.pet.ledge.left <= s.pet.x && s.pet.x + PET_PX <= s.pet.ledge.right;
-// the walker's ledge never runs past the ledge element's own ends (the Cockpit's HintsBar stops at its rail)
+// the walker's ledge never runs past the ledge element's own ends (the Office bar stops at its rail); with no ledge element
+// it is the window's bottom edge, which stops 8px short of the window's right edge (petledge.ts LEDGE_RIGHT_INSET_PX)
 const petLedgeClipped = (s) =>
     s?.pet?.ledge != null &&
-    s.ledgeBox != null &&
-    s.pet.ledge.left >= s.ledgeBox.left - 1 &&
-    s.pet.ledge.right <= s.ledgeBox.right + 1;
+    (s.ledgeBox == null
+        ? s.pet.ledge.right <= s.vw - 8 + 1
+        : s.pet.ledge.left >= s.ledgeBox.left - 1 && s.pet.ledge.right <= s.ledgeBox.right + 1);
 const petBrief = (s) =>
     s?.pet == null ? null : { state: s.pet.state, pose: s.pet.pose, marks: s.pet.marks, x: s.pet.x };
 // the left edge a drop at pointer x lands on: centred on the pointer, clamped to the ledge (spec §4)
@@ -9169,7 +9182,7 @@ const jarvisPet = {
                     [
                         // working with an activity, not idle: the Cockpit leaves an agent with nothing to show off
                         // its grid and out of its phase (cockpitsurfacemodel.ts cardHasContent), so an idle one kept
-                        // it empty, with no HintsBar for step 1 to stand on
+                        // it empty, and step 1 stood on a Cockpit with no cards
                         {
                             id: PET_FIXTURE_AGENT,
                             name: "jarvis pet agent",
@@ -9188,7 +9201,7 @@ const jarvisPet = {
                 )
             );
             ctx.wroteFixture = true;
-            // Sprout walks the footer only in its form; the hologram is the default. The form is read once at boot,
+            // Sprout walks only in its form; the hologram is the default. The form is read once at boot,
             // like the fixture roster, so the reload below brings both
             await h.ev(`localStorage.setItem(${JSON.stringify(PET_FORM_KEY)}, JSON.stringify("sprout"))`);
             // the fixture roster is read once at boot
@@ -9232,19 +9245,22 @@ const jarvisPet = {
         );
         if (first?.pet == null) return steps;
 
-        // 1. the ledge: the footer on Agent, the Cockpit's own HintsBar on Cockpit (drawn once the roster is ready)
+        // 1. the ledge: the window's bottom edge on Agent and on Cockpit (Cards), where no [data-pet-ledge] box draws any
+        // more (the hints footer and the Cockpit's own hints bar are gone; only Float's ledge and the Office bar are one)
         const ledgeOn = async (surface) => {
             await h.goto(surface);
-            const fits = (s) => petOnLedge(s) && petInLedge(s) && petLedgeClipped(s);
+            const fits = (s) =>
+                petOnLedge(s) && petInLedge(s) && petLedgeClipped(s) && s.ledgeCount === 0 && s.ledgeTop === s.vh;
             const s = await petWait(h, fits, 8000);
             return {
                 ok: fits(s),
                 bottom: s?.sprite?.bottom,
                 ledgeTop: s?.ledgeTop,
+                vh: s?.vh,
+                ledgeCount: s?.ledgeCount,
                 x: s?.pet?.x,
                 spriteLeft: s?.sprite?.left,
                 ledge: s?.pet?.ledge,
-                ledgeBox: s?.ledgeBox,
                 state: s?.pet?.state,
             };
         };
@@ -9253,7 +9269,7 @@ const jarvisPet = {
         const onCockpit = await ledgeOn("cockpit");
         await petShot(h, "jarvis-pet-1-cockpit");
         rec(
-            "1. on Agent and on Cockpit the creature stands on the [data-pet-ledge] top (±1px) with its whole span inside the ledge, which stays within the ledge element's ends (±1px)",
+            "1. Sprout stands on the window's bottom edge on Agent and on Cockpit (Cards): his feet on the window's bottom (±1px) with no [data-pet-ledge] box drawn, his whole span inside the ledge, which stops 8px short of the window's right edge (±1px)",
             onAgent.ok && onCockpit.ok,
             { onAgent, onCockpit }
         );
@@ -9746,8 +9762,8 @@ const jarvisPet = {
             }
         );
 
-        // 15b. the working mark beside the footer creature (Float's, which a DEV force draws on the footer too): the
-        // same dots as Sprout's, with the count
+        // 15b. the working mark beside the creature on the window's bottom edge (Float's, which a DEV force draws there
+        // too): the same dots as Sprout's, with the count
         await petForce(h, { ...PET_CALM, working: 2 });
         const web15b = await petUntil(
             () =>
@@ -9772,7 +9788,7 @@ const jarvisPet = {
         await petZoom(h, "jarvis-pet-15b-working-dots");
         await petForce(h, null);
         rec(
-            "15b. with Spider-Man picked, the working mark beside the footer creature is Sprout's three dots, with its count, at his top right corner",
+            "15b. with Spider-Man picked, the working mark beside the creature on the window's bottom edge is Sprout's three dots, with its count, at his top right corner",
             web15b != null &&
                 web15b.w > 0 &&
                 web15b.count === "2" &&
@@ -9942,7 +9958,8 @@ const jarvisPet = {
                     state: p?.state ?? null,
                     top: b?.top ?? null,
                     bottom: b?.bottom ?? null,
-                    ledgeTop: ledges.reduce((a, r) => (a == null || r.top > a ? r.top : a), null),
+                    // the window's bottom edge when no ledge element shows, as the snapshot's
+                    ledgeTop: ledges.reduce((a, r) => (a == null || r.top > a ? r.top : a), null) ?? window.innerHeight,
                     strands: ${PET_STRAND},
                 });
                 if (performance.now() - t0 >= 1500) {
@@ -10189,7 +10206,7 @@ const jarvisPet = {
         );
 
         // 22. folded: the rooftop. The fold is the app bar's button, as jarvis-modes does it; the web is sampled in the page
-        // from before the click, on the footer's creature (his departure) and on the folded one (his arrival)
+        // from before the click, on the window's creature (his departure) and on the folded one (his arrival)
         await h.goto("agent");
         const sampler22 = h.ev(`new Promise((resolve) => {
             const out = { footer: 0, mini: 0 };
@@ -10420,7 +10437,7 @@ const jarvisPet = {
 // docs/superpowers/specs/2026-11-02-pet-stay-put-design.md. The peek's pin button opens a menu (Stay 1 hour / Stay 4
 // hours / Stay until I turn it off / Roam again), Settings → Jarvis has the "Pet roams" row for the same choice, and a
 // pet told to stay walks home at once and holds there. It is the jarvis-pet recipe: the Final starts on an empty store,
-// so arrange supplies the fixture roster the Cockpit needs to draw its HintsBar, and window.__jarvisPet (DEV) supplies
+// so arrange supplies the fixture roster the Cockpit needs to draw its cards, and window.__jarvisPet (DEV) supplies
 // the walker's x, ledge and avoid spans and force() with its `at` and `quick` levers (petview.tsx).
 const PET_STAY_KEY = "wave:pet.stay";
 const PET_STAY_PROJECT = "verify-pet-stay";
@@ -10592,7 +10609,7 @@ const petStay = {
                 JSON.stringify(
                     [
                         // working with an activity, not idle, for the reason jarvis-pet gives: an idle agent leaves the
-                        // Cockpit with nothing to show and no HintsBar for the pet to stand on
+                        // Cockpit with nothing to show, and the pet walked a Cockpit with no cards
                         {
                             id: PET_STAY_FIXTURE_AGENT,
                             name: "pet stay agent",
@@ -13250,8 +13267,8 @@ const terminalTheme = {
         const readTheme = (field) =>
             h.ev(`window.__arcTerms?.[${JSON.stringify(t.blockId)}]?.terminal?.options?.theme?.${field} ?? null`);
         const showTerm = () => h.ev(`document.querySelector('[data-tree-terminal-row="${t.tabId}"]')?.click()`);
-        // Scoped to the theme grid: a document-wide button query picks the app bar's global search
-        // button instead of the preset the name belongs to (see cdp-scenario-unscoped-button-query).
+        // Scoped to the theme grid: a document-wide button query can pick a button elsewhere in the app instead of the
+        // preset the name belongs to (see cdp-scenario-unscoped-button-query).
         const pickPreset = (name) =>
             h.ev(`(() => {
                 const scope = document.querySelector('[data-theme-presets]') || document;
@@ -13446,7 +13463,7 @@ const XMAS_LIGHTS_READ = `(() => {
     if (!row) return null;
     const r = row.getBoundingClientRect();
     const bar = document.querySelector("[data-app-bar]")?.getBoundingClientRect();
-    const boxes = [...document.querySelectorAll("[data-xmas-post], [data-xmas-posts] > :not([data-window-controls])")]
+    const boxes = [...document.querySelectorAll("[data-xmas-posts] > :not([data-window-controls])")]
         .map((el) => el.getBoundingClientRect())
         .filter((b) => b.width > 0);
     const bulbs = [...row.querySelectorAll("[data-bulb]")];
@@ -13773,7 +13790,9 @@ const christmasTheme = {
                 l4.barBottom != null &&
                 l4.bottom <= l4.barBottom &&
                 l4.barBottom - l4.bottom <= 2 &&
-                l4.boxes >= 3 &&
+                // New and Sidecar always draw; the 5h meter needs a reading and the warning chip a warning, and the search
+                // box that made a third post is gone
+                l4.boxes >= 2 &&
                 l4.bulbs.length >= 8 &&
                 l4.onBox === 0 &&
                 l4.outOfBar === 0 &&
@@ -13965,7 +13984,7 @@ const christmasTheme = {
 
         // 8d. the rest of the decor beyond the Office: What's new's pet wears the hat, the
         // Christmas theme chip wears one, and the lights hang along the Christmas effects row
-        await h.ev(`document.querySelector("[data-app-version]")?.click()`);
+        await paletteRun(h, "About arcterm", "cmd:about");
         // the notes open on Features (a release's own list is the Releases view)
         await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-whats-new-feature]")`, 8000);
         await xmasNap(400);
@@ -20792,15 +20811,6 @@ async function drmFocus(h, agent) {
 const drmLoaded = (h) =>
     docReviewWait(h, `${DRM_PANE}?.querySelector("[data-p], [data-doc-review-gone]")`, 8000);
 
-// the footer's chips as glyph + label
-const DRM_FOOTER = `(() => {
-    const palette = [...document.querySelectorAll("span")].find(
-        (s) => s.firstElementChild && s.lastChild?.nodeType === 3 && s.lastChild.data === "palette"
-    );
-    const bar = palette?.parentElement;
-    return bar ? [...bar.children].map((c) => ({ glyph: c.firstElementChild?.textContent ?? "", label: c.lastChild?.textContent ?? "" })) : null;
-})()`;
-
 const DRM_HEADER_GROUP = `document.querySelector('[data-agent-header] [role="group"]')`;
 const drmHeaderOptions = (h) =>
     h.ev(`[...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].map((b) => ({
@@ -21459,25 +21469,8 @@ const docReviewMode = {
             JSON.stringify({ reveal13, group13, three13, canvas13, back13, amber13 })
         );
 
-        // 13c. Footer chips per mode
-        const footer13 = await h.ev(DRM_FOOTER);
-        await shot("13c-footer");
-        const labels13 = (footer13 ?? []).map((c) => c.label);
-        await drmFocus(h, DRM_GONE);
-        await drmLoaded(h);
-        const footerGone13 = ((await h.ev(DRM_FOOTER)) ?? []).map((c) => c.label);
-        await drmFocus(h, DRM_PAPER);
-        await drmLoaded(h);
-        rec(
-            "13c. in review mode the footer names Ctrl+Enter's answer (request changes with a comment, approve without) and shows no canvas chips",
-            labels13.includes("request changes") &&
-                !labels13.includes("approve") &&
-                !labels13.some((l) => ["canvas", "board", "mark", "stop marking", "send"].includes(l)) &&
-                !(footer13 ?? []).some((c) => c.glyph === "c" && c.label === "terminal") &&
-                footerGone13.includes("approve") &&
-                !footerGone13.includes("request changes"),
-            JSON.stringify({ footer13, footerGone13 })
-        );
+        // 13c. (the footer's chips per mode, which named Ctrl+Enter's answer, went with the hints footer: nothing on
+        // screen lists that key now, so there is no read of it left)
 
         // 13d. Focus and rail: the review takes focus and keeps the rail; the terminal gets focus back
         const RAIL = `document.querySelector('aside[aria-label="Agent details"]')`;
@@ -31510,7 +31503,7 @@ const launcherImages = {
 };
 
 // --- palette-actions, palette-goal: Ctrl+P acting on things (docs/superpowers/specs/2026-09-30-palette-actions-design.md)
-// Every query is scoped to the palette's own dialog: the app bar's search button and the Brief also render rows.
+// Every query is scoped to the palette's own dialog: the Brief also renders rows.
 const PALETTE_INPUT = `document.querySelector('input[data-palette-input]')`;
 const PALETTE = `${PALETTE_INPUT}?.closest('[role="dialog"]')`;
 // React reads keys off the input's own keydown, so they are dispatched there rather than relying on page focus
@@ -31558,6 +31551,30 @@ async function openPalette(h) {
     }
     await h.ev(PALETTE_TOGGLE);
     return polishWaitFor(h, `!!${PALETTE_INPUT}`, 3000);
+}
+
+// Runs a command row of the palette: the way to what the footer and the app bar's chips used to open (Usage & RAM,
+// Jobs, Servers, About arcterm). The row is found by its key, so another row ranked above it for the query cannot run
+// instead; `text` is what the row drew (About arcterm's version is in it), and the palette is left to close itself.
+async function paletteRun(h, query, key) {
+    if (!(await openPalette(h))) return { opened: false, listed: false, text: null };
+    await h.ev(setInputExpr(PALETTE_INPUT, query));
+    const row = `${PALETTE}?.querySelector('button[data-palette-key=${JSON.stringify(key)}]')`;
+    const listed = await polishWaitFor(h, `!!${row}`, 3000);
+    const text = listed ? await h.ev(`(${row}.textContent || "").replace(/\\s+/g, " ").trim()`) : null;
+    if (listed) await h.ev(`${row}.click()`);
+    return { opened: true, listed, text };
+}
+
+// The app's version without its "v" (versionInfoAtom, which boot seeds), or null while it is unknown: the About arcterm
+// row has no meta then.
+async function readAppVersion(h) {
+    const app = await lookEval(h, `
+        const { globalStore } = await mod("app/store/jotaiStore.ts");
+        const { versionInfoAtom } = await mod("app/cockpit/versioninfo.ts");
+        return globalStore.get(versionInfoAtom).app;
+    `);
+    return typeof app === "string" && app !== "unknown" && app !== "" ? app : null;
 }
 
 async function paletteStateWhen(h, ok, ms) {
@@ -34649,7 +34666,6 @@ const bsRead = (h, ctx) =>
             // switch: the switch while it lists Brainstorm (BS_SWITCH); views: the header's switch whatever it lists
             switch: segs(sw),
             views: segs(${BS_VIEWS}),
-            hint: flat(document.querySelector("[data-footer-chips]")),
             compacted: flat(document.querySelector("[data-brainstorm-compacted]")),
             terminal: term ? !term.classList.contains("hidden") : null,
             treeLine: flat(${BS_TREE_LINE}),
@@ -34732,7 +34748,7 @@ async function bsMouseClick(h, elExpr) {
 }
 
 // closes the Jarvis popup when it is open: its close button, else Escape. The popup is a modal (petPeekOpenAtom), so one
-// left open silently turns off the global chords and the footer's keys for every step after it. True once it is closed
+// left open silently turns off the global chords and the surface's keys for every step after it. True once it is closed
 async function bsClosePeek(h) {
     if (!(await h.ev(`!!document.querySelector("[data-pet-peek]")`))) return true;
     await h.ev(`document.querySelector('[data-pet-peek] button[aria-label="Close Jarvis panel"]')?.click()`);
@@ -36498,16 +36514,15 @@ const brainstormMode = {
         })()`);
         const keyed = delivered ? "b" : "the Terminal segment (CDP keys did not reach the page)";
         rec(
-            `6. ${keyed} leaves the design for the terminal, the same node, Terminal pressed and the footer view chip`,
+            `6. ${keyed} leaves the design for the terminal, the same node, with Terminal pressed in the view switch`,
             opened6 &&
                 s6.ok &&
                 same.sameNode &&
                 (tagged.xterm ? same.sameXterm === true : true) &&
                 // back in the talk phase's terminal the switch lists no Brainstorm (the rail's tab holds the question)
                 s6.views?.find((b) => b.label === "Terminal")?.pressed === "true" &&
-                !s6.views.some((b) => b.label === "Brainstorm") &&
-                s6.hint.includes("view"),
-            { ...bsBrief(s6), terminal: s6.terminal, ...same, views: s6.views, hint: s6.hint }
+                !s6.views.some((b) => b.label === "Brainstorm"),
+            { ...bsBrief(s6), terminal: s6.terminal, ...same, views: s6.views }
         );
         bsWrite(ctx, { ...BS_FILES.late, compacted: Date.now() });
         const banner =
@@ -37472,12 +37487,11 @@ const brainstormApproveRun = {
 // --- brainstorm-hints: how a newcomer learns brainstorm mode from the app itself -----------------------------------
 // The first-open hint card (key brainstorm.hintsSeen) is the one thing every other brainstorm scenario turns off. Here it
 // starts cleared: the card shows, its dismissal survives a reload, the Agent surface's zero-agent state says where a
-// brainstorm starts (the New dialog no longer does), and the footer lists the pane's keys. The empty-state steps come
+// brainstorm starts (the New dialog no longer does). The empty-state steps come
 // first: the scenario's own agent is made after them, because an agent in the roster hides the zero-agent state.
 const BH_TOPIC = "hints-lag-alerts";
 const BH_START_HINT = (scope) => `${scope}?.querySelector("[data-brainstorm-start-hint]")`;
 const BH_PANE_HINTS = `document.querySelector("[data-brainstorm-pane] [data-brainstorm-hints]")`;
-const BH_FOOTER = `(document.querySelector("[data-footer-chips]")?.innerText ?? "").replace(/\\s+/g, " ").trim()`;
 
 const brainstormHints = {
     name: "brainstorm-hints",
@@ -37489,7 +37503,7 @@ const brainstormHints = {
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
         await h.ev(`localStorage.removeItem(${JSON.stringify(BS_HINTS_SEEN_KEY)})`);
-        // an earlier scenario can leave the Jarvis popup open, and it is a modal: the new-agent chord and the footer's keys
+        // an earlier scenario can leave the Jarvis popup open, and it is a modal: the new-agent chord and the pane's keys
         // read nothing while it is up
         const peekClosed = await bsClosePeek(h);
         if (!peekClosed) return [skipStep("brainstorm-hints", "could not verify: the Jarvis popup would not close")];
@@ -37539,11 +37553,8 @@ const brainstormHints = {
             { card }
         );
 
-        // 3. with the pane focused, the footer lists its keys
-        const footer = await h.ev(BH_FOOTER);
-        rec("3. with the pane focused the footer lists its keys: switch view, Ctrl+Shift+B brainstorm, b terminal", /Ctrl\+Shift\+B/i.test(footer) && /\bb\b.{0,3}terminal/i.test(footer), { footer });
-
-        // 4. dismissing keeps it gone, across a reload
+        // 3. dismissing keeps it gone, across a reload. (The footer that listed the pane's keys is gone: the strip above names
+        // them, Ctrl+Shift+B among them, and is the one place they are listed.)
         await h.ev(`document.querySelector("[data-brainstorm-hints-dismiss]")?.click()`);
         const gone = await polishWaitFor(h, `!${BH_PANE_HINTS}`, 3000);
         const stored = await h.ev(`localStorage.getItem(${JSON.stringify(BS_HINTS_SEEN_KEY)})`);
@@ -37556,7 +37567,7 @@ const brainstormHints = {
         await polishNap(500);
         const back = await h.ev(`!!${BH_PANE_HINTS}`);
         await h.shot("cdp-shots/brainstorm-hints-3.png");
-        rec("4. Got it hides the card and a reload keeps it gone", gone && stored === "1" && again && !back, { gone, stored, paneAfterReload: again, cardAfterReload: back });
+        rec("3. Got it hides the card and a reload keeps it gone", gone && stored === "1" && again && !back, { gone, stored, paneAfterReload: again, cardAfterReload: back });
         return steps;
     },
     async teardown(h, ctx) {
@@ -45359,21 +45370,18 @@ const CAPACITY_FULL = {
     reservebytes: 0,
     moreworkers: 0,
 };
-// the chip's text for CAPACITY_FULL: its 1 GB free
-const CAPACITY_FULL_CHIP = "1 GB free";
-// no room left and free RAM under the chip's 512 MB low mark (LOW_RAM_BYTES), the one state the chip warns in
+// no room left and free RAM under the 512 MB low mark (LOW_RAM_BYTES), the one state the app bar's warning chip raises a
+// RAM warning in (CAPACITY_LOW_CHIP is what it reads)
 const CAPACITY_LOW = { ...CAPACITY_FULL, availablebytes: 0.4 * 2 ** 30 };
 const CAPACITY_LOW_CHIP = "0.4 GB free";
-// the machine's CPU past the 90% mark (HOT_CPU_PCT): the chip's text runs its spans together, the "·" between them
+// the machine's CPU past the 90% mark (HOT_CPU_PCT): alone it raises no warning
 const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
-const CAPACITY_HOT_CPU_CHIP = "1 GB free·95% CPU";
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
 
-// The app bar draws the Jobs chip and the usage button (the RAM chip and plan meters in it) only from 1536 CSS px
-// (app-bar.tsx WIDE_ONLY); below that they are hidden and a warning chip stands in (app-bar-narrow). verify.mjs's
-// 1600px window is about 1454 CSS px at the app's 1.1 zoom (chrome.ts DefaultZoom), so a scenario about those chips, or
-// one that opens a panel from them, first widens the window to 1600 CSS px, whatever the zoom: the chip is then on
-// screen to click, and the panel hangs from it. verify.mjs puts its own viewport back after each scenario.
+// The app bar is the same at every width now (the Jobs and RAM chips left it, and the 5h meter is always there), so a
+// scenario no longer needs a wide window to see a chip. This stays for a scenario that wants the window at a known 1600
+// CSS px, whatever the app's 1.1 zoom (chrome.ts DefaultZoom makes verify.mjs's 1600px window about 1454 CSS px);
+// verify.mjs puts its own viewport back after each scenario.
 const APP_BAR_CHIPS_WIDTH = 1600;
 async function widenForAppBarChips(h) {
     const base = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
@@ -45419,9 +45427,11 @@ const removeCapacityMock = (h) =>
         return "restored";
     })()`);
 
-// The app bar's worker-capacity chip: wavesrv answers GetWorkerCapacityCommand and the chip shows the free RAM
-// ("1.3 GB free") with how many workers that holds in its tooltip. It warns on low free RAM, not on +0: step 4
-// mocks +0 with 1 GB free and sees it stay muted, step 5 mocks 0.4 GB free and sees the warning tone.
+// Worker capacity on the app bar: wavesrv answers GetWorkerCapacityCommand, and the bar draws the free RAM only as its
+// warning chip (`ram`, compactalert.ts), on low free RAM and not on +0: it draws no RAM chip at rest (that one is on Float's
+// ledge, which float-ledge-tabs reads). Step 4 mocks +0 with 1 GB free and sees no chip, step 5 mocks 0.4 GB free and sees
+// `0.4 GB free` in the warning tone, step 6 mocks a hot CPU alone and sees none. The Consumers panel carries the free RAM
+// the chip's tooltip carried, which the palette's Usage & RAM row opens.
 const workerCapacity = {
     name: "worker-capacity",
     surface: "cockpit",
@@ -45429,8 +45439,6 @@ const workerCapacity = {
         return {};
     },
     async assert(h) {
-        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
-        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
@@ -45442,87 +45450,103 @@ const workerCapacity = {
             JSON.stringify(cap)
         );
 
-        let chip = null;
-        for (let waited = 0; waited <= 10000 && !chip; waited += 250) {
-            chip = await h.ev(
-                `(() => { const c = document.querySelector("[data-worker-capacity]"); return c ? { text: c.textContent, title: c.title } : null; })()`
-            );
-            if (!chip) await settle(250);
-        }
-        rec(
-            "2. the app bar chip shows the free RAM, then the machine's CPU once wavesrv has read it",
-            !!chip && /^\d+(\.\d)? GB free(·\d+% CPU)?$/.test(chip.text.trim()),
-            chip ? chip.text : "no chip after 10s"
+        // the RAM chip on the bar is gone: nothing of it draws at rest, whatever the machine reads
+        const bar2 = await h.ev(
+            `(() => ({ inBar: !!document.querySelector("[data-app-bar] [data-worker-capacity]"), any: document.querySelectorAll("[data-worker-capacity]").length }))()`
         );
+        rec("2. the app bar draws no RAM chip at rest", !bar2.inBar && bar2.any === 0, JSON.stringify(bar2));
+
+        // the Consumers panel opens by the palette's Usage & RAM row and carries the machine's free RAM. Its header is
+        // CompactHeader where the Resource Manager is supported (Windows: "N GB free", the total only in its title) and
+        // MemoryHeader elsewhere ("N GB free of M GB"): both read "N GB free"
+        const usage = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
+        const header = await polishWaitFor(
+            h,
+            `/\\d(\\.\\d)? GB free/.test(document.querySelector("[data-consumers-header]")?.textContent ?? "")`,
+            10000
+        );
+        const headerText = await h.ev(`document.querySelector("[data-consumers-header]")?.textContent?.replace(/\\s+/g, " ").trim() ?? null`);
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-consumers-panel]")`, 2000);
         rec(
-            "3. its tooltip carries free RAM and the per-worker estimate",
-            !!chip && chip.title.includes("free of") && chip.title.includes("per worker"),
-            chip ? chip.title : ""
+            "3. the palette's Usage & RAM opens the Consumers panel, which reads the machine's free RAM (N GB free)",
+            usage.listed && header,
+            JSON.stringify({ usage, headerText })
         );
 
-        // the mock is read by the 5 s poll, so a reading takes up to one poll to reach the chip
-        const readChip = async (text) => {
-            let c = null;
+        // the mock is read by the 5 s poll, so a reading takes up to one poll to reach the bar; the Resource Manager is
+        // pinned quiet, since Arc busy would raise a chip of its own
+        await h.ev(`window.__resmonFixture?.set(null)`);
+        // the reading the app holds (what the warning chip is built from), until it is the mock's
+        const readCap = () =>
+            lookEval(h, `
+                const { globalStore } = await mod("app/store/jotaiStore.ts");
+                const { workerCapacityAtom } = await mod("app/view/agents/workercapacitystore.ts");
+                return globalStore.get(workerCapacityAtom)?.availablebytes ?? null;
+            `);
+        const awaitReading = async (availablebytes) => {
             for (let waited = 0; waited <= 8000; waited += 250) {
-                c = await h.ev(
-                    `(() => { const c = document.querySelector("[data-worker-capacity]"); return c ? { text: c.textContent.trim(), amber: c.classList.contains("text-warning"), triangle: !!c.querySelector("svg.lucide-triangle-alert") } : null; })()`
-                );
-                if (c && c.text === text) break;
+                if ((await readCap()) === availablebytes) return true;
                 await settle(250);
             }
-            return c;
+            return false;
         };
+        const ramAlert = () =>
+            h.ev(
+                `(() => { const c = document.querySelector('[data-app-alert="ram"]'); return c && c.getClientRects().length > 0 ? { text: c.textContent.replace(/\\s+/g, " ").trim(), amber: !!c.querySelector(".text-warning"), triangle: !!c.querySelector("svg.lucide-triangle-alert") } : null; })()`
+            );
 
         const mocked = await installCapacityMock(h, CAPACITY_FULL);
-        const full = await readChip(CAPACITY_FULL_CHIP);
+        const seenFull = await awaitReading(CAPACITY_FULL.availablebytes);
+        await settle(600);
+        const full = await ramAlert();
         await h.shot("cdp-shots/worker-capacity-full.png");
         rec(
-            "4. at +0 with 1 GB free the chip stays muted",
-            mocked === "installed" && !!full && full.text === CAPACITY_FULL_CHIP && !full.amber && !full.triangle,
-            `mock=${mocked} ${JSON.stringify(full)}`
+            "4. at +0 with 1 GB free the bar raises no RAM warning",
+            mocked === "installed" && seenFull && full == null,
+            `mock=${mocked} seen=${seenFull} ${JSON.stringify(full)}`
         );
 
         await removeCapacityMock(h);
         const mockedLow = await installCapacityMock(h, CAPACITY_LOW);
-        const low = await readChip(CAPACITY_LOW_CHIP);
+        const seenLow = await awaitReading(CAPACITY_LOW.availablebytes);
+        // the warning chip folds open on the spring
+        await polishWaitFor(h, `!!document.querySelector('[data-app-alert="ram"]')`, 3000);
+        await settle(700);
+        const low = await ramAlert();
         await h.shot("cdp-shots/worker-capacity-low.png");
         rec(
-            "5. under 512 MB free the chip turns amber with a TriangleAlert",
-            mockedLow === "installed" && !!low && low.text === CAPACITY_LOW_CHIP && low.amber && low.triangle,
-            `mock=${mockedLow} ${JSON.stringify(low)}`
+            "5. under 512 MB free the warning chip reads `0.4 GB free` in the warning tone with a TriangleAlert",
+            mockedLow === "installed" && seenLow && !!low && low.text === CAPACITY_LOW_CHIP && low.amber && low.triangle,
+            `mock=${mockedLow} seen=${seenLow} ${JSON.stringify(low)}`
         );
 
-        // the machine's CPU after the RAM, amber from 90% while the RAM half stays muted
+        // the machine's CPU alone never warns: the bar draws no CPU, and a hot CPU with the RAM fine is no chip
         await removeCapacityMock(h);
         const mockedHot = await installCapacityMock(h, CAPACITY_HOT_CPU);
-        const hot = await readChip(CAPACITY_HOT_CPU_CHIP);
-        const hotCpu = await h.ev(
-            `(() => { const c = document.querySelector("[data-machine-cpu]"); return c ? { amber: c.classList.contains("text-warning"), title: document.querySelector("[data-worker-capacity]").title } : null; })()`
-        );
+        const seenHot = await awaitReading(CAPACITY_HOT_CPU.availablebytes);
+        await settle(900);
+        const hot = await ramAlert();
         await h.shot("cdp-shots/worker-capacity-hot-cpu.png");
         rec(
-            "6. at 95% CPU the chip reads '1 GB free · 95% CPU', the CPU amber, the RAM muted, the tooltip naming it",
-            mockedHot === "installed" &&
-                !!hot &&
-                hot.text === CAPACITY_HOT_CPU_CHIP &&
-                !hot.amber &&
-                !!hotCpu &&
-                hotCpu.amber &&
-                hotCpu.title.includes("CPU 95% (the whole machine)"),
-            `mock=${mockedHot} ${JSON.stringify(hot)} ${JSON.stringify(hotCpu)}`
+            "6. at 95% CPU with 1 GB free the bar raises no RAM warning: the CPU alone does not warn",
+            mockedHot === "installed" && seenHot && hot == null,
+            `mock=${mockedHot} seen=${seenHot} ${JSON.stringify(hot)}`
         );
         return steps;
     },
     async teardown(h) {
         await removeCapacityMock(h);
+        await h.ev(`window.__resmonFixture?.clear()`).catch(() => {});
     },
 };
 
-// --- consumers-popover: the Consumers panel (docs/superpowers/specs/2026-10-08-consumers-panel-design.md), opened from
-// the RAM chip and the plan-usage meters. The roster is a fixture (an agent you opened, a run worker on Opus, a pi
-// agent, and a real throwaway terminal tab); getconsumers, agentssetmodel and dagaction are mocked, so the order,
-// grouping, warnings and every action are known, and only the throwaway tab is really stopped (step 18). A saved
-// plan window makes the meters draw.
+// --- consumers-popover: the Consumers panel (docs/superpowers/specs/2026-10-08-consumers-panel-design.md). The steps that
+// read the RAM order open it by the app bar's low-RAM warning chip (a capacity mock reads 0.4 GB free); the others by the
+// palette's Usage & RAM row, which ranks by tokens, or by the plan-usage meters. The roster is a fixture (an agent you
+// opened, a run worker on Opus, a pi agent, and a real throwaway terminal tab); getconsumers, agentssetmodel and
+// dagaction are mocked, so the order, grouping, warnings and every action are known, and only the throwaway tab is
+// really stopped (step 18). A saved plan window makes the meters draw.
 const CONSUMERS_MOCK_KEY = "__arcConsumersMock";
 const CONSUMERS_RATE_KEY = "wave:ratelimits";
 const CONSUMERS_MINE = "tối ưu RAM";
@@ -45669,7 +45693,6 @@ const consumersCentre = (h, selector) =>
         const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
         return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
     })()`);
-
 const consumersPopover = {
     name: "consumers-popover",
     surface: "cockpit",
@@ -45713,17 +45736,40 @@ const consumersPopover = {
         return ctx;
     },
     async assert(h, ctx) {
-        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
-        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
         const sort = () => h.ev(CONSUMERS_SORT);
         const waitClosed = () => polishWaitFor(h, `${CONSUMERS_SORT} === null`, 2000);
         const calls = () => h.ev(`window.${CONSUMERS_MOCK_KEY}?.calls ?? []`);
-        const openFromChip = async () => {
-            await h.ev(`document.querySelector("[data-worker-capacity]")?.click()`);
-            return polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
+        // The RAM order has one real control on the full window: the warning chip the app bar raises on low free RAM (its
+        // RAM chip draws on Float's ledge only). A capacity mock over the Consumers one reads 0.4 GB free, and is read at
+        // once instead of at the next poll; dropRamChip takes it off again once the panel is closed.
+        const loadCapacity = () =>
+            lookEval(h, `
+                await (await mod("app/view/agents/workercapacitystore.ts")).loadWorkerCapacity();
+                return true;
+            `);
+        const openByRamChip = async () => {
+            const mocked = await installCapacityMock(h, CAPACITY_LOW);
+            await loadCapacity();
+            const raised = await polishWaitFor(h, `document.querySelector('[data-app-alert="ram"]')?.getClientRects().length > 0`, 6000);
+            // the chip folds open on the spring
+            await settle(700);
+            await h.ev(`document.querySelector('[data-app-alert="ram"]')?.click()`);
+            const sorted = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
+            return { mocked, raised, sorted };
+        };
+        const dropRamChip = async () => {
+            await removeCapacityMock(h);
+            await loadCapacity();
+            return polishWaitFor(h, `!document.querySelector('[data-app-alert="ram"]')`, 6000);
+        };
+        // Every other open goes by the palette's Usage & RAM row, which ranks by tokens: none of these steps reads the
+        // order.
+        const openByPalette = async () => {
+            const usage = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
+            return usage.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
         };
         if (ctx.arrangeError != null) {
             rec("0. the fixture roster, the saved plan window and the mock", false, ctx.arrangeError);
@@ -45739,14 +45785,13 @@ const consumersPopover = {
         );
 
         // the mock starts in "hold": the first poll waits, so the panel shows its loading lines
-        const chipReady = await polishWaitFor(h, `!!document.querySelector("[data-worker-capacity]")`, 10000);
-        const opened = chipReady && (await openFromChip());
+        const opened = await openByRamChip();
         const loading = await h.ev(`!!document.querySelector("[data-consumers-panel] [data-consumers-loading]")`);
         await h.shot("cdp-shots/consumers-loading.png");
         rec(
-            "2. the RAM chip opens the panel sorted by RAM, with loading lines until the first reading",
-            opened && loading === true,
-            JSON.stringify({ chipReady, opened, loading })
+            "2. the low-RAM warning chip opens the panel sorted by RAM, with loading lines until the first reading",
+            opened.mocked === "installed" && opened.raised && opened.sorted && loading === true,
+            JSON.stringify({ opened, loading })
         );
 
         await consumersMode(h, "reading");
@@ -45902,19 +45947,30 @@ const consumersPopover = {
 
         await h.ev(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
         rec("11. Escape closes it", await waitClosed(), String(await sort()));
+        // the RAM order is read: the mock comes off and the warning chip goes (a machine really low on RAM keeps it, which
+        // step 12's detail shows and nothing below needs)
+        const ramChipDropped = await dropRamChip();
 
-        const reopened = await openFromChip();
-        const chipAt = await consumersCentre(h, "[data-worker-capacity]");
-        if (chipAt) await consumersMouseClick(h, chipAt);
-        rec("12. a second click on the RAM chip closes it", reopened && !!chipAt && (await waitClosed()), JSON.stringify({ reopened, chipAt }));
+        // the saved window makes the 5h meter draw: a real click on it opens the panel, and a second one, which the panel's
+        // backdrop takes, closes it
+        const meterUp = await polishWaitFor(h, `!!document.querySelector("[data-app-usage]")`, 5000);
+        const meterAt = await consumersCentre(h, "[data-app-usage]");
+        if (meterAt) await consumersMouseClick(h, meterAt);
+        const reopened = await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
+        if (meterAt) await consumersMouseClick(h, meterAt);
+        rec(
+            "12. a second click on the 5h meter closes the panel it opened",
+            meterUp && reopened && !!meterAt && (await waitClosed()),
+            JSON.stringify({ meterUp, reopened, meterAt, ramChipDropped })
+        );
 
-        const reopened2 = await openFromChip();
+        const reopened2 = await openByPalette();
         const outside = await h.ev(`({ x: 40, y: Math.round(window.innerHeight / 2) })`);
         await consumersMouseClick(h, outside);
         rec("13. a click outside the panel closes it", reopened2 && (await waitClosed()), JSON.stringify({ reopened2, outside }));
 
         await consumersMode(h, "empty");
-        await openFromChip();
+        await openByPalette();
         const empty = await polishWaitFor(h, `!!document.querySelector("[data-consumers-panel] [data-consumers-empty]")`, 7000);
         await h.shot("cdp-shots/consumers-empty.png");
         rec(
@@ -45931,21 +45987,21 @@ const consumersPopover = {
         if (meters) await h.ev(`document.querySelector("[data-usage-meters]").click()`);
         const metersSort = meters && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
         rec("15. the plan-usage meters open it sorted by tokens", meters && metersSort, JSON.stringify({ meters, sort: await sort() }));
-        // the meters live in the app bar beside the RAM chip, and the panel they open hangs just below it
+        // the meters live in the app bar, and the panel they open hangs just below it
         await settle(400);
         const metersPlace = await h.ev(`(() => {
             const m = document.querySelector("[data-usage-meters]");
             const p = document.querySelector("[data-consumers-panel]")?.parentElement?.getBoundingClientRect();
             const bar = m?.closest("[data-app-bar]");
             return {
-                inAppBar: !!bar && !!bar.querySelector("[data-worker-capacity]"),
+                inAppBar: !!bar,
                 panelTop: p ? Math.round(p.top) : null,
                 barBottom: bar ? Math.round(bar.getBoundingClientRect().bottom) : null,
             };
         })()`);
         await h.shot("cdp-shots/consumers-from-appbar.png");
         rec(
-            "15b. the meters sit in the app bar beside the RAM chip, and their panel opens downward, just below it",
+            "15b. the meters sit in the app bar, and their panel opens downward, just below it",
             metersPlace.inAppBar && metersPlace.panelTop != null && metersPlace.panelTop >= metersPlace.barBottom - 8
                 && metersPlace.panelTop - metersPlace.barBottom < 24,
             JSON.stringify(metersPlace)
@@ -45962,7 +46018,7 @@ const consumersPopover = {
         );
 
         await h.goto("cockpit");
-        await openFromChip();
+        await openByPalette();
         await polishWaitFor(h, `!!${consumersRowExpr("fx-consumers-mine")}`, 5000);
         await h.ev(`${consumersRowExpr("fx-consumers-mine")}?.querySelector("[data-consumer-open]")?.click()`);
         const nameClosed = await waitClosed();
@@ -45976,7 +46032,7 @@ const consumersPopover = {
 
         // a live agent: Stop on the throwaway tab's row goes through the real close, and its tab leaves the workspace
         await h.goto("cockpit");
-        await openFromChip();
+        await openByPalette();
         await polishWaitFor(h, `!!${consumersRowExpr(ctx.liveTabId)}`, 5000);
         await h.ev(`${consumersRowExpr(ctx.liveTabId)}?.querySelector("[data-consumer-stop]")?.click()`);
         const liveConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_LIVE)}`, 3000);
@@ -45996,7 +46052,7 @@ const consumersPopover = {
 
         // a real Escape over a confirm closes the confirm alone: the panel stays and the stop is not sent
         const stopsBefore = (await calls()).filter((c) => c.command === "dagaction").length;
-        const reopened3 = await openFromChip();
+        const reopened3 = await openByPalette();
         await polishWaitFor(h, `!!${CONSUMERS_RUN}`, 5000);
         await h.ev(CONSUMERS_OPEN_RUN);
         await polishWaitFor(h, `!!${consumersRowExpr("fx-consumers-worker")}`, 5000);
@@ -46013,7 +46069,7 @@ const consumersPopover = {
         };
         rec(
             "19. Escape over the stop confirm closes the confirm only: the panel stays open and no second stop is sent",
-            reopened3 && escConfirm && escDialogGone && escState.panelSort === "ram" && escState.stopsAfter === escState.stopsBefore,
+            reopened3 && escConfirm && escDialogGone && escState.panelSort === "tokens" && escState.stopsAfter === escState.stopsBefore,
             JSON.stringify({ reopened3, escConfirm, escDialogGone, ...escState })
         );
         await h.ev(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
@@ -46023,7 +46079,7 @@ const consumersPopover = {
         // commands already show; then each agent's CPU fills in
         await h.ev(`window.__resmonFixture?.set(${JSON.stringify(consumersResmon(false))})`);
         await settle(200);
-        const compactUp = await openFromChip();
+        const compactUp = await openByPalette();
         await polishWaitFor(h, `!!${CONSUMERS_RUN}`, 3000);
         await h.ev(CONSUMERS_OPEN_RUN);
         await polishWaitFor(h, `!!document.querySelector("[data-consumers-arc]") && !!document.querySelector("[data-consumer-command]")`, 3000);
@@ -46086,6 +46142,8 @@ const consumersPopover = {
         return steps;
     },
     async teardown(h, ctx) {
+        // the capacity mock sits over the Consumers one, so it comes off first, or removing the lower layer would drop it
+        await removeCapacityMock(h).catch(() => {});
         await removeConsumersMock(h);
         if (ctx.liveTabId && !ctx.liveTabClosed) {
             await waveService(h, "workspace", "CloseTab", [ctx.workspaceId, ctx.liveTabId, false]).catch((e) =>
@@ -46187,8 +46245,6 @@ const consumersClosePicked = {
         return ctx;
     },
     async assert(h, ctx) {
-        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
-        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const closed = () => h.ev(`window.${CP_CLOSE_KEY}?.calls ?? []`);
@@ -46197,8 +46253,11 @@ const consumersClosePicked = {
             return steps;
         }
 
-        const chipReady = await polishWaitFor(h, `!!document.querySelector("[data-worker-capacity]")`, 10000);
-        await h.ev(`document.querySelector("[data-worker-capacity]")?.click()`);
+        // the panel, opened by the palette's Usage & RAM row (the bar draws no RAM chip any more). That row ranks by
+        // tokens; the tick order below is the same by tokens as by RAM (Lumen's 40K tokens and 900 MB over Fern's none and
+        // 300 MB; the sleeping have neither, so they fall to name order)
+        const usage = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
+        const byTokens = usage.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
         // the worker sits under its run's head
         const rows = await polishWaitFor(
             h,
@@ -46217,11 +46276,11 @@ const consumersClosePicked = {
         await h.shot("cdp-shots/consumers-close-picked-rest.png");
         rec(
             "1. at rest every agent no run owns has a hidden tick (the worker none), the moons show, Sleeping has its tick, and its agents sit under a head per project with a tick each",
-            chipReady && rows &&
+            byTokens && rows &&
                 JSON.stringify(rest.ticks) === JSON.stringify(["fx-cp-work", "fx-cp-idle", "fx-cp-z2", "fx-cp-z1", "fx-cp-z3"]) &&
                 rest.shown === 0 && rest.moons === 3 && rest.sleepTick &&
                 JSON.stringify(rest.projects) === JSON.stringify(["arcterm", "notes"]) && rest.projectTicks && !rest.bar,
-            JSON.stringify({ chipReady, rows, ...rest })
+            JSON.stringify({ usage, byTokens, rows, ...rest })
         );
 
         // a hover turns that row's dot into its tick
@@ -46464,8 +46523,6 @@ const agentSleep = {
         return ctx;
     },
     async assert(h, ctx) {
-        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
-        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
@@ -46740,12 +46797,15 @@ const agentSleep = {
         await agentPageFixtures.agentPage(h, `${AS_FALL} F.setFallingAsleep(${JSON.stringify(AS_AWAKE_ID)}, null); return true;`);
         await asMode(h, "sleep", "ok");
 
-        // 6. the Consumers panel: a Sleeping group with Wake, Sleep on the awake row (by RAM, as on macOS)
+        // 6. the Consumers panel: a Sleeping group with Wake, Sleep on the awake row (as on macOS). Opened by the
+        // palette's Usage & RAM row, which ranks by tokens; the row order is the same either way, the Sleeping group
+        // being pinned last
         await h.goto("cockpit");
-        await polishWaitFor(h, `!!document.querySelector("[data-worker-capacity]")`, 10000);
         await h.ev(RESMON_AS_MAC);
-        await h.ev(`document.querySelector("[data-worker-capacity]")?.click()`);
-        const opened = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram" && document.querySelectorAll("[data-consumer-row]").length === 2`, 5000);
+        const usageRow = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
+        const opened =
+            usageRow.listed &&
+            (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens" && document.querySelectorAll("[data-consumer-row]").length === 2`, 5000));
         const panel = await h.ev(`(() => {
             const p = document.querySelector("[data-consumers-panel]");
             const sl = ${consumersRowExpr(AS_SLEEPING_ID)};
@@ -46766,7 +46826,7 @@ const agentSleep = {
             "6a. the Consumers panel has a Sleeping group last, with Wake, and Sleep on the awake row",
             opened && panel.rows[0] === AS_AWAKE_ID && panel.rows[1] === AS_SLEEPING_ID && panel.group && panel.moon && panel.wake === "Wake" &&
                 !panel.sleepOnSleeper && panel.sleepOnAwake === "Sleep" && !panel.wakeOnAwake,
-            JSON.stringify(panel)
+            JSON.stringify({ usageRow, ...panel })
         );
         const wakesBefore = (await asCalls(h, "agentswake")).length;
         await asMode(h, "wake", "hold");
@@ -57775,7 +57835,8 @@ const agentListFlat = {
     },
 };
 
-// --- machine-servers: the footer's Servers chip and popover (docs/superpowers/specs/2026-10-08-machine-servers-design.md).
+// --- machine-servers: the Servers popover, opened by the palette's Servers row, and the warning chip's count of servers
+// with no owner (docs/superpowers/specs/2026-10-08-machine-servers-design.md).
 // listalldevservers is mocked the way consumers-popover mocks getconsumers, so the rows, owners and counts are known, and
 // stopdevserver is recorded, never run: nothing on the machine is stopped. Every other command passes through. The roster is
 // two fixture agents (the first ran the uvicorn command in the background, which is what gives its row a Log; the second is
@@ -57928,27 +57989,25 @@ const removeMachineServersMock = (h) =>
         return "restored";
     })()`);
 
-const MS_CHIP = `document.querySelector("[data-machine-servers-chip]")`;
 const MS_PANEL = `document.querySelector("[data-machine-servers-panel]")`;
 // the backdrop exists only while the popover is open; the panel stays in the DOM for its exit animation
 const MS_OPEN = `!!document.querySelector("[data-machine-servers-backdrop]") && !!${MS_PANEL}`;
 const MS_CLOSED = `!document.querySelector("[data-machine-servers-backdrop]")`;
 const msRow = (pid) => `document.querySelector('[data-machine-server="${pid}"]')`;
 const msIn = (pid, selector) => `${msRow(pid)}?.querySelector(${JSON.stringify(selector)})`;
-// the chip as a person reads it: its text, its tooltip, the warning part, whether it is muted and whether it has its icon
-const MS_CHIP_FACTS = `(() => {
-    const c = ${MS_CHIP};
-    if (!c) return null;
+// The servers with no owner reach the person through the app bar's warning chip (compactalert.ts), which draws nothing
+// at rest: what it shows, its kind, and its plain tooltip, which lists every warning that holds, so another warning that
+// ranks above the servers (low RAM on this machine) leaves the "Servers" line in it all the same.
+const MS_ALERT_FACTS = `(() => {
+    const c = document.querySelector("[data-app-alert]");
+    if (!c || c.getClientRects().length === 0) return null;
     const norm = (t) => (t ?? "").replace(/\\s+/g, " ").trim();
-    const warn = c.querySelector("span.text-warning");
-    return {
-        text: norm(c.textContent),
-        title: c.title,
-        warn: warn ? norm(warn.textContent) : null,
-        muted: c.classList.contains("text-muted"),
-        icon: !!c.querySelector("svg"),
-    };
+    return { kind: c.getAttribute("data-app-alert"), text: norm(c.textContent), tip: norm(c.title) };
 })()`;
+// the "Servers <N> server(s) no owner" line of the chip's tooltip
+const MS_NO_OWNER_LINE = /Servers (\d+) servers? no owner/;
+// the popover's own count of the rows it lists, once it has drawn
+const MS_COUNT = `(document.querySelector("[data-machine-servers-panel] [data-machine-servers-count]")?.textContent.trim() ?? null)`;
 // the Agent surface's panes that are on screen: the focused agent's, and a docked terminal's
 const MS_PANES = `[...document.querySelectorAll("[data-agent-terminal]")]
     .filter((el) => el.getClientRects().length > 0)
@@ -58056,8 +58115,6 @@ const machineServers = {
         return ctx;
     },
     async assert(h, ctx) {
-        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
-        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
@@ -58067,10 +58124,11 @@ const machineServers = {
         const srv = (key) => ctx.servers.find((s) => s.pid === MS_PID[key]);
         const stops = () => h.ev(`window.${MS_MOCK_KEY}?.stops ?? []`);
         const listed = () => h.ev(`window.${MS_MOCK_KEY}?.listed ?? 0`);
-        // a popover's backdrop covers the footer, so a real click reaches the chip only while none is open
+        // The popover opens by the palette's Servers row, which runs under an open popover too (the row is clicked through
+        // the DOM, so a backdrop in the way cannot take the click). The name is the removed footer chip's, which opened it.
         const openFromChip = async () => {
-            const clicked = await railServersMouse(h, MS_CHIP, true);
-            const up = clicked && (await polishWaitFor(h, MS_OPEN, 3000));
+            const ran = await paletteRun(h, "Servers", "cmd:servers");
+            const up = ran.listed && (await polishWaitFor(h, MS_OPEN, 3000));
             // the popover scales in for a moment, and a click aimed meanwhile can miss a small button
             if (up) await polishNap(400);
             return up;
@@ -58105,24 +58163,21 @@ const machineServers = {
         })()`);
 
         // 1. the page polled before the mock went in, so the next poll (every 15s while the popover is closed) is the first
-        // to answer from it
-        const chipUp = await polishWaitFor(h, `(${MS_CHIP_FACTS})?.text === "3 · 1 no owner"`, 30000);
-        const chip1 = await h.ev(MS_CHIP_FACTS);
+        // to answer from it. The warning chip counts the servers nothing holds: its tooltip carries the line, and it reads
+        // `1 server no owner` itself unless a heavier warning (this machine's low RAM) ranks above it
+        const noOwnerLine = `new RegExp(${JSON.stringify(MS_NO_OWNER_LINE.source)}).test((${MS_ALERT_FACTS})?.tip ?? "")`;
+        const chipUp = await polishWaitFor(h, noOwnerLine, 30000);
+        const chip1 = await h.ev(MS_ALERT_FACTS);
         await h.shot("cdp-shots/machine-servers-chip.png");
-        const titlePorts = (chip1?.title ?? "").split(" ").filter(Boolean).sort();
         rec(
-            "1. the chip reads `3 · 1 no owner`, the `1 no owner` part in a warning span, and its tooltip lists :4321 :8100 :5174",
-            chipUp &&
-                chip1.warn != null &&
-                chip1.warn.includes("1 no owner") &&
-                !chip1.muted &&
-                JSON.stringify(titlePorts) === JSON.stringify([":4321", ":5174", ":8100"]),
+            "1. the warning chip's tooltip lists `Servers 1 server no owner` (the chip itself reads `1 server no owner` while nothing heavier warns)",
+            chipUp && chip1 != null && /Servers 1 server no owner/.test(chip1.tip) && (chip1.kind !== "servers" || chip1.text === "1 server no owner"),
             JSON.stringify({ chipUp, stubbed, chip1, hidden: await h.ev("document.hidden") })
         );
         if (!chipUp) return steps;
 
-        // 2. the popover opens from the chip: the group holding the no-owner row first, then by name; a row's label
-        // carries the whole command line as its tooltip
+        // 2. the popover opens by the palette's Servers row: the group holding the no-owner row first, then by name; a row's
+        // label carries the whole command line as its tooltip
         const opened = await openFromChip();
         const astro = srv("astro");
         const panel2 = await h.ev(`(() => {
@@ -58137,7 +58192,7 @@ const machineServers = {
         })()`);
         await h.shot("cdp-shots/machine-servers-popover.png");
         rec(
-            "2. the chip opens the popover: groups `fx/website` (it holds the no-owner row), `fx/arcterm`, `fx/portal`, and a row's label carries its full command line as its title",
+            "2. the palette's Servers row opens the popover: groups `fx/website` (it holds the no-owner row), `fx/arcterm`, `fx/portal`, and a row's label carries its full command line as its title",
             opened &&
                 !!panel2 &&
                 JSON.stringify(panel2.groups) === JSON.stringify(["fx/website", "fx/arcterm", "fx/portal"]) &&
@@ -58248,8 +58303,8 @@ const machineServers = {
             JSON.stringify({ hovered, actionsOpacity, clickedCopy, copied })
         );
 
-        // 6. the first click on Stop asks, the second stops: the mock records it, the row leaves and stays gone, and the chip
-        // counts the two that are left with no `no owner`
+        // 6. the first click on Stop asks, the second stops: the mock records it, the row leaves and stays gone, and the
+        // warning chip no longer lists a server with no owner
         const astroStop = msIn(astro.pid, "[data-dev-server-stop]");
         await hover(astro.pid);
         const askedClick = await railServersMouse(h, astroStop, true);
@@ -58268,11 +58323,13 @@ const machineServers = {
         const polled = await polishWaitFor(h, `(window.${MS_MOCK_KEY}?.listed ?? 0) > ${listedAtStop}`, 6000);
         await polishNap(500);
         const stays = await h.ev(`!${msRow(astro.pid)}`);
-        const chip6 = await h.ev(MS_CHIP_FACTS);
+        const count6 = await h.ev(MS_COUNT);
+        // the chip answers the poll that dropped the row: its tooltip loses the Servers line (the chip itself may be gone)
+        const noOwnerGone6 = await polishWaitFor(h, `!${noOwnerLine}`, 20000);
         const stopCalls = await stops();
         await h.shot("cdp-shots/machine-servers-stopped.png");
         rec(
-            "6. Stop asks `Stop?`, then records a stop for astro's pid and create time; its row leaves and stays gone after the next poll, and the chip reads `2` with no `no owner` and no :4321",
+            "6. Stop asks `Stop?`, then records a stop for astro's pid and create time; its row leaves and stays gone after the next poll, the popover counts 4, and the warning chip no longer lists a server with no owner",
             askedClick &&
                 asked &&
                 stopLabel === "Confirm stop" &&
@@ -58285,10 +58342,9 @@ const machineServers = {
                 rowGone &&
                 polled &&
                 stays &&
-                chip6?.text === "2" &&
-                chip6.warn == null &&
-                !chip6.title.includes(":4321"),
-            JSON.stringify({ askedClick, asked, stopLabel, stopsWhileAsking, stillAsking, reasked, stopClick, recorded, stopCalls, rowGone, polled, stays, chip6 })
+                count6 === "4" &&
+                noOwnerGone6,
+            JSON.stringify({ askedClick, asked, stopLabel, stopsWhileAsking, stillAsking, reasked, stopClick, recorded, stopCalls, rowGone, polled, stays, count6, noOwnerGone6 })
         );
 
         // 7. an app's Stop names the app, and Escape closes the popover without stopping it
@@ -58310,27 +58366,25 @@ const machineServers = {
             JSON.stringify({ codeClick, codeAsked, escClosed, stopsAfterEsc })
         );
 
-        // 8. a click on the chip opens it again; a click on the backdrop, the other chip and the chip again close it. While one
-        // popover is open its backdrop covers the footer, so the chip clicks that follow go through the DOM
+        // 8. the palette's Servers row opens it again; a click on the backdrop closes it; the palette's Usage & RAM row opens
+        // Consumers and closes Servers; the Servers row opens Servers and closes Consumers; Escape closes it
         const reopened = await openFromChip();
         const backdropClosed = reopened && (await clickOutside());
         const reopened2 = await openFromChip();
-        const ramChip = await polishWaitFor(h, `!!document.querySelector("[data-worker-capacity]")`, 10000);
         await h.ev(RESMON_AS_MAC);
-        await h.ev(`document.querySelector("[data-worker-capacity]")?.click()`);
+        const usageRow = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
         const consumersUp = await polishWaitFor(h, `${CONSUMERS_SORT} !== null`, 3000);
         const serversClosed = await waitClosed();
         await polishNap(300);
         await h.shot("cdp-shots/machine-servers-consumers.png");
-        await h.ev(`${MS_CHIP}?.click()`);
-        const serversUp = await polishWaitFor(h, MS_OPEN, 3000);
+        const serversRow = await openFromChip();
         const consumersClosed = await polishWaitFor(h, `${CONSUMERS_SORT} === null`, 3000);
-        await h.ev(`${MS_CHIP}?.click()`);
-        const chipClosed = await waitClosed();
+        await msPressEscape(h);
+        const escapeClosed = await waitClosed();
         rec(
-            "8. a click on the backdrop closes it; the RAM chip opens Consumers and closes Servers; the Servers chip opens Servers and closes Consumers; the Servers chip again closes it",
-            reopened && backdropClosed && reopened2 && ramChip && consumersUp && serversClosed && serversUp && consumersClosed && chipClosed,
-            JSON.stringify({ reopened, backdropClosed, reopened2, ramChip, consumersUp, serversClosed, serversUp, consumersClosed, chipClosed })
+            "8. a click on the backdrop closes it; the palette's Usage & RAM row opens Consumers and closes Servers; its Servers row opens Servers and closes Consumers; Escape closes it",
+            reopened && backdropClosed && reopened2 && usageRow.listed && consumersUp && serversClosed && serversRow && consumersClosed && escapeClosed,
+            JSON.stringify({ reopened, backdropClosed, reopened2, usageRow, consumersUp, serversClosed, serversRow, consumersClosed, escapeClosed })
         );
 
         // 9. a badge opens what holds the server. The Agent surface shows the focused agent's pane (data-agent-focused is set
@@ -58474,10 +58528,10 @@ const machineServers = {
         // the refresh is single-flight, so one that lands on a poll under way waits for the next, at most 3s later
         const refreshed = refusedCall != null && (await polishWaitFor(h, `(window.${MS_MOCK_KEY}?.listed ?? 0) > ${refusedCall.listed}`, 8000));
         const viteGone = await polishWaitFor(h, `!${msRow(vite.pid)}`, 8000);
-        const chip10b = await polishWaitFor(h, `(${MS_CHIP_FACTS})?.text === "1"`, 4000);
+        const count10b = await polishWaitFor(h, `${MS_COUNT} === "3"`, 4000);
         await setMachineServersMock(h, { stopMode: "ok" });
         rec(
-            "10b. a Stop refused with `process N is not running` shows the toast `That process already exited`, refreshes the list, and the row leaves",
+            "10b. a Stop refused with `process N is not running` shows the toast `That process already exited`, refreshes the list, the row leaves and the popover counts 3",
             reopened6 &&
                 viteAsk &&
                 viteAsked &&
@@ -58489,16 +58543,14 @@ const machineServers = {
                 !errorToast &&
                 refreshed &&
                 viteGone &&
-                chip10b,
-            JSON.stringify({ reopened6, viteAsk, viteAsked, viteStillAsking, viteReasked, viteClick, refused, refusedCall, toast, errorToast, refreshed, viteGone, chip10b })
+                count10b,
+            JSON.stringify({ reopened6, viteAsk, viteAsked, viteStillAsking, viteReasked, viteClick, refused, refusedCall, toast, errorToast, refreshed, viteGone, count10b })
         );
 
-        // 11. a failed read: the chip reads `?`, muted, and the open popover keeps the last rows, dimmed, under one line. The
-        // popover is open here and polls every 3s
+        // 11. a failed read: the open popover keeps the last rows, dimmed, under one line. The popover is open here and
+        // polls every 3s
         await setMachineServersMock(h, { mode: "fail" });
         const failedUp = await polishWaitFor(h, `!!document.querySelector("[data-machine-servers-failed]")`, 8000);
-        const chip11 = await polishWaitFor(h, `(${MS_CHIP_FACTS})?.text === "?"`, 4000);
-        const chipFacts11 = await h.ev(MS_CHIP_FACTS);
         const panel11 = await h.ev(`(() => {
             const p = ${MS_PANEL};
             const failed = p?.querySelector("[data-machine-servers-failed]");
@@ -58514,25 +58566,22 @@ const machineServers = {
         await h.shot("cdp-shots/machine-servers-failed.png");
         const closed11 = await clickOutside();
         rec(
-            "11. a failed read turns the chip to a muted `?` and puts `Could not read listening ports` above the last rows, dimmed",
+            "11. a failed read puts `Could not read listening ports` above the last rows, dimmed",
             failedUp &&
-                chip11 &&
-                chipFacts11?.muted === true &&
                 !!panel11 &&
                 panel11.line === "Could not read listening ports" &&
                 panel11.above &&
                 panel11.dimmed &&
                 JSON.stringify(panel11.rows) === JSON.stringify([uvicorn.pid, code.pid, docker.pid]) &&
                 closed11,
-            JSON.stringify({ failedUp, chip11, chipFacts11, panel11, closed11 })
+            JSON.stringify({ failedUp, panel11, closed11 })
         );
 
-        // 12. nothing listening: the chip is its icon alone, muted. A closed popover polls every 15s, so it is opened to read
-        // the next answer at once
+        // 12. nothing listening: the popover says so. A closed popover polls every 15s, so it is opened to read the next
+        // answer at once
         await setMachineServersMock(h, { mode: "empty" });
         const reopened7 = await openFromChip();
-        const chip12 = await polishWaitFor(h, `(${MS_CHIP_FACTS})?.text === "" && (${MS_CHIP_FACTS})?.icon === true`, 8000);
-        const chipFacts12 = await h.ev(MS_CHIP_FACTS);
+        const chip12 = await polishWaitFor(h, `${MS_COUNT} === "0"`, 8000);
         const panel12 = await h.ev(`({
             empty: ${MS_PANEL}?.querySelector("[data-machine-servers-empty]")?.textContent.trim() ?? null,
             failed: !!${MS_PANEL}?.querySelector("[data-machine-servers-failed]"),
@@ -58541,15 +58590,14 @@ const machineServers = {
         await h.shot("cdp-shots/machine-servers-empty.png");
         const closed12 = await clickOutside();
         rec(
-            "12. with nothing listening the chip is its icon alone, muted, and the popover says nothing is listening",
+            "12. with nothing listening the popover says so, with a count of 0 and no failed line",
             reopened7 &&
                 chip12 &&
-                chipFacts12?.muted === true &&
                 panel12.empty === "Nothing is listening." &&
                 !panel12.failed &&
                 panel12.count === "0" &&
                 closed12,
-            JSON.stringify({ reopened7, chip12, chipFacts12, panel12, closed12 })
+            JSON.stringify({ reopened7, chip12, panel12, closed12 })
         );
 
         // 13. a held service's server reads as the app. svc-mach is a real service (a demand one, started here, so it runs
@@ -58742,16 +58790,22 @@ const capacityWarn = {
             return steps;
         }
 
-        let chip = null;
+        // the steppers read the shared worker-capacity poll (the app bar draws no RAM chip to read it from), so the reading
+        // the app holds is read until it is the mock's
+        let held = null;
         for (let waited = 0; waited <= 8000; waited += 250) {
-            chip = await h.ev(`document.querySelector("[data-worker-capacity]")?.textContent.trim() ?? null`);
-            if (chip === CAPACITY_FULL_CHIP) break;
+            held = await lookEval(h, `
+                const { globalStore } = await mod("app/store/jotaiStore.ts");
+                const { workerCapacityAtom } = await mod("app/view/agents/workercapacitystore.ts");
+                return globalStore.get(workerCapacityAtom)?.availablebytes ?? null;
+            `);
+            if (held === CAPACITY_FULL.availablebytes) break;
             await polishNap(250);
         }
         rec(
-            "1. the mocked reading reaches the chip (+0)",
-            ctx.mock === "installed" && chip === CAPACITY_FULL_CHIP,
-            `mock=${ctx.mock} chip=${chip}`
+            "1. the mocked reading reaches the app (+0, 1 GB free)",
+            ctx.mock === "installed" && held === CAPACITY_FULL.availablebytes,
+            `mock=${ctx.mock} availablebytes=${held}`
         );
 
         let newRun = null;
@@ -58888,22 +58942,19 @@ const capacityWarn = {
     },
 };
 
-// --- Settings → About: harness versions and the Update button ------------------------------------
-// The update check reads the npm registry and Update runs the real updater, which a scenario must not depend on: the
-// dev hooks in harnessupdatestore.ts stand in a newer release for claude, each update state, and an empty install list.
+// --- app-bar-narrow: the one app bar at every width (specs 2026-12-16-compact-cockpit-design.md and -2-design.md) -------
 // The app bar at a 1000px window: every part fits inside it, so the window's own buttons stay on screen. On 2026-11-05
 // the usage meters (5h and wk bars, the countdown) pushed Close past the right edge and "All projects" wrapped onto two
-// lines. On 2026-12-16 a 1366px window (1242 CSS px at the app's 1.1 zoom) lost Close again and the search shrank to its
-// chip: the bar went compact only below 1200px. So the widths between are walked too, in CSS px (the page's own width,
-// the zoom taken out), with a saved plan reading so the meters draw where the bar has them.
-// The compact bar (spec 2026-12-16-compact-cockpit-design.md): below 1536px the Jobs chip and the usage button are not
-// drawn, and one warning chip stands in only at the red level. The readings are pinned, so the machine's own state
-// cannot raise a warning: a calm capacity, no Resource Manager reading, and a queue with one job running so the Jobs
-// chip has something to draw in a wide window. The saved plan reading is amber (80%), which raises none either.
+// lines. On 2026-12-16 a 1366px window (1242 CSS px at the app's 1.1 zoom) lost Close again. So the widths between are
+// walked too, in CSS px (the page's own width, the zoom taken out), with a saved plan reading so the meter draws.
+// The bar is the same at every width: each provider's 5h figure always shows (its logo, 5h and a percent, no bar), the
+// search box, the Jobs chip and the RAM chip are not drawn, and one warning chip stands in for everything else, only while
+// something warns (low RAM, remote down, a long job wait, a non-Claude weekly window past 85%, a held or paused queue, Arc
+// busy, servers with no owner). The readings are pinned, so the machine's own state cannot raise a warning: a calm capacity
+// and servers list (one mock answers both), no Resource Manager reading, no remote status, a queue with one job running,
+// and saved plan readings under 85% for Claude and Codex. Each warning is then stubbed through the app's own stores.
 const APP_BAR_NARROW = { width: 1000, height: 950, deviceScaleFactor: 1, mobile: false };
-const APP_BAR_WIDTHS = [1200, 1242, 1366, 1535, 1536];
-// the search keeps at least its icon and a few words
-const APP_BAR_SEARCH_MIN = 150;
+const APP_BAR_WIDTHS = [1200, 1242, 1366, 1535, 1536, 1600];
 // CSS px: a narrow window, as the person's (1370px at the 1.1 zoom), and a wide one
 const APP_BAR_COMPACT = 1240;
 const APP_BAR_WIDE = 1600;
@@ -58916,27 +58967,118 @@ const appBarQueue = (now, waiting) => ({
         ...(waiting ? [{ id: "cdp-wait", name: "task check:ts", bytes: 2 ** 30, queuedts: now - 6.5 * 60_000 }] : []),
     ],
 });
-// what the bar draws, in the page: which status chip shows (getClientRects is empty for one CSS hides), the warning
-// chip's kind and text, and whether every button ends inside the window
+// the same queue held (jobs:hold, Clean Slate): its one job waits on purpose, which the chip reads as `Jobs held · 1 queued`
+const appBarHeldQueue = (now) => ({
+    slots: 1,
+    mode: "auto",
+    held: true,
+    jobs: [{ id: "cdp-held", name: "task check:ts", bytes: 2 ** 30, position: 1, reason: "held", queuedts: now }],
+});
+// the saved plan readings (wave:ratelimits): Claude amber at 80% weekly, Codex low. A snapshot rolls over once its reset
+// passes, so the resets are hours and days out
+const appBarRates = (now, claudeWeek, codexWeek) => {
+    const sec = Math.floor(now / 1000);
+    return {
+        "claude:default": { fivehourpct: 5, fivehourreset: sec + 4.5 * 3600, weekpct: claudeWeek, weekreset: sec + 5 * 24 * 3600, capturedAt: now },
+        codex: { fivehourpct: 30, fivehourreset: sec + 3 * 3600, weekpct: codexWeek, weekreset: sec + 5 * 24 * 3600, capturedAt: now },
+    };
+};
+// a remote on whose tunnel is down: compactalert.ts raises `Remote down` for it
+const APP_BAR_REMOTE_DOWN = {
+    on: true,
+    team: "acme",
+    aud: "aud-tag",
+    email: "me@example.com",
+    hostname: "arc.example.com",
+    port: 8765,
+    tunnel: "down",
+    tunnelerror: "failed to dial edge: connection refused",
+    subscriptions: 1,
+};
+// a dev server nothing holds: detached, in a repo (machineservers.ts reads that as `no owner`)
+const APP_BAR_STRAY_SERVER = {
+    pid: 41901,
+    createms: Date.now() - 72 * 3_600_000,
+    ports: [4321],
+    name: "node.exe",
+    cmdline: "node D:/fx/website/node_modules/astro/astro.js dev --port 4321",
+    cwd: "D:/fx/website",
+    repo: "D:/fx/website",
+    byagent: false,
+    owner: { kind: "detached" },
+};
+const AB_MOCK_KEY = "__arcAppBarMock";
+// One mock for the capacity and the servers list, whose readings the scenario then changes in place: two mocks stacked
+// would drop the first when the second is removed (setMockRpcClient replaces the client). A reload drops it, so it is
+// installed after the scenario's last reload.
+async function installAppBarMock(h, capacity, servers) {
+    const resolved = await ahResolveModules(h);
+    if (resolved.error) return `unresolved: ${resolved.error}`;
+    return h.ev(`(async () => {
+        const api = (await import(${JSON.stringify(resolved.urls.api)})).RpcApi;
+        if (!api || typeof api.setMockRpcClient !== "function") return "no-api";
+        if (window.${AB_MOCK_KEY}) return "already-installed";
+        const prev = api.mockClient ?? null;
+        const m = { api, prev, capacity: ${JSON.stringify(capacity)}, servers: ${JSON.stringify(servers)} };
+        api.setMockRpcClient({
+            mockWshRpcCall(client, command, data, opts) {
+                if (command === "getworkercapacity") return Promise.resolve(m.capacity);
+                if (command === "listalldevservers") return Promise.resolve({ servers: m.servers });
+                return prev ? prev.mockWshRpcCall(client, command, data, opts) : client.wshRpcCall(command, data, opts);
+            },
+            mockWshRpcStream(client, command, data, opts) {
+                return prev ? prev.mockWshRpcStream(client, command, data, opts) : client.wshRpcStream(command, data, opts);
+            },
+        });
+        window.${AB_MOCK_KEY} = m;
+        return "installed";
+    })()`);
+}
+const setAppBarMock = (h, patch) =>
+    h.ev(`(() => {
+        const m = window.${AB_MOCK_KEY};
+        if (!m) return false;
+        Object.assign(m, ${JSON.stringify(patch)});
+        return true;
+    })()`);
+const removeAppBarMock = (h) =>
+    h.ev(`(() => {
+        const m = window.${AB_MOCK_KEY};
+        if (!m) return "absent";
+        m.api.setMockRpcClient(m.prev);
+        delete window.${AB_MOCK_KEY};
+        return "restored";
+    })()`);
+// what the bar draws, in the page: which status chip shows (getClientRects is empty for one CSS hides), the 5h meter's
+// text, logos and percents, the warning chip's kind, text and logo, and whether every button ends inside the window
 const APP_BAR_STATUS = `(() => {
     const bar = document.querySelector("[data-app-bar]");
     if (!bar) return null;
     const shown = (sel) => { const el = bar.querySelector(sel); return el != null && el.getClientRects().length > 0; };
     const alert = bar.querySelector("[data-app-alert]");
-    const rights = [...bar.querySelectorAll("button")].filter((b) => b.getClientRects().length > 0).map((b) => b.getBoundingClientRect().right);
-    // the plan meters' percents, drawn or not: the quota poll may put the account's own reading over the saved one
-    const pcts = [...(bar.querySelector("[data-usage-meters]")?.textContent ?? "").matchAll(/(\\d+)%/g)].map((m) => Number(m[1]));
+    const buttons = [...bar.querySelectorAll("button")].filter((b) => b.getClientRects().length > 0);
+    const rights = buttons.map((b) => b.getBoundingClientRect().right);
+    const meters = bar.querySelector("[data-app-usage] [data-usage-meters]");
+    const meterText = (meters?.textContent ?? "").replace(/\\s+/g, " ").trim();
     return {
         width: window.innerWidth,
         overflow: bar.scrollWidth - bar.clientWidth,
         lastRight: Math.round(Math.max(...rights)),
+        search: buttons.some((b) => /search|type a goal|ctrl\\+p/i.test((b.textContent ?? "") + " " + (b.getAttribute("aria-label") ?? ""))),
         jobs: shown("[data-job-queue-chip]"),
-        jobsWarn: bar.querySelector("[data-job-queue-warn]") != null,
+        ram: shown("[data-worker-capacity]"),
         usage: shown("[data-app-usage]"),
-        hotUsage: pcts.some((p) => p > 85),
+        meterText,
+        pcts: [...meterText.matchAll(/(\\d+)%/g)].map((m) => Number(m[1])),
+        fiveHours: (meterText.match(/5h/g) ?? []).length,
+        weeks: (meterText.match(/wk/g) ?? []).length,
+        logos: [...(meters?.querySelectorAll("img") ?? [])].map((i) => i.alt),
+        bars: bar.querySelectorAll("[data-usage-bar], [role='progressbar']").length,
         alert: alert != null && alert.getClientRects().length > 0 ? alert.getAttribute("data-app-alert") : null,
         alertText: alert ? alert.textContent.replace(/\\s+/g, " ").trim() : null,
+        alertTip: alert ? (alert.getAttribute("title") ?? "").replace(/\\s+/g, " ").trim() : null,
         alertWarns: alert ? alert.querySelector(".text-warning") != null : false,
+        alertLogo: alert?.querySelector("img")?.alt ?? null,
     };
 })()`;
 // where an open panel hangs (the Consumers panel or the Jobs popover), against the app bar's bottom and the window's
@@ -58948,23 +59090,28 @@ const appBarPanelAt = (sel) => `(() => {
     const r = p.getBoundingClientRect();
     return { top: Math.round(r.top), right: Math.round(window.innerWidth - r.right), barBottom: Math.round(bar.getBoundingClientRect().bottom) };
 })()`;
+// the same for the Servers popover, whose panel sits in the motion box that carries its placement: that box is measured, and
+// where the chip it hangs from is, when there is one
+const appBarServersAt = `(() => {
+    const p = document.querySelector("[data-machine-servers-panel]")?.parentElement;
+    const bar = document.querySelector("[data-app-bar]");
+    if (!p || !bar) return null;
+    const r = p.getBoundingClientRect();
+    const chip = document.querySelector('[data-app-alert="servers"]')?.getBoundingClientRect();
+    return {
+        top: Math.round(r.top),
+        right: Math.round(window.innerWidth - r.right),
+        barBottom: Math.round(bar.getBoundingClientRect().bottom),
+        chipRight: chip ? Math.round(window.innerWidth - chip.right) : null,
+        chipBottom: chip ? Math.round(chip.bottom) : null,
+    };
+})()`;
 const appBarNarrow = {
     name: "app-bar-narrow",
     surface: "agent",
     async arrange(h) {
         const prevRate = await h.ev(`localStorage.getItem("wave:ratelimits")`);
-        const now = Date.now();
-        const nowSec = Math.floor(now / 1000);
-        const rate = {
-            "claude:default": {
-                fivehourpct: 5,
-                fivehourreset: nowSec + 4.5 * 3600,
-                weekpct: 80,
-                weekreset: nowSec + 14 * 3600,
-                capturedAt: now,
-            },
-        };
-        await h.ev(`localStorage.setItem("wave:ratelimits", ${JSON.stringify(JSON.stringify(rate))})`);
+        await h.ev(`localStorage.setItem("wave:ratelimits", ${JSON.stringify(JSON.stringify(appBarRates(Date.now(), 80, 40)))})`);
         // the snapshot seeds an atom at module load
         await ahReload(h);
         await h.cdp("Emulation.setDeviceMetricsOverride", APP_BAR_NARROW);
@@ -58972,24 +59119,73 @@ const appBarNarrow = {
     },
     async teardown(h, ctx) {
         // the pinned readings go with the reload too; these first, in case the reload fails
-        await removeCapacityMock(h).catch(() => {});
+        await removeAppBarMock(h).catch(() => {});
         await h.ev(`window.__resmonFixture?.clear()`).catch(() => {});
+        await h.ev(`window.__jobQueueInject?.({ slots: 1, jobs: [] })`).catch(() => {});
         await h.ev(restoreStorageKey("wave:ratelimits", ctx.prevRate));
         await ahReload(h);
     },
     async assert(h) {
         const steps = [];
-        // the calm readings (APP_BAR_NARROW's comment), pinned before anything is measured; the capacity mock answers
-        // from the next poll on, so wait until its reading is the one drawn
+        const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
+        // the stores a warning is stubbed through, and a read of them at once instead of at the next poll
+        // The Claude snapshot goes under the active account's own key, not claude:default: once the /login email is known
+        // (boot learns it) only claude:<email> reaches the bar, and projectActiveAccount drops every other claude:* key. The
+        // arrange seed may stay claude:default, since boot moves it (adoptDefaultSnapshot).
+        const stubSaved = (rates) =>
+            lookEval(h, `
+                const { globalStore } = await mod("app/store/jotaiStore.ts");
+                const { savedRateLimitsAtom, activeClaudeKeyAtom } = await mod("app/view/agents/ratelimitstore.ts");
+                const { "claude:default": claude, ...others } = ${JSON.stringify(rates)};
+                globalStore.set(
+                    savedRateLimitsAtom,
+                    claude == null ? others : { ...others, [globalStore.get(activeClaudeKeyAtom)]: claude }
+                );
+                return true;
+            `);
+        const stubRemote = (status) =>
+            lookEval(h, `
+                const { globalStore } = await mod("app/store/jotaiStore.ts");
+                const { remoteStatusAtom } = await mod("app/view/agents/remotestore.ts");
+                globalStore.set(remoteStatusAtom, ${JSON.stringify(status)});
+                return true;
+            `);
+        const refreshReadings = () =>
+            lookEval(h, `
+                await (await mod("app/view/agents/workercapacitystore.ts")).loadWorkerCapacity();
+                await (await mod("app/view/agents/machineserversstore.ts")).loadMachineServers();
+                return true;
+            `);
+        // the free RAM the app holds, which the warning chip is built from, until it is the mock's
+        const heldBytes = () =>
+            lookEval(h, `
+                const { globalStore } = await mod("app/store/jotaiStore.ts");
+                const { workerCapacityAtom } = await mod("app/view/agents/workercapacitystore.ts");
+                return globalStore.get(workerCapacityAtom)?.availablebytes ?? null;
+            `);
+        const waitBytes = async (want) => {
+            for (let waited = 0; waited < 6000; waited += 250) {
+                if ((await heldBytes()) === want) return true;
+                await settle(250);
+            }
+            return false;
+        };
+        const inject = (queue) => h.ev(`window.__jobQueueInject?.(${JSON.stringify(queue)})`);
+        // the calm readings, each of the pinned stores back to a state that warns of nothing
+        const calmAll = async () => {
+            await setAppBarMock(h, { capacity: CAPACITY_FULL, servers: [] });
+            await stubRemote(null);
+            await stubSaved(appBarRates(Date.now(), 80, 40));
+            await inject(appBarQueue(Date.now(), false));
+            await refreshReadings();
+            await settle(900);
+        };
+        // the readings pinned before anything is measured (APP_BAR_NARROW's comment); the mock answers from the next read
         const pinned = await h.ev(`typeof window.__resmonFixture?.set === "function" && typeof window.__jobQueueInject === "function"`);
-        const mocked = await installCapacityMock(h, CAPACITY_FULL);
+        const mocked = await installAppBarMock(h, CAPACITY_FULL, []);
         await h.ev(`window.__resmonFixture?.set(null)`);
-        await h.ev(`window.__jobQueueInject?.(${JSON.stringify(appBarQueue(Date.now(), false))})`);
-        const calmCapacity = await polishWaitFor(
-            h,
-            `(document.querySelector("[data-worker-capacity]")?.textContent ?? "").includes(${JSON.stringify(CAPACITY_FULL_CHIP)})`,
-            8000
-        );
+        await calmAll();
+        const calmCapacity = await waitBytes(CAPACITY_FULL.availablebytes);
         // the goto after arrange may have re-laid the bar: let it settle at the narrow width
         await h.ev(`new Promise((r) => setTimeout(r, 600))`);
         const bar = await h.ev(`(() => {
@@ -59025,55 +59221,197 @@ const appBarNarrow = {
         for (const width of APP_BAR_WIDTHS) {
             await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
             await h.ev(`new Promise((r) => setTimeout(r, 400))`);
-            walked.push(
-                await h.ev(`(() => {
-                    const bar = document.querySelector("[data-app-bar]");
-                    const search = bar.querySelector("[data-xmas-post]");
-                    const usage = bar.querySelector("[data-app-usage]");
-                    return {
-                        width: window.innerWidth,
-                        overflow: bar.scrollWidth - bar.clientWidth,
-                        lastRight: Math.round(Math.max(...[...bar.querySelectorAll("button")].map((b) => b.getBoundingClientRect().right))),
-                        search: Math.round(search.getBoundingClientRect().width),
-                        searchSpill: search.scrollWidth - search.clientWidth,
-                        usage: usage != null && usage.getClientRects().length > 0,
-                    };
-                })()`)
-            );
+            walked.push(await h.ev(APP_BAR_STATUS));
             if (width === 1242) await h.shot("cdp-shots/app-bar-1242.png");
         }
         steps.push({
-            step: "from 1200 to 1536 CSS px every button ends inside the window, and the usage button, plan meters and all, draws only from 1536",
-            ok: walked.every((w) => w.overflow <= 0 && w.lastRight <= w.width && w.usage === (w.width >= 1536)),
-            detail: JSON.stringify(walked),
-        });
-        steps.push({
-            step: `at those widths the search keeps ${APP_BAR_SEARCH_MIN}px or more and nothing spills out of it`,
-            ok: walked.every((w) => w.search >= APP_BAR_SEARCH_MIN && w.searchSpill <= 0),
-            detail: JSON.stringify(walked.map((w) => [w.width, w.search, w.searchSpill])),
+            step: "from 1200 to 1600 CSS px every button ends inside the window, and the 5h meter draws at every width",
+            ok: walked.every((w) => w != null && w.overflow <= 0 && w.lastRight <= w.width && w.usage),
+            detail: JSON.stringify(walked.map((w) => w && [w.width, w.overflow, w.lastRight, w.usage])),
         });
 
-        // --- the compact bar: one warning chip, only at the red level ---
-        const settle = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
+        // --- one bar at every width: the 5h meter always, and nothing else at rest ---
         const setWidth = async (width) => {
             await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
             await settle(400);
         };
-        const inject = (waiting) => h.ev(`window.__jobQueueInject?.(${JSON.stringify(appBarQueue(Date.now(), waiting))})`);
-        await setWidth(APP_BAR_COMPACT);
-        const calm = await h.ev(APP_BAR_STATUS);
-        // only the account's own plan reading is out of the scenario's hands: past 85% it rightly shows the chip
-        const calmAlert = (s) => (s.hotUsage ? "usage" : null);
+        // the account's own plan reading is out of the scenario's hands (the quota poll may put it over the saved one): a
+        // Claude weekly window never warns, whatever it reads, and 5h windows never do either
+        const atRest = (s) =>
+            s != null &&
+            !s.search &&
+            !s.jobs &&
+            !s.ram &&
+            s.alert == null &&
+            s.usage &&
+            s.fiveHours === 2 &&
+            s.weeks === 0 &&
+            s.bars === 0 &&
+            s.logos.length === 2 &&
+            /claude/i.test(s.logos[0]) &&
+            /codex/i.test(s.logos[1]) &&
+            s.pcts.length === 2 &&
+            /5h\s*\d+%/.test(s.meterText);
+        const rests = {};
+        for (const width of [APP_BAR_COMPACT, APP_BAR_WIDE]) {
+            await setWidth(width);
+            rests[width] = await h.ev(APP_BAR_STATUS);
+            await h.shot(`cdp-shots/app-bar-rest-${width}.png`);
+        }
         steps.push({
-            step: `at ${APP_BAR_COMPACT} CSS px, with nothing at the red level, the bar draws neither the Jobs chip nor the usage button, and no warning chip`,
-            ok: pinned === true && calmCapacity && calm != null && !calm.jobs && !calm.usage && calm.alert === calmAlert(calm),
-            detail: JSON.stringify({ pinned, mocked, calmCapacity, calm }),
+            step: `at ${APP_BAR_COMPACT}px and ${APP_BAR_WIDE}px at rest: no search button, no Jobs chip, no RAM chip, no warning chip; the 5h meter shows each provider's logo, 5h and a percent, no bar`,
+            ok: pinned === true && calmCapacity && atRest(rests[APP_BAR_COMPACT]) && atRest(rests[APP_BAR_WIDE]),
+            detail: JSON.stringify({ pinned, mocked, calmCapacity, rests }),
         });
 
-        // a job queued past 5 minutes: the job queue warns; the chip folds open on the spring, so it is read once it settled
-        await inject(true);
+        // --- each warning, stubbed through the app's own store, read at both widths where it says so ---
+        await setWidth(APP_BAR_COMPACT);
+        // the chip folds open on the spring, so it is read once it settled
+        const alertIs = async (kind, ms = 4000) => {
+            await polishWaitFor(h, `document.querySelector('[data-app-alert="${kind}"]')?.getClientRects().length > 0`, ms);
+            await settle(700);
+            return h.ev(APP_BAR_STATUS);
+        };
+        const gone = async (ms = 4000) => {
+            await polishWaitFor(h, `!document.querySelector("[data-app-alert]")`, ms);
+            await settle(500);
+            return h.ev(APP_BAR_STATUS);
+        };
+        const closePanel = async (sel) => {
+            await h.ev(PEEKS_ESC);
+            return polishWaitFor(h, `!document.querySelector(${JSON.stringify(sel)})`, 2000);
+        };
+        const chipClick = () => h.ev(`document.querySelector("[data-app-alert]")?.click()`);
+
+        // low RAM: the chip shows at both widths and a click opens Consumers by RAM, hanging under the bar
+        await setAppBarMock(h, { capacity: CAPACITY_LOW });
+        await refreshReadings();
+        const ram1240 = await alertIs("ram");
+        await setWidth(APP_BAR_WIDE);
+        const ram1600 = await alertIs("ram");
+        await h.shot("cdp-shots/app-bar-warn-ram.png");
+        await setWidth(APP_BAR_COMPACT);
+        await alertIs("ram");
+        await chipClick();
+        const ramOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
+        const ramAt = await h.ev(appBarPanelAt("[data-consumers-panel]"));
+        const ramClosed = await closePanel("[data-consumers-panel]");
+        const ramOk = (s) => s?.alert === "ram" && s.alertText === CAPACITY_LOW_CHIP && s.alertWarns && s.overflow <= 0 && s.lastRight <= s.width;
+        steps.push({
+            step: `stubbed low RAM: the chip shows ${CAPACITY_LOW_CHIP} at both widths and a click opens Consumers by RAM`,
+            ok: ramOk(ram1240) && ramOk(ram1600) && ramOpen && ramAt != null && ramAt.top >= ramAt.barBottom && ramClosed,
+            detail: JSON.stringify({ ram1240, ram1600, ramOpen, ramAt, ramClosed }),
+        });
+        await setAppBarMock(h, { capacity: CAPACITY_FULL });
+        await refreshReadings();
+        const ramGone = await gone();
+        steps.push({ step: "with the RAM back the warning chip goes", ok: ramGone.alert == null, detail: JSON.stringify(ramGone) });
+
+        // a non-Claude weekly window past 85%: Codex shows its logo and wk 92%, a click opens Consumers by tokens; the same
+        // reading on Claude's weekly window (the Chat limit strip's) shows no chip
+        await stubSaved(appBarRates(Date.now(), 80, 92));
+        const codexWk = await alertIs("usage");
+        await h.shot("cdp-shots/app-bar-warn-usage.png");
+        await chipClick();
+        const tokensOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
+        const tokensClosed = await closePanel("[data-consumers-panel]");
+        steps.push({
+            step: "stubbed Codex weekly 92%: the chip shows the Codex logo and wk 92%, a click opens Consumers by tokens",
+            ok:
+                codexWk.alert === "usage" &&
+                /^wk\s*92%$/.test(codexWk.alertText ?? "") &&
+                /codex/i.test(codexWk.alertLogo ?? "") &&
+                tokensOpen &&
+                tokensClosed,
+            detail: JSON.stringify({ codexWk, tokensOpen, tokensClosed }),
+        });
+        await stubSaved(appBarRates(Date.now(), 92, 40));
         await settle(900);
-        const warned = await h.ev(APP_BAR_STATUS);
+        const claudeWk = await h.ev(APP_BAR_STATUS);
+        // the stub is in effect when the meter reads Claude's stubbed 5h (5%, first) and the button's tooltip lists a Weekly
+        // line at 92%: Codex's week is 40% in this stub, so that line can only be Claude's
+        const claudeTip = await h.ev(`document.querySelector("[data-app-usage]")?.getAttribute("title") ?? ""`);
+        const claudeStubbed =
+            claudeWk != null && claudeWk.pcts[0] === 5 && /claude/i.test(claudeWk.logos[0] ?? "") && /Weekly\s+92%/.test(claudeTip);
+        steps.push({
+            step: "a stubbed Claude weekly 92% shows no chip: the Chat limit strip carries it",
+            ok: claudeStubbed && claudeWk.alert == null && claudeWk.usage && claudeWk.weeks === 0,
+            detail: JSON.stringify({ claudeStubbed, claudeTip, claudeWk }),
+        });
+        await stubSaved(appBarRates(Date.now(), 80, 40));
+
+        // a held queue: `Jobs held · 1 queued`, and a click opens the Jobs popover under the chip
+        await inject(appBarHeldQueue(Date.now()));
+        const held = await alertIs("held");
+        await h.shot("cdp-shots/app-bar-warn-held.png");
+        await chipClick();
+        const heldOpen = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, 2000);
+        const heldAt = await h.ev(appBarPanelAt("[data-job-queue-panel]"));
+        const heldClosed = await closePanel("[data-job-queue-panel]");
+        steps.push({
+            step: "stubbed held queue: `Jobs held · 1 queued`, and a click opens the Jobs popover under the bar",
+            ok: held.alert === "held" && held.alertText === "Jobs held · 1 queued" && held.alertWarns && heldOpen && heldAt != null && heldAt.top >= heldAt.barBottom && heldClosed,
+            detail: JSON.stringify({ held, heldOpen, heldAt, heldClosed }),
+        });
+        // the queue runs again, or the held chip would outrank the servers one below
+        await inject(appBarQueue(Date.now(), false));
+        const heldGone = await gone();
+        steps.push({ step: "with the queue released the warning chip goes", ok: heldGone.alert == null, detail: JSON.stringify(heldGone) });
+
+        // remote down: `Remote down`, and a click lands on Settings > Remote
+        await stubRemote(APP_BAR_REMOTE_DOWN);
+        const remote = await alertIs("remote");
+        await h.shot("cdp-shots/app-bar-warn-remote.png");
+        await chipClick();
+        const remoteLanded = await polishWaitFor(h, `document.querySelector('[data-section="remote"]')?.className.includes("bg-surface-selected") === true`, 5000);
+        const remoteSurface = await h.activeSurfaceLabel();
+        steps.push({
+            step: "stubbed remote down: `Remote down`, and a click lands on Settings > Remote",
+            ok: remote.alert === "remote" && remote.alertText === "Remote down" && remote.alertWarns && remoteLanded && remoteSurface === SURFACE_LABEL.settings,
+            detail: JSON.stringify({ remote, remoteLanded, remoteSurface }),
+        });
+        await stubRemote(null);
+        await h.goto("agent");
+        await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(APP_BAR_COMPACT * zoom) });
+        const remoteGone = await gone();
+        steps.push({ step: "with the remote reading gone the warning chip goes", ok: remoteGone.alert == null, detail: JSON.stringify(remoteGone) });
+
+        // servers with no owner: `1 server no owner`, and a click opens the Servers popover under the chip
+        await setAppBarMock(h, { servers: [{ ...APP_BAR_STRAY_SERVER, createms: Date.now() - 72 * 3_600_000 }] });
+        await refreshReadings();
+        // a read already in flight swallows the refresh, so the chip may wait for the poll's next one (every 15s while closed)
+        const servers = await alertIs("servers", 20_000);
+        await h.shot("cdp-shots/app-bar-warn-servers.png");
+        await chipClick();
+        const serversOpen = await polishWaitFor(h, `!!document.querySelector("[data-machine-servers-panel]")`, 3000);
+        await settle(500);
+        const serversAt = await h.ev(appBarServersAt);
+        steps.push({
+            step: "stubbed servers with no owner: 1 server no owner, a click opens the Servers popover",
+            ok: servers.alert === "servers" && servers.alertText === "1 server no owner" && servers.alertWarns && serversOpen,
+            detail: JSON.stringify({ servers, serversOpen }),
+        });
+        steps.push({
+            step: "a servers warning click opens the Servers popover under the chip",
+            ok:
+                serversOpen &&
+                serversAt != null &&
+                serversAt.top >= serversAt.barBottom &&
+                serversAt.top <= serversAt.barBottom + 16 &&
+                serversAt.chipRight != null &&
+                Math.abs(serversAt.right - serversAt.chipRight) <= 2,
+            detail: JSON.stringify(serversAt),
+        });
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-machine-servers-backdrop]")`, 2000);
+        await setAppBarMock(h, { servers: [] });
+        await refreshReadings();
+        const serversGone = await gone(20_000);
+        steps.push({ step: "with no server left the warning chip goes", ok: serversGone.alert == null, detail: JSON.stringify(serversGone) });
+
+        // a job queued past 5 minutes: the job queue warns; the chip folds open on the spring, so it is read once it settled
+        await inject(appBarQueue(Date.now(), true));
+        const warned = await alertIs("jobs");
         await h.shot("cdp-shots/app-bar-narrow-warning.png");
         steps.push({
             step: "a job waiting past 5 minutes shows one warning chip, 'Jobs waiting 6m' in the warning tone, and every button still ends inside the window",
@@ -59083,13 +59421,13 @@ const appBarNarrow = {
                 warned.alertText === "Jobs waiting 6m" &&
                 warned.alertWarns &&
                 !warned.jobs &&
-                !warned.usage &&
+                warned.usage &&
                 warned.overflow <= 0 &&
                 warned.lastRight <= warned.width,
             detail: JSON.stringify(warned),
         });
 
-        await h.ev(`document.querySelector("[data-app-alert]")?.click()`);
+        await chipClick();
         const jobsOpen = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, 2000);
         const jobsFromChip = await h.ev(appBarPanelAt("[data-job-queue-panel]"));
         steps.push({
@@ -59097,31 +59435,25 @@ const appBarNarrow = {
             ok: jobsOpen && jobsFromChip != null && jobsFromChip.top >= jobsFromChip.barBottom,
             detail: JSON.stringify({ jobsOpen, jobsFromChip }),
         });
-        await h.ev(PEEKS_ESC);
-        const jobsClosed = await polishWaitFor(h, `!document.querySelector("[data-job-queue-panel]")`, 2000);
+        const jobsClosed = await closePanel("[data-job-queue-panel]");
 
         // the warning clears: the chip folds away
-        await inject(false);
-        await settle(900);
-        const cleared = await h.ev(APP_BAR_STATUS);
+        await inject(appBarQueue(Date.now(), false));
+        const cleared = await gone();
         steps.push({
             step: "once the job starts the warning chip goes, and the bar is back to its calm state",
-            ok: jobsClosed && cleared != null && cleared.alert === calmAlert(cleared) && !cleared.jobs && !cleared.usage,
+            ok: jobsClosed && cleared != null && cleared.alert == null && !cleared.jobs && cleared.usage,
             detail: JSON.stringify({ jobsClosed, cleared }),
         });
 
-        // the palette reaches both panels with no chip on screen: they hang from the bar's right end. The row is clicked by
-        // its key, so another row ranked above it for the query cannot run instead
-        const fromPalette = async (query, key, panel) => {
-            if (!(await openPalette(h))) return { opened: false };
-            await h.ev(setInputExpr(PALETTE_INPUT, query));
-            const row = `${PALETTE}?.querySelector('button[data-palette-key="${key}"]')`;
-            const listed = await polishWaitFor(h, `!!${row}`, 3000);
-            await h.ev(`${row}?.click()`);
-            const open = await polishWaitFor(h, `!!document.querySelector(${JSON.stringify(panel)})`, 2000);
-            await settle(400);
-            const at = await h.ev(appBarPanelAt(panel));
-            return { opened: true, listed, open, at };
+        // the palette reaches the panels with no chip of theirs on screen: they hang from the bar's right end. The row is
+        // clicked by its key, so another row ranked above it for the query cannot run instead
+        const fromPalette = async (query, key, panel, measure = appBarPanelAt(panel)) => {
+            const ran = await paletteRun(h, query, key);
+            const open = ran.listed && (await polishWaitFor(h, `!!document.querySelector(${JSON.stringify(panel)})`, 2000));
+            await settle(500);
+            const at = await h.ev(measure);
+            return { opened: ran.opened, listed: ran.listed, open, at };
         };
         const hangsAtBarEnd = (r) => r.open && r.at != null && r.at.top >= r.at.barBottom && r.at.top <= r.at.barBottom + 16 && r.at.right <= 24;
         const usageRun = await fromPalette("Usage & RAM", "cmd:usage-ram", "[data-consumers-panel]");
@@ -59131,32 +59463,74 @@ const appBarNarrow = {
             ok: hangsAtBarEnd(usageRun),
             detail: JSON.stringify(usageRun),
         });
-        await h.ev(PEEKS_ESC);
-        await polishWaitFor(h, `!document.querySelector("[data-consumers-panel]")`, 2000);
+        await closePanel("[data-consumers-panel]");
         const jobsRun = await fromPalette("Jobs", "cmd:jobs", "[data-job-queue-panel]");
         steps.push({
             step: "the palette's Jobs opens the Jobs popover at the right end of the app bar, just under it",
             ok: hangsAtBarEnd(jobsRun),
             detail: JSON.stringify(jobsRun),
         });
+        await closePanel("[data-job-queue-panel]");
+        // no server warning is up, so the Servers row hangs from the bar's right end rather than from a chip
+        const serversRun = await fromPalette("Servers", "cmd:servers", "[data-machine-servers-panel]", appBarServersAt);
+        await h.shot("cdp-shots/app-bar-narrow-palette-servers.png");
+        steps.push({
+            step: "palette Servers opens the Servers popover hanging from the app bar's right end",
+            ok: hangsAtBarEnd(serversRun),
+            detail: JSON.stringify(serversRun),
+        });
         await h.ev(PEEKS_ESC);
-        await polishWaitFor(h, `!document.querySelector("[data-job-queue-panel]")`, 2000);
-
-        // a wide window keeps the bar as it was, even while a job warns
-        await inject(true);
-        await setWidth(APP_BAR_WIDE);
+        await polishWaitFor(h, `!document.querySelector("[data-machine-servers-backdrop]")`, 2000);
+        // with no opener at all (a panel opened from code) it still hangs under the bar's right end, not from a corner
+        await lookEval(h, `
+            const { openMachineServers } = await mod("app/view/agents/machineserversopen.ts");
+            openMachineServers();
+            return true;
+        `);
+        await polishWaitFor(h, `!!document.querySelector("[data-machine-servers-panel]")`, 2000);
         await settle(500);
-        const wide = await h.ev(APP_BAR_STATUS);
+        const codeAt = await h.ev(appBarServersAt);
+        steps.push({
+            step: "Servers opened from code with no opener (the app's own `openMachineServers()`) hangs under the app bar's right end",
+            ok: codeAt != null && codeAt.top >= codeAt.barBottom && codeAt.top <= codeAt.barBottom + 16 && codeAt.right <= 24,
+            detail: JSON.stringify(codeAt),
+        });
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-machine-servers-backdrop]")`, 2000);
+
+        // About arcterm: the version in its row (the footer's tag showed it), and a run opens What's new
+        const version = await readAppVersion(h);
+        const about = await paletteRun(h, "About arcterm", "cmd:about");
+        const notesOpen = about.listed && (await polishWaitFor(h, `!!document.querySelector("[data-whats-new]")`, 8000));
+        steps.push(
+            version == null
+                ? skipStep("palette About arcterm shows v<version> and opens What's new", "the app's version is unknown here (versionInfoAtom is unseeded), so the row carries no meta")
+                : {
+                      step: "palette About arcterm shows v<version> and opens What's new",
+                      ok: about.listed && (about.text ?? "").includes(`v${version}`) && notesOpen,
+                      detail: JSON.stringify({ version, about, notesOpen }),
+                  }
+        );
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-whats-new]")`, 3000);
+
+        // a wide window shows the same bar, even while a job warns: no Jobs chip, the 5h meter, one warning chip
+        await inject(appBarQueue(Date.now(), true));
+        await setWidth(APP_BAR_WIDE);
+        const wide = await alertIs("jobs");
         await h.shot("cdp-shots/app-bar-wide.png");
         steps.push({
-            step: `at ${APP_BAR_WIDE} CSS px both the Jobs chip (in its warning tone) and the usage button draw as before, and no warning chip does`,
-            ok: wide != null && wide.jobs && wide.jobsWarn && wide.usage && wide.alert == null && wide.overflow <= 0,
+            step: `at ${APP_BAR_WIDE} CSS px the bar is the one it is at ${APP_BAR_COMPACT}: no Jobs chip even while a job waits past 5 minutes, the 5h meter, and the one warning chip`,
+            ok: wide != null && !wide.jobs && !wide.search && !wide.ram && wide.usage && wide.alert === "jobs" && wide.overflow <= 0,
             detail: JSON.stringify(wide),
         });
         return steps;
     },
 };
 
+// --- Settings → About: harness versions and the Update button ------------------------------------
+// The update check reads the npm registry and Update runs the real updater, which a scenario must not depend on: the
+// dev hooks in harnessupdatestore.ts stand in a newer release for claude, each update state, and an empty install list.
 const harnessUpdate = {
     name: "harness-update",
     surface: "settings",
@@ -63219,7 +63593,10 @@ const agyHarness = {
     },
 };
 
-// --- jobqueue-chip: the app bar's Jobs chip and its popover (docs/superpowers/specs/2026-10-09-heavy-job-queue-design.md).
+// --- jobqueue-chip: the Jobs popover and the app bar's warning chip (docs/superpowers/specs/2026-10-09-heavy-job-queue-design.md).
+// The app bar draws no Jobs chip: the popover opens by the palette's Jobs row, and the queue reaches the bar only as the
+// warning chip (`jobs` for a long wait, `held` for a held or paused queue, compactalert.ts). The text Float's compact chip
+// would draw is read from the app's own chipText and chipTitle on the live queue.
 // Four real `jobslot` streams are held from the page, so wavesrv's queue is the real one: with one slot the first runs and
 // three wait. The popover's Skip, Run now and Slots picker act on that queue and are read back from its rows; draining
 // the streams empties it. The long-wait warning needs a job queued over 5 minutes ago, which the queue cannot make in
@@ -63291,15 +63668,44 @@ const jobqueueChip = {
         return ctx;
     },
     async assert(h, ctx) {
-        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
-        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         if (ctx.arrangeError != null) {
             rec("0. the config, the run and the four held jobs", false, ctx.arrangeError);
             return steps;
         }
-        const chipText = () => h.ev(`document.querySelector("[data-job-queue-chip]")?.textContent?.trim() ?? null`);
+        // the warning chip ranks the other warnings above the queue's (low RAM, Arc busy), so the machine's own state is
+        // pinned calm for the steps that read the chip, and put back by teardown
+        ctx.calm = await installCapacityMock(h, CAPACITY_FULL);
+        await h.ev(`window.__resmonFixture?.set(null)`);
+        // the label and tooltip Float's compact chip draws, from the app's own functions on the live queue
+        const floatChip = () =>
+            lookEval(h, `
+                const { globalStore } = await mod("app/store/jotaiStore.ts");
+                const { jobQueueAtom } = await mod("app/cockpit/jobqueuestore.ts");
+                const q = await mod("app/cockpit/jobqueue.ts");
+                const data = globalStore.get(jobQueueAtom);
+                return data == null ? null : { text: q.chipText(data, Date.now()), title: q.chipTitle(data, Date.now()) };
+            `);
+        const floatChipIs = async (text, ms = 3000) => {
+            for (let waited = 0; waited < ms; waited += 250) {
+                if ((await floatChip())?.text === text) return true;
+                await polishNap(250);
+            }
+            return false;
+        };
+        // the Jobs popover, by the palette's Jobs row: no chip in the bar to click
+        const openJobs = async () => {
+            const ran = await paletteRun(h, "Jobs", "cmd:jobs");
+            return ran.listed && (await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, 3000));
+        };
+        const alertOf = () =>
+            h.ev(`(() => {
+                const c = document.querySelector("[data-app-alert]");
+                return c && c.getClientRects().length > 0
+                    ? { kind: c.getAttribute("data-app-alert"), text: c.textContent.replace(/\\s+/g, " ").trim(), warn: !!c.querySelector(".text-warning"), triangle: !!c.querySelector("svg.lucide-triangle-alert") }
+                    : null;
+            })()`);
         const rows = () => h.ev(JQ_ROWS);
         const rowNamed = (all, name) => all.find((r) => r.name === name);
         const click = (sel) =>
@@ -63316,17 +63722,20 @@ const jobqueueChip = {
         const escape = () =>
             h.ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }))`);
 
-        // 1. the chip
-        const chipUp = await polishWaitFor(
-            h,
-            `document.querySelector("[data-job-queue-chip]")?.textContent?.includes("1 · 3 queued") === true`,
-            3000
+        // 1. the bar draws no Jobs chip: one job runs and three wait, but none has waited 5 minutes, so the queue raises no
+        // warning chip either; the palette's Jobs row opens the popover, and the label Float's chip would draw says 1 · 3 queued
+        const opened1 = await openJobs();
+        await polishWaitFor(h, `document.querySelectorAll("[data-job-queue-panel] [data-job-row]").length === 4`, 3000);
+        const bar1 = await h.ev(`!!document.querySelector("[data-app-bar] [data-job-queue-chip]")`);
+        const alert1 = await alertOf();
+        const label1 = await floatChip();
+        rec(
+            "1. the app bar draws no Jobs chip and no warning for the queue; the palette's Jobs row opens the popover, and the queue reads 1 · 3 queued",
+            opened1 && !bar1 && (alert1 == null || (alert1.kind !== "jobs" && alert1.kind !== "held")) && label1?.text === "1 · 3 queued",
+            JSON.stringify({ opened1, bar1, alert1, label1 })
         );
-        rec("1. the Jobs chip says 1 · 3 queued", chipUp, `chip: ${await chipText()}`);
-        await click("[data-job-queue-chip]");
 
         // 2. the rows
-        await polishWaitFor(h, `document.querySelectorAll("[data-job-queue-panel] [data-job-row]").length === 4`, 3000);
         let all = await rows();
         const queued = all.filter((r) => r.state === "queued");
         rec(
@@ -63412,7 +63821,7 @@ const jobqueueChip = {
             JSON.stringify({ picked, slots, npm: npmNow && [npmNow.state, npmNow.text] })
         );
 
-        // 6b. Auto and Off: the picker writes jobs:mode, and the chip's tooltip reads the pace back from the queue
+        // 6b. Auto and Off: the picker writes jobs:mode, and the tooltip Float's chip draws reads the pace back from the queue
         const pickPace = async (value) => {
             const picked = await h.ev(`(() => {
                 const s = document.querySelector("[data-job-queue-slots]");
@@ -63431,14 +63840,14 @@ const jobqueueChip = {
                 `document.querySelector("[data-job-queue-slots]")?.value === ${JSON.stringify(value)}`,
                 3000
             );
-            const title = await h.ev(`document.querySelector("[data-job-queue-chip]")?.title ?? null`);
+            const title = (await floatChip())?.title ?? null;
             return { picked, mode, shown, title };
         };
         const auto = await pickPace("auto");
         const off = await pickPace("off");
         await h.shot("cdp-shots/jobqueue-chip-pace-off.png");
         rec(
-            "6b. Auto and Off are saved to jobs:mode, stay picked, and the chip's tooltip says as RAM and CPU allow / queue off",
+            "6b. Auto and Off are saved to jobs:mode, stay picked, and the queue's tooltip says as RAM and CPU allow / queue off",
             auto.picked &&
                 auto.mode === "auto" &&
                 auto.shown &&
@@ -63457,12 +63866,11 @@ const jobqueueChip = {
             text: document.querySelector("[data-job-queue-empty]")?.textContent ?? null,
             rows: document.querySelectorAll("[data-job-queue-panel] [data-job-row]").length,
             panel: !!document.querySelector("[data-job-queue-panel]"),
-            chip: !!document.querySelector("[data-job-queue-chip]"),
         }))()`);
         await h.shot("cdp-shots/jobqueue-chip-empty.png");
         rec(
-            "7. draining the queue leaves the open panel on No heavy jobs running. and removes the chip",
-            emptied && empty.text === "No heavy jobs running." && empty.rows === 0 && empty.panel && !empty.chip,
+            "7. draining the queue leaves the open panel on No heavy jobs running.",
+            emptied && empty.text === "No heavy jobs running." && empty.rows === 0 && empty.panel,
             JSON.stringify(empty)
         );
 
@@ -63473,22 +63881,12 @@ const jobqueueChip = {
             slots: 1,
             jobs: [{ id: "jx", name: "task check:ts", bytes: 3221225472, position: 1, reason: "slot busy", queuedts: Date.now() - 6 * 60_000 }],
         })`);
-        await polishWaitFor(h, `!!document.querySelector("[data-job-queue-chip]")`, 3000);
-        const warn = await h.ev(`(() => {
-            const c = document.querySelector("[data-job-queue-chip]");
-            return c
-                ? {
-                      text: c.textContent.trim(),
-                      amber: c.classList.contains("text-warning"),
-                      icon: !!c.querySelector("[data-job-queue-warn]"),
-                      triangle: !!c.querySelector("svg.lucide-triangle-alert"),
-                  }
-                : null;
-        })()`);
+        await polishWaitFor(h, `!!document.querySelector('[data-app-alert="jobs"]')`, 3000);
+        const warn = await alertOf();
         await h.shot("cdp-shots/jobqueue-chip-long-wait.png");
         rec(
-            "8. a job queued 6 minutes ago turns the chip amber with a TriangleAlert",
-            closed && !!warn && warn.text === "1 queued" && warn.amber && warn.icon && warn.triangle,
+            "8. a job queued 6 minutes ago raises the warning chip `Jobs waiting 6m`, amber with a TriangleAlert",
+            closed && !!warn && warn.kind === "jobs" && warn.text === "Jobs waiting 6m" && warn.warn && warn.triangle,
             JSON.stringify({ closed, warn })
         );
         await h.ev(`window.__jobQueueInject({ slots: 1, jobs: [] })`);
@@ -63502,8 +63900,7 @@ const jobqueueChip = {
                 label: "Verify · Task 1", position: 1, reason: "slot busy", queuedts: Date.now(),
             }],
         })`);
-        await polishWaitFor(h, `!!document.querySelector("[data-job-queue-chip]")`, 3000);
-        await click("[data-job-queue-chip]");
+        await openJobs();
         await polishWaitFor(h, `!!document.querySelector('[data-job-queue-panel] [data-job-row="je"]')`, 3000);
         all = await rows();
         const engine = all[0];
@@ -63549,9 +63946,10 @@ const jobqueueChip = {
                   queuedts: Date.now() - 600_000, startedts: Date.now() - 600_000 },
             ],
         })`);
-        await polishWaitFor(h, `!!document.querySelector("[data-job-queue-chip][data-job-queue-protected]")`, 3000);
-        const protChip = await chipText();
-        await click("[data-job-queue-chip]");
+        await floatChipIs("Protected · 1 queued");
+        const protChip = (await floatChip())?.text ?? null;
+        const protAlert = await alertOf();
+        await openJobs();
         await polishWaitFor(h, `!!document.querySelector('[data-job-queue-panel] [data-job-row="jpr"]')`, 3000);
         all = await rows();
         const protTag = await h.ev(
@@ -63560,8 +63958,9 @@ const jobqueueChip = {
         await h.shot("cdp-shots/jobqueue-chip-protected.png");
         const [pRow, , wRow] = all;
         rec(
-            "9c. a Protect job: the chip says Protected · 1 queued; its row is first, tagged Protected, with no Skip; the job waiting on it says protected: … is running and keeps Run now and Skip",
+            "9c. a Protect job: the queue reads Protected · 1 queued and raises no warning chip (a Protect job keeps every job waiting on purpose); its row is first, tagged Protected, with no Skip; the job waiting on it says protected: … is running and keeps Run now and Skip",
             protChip === "Protected · 1 queued" &&
+                (protAlert == null || (protAlert.kind !== "jobs" && protAlert.kind !== "held")) &&
                 all.length === 3 &&
                 pRow?.id === "jpr" &&
                 protTag &&
@@ -63571,19 +63970,18 @@ const jobqueueChip = {
                 wRow.text.includes("protected: python scripts/audit_guard.py is running") &&
                 wRow.runNow &&
                 wRow.skip,
-            JSON.stringify({ protChip, protTag, rows: all.map((r) => ({ id: r.id, runNow: r.runNow, skip: r.skip })) })
+            JSON.stringify({ protChip, protAlert, protTag, rows: all.map((r) => ({ id: r.id, runNow: r.runNow, skip: r.skip })) })
         );
         await escape();
         await polishWaitFor(h, `!document.querySelector("[data-job-queue-panel]")`, 3000);
 
-        // 10. Pause 1h: written to jobs:pauseuntil, read back from the queue's own snapshot, counted down on the chip,
-        // and Resume ends it. A running job is injected only so the chip is there to open the popover from
+        // 10. Pause 1h: written to jobs:pauseuntil, read back from the queue's own snapshot, counted down on the warning
+        // chip (kind `held`), and Resume ends it. A running job is injected only so the pause has one to count beside
         await h.ev(`window.__jobQueueInject({
             slots: 1, mode: "auto",
             jobs: [{ id: "jp", name: "task check:ts", bytes: 3221225472, running: true, queuedts: Date.now(), startedts: Date.now() }],
         })`);
-        await polishWaitFor(h, `!!document.querySelector("[data-job-queue-chip]")`, 3000);
-        await click("[data-job-queue-chip]");
+        await openJobs();
         await polishWaitFor(h, `!!document.querySelector("[data-job-queue-pause-for='1h']")`, 3000);
         const before = Date.now();
         await click("[data-job-queue-pause-for='1h']");
@@ -63594,24 +63992,24 @@ const jobqueueChip = {
         }
         const pausedShown = await polishWaitFor(
             h,
-            `document.querySelector("[data-job-queue-chip]")?.hasAttribute("data-job-queue-paused") === true && !!document.querySelector("[data-job-queue-resume]")`,
+            `!!document.querySelector('[data-app-alert="held"]') && !!document.querySelector("[data-job-queue-resume]")`,
             3000
         );
         // the pause is stamped from Date.now() at the click and the popover's clock ticks once a second, so until the next
         // tick the time left reads a minute over ("1h 1m left"): wait for the tick
         await polishWaitFor(h, `(document.querySelector("[data-job-queue-paused-left]")?.textContent ?? "").includes("1h left")`, 3000);
         const paused = await h.ev(`(() => ({
-            chip: document.querySelector("[data-job-queue-chip]")?.textContent?.trim() ?? null,
+            chip: document.querySelector('[data-app-alert="held"]')?.textContent?.replace(/\\s+/g, " ").trim() ?? null,
             left: document.querySelector("[data-job-queue-paused-left]")?.textContent ?? null,
         }))()`);
         await h.shot("cdp-shots/jobqueue-chip-paused.png");
         rec(
-            "10a. Pause 1h saves jobs:pauseuntil an hour out, and the chip and the popover say paused 1h",
+            "10a. Pause 1h saves jobs:pauseuntil an hour out, and the warning chip reads `Jobs paused 1h · 1 running` and the popover says 1h left",
             pauseUntil != null &&
                 pauseUntil - before > 59 * 60_000 &&
                 pauseUntil - before <= 61 * 60_000 &&
                 pausedShown &&
-                String(paused.chip).startsWith("paused 1h") &&
+                String(paused.chip).startsWith("Jobs paused 1h") &&
                 String(paused.left).includes("1h left"),
             JSON.stringify({ pauseUntil, before, pausedShown, paused })
         );
@@ -63623,11 +64021,11 @@ const jobqueueChip = {
         }
         const offAgain = await polishWaitFor(
             h,
-            `!!document.querySelector("[data-job-queue-pause-for='1h']") && !document.querySelector("[data-job-queue-chip][data-job-queue-paused]")`,
+            `!!document.querySelector("[data-job-queue-pause-for='1h']") && !document.querySelector('[data-app-alert="held"]')`,
             3000
         );
         rec(
-            "10b. Resume clears the pause: the popover offers Pause again and the chip no longer reads paused",
+            "10b. Resume clears the pause: the popover offers Pause again and the warning chip no longer reads paused",
             resumed === 0 && offAgain,
             JSON.stringify({ resumed, offAgain })
         );
@@ -63644,6 +64042,8 @@ const jobqueueChip = {
         };
         await step("release the held jobs", () => h.ev("(window.__jq?.forEach((g) => g.return()), true)"));
         await step("clear the injected snapshot", () => h.ev("window.__jobQueueInject?.({ slots: 1, jobs: [] })"));
+        await step("remove the calm capacity mock", () => removeCapacityMock(h));
+        await step("unpin the Resource Manager snapshot", () => h.ev(`window.__resmonFixture?.clear()`));
         // cancels the run, deletes its channel, reloads the page (the websocket closes, so wavesrv cancels any stream
         // still held) and removes the temp dir
         await teardownFixtureRun(h, ctx, "jobqueue-chip", {
@@ -64644,8 +65044,6 @@ const jobqueueMeasured = {
         return {};
     },
     async assert(h) {
-        // the app bar draws its Jobs chip and usage button only in a wide window (widenForAppBarChips)
-        await widenForAppBarChips(h);
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const hooked = await h.ev(`typeof window.__jobQueueInject === "function"`);
@@ -64654,14 +65052,9 @@ const jobqueueMeasured = {
             return steps;
         }
 
-        // 1. the chip counts one running and one queued job, and opens the popover
+        // 1. the palette's Jobs row opens the popover, which lists one running and one queued job
         await h.ev(JQM_SNAPSHOT);
-        const chipUp = await polishWaitFor(
-            h,
-            `document.querySelector("[data-job-queue-chip]")?.textContent?.includes("1 · 1 queued") === true`,
-            3000
-        );
-        await h.ev(`document.querySelector("[data-job-queue-chip]")?.click()`);
+        const ran = await paletteRun(h, "Jobs", "cmd:jobs");
         const listed = await polishWaitFor(
             h,
             `document.querySelectorAll("[data-job-queue-panel] [data-job-row]").length === 2`,
@@ -64670,9 +65063,9 @@ const jobqueueMeasured = {
         const rows = listed ? await h.ev(JQM_ROWS) : [];
         await h.shot("cdp-shots/jobqueue-measured-popover.png");
         rec(
-            "1. the Jobs chip says 1 · 1 queued and its popover lists both jobs",
-            chipUp && listed,
-            JSON.stringify({ chipUp, listed, rows: rows.length })
+            "1. the palette's Jobs row opens the popover, which lists both jobs",
+            ran.listed && listed,
+            JSON.stringify({ ran, listed, rows: rows.length })
         );
 
         // 2. the running job's figure is measured: the tag says so, the tooltip names the rule and the peaks
@@ -68373,7 +68766,8 @@ const toolsApp = {
         );
         await ttClick(h, "[data-tool-add-cancel]");
 
-        // a server nothing of arcterm's holds, run from the app's folder, pinned from the footer's Servers popover: its
+        // a server nothing of arcterm's holds, run from the app's folder, pinned from the Servers popover (the palette's
+        // Servers row opens it): its
         // folder has no package.json, so the command is the process's own line. It is a process of this scenario's, not
         // the held arc-app service: the popover gives a held service's server no Pin, being an app already
         // (2ab74079a "a held service's server reads as the app, and its Stop goes through wavesrv").
@@ -68384,7 +68778,7 @@ const toolsApp = {
             stdio: "ignore",
             windowsHide: true,
         });
-        await ttClick(h, "[data-machine-servers-chip]");
+        await paletteRun(h, "Servers", "cmd:servers");
         // a server in a temp folder is in no repo: it sits in the folded Other group
         const listed = await polishWaitFor(
             h,
@@ -70927,8 +71321,9 @@ const toolsWorktreeGone = {
 };
 
 // --- What's new (frontend/app/cockpit/whatsnewsheet.tsx) -------------------------------------------------------------
-// The footer's version opens the release notes read from CHANGELOG.md: Features, every big note as a picture card, and
-// Releases, each release's notes as text under one fold line; Try it on a note lands on its feature.
+// The palette's About arcterm row opens the release notes read from CHANGELOG.md: Features, every big note as a picture
+// card, and Releases, each release's notes as text under one fold line; Try it on a note lands on its feature. The row's
+// meta is the version, which the footer's tag used to show.
 const whatsNew = {
     name: "whats-new",
     surface: "cockpit",
@@ -70939,27 +71334,31 @@ const whatsNew = {
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok: !!ok, detail });
         await h.goto("cockpit");
-        await polishWaitFor(h, `!!document.querySelector("[data-app-version]")`, 8000);
-        const footer = await h.ev(`(() => {
-            const v = document.querySelector("[data-app-version]");
-            const help = document.querySelector('button[aria-label="Keyboard shortcuts"]');
-            return {
-                tag: v?.tagName ?? null,
-                text: v?.textContent ?? null,
-                font: v ? getComputedStyle(v).fontFamily : null,
-                helpIcon: !!help?.querySelector("svg"),
-                helpText: (help?.textContent ?? "").trim(),
-            };
-        })()`);
-        rec(
-            "1. the footer's version is a button in the UI font, and reads only the version",
-            footer.tag === "BUTTON" && /^v\d+\.\d+\.\d+$/.test((footer.text ?? "").trim()) && !/mono/i.test(footer.font ?? ""),
-            JSON.stringify(footer)
+        // the footer's version tag and its shortcuts button are gone: nothing on screen reads the version at rest
+        const gone = await h.ev(`(() => ({
+            tag: !!document.querySelector("[data-app-version]"),
+            help: !!document.querySelector('button[aria-label="Keyboard shortcuts"]'),
+            footer: !!document.querySelector("[data-hints-footer]"),
+        }))()`);
+        rec("1. no version tag, shortcuts button or footer draws on the Cockpit", !gone.tag && !gone.help && !gone.footer, JSON.stringify(gone));
+        const version = await readAppVersion(h);
+        const about = await paletteRun(h, "About arcterm", "cmd:about");
+        // the row hangs its meta on a version the app knows: a profile whose boot never seeded one has none to show
+        steps.push(
+            version == null
+                ? skipStep(
+                      "2. the palette's About arcterm row shows v<version>",
+                      "the app's version is unknown here (versionInfoAtom is unseeded), so the row carries no meta"
+                  )
+                : {
+                      step: "2. the palette's About arcterm row shows v<version>",
+                      ok: about.listed && (about.text ?? "").includes("About arcterm") && (about.text ?? "").includes(`v${version}`),
+                      detail: JSON.stringify({ version, about }),
+                  }
         );
-        rec("2. the shortcuts button is a round help icon, not a boxed ?", footer.helpIcon && footer.helpText === "", JSON.stringify(footer));
-        await h.shot("cdp-shots/whats-new-1-footer.png");
+        rec("2b. the row opens What's new", about.listed && (await polishWaitFor(h, `!!document.querySelector("[data-whats-new]")`, 8000)), JSON.stringify(about));
+        await h.shot("cdp-shots/whats-new-1-about.png");
 
-        await h.ev(`document.querySelector("[data-app-version]").click()`);
         // the notes open on Features: every big note of every release, newest first, under its month
         await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-whats-new-feature]")`, 8000);
         const features = await h.ev(`(() => {
@@ -70974,7 +71373,7 @@ const whatsNew = {
             };
         })()`);
         rec(
-            "3. the version opens What's new on Features: big notes as cards in two columns under their months, pictures and no icons",
+            "3. About arcterm opens What's new on Features: big notes as cards in two columns under their months, pictures and no icons",
             features.rows > 0 && features.months.length >= 1 && features.months.length <= 2 && features.pictured > 0 && features.icons === 0 && features.columns,
             JSON.stringify(features)
         );
