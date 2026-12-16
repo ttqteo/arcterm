@@ -54,7 +54,8 @@ export interface RailGitState {
 export interface BranchDiff {
     base: string; // the default branch it is measured against, e.g. "main"
     ref: string; // the merge base the changes are measured from
-    changes: GitChanges;
+    // null until the Branch view is chosen: the rail reads only the base while it shows the session's list
+    changes: GitChanges | null;
 }
 
 // which changes the rail's Files changed lists: this session's, or everything on the agent's branch. One choice for
@@ -222,11 +223,13 @@ export async function loadRailForAgent(
         // the same list as the card pill and the Diff tab: a Claude agent's own edits, any other's changed files vs the
         // session-start commit (a null ts degrades to the live working-tree-vs-HEAD diff)
         // the worktree list only names the worktree, so a failure there leaves the line out rather than the rail
-        // the branch view is extra: a failure there leaves the session's list standing
+        // the branch view is extra: a failure there leaves the session's list standing. Its list is read only while
+        // Branch is chosen; Session reads just its base, to offer it (a branch off an old base lists thousands of files)
+        const listBranch = globalStore.get(railChangesRangeAtom) === "branch";
         const [{ ch, end }, wts, br] = await Promise.all([
             readAgentChanges(cwd, { transcriptPath, runtime: agent.agent }, startTs),
             RpcApi.GitListWorktreesCommand(TabRpcClient, { cwd }).catch(() => null),
-            RpcApi.GitChangesCommand(TabRpcClient, { cwd, branchbase: true }).catch(() => null),
+            RpcApi.GitChangesCommand(TabRpcClient, { cwd, branchbase: true, baseonly: !listBranch }).catch(() => null),
         ]);
         if (current.id !== id) {
             return;
@@ -241,7 +244,7 @@ export async function loadRailForAgent(
             worktree,
             ref: ch.ref ?? "",
             end,
-            branchDiff: ch.isrepo ? branchDiffOf(br) : undefined,
+            branchDiff: ch.isrepo ? branchDiffOf(br, listBranch) : undefined,
         });
     } catch (e) {
         if (current.id === id) {
@@ -287,13 +290,14 @@ async function finishedRailState(id: string, read: FinishedRead): Promise<RailGi
     }
 }
 
-// a branch read is a branch view only when it found a base and the branch is not that base itself
-export function branchDiffOf(br: CommandGitChangesRtnData | null): BranchDiff | undefined {
+// a branch read is a branch view only when it found a base and the branch is not that base itself. listed: the read
+// listed the branch's changes (Branch chosen); a base-only read leaves them null
+export function branchDiffOf(br: CommandGitChangesRtnData | null, listed: boolean): BranchDiff | undefined {
     if (br == null || !br.isrepo || !br.basebranch || !br.ref) {
         return undefined;
     }
     if (br.basebranch.replace(/^origin\//, "") === br.branch) {
         return undefined;
     }
-    return { base: br.basebranch, ref: br.ref, changes: parseGitChanges(br.statusz, br.numstat) };
+    return { base: br.basebranch, ref: br.ref, changes: listed ? parseGitChanges(br.statusz, br.numstat) : null };
 }

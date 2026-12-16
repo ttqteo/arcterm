@@ -50,6 +50,8 @@ and a picture given to a line that is not big.
   heavy: where its own runs stayed under 0.5 GB, it runs at once.
 - Opening a run from Jarvis no longer waits 1–2 seconds the first time in a project with thousands of past runs.
 - With the design open, the agent panel's Brainstorm tab folds its Decided so far, which the design already shows.
+- Opening Changes on a branch with thousands of changed files no longer freezes arcterm: the tab shows the first 200
+  files and a line with View diff for the rest, and the branch's files are only read while Branch is chosen.
 
 ## 1.18.33 — 2026-12-16
 

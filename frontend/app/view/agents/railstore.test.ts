@@ -138,20 +138,28 @@ describe("branchDiffOf", () => {
 
     it("is the branch's changes against the default branch it left", async () => {
         const { branchDiffOf } = await import("./railstore");
-        const d = branchDiffOf(read({}));
+        const d = branchDiffOf(read({}), true);
         expect(d?.base).toBe("main");
         expect(d?.ref).toBe("deadbeef");
-        expect(d?.changes.files.map((f) => f.path)).toEqual(["src/a.ts"]);
+        expect(d?.changes?.files.map((f) => f.path)).toEqual(["src/a.ts"]);
+    });
+
+    it("leaves the list unread for a base-only read, which still offers the view", async () => {
+        const { branchDiffOf } = await import("./railstore");
+        const d = branchDiffOf(read({ statusz: "", numstat: "" }), false);
+        expect(d).toEqual({ base: "main", ref: "deadbeef", changes: null });
     });
 
     it("is absent on the default branch itself, with no base, or with no read", async () => {
         const { branchDiffOf } = await import("./railstore");
-        expect(branchDiffOf(read({ branch: "main" }))).toBeUndefined();
-        expect(branchDiffOf(read({ branch: "main", basebranch: "origin/main" }))).toBeUndefined();
-        expect(branchDiffOf(read({ basebranch: undefined }))).toBeUndefined();
-        expect(branchDiffOf(read({ ref: "" }))).toBeUndefined();
-        expect(branchDiffOf(read({ isrepo: false }))).toBeUndefined();
-        expect(branchDiffOf(null)).toBeUndefined();
+        for (const listed of [true, false]) {
+            expect(branchDiffOf(read({ branch: "main" }), listed)).toBeUndefined();
+            expect(branchDiffOf(read({ branch: "main", basebranch: "origin/main" }), listed)).toBeUndefined();
+            expect(branchDiffOf(read({ basebranch: undefined }), listed)).toBeUndefined();
+            expect(branchDiffOf(read({ ref: "" }), listed)).toBeUndefined();
+            expect(branchDiffOf(read({ isrepo: false }), listed)).toBeUndefined();
+            expect(branchDiffOf(null, listed)).toBeUndefined();
+        }
     });
 });
 
