@@ -69,6 +69,13 @@ also costs one forced layout, since a write to one sits between the reads of two
 8. **What stays as it is:** the spring, the fade, the gap's negative margin, a tall member moving over its last 320 px, a
    press mid-motion going on from where it was, and everything drawn at once with no `glide` (catching up, reduced motion,
    a quote jump) or while the page is hidden.
+9. **A quote jump into a fold that is still opening waits for it.** Added after the end review, as fix round 1. The jump
+   (calm spec decision 15) takes a passage with no client rects to be in a closed fold, opens it and looks again for 20
+   frames. A waiting member has no rects either, and it is drawn only when the last spring is over: 450 to 720 ms after the
+   press, by motion's own spring generator at `MOTION.spring`, against 333 ms for 20 frames at 60 Hz and less on a faster
+   screen. So a quote clicked just after the press did nothing. The jump now waits by time, one second, which outlasts the
+   springs at any frame rate, and centres the passage once it is drawn. Why wait rather than cut the motion short: the
+   passage lands where it stays, and no second way to end a motion is needed.
 
 ## DOM contract (for the scenario)
 
@@ -79,4 +86,5 @@ also costs one forced layout, since a write to one sits between the reads of two
 ## Checks
 
 `chat-calm-work` gains three steps: 9 (no empty row), 10 (a long fold, the line near the top of the view) and 11 (a long
-fold at the followed end of Chat). Steps 1–8b do not change. The feel of the motion goes to `docs/hand-checks.md`.
+fold at the followed end of Chat). Steps 1–8b do not change. `chat-quote-source` gains step 7 (a quote clicked while its
+fold is still opening); steps 1–6 do not change. The feel of the motion goes to `docs/hand-checks.md`.
