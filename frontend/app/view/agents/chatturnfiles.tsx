@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The card at a finished turn's end in Chat, as Claude Desktop's "Changed N files": every file the turn's edits changed
-// (chatsteps.ts turnFiles), its name bright, its folder muted and its +N −N summed over the turn. Two files or more: an
-// "Edited N files" header, a row each, and See all with the turn's totals; one file: its row alone. A row opens that file
+// (chatsteps.ts turnFiles), its name bright, its folder muted and its +N −N summed over the turn. Two files or more: the
+// card starts folded to one "Edited N files +N −N ›" line (the person wants the turn's end minimal); a click opens a row
+// each and See all under it, on the spring. One file: its row alone. A row opens that file
 // in the rail, in a tab of its own on its Diff against the last commit, See all the Diff on the agent's working tree; with nothing to open them in (an ended
 // session's transcript) the rows are plain text and See all is left out. The Diff shows the working tree now, the card's
 // numbers are the turn's. Design:
 // .superpowers/design/chat-compact-work/project/Calm.dc.html (bottom).
 
+import { springReveal } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
-import { Code, File } from "lucide-react";
+import { ChevronDown, ChevronRight, Code, File } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useState } from "react";
 import { fileWhere, type TurnFile } from "./chatsteps";
 
 // what reads as prose rather than code gets the plain file icon
@@ -109,25 +113,64 @@ export function ChatTurnFiles({
             </div>
         );
     }
+    return <ManyFiles files={files} cwd={cwd} open={open} hasOpen={onOpen != null} />;
+}
+
+// two files or more: the header alone, "Edited N files +N −N ›", until a click opens the rows and See all under it
+function ManyFiles({
+    files,
+    cwd,
+    open,
+    hasOpen,
+}: {
+    files: TurnFile[];
+    cwd: string | null | undefined;
+    open: (path?: string) => (() => void) | undefined;
+    hasOpen: boolean;
+}) {
+    const [shown, setShown] = useState(false);
     const adds = files.reduce((n, f) => n + f.adds, 0);
     const dels = files.reduce((n, f) => n + f.dels, 0);
+    const Chevron = shown ? ChevronDown : ChevronRight;
     return (
         <div
             data-chat-turn-files={files.length}
+            data-chat-turn-files-open={shown ? "" : undefined}
             className="flex flex-col overflow-hidden rounded-[10px] border border-edge-mid"
         >
-            <div data-chat-turn-files-head className={cn(ROW, "text-secondary")}>
-                Edited {files.length} files
-            </div>
-            {files.map((file) => (
-                <FileRow key={file.path} file={file} cwd={cwd} onOpen={open(file.path)} first={false} />
-            ))}
-            {onOpen != null ? (
-                <Row data-chat-turn-files-all="" onOpen={open()} className="border-t border-border">
-                    <span className="text-secondary">See all</span>
-                    <Counts adds={adds} dels={dels} />
-                </Row>
-            ) : null}
+            <button
+                type="button"
+                data-chat-turn-files-head
+                aria-expanded={shown}
+                onClick={() => setShown((s) => !s)}
+                className={cn(ROW, "w-full cursor-pointer text-secondary hover:bg-surface")}
+            >
+                <span className="min-w-0 truncate">Edited {files.length} files</span>
+                <Counts adds={adds} dels={dels} />
+                <Chevron size={14} strokeWidth={2} aria-hidden className="-ml-1 shrink-0 text-muted" />
+            </button>
+            <AnimatePresence initial={false}>
+                {shown ? (
+                    <motion.div
+                        key="rows"
+                        data-chat-turn-files-rows
+                        variants={springReveal}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        className="flex flex-col overflow-clip"
+                    >
+                        {files.map((file) => (
+                            <FileRow key={file.path} file={file} cwd={cwd} onOpen={open(file.path)} first={false} />
+                        ))}
+                        {hasOpen ? (
+                            <Row data-chat-turn-files-all="" onOpen={open()} className="border-t border-border">
+                                <span className="text-secondary">See all</span>
+                            </Row>
+                        ) : null}
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
         </div>
     );
 }
