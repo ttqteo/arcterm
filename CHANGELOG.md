@@ -36,13 +36,13 @@ and a picture given to a line that is not big.
 ### Changed
 
 - In a narrow window the app bar hides the job and usage chips, and shows one only when something needs you: low RAM, a stuck job, a plan past 85% or Arc running hot. Open them any time from the palette: Usage & RAM, Jobs. <!-- try: palette -->
+- A run's fix round runs the Final scenarios that failed last time first, and stops there if one fails again, so a
+  failed fix shows in about a minute instead of after every scenario.
 
 ### Fixed
 
 - The Diff surface's commit list shows when a commit was written, as other git tools do: a rebased commit no longer
   reads "20m" for a week-old change.
-### Fixed
-
 - A run's Final no longer reports the last round's failed step again when its scenarios could not start: it comes back
   unverified, with the reason.
 

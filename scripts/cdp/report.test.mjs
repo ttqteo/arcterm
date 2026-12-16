@@ -7,6 +7,8 @@ import {
     STOPPED_WHILE_RUNNING_STEP,
     contactSheetHtml,
     exitCode,
+    failedFirst,
+    failedScenarios,
     formatResults,
     makeRunReporter,
     progressManifest,
@@ -200,6 +202,30 @@ describe("progressManifest", () => {
 
     it("is shotsManifest once nothing is running or left", () => {
         expect(progressManifest([pass, fail], {})).toEqual(shotsManifest([pass, fail], {}));
+    });
+});
+
+describe("failedScenarios", () => {
+    it("names the scenarios with a failed step, a throw or a stop mid-run, and not the passed, skipped or unreached", () => {
+        const manifest = progressManifest([pass, fail, errored, skipped], {}, { running: "s5", pending: ["s6"] });
+        expect(failedScenarios(manifest)).toEqual(["s2", "s3", "s5"]);
+    });
+
+    it("names none for a manifest that is not a list", () => {
+        expect(failedScenarios({ steps: [] })).toEqual([]);
+        expect(failedScenarios(null)).toEqual([]);
+    });
+});
+
+describe("failedFirst", () => {
+    const scenarios = ["a", "b", "c", "d"].map((name) => ({ name }));
+
+    it("moves the named scenarios to the front and keeps each group's order", () => {
+        expect(failedFirst(scenarios, new Set(["d", "b"])).map((s) => s.name)).toEqual(["b", "d", "a", "c"]);
+    });
+
+    it("keeps the order when none is named", () => {
+        expect(failedFirst(scenarios, new Set()).map((s) => s.name)).toEqual(["a", "b", "c", "d"]);
     });
 });
 

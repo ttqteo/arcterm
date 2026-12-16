@@ -22,6 +22,7 @@ import {
     EXIT_UNVERIFIED,
     acquireBuildSlot,
     buildLockPath,
+    failedLastRound,
     finalManifest,
     finalOutDir,
     copyRunShots,
@@ -905,6 +906,38 @@ describe("sweepStaleStores", () => {
     it("is a no-op when no stage has made a store yet", () => {
         dir = mkdtempSync(join(tmpdir(), "final-stores-"));
         expect(() => sweepStaleStores(join(dir, "missing"))).not.toThrow();
+    });
+});
+
+describe("failedLastRound", () => {
+    let dir;
+    afterEach(() => {
+        if (dir) rmSync(dir, { recursive: true, force: true });
+        dir = undefined;
+    });
+
+    // run e690b339 reran all five scenarios, 55 steps, in its fix round for the one step that had failed
+    it("names this Final's scenarios that failed in the round before, in this Final's order", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-prev-"));
+        const prev = join(dir, "shots.json");
+        writeFileSync(
+            prev,
+            JSON.stringify([
+                { name: "chat-calm-work", files: [], steps: [{ step: "8. place kept", state: "fail" }] },
+                { name: "study-chat", files: [], steps: [{ step: "1", state: "pass" }] },
+                { name: "gone-from-the-plan", files: [], steps: [{ step: "1", state: "fail" }] },
+                { name: "launcher-resume", files: [], steps: [{ step: "the scenario threw", state: "fail" }] },
+            ])
+        );
+        expect(failedLastRound(prev, ["launcher-resume", "study-chat", "chat-calm-work"])).toEqual(["launcher-resume", "chat-calm-work"]);
+    });
+
+    it("names none in the first round or when the manifest cannot be read", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-prev-"));
+        expect(failedLastRound(undefined, ["a"])).toEqual([]);
+        expect(failedLastRound(join(dir, "missing.json"), ["a"])).toEqual([]);
+        writeFileSync(join(dir, "bad.json"), "{not json");
+        expect(failedLastRound(join(dir, "bad.json"), ["a"])).toEqual([]);
     });
 });
 
