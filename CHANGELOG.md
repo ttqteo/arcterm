@@ -48,6 +48,8 @@ and a picture given to a line that is not big.
 - A cancelled run counts only the tasks it finished: one cancelled before any work reads 0/7 with a dim strip, not 7/7.
 - Cancelling a run also closes its plan reviewer and final verifier, and a lead that had no tasks yet; their rows used
   to stay under the cancelled run.
+- A run's final stage no longer starts over when arcterm restarts in the middle of it: a Check and Verify that already
+  passed on the same commit are kept, and only the step that was cut off runs again.
 
 ## 1.18.36 — 2026-12-16
 
