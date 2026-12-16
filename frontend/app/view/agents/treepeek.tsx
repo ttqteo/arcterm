@@ -21,11 +21,12 @@ import { useBoardList } from "../boards/boardstore";
 import { BoardUnreadBadge } from "../boards/boardunreadbadge";
 import { boardUnreadAtom, boardUnreadCountAtom } from "../boards/boardunreadstore";
 import { activeNavRows } from "./activenav";
+import { blockPlacesAtom } from "./agentgroupstore";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { selectAgentRow } from "./agenttree";
 import { projectGridsAtom } from "./gridstore";
-import { collapsedProjectsAtom, toggleFold } from "./projectfoldstore";
+import { collapsedBlocksAtom, collapsedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { toolTerminalName } from "./toolsmodel";
 import { toolsStatusAtom } from "./toolsstore";
 import {
@@ -38,6 +39,7 @@ import {
     type PeekGroup,
     type PeekRow,
 } from "./treepeekmodel";
+import { blockOrderAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadLabel } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 
@@ -65,6 +67,12 @@ function usePeekGroups(model: AgentsViewModel): PeekGroup[] {
     useAtomValue(model.focusIdAtom);
     useAtomValue(model.projectFilterAtom);
     useAtomValue(collapsedProjectsAtom);
+    // By work's blocks: the mode, where each agent is filed, the blocks' order and folds (activeNavRows cuts them)
+    useAtomValue(treeModeAtom);
+    useAtomValue(treeOrderAtom);
+    useAtomValue(blockOrderAtom);
+    useAtomValue(blockPlacesAtom);
+    useAtomValue(collapsedBlocksAtom);
     // the splits and their boards (activeNavRows reads them through globalStore); the list loads here too, since the
     // tree that loads it is not mounted while folded
     useAtomValue(projectGridsAtom);
@@ -234,11 +242,20 @@ function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHel
                 <div className="px-2 py-1.5 text-[12px] text-muted">No agents open</div>
             ) : (
                 groups.map((g) => (
-                    <div key={g.project} className="flex flex-col gap-px">
+                    <div
+                        key={g.block != null ? `block:${g.block}` : g.project}
+                        data-tree-peek-block={g.block}
+                        className="flex flex-col gap-px"
+                    >
                         {g.folded != null ? (
-                            <FoldedHeader project={g.project} label={g.label} folded={g.folded} />
+                            <FoldedHeader group={g} />
                         ) : g.label !== "" ? (
-                            <div className="truncate px-2 pb-0.5 pt-1.5 text-[11px] text-muted">{g.label}</div>
+                            <div
+                                className="truncate px-2 pb-0.5 pt-1.5 text-[11px] text-muted"
+                                style={depthIndent(g.depth)}
+                            >
+                                {g.label}
+                            </div>
                         ) : null}
                         {frameRuns(g.rows).map((run) => {
                             const rows = run.rows.map((r) =>
@@ -276,25 +293,30 @@ function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHel
     );
 }
 
-// A folded folder's header: its name, what it holds and a › that unfolds it in the tree, so the card fills in with its
-// rows (the card stays open). An asking dot when any of them waits on you, since folding hides that row's dot.
-function FoldedHeader({
-    project,
-    label,
-    folded,
-}: {
-    project: string;
-    label: string;
-    folded: NonNullable<PeekGroup["folded"]>;
-}) {
+// a nested block's header steps in as the tree draws it, 10px a level
+function depthIndent(depth: number | undefined) {
+    return depth ? { paddingLeft: 8 + depth * 10 } : undefined;
+}
+
+// A folded folder's or block's header: its name, what it holds and a › that unfolds it in the tree, so the card fills in
+// with its rows (the card stays open). An asking dot when any of them waits on you, since folding hides that row's dot.
+function FoldedHeader({ group }: { group: PeekGroup }) {
+    const { project, label, block } = group;
+    const folded = group.folded!;
     return (
         <button
             type="button"
-            data-tree-peek-folded={project}
+            data-tree-peek-folded={block ?? project}
             title={`Unfold ${label}`}
             onClick={() =>
-                globalStore.set(collapsedProjectsAtom, toggleFold(globalStore.get(collapsedProjectsAtom), project))
+                block != null
+                    ? globalStore.set(collapsedBlocksAtom, toggleFold(globalStore.get(collapsedBlocksAtom), block))
+                    : globalStore.set(
+                          collapsedProjectsAtom,
+                          toggleFold(globalStore.get(collapsedProjectsAtom), project)
+                      )
             }
+            style={depthIndent(group.depth)}
             className="mt-0.5 flex h-[24px] min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-[11px] text-muted hover:bg-surface-hover hover:text-secondary"
         >
             <ChevronRight size={10} aria-hidden className="shrink-0" />
