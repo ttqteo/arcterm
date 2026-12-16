@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Copy id sits in an agent's right-click menu itself, no longer under More.
+
 ### Fixed
 
 - Hand off to a conductor that lands on a branch no longer fails on a large project; a failed try leaves nothing to clean up.
