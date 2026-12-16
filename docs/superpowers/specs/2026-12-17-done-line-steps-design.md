@@ -89,7 +89,7 @@ A person clicks what they see, which is the drawn frame, so this cannot happen t
 one more for a real window), at most 5 s, then presses anyway. Its answer says whether they came (`drawn`). Steps 41, 42, 44
 and 85 click through it; the retries of 44 and 85 stay.
 
-**Decision 5.** Step 42 keeps every check. Its detail gains `bubble` (whether the pending bubble showed within the 3 s wait)
+**Decision 5.** Step 42 keeps every check. Its detail gains `bubble42` (whether the pending bubble showed within the 3 s wait)
 and `why`, which tells a stall from a wrong result:
 
 - no bubble and `drawn` false: the page drew nothing, the click may not have landed;
