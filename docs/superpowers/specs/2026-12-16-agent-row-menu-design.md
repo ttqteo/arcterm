@@ -1,7 +1,7 @@
 # Agent right-click menu: Close, and Delete a level down
 
-Status: built on branch `feat/agent-close-menu` (tip `d24eef165`), not merged into `main` yet. No implementation work is
-left, so this spec needs no run: the session that built it merges the branch once the person says so.
+Status: built and merged into `main` on 2026-12-16 (`011e0f885`). No implementation work is left, so this spec needs no
+run.
 
 ## Context
 
