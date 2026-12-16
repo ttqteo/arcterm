@@ -5,7 +5,7 @@
 Trang này gồm hai phần:
 
 1. **Màn Cockpit** — dải tab trạng thái, dải **Needs you**, lưới thẻ, rail **Events** và các phím triage.
-2. **Khung ứng dụng** — những thứ luôn có mặt ở mọi surface: app bar (chọn project, **+ New**, quota 5 giờ của từng provider, chip cảnh báo khi có gì đó không ổn), nav rail bên trái, thông báo, con vật Jarvis và command palette (nơi có **Servers**, báo lỗi, phím tắt và số phiên bản). Cửa sổ không có footer ở bất kỳ surface nào.
+2. **Khung ứng dụng** — những thứ luôn có mặt ở mọi surface: app bar (chọn project, **+ New**, quota 5 giờ của từng provider, chip cảnh báo khi có gì đó không ổn), nav rail bên trái, thông báo, con vật Jarvis và command palette (nơi có **Servers**, báo lỗi, phím tắt và số phiên bản). Cửa sổ rộng từ 1536 px có thêm footer và đủ số liệu trên app bar; hẹp hơn thì gọn lại ([Cửa sổ rộng và hẹp](#cửa-sổ-rộng-và-hẹp)).
 
 Các trang liên quan: [Agent](agent.md) (terminal thật của từng agent), [Jarvis](jarvis.md) (brief, run, initiative), [Orchestrator](orchestrator.md) (thẻ của một run), [Usage](usage.md) (thống kê token), [Settings](settings.md), và danh sách đầy đủ ở [Phím tắt](../keyboard-shortcuts.md).
 
@@ -22,7 +22,7 @@ Các trang liên quan: [Agent](agent.md) (terminal thật của từng agent), [
 └──────┴──────────────────────────────────────────────────────┴─────────────┘
 ```
 
-Giữa app bar để trống (kéo để di chuyển cửa sổ; `Ctrl+P` mở palette) và đáy cửa sổ là mép của surface: không có footer.
+Giữa app bar để trống (kéo để di chuyển cửa sổ; `Ctrl+P` mở palette) và đáy cửa sổ là footer khi cửa sổ rộng, hoặc mép của surface khi hẹp. Hình trên là cửa sổ hẹp.
 
 ![Toàn cảnh Cockpit với app bar, nav rail, bốn tab trạng thái, vài thẻ agent (một thẻ đang hỏi) và rail Events bên phải; ảnh chụp trước khi dải gợi ý phím ở đáy bị bỏ, nay đáy cửa sổ không còn dải nào](images/cockpit-overview.png)
 
@@ -275,12 +275,13 @@ Thanh trên cùng cao 38 px, luôn hiện ở mọi surface. Kéo vào chỗ tr�
 | `/ <project> ▾` | **Bộ chọn project**. Xem bên dưới |
 | Khoảng trống ở giữa | Chỗ kéo để di chuyển cửa sổ. Không có ô tìm kiếm: `Ctrl+P` mở command palette, và một mục tiêu cũng gõ thẳng trong palette |
 | Pill `x.y.z / a.b.c` màu cam | Chỉ hiện khi app và backend build từ hai phiên bản khác nhau (bản dev quên `task build:backend`). Rê chuột để xem lời nhắc |
-| Quota 5 giờ | Logo từng provider, chữ `5h` và phần trăm đã dùng (vàng trên 60%, đỏ trên 85%), ở mọi độ rộng cửa sổ. Bấm mở **Consumers** ở dạng Tokens |
-| Chip cảnh báo (kèm ⚠) | Không hiện khi mọi thứ ổn. Hiện đúng một chip khi RAM, remote, hàng đợi lệnh nặng, cửa sổ tuần của một provider ngoài Claude, Arc hoặc server không có chủ báo. Xem bên dưới |
+| Quota 5 giờ | Logo từng provider, chữ `5h` và phần trăm đã dùng (vàng trên 60%, đỏ trên 85%). Bấm mở **Consumers** ở dạng Tokens. Cửa sổ rộng còn có RAM trống, CPU, thanh `5h` và `wk` kèm đếm ngược; bấm vào nửa RAM thì mở **Consumers** ở dạng RAM |
+| Chip **Jobs** | Chỉ ở cửa sổ rộng, khi hàng đợi lệnh nặng có gì. Bấm mở popover **Heavy jobs** |
+| Chip cảnh báo (kèm ⚠) | Chỉ ở cửa sổ hẹp. Không hiện khi mọi thứ ổn. Hiện đúng một chip khi RAM, remote, hàng đợi lệnh nặng, cửa sổ tuần của một provider ngoài Claude, Arc hoặc server không có chủ báo. Xem bên dưới |
 | **+ New** | Mở hộp thoại tạo agent / run. Xem [Agent](agent.md#khởi-chạy-agent-mới) |
 | Nút cửa sổ (Windows) | Thu nhỏ, phóng to, đóng. Trên macOS dùng đèn giao thông gốc của hệ điều hành |
 
-App bar giống nhau ở mọi độ rộng cửa sổ; chỉ dưới 1200 px các nút bỏ bớt chữ (Review, chế độ của danh sách). Quota 5 giờ chỉ hiện khi đã có số liệu. Nút của app bar không còn chip phím (`Ctrl+N` và các phím khác nằm trong tooltip của từng nút).
+Dưới 1536 px app bar chỉ giữ quota 5 giờ và chip cảnh báo; dưới 1200 px các nút bỏ bớt chữ (Review, chế độ của danh sách). Quota 5 giờ chỉ hiện khi đã có số liệu. Nút của app bar không còn chip phím (`Ctrl+N` và các phím khác nằm trong tooltip của từng nút).
 
 ### Bộ chọn project
 
@@ -297,7 +298,7 @@ Danh sách thả xuống ("Switch project") có *All projects* kèm tổng số 
 Mỗi provider có số đo 5 giờ (Claude, Codex, OpenCode, Pi, Antigravity) hiện logo, chữ `5h` mờ và phần trăm đã dùng, gọn như trên gờ Float. Chi tiết:
 
 - Màu số theo mức đã dùng: thường, chuyển cam khi quá 60%, đỏ khi quá 85%.
-- Cửa sổ tuần (`wk`) không hiện lúc bình thường. Với Claude, dải cảnh báo trên ô nhập của Chat đã nhắc khi gần giới hạn tuần (kèm đổi tài khoản và tạm hoãn); với provider khác, chip cảnh báo hiện khi cửa sổ tuần quá 85%.
+- Cửa sổ tuần (`wk`) hiện thành thanh khi cửa sổ arcterm rộng từ 1536 px. Ở cửa sổ hẹp nó không hiện lúc bình thường: với Claude, dải cảnh báo trên ô nhập của Chat đã nhắc khi gần giới hạn tuần (kèm đổi tài khoản và tạm hoãn); với provider khác, chip cảnh báo hiện khi cửa sổ tuần quá 85%.
 - Rê chuột để xem "Token use by agent": mọi cửa sổ 5 giờ và tuần của từng provider, dòng `5h` kèm đếm ngược tới lúc reset (`1h55`); với Claude có thêm số token đã dùng và lúc reset của cửa sổ tuần.
 - Quota Claude là của tài khoản Claude đang chọn trong **Settings → Agents**; đổi tài khoản thì số đọc lại ngay.
 
@@ -385,16 +386,19 @@ arcterm không thấy tab Chrome hay Safari, nên ứng dụng mở ở trình d
 - **Đổi biểu tượng:** mục **Change icon…** trong menu chuột phải của mục trên rail mở một bảng chọn cạnh rail: 18 biểu tượng, **Page favicon** (biểu tượng chính trang đó khai báo trong `<link rel="icon">`, hoặc `/favicon.ico`), **First letter** (chữ cái đầu của tên) và **Default icon** (biểu tượng cửa sổ). Favicon chỉ đọc được khi ứng dụng đang chạy; trang không có favicon thì dòng đó bị mờ và ghi rõ lý do. Mũi tên di chuyển trong bảng, Enter chọn, Esc đóng.
 - Ứng dụng ghim không có phím `Ctrl+số`. Danh sách ghim nằm trong trình duyệt của app (localStorage `apps.rail`), không phải trong `tools.json`; biểu tượng đã chọn và favicon đã đọc cũng vậy (`apps.rail.icons`, `apps.rail.favicons`), nên favicon vẫn hiện khi ứng dụng đang ngủ. Service bị xoá khỏi `tools.json` sẽ biến khỏi rail.
 
-## Không có footer
+## Cửa sổ rộng và hẹp
 
-Cửa sổ không có footer ở bất kỳ surface nào: không có dải gợi ý phím lúc nghỉ, không có danh sách phím khi bạn giữ `Ctrl` hay `Alt`, không có thanh *which-key* sau `Ctrl+G` (phím vẫn chạy như cũ; `Esc` hủy chữ dở). Khi giữ `Ctrl`, chỉ còn số hàng trên nav rail và cây Agent. Bảng phím tắt (`?`) liệt kê mọi phím.
+Mốc là 1536 px CSS (khoảng 1690 px thật ở mức zoom mặc định 1.1), đổi ngay khi bạn kéo cửa sổ qua mốc.
 
-Những thứ footer từng chở nay nằm ở đây:
+- **Rộng**: app bar có chip Jobs, RAM trống và đủ các thanh quota; đáy cửa sổ có footer. Bên trái footer là gợi ý phím của surface đang mở, danh sách phím khi bạn giữ `Ctrl` hay `Alt`, và các phím tiếp theo sau `Ctrl+G`. Bên phải là Remote, **Servers**, nút báo lỗi, nút `?` và số phiên bản.
+- **Hẹp**: không có footer, app bar chỉ còn quota 5 giờ và chip cảnh báo. Mọi phím vẫn chạy như cũ; khi giữ `Ctrl`, chỉ có số hàng trên nav rail và cây Agent.
 
-| Từng ở footer | Nay ở |
+Ở cửa sổ hẹp, những thứ của footer nằm ở đây (các lệnh palette dùng được ở mọi độ rộng):
+
+| Ở footer | Cửa sổ hẹp |
 |---|---|
 | Chip **Servers** | Command palette → **Servers** (popover bên dưới); `N no owner` hiện trên chip cảnh báo |
-| Nút báo lỗi | Command palette → **Báo lỗi arcterm**, hoặc `Ctrl+Alt+R`; hộp báo lỗi treo dưới đầu phải của app bar |
+| Nút báo lỗi | Command palette → **Báo lỗi arcterm**, hoặc `Ctrl+Alt+R`; hộp báo lỗi treo dưới đầu phải của app bar (cửa sổ rộng: trên nút báo lỗi) |
 | Nút `?` | `?` khi không đang gõ; khi đang gõ thì palette → **Commands** → "Keyboard shortcuts" |
 | Số phiên bản (`v0.15.6`) | Command palette → **About arcterm**: hàng ghi `v<phiên bản>`, chọn nó mở What's new |
 | Chip Remote | **Settings → Remote** cho trạng thái bật, tắt, đang khởi động; tunnel down thì hiện trên chip cảnh báo |
@@ -402,7 +406,7 @@ Những thứ footer từng chở nay nằm ở đây:
 
 ### Popover Servers
 
-Mở bằng command palette (**Servers**), hoặc bằng chip cảnh báo khi nó báo `N no owner`. Từ palette, popover treo ở chip cảnh báo nếu chip đang báo server, nếu không thì ở đầu phải của app bar. Popover **Servers on this machine** cho biết bao nhiêu server đang lắng nghe cổng **bên trong các repo của bạn**, và đóng Consumers hay Jobs nếu đang mở. Số `N no owner` (màu cam) đếm các server mà không ai giữ. Popover chưa có gì cho tới khi có lần đọc đầu tiên; sau một lần đọc hỏng nó vẫn giữ các dòng đọc được lần cuối.
+Mở bằng command palette (**Servers**), bằng chip **Servers** ở footer (cửa sổ rộng), hoặc bằng chip cảnh báo khi nó báo `N no owner`. Từ palette, popover treo ở chip nào đang hiện, nếu không có thì ở đầu phải của app bar. Popover **Servers on this machine** cho biết bao nhiêu server đang lắng nghe cổng **bên trong các repo của bạn**, và đóng Consumers hay Jobs nếu đang mở. Số `N no owner` (màu cam) đếm các server mà không ai giữ. Popover chưa có gì cho tới khi có lần đọc đầu tiên; sau một lần đọc hỏng nó vẫn giữ các dòng đọc được lần cuối.
 
 Popover liệt kê mọi tiến trình đang lắng nghe trên máy, nhóm theo repo (nhóm có server *no owner* lên đầu), các tiến trình ngoài repo gấp trong dòng **Other (N)**. Popover đọc mỗi 3 giây khi mở và 15 giây khi đóng.
 
@@ -418,7 +422,7 @@ Mỗi dòng gồm: các cổng (bấm để mở `http://localhost:<cổng>` tro
 
 Rê chuột (hoặc focus) vào một dòng để hiện ba nút: **Log** (mở output của lệnh nền đã khởi động server, theo dõi trực tiếp, khi server do một agent khởi động bằng lệnh nền; với server chạy trong một terminal của arcterm, Log mở chính terminal đó với ô tìm kiếm đã mở và focus, Esc đóng ô tìm kiếm và trả bạn về terminal), **Copy** (PID và lệnh) và **Stop**. Stop hỏi hai lần (bấm lần một đổi thành `Stop?`, bấm lần hai mới dừng) và dừng cả những gì tiến trình đó đã khởi động.
 
-![Popover "Servers on this machine", nhóm theo repo, mỗi dòng có cổng, PID và nhãn chủ (ảnh chụp lúc popover còn treo ở góc dưới phải, từ chip Servers của footer cũ)](images/cockpit-servers-popover.png)
+![Popover "Servers on this machine", nhóm theo repo, mỗi dòng có cổng, PID và nhãn chủ (mở từ chip Servers ở footer)](images/cockpit-servers-popover.png)
 
 ### Phiên bản
 
@@ -462,7 +466,7 @@ Bật/tắt ở **Settings → General → Notifications**: **OS notifications**
 
 ## Con vật Jarvis
 
-Một con vật pixel nhỏ đi dọc mép dưới của cửa sổ trên mọi surface (không còn footer để đứng lên). Nó là cách nhìn nhanh việc đang chờ bạn: nét mặt và tư thế đổi theo tình hình, nhưng không bao giờ hiện số (số nằm ở huy hiệu của nav rail).
+Một con vật pixel nhỏ đi trên footer, hoặc dọc mép dưới của cửa sổ khi cửa sổ hẹp, trên mọi surface. Nó là cách nhìn nhanh việc đang chờ bạn: nét mặt và tư thế đổi theo tình hình, nhưng không bao giờ hiện số (số nằm ở huy hiệu của nav rail).
 
 - Bấm vào nó, `⌘J` (`Ctrl+J` trên Windows, ngoài terminal), hoặc `⌘G` rồi `w` (`Ctrl+G` trên Windows), để mở popup **việc đang chờ**. Giữ riêng `⌘` thì con vật hiện chữ `J` ở góc dưới bên phải. Trong popup: duyệt, retry, accept, land again hoặc trả lời câu hỏi một lựa chọn bằng `1`–`9` ngay tại đó; `Space` xem trước nơi nút **Open** sẽ dẫn tới; `Esc` đóng.
 - Ở chế độ **Float**, con vật đi trên một gờ dưới đáy cửa sổ, không bao giờ đứng lên dấu nhắc của terminal, kèm chip

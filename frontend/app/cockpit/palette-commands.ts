@@ -82,8 +82,8 @@ export interface ExtraDeps {
     // Jarvis is hidden for a while (pethide.ts): only then is there a Show Jarvis row
     jarvisHidden: boolean;
     showJarvis: () => void;
-    // the Consumers panel, the Jobs popover and the Servers popover: the app bar has no chip of its own for any of them
-    // at any width (the 5h meter opens Consumers, and the warning chip shows only while something warns)
+    // the Consumers panel, the Jobs popover and the Servers popover: a narrow app bar has no chip of its own for
+    // any of them (the 5h meter opens Consumers, and the warning chip shows only while something warns)
     openUsage: () => void;
     openJobs: () => void;
     openServers: () => void;
@@ -97,8 +97,8 @@ export interface ExtraDeps {
 // acting, so there is one "Switch theme…" row instead of one row per theme. Reload the window has no chord on
 // purpose: Ctrl+R and F5 reload a pinned app's page, or redraw, never the whole cockpit (pagekeys.rs). Show Jarvis brings
 // a hidden Jarvis back before its time, and is listed only while it is hidden. Usage & RAM, Jobs and Servers open the
-// panels the app bar shows no chip for while nothing is wrong. About arcterm is where the version went when the footer
-// did.
+// panels the app bar shows no chip for while nothing is wrong. About arcterm is where the version is in a
+// narrow window, which has no footer.
 export function buildExtraItems(deps: ExtraDeps): CommandItem[] {
     return [
         ...(deps.jarvisHidden

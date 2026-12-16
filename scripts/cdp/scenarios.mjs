@@ -59183,12 +59183,13 @@ const capacityWarn = {
     },
 };
 
-// --- app-bar-narrow: the one app bar at every width (specs 2026-12-16-compact-cockpit-design.md and -2-design.md) -------
+// --- app-bar-narrow: the app bar on both sides of its 1536px breakpoint (specs 2026-12-16-compact-cockpit-design.md and -2-design.md) -------
 // The app bar at a 1000px window: every part fits inside it, so the window's own buttons stay on screen. On 2026-11-05
 // the usage meters (5h and wk bars, the countdown) pushed Close past the right edge and "All projects" wrapped onto two
 // lines. On 2026-12-16 a 1366px window (1242 CSS px at the app's 1.1 zoom) lost Close again. So the widths between are
 // walked too, in CSS px (the page's own width, the zoom taken out), with a saved plan reading so the meter draws.
-// The bar is the same at every width: each provider's 5h figure always shows (its logo, 5h and a percent, no bar), the
+// From 1536 CSS px (widewindow.ts) the bar draws the Jobs chip, the free RAM and every plan meter, the footer is mounted and
+// there is no warning chip. Below it: each provider's 5h figure always shows (its logo, 5h and a percent, no bar), the
 // search box, the Jobs chip and the RAM chip are not drawn, and one warning chip stands in for everything else, only while
 // something warns (low RAM, remote down, a long job wait, a non-Claude weekly window past 85%, a held or paused queue, Arc
 // busy, servers with no owner). The readings are pinned, so the machine's own state cannot raise a warning: a calm capacity
@@ -59315,6 +59316,10 @@ const APP_BAR_STATUS = `(() => {
         weeks: (meterText.match(/wk/g) ?? []).length,
         logos: [...(meters?.querySelectorAll("img") ?? [])].map((i) => i.alt),
         bars: bar.querySelectorAll("[data-usage-bar], [role='progressbar']").length,
+        footer: document.querySelectorAll("[data-hints-footer]").length,
+        footerHas: ["[data-machine-servers-chip]", "[data-bug-report-button]", 'button[aria-label="Keyboard shortcuts"]'].map(
+            (sel) => document.querySelector("[data-hints-footer] " + sel) != null
+        ),
         alert: alert != null && alert.getClientRects().length > 0 ? alert.getAttribute("data-app-alert") : null,
         alertText: alert ? alert.textContent.replace(/\\s+/g, " ").trim() : null,
         alertTip: alert ? (alert.getAttribute("title") ?? "").replace(/\\s+/g, " ").trim() : null,
@@ -59488,7 +59493,7 @@ const appBarNarrow = {
             detail: JSON.stringify(walked.map((w) => w && [w.width, w.overflow, w.lastRight, w.usage])),
         });
 
-        // --- one bar at every width: the 5h meter always, and nothing else at rest ---
+        // --- at rest: the 5h meter and nothing else in a narrow window, the full status and the footer in a wide one ---
         const setWidth = async (width) => {
             await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
             await settle(400);
@@ -59501,6 +59506,7 @@ const appBarNarrow = {
             !s.jobs &&
             !s.ram &&
             s.alert == null &&
+            s.footer === 0 &&
             s.usage &&
             s.fiveHours === 2 &&
             s.weeks === 0 &&
@@ -59510,6 +59516,20 @@ const appBarNarrow = {
             /codex/i.test(s.logos[1]) &&
             s.pcts.length === 2 &&
             /5h\s*\d+%/.test(s.meterText);
+        const wideRest = (s) =>
+            s != null &&
+            !s.search &&
+            s.jobs &&
+            s.ram &&
+            s.alert == null &&
+            s.usage &&
+            s.fiveHours === 2 &&
+            s.weeks === 2 &&
+            s.bars >= 4 &&
+            s.footer === 1 &&
+            s.footerHas.every(Boolean) &&
+            s.overflow <= 0 &&
+            s.lastRight <= s.width;
         const rests = {};
         for (const width of [APP_BAR_COMPACT, APP_BAR_WIDE]) {
             await setWidth(width);
@@ -59517,9 +59537,53 @@ const appBarNarrow = {
             await h.shot(`cdp-shots/app-bar-rest-${width}.png`);
         }
         steps.push({
-            step: `at ${APP_BAR_COMPACT}px and ${APP_BAR_WIDE}px at rest: no search button, no Jobs chip, no RAM chip, no warning chip; the 5h meter shows each provider's logo, 5h and a percent, no bar`,
-            ok: pinned === true && calmCapacity && atRest(rests[APP_BAR_COMPACT]) && atRest(rests[APP_BAR_WIDE]),
-            detail: JSON.stringify({ pinned, mocked, calmCapacity, rests }),
+            step: `at ${APP_BAR_COMPACT}px at rest: no search button, no Jobs chip, no RAM chip, no warning chip, no footer; the 5h meter shows each provider's logo, 5h and a percent, no bar`,
+            ok: pinned === true && calmCapacity && atRest(rests[APP_BAR_COMPACT]),
+            detail: JSON.stringify({ pinned, mocked, calmCapacity, rest: rests[APP_BAR_COMPACT] }),
+        });
+        steps.push({
+            step: `at ${APP_BAR_WIDE}px at rest: the Jobs chip, the free RAM and a 5h and a wk bar per provider, the footer with Servers, bug report and shortcuts, no search button and no warning chip`,
+            ok: wideRest(rests[APP_BAR_WIDE]),
+            detail: JSON.stringify(rests[APP_BAR_WIDE]),
+        });
+        // one bar along the bottom of every surface: the footer, or on the Cockpit its own hints bar with the same status
+        const wideBars = {};
+        for (const surface of SMOKE_SURFACES) {
+            await h.goto(surface);
+            await settle(300);
+            wideBars[surface] = await h.ev(`(() => {
+                const bars = [...document.querySelectorAll("[data-hints-footer], [data-cockpit-hints], [data-office-bar]")].filter((b) => b.getClientRects().length > 0);
+                const b = bars[0]?.getBoundingClientRect();
+                return { n: bars.length, bug: bars[0]?.querySelector("[data-bug-report-button]") != null, atBottom: b != null && Math.abs(b.bottom - window.innerHeight) <= 1 };
+            })()`);
+            await h.shot(`cdp-shots/app-bar-wide-${surface}.png`);
+        }
+        steps.push({
+            step: `at ${APP_BAR_WIDE}px every surface ends in one footer at the window's bottom, with the bug button in it`,
+            ok: Object.values(wideBars).every((b) => b.n === 1 && b.bug && b.atBottom),
+            detail: JSON.stringify(wideBars),
+        });
+        await h.goto("agent");
+        await settle(500);
+        // what the footer opens hangs above it: the Servers popover from its chip
+        const aboveFooter = (sel) => `(() => {
+            const p = document.querySelector(${JSON.stringify(sel)});
+            const foot = document.querySelector("[data-hints-footer]");
+            if (!p || !foot) return null;
+            const r = p.getBoundingClientRect();
+            return { top: Math.round(r.top), bottom: Math.round(r.bottom), footTop: Math.round(foot.getBoundingClientRect().top), right: Math.round(window.innerWidth - r.right) };
+        })()`;
+        await h.ev(`document.querySelector("[data-hints-footer] [data-machine-servers-chip]")?.click()`);
+        await polishWaitFor(h, `!!document.querySelector("[data-machine-servers-panel]")`, 3000);
+        await settle(500);
+        const footServers = await h.ev(aboveFooter("[data-machine-servers-panel]"));
+        await h.shot("cdp-shots/app-bar-wide-servers.png");
+        await h.ev(PEEKS_ESC);
+        await polishWaitFor(h, `!document.querySelector("[data-machine-servers-backdrop]")`, 2000);
+        steps.push({
+            step: `at ${APP_BAR_WIDE}px the footer's Servers chip opens its popover above the footer`,
+            ok: footServers != null && footServers.bottom <= footServers.footTop && footServers.top >= 0 && footServers.right >= 0,
+            detail: JSON.stringify(footServers),
         });
 
         // --- each warning, stubbed through the app's own store, read at both widths where it says so ---
@@ -59541,12 +59605,12 @@ const appBarNarrow = {
         };
         const chipClick = () => h.ev(`document.querySelector("[data-app-alert]")?.click()`);
 
-        // low RAM: the chip shows at both widths and a click opens Consumers by RAM, hanging under the bar
+        // low RAM: the chip shows in a narrow window and a click opens Consumers by RAM, hanging under the bar
         await setAppBarMock(h, { capacity: CAPACITY_LOW });
         await refreshReadings();
         const ram1240 = await alertIs("ram");
         await setWidth(APP_BAR_WIDE);
-        const ram1600 = await alertIs("ram");
+        const ram1600 = await h.ev(APP_BAR_STATUS);
         await h.shot("cdp-shots/app-bar-warn-ram.png");
         await setWidth(APP_BAR_COMPACT);
         await alertIs("ram");
@@ -59556,8 +59620,8 @@ const appBarNarrow = {
         const ramClosed = await closePanel("[data-consumers-panel]");
         const ramOk = (s) => s?.alert === "ram" && s.alertText === CAPACITY_LOW_CHIP && s.alertWarns && s.overflow <= 0 && s.lastRight <= s.width;
         steps.push({
-            step: `stubbed low RAM: the chip shows ${CAPACITY_LOW_CHIP} at both widths and a click opens Consumers by RAM`,
-            ok: ramOk(ram1240) && ramOk(ram1600) && ramOpen && ramAt != null && ramAt.top >= ramAt.barBottom && ramClosed,
+            step: `stubbed low RAM: the chip shows ${CAPACITY_LOW_CHIP} in a narrow window and a click opens Consumers by RAM; a wide one has the RAM on the bar and no chip`,
+            ok: ramOk(ram1240) && ram1600?.alert == null && ram1600?.ram && ramOpen && ramAt != null && ramAt.top >= ramAt.barBottom && ramClosed,
             detail: JSON.stringify({ ram1240, ram1600, ramOpen, ramAt, ramClosed }),
         });
         await setAppBarMock(h, { capacity: CAPACITY_FULL });
@@ -59782,15 +59846,17 @@ const appBarNarrow = {
         await h.ev(PEEKS_ESC);
         await polishWaitFor(h, `!document.querySelector("[data-whats-new]")`, 3000);
 
-        // a wide window shows the same bar, even while a job warns: no Jobs chip, the 5h meter, one warning chip
+        // a wide window shows the warning on its own Jobs chip, and no warning chip beside it
         await inject(appBarQueue(Date.now(), true));
         await setWidth(APP_BAR_WIDE);
-        const wide = await alertIs("jobs");
+        await settle(700);
+        const wide = await h.ev(APP_BAR_STATUS);
+        const jobsWarn = await h.ev(`document.querySelector("[data-app-bar] [data-job-queue-chip] [data-job-queue-warn]") != null`);
         await h.shot("cdp-shots/app-bar-wide.png");
         steps.push({
-            step: `at ${APP_BAR_WIDE} CSS px the bar is the one it is at ${APP_BAR_COMPACT}: no Jobs chip even while a job waits past 5 minutes, the 5h meter, and the one warning chip`,
-            ok: wide != null && !wide.jobs && !wide.search && !wide.ram && wide.usage && wide.alert === "jobs" && wide.overflow <= 0,
-            detail: JSON.stringify(wide),
+            step: `at ${APP_BAR_WIDE} CSS px a job waiting past 5 minutes turns the Jobs chip to its warning tone, with no warning chip beside it`,
+            ok: wide != null && wide.jobs && jobsWarn && !wide.search && wide.ram && wide.usage && wide.alert == null && wide.overflow <= 0,
+            detail: JSON.stringify({ wide, jobsWarn }),
         });
         return steps;
     },

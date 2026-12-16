@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A wide window (from 1536 px, so a maximized one on most screens) shows its free RAM, weekly quota and Jobs chip on the
+  app bar again, and the footer with its key hints, Servers, bug report, shortcuts and version is back. A narrower window
+  stays compact, and the search box stays gone: Ctrl+P opens the palette.
+
 ## 1.19.0 — 2026-12-16
 
 ### Fixed
