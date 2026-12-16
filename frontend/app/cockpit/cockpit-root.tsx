@@ -60,6 +60,7 @@ import {
 } from "./digithints";
 import { FloatBar } from "./float-bar";
 import { FloatLedge } from "./float-ledge";
+import { HintsFooter } from "./hints-footer";
 import { JobQueuePanel } from "./jobqueuepanel";
 import { NotificationToasts } from "./notificationtoasts";
 import { setupOpenFileSubscription } from "./openfilestore";
@@ -70,6 +71,7 @@ import { SproutMini } from "./sprout-mini";
 import { makeSyntheticNodeModel } from "./synthetic-node-model";
 import { setupUiClient } from "./uiclient";
 import { WhatsNewSheet } from "./whatsnewsheet";
+import { useWideWindow } from "./widewindow";
 
 const AgentsBlockId = "cockpit-agents";
 
@@ -131,8 +133,10 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
     useEffect(() => setupPageChordKeys(), []);
     // the Ctrl+Tab switcher orders its tabs by when each was last in view, from any route that chose it
     useEffect(() => trackRecentTabs(model), [model]);
+    // a wide window has the hints footer, a narrow one ends at the surface (widewindow.ts)
+    const wide = useWideWindow();
     // in Float the window is the focused terminal: the float bar stands in for the app bar, and a ledge below it is
-    // the one thing Sprout walks (outside Float it walks the window's bottom edge)
+    // the one thing Sprout walks (outside Float it walks the footer, or the window's bottom edge without one)
     const floating = useAtomValue(floatModeAtom);
     const folded = useAtomValue(floatMiniAtom);
     const translateOpen = useAtomValue(translateOpenAtom);
@@ -241,13 +245,14 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
                         is hidden in Float, so this is where it shows */}
                     {floating && translateOpen ? <TranslateFloatPanel model={model} /> : null}
                 </div>
-                {floating ? <FloatLedge model={model} /> : null}
+                {floating ? <FloatLedge model={model} /> : wide ? <HintsFooter model={model} /> : null}
                 {/* opened from the app bar's usage button and its warning chip (free RAM, a plan window) */}
                 <ConsumersPanel model={model} />
-                {/* the warning chip, the palette and Float's ledge open this; it also owns the one feed of the heavy-job
+                {/* the app bar's Jobs or warning chip, the palette and Float's ledge open this; it also owns the one feed of the heavy-job
                     queue they read */}
                 <JobQueuePanel model={model} />
-                {/* the warning chip and the palette open this; it also owns the one poll that feeds the chip */}
+                {/* the footer's Servers chip, the warning chip and the palette open this; it also owns the one poll that
+                    feeds those chips */}
                 <MachineServersPanel model={model} />
                 <NewProjectModal model={model} />
                 <LauncherModal model={model} />
@@ -256,7 +261,7 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
                 <InitiativeProjectPicker model={model} />
                 <CommandPalette model={model} />
                 <ShortcutsCheatSheet model={model} />
-                {/* Ctrl+Alt+R and the palette open this; it draws nothing while closed */}
+                {/* Ctrl+Alt+R, the footer's bug button and the palette open this; it draws nothing while closed */}
                 <BugReportBox />
                 <WhatsNewSheet model={model} />
                 <ModalsRenderer />

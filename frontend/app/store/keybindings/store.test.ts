@@ -5,6 +5,7 @@ import { escapeMenusOpenAtom } from "@/app/hook/useEscapeClose";
 import { registerModal } from "@/app/modals/modalstack";
 import { globalStore } from "@/app/store/jotaiStore";
 import { centerModeAtom } from "@/app/view/agents/agentcenter";
+import { getProcExitAtom } from "@/app/view/agents/agentcontrollerstore";
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { setAgentView } from "@/app/view/agents/agentview";
 import {
@@ -15,18 +16,28 @@ import {
     updateBrainstorm,
 } from "@/app/view/agents/brainstormstore";
 import { canvasGalleryAtom } from "@/app/view/agents/canvasgallerystore";
-import { attachCanvas, detachCanvas, setCanvasMode, setMarking, updateCanvas } from "@/app/view/agents/canvasstore";
+import {
+    attachCanvas,
+    canvasStateAtom,
+    detachCanvas,
+    setCanvasMode,
+    setMarking,
+    updateCanvas,
+} from "@/app/view/agents/canvasstore";
 import { setFocusReadOn } from "@/app/view/agents/chatfocusreadstore";
 import { councilChatNavAtom } from "@/app/view/agents/councilchatnav";
 import { diffScopeAtom } from "@/app/view/agents/diffscopeatom";
 import { docReviewStateAtom, setGeneralNote, syncDocReview } from "@/app/view/agents/docreviewstore";
 import { historyFiltersAtom } from "@/app/view/agents/githistorystore";
 import { NO_FILTERS } from "@/app/view/agents/historyquery";
+import { renamingRowAtom } from "@/app/view/agents/rowrenameatom";
 import { usageLensAtom, usageWorkItemAtom, usageWorkScopeAtom } from "@/app/view/agents/usagestore";
 import { codeTreeFocusedAtom } from "@/app/view/code/codestore";
+import { autonomyPanelOpenAtom } from "@/app/view/jarvis/autonomyladder";
 import { initiativeSheetAtom, initiativeSheetOpenAtom } from "@/app/view/jarvis/initiativesheetstore";
 import { briefSheetOpenAtom } from "@/app/view/jarvis/jarvisstore";
 import { activeSubjectAtom } from "@/app/view/jarvis/jarvissubjectstore";
+import { petPeekOpenAtom } from "@/app/view/jarvis/petstore";
 import { libraryConvViewAtom, libraryTabAtom } from "@/app/view/library/librarystore";
 import { atom, type PrimitiveAtom } from "jotai";
 import { describe, expect, it, vi } from "vitest";
@@ -49,6 +60,7 @@ import {
 import { listNavAtom } from "./listnav";
 import { bindingsAtom, registerBindings, unregisterBindings } from "./store";
 import type { Binding, KeyContext, SurfaceKey } from "./types";
+import { PREDICATE_ATOMS } from "./whenstate";
 
 // the canvas guards read the focused agent id from the model
 function stubModel(focusId?: string): any {
@@ -750,7 +762,6 @@ describe("keybinding conflict invariant", () => {
         }
     });
 
-
     it("global + cockpit-grid documentation bindings do not conflict", () => {
         const model = stubModel();
         globalStore.set(listNavAtom, null);
@@ -790,7 +801,11 @@ describe("keybinding conflict invariant", () => {
         const model = stubModel();
         globalStore.set(listNavAtom, { surface: "jarvis", navigableIds: [], cursorId: undefined, setCursor() {} });
         expect(() =>
-            assertNoConflicts([...buildGlobalBindings(model), ...buildListNavBindings(model), ...buildJarvisBindings(model)])
+            assertNoConflicts([
+                ...buildGlobalBindings(model),
+                ...buildListNavBindings(model),
+                ...buildJarvisBindings(model),
+            ])
         ).not.toThrow();
         globalStore.set(listNavAtom, null);
     });
@@ -927,6 +942,93 @@ describe("keybinding conflict invariant", () => {
     });
 });
 
+// Guards the hand-maintained list in whenstate.ts, which is what lets the hints footer stay reactive
+// to state a when(ctx) predicate reads outside of ctx (see docs/open-issues.md, "Hints-footer
+// staleness"). A predicate reading an atom this list doesn't have reproduces that staleness bug for
+// whatever the predicate gates; a stale entry that no predicate reads any more makes the footer
+// re-render on unrelated state for no reason. Both directions are checked mechanically here instead of
+// trusted to whoever last edited bindings.ts.
+describe("PREDICATE_ATOMS completeness (whenstate.ts)", () => {
+    it("matches exactly the atoms a when() predicate can read — no more, no less", () => {
+        // a focused canvas, so the canvas guards read its atom rather than stopping at an empty focus id
+        const model = withCanvas();
+        const askRef = { current: { id: "w1", state: "asking" } as AgentVM };
+        const all: Binding[] = [
+            ...buildGlobalBindings(model),
+            ...buildListNavBindings(model),
+            ...buildChannelsAskBindings(model, askRef),
+            ...buildJarvisBindings(model),
+            ...buildInitiativeSheetBindings({}),
+            ...buildCockpitBindings(),
+            ...buildAgentBindings(model),
+            ...buildFilesBindings(),
+            ...buildCodeBindings(),
+            ...buildLibraryBindings(model),
+            ...buildCouncilBindings(),
+            ...buildCouncilTabBindings(),
+        ];
+
+        // Neutral so no `&&` chain (e.g. surface:back-home's, subagent:back's) short-circuits before
+        // reaching a later globalStore.get — a short-circuited read would falsely report a registered
+        // atom as unused.
+        globalStore.set(diffScopeAtom, null);
+        globalStore.set(autonomyPanelOpenAtom, false);
+        globalStore.set(petPeekOpenAtom, false);
+        globalStore.set(renamingRowAtom, null);
+
+        const seen = new Set<unknown>();
+        const realGet = globalStore.get;
+        (globalStore as { get: typeof globalStore.get }).get = ((a: unknown) => {
+            seen.add(a);
+            return (realGet as (a: unknown) => unknown)(a);
+        }) as typeof globalStore.get;
+        try {
+            // the terminal's centre, and a council's: with the centre on a council the agent keys stop at centerAtRest and
+            // agent:leave-center reads the council chat's nav. And Library's tabs: the gallery's predicates read the
+            // gallery's atom only on Canvases, the Escape that leaves a council reads the chat's nav only on Conversations'
+            // council view
+            for (const [centre, tab, conv] of [
+                ["terminal", "conversations", "list"],
+                ["council", "canvases", "list"],
+                ["terminal", "conversations", "council"],
+            ] as const) {
+                globalStore.set(centerModeAtom, centre);
+                globalStore.set(libraryTabAtom, tab);
+                globalStore.set(libraryConvViewAtom, conv);
+                for (const ctx of contexts()) {
+                    for (const binding of all) {
+                        binding.when?.(ctx);
+                    }
+                }
+            }
+        } finally {
+            (globalStore as { get: typeof globalStore.get }).get = realGet;
+            globalStore.set(centerModeAtom, "terminal");
+            globalStore.set(libraryTabAtom, "conversations");
+            globalStore.set(libraryConvViewAtom, "list");
+            globalStore.set(diffScopeAtom, null);
+            globalStore.set(renamingRowAtom, null);
+            detachCanvas("a1");
+        }
+
+        // the focus id, the roster, and the focused agent's canvas, review, brainstorm and exit atoms are watched by
+        // watchFocusedAgent, not listed; a1 is not in the stub roster, so its block id is ""
+        const registered = new Set<unknown>([
+            ...PREDICATE_ATOMS,
+            model.focusIdAtom,
+            model.agentsAtom,
+            canvasStateAtom("a1"),
+            docReviewStateAtom("a1"),
+            brainstormAtom("a1"),
+            getProcExitAtom(""),
+        ]);
+        const missing = [...seen].filter((a) => !registered.has(a));
+        const unused = PREDICATE_ATOMS.filter((a) => !seen.has(a));
+        expect(missing).toEqual([]); // a when() predicate reads an atom whenstate.ts doesn't watch
+        expect(unused).toEqual([]); // whenstate.ts watches an atom no when() predicate reads
+    });
+});
+
 // The Kael sync's keys: Code's symbols, review and Alt+arrows from the editor, Diff's comment keys, and Usage's By work
 // Escape. Escape is the key two global bindings could share, so it is checked with By work drilled and with a menu open.
 describe("Kael sync keys do not conflict", () => {
@@ -979,6 +1081,36 @@ describe("Kael sync keys do not conflict", () => {
             ).not.toThrow();
         } finally {
             globalStore.set(codeTreeFocusedAtom, false);
+        }
+    });
+
+    // evaluates every predicate of the keys above with globalStore.get watched: each atom they read is one PREDICATE_ATOMS
+    // lists (the full sweep above runs buildCodeBindings with no model; this one runs the keys that need it)
+    it("every atom the new predicates read is one whenstate.ts watches", () => {
+        const model = codeModel();
+        const all: Binding[] = [
+            ...buildGlobalBindings(model),
+            ...buildFilesBindings(),
+            ...buildCodeBindings(model as any),
+        ];
+        const seen = new Set<unknown>();
+        const realGet = globalStore.get;
+        (globalStore as { get: typeof globalStore.get }).get = ((a: unknown) => {
+            seen.add(a);
+            return (realGet as (a: unknown) => unknown)(a);
+        }) as typeof globalStore.get;
+        try {
+            for (const ctx of contexts()) {
+                for (const binding of all) {
+                    binding.when?.(ctx);
+                }
+            }
+        } finally {
+            (globalStore as { get: typeof globalStore.get }).get = realGet;
+        }
+        for (const watched of [escapeMenusOpenAtom, usageLensAtom, usageWorkScopeAtom, usageWorkItemAtom]) {
+            expect(seen.has(watched)).toBe(true);
+            expect(PREDICATE_ATOMS).toContain(watched);
         }
     });
 });

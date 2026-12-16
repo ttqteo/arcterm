@@ -1,17 +1,21 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The app bar's usage button, always on it at every width: each provider's 5-hour window as its logo, a muted "5h" and the
+// The app bar's usage button, at every width. A wide window (widewindow.ts) has the full one: the free RAM
+// (WorkerCapacityChip), then each provider's logo and its 5-hour and weekly windows as small bars, each with a tick at how
+// much of its window has passed, and the 5-hour countdown; a click on the RAM half ranks the Consumers panel by RAM,
+// anywhere else by tokens. A narrow one has FiveHourUsage: each provider's 5-hour window as its logo, a muted "5h" and the
 // percent, coloured by how much is used (usageLevel, not by pace: a fast start read red at 27%). No bar and no countdown,
 // so the quota stays in sight without taking the room the bar's other boxes need; every window's line (the weekly ones
 // too, a model's own weekly window, a Team seat's Fable share, is left to the Usage surface), its tokens, its reset
 // time and the 5-hour countdown are on hover. A click opens the Consumers panel ranked by tokens (consumerspanel.tsx).
-// The weekly window and the free RAM are not drawn at rest: they raise the warning chip when they warn
+// There the weekly window and the free RAM are not drawn at rest: they raise the warning chip when they warn
 // (compactalert.ts). Float has no app bar: its ledge shows FloatUsage, the free RAM short, then each provider's first
 // window alone (the 5-hour one), the rest in its tooltip, one borderless button onto the same Consumers panel.
 
 import { readout } from "@/app/cockpit/resmon";
 import { resmonSnapshotAtom } from "@/app/cockpit/resmonstore";
+import { Meter } from "@/app/element/meter";
 import { tipPlain } from "@/app/element/titletip";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -24,6 +28,7 @@ import {
     meterTitle,
     providerDot,
     usageBarVisible,
+    windowElapsed,
     windowUsedTokens,
 } from "./cockpitrailmodel";
 import { toggleConsumers } from "./consumersstore";
@@ -40,6 +45,7 @@ import { WorkerCapacityChip } from "./workercapacitychip";
 import { useWorkerCapacity } from "./workercapacitystore";
 
 // neutral while ok, as on the Usage surface: amber and red are the signal, and the accent stays the New button's
+const LEVEL_BAR: Record<"ok" | "warn" | "hot", string> = { ok: "bg-muted", warn: "bg-warning", hot: "bg-error" };
 const LEVEL_TXT: Record<"ok" | "warn" | "hot", string> = {
     ok: "text-primary",
     warn: "text-warning",
@@ -69,7 +75,10 @@ export interface MeterItem {
     first: boolean;
     short: string;
     pct: number;
-    // the 5-hour window's time left, for its tooltip line; a weekly window is days out and nobody waits it out
+    // how much of the window has passed, 0 to 1: the pace tick on its bar
+    elapsed: number | null;
+    // the 5-hour window's time left; a weekly window is days out and nobody waits it out: its tick says the pace, the
+    // tooltip the time
     countdown: string | null;
     title: string;
     // the same reading with its use toned, for the hover tip (cockpitrailmodel.ts meterTip)
@@ -91,7 +100,41 @@ export function useMeterItems(model: AgentsViewModel): MeterItem[] {
     return meterItems(donuts, windowTokens, now);
 }
 
-export function HeaderUsage({ model }: { model: AgentsViewModel }) {
+/** The app bar's usage button. full: a wide window's (widewindow.ts), the free RAM and every meter; else the 5h figures. */
+export function HeaderUsage({ model, full }: { model: AgentsViewModel; full: boolean }) {
+    return full ? <FullUsage model={model} /> : <FiveHourUsage model={model} />;
+}
+
+function FullUsage({ model }: { model: AgentsViewModel }) {
+    const items = useMeterItems(model);
+    const cap = useWorkerCapacity();
+    // what Arc and its agents use, where the Resource Manager reads it (Windows): the chip warns when Arc is busy
+    const arc = readout(useAtomValue(resmonSnapshotAtom));
+    // nothing until there is a reading of either
+    if (cap == null && items.length === 0) {
+        return null;
+    }
+    return (
+        <button
+            type="button"
+            data-app-usage
+            aria-haspopup="dialog"
+            onClick={(e) =>
+                toggleConsumers(
+                    (e.target as Element).closest("[data-worker-capacity]") != null ? "ram" : "tokens",
+                    e.currentTarget
+                )
+            }
+            className="flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised"
+        >
+            {cap != null ? <WorkerCapacityChip cap={cap} busy={arc.busy} arc={arc.ready ? arc : null} /> : null}
+            {cap != null && items.length > 0 ? <span className="h-3.5 w-px bg-edge-mid" /> : null}
+            <UsageMeters items={items} />
+        </button>
+    );
+}
+
+function FiveHourUsage({ model }: { model: AgentsViewModel }) {
     // no refresh button here: the poll keeps the reading current and an account switch asks at once
     // (claudequota.ts); the Usage surface keeps the manual one
     const items = useMeterItems(model);
@@ -216,10 +259,58 @@ function meterItems(
                     first: i === 0,
                     short: p.short,
                     pct: p.w.pct!,
+                    elapsed: windowElapsed(reset, p.windowMs, now),
                     countdown: p.key === "fivehour" && reset ? formatResetShort(reset, now) : null,
                     title: meterTitle(p.label, p.w.pct!, used, reset, now),
                     tip: meterTip(p.label, p.w.pct!, usageLevel(p.w.pct!), used, reset, now),
                 };
             })
+    );
+}
+
+function UsageMeters({ items }: { items: MeterItem[] }) {
+    // no refresh button here: the poll keeps the reading current and an account switch asks at once
+    // (claudequota.ts); the Usage surface keeps the manual one
+    if (items.length === 0) {
+        return null;
+    }
+    const tip = ["Token use by agent", "", ...items.map((m) => m.tip)].join("\n");
+    return (
+        <span data-usage-meters title={tipPlain(tip)} data-tip={tip} className="flex items-center gap-2.5">
+            {items.map((m, i) => {
+                const lvl = usageLevel(m.pct);
+                return (
+                    <Fragment key={m.key}>
+                        {i > 0 ? <span className="h-3.5 w-px bg-edge-mid" /> : null}
+                        {m.first ? (
+                            <RuntimeMark
+                                runtime={m.provider}
+                                imageClassName="h-3 w-3 shrink-0"
+                                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", providerDot(m.provider))}
+                            />
+                        ) : null}
+                        <span className="text-[10.5px] text-muted">{m.short}</span>
+                        <span data-usage-bar className="relative">
+                            <Meter pct={m.pct} fill={LEVEL_BAR[lvl]} height={5} radius={3} className="w-11" />
+                            {m.elapsed != null ? (
+                                <span
+                                    data-usage-pace
+                                    className="absolute -top-0.5 -ml-px h-[9px] w-0.5 rounded-[1px] bg-ink-hi"
+                                    style={{ left: `${m.elapsed * 100}%` }}
+                                />
+                            ) : null}
+                        </span>
+                        <span className={cn("text-[11px] font-semibold tabular-nums", LEVEL_TXT[lvl])}>
+                            {Math.round(m.pct)}%
+                        </span>
+                        {m.countdown != null ? (
+                            <span className="whitespace-nowrap text-[10.5px] tabular-nums text-muted">
+                                {m.countdown}
+                            </span>
+                        ) : null}
+                    </Fragment>
+                );
+            })}
+        </span>
     );
 }

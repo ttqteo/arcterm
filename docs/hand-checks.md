@@ -32,8 +32,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   something else changed (since 2026-12-10, the on-screen gate). Also fold to Sprout and unfold: he walks on.
 - [ ] (arcterm) **The warning chip folds on the spring, and the window ends cleanly with no footer** (`compactalertchip.tsx`,
   `app-bar.tsx`, the 2026-12-16 compact-cockpit-2 spec; the CDP scenarios check the end states, never the motion). Make the window
-  1240px wide, then 1600px. Lower the free RAM (a stub, or a heavy build) until the warning chip shows, then let it clear:
-  the chip folds in and out on the spring, and New and Sidecar slide aside rather than jump, at both widths. Then walk
+  1240px wide (the chip and the missing footer are a narrow window's, under 1536 CSS px). Lower the free RAM (a stub, or a heavy build) until the warning chip shows, then let it clear:
+  the chip folds in and out on the spring, and New and Sidecar slide aside rather than jump. Then walk
   every surface (Cockpit in Cards and Office, Jarvis, Agent, Usage, Library, Code, Diff, Setup, Settings): the window's
   bottom edge reads cleanly, with no footer strip, no gap and nothing cut off, and Sprout walks that bottom edge.
 - [ ] (arcterm) **New agent's Christmas hats sit right on the route buttons** (`launchermodal.tsx`: the agent chips'

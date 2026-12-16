@@ -1,11 +1,14 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The one bar the Cockpit surface still draws at its bottom: under the Office view only, where it teaches the office
-// menu's key and shows the newest event. Cards draws nothing there, and no surface has a hints footer any more; the
-// keys all still work and Shift+? opens the cheat sheet. It is a Sprout ledge (data-pet-ledge) so the creature does
-// not walk over "m menu"; with no bar, Sprout stands on the window's bottom edge.
+// The Cockpit surface's bar under the Office view, at every width: it teaches the office menu's key and shows the newest
+// event, and in a wide window carries the footer's status at its right end (Cards has HintsBar there, cockpithelp.tsx).
+// A narrow window has no footer (widewindow.ts); the keys all still work and Shift+? opens the cheat sheet. It is a
+// Sprout ledge (data-pet-ledge) so the creature does not walk over "m menu"; with no bar, Sprout stands on the window's
+// bottom edge.
 
+import { FooterStatus } from "@/app/cockpit/footerstatus";
+import { useWideWindow } from "@/app/cockpit/widewindow";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import type { AgentsViewModel } from "./agents";
@@ -73,6 +76,7 @@ function OfficeLine({ model, event, onMenu, onEvents }: OfficeBarProps) {
 }
 
 export function OfficeBar(props: OfficeBarProps) {
+    const wide = useWideWindow();
     return (
         <div
             data-office-bar=""
@@ -83,6 +87,7 @@ export function OfficeBar(props: OfficeBarProps) {
             <div className="flex h-[22px] min-w-0 flex-1 items-center gap-x-4 overflow-hidden">
                 <OfficeLine {...props} />
             </div>
+            {wide ? <FooterStatus model={props.model} /> : null}
         </div>
     );
 }

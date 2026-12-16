@@ -385,7 +385,7 @@ to the judge**). The judge rides the builder check's machinery.
 - **A newcomer finds it.** The first pane a machine opens carries a one-time hint card (four lines, kept
   dismissed under `brainstorm.hintsSeen` in localStorage; `brainstormhints.ts`, `brainstormhintscard.tsx`),
   the Agent surface's zero-agent state and the New dialog's agent row say where a brainstorm starts, and
-  the cheat sheet (`?`) lists its keys; the window has no footer to list them.
+  the cheat sheet (`?`) lists its keys, and so does the footer in a wide window.
 - **Compaction.** After a compaction the agent re-reads the file and stamps `compacted`; the terminal
   shows a banner with the counts until you next open the brainstorm.
 - **Agent exited.** The pane offers **Resume in a new agent**, which launches one in the same project

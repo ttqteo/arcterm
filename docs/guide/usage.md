@@ -138,22 +138,22 @@ bị bỏ qua.
 
 ## Quota 5 giờ trên app bar
 
-Khi có ít nhất một cửa sổ 5 giờ đọc được, app bar có một nút quota cạnh nút **+ New**, ở mọi độ rộng cửa sổ. Mỗi provider có logo, chữ **5h** mờ và phần trăm đã dùng; không có thanh, vạch tiến độ hay đếm ngược trên app bar.
+Khi có ít nhất một cửa sổ 5 giờ đọc được, app bar có một nút quota cạnh nút **+ New**, ở mọi độ rộng cửa sổ. Khi cửa sổ rộng từ 1536 px, nút này có RAM trống và CPU, rồi mỗi provider hai thanh **5h** và **wk** kèm vạch tiến độ, và đếm ngược của cửa sổ 5 giờ. Cửa sổ hẹp hơn chỉ giữ logo, chữ **5h** mờ và phần trăm đã dùng.
 
 - Màu số theo mức đã dùng: màu thường đến 60%, vàng từ trên 60%, đỏ từ trên 85%.
-- Cửa sổ tuần (**wk**) không bao giờ hiện trên app bar lúc bình thường. Với Claude, dải cảnh báo phía trên ô nhập của Chat nhắc khi gần giới hạn tuần hoặc 5 giờ. Với provider mà dải đó không đọc (Codex và các provider khác), khi cửa sổ tuần quá 85% thì **chip cảnh báo** hiện logo provider kèm `wk 92%` ([Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)).
+- Ở cửa sổ hẹp, cửa sổ tuần (**wk**) không hiện lúc bình thường. Với Claude, dải cảnh báo phía trên ô nhập của Chat nhắc khi gần giới hạn tuần hoặc 5 giờ. Với provider mà dải đó không đọc (Codex và các provider khác), khi cửa sổ tuần quá 85% thì **chip cảnh báo** hiện logo provider kèm `wk 92%` ([Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)).
 - Rê chuột để xem "Token use by agent": mọi cửa sổ (5h và wk) của từng provider kèm phần trăm, dòng 5h có đếm ngược tới lúc reset (`1h55`); với Claude có cả token đã dùng trong cửa sổ và giờ reset của cửa sổ tuần.
-- Bấm vào mở **Consumers** ở view **Tokens**.
+- Bấm vào mở **Consumers** ở view **Tokens**; bấm vào nửa RAM (cửa sổ rộng) thì mở ở view **RAM**.
 
 Nút làm mới quota chỉ có ở surface Usage; số trên app bar tự cập nhật, và đổi sang tài khoản Default sẽ đọc quota ngay.
 
 Jarvis (con vật đi dọc đáy cửa sổ) cũng phản ánh quota: nó có dáng mệt khi cửa sổ vượt 60%. Ngoài việc giữ **Analyze** ở 95%, arcterm không có cơ chế tự giữ run hay chặn agent khi quota gần cạn: các con số để bạn tự quyết.
 
-![Phần phải của app bar (ảnh cũ, từ trước khi app bar gọn lại: chip RAM "N GB free" và nút meter với hai thanh 5h/wk kèm vạch tiến độ đã bỏ; nay chỉ còn logo, 5h và phần trăm của từng provider)](images/usage-appbar-meters.png)
+![Phần phải của app bar ở cửa sổ rộng: RAM trống "N GB free" và hai thanh 5h/wk kèm vạch tiến độ](images/usage-appbar-meters.png)
 
 ## RAM và Consumers
 
-RAM trống không còn chip riêng trên app bar: khi RAM trống dưới 512 MB, hoặc Arc dùng nhiều CPU/RAM, **chip cảnh báo** hiện kèm dấu ⚠ (xem [Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)). Tooltip của chip liệt kê mọi cảnh báo đang đúng. Muốn xem RAM bất cứ lúc nào, mở **Consumers** bằng command palette (**Usage & RAM**): đầu bảng ghi RAM trống trên tổng, các hàng ghi RAM mỗi agent. RAM ước tính mỗi worker và mỗi tác vụ nặng (đo thực hoặc mặc định), số agent đang chạy và còn chỗ cho khoảng bao nhiêu worker nữa nằm trong tooltip của chip RAM trên gờ chế độ Float; hộp New và các bộ chỉnh số worker cũng cảnh báo khi bạn chọn nhiều hơn RAM chứa được.
+RAM trống hiện trên app bar khi cửa sổ rộng từ 1536 px, và đổi màu khi sắp hết. Ở cửa sổ hẹp nó không có chip riêng: khi RAM trống dưới 512 MB, hoặc Arc dùng nhiều CPU/RAM, **chip cảnh báo** hiện kèm dấu ⚠ (xem [Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)). Tooltip của chip liệt kê mọi cảnh báo đang đúng. Muốn xem RAM bất cứ lúc nào, mở **Consumers** bằng command palette (**Usage & RAM**): đầu bảng ghi RAM trống trên tổng, các hàng ghi RAM mỗi agent. RAM ước tính mỗi worker và mỗi tác vụ nặng (đo thực hoặc mặc định), số agent đang chạy và còn chỗ cho khoảng bao nhiêu worker nữa nằm trong tooltip của chip RAM (trên app bar rộng hoặc gờ chế độ Float); hộp New và các bộ chỉnh số worker cũng cảnh báo khi bạn chọn nhiều hơn RAM chứa được.
 
 Bấm số quota trên app bar (view **Tokens**) hoặc chip cảnh báo khi nó báo RAM (view **RAM**), hoặc chọn **Usage & RAM** trong palette, để mở **Consumers**: bảng thả xuống ngay dưới nút bạn bấm (mở từ palette thì treo dưới số quota 5 giờ, hoặc ở đầu phải của app bar khi không có số nào trên màn hình), liệt kê mọi agent đang chạy. `Esc` hoặc bấm ra ngoài để đóng. Bảng tự đọc lại mỗi 5 giây khi đang mở; nếu một lần đọc thất bại, nó mờ đi và ghi `Couldn't read usage · last at 14:02`.
 
@@ -211,7 +211,7 @@ Khi lệnh nặng của một agent đang chờ, hàng của agent đó trong c�
 
 ### Popover Jobs và chip cảnh báo
 
-App bar không còn chip **Jobs**: hàng đợi chạy bình thường (`1 running`, `1 · 2 queued`) thì không có gì hiện ở đó. Mở popover **Heavy jobs** bằng command palette (**Jobs**), hoặc bằng chip cảnh báo khi hàng đợi có chuyện; `Esc` hoặc bấm ra ngoài để đóng. Chip cảnh báo ([Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)) hiện kèm ⚠ khi:
+Khi cửa sổ rộng từ 1536 px, app bar có chip **Jobs** mỗi khi hàng đợi có gì (`1 running`, `1 · 2 queued`), bấm để mở popover. Ở cửa sổ hẹp, hàng đợi chạy bình thường thì không có gì hiện ở đó. Mở popover **Heavy jobs** bằng command palette (**Jobs**), hoặc bằng chip cảnh báo khi hàng đợi có chuyện; `Esc` hoặc bấm ra ngoài để đóng. Chip cảnh báo ([Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)) hiện kèm ⚠ khi:
 
 - có lệnh đã chờ quá 5 phút (`Jobs waiting 12m`, thường là thứ đang giữ chỗ bị kẹt), hoặc chỉ có lệnh chạy ngoài hàng đợi (`2 jobs ran unqueued`);
 - hàng đợi đang bị giữ (`Jobs held · 2 queued`, ví dụ sau Clean Slate) hoặc đang pause (`Jobs paused 58m`).

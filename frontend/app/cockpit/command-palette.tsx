@@ -588,8 +588,10 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                 // ranked by tokens, as a click on the usage button outside its RAM half opens it
                 openUsage: () => openConsumers("tokens", appBarOpener("[data-app-usage]")),
                 openJobs: () => openJobQueue(appBarOpener("[data-job-queue-chip]")),
-                // hangs from the warning chip while it shows the servers, else from the bar's right end
-                openServers: () => openMachineServers(appBarOpener('[data-app-alert="servers"]')),
+                // hangs from the footer's Servers chip, or the warning chip while it shows the servers, else from the
+                // bar's right end
+                openServers: () =>
+                    openMachineServers(appBarOpener('[data-machine-servers-chip], [data-app-alert="servers"]')),
                 version,
                 openAbout: openWhatsNew,
             }),
