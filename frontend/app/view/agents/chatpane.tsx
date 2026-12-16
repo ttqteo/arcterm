@@ -1921,7 +1921,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         />
                         {/* the account's usage-limit warning, above the chips (it is about the account,
                             not the turn); only a Claude agent shown in Chat has one */}
-                        <ChatLimitStrip model={model} agent={agent} />
+                        <ChatLimitStrip key={`limit:${agent.id}`} model={model} agent={agent} />
                         <ChatComposer
                             key={agent.id}
                             model={model}

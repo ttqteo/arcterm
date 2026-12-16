@@ -10,7 +10,7 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { atom, type Atom, type PrimitiveAtom } from "jotai";
+import { atom, type Atom, type PrimitiveAtom, type SetStateAction } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { showTerminal } from "./agentcenter";
 import { readAgentChanges } from "./agentchanges";
@@ -21,6 +21,9 @@ import { linkedWorktree } from "./agentrailmodel";
 import { ensureSessionStart } from "./agentsessionstore";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
 import { parseGitChanges, type GitChanges } from "./gitstatus";
+import { navRailLabelsAtom } from "./navrailstore";
+import { navRailNarrow } from "./navrailwidth";
+import { railNarrow } from "./railnarrow";
 import { isFinishedRowId } from "./runlineage";
 import { recentTabsAtom } from "./tabswitcherstore";
 import { DOCK_DEFAULT_PX, dockHostId } from "./terminaldock";
@@ -73,9 +76,33 @@ export const railChangesRangeAtom = atomWithStorage<RailChangesRange>("agent.rai
 // storage arrives.
 export const DEFAULT_RAIL_VISIBLE = true;
 
-export const railVisibleAtom = atomWithStorage("agent.rail.visible", DEFAULT_RAIL_VISIBLE, undefined, {
+export const railWideVisibleAtom = atomWithStorage("agent.rail.visible", DEFAULT_RAIL_VISIBLE, undefined, {
     getOnInit: true,
 }) as PrimitiveAtom<boolean>;
+
+// The choice for a window too narrow for Chat and the rail side by side (railnarrow.ts): folded until the person opens
+// it there, and then kept, so someone who always works in a small window opens it once.
+export const railNarrowVisibleAtom = atomWithStorage("agent.rail.narrowVisible", false, undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<boolean>;
+
+export const windowWidthAtom = atom(typeof window === "undefined" ? 0 : (window.innerWidth ?? 0));
+if (typeof window !== "undefined") {
+    window.addEventListener?.("resize", () => globalStore.set(windowWidthAtom, window.innerWidth));
+}
+
+export const railNarrowAtom = atom((get) => {
+    const width = get(windowWidthAtom);
+    return railNarrow(width, navRailNarrow(get(navRailLabelsAtom), width) ? 56 : 78);
+});
+
+// Whether the rail is open now: the choice for the window's width, and a write changes that one alone. So the rail folds
+// by itself as the window narrows and comes back as it widens.
+export const railVisibleAtom: PrimitiveAtom<boolean> = atom(
+    (get) => get(get(railNarrowAtom) ? railNarrowVisibleAtom : railWideVisibleAtom),
+    (get, set, next: SetStateAction<boolean>) =>
+        set(get(railNarrowAtom) ? railNarrowVisibleAtom : railWideVisibleAtom, next)
+);
 
 // Terminal-fullscreen toggle for the Agent surface: when on, the AgentTree (and the rail) are
 // hidden so the focused agent's live terminal fills the surface. Session-scoped UI, not persisted.

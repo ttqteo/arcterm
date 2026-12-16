@@ -51,10 +51,16 @@ and a picture given to a line that is not big.
   Open full size button, or Open full size in the pin's menu, still opens it alone.
 - A click on Jarvis's hologram in the window's corner opens its panel right above the hologram again, instead of at the
   top right of the window.
+- In a narrower window, the agent's right panel folds by itself so Chat keeps its room. Open it there with `d` or its
+  arrow and it stays open at that size; a wide window keeps its own choice.
+- When the usage limit and the context both warn over Chat's box, they share one row: the context warning, with a +1 that
+  opens the usage one.
+- The agent header leaves the model and context to the right panel while its Overview shows them.
 
 ### Fixed
 
 - A submenu opened near the bottom of the window now moves up to fit, so its last rows are not cut off.
+- The branch under Chat's box no longer shrinks to a single letter: with no room for it, it steps aside.
 - New agent's Resume step no longer draws the project, account and model over each other: long names are cut with "…"
   and show whole on hover. The buttons at the bottom fit on one line.
 - In a medium-width window, the top bar no longer pushes the Close button off its edge or squeezes the

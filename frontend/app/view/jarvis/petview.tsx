@@ -24,6 +24,7 @@ import { attentionAtom } from "@/app/view/agents/attentionstore";
 import { channelMessagesAtom } from "@/app/view/agents/channelsstore";
 import { useChristmasDecor } from "@/app/view/agents/christmasstore";
 import { floatMiniAtom, floatModeAtom, floatSwitchingAtom } from "@/app/view/agents/floatstore";
+import { railNarrowAtom, railVisibleAtom } from "@/app/view/agents/railstore";
 import { workingCount } from "@/app/view/agents/sproutroster";
 import { usePlanDonuts } from "@/app/view/agents/usagemeters";
 import { useWorkerCapacity } from "@/app/view/agents/workercapacitystore";
@@ -433,7 +434,11 @@ export function PetView({ model }: { model: AgentsViewModel }) {
     // office, where the boss is the creature; hidden, it shows nowhere.
     const boardShown = useAtomValue(boardCanvasesShownAtom) > 0;
     const railHere = useAtomValue(railJarvisHostsAtom) > 0;
-    const docked = boardShown && !floating && !folded && !inOffice && !hidden;
+    // In a narrow window with the rail folded (railnarrow.ts) Chat reaches the corner, and the hologram stood on its Send
+    // button: it takes the same place at the rail's foot.
+    const railFolded = !useAtomValue(railVisibleAtom);
+    const railTight = useAtomValue(railNarrowAtom) && railFolded && railHere && hologram;
+    const docked = (boardShown || railTight) && !floating && !folded && !inOffice && !hidden;
     const inRail = docked && railHere;
     const inAppBar = docked && !inRail;
     useEffect(() => {
@@ -680,7 +685,7 @@ export function PetView({ model }: { model: AgentsViewModel }) {
 // The hologram in Float: the ledge slot's size (30px box), where the corner's S is 80
 const FLOAT_HOLOGRAM_PX = 24;
 
-// Jarvis while a board shows: a still icon at the foot of the right rail (PetView's inRail) or, with no rail on screen, in
+// Jarvis while a board shows, or the rail is folded in a narrow window: a still icon at the foot of the right rail (PetView's inRail) or, with no rail on screen, in
 // the Sidecar button's box on the app bar (inAppBar), since a creature in the window's corner covered the board. It opens
 // the peek as the creature does; the peek and the bubble hang from its box (rise from it, at the rail's foot). The unread marker sits on its corner, and an agent asking turns the icon to the warning tone, as
 // the hologram turns to its asking pose; how many wait stays the nav's badge.
