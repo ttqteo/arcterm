@@ -14,8 +14,9 @@
 // --bump    bumps package.json in the main checkout (commit the bump after) and builds the commit at that version.
 //           A bump also closes CHANGELOG.md's Unreleased section under the new version and today's date, in the build
 //           and in the checkout (closeChangelog), so the lines that made this release do not make the next build one.
-//           `auto` picks it from the built commit's CHANGELOG.md Unreleased lines (release-bump.mjs: MIN_RELEASE_LINES
-//           lines, or MAX_BIG_LINES big ones -> minor; fewer lines -> patch; none at all -> none). A bump passed by hand that is smaller than those lines call for
+//           `auto` picks it from the built commit's CHANGELOG.md (release-bump.mjs): MIN_RELEASE_LINES lines, or
+//           MIN_RELEASE_BIG big ones, since the last minor release -> minor; fewer -> patch; nothing Unreleased ->
+//           none. A bump passed by hand that is smaller than those lines call for
 //           stops the build before anything is written, unless --force. A bumped build of a commit is tagged
 //           v<version> on that commit (local, never pushed), so `git log v1.1.3..v1.1.4` is what 1.1.4 holds.
 // --from    the commit to build (default HEAD); `tree` builds the main checkout as it stands, uncommitted edits
@@ -29,7 +30,7 @@ import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, re
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_BIG_LINES, MIN_RELEASE_LINES, bumpTooSmall, closeUnreleased, describeCounts, suggestBump } from "./release-bump.mjs";
+import { MIN_RELEASE_BIG, MIN_RELEASE_LINES, bumpTooSmall, closeUnreleased, describeCounts, suggestBump } from "./release-bump.mjs";
 import { KEEP_RELEASES, pruneReleases } from "./release-prune.mjs";
 import { SHARE_DIRS, linkShared, unlinkShared } from "./worktree-junctions.mjs";
 
@@ -183,10 +184,13 @@ const suggested = suggestBump(changelog);
 let bump = requested;
 if (requested === "auto") {
     bump = suggested.bump;
-    console.log(`BUMP=auto: CHANGELOG.md's Unreleased has ${describeCounts(suggested.counts)} -> ${bump}`);
+    const { lines, big } = suggested.sinceMinor;
+    console.log(
+        `BUMP=auto: CHANGELOG.md's Unreleased has ${describeCounts(suggested.counts)}; since the last minor release ${lines} line(s), ${big} big -> ${bump}`
+    );
     if (bump === "patch") {
         console.log(
-            `a patch: ${suggested.lines} line(s), fewer than the ${MIN_RELEASE_LINES} (or ${MAX_BIG_LINES} big ones) a minor needs`
+            `a patch: fewer than the ${MIN_RELEASE_LINES} lines (or ${MIN_RELEASE_BIG} big ones) since the last minor that a minor needs`
         );
     } else if (bump === "none") {
         console.log("nothing a user would notice since the last release: building without a bump");

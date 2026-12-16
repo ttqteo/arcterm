@@ -8,11 +8,11 @@ Add one line in the same commit as any change a user would notice, under `Added`
 the version dates it as that version and opens a new, empty `## Unreleased` above it
 (`scripts/release-build.mjs`); commit that with the bump.
 
-The section decides the version: `task tauri:build BUMP=auto` makes a minor release when it holds 60 lines or more,
-of any section, or 5 `<!-- big -->` lines; with fewer lines it makes a patch release, so each build has its own number,
-and with none it builds without a bump. A major bump is for a release that breaks something for
-the person (a feature removed, a config, `wsh` or hook contract changed without migrating it) and is passed by hand.
-Each bumped build tags its commit `v<version>`.
+The lines decide the version: `task tauri:build BUMP=auto` makes a minor release when 200 lines, of any section, or 10
+`<!-- big -->` lines landed since the last minor release, the patch releases since then included; with fewer it makes a
+patch release, so each build has its own number, and with nothing Unreleased it builds without a bump. A major bump is
+for a release that breaks something for the person (a feature removed, a config, `wsh` or hook contract changed without
+migrating it) and is passed by hand. Each bumped build tags its commit `v<version>`.
 
 The app reads this file for What's new (the version at the bottom right). A line about something you can open may end
 with `<!-- try: <id> -->`, the id of a global keybinding (`buildGlobalBindings` in

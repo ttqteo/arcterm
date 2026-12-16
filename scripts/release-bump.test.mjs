@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-    MAX_BIG_LINES,
+    MIN_RELEASE_BIG,
     MIN_RELEASE_LINES,
     bumpTooSmall,
     closeUnreleased,
@@ -63,6 +63,7 @@ describe("suggestBump", () => {
             bump: "patch",
             counts: { added: 1, changed: 0, fixed: 1, other: 0, big: 0 },
             lines: 2,
+            sinceMinor: { lines: 2, big: 0 },
         });
     });
 
@@ -73,19 +74,32 @@ describe("suggestBump", () => {
         expect(suggestBump(short)).toMatchObject({ bump: "patch", lines: MIN_RELEASE_LINES - 1 });
     });
 
-    it("is a patch on a big line below the threshold", () => {
-        expect(suggestBump(`## Unreleased\n\n### Changed\n\n- reworked <!-- big -->\n`).bump).toBe("patch");
-        const four = `## Unreleased\n\n### Added\n\n${items(MAX_BIG_LINES - 1, "big <!-- big -->")}\n`;
-        expect(suggestBump(four).bump).toBe("patch");
+    it("counts the patch releases since the last minor, so small builds add up to one", () => {
+        const patches = (n) =>
+            `## Unreleased\n\n- f\n\n## 1.18.2 — 2026-12-11\n\n### Fixed\n\n${items(n, "p")}\n\n## 1.18.1 — 2026-12-10\n\n- one\n\n## 1.18.0 — 2026-12-10\n\n${items(90, "minor")}\n`;
+        expect(suggestBump(patches(MIN_RELEASE_LINES - 2))).toMatchObject({
+            bump: "minor",
+            lines: 1,
+            sinceMinor: { lines: MIN_RELEASE_LINES },
+        });
+        expect(suggestBump(patches(MIN_RELEASE_LINES - 3)).bump).toBe("patch");
     });
 
-    it("is minor once the big lines fill What's new's cards, below the threshold and even outside Added", () => {
-        const full = `## Unreleased\n\n### Changed\n\n${items(MAX_BIG_LINES, "reworked <!-- big -->")}\n`;
-        expect(suggestBump(full)).toMatchObject({ bump: "minor", lines: MAX_BIG_LINES });
+    it("is minor once the big lines since the last minor reach their own threshold", () => {
+        const md = (n) =>
+            `## Unreleased\n\n- new <!-- big -->\n\n## 1.18.1 — 2026-12-10\n\n### Added\n\n${items(n, "big <!-- big -->")}\n\n## 1.18.0 — 2026-12-10\n\n- old <!-- big -->\n`;
+        expect(suggestBump(md(MIN_RELEASE_BIG - 1))).toMatchObject({ bump: "minor", sinceMinor: { big: MIN_RELEASE_BIG } });
+        expect(suggestBump(md(MIN_RELEASE_BIG - 2)).bump).toBe("patch");
     });
 
-    it("needs many more lines than a day of work makes", () => {
-        expect(MIN_RELEASE_LINES).toBe(60);
+    it("builds with no bump when nothing is Unreleased, however many patch lines wait", () => {
+        const md = `## Unreleased\n\n## 1.18.1 — 2026-12-10\n\n${items(MIN_RELEASE_LINES, "p")}\n`;
+        expect(suggestBump(md).bump).toBe("none");
+    });
+
+    it("starts the count again after a minor release", () => {
+        const md = `## Unreleased\n\n- f\n\n## 1.19.0 — 2026-12-17\n\n- m\n\n## 1.18.36 — 2026-12-16\n\n${items(MIN_RELEASE_LINES, "p")}\n`;
+        expect(suggestBump(md)).toMatchObject({ bump: "patch", sinceMinor: { lines: 1 } });
     });
 
     it("picks a patch for a few fixes, counting wrapped lines once", () => {
@@ -94,12 +108,13 @@ describe("suggestBump", () => {
             bump: "patch",
             counts: { added: 0, changed: 1, fixed: 2, other: 0, big: 0 },
             lines: 3,
+            sinceMinor: { lines: 3, big: 0 },
         });
     });
 
-    it("ignores the lines and big marks of an older release", () => {
-        const md = `## Unreleased\n\n### Fixed\n\n- f\n\n## 1.1.3 — 2026-11-14\n\n### Added\n\n- old <!-- big -->\n${items(30, "o")}\n`;
-        expect(suggestBump(md)).toMatchObject({ bump: "patch", lines: 1 });
+    it("stops at another minor's patches when the minor release itself has no section", () => {
+        const md = `## Unreleased\n\n- f\n\n## 1.2.1 — 2026-11-15\n\n- p\n\n## 1.1.3 — 2026-11-14\n\n- old <!-- big -->\n${items(30, "o")}\n`;
+        expect(suggestBump(md)).toMatchObject({ bump: "patch", lines: 1, sinceMinor: { lines: 2, big: 0 } });
     });
 
     it("is none with nothing unreleased", () => {
