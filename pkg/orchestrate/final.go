@@ -87,7 +87,8 @@ var finalFinished = func(dagID string) {}
 
 // finalRuns holds the cancel of each dag's running final commands, and the verdict of a verifier that finished
 // before them. In memory only: a restart loses the commands and the verdict, and the next tick starts the
-// commands over from the persisted state and replaces the verifier, whose session ended with its verdict.
+// commands over from the persisted state, past the steps it records as passed (StepsPassed), and replaces the verifier,
+// whose session ended with its verdict.
 var finalRuns = struct {
 	sync.Mutex
 	byDag    map[string]context.CancelFunc
@@ -378,13 +379,17 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	tree := res.tree
 	// the Check that passed on this tree, told to Verify so it can leave out what that Check already ran
 	checkPassed := ""
-	if g.Check != "" {
+	if passedFinalStep(g.Final, FinalStep_Check, g.Check, res.commit) != nil {
+		log.Printf("dag %s: the final stage's Check already passed on %s, so it does not run again", dagID, shortSha(res.commit))
+		checkPassed = g.Check
+	} else if g.Check != "" {
 		var out string
 		if step(FinalStep_Check, func(progress planProgress) (bool, string) {
 			out, err = runPlanCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Check"}), owner.ID, PlanCmd_Check, ""), tree, g.Check, nil, VerifyTimeout, progress)
 			return err == nil, out
 		}) {
 			checkPassed = g.Check
+			keepFinalStepPass(ctx, dagID, res.round, waveobj.FinalStepPass{Step: FinalStep_Check, Cmd: g.Check, Commit: res.commit})
 		} else {
 			switch {
 			case exitedUnverified(err):
@@ -404,10 +409,19 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	if g.Verify != "" {
 		var out string
 		var flaky []string
-		passed := step(FinalStep_Verify, func(progress planProgress) (bool, string) {
-			out, flaky, err = runVerifyCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Verify", Always: true}), owner.ID, PlanCmd_Verify, ""), tree, g.Verify, finalVerifyEnv(checkPassed), progress)
-			return err == nil, out
-		})
+		var passed bool
+		if before := passedFinalStep(g.Final, FinalStep_Verify, g.Verify, res.commit); before != nil {
+			log.Printf("dag %s: the final stage's Verify already passed on %s, so it does not run again", dagID, shortSha(res.commit))
+			passed, flaky = true, before.Flaky
+		} else {
+			passed = step(FinalStep_Verify, func(progress planProgress) (bool, string) {
+				out, flaky, err = runVerifyCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Verify", Always: true}), owner.ID, PlanCmd_Verify, ""), tree, g.Verify, finalVerifyEnv(checkPassed), progress)
+				return err == nil, out
+			})
+			if passed {
+				keepFinalStepPass(ctx, dagID, res.round, waveobj.FinalStepPass{Step: FinalStep_Verify, Cmd: g.Verify, Commit: res.commit, Flaky: flaky})
+			}
+		}
 		switch {
 		case !passed && exitedUnverified(err):
 			// the merges it stands for stay unclosed: it tested nothing
@@ -464,6 +478,44 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 		res.detail = fmt.Sprintf("Final `%s` failed (exit %d):\n%s", g.FinalCmd, exit, tail)
 	}
 	return res
+}
+
+// passedFinalStep is f's record that step already passed as cmd on commit, or nil. Only a stage cut off mid-round, by a
+// restart or a pause, starts its commands with one; a fix round and a human's rerun start with none.
+func passedFinalStep(f *waveobj.FinalStage, step, cmd, commit string) *waveobj.FinalStepPass {
+	if cmd == "" || commit == "" {
+		return nil
+	}
+	for i := range f.StepsPassed {
+		if p := &f.StepsPassed[i]; p.Step == step && p.Cmd == cmd && p.Commit == commit {
+			return p
+		}
+	}
+	return nil
+}
+
+// keepFinalStepPass records a passed Check or Verify on the stage. A stage that ended meanwhile, or whose commands were
+// stopped, takes none: a rerun of the same round must start clean. A pass it cannot record only runs again.
+func keepFinalStepPass(ctx context.Context, dagID string, round int, pass waveobj.FinalStepPass) {
+	if pass.Commit == "" {
+		return
+	}
+	if err := WithDagMutation(dagID, func() error {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return wstore.UpdateDag(ctx, dagID, func(cur *waveobj.TaskGroup) error {
+			f := cur.Final
+			if f == nil || f.Round != round || (f.State != FinalState_Checking && f.State != FinalState_Final) {
+				return nil
+			}
+			f.StepsPassed = append(f.StepsPassed, pass)
+			cur.UpdatedTs = time.Now().UnixMilli()
+			return nil
+		})
+	}); err != nil {
+		log.Printf("dag %s: recording that the final stage's %s passed: %v", dagID, pass.Step, err)
+	}
 }
 
 // landDeferredVerifyLocked closes the chunks of every merge that ran no Verify of its own (VerifyDeferred), now
