@@ -40,7 +40,7 @@ import { ensureMemoryFeed, memoryToReviewAtom } from "./memorystore";
 import { CORE_ITEMS, TOOL_ITEMS } from "./navitems";
 import { navRailLabelsAtom } from "./navrailstore";
 import { navRailNarrow } from "./navrailwidth";
-import { railDot, railItemTitle, railPins } from "./railapps";
+import { railDot, railItemTitle, railPins, type RailDot } from "./railapps";
 import { appSurfaceIdAtom, moveRailPin, railPinsAtom, setRailPinned } from "./railappsstore";
 import { openRailIconPicker, RailAppIcon, RailIconPicker } from "./railiconpicker";
 import { serviceMenuItems } from "./servicemenu";
@@ -77,6 +77,16 @@ function subscribeResize(onChange: () => void): () => void {
 // a badge says the surface wants you (asking); Agent's says something finished that you have not read, which is news
 // rather than a request, so it takes the unread blue
 const BADGE_FILL: Partial<Record<SurfaceKey, string>> = { agent: "bg-unread" };
+
+// a pinned app's dot (railapps.ts railDot): the server green while its page is live, as ServerMark's glyph; a ring of it
+// for one arcterm did not start
+const DOT_FILL: Record<RailDot, string> = {
+    live: "bg-success",
+    external: "border-[1.5px] border-success bg-surface",
+    starting: "bg-success",
+    error: "bg-error",
+    warning: "bg-warning",
+};
 
 // One pinned app. It reads the 1s clock itself (the title says how long a crash has lasted), so the tick re-renders the
 // three pins, not the whole rail. A click opens it on the app surface, which counts as opening it again: a service the
@@ -148,8 +158,9 @@ function RailAppItem({
                     <span
                         data-nav-app-dot={dot}
                         className={cn(
-                            "absolute -right-1 -top-1 h-2 w-2 rounded-full ring-2 ring-surface",
-                            dot === "error" ? "bg-error" : "bg-warning"
+                            "absolute -right-1 -top-1 h-2 w-2 rounded-full ring-2 ring-surface transition-colors duration-200",
+                            DOT_FILL[dot],
+                            dot === "starting" && "pulse-dot"
                         )}
                     />
                 ) : null}

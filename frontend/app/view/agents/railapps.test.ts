@@ -27,6 +27,7 @@ import {
     withRailFavicon,
     withRailIcon,
     withRailPin,
+    type RailDot,
     type RailIcon,
 } from "./railapps";
 
@@ -149,10 +150,10 @@ describe("movedRailPin", () => {
 });
 
 describe("railDot", () => {
-    const want: Record<string, "error" | "warning" | null> = {
-        starting: null,
-        running: null,
-        elsewhere: null,
+    const want: Record<string, RailDot | null> = {
+        starting: "starting",
+        running: "live",
+        elsewhere: "external",
         retrying: "error",
         crashed: "error",
         porttaken: "warning",
@@ -162,6 +163,10 @@ describe("railDot", () => {
 
     it.each(STATES)("%s", (state) => {
         expect(railDot(svc("x", state))).toBe(want[state]);
+    });
+
+    it("stopped by the person: no dot", () => {
+        expect(railDot(svc("x", "sleeping", { off: true }))).toBeNull();
     });
 });
 
